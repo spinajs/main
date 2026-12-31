@@ -6,6 +6,7 @@
  * Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Connection, Model, ModelBase, Orm, Primary, QueryContext, QueryMiddleware, SelectQueryBuilder, WriteObserver } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, IsolationLevel, QueryBuilder, WriteStatement } from '@spinajs/orm';
@@ -64,10 +65,11 @@ class Interleave extends QueryMiddleware {
 }
 
 class RaceConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = { ...(this.Config.db as object), Migration: { Startup: false }, StrictTableCheck: false, DefaultConnection: 'race', Connections: [{ Driver: 'orm-driver-mysql', Name: 'race', ...SERVER, Database: DATABASE }] };
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { Migration: { Startup: false }, StrictTableCheck: false, DefaultConnection: 'race', Connections: [{ Driver: 'orm-driver-mysql', Name: 'race', ...SERVER, Database: DATABASE }] },
+    };
   }
 }
 

@@ -279,8 +279,8 @@ describe('audit.http.rules', function () {
   });
 
   it('a rule the middleware cannot read fails the boot', async () => {
-    const message = await bootFailure({ audit: { trails: TRAILS, http: { rules: [{ match: 'DELETE' }] } }, http: { routes: { middlewares: ['Audit'] } }, controllers: [RuleReportsController] });
-    expect(message).to.contain('audit.http.rules[0]: match must be');
+    const message = await bootFailure({ audit: { trails: TRAILS, http: { rules: [{ match: 'DELETE', trail: 'reports' }] } }, http: { routes: { middlewares: ['Audit'] } }, controllers: [RuleReportsController] });
+    expect(message).to.contain('Invalid configuration: audit.http.rules.0.match');
   });
 
   it('a misspelt key of a rule fails the boot instead of being dropped', async () => {
@@ -290,7 +290,7 @@ describe('audit.http.rules', function () {
 
   it('a rule that sets neither action nor trail fails the boot', async () => {
     const message = await bootFailure({ audit: { trails: TRAILS, http: { rules: [{ match: 'DELETE /admin/**' }] } }, http: { routes: { middlewares: ['Audit'] } }, controllers: [RuleAdminController] });
-    expect(message).to.contain('audit.http.rules[0]: a rule sets action, trail or both');
+    expect(message).to.contain('audit.http.rules.0 must match a schema in anyOf');
   });
 
   it('a rule naming an unknown trail fails the registration of the route', async () => {

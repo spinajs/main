@@ -53,6 +53,19 @@ describe('configuration app env', () => {
     expect((await load({ registered: { APP_ENV: 'test' }, env: 'staging' })).NamedEnv).to.equal('staging');
   });
 
+  it('derives the flags from the env that selects the config files', async () => {
+    const flags = async (APP_ENV?: string, NODE_ENV?: string) => {
+      setEnv(APP_ENV, NODE_ENV);
+      return (await load()).get('configuration');
+    };
+    // A container image pins NODE_ENV=production so npm leaves out dev dependencies; APP_ENV says which stack it is.
+    expect(await flags('dev', 'production')).to.include({ isProduction: false, isDevelopment: true });
+    expect(await flags(undefined, 'production')).to.include({ isProduction: true, isDevelopment: false });
+    expect(await flags(undefined, 'development')).to.include({ isProduction: false, isDevelopment: true });
+    expect(await flags()).to.include({ isProduction: false, isDevelopment: true });
+    expect(await flags('')).to.include({ isProduction: true, isDevelopment: false });
+  });
+
   it('does not take a development set only by a config file as named', async () => {
     setEnv(undefined, 'staging');
     const config = await load({ values: { process: { env: { APP_ENV: 'development' } } } });

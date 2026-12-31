@@ -12,8 +12,7 @@ import { listArchives } from "./util.js";
 @NewInstance()
 export class AgeLogRetentionStrategy extends LogRetentionStrategy {
   public async prune(ctx: ILogArchiveContext): Promise<void> {
-    // maxAge is always populated from the config defaults ( see logger.file )
-    const maxAge = ctx.options.maxAge as number;
+    const maxAge = ctx.options.maxAge;
     const now = DateTime.now();
 
     const archives = await listArchives(ctx);

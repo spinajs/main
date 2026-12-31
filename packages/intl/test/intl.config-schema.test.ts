@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { DI, IContainer } from '@spinajs/di';
 import { Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { INTL_CONFIGURATION_SCHEMA } from '../src/schemas/intl.configuration.js';
-import shipped from '../src/config/locales.js';
 
 class NoSource extends ConfigurationSource {
   public get Order() {
@@ -22,7 +21,7 @@ describe('intl configuration schema', () => {
     for (const c of children.splice(0)) await c.dispose();
   });
 
-  async function violationsOf(config: unknown): Promise<string[]> {
+  async function boot(config: unknown): Promise<Configuration> {
     const child = DI.child();
     children.push(child);
     child.register(INTL_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
@@ -40,8 +39,12 @@ describe('intl configuration schema', () => {
         },
       )
       .as(Configuration);
+    return child.resolve(Configuration);
+  }
+
+  async function violationsOf(config: unknown): Promise<string[]> {
     try {
-      await child.resolve(Configuration);
+      await boot(config);
       return [];
     } catch (e) {
       if (e instanceof InvalidConfiguration) return e.violations.map((v) => v.path);
@@ -49,9 +52,13 @@ describe('intl configuration schema', () => {
     }
   }
 
-  it('accepts the shipped config and a custom set of locales', async () => {
-    expect(await violationsOf(shipped)).to.deep.equal([]);
+  it('accepts a custom set of locales', async () => {
     expect(await violationsOf({ intl: { defaultLocale: 'pl', locales: ['pl', 'en'], queryParameter: 'language' } })).to.deep.equal([]);
+  });
+
+  it('fills the defaults the code reads', async () => {
+    const configuration = await boot({});
+    expect(configuration.get('intl')).to.deep.equal({ defaultLocale: 'en', locales: ['en'], queryParameter: 'lang' });
   });
 
   it('refuses locales that are not a list of names and an empty default locale', async () => {

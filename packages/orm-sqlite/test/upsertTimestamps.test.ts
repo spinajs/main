@@ -173,7 +173,7 @@ describe('sqlite upsert: a conflict keeps @CreatedAt and stamps @UpdatedAt', fun
 
     const sent = capture.statements.filter((s) => s.context !== QueryContext.Select);
     expect(sent).to.have.length(1);
-    expect(sent[0].expression).to.contain('DO UPDATE SET `Email` = excluded.`Email`,`Name` = excluded.`Name`,`UpdatedAt` = ? RETURNING *;');
+    expect(sent[0].expression).to.contain('DO UPDATE SET `Email` = EXCLUDED.`Email`,`Name` = EXCLUDED.`Name`,`UpdatedAt` = ? RETURNING *');
     expect(DateTime.fromISO(String(sent[0].bindings.at(-1))).isValid).to.eq(true);
   });
 
@@ -189,7 +189,7 @@ describe('sqlite upsert: a conflict keeps @CreatedAt and stamps @UpdatedAt', fun
   it('a model with @CreatedAt only keeps it and stamps nothing', async () => {
     const sent = await sqlOf(() => new TsCreated({ Id: 1, Name: 'y' }).insert(InsertBehaviour.InsertOrUpdate));
 
-    expect(sent[0]).to.contain('DO UPDATE SET `Name` = excluded.`Name` RETURNING *;');
+    expect(sent[0]).to.contain('DO UPDATE SET `Name` = EXCLUDED.`Name` RETURNING *');
     expect(await rows('ts_created')).to.deep.eq([{ Id: 1, Name: 'y', CreatedAt: CREATED }]);
   });
 
@@ -214,7 +214,7 @@ describe('sqlite upsert: a conflict keeps @CreatedAt and stamps @UpdatedAt', fun
   it('an instance that writes nothing but its key and timestamps does nothing on conflict', async () => {
     const sent = await sqlOf(() => new TsStamp({ Id: 1 }).insert(InsertBehaviour.InsertOrUpdate));
 
-    expect(sent).to.deep.eq(['INSERT INTO `ts_stamp` (`Id`,`CreatedAt`,`UpdatedAt`) VALUES (?,?,NULL) ON CONFLICT(`Id`) DO NOTHING RETURNING *;']);
+    expect(sent).to.deep.eq(['INSERT INTO `ts_stamp` (`Id`,`CreatedAt`,`UpdatedAt`) VALUES (?,?,NULL) ON CONFLICT (`Id`) DO NOTHING RETURNING *']);
     expect(await rows('ts_stamp')).to.deep.eq([{ Id: 1, CreatedAt: CREATED, UpdatedAt: UPDATED }]);
   });
 

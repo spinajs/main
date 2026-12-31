@@ -18,7 +18,6 @@ export interface RebacConfig {
 class Unsupported extends Error {}
 
 const REBAC_CAVEAT_ROOTS = ['env.', 'principal.'];
-const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 /**
  * The `authz.rebac` namespaces, permissions and caveats of an IR (the import side of G19). ReBAC has no wildcards,
@@ -39,7 +38,7 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
         problems.push(`${type}#${rel}: ReBAC reads the principal alone, not its companions (companionsHold)`);
         narrowed.add(`${type}#${rel}`);
       }
-      if (!own(def.permissions, rel)) (ns.relations ??= {})[rel] = allowedOf(`${type}#${rel}`, r.allowed, ir, out, narrowed);
+      if (!Object.hasOwn(def.permissions, rel)) (ns.relations ??= {})[rel] = allowedOf(`${type}#${rel}`, r.allowed, ir, out, narrowed);
     }
     out.namespaces[name(type)] = ns;
   }
@@ -49,7 +48,7 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
       try {
         const subtracted = reach.subtracted(type, rw);
         if (subtracted !== undefined) throw new Unsupported(`subtracts ${subtracted}, which lost subject types: it would grant more than the model`);
-        (out.namespaces[name(type)].permissions ??= {})[perm] = rebacRewrite(rw, own(def.relations, perm));
+        (out.namespaces[name(type)].permissions ??= {})[perm] = rebacRewrite(rw, Object.hasOwn(def.relations, perm));
       } catch (e) {
         if (!(e instanceof Unsupported)) throw e;
         problems.push(`${type}#${perm}: ${e.message}`);
@@ -97,8 +96,8 @@ function heldCaveats(ir: PolicyIR, problems: string[]): Record<string, CaveatDef
 
 function unheld(s: ParsedSubjectType, text: string, ir: PolicyIR, held: Readonly<Record<string, CaveatDef>>): string | undefined {
   if (s.wildcard) return `ReBAC holds no wildcard subject ${text}`;
-  if (s.caveat === undefined || own(held, s.caveat)) return undefined;
-  return `${text} needs caveat ${s.caveat}, which ${own(ir.caveats, s.caveat) ? 'ReBAC cannot hold' : 'the model does not define'}`;
+  if (s.caveat === undefined || Object.hasOwn(held, s.caveat)) return undefined;
+  return `${text} needs caveat ${s.caveat}, which ${Object.hasOwn(ir.caveats, s.caveat) ? 'ReBAC cannot hold' : 'the model does not define'}`;
 }
 
 /** Which relation that lost subject types a rewrite reaches, through computed names, subject sets and arrows. */
@@ -146,13 +145,13 @@ class Reach {
       const hit = s.relation === undefined ? undefined : this.name(s.type, s.relation, seen);
       if (hit !== undefined) return hit;
     }
-    const def = own(this.ir.types, type) ? this.ir.types[type] : undefined;
-    return def !== undefined && own(def.permissions, name) ? this.rewrite(type, def.permissions[name], seen) : undefined;
+    const def = Object.hasOwn(this.ir.types, type) ? this.ir.types[type] : undefined;
+    return def !== undefined && Object.hasOwn(def.permissions, name) ? this.rewrite(type, def.permissions[name], seen) : undefined;
   }
 
   private subjects(type: string, relation: string): ParsedSubjectType[] {
-    const def = own(this.ir.types, type) ? this.ir.types[type] : undefined;
-    return def !== undefined && own(def.relations, relation) ? def.relations[relation].allowed.map(parseSubjectTypeRef) : [];
+    const def = Object.hasOwn(this.ir.types, type) ? this.ir.types[type] : undefined;
+    return def !== undefined && Object.hasOwn(def.relations, relation) ? def.relations[relation].allowed.map(parseSubjectTypeRef) : [];
   }
 }
 

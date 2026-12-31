@@ -1,6 +1,6 @@
 # Send spans to a backend or the console
 
-Spans leave the process through span processors attached to the hub of `@spinajs/tracing`. Attach one and every span starts recording: the framework's and yours. This recipe prints spans to the console in development and stamps an attribute on every span with an enricher. For OTLP export to a tracing backend, use [`@spinajs/telemetry-otel`](../../telemetry-otel/README.md), which attaches its processor the same way.
+Spans leave the process through span processors attached to the hub of `@spinajs/tracing`. Attach one that is not an enricher, and the sampler decides which spans are recorded, the framework's and yours. This recipe prints spans to the console in development and stamps an attribute on every span with an enricher. For OTLP export to a tracing backend, use [`@spinajs/telemetry-otel`](../../telemetry-otel/README.md), which attaches its processor the same way.
 
 ## When to use
 
@@ -16,7 +16,7 @@ Spans leave the process through span processors attached to the hub of `@spinajs
 ## Steps
 
 1. Write a bootstrapper. The hub exists only once the configuration resolved, so attach when `Configuration` resolves, or at once if it already did.
-2. Take the hub from `tracingState()`. Call `ensureTracing(readTracingOptions(configuration))` first when tracing has not started yet: your bootstrapper may run before `TracingBootstrapper`. It is idempotent.
+2. Take the hub from `ensure()` of the `Tracing` service. It starts tracing when that has not happened yet: your bootstrapper may run before `TracingBootstrapper`.
 3. Add each processor with `hub.add(processor, options?)`. Pass `{ enricher: true }` for a processor that only sets attributes.
 4. Keep the function `add()` returns. Calling it detaches the processor, flushes it and shuts it down.
 
@@ -26,7 +26,7 @@ import { ConsoleSpanExporter, ReadableSpan, SimpleSpanProcessor, Span, SpanProce
 import { Configuration } from '@spinajs/configuration';
 import { Autoinject, Bootstrapper, Container, DI, Injectable } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { ensureTracing, readTracingOptions, tracingState } from '@spinajs/tracing';
+import { Tracing } from '@spinajs/tracing';
 
 /** Sets the deployment slot on every span when it starts. */
 class DeploymentSlotProcessor implements SpanProcessor {
@@ -49,39 +49,37 @@ class DeploymentSlotProcessor implements SpanProcessor {
 
 const detachers: (() => Promise<void>)[] = [];
 
-function attach(configuration: Configuration): void {
-  const state = tracingState().owner === 'none' ? ensureTracing(readTracingOptions(configuration)) : tracingState();
-  if (!state.hub) {
-    // owner 'external': add processors to that SDK instead; 'none': tracing.enabled is false
-    return;
-  }
-
-  detachers.push(state.hub.add(new DeploymentSlotProcessor(process.env.DEPLOYMENT_SLOT ?? 'blue'), { enricher: true }));
-  if (process.env.NODE_ENV === 'development') {
-    detachers.push(state.hub.add(new SimpleSpanProcessor(new ConsoleSpanExporter())));
-  }
-}
-
 @Injectable(Bootstrapper)
 export class SpanExportBootstrapper extends Bootstrapper {
   @Autoinject(Container)
   protected Container!: IContainer;
 
   public bootstrap(): void {
-    const configuration = this.Container.isResolved(Configuration) ? this.Container.get(Configuration) : null;
-    if (configuration) {
-      attach(configuration);
+    // false: the configuration of this container, not of a parent
+    if (this.Container.isResolved(Configuration, false)) {
+      this.attach();
       return;
     }
-    this.Container.once('di.resolved.Configuration', (_container: unknown, resolved: unknown) => {
-      attach(resolved as Configuration);
-    });
+    this.Container.once('di.resolved.Configuration', () => this.attach());
+  }
+
+  private attach(): void {
+    const { hub } = this.Container.resolve(Tracing).ensure();
+    if (!hub) {
+      // owner 'external': add processors to that SDK instead; 'none': tracing.enabled is false
+      return;
+    }
+
+    detachers.push(hub.add(new DeploymentSlotProcessor(process.env.DEPLOYMENT_SLOT ?? 'blue'), { enricher: true }));
+    if (process.env.NODE_ENV === 'development') {
+      detachers.push(hub.add(new SimpleSpanProcessor(new ConsoleSpanExporter())));
+    }
   }
 }
 
 export async function shutdown(): Promise<void> {
-  // Flushes what the processors still buffer before the process exits.
-  await Promise.all(detachers.splice(0).map((detach) => detach()));
+  // Flushes what the processors still buffer. A detach rejects when its backend is down; the shutdown goes on.
+  await Promise.allSettled(detachers.splice(0).map((detach) => detach()));
   await DI.dispose();
 }
 ```
@@ -91,9 +89,9 @@ export async function shutdown(): Promise<void> {
 1. The provider of `@spinajs/tracing` has one processor, `SpanProcessorHub`. The hub forwards `onStart`, `onEnd`, `forceFlush` and `shutdown` to the processors attached to it.
 2. Enrichers run first, then the other processors (sinks), each group in the order it was added.
 3. While no sink is attached, `HubSampler` records nothing. An enricher alone does not change that: importing an enricher keeps the cheap id-only mode. The first sink turns recording on, and the configured sampler decides from then on.
-4. A processor that throws in `onStart`, `onEnding` or `onEnd` is logged through the OpenTelemetry `diag` logger; the other processors still run and the request does not fail.
+4. A processor that throws in `onStart`, `onEnding` or `onEnd` is reported to the OpenTelemetry `diag` logger, which prints nothing until you call `diag.setLogger()`; the other processors still run and the request does not fail.
 5. `forceFlush()` and `shutdown()` of the hub call every processor, then rethrow the first failure.
-6. The detach function takes the processor off the hub, then calls its `forceFlush()` and `shutdown()`. A second call does nothing.
+6. The detach function takes the processor off the hub, then calls its `forceFlush()` and `shutdown()`, and rejects when one of them fails. A second call does nothing.
 
 `hub.size` counts every attached processor; `hub.recording` is `true` while at least one sink is attached.
 
@@ -113,6 +111,7 @@ export async function shutdown(): Promise<void> {
 
 ## See also
 
+- [Tracer provider, sampling and span processors](../02-provider-sampling-and-processors.md)
 - [Configure tracing: service name and sampling](02-configure-tracing.md)
 - [Assert spans in tests](05-test-spans.md)
 - [`@spinajs/telemetry-otel` span processors](../../telemetry-otel/03-span-processors.md)

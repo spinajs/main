@@ -1,9 +1,9 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, HasMany, Model, ModelBase, Orm, Primary, Recursive, Relation } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import 'mocha';
 import pg from 'pg';
 import * as sinon from 'sinon';
@@ -18,21 +18,16 @@ const CONNECTION = 'pg-recursive-cte-columns';
 const TABLE_COLUMNS = ['Id', 'Name', 'parent_id'];
 
 class RecursiveColumnsPgConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: {
-          StrictTableCheck: false,
-          MigrationCheck: 'off',
-          Migration: { Startup: false },
-          Connections: [{ Driver: 'orm-driver-postgres', Name: CONNECTION, ...PG_SERVER, Database: DATABASE, Options: { Schema: SCHEMA } }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        StrictTableCheck: false,
+        MigrationCheck: 'off',
+        Migration: { Startup: false },
+        Connections: [{ Driver: 'orm-driver-postgres', Name: CONNECTION, ...PG_SERVER, Database: DATABASE, Options: { Schema: SCHEMA } }],
       },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+    };
   }
 }
 

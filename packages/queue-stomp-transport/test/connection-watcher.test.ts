@@ -13,6 +13,7 @@ import Stomp from '@stomp/stompjs';
 import { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const RECONNECT_DELAY = 50;
 const WATCH = 300;
@@ -74,9 +75,8 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function options(port: number, connectionTimeout = WATCH): IQueueConnectionOptions {
-  return {
+  return connectionOptions({
     name: NAME,
-    service: 'StompQueueClient',
     host: `ws://127.0.0.1:${port}/stomp`,
     login: 'made-up-user',
     password: 'made-up-passcode',
@@ -84,7 +84,7 @@ function options(port: number, connectionTimeout = WATCH): IQueueConnectionOptio
     connectionTimeout,
     heartbeatIncoming: 0,
     heartbeatOutgoing: 0,
-  };
+  });
 }
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

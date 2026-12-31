@@ -56,7 +56,8 @@ export async function forEachTenant(fn: (tenant: TenantRecord) => Promise<void>,
         if (!states.includes(tenant.state)) continue;
         total += 1;
         try {
-          services.settings.remember(tenant);
+          // The list comes in pages, so its record can be minutes old.
+          await services.settings.load(tenant.id);
           await runInTenant(tenant.id, () => fn(tenant));
         } catch (error) {
           failed.push({ tenant: tenant.id, error });

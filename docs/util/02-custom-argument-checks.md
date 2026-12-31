@@ -7,7 +7,7 @@ A check is a plain function `(arg, name) => any`. Any function with that signatu
 1. `_check_arg` calls your check with the current value and the field name.
 2. Return the value to pass it on unchanged, or return a new value to transform it.
 3. Throw `InvalidArgument(message, name, errorCode)` to fail. `_try_check_arg` turns only `InvalidArgument` into `[false, error]`; any other error escapes it.
-4. A check factory (a function that returns a check) lets the check take parameters, as `_min(5)` does.
+4. A check factory (a function that returns a check) lets the check take parameters, as `_gte(5)` does.
 
 There are three levels of reuse, from least to most code:
 

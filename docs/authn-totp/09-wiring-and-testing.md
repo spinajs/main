@@ -16,8 +16,7 @@
 | `options` | `TotpOptions` | `authn.mfa.totp` |
 | `identities` | `IdentityStore \| null`; `null` means none | the registered `IdentityStore`, else none |
 
-3. It checks `options` against the floor (`digits` 6 to 10, `period` 1 to 300, `window` 0 to 10, `recoveryCodes` 0 to 100, all integers) and throws `InvalidOption` otherwise.
-4. Without an `IdentityStore`, the `otpauth://` label is `id.id` instead of the email or name.
+3. Without an `IdentityStore`, the `otpauth://` label is `id.id` instead of the email or name.
 
 ### `TotpService(deps?: TotpServiceDeps)`
 

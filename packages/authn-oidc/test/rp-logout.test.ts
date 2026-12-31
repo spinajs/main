@@ -14,7 +14,8 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { FAKE_CLIENT_ID, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { ORIGIN, SESSION_COOKIE, world } from './support/world.js';
 import type { WorldOptions } from './support/world.js';
-import { configurationViolations, disposeTestApps, fakeContainer, readingFrom } from '@spinajs/testing';
+import { configurationViolations, disposeTestApps, fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const END = `${FAKE_ISSUER}/protocol/openid-connect/logout`;
 const STRATEGY = 'oidc:corp';
@@ -161,7 +162,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
 
   describe('OidcLogoutExtension', () => {
     const extensionFor = (w: World, trust: { own?: unknown; shared?: unknown; publicOrigin?: string } = {}): OidcLogoutExtension => {
-      const ext = readingFrom(new OidcLogoutExtension(), fakeContainer({ 'authn.http.trustProxy': trust.own ?? null, 'http.trustProxy': trust.shared ?? null, 'authn.http.publicOrigin': trust.publicOrigin ?? null }));
+      const ext = bindConfigurationContainer(new OidcLogoutExtension(), fakeContainer({ 'authn.http.trustProxy': trust.own ?? null, 'http.trustProxy': trust.shared ?? null, 'authn.http.publicOrigin': trust.publicOrigin ?? null }));
       Object.defineProperty(ext, 'Providers', { value: { strategies: () => new Map([[w.name, w.strategy]]) } });
       return ext;
     };
@@ -178,7 +179,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
         return parseTrustProxy(['203.0.113.0/24'], 'test');
       }
     }
-    const appRealIp = (): AppRealIp => readingFrom(new AppRealIp(), fakeContainer({ 'authn.http.trustProxy': 0, 'http.trustProxy': null }));
+    const appRealIp = (): AppRealIp => bindConfigurationContainer(new AppRealIp(), fakeContainer({ 'authn.http.trustProxy': 0, 'http.trustProxy': null }));
 
     it('is registered as an AuthnLogoutExtension', () => {
       expect((DI.getRegisteredTypes(AuthnLogoutExtension) ?? []).map((t) => t.name)).to.include('OidcLogoutExtension');

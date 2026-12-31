@@ -42,6 +42,39 @@ export class CustomersWidenName_2026_12_16_00_00_00 extends OrmMigration {
 }
 ```
 
+## Exit codes
+
+| Result | Exit code |
+| --- | --- |
+| File written, DDL printed, or no difference (`No schema changes on connection <name>.`, also with `--sql`) | `0` |
+| `--check` with no difference (prints nothing) | `0` |
+| `--check` with at least one difference | `1` |
+| An error diagnostic: `MIG001`, `MIG006` or `MIG008` | `1` |
+| An invalid name or connection name, an unknown connection or package, a manifest that cannot be read, a file name already used in the same second (`IOFail`), a connection error | `-1` (255 on POSIX) |
+
+`--check` prints one line per difference, `<kind> <table>: <reason>`, with `DESTRUCTIVE` in front of a step that can lose data. After a file is written, each destructive step is listed on stderr as `commented out: ...`, or as `written: ...` with `--allow-destructive`.
+
+## Running it from code
+
+`MigrateDiffCommand` is a DI class: `execute(name, options)` takes the name prefix and `IMigrateDiffCommandOptions`, whose fields are the options above in camel case (`allowDestructive`, `excludePackage`). It writes the file and returns nothing. For the changes themselves, use the functions of [Schema diff](../orm/19-schema-diff.md#api), or override the `diff()` and `write()` hooks; see [Customizing commands](08-customizing-commands.md#hooks-per-command).
+
+This subclass ignores one table a legacy application owns:
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { MigrateDiffCommand } from '@spinajs/orm-cli';
+
+class ScopedMigrateDiffCommand extends MigrateDiffCommand {
+  protected async diff(...args: Parameters<MigrateDiffCommand['diff']>): ReturnType<MigrateDiffCommand['diff']> {
+    const { driver, changes } = await super.diff(...args);
+    return { driver, changes: changes.filter((c) => c.table !== 'legacy_customers') };
+  }
+}
+
+// In your own CLI entry point, before `DI.resolve(Cli)`:
+DI.register(ScopedMigrateDiffCommand).as(MigrateDiffCommand);
+```
+
 ## Models of packages the app does not use
 
 The manifest lists the models of every package reachable through the app's dependencies, including packages the app never imports (a scheduler package a dependency ships, for example). Their tables then come out as `createTable` lines. The manifest records which package declares each model, but not which packages the app imports, so name them:
@@ -52,3 +85,9 @@ spinajs migrate-diff --check --package @spinajs/users,@spinajs/teams
 ```
 
 `--package` keeps the app's own models and those of the named packages; `--exclude-package` drops the named ones, and wins when a package is in both. A table counts while any model of a counted package maps to it, columns included. The same filter applies to the `--base` manifest, so the table of an excluded package is never dropped; neither is a table the filter left out that a current model still maps, whichever package mapped it in `--base`. Names are checked against the current manifest only: a name it does not list (neither the app nor one of its packages) stops the command with `Unknown package …`, even when the `--base` manifest lists it.
+
+## Related
+
+- [Schema diff](../orm/19-schema-diff.md): what is compared, and the functions behind this command.
+- [Applying migrations](01-applying-migrations.md): run the generated file.
+- [Generate a migration from your model changes](recipes/03-generate-a-migration-from-models.md): the steps, with the CI check.

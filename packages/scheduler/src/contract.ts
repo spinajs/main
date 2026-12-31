@@ -422,6 +422,4 @@ export function formatSseEvent(target: SubscribeTarget, e: RunEvent): string {
   return `id: ${sseEventId(target, e)}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
 }
 
-export const SCHEDULER_SSE_HEARTBEAT_MS = 15000;
-
 export const SCHEDULER_PERMISSIONS = { read: 'scheduler:read', run: 'scheduler:run', manage: 'scheduler:manage' } as const;

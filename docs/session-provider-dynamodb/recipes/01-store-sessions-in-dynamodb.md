@@ -88,7 +88,7 @@ export async function signOutOtherDevices(userUuid: string, current: SessionHand
 
 ## How it works
 
-- `@AutoinjectService` picks the `SessionProvider` class whose name equals `authn.session.service`. DI then awaits `resolve()`, which builds a `DynamoDBClient` from `authn.session.aws.config`, describes the table, creates it when it is missing and turns TTL on when it is off. See [Client and table provisioning](../02-client-and-table-provisioning.md).
+- `@AutoinjectService` picks the `SessionProvider` class whose name equals `authn.session.service`. DI then awaits `resolve()`, which builds a `DynamoDBClient` from `authn.session.aws.config`, creates the table when it is missing and turns TTL on when it is off. See [Client and table provisioning](../02-client-and-table-provisioning.md).
 - Each session is one item keyed by `SessionId`, the sha256 of the raw cookie id; the raw id never reaches DynamoDB. `Expiration` holds epoch seconds, the unit DynamoDB TTL reads.
 - Every `GetItem` and `Scan` is strongly consistent, so a revocation on one instance is seen by the next read on any other.
 - TTL deletion is eventual, so the store checks `Expiration` itself on every read: a session ends on time even while its item still exists, and also on DynamoDB Local.
@@ -98,18 +98,15 @@ The item layout and every store operation are in [DynamoDB session store](../01-
 
 ## Variations
 
-- **Client settings from a file.** `authn.session.aws.configPath` names a JSON file with a client config, read once on boot, for example a mounted secret. It is merged over `authn.session.aws.config`, and the file wins on a clash.
-- **Capacity of a table the store creates.** `authn.session.aws.readCapacityUnits` and `writeCapacityUnits` (default `10` each) apply only at creation; the store never changes an existing table.
-- **An on-demand table, retries or slow-call logging.** Subclass the store and override `createSessionTable` or `createClient`; see [Table hooks](../02-client-and-table-provisioning.md#table-hooks-custom-implementation) and [Client factory](../02-client-and-table-provisioning.md#client-factory-custom-implementation).
-- **A large table.** `listBySubject` and `deleteBySubject` scan the whole table. Override `matching()` to query a secondary index instead; see [Subject lookup](../03-subject-lookup.md).
-- **No table creation from the app.** Create the table with infrastructure code and give the role only the actions it uses: [Provision the session table with least-privilege IAM](02-provision-the-table-with-least-privilege-iam.md).
+- **Retries or slow-call logging.** Plain client options go into `authn.session.aws.config`, for example `maxAttempts: 5`. For middleware, subclass the store and override `createClient`; see [Client factory](../02-client-and-table-provisioning.md#client-factory-custom-implementation).
+- **A large table.** `listBySubject`, `deleteBySubject`, `deleteByExternalKey` and `deleteByTenant` scan the whole table. Override `matching()`, and `deleteMatching()` for the last two, to query a secondary index instead; see [Subject lookup](../03-subject-lookup.md).
+- **No table creation from the app.** Create the table with infrastructure code, set `authn.session.aws.createTable` to `false` and give the role only the actions it uses: [Provision the session table with least-privilege IAM](02-provision-the-table-with-least-privilege-iam.md).
 
 ## Pitfalls
 
 - **Forgetting `authn.session.service`.** The shipped default is `MemorySessionStore`, and the boot refuses it outside development and test. Importing the package does not select it.
 - **Access keys in a config file on AWS.** Long-lived keys leak with the file. Leave `credentials` out and let the role sign.
 - **One table for several environments.** `truncate()` empties the whole table, and a test run would sign out production users. Name a table per environment.
-- **The same key in `config` and in the `configPath` file.** The file wins without a warning. Keep one source per key.
 - **Large session data.** A DynamoDB item holds at most 400 KB, and `Data` keeps everything written with `SessionIssuer.set()`. Store ids, not documents.
 - **Calling the store with a cookie id.** Items are keyed by the hash of the id, so `store.delete(rawId)` finds nothing. Revoke through `SessionIssuer`.
 

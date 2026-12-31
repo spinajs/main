@@ -1,40 +1,42 @@
-import { CacheService, stampBumps } from '@spinajs/cache';
-import { DI } from '@spinajs/di';
+import { CACHE_METRICS, CacheService } from '@spinajs/cache';
+import { Injectable, LazyInject, Singleton } from '@spinajs/di';
+import { Log, Logger, Perf } from '@spinajs/log-common';
+import { MessageBus } from '@spinajs/message-bus';
 import type { OrmDriver } from '@spinajs/orm';
+import { DbMessageTransport } from './db-message-transport.js';
 import { CacheTagLogWriteFailed } from './errors.js';
-import { cacheFailed } from './log.js';
-import { recentBumps } from './recent.js';
-import { TransactionalTagBus } from './transactional-tag-bus.js';
 
-/** Hands the tags of a write on `driver` to the cache after its transaction commits. Throws only CacheTagLogWriteFailed. */
-export async function publishWriteTags(driver: OrmDriver, tags: readonly string[]): Promise<void> {
-  if (tags.length === 0) return;
-  try {
-    const service = await DI.resolve(CacheService);
-    // Watched before the bump is delivered back: a first watch on a cached read would miss it, or wipe it as the bumps of an older app.
-    recentBumps.watch(service);
-    const bus = service.bus;
-    if (bus instanceof TransactionalTagBus) {
-      const bumps = stampBumps(tags);
-      await bus.publishIn(driver, bumps);
-      // A bus hands a delivery to its subscribers without waiting for them. Applied here once more and awaited, in the
-      // same commit queue, so the bumps are in this process's stores before the write, or its transaction(), returns.
-      await driver.Transactions.afterCommit(() => service.apply(bumps));
-      return;
+/** Sends the tags of a write over the message bus: in the write's transaction where the transport can, else after its commit. */
+@Singleton()
+@Injectable()
+export class WriteTagPublisher {
+  // Lazy: this service sits in the root, which has no Configuration for a cache when the application is in a child container.
+  @LazyInject(CacheService)
+  protected Cache: CacheService | Promise<CacheService>;
+
+  @Logger('cache')
+  protected Log: Log;
+
+  /** Throws only CacheTagLogWriteFailed. */
+  public async publish(driver: OrmDriver, tags: readonly string[]): Promise<void> {
+    if (tags.length === 0) return;
+    if (driver === undefined) return (await this.Cache).invalidate(tags);
+    try {
+      // The bus of the Orm that made the write: the ORM resolves its middlewares, and so this service, from the root.
+      const bus = driver.Container.resolve(MessageBus);
+      const transport = await bus.transport();
+      if (transport instanceof DbMessageTransport) await bus.publishThrough(transport.on(driver), tags);
+      // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
+      else await driver.Transactions.afterCommit(async () => (await driver.Container.resolve(CacheService)).invalidate(tags));
+    } catch (error) {
+      if (error instanceof CacheTagLogWriteFailed) throw error;
+      this.failed(error);
     }
-    // Dropped by a rollback and by the rollback of a savepoint it was queued in; at once outside a transaction.
-    await driver.Transactions.afterCommit(() => service.invalidate(tags));
-  } catch (error) {
-    if (error instanceof CacheTagLogWriteFailed) throw error;
-    cacheFailed(undefined, 'publish', error);
   }
-}
 
-/** `publishWriteTags` on the connection the tags belong to; with no Orm, an invalidation of this process's caches. */
-export async function publishTags(driver: OrmDriver | undefined, tags: readonly string[]): Promise<void> {
-  if (driver !== undefined) {
-    await publishWriteTags(driver, tags);
-    return;
+  /** Counts and logs an invalidation that could not be worked out or sent; the write stands. */
+  public failed(error: unknown): void {
+    Perf.count(CACHE_METRICS.error, 1, { layer: 'orm', op: 'publish' });
+    this.Log.warn({ op: 'publish', error }, 'cache-orm: publish failed; entries that read the written rows may stay until their TTL');
   }
-  await (await DI.resolve(CacheService)).invalidate(tags);
 }

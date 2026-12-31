@@ -14,14 +14,15 @@ export interface ICloudfrontUrlSignerOptions {
 }
 
 
+/** The options of `fsS3` after `checkOptions(fsS3, entry)`, which fills the defaults. */
 export interface IS3Config {
     bucket: string;
     name: string;
 
-    createBucketIfNotExists?: boolean;
+    createBucketIfNotExists: boolean;
 
     /** `false` for a store that refuses `If-Match` on DeleteObject: move() then deletes its source unconditionally. */
-    conditionalDelete?: boolean;
+    conditionalDelete: boolean;
 
     signer?: {
         service: string;
@@ -54,8 +55,9 @@ export abstract class S3UrlSigner {
      * 
      * @param path url path to access / sign
      * @param until link valid until ? if null valid for 15 minutes
+     * @param disposition `Content-Disposition` the download answers with; CloudFront signers ignore it
      */
-    public abstract sign(path: string, until?: DateTime): Promise<string>;
+    public abstract sign(path: string, until?: DateTime, disposition?: string): Promise<string>;
 }
 
 export abstract class CloudFrontUrlSigner {

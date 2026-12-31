@@ -1,67 +1,54 @@
 import type { CredentialChange } from '@spinajs/authn/contracts';
-import type { TagBus, TagBump } from '@spinajs/cache';
-import { InProcessTagBus } from '@spinajs/cache';
-import { TagBusCredentialChangeBus } from '../../src/index.js';
-import type { TagTransport } from '../../src/index.js';
+import { Container } from '@spinajs/di';
+import { FakeTransport, ProcessBus } from '@spinajs/message-bus/testing';
+import type { FakeWire } from '@spinajs/message-bus/testing';
+import { MessageBusCredentialChangeBus } from '../../src/index.js';
 
-/** One process of a test: a bus over a tag bus the nodes share, with what it heard, applied and reported recorded. */
-export class Node extends TagBusCredentialChangeBus {
+type LogLine = Record<string, unknown> & { readonly error: unknown };
+
+function recordLog(target: object, lines: string[]): void {
+  const error = (vars: LogLine, text: string): void => {
+    const message = text.replace(/\$\{(\w+)\}/g, (_match, name: string) => String(vars[name]));
+    lines.push(`${message}: ${vars.error instanceof Error ? vars.error.message : 'not an Error'}`);
+  };
+  Object.defineProperty(target, 'Log', { value: { error } });
+}
+
+/** One process of a test: a credential bus on a message bus of its own. `applied` is what a cache of this process drops. */
+export class Node extends MessageBusCredentialChangeBus {
   public readonly heard: CredentialChange[] = [];
   public readonly applied: string[] = [];
   public readonly reports: string[] = [];
+  private readonly own: ProcessBus;
 
-  constructor(
-    private readonly shared: TagBus,
-    private failures = 0,
-  ) {
+  constructor(transport: FakeTransport) {
     super();
-    this.retryMs = 5;
+    // An empty container: the CacheService that `@spinajs/cache` registers would start with the bus and need a configuration.
+    this.own = new ProcessBus(transport, new Container());
+    this.Bus = this.own;
+    recordLog(this, this.reports);
+    recordLog(this.own, this.reports);
+    this.own.subscribe(
+      ({ tags }) => this.applied.push(...tags),
+      () => undefined,
+    );
     this.subscribe((change) => this.heard.push(change));
   }
 
-  public ready(): Promise<unknown> {
-    return this.connect();
+  /** Resolves once this process hears the others. */
+  public ready(): Promise<void> {
+    return this.own.live();
   }
 
-  protected transport(): Promise<TagTransport> {
-    if (this.failures > 0) {
-      this.failures -= 1;
-      return Promise.reject(new Error('the cache is not started'));
-    }
-    return Promise.resolve({
-      bus: this.shared,
-      apply: (bumps: readonly TagBump[]) => {
-        this.applied.push(...bumps.map((bump) => bump.tag));
-        return Promise.resolve();
-      },
-    });
-  }
-
-  protected report(error: unknown, message: string): void {
-    this.reports.push(`${message}: ${error instanceof Error ? error.message : 'not an Error'}`);
+  public dispose(): Promise<void> {
+    return this.own.dispose();
   }
 }
 
-/** Two processes on one tag bus, both listening; what they heard while connecting is forgotten. */
-export async function pair(shared: TagBus): Promise<readonly [Node, Node]> {
-  const nodes = [new Node(shared), new Node(shared)] as const;
+/** Two processes on one wire, both listening; what they heard while connecting is forgotten. */
+export async function pair(wire: FakeWire): Promise<readonly [Node, Node]> {
+  const nodes = [new Node(new FakeTransport(wire)), new Node(new FakeTransport(wire))] as const;
   await Promise.all(nodes.map((node) => node.ready()));
   for (const node of nodes) node.heard.splice(0);
   return nodes;
-}
-
-/** A tag bus that can lose deliveries: the test reports the gap. */
-export class GapBus extends InProcessTagBus {
-  public readonly gaps = new Set<() => void>();
-
-  public onGap(fn: () => void): () => void {
-    this.gaps.add(fn);
-    return () => {
-      this.gaps.delete(fn);
-    };
-  }
-
-  public gap(): void {
-    for (const fn of [...this.gaps]) fn();
-  }
 }

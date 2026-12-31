@@ -1,6 +1,6 @@
 # The `require-accessible` rule
 
-`@spinajs/authz/require-accessible` reports a multi-row read of an `@AccessResource` model that runs without `.accessible(permission)`, `.unscoped(reason)` or an enclosing `runAs(SYSTEM, reason)`. Rule type: `problem`. It needs type information. It is the edit-time twin of the `@spinajs/authz-orm` runtime guard.
+`@spinajs/authz/require-accessible` reports a multi-row read of an `@AccessResource` model that runs without `.accessible(permission)`, `.unscoped(reason)` or an enclosing `runAs(SYSTEM, reason)`. Rule type: `problem`. It needs type information. `configs.recommended` sets it to `error`. It is the edit-time twin of the `@spinajs/authz-orm` runtime guard.
 
 **Why it matters.** `@spinajs/authz-orm` never filters a query on its own. A select without `.accessible()` returns every matching row, whatever the caller may read. The run-time guard throws only in the `test` env, warns in `development` and is off in production ([The runtime guard](../authz-orm/07-runtime-guard.md)). The rule catches the leak in the editor and in CI, before it reaches production.
 

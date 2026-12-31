@@ -3,9 +3,7 @@ import { HTTP_STATUS_CODE, HttpAcceptHeaders, DataTransformer, IResponseOptions 
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
-import _ from 'lodash';
 import * as randomstring from 'randomstring';
-import { __translate, __translateH, __translateL, __translateNumber } from '@spinajs/intl';
 import { Templates } from '@spinajs/templates';
 import { getFs } from '@spinajs/fs';
 // NOTE: import the exception, not the `ServerError` *response* from './index.js'.
@@ -18,12 +16,12 @@ import { UnexpectedServerError } from '@spinajs/exceptions';
 import * as cs from 'cookie-signature';
 import { loadedFastXmlParser, loadXmlBuilder } from './lazy-modules.js';
 import { FIELD_NAME_PATTERN, strictHeader } from './headers.js';
+import { mergeVary } from './caching.js';
 import { isProblem, PROBLEM_CONTENT_TYPE } from './problem.js';
 import { DeferredCapture, capturedJsonReply, responseCaptureOf } from './response-capture.js';
 import type { CapturedJsonReply } from './response-capture.js';
 
 const TRANSFORMER_HEADER_MAX_LENGTH = 256;
-// RFC 9110 token: only such a name is repeated back in the 400 for an unknown transformer.
 
 export function _setCoockies(res: express.Response, options?: IResponseOptions) {
   const cfg = DI.get(Configuration);
@@ -34,7 +32,7 @@ export function _setCoockies(res: express.Response, options?: IResponseOptions) 
 
 
   // default coockie optiosn set in config for all cockies
-  const opt = cfg.get<express.CookieOptions>('http.cookie.options', {});
+  const opt = cfg.get<express.CookieOptions>('http.cookie.options');
 
   options?.Coockies?.forEach((c) => {
     let cookieValue = c.Value;
@@ -48,6 +46,9 @@ export function _setCoockies(res: express.Response, options?: IResponseOptions) 
       ...opt,
       ...c.Options,
 
+      // browsers refuse a __Host- cookie with a Domain
+      ...(c.Name.startsWith('__Host-') ? { domain: undefined } : {}),
+
       // signed above in express's `s:` format: res.cookie's own signing throws without req.secret (a secretless parser)
       ...{
         signed: false,
@@ -58,7 +59,8 @@ export function _setCoockies(res: express.Response, options?: IResponseOptions) 
 
 export function _setHeaders(res: express.Response, options?: IResponseOptions) {
   options?.Headers?.forEach((c) => {
-    res.setHeader(c.Name, c.Value);
+    // joined, not replaced: CORS and the onAfter hooks put their fields on res
+    res.setHeader(c.Name, c.Name.toLowerCase() === 'vary' ? mergeVary(res.getHeader('Vary'), c.Value).join(', ') : c.Value);
   });
 }
 
@@ -190,9 +192,9 @@ export function xmlResponse(model: any, options?: IResponseOptions, xmlOptions?:
 
 /**
  * Last resort when no template can answer, for example `serverError.pug` missing from a build that skipped
- * copy-static: `http.FatalTemplate` for an HTML client, plain text otherwise.
+ * copy-static: `http.FatalTemplate`, or plain text when that is empty.
  */
-function sendFatalPage(req: express.Request, res: express.Response, failure: Record<string, unknown>): void {
+function sendFatalPage(res: express.Response, failure: Record<string, unknown>): void {
   const ticket = randomstring.generate(7);
   DI.resolve(Log, ['http']).error({ ...failure, ticket }, 'No html template could answer, sent the fatal page, ticket: ${ticket}');
 
@@ -204,7 +206,7 @@ function sendFatalPage(req: express.Request, res: express.Response, failure: Rec
   const fatalTemplate = DI.get(Configuration)?.get<string>('http.FatalTemplate');
   res.status(HTTP_STATUS_CODE.INTERNAL_ERROR);
 
-  if (fatalTemplate && req.accepts('html')) {
+  if (fatalTemplate) {
     res.set('Content-Type', 'text/html');
     res.send(fatalTemplate.replace('{ticket}', ticket));
   } else {
@@ -223,25 +225,11 @@ function sendFatalPage(req: express.Request, res: express.Response, failure: Rec
 export function htmlResponse(file: string, model: any, options?: IResponseOptions) {
   return (req: express.Request, res: express.Response) => {
     if (!req.accepts('html')) {
-      const f = getFs('__fs_http_response_templates__');
-      f.download('serverError.pug')
-        .then((file) => {
-          httpResponse(
-            {
-              error: {
-                message: 'invalid request content type',
-                code: 400,
-              },
-            },
-            file,
-            {
-              ...options,
-              StatusCode: HTTP_STATUS_CODE.BAD_REQUEST,
-            },
-          )(req, res);
-        })
-        .catch((err) => sendFatalPage(req, res, { error: err, file: 'serverError.pug' }));
-
+      // never rendered: the client refused HTML
+      httpResponse({ error: { message: 'invalid request content type', code: 400 } }, 'serverError.pug', {
+        ...options,
+        StatusCode: HTTP_STATUS_CODE.BAD_REQUEST,
+      })(req, res);
       return;
     }
 
@@ -258,7 +246,7 @@ export function htmlResponse(file: string, model: any, options?: IResponseOption
         .then(() => {
           DI.resolve(Log, ['http']).warn({ error: err, file }, 'Cannot render html file ${file}');
         })
-        .catch((err2) => sendFatalPage(req, res, { error: err2, originalError: err, file }));
+        .catch((err2) => sendFatalPage(res, { error: err2, originalError: err, file }));
     });
 
     function _render(f: string, m: any, c: HTTP_STATUS_CODE) {
@@ -311,6 +299,7 @@ export function httpResponse(model: any, template: string, options?: IResponseOp
       jsonResponse(
         {
           error: {
+            // only a name that is an RFC 9110 token is repeated back
             message: dataTransformer !== undefined && FIELD_NAME_PATTERN.test(dataTransformer) ? `invalid data transformer ${dataTransformer}` : 'invalid data transformer',
             code: HTTP_STATUS_CODE.BAD_REQUEST,
           },
@@ -348,7 +337,7 @@ export function httpResponse(model: any, template: string, options?: IResponseOp
               },
             )(req, res);
           })
-          .catch((err2) => sendFatalPage(req, res, { error: err2, originalError: err, file: template }));
+          .catch((err2) => sendFatalPage(res, { error: err2, originalError: err, file: template }));
       });
   };
 

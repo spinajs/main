@@ -149,6 +149,28 @@ describe('SafeFetch', () => {
     await expect(http.get('https://example.com/x', { timeoutMs: 100, maxBytes: 10 })).to.be.rejectedWith(ResponseTooLarge);
   });
 
+  it('reads a response without a body as an empty string', async () => {
+    stub = stubFetch(() => new Response(null, { status: 204 }));
+    expect((await http.get('https://example.com/x', { timeoutMs: 100, maxBytes: 10 })).body).to.eq('');
+  });
+
+  it('decodes a multi-byte character split across chunks and counts bytes, not characters', async () => {
+    const bytes = new TextEncoder().encode('zażółć');
+    const chunked = () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(bytes.slice(0, 3));
+            c.enqueue(bytes.slice(3));
+            c.close();
+          },
+        }),
+      );
+    stub = stubFetch(chunked);
+    expect((await http.get('https://example.com/x', { timeoutMs: 100, maxBytes: bytes.byteLength })).body).to.eq('zażółć');
+    await expect(http.get('https://example.com/x', { timeoutMs: 100, maxBytes: bytes.byteLength - 1 })).to.be.rejectedWith(ResponseTooLarge, `response is larger than ${bytes.byteLength - 1} bytes`);
+  });
+
   it('aborts after timeoutMs', async () => {
     stub = stubFetch((_, init) => new Promise<Response>((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason as Error))));
     await expect(http.get('https://example.com/x', { timeoutMs: 20, maxBytes: 10 })).to.be.rejected.and.eventually.have.property('name', 'TimeoutError');

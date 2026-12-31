@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Config } from '@spinajs/configuration';
-import { configurationViolations, createTestApp, disposeTestApps, fakeContainer, readingFrom, setPastSchema } from '../src/index.js';
+import { Config, bindConfigurationContainer } from '@spinajs/configuration';
+import { configurationViolations, createTestApp, disposeTestApps, fakeContainer, setPastSchema } from '../src/index.js';
 
 const SCHEMA = { $id: 'spec/z', $configurationModule: 'z', type: 'object', properties: { n: { type: 'number' } }, additionalProperties: false };
 
@@ -18,14 +18,14 @@ describe('configuration helpers', () => {
     expect(await configurationViolations({ schemas: [SCHEMA], config: { z: { n: 'x' } } })).to.deep.equal(['z.n']);
   });
 
-  it('readingFrom binds @Config of a new-ed instance to an app container', async () => {
+  it('an app container serves the @Config reads of a new-ed instance', async () => {
     const app = await createTestApp({ scope: 'child', bootstrap: false, schemas: [SCHEMA], config: { z: { n: 7 } } });
-    expect(readingFrom(new Reader(), app.container).n).to.equal(7);
+    expect(bindConfigurationContainer(new Reader(), app.container).n).to.equal(7);
     await app.dispose();
   });
 
   it('fakeContainer answers full paths without validation', () => {
-    expect(readingFrom(new Reader(), fakeContainer({ 'z.n': 3 })).n).to.equal(3);
+    expect(bindConfigurationContainer(new Reader(), fakeContainer({ 'z.n': 3 })).n).to.equal(3);
   });
 
   it('setPastSchema writes without the schema check', async () => {

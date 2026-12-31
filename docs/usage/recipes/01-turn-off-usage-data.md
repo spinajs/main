@@ -32,8 +32,7 @@ CMD ["node", "lib/index.js"]
 
 2. **One app, kept in version control: set `system.usage.enabled` in a config file.** It travels with the code, so every machine and every environment of that app is covered.
 
-```js
-// config/usage.js
+```js title="config/usage.js"
 export default {
   system: { usage: { enabled: false } },
 };
@@ -89,6 +88,7 @@ See [Turning it off](../README.md#turning-it-off) and [Behaviour](../README.md#b
 ## Variations
 
 - **Air-gapped network without a switch.** The request still starts and fails silently, and process exit can wait up to about 2 seconds for its timeout. The first start also prints the notice and writes `usage.json`. Set `SPINAJS_USAGE_DISABLED=1` to skip all of that.
+- **In your own configuration class.** A `FrameworkConfiguration` subclass can override the protected `reportUsage()` with an empty method. A `Configuration` that does not extend `FrameworkConfiguration` never sends.
 - **Keep it on, but stop the per-start sends of a container.** Mount the config directory (`~/.config/spinajs` or `$XDG_CONFIG_HOME/spinajs`) as a volume. The 24-hour limit and the notice are remembered across restarts.
 
 ## Pitfalls

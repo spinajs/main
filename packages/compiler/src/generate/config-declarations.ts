@@ -1,6 +1,7 @@
 import { compile } from 'json-schema-to-typescript';
 import type { Manifest } from '@spinajs/manifest';
-import { compareCodeUnits } from '../sort.js';
+import { errorMessage } from '@spinajs/exceptions';
+import { compareStrings } from '@spinajs/util';
 
 export interface ConfigDeclarationsOptions {
   moduleName?: string;
@@ -19,7 +20,6 @@ export function leafPaths(schema: JsonSchema, prefix: string): { path: string; s
   const properties = (schema.properties ?? {}) as Record<string, JsonSchema>;
   const out: { path: string; schema: JsonSchema }[] = [];
   for (const [name, child] of Object.entries(properties)) {
-    if (name === '__file__') continue;
     const path = `${prefix}.${name}`;
     out.push({ path, schema: child });
     if (child.properties) out.push(...leafPaths(child, path));
@@ -100,7 +100,7 @@ export async function generateConfigTypes(manifest: Manifest, options: ConfigDec
   for (const requested of options.modules ?? []) {
     if (!manifest.configModules.some((m) => m.module === requested)) warnings.push(`config module '${requested}' is not in the manifest`);
   }
-  const modules = manifest.configModules.filter((m) => !options.modules || options.modules.includes(m.module)).sort((a, b) => compareCodeUnits(a.module, b.module));
+  const modules = manifest.configModules.filter((m) => !options.modules || options.modules.includes(m.module)).sort((a, b) => compareStrings(a.module, b.module));
 
   const entries: string[] = [];
   const add = async (path: string, schema: JsonSchema, root: JsonSchema): Promise<void> => {
@@ -108,7 +108,7 @@ export async function generateConfigTypes(manifest: Manifest, options: ConfigDec
     try {
       type = await typeOf(schema, root, manifest);
     } catch (e) {
-      warnings.push(`config path '${path}' typed as unknown: ${(e as Error).message.split('\n')[0]}`);
+      warnings.push(`config path '${path}' typed as unknown: ${errorMessage(e).split('\n')[0]}`);
     }
     entries.push(`    '${path}': ${type};`);
   };
@@ -134,8 +134,4 @@ export async function generateConfigTypes(manifest: Manifest, options: ConfigDec
     '',
   ].join('\n');
   return { source, warnings };
-}
-
-export async function generateConfigDeclarations(manifest: Manifest, options: ConfigDeclarationsOptions = {}): Promise<string> {
-  return (await generateConfigTypes(manifest, options)).source;
 }

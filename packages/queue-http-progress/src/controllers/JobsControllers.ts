@@ -1,6 +1,7 @@
-import { AuthzDomains, AuthzService, SYSTEM } from "@spinajs/authz";
+import { AuthzDomains, SYSTEM } from "@spinajs/authz";
+import type { AuthzService } from "@spinajs/authz";
 import { Access } from "@spinajs/authz-http";
-import { DI } from "@spinajs/di";
+import { Autoinject } from "@spinajs/di";
 import { ResourceNotFound } from "@spinajs/exceptions";
 import { BaseController, BasePath, Get, Ok, Param, Req } from "@spinajs/http";
 import type { Request } from "@spinajs/http";
@@ -9,9 +10,12 @@ import { IJobStatusResponse } from "../models/JobEntry.js";
 
 @BasePath("jobs/v1")
 export class JobsController extends BaseController {
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
+
   @Get(":jobId/status")
   @Access("job:read")
-  public async getStatus(@Param() jobId: string, @Req() req: Request): Promise<Ok> {
+  public async getStatus(@Param() jobId: string, @Req() req: Request): Promise<Ok<IJobStatusResponse>> {
     const authz = await this.authzOf(req);
     const found = await authz.runAs(SYSTEM, "job-status:load", () => JobModel.select().where("JobId", jobId).first());
     // The job resource id is the integer Id, not the uuid JobId (RFC L6-2).
@@ -22,7 +26,6 @@ export class JobsController extends BaseController {
       throw new ResourceNotFound(`Job ${jobId} not found`);
     }
 
-    const failed = row.Status === "dead" || row.Status === "error";
     const response: IJobStatusResponse = {
       jobId: row.JobId,
       result: row.Result ?? undefined,
@@ -30,10 +33,7 @@ export class JobsController extends BaseController {
       status: row.Status,
       phase: row.Phase ?? undefined,
       message: row.Message ?? undefined,
-      error:
-        failed || row.Status === "retrying"
-          ? row.LastError ?? undefined
-          : undefined,
+      error: ["dead", "error", "retrying"].includes(row.Status) ? row.LastError ?? undefined : undefined,
       attempt: row.Attempt,
       maxAttempts: row.MaxAttempts,
       createdAt: row.CreatedAt,
@@ -43,11 +43,8 @@ export class JobsController extends BaseController {
     return new Ok(response);
   }
 
-  protected async authzOf(req: Request): Promise<AuthzService> {
-    const domain = req.storage.AuthzHttpRoute?.domain ?? "root";
-    return domain === "root"
-      ? ((await DI.resolve(AuthzService)) as AuthzService)
-      : await ((await DI.resolve(AuthzDomains)) as AuthzDomains).service(domain);
+  protected authzOf(req: Request): Promise<AuthzService> {
+    return this.Domains.service(req.storage.AuthzHttpRoute?.domain ?? "root");
   }
 
   protected async canRead(req: Request, row: JobModel): Promise<boolean> {

@@ -84,6 +84,7 @@ Prefer the decorator for routes you own; the config list is for routes you canno
 | `@CsrfExempt()` | decorator | | | On a route method or a controller class. |
 | `isCsrfExempt(controller, member)` | exported function | | | Whether the decorator marks a route. |
 | `CSRF_REFUSED_BODY` | exported constant | | | The 403 body. |
+| `ICsrfConfiguration` | exported type | | | The shape of `http.csrf`. |
 
 ## Important behaviour
 

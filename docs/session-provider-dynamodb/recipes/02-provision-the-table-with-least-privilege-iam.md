@@ -1,16 +1,16 @@
 # Provision the session table with least-privilege IAM
 
-By default the store creates its table and turns TTL on at boot, which needs `dynamodb:CreateTable` and `dynamodb:UpdateTimeToLive`. Create the table with infrastructure code instead, give the app role only the actions the store calls at run time, and make a missing table fail the boot with a clear message.
+By default the store creates its table and turns TTL on at boot, which needs `dynamodb:CreateTable` and `dynamodb:UpdateTimeToLive`. Create the table with infrastructure code instead, set `createTable: false`, and give the app role only the actions the store calls at run time.
 
 ## When to use
 
 - Production, where the app role must not create or change tables.
-- The table needs settings the store does not set: on-demand billing, deletion protection, tags, backups.
+- The table needs settings the store does not set: provisioned capacity, deletion protection, tags, encryption, backups.
 - Every environment's table is declared in one template.
 
 ## What you need
 
-- Packages: `@spinajs/session-provider-dynamodb`, `@spinajs/authn-session`, `@spinajs/di`, `@aws-sdk/client-dynamodb`.
+- Package: `@spinajs/session-provider-dynamodb`.
 - A CloudFormation stack (or any tool that creates DynamoDB tables and IAM policies) and the name of the role the app runs under.
 - The store set up as in [Store sessions in DynamoDB](01-store-sessions-in-dynamodb.md).
 
@@ -55,45 +55,20 @@ Resources:
               - dynamodb:UpdateItem
               - dynamodb:DeleteItem
               - dynamodb:Scan
-              - dynamodb:DescribeTable
-              - dynamodb:DescribeTimeToLive
             Resource: !GetAtt SessionTable.Arn
 ```
 
-2. Subclass the store so it never tries to create the table. Without it, a missing table makes the store call `CreateTable`, and the boot fails with an `AccessDeniedException` on `CreateTable` instead of saying the table is missing.
-
-```ts sample
-import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
-import { SessionProvider } from '@spinajs/authn-session';
-import { Injectable } from '@spinajs/di';
-import { DescribeTableCommand } from '@aws-sdk/client-dynamodb';
-
-// Config: authn.session.service = 'ProvisionedDynamoSessionStore'
-@Injectable(SessionProvider)
-export class ProvisionedDynamoSessionStore extends DynamoDbSessionProvider {
-  protected async checkSessionTable() {
-    try {
-      return await this.DynamoDb.send(new DescribeTableCommand({ TableName: this.Table }));
-    } catch (err) {
-      if ((err as { name?: string } | null)?.name === 'ResourceNotFoundException') {
-        throw new Error(`Session table ${this.Table} does not exist: deploy the infrastructure stack before the app`);
-      }
-      throw err;
-    }
-  }
-}
-```
-
-3. Select the subclass by its class name and name the same table as the template. Leave `credentials` out, so the role signs the requests.
+2. Turn table creation off in the production config file and name the same table as the template. Leave `credentials` out, so the role signs the requests.
 
 ```js
 // config/authn.prod.js
 export default {
   authn: {
     session: {
-      service: 'ProvisionedDynamoSessionStore',
+      service: 'DynamoDbSessionProvider',
       aws: {
         table: 'app_sessions_prod',
+        createTable: false,
         config: { region: 'eu-central-1' },
       },
     },
@@ -101,23 +76,21 @@ export default {
 };
 ```
 
-4. Import the module that holds the subclass in the app entry, before anything resolves `SessionIssuer`. `@Injectable` registers the class when the module loads.
+3. Deploy the stack before the app. The store does not look for the table at boot: with a missing table the app starts, and the first request with a session, or the first sign-in, fails with a `ResourceNotFoundException`. Sign in once after the first deploy to check the table name and the role.
 
 ## How it works
 
-On boot `resolve()` sends `DescribeTable` (through your `checkSessionTable`), then `DescribeTimeToLive`. TTL is `ENABLED`, so it writes nothing. After the boot each store call uses one or two actions:
+With `createTable: false`, `resolve()` only builds the client and sends nothing. After the boot each store call uses one or two actions:
 
 | Action | Store calls that use it |
 | --- | --- |
 | `dynamodb:GetItem` | `restore`, `touch` |
-| `dynamodb:PutItem` | `save` (issue, rotate, elevate) |
+| `dynamodb:PutItem` | `save` (issue, rotate, elevate, reissue) |
 | `dynamodb:UpdateItem` | `touch` (a restore that renews, `SessionIssuer.set`) |
-| `dynamodb:DeleteItem` | `delete`, `deleteBySubject`, `deleteByExternalKey`, `truncate` |
-| `dynamodb:Scan` | `listBySubject`, `deleteBySubject`, `deleteByExternalKey`, `truncate` |
-| `dynamodb:DescribeTable` | boot: the table check |
-| `dynamodb:DescribeTimeToLive` | boot: the TTL check |
+| `dynamodb:DeleteItem` | `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` |
+| `dynamodb:Scan` | `listBySubject`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` |
 
-The store does not check the key schema of an existing table. See [Client and table provisioning](../02-client-and-table-provisioning.md) for the boot steps and [Subject lookup](../03-subject-lookup.md) for the scans.
+See [Client and table provisioning](../02-client-and-table-provisioning.md) for the boot steps and [Subject lookup](../03-subject-lookup.md) for the scans.
 
 ## Variations
 
@@ -133,20 +106,21 @@ The store does not check the key schema of an existing table. See [Client and ta
     --time-to-live-specification Enabled=true,AttributeName=Expiration
   ```
 
-- **No `DescribeTimeToLive`.** When the call fails, the store logs a warning and leaves TTL as it is. You can drop the action and accept one warning per boot.
+- **Let the store create the table.** Leave `createTable` at `true` and add `dynamodb:DescribeTable`, `dynamodb:CreateTable`, `dynamodb:DescribeTimeToLive` and `dynamodb:UpdateTimeToLive` to the policy. Several instances may boot at the same time.
 - **Lookups through an index.** If you override `matching()` to query a secondary index ([Subject lookup](../03-subject-lookup.md)), declare the index in the template and allow `dynamodb:Query` on `!Sub '${SessionTable.Arn}/index/*'`.
 
 ## Pitfalls
 
 - **A TTL attribute other than `Expiration`.** Expired items are then never deleted. Sessions still end on time, because the store checks `Expiration` on every read, but the table keeps growing.
-- **A missing run-time action.** The boot only describes the table, so it passes; the first call that needs the action fails. Without `UpdateItem`, the first request that renews a session fails.
-- **TTL off on the table.** The store then calls `UpdateTimeToLive`, which the role may not do, and the boot fails. Turn TTL on in the template.
+- **`createTable: true` left on with the narrow policy.** The first call at boot, `DescribeTable`, is denied and the store fails to resolve.
+- **A missing run-time action.** The boot passes; the first call that needs the action fails. Without `UpdateItem`, the first request that renews a session fails.
+- **TTL off on the table.** Nothing reports it, and expired items are never deleted. Turn TTL on in the template.
 - **Deleting the stack.** Without `DeletionPolicy: Retain` the table goes with it, and every user is signed out.
-- **Different table names in the template and the config.** The subclass fails the boot naming the configured table; check both.
+- **Different table names in the template and the config.** The policy covers the table of the template only, so every session call fails with an `AccessDeniedException`; check both.
 
 ## See also
 
 - [Client and table provisioning](../02-client-and-table-provisioning.md)
 - [DynamoDB session store](../01-dynamodb-session-store.md)
 - [Store sessions in DynamoDB](01-store-sessions-in-dynamodb.md)
-- [Selecting the store](../01-dynamodb-session-store.md#selecting-the-store)
+- [`@spinajs/dynamodb`](../../dynamodb/README.md): what the store does when it creates the table

@@ -4,19 +4,19 @@ import type { IBoolConverterOptions, IDateTimeConverterOptions, Int64Mode } from
 import { DI, declaredPropertyType, getInheritedDescriptor, notePendingProperty } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
 import { RelationType, BooleanValueConverter, DatetimeValueConverter, SetValueConverter } from './interfaces.js';
-import type { IModelDescriptor, IMigrationDescriptor, IMigrationOptions, IRelationDescriptor, IDiscriminationEntry, ISelectQueryBuilder, IColumnDescriptor, IPrimaryKeyOptions, OrphanPolicy, ColumnSpec, ModelOptions } from './interfaces.js';
+import type { IModelDescriptor, IMigrationDescriptor, IMigrationOptions, IRelationDescriptor, IDiscriminationEntry, ISelectQueryBuilder, IColumnDescriptor, IPrimaryKeyOptions, IValueConverterDescriptor, OrphanPolicy, ColumnSpec, ModelOptions } from './interfaces.js';
 import type { ModelIndex } from '@spinajs/manifest';
 import 'reflect-metadata';
 import type { ModelBase } from './model.js';
 import type { ColumnName } from './typing.js';
 import { InvalidOperation, InvalidArgument } from '@spinajs/exceptions';
+import { captureSourceFile } from '@spinajs/util';
 import { ManyQueryRelationList } from './relation-objects.js';
 import type { Relation } from './relation-objects.js';
 import { Orm } from './orm.js';
 import { MODELS, MIGRATIONS, ORM_RELATION_HAS_MANY_FACTORY, ORM_RELATION_HAS_MANY_TO_MANY_FACTORY } from './tokens.js';
 import { MODEL_DESCTRIPTION_SYMBOL, MIGRATION_DESCRIPTION_SYMBOL } from './symbols.js';
 import { extractModelDescriptor, createDefaultModelDescriptor } from './descriptor.js';
-import { captureSourceFile } from './source-file.js';
 import { OrmException } from './exceptions.js';
 
 export { MODEL_DESCTRIPTION_SYMBOL, MIGRATION_DESCRIPTION_SYMBOL } from './symbols.js';
@@ -98,7 +98,7 @@ function _declaredType<T>(target: any, propertyKey: string): () => T {
 
 /** The relation class of a list: the one the options name, else what the property declares, through `factory`. */
 function _relationClass(type: RelationConstructor | undefined, factory: typeof ORM_RELATION_HAS_MANY_FACTORY, target: any, propertyKey: string): IRelationDescriptor['RelationClass'] {
-  if (type) return type;
+  if (type) return () => type;
   const declared = _declaredType<RelationConstructor>(target, propertyKey);
   return () => DI.resolve(factory, [declared()]);
 }
@@ -173,12 +173,6 @@ export function extractDecoratorDescriptor(callback: (model: IModelDescriptor, t
 }
 
 /**
- * The frames that sit between `@Migration()` and the migration's own file: this module, and the
- * transpiler / metadata helpers that call into it.
- */
-const MIGRATION_SOURCE_SKIP_MARKERS = ['decorators.ts', 'decorators.js', 'source-file.ts', 'source-file.js', 'tslib', 'reflect-metadata', '__decorate', '__esDecorate', 'node:internal'];
-
-/**
  * Sets migration option
  *
  * @param connection - connection name, must exists in configuration file
@@ -187,7 +181,7 @@ const MIGRATION_SOURCE_SKIP_MARKERS = ['decorators.ts', 'decorators.js', 'source
 export function Migration(connection: string, options?: IMigrationOptions) {
   // captured OUTSIDE the returned function on purpose: this is the frame the user's file called,
   // so the stack still points at their migration source rather than at the decorator application
-  const sourceFile = captureSourceFile(MIGRATION_SOURCE_SKIP_MARKERS);
+  const sourceFile = captureSourceFile(['decorators.ts', 'decorators.js']);
 
   return (target: any) => {
     // Static properties are inherited through the constructor's prototype chain. A plain
@@ -260,24 +254,34 @@ export function Model(tableName: string, options?: ModelOptions) {
   });
 }
 
+/** Checks the type of a date column the ORM fills itself and gives it the date converter. */
+function markDateColumn(model: IModelDescriptor, target: Constructor<unknown>, propertyKey: string, mark: string, nullable?: boolean): void {
+  // Absent in a build without decorator metadata, where nothing checks the declared type.
+  const type = Reflect.getMetadata('design:type', target.prototype as object, propertyKey) as Constructor<unknown> | undefined;
+  if (type && type.name !== 'DateTime' && !(nullable && type === Object)) {
+    throw Error(`Property ${propertyKey} marked as ${mark} must be DateTime type, but is ${type.name}. Type: ${target.name}`);
+  }
+
+  model.Converters.set(propertyKey, { Class: DatetimeValueConverter });
+}
+
+/** Gives a property its converter, unless another decorator did. */
+function attachConverter(model: IModelDescriptor, propertyKey: string, converter: IValueConverterDescriptor): void {
+  if (model.Converters.has(propertyKey)) {
+    throw new InvalidArgument(`property ${propertyKey} already have data converter attached`);
+  }
+
+  model.Converters.set(propertyKey, converter);
+}
+
 /**
  * Set create timestamps feature to model. Proper columns must be avaible in database table.
  * It allow to track creation times & changes to model
  */
 export function CreatedAt() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
-    // Absent in a build without decorator metadata, where nothing checks the declared type.
-    const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
-    if (type && type.name !== 'DateTime') {
-      throw Error(`Proprety ${propertyKey} marked as CreatedAt must be DateTime type, but is ${type.name}. Type: ${target.name}`);
-    }
-
+    markDateColumn(model, target, propertyKey, 'CreatedAt');
     model.Timestamps.CreatedAt = propertyKey;
-
-    // add converter for this field
-    model.Converters.set(propertyKey, {
-      Class: DatetimeValueConverter,
-    });
   });
 }
 
@@ -287,18 +291,8 @@ export function CreatedAt() {
  */
 export function UpdatedAt() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
-    // Absent in a build without decorator metadata, where nothing checks the declared type.
-    const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
-    if (type && type.name !== 'DateTime') {
-      throw Error(`Proprety ${propertyKey} marked as UpdatedAt must be DateTime type, but is ${type.name}. Type: ${target.name}`);
-    }
-
+    markDateColumn(model, target, propertyKey, 'UpdatedAt');
     model.Timestamps.UpdatedAt = propertyKey;
-
-    // add converter for this field
-    model.Converters.set(propertyKey, {
-      Class: DatetimeValueConverter,
-    });
   });
 }
 
@@ -310,18 +304,8 @@ export function UpdatedAt() {
  */
 export function SoftDelete(options?: { nullable?: boolean }) {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
-    // Absent in a build without decorator metadata, where nothing checks the declared type.
-    const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
-    if (type && type.name !== 'DateTime' && !(options?.nullable && type === Object)) {
-      throw Error(`Proprety ${propertyKey} marked as DeletedAt must be DateTime type, but is ${type.name}. Type: ${target.name}`);
-    }
-
+    markDateColumn(model, target, propertyKey, 'DeletedAt', options?.nullable);
     model.SoftDelete.DeletedAt = propertyKey;
-
-    // add converter for this field
-    model.Converters.set(propertyKey, {
-      Class: DatetimeValueConverter,
-    });
   });
 }
 
@@ -347,24 +331,12 @@ export function Version(): PropertyDecorator {
 }
 
 /**
- * Enable archive mode for model. If enabled all changes creates new instance in DB and old have set archived field
- * and gets attached to new model. It enabled to track changes to model in DB and also preserve data in relations.
- *
+ * Marks the DateTime column `archive()` stamps. Selects leave archived rows out unless `withArchived()` is called.
  */
 export function Archived() {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
-    // Absent in a build without decorator metadata, where nothing checks the declared type.
-    const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
-    if (type && type.name !== 'DateTime') {
-      throw Error(`Proprety ${propertyKey} marked as ArchivedAt must be DateTime type, but is ${type.name}. Type: ${target.name}`);
-    }
-
+    markDateColumn(model, target, propertyKey, 'ArchivedAt');
     model.Archived.ArchivedAt = propertyKey;
-
-    // add converter for this field
-    model.Converters.set(propertyKey, {
-      Class: DatetimeValueConverter,
-    });
   });
 }
 
@@ -569,17 +541,10 @@ export function Recursive() {
   });
 }
 
-export interface IForwardReference<T = any> {
-  forwardRef: T;
-}
-
-export const forwardRef = (fn: () => any): IForwardReference => ({
-  forwardRef: fn,
-});
-
 /**
  * Creates one to one relation with target model.
  *
+ * @param targetModel - the class, or its name when the class is declared later or in a module that imports this one
  * @param foreignKey - foreign key name in db, defaults to lowercase property name with _id suffix eg. owner_id
  * @param primaryKey - primary key in related model, defaults to primary key taken from db
  */
@@ -671,44 +636,6 @@ export function Query<T extends ModelBase<unknown>, D extends ModelBase<unknown>
   });
 }
 
-/**
- * Creates one to one relation with target model.
- *
- * @param foreignKey - foreign key name in db, defaults to lowercase property name with _id suffix eg. owner_id
- * @param primaryKey - primary key in related model, defaults to primary key taken from db
- */
-export function ForwardBelongsTo(forwardRef: IForwardReference, foreignKey?: string, primaryKey?: string) {
-  return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
-    const descriptor: IRelationDescriptor = {
-      Name: propertyKey,
-      Type: RelationType.One,
-      SourceModel: target,
-      TargetModelType: forwardRef.forwardRef,
-      TargetModel: undefined as any,
-      ForeignKey: foreignKey ?? `${propertyKey.toLowerCase()}_id`,
-      // default PK must come from the TARGET model, not the source ( fixed below )
-      PrimaryKey: primaryKey ?? _relationDefaultKey(model, propertyKey, 'primaryKey'),
-      Recursive: false,
-    };
-
-    if (!primaryKey) {
-      // The target class does not exist yet - that is the whole reason a forward ref is used -
-      // so its descriptor cannot be read here. Read it on first access instead, the same lazy
-      // pattern `@BelongsTo` uses for a target named by string. The join column has to be the
-      // target's, because that is the column `toSql()`, `diff()` and the unit of work all read
-      // off the target model.
-      Object.defineProperty(descriptor, 'PrimaryKey', {
-        get: function () {
-          const targetModelDesc = extractModelDescriptor(forwardRef.forwardRef);
-          return targetModelDesc ? _relationDefaultKey(targetModelDesc, propertyKey, 'primaryKey') : _relationDefaultKey(model, propertyKey, 'primaryKey');
-        },
-      });
-    }
-
-    model.Relations.set(propertyKey, descriptor);
-  });
-}
-
 export interface IRelationDecoratorOptions {
   /**
    * Relation factory, sometimes we dont want to create standard relation object.
@@ -743,19 +670,6 @@ export interface IHasManyToManyDecoratorOptions extends IRelationDecoratorOption
    * junction table source primary key name ( foreign key for source model )
    */
   junctionModelSourcePk?: string;
-
-  /**
-   * Join mode on relation
-   * Sometimes right side of junction relation not exists and we want to filter it out
-   */
-  joinMode?: 'LeftJoin' | 'RightJoin';
-
-  /**
-   * What `save()` does with a member removed from this relation. For many-to-many this
-   * governs the *target* row: the junction row is always deleted. Defaults to `nullify`,
-   * which for a junction relation means "unlink only, leave the target row alone".
-   */
-  orphan?: OrphanPolicy;
 }
 
 export interface IHasManyDecoratorOptions extends IRelationDecoratorOptions {
@@ -763,8 +677,8 @@ export interface IHasManyDecoratorOptions extends IRelationDecoratorOptions {
   primaryKey?: string;
 
   /**
-   * What `save()` does with a child removed from this relation. Defaults to `nullify`,
-   * escalating to `delete` when the foreign key is reflected as NOT NULL.
+   * What `save()` does with a child removed from this relation. Defaults to `nullify`;
+   * when the foreign key is reflected as NOT NULL, `save()` then throws and asks for an explicit policy.
    */
   orphan?: OrphanPolicy;
 }
@@ -806,7 +720,6 @@ export function HasManyToMany(junctionModel: Constructor<ModelBase>, targetModel
     const descriptor: IRelationDescriptor = {
       Name: propertyKey,
       Recursive: false,
-      Orphan: options?.orphan,
       Type: RelationType.ManyToMany,
       SourceModel: target,
       TargetModelType: targetModel,
@@ -820,7 +733,6 @@ export function HasManyToMany(junctionModel: Constructor<ModelBase>, targetModel
       JunctionModelSourceModelFKey_Name: options?.junctionModelSourcePk ?? `${model.Name.toLowerCase()}_id`,
       RelationClass: _relationClass(options?.type, ORM_RELATION_HAS_MANY_TO_MANY_FACTORY, target, propertyKey),
       Factory: options ? options.factory : undefined,
-      JoinMode: options ? options.joinMode : undefined,
     };
 
     // HACK:
@@ -834,7 +746,7 @@ export function HasManyToMany(junctionModel: Constructor<ModelBase>, targetModel
 
       Object.defineProperty(descriptor, 'ForeignKey', {
         get: function () {
-          return options?.targetModelPKey ?? getModel()!.PrimaryKey;
+          return options?.targetModelPKey ?? _relationDefaultKey(getModel()!, propertyKey, 'options.targetModelPKey');
         },
       });
 
@@ -865,18 +777,14 @@ export function DateTime(options?: IDateTimeConverterOptions & { nullable?: bool
     // Absent in a build without decorator metadata, where nothing checks the declared type.
     const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
     if (type && type.name !== 'DateTime' && !(options?.nullable && type === Object)) {
-      throw Error(`Proprety  ${propertyKey} must be DateTime type, but is ${type.name}`);
+      throw Error(`Property  ${propertyKey} must be DateTime type, but is ${type.name}`);
     }
 
     if (options?.unit !== undefined && options.unit !== 'seconds' && options.unit !== 'milliseconds') {
       throw new InvalidArgument(`property ${propertyKey}: unit must be 'seconds' or 'milliseconds', got ${String(options.unit)}`);
     }
 
-    if (model.Converters.has(propertyKey)) {
-      throw new InvalidArgument(`property ${propertyKey} already have data converter attached`);
-    }
-
-    model.Converters.set(propertyKey, {
+    attachConverter(model, propertyKey, {
       Class: DatetimeValueConverter,
       Options: { unit: options?.unit ?? 'seconds' },
     });
@@ -917,11 +825,7 @@ export function Bool(options?: IBoolConverterOptions) {
       throw new InvalidArgument(`property ${propertyKey} must be boolean type, but is ${type?.name}`);
     }
 
-    if (model.Converters.has(propertyKey)) {
-      throw new InvalidArgument(`property ${propertyKey} already have data converter attached`);
-    }
-
-    model.Converters.set(propertyKey, {
+    attachConverter(model, propertyKey, {
       Class: BooleanValueConverter,
       Options: options,
     });
@@ -952,11 +856,7 @@ export function Int64(as: Int64Mode = 'string'): PropertyDecorator {
       throw new InvalidArgument(`@Int64 mode of ${propertyKey} must be 'string', 'number' or 'bigint', got ${String(as)}`);
     }
 
-    if (model.Converters.has(propertyKey)) {
-      throw new InvalidArgument(`property ${propertyKey} already have data converter attached`);
-    }
-
-    model.Converters.set(propertyKey, {
+    attachConverter(model, propertyKey, {
       Class: Int64ValueConverter,
       Options: { as },
     });
@@ -991,15 +891,9 @@ export function Set() {
     // Absent in a build without decorator metadata, where nothing checks the declared type.
     const type = Reflect.getMetadata('design:type', target.prototype, propertyKey);
     if (type && type.name !== 'Array') {
-      throw Error(`Proprety  ${propertyKey} must be an array type`);
+      throw Error(`Property  ${propertyKey} must be an array type`);
     }
 
-    if (model.Converters.has(propertyKey)) {
-      throw new InvalidArgument(`property ${propertyKey} already have data converter attached`);
-    }
-
-    model.Converters.set(propertyKey, {
-      Class: SetValueConverter,
-    });
+    attachConverter(model, propertyKey, { Class: SetValueConverter });
   });
 }

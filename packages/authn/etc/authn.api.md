@@ -98,7 +98,7 @@ export type CredentialChange = {
  */
 export declare abstract class CredentialChangeBus {
     abstract publish(change: CredentialChange): Promise<void>;
-    /** Returns the unsubscribe function. */
+    /** Returns the unsubscribe function. `listener` may be called more than once for one change. */
     abstract subscribe(listener: (change: CredentialChange) => void): () => void;
 }
 ```
@@ -1010,10 +1010,12 @@ export declare abstract class PasswordService {
     abstract check(password: string, ctx?: PasswordPolicyContext): Promise<readonly PasswordViolation[]>;
     /**
      * Sets a password without the old one: users' create and the CLI. Applies `check` (A04). Not a voluntary change: revokes every session
-     * of `id`, incl. those where it is the impersonator, and with authn.local.reset.revokeTokens every token (A30).
+     * of `id`, incl. those where it is the impersonator, and with authn.local.reset.revokeTokens every token (A30). `newIdentity`: the
+     * caller has just created `id`, so there is nothing to revoke.
      */
     abstract set(id: IdentityRef, newPassword: string, ctx: AuthnContext, opts?: {
         readonly actor?: PrincipalRef;
+        readonly newIdentity?: boolean;
     }): Promise<PasswordSetResult>;
     /** Makes the current password unusable; the rest depends on the cause. */
     abstract expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void>;

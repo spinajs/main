@@ -6,7 +6,7 @@ import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
 import type { FakeIdentityStore, FakeStrategy, MemorySessionOptions } from '../src/fakes/index.js';
 import type { ThrottleParams } from '../src/harness/index.js';
-import { sha256hex } from '../src/helpers/index.js';
+import { sha256 } from '@spinajs/util/crypto';
 import { fakeStoreHarness, referenceHarness, throttleHarness } from './reference/harness.js';
 import { ReferenceAuthnService } from './reference/service.js';
 import { ReferenceBackoffThrottle } from './reference/throttle.js';
@@ -127,7 +127,7 @@ class AccountIpGates extends ReferenceBackoffThrottle {
   }
 }
 
-// Session issuer mutants (A07)
+// Session issuer mutants (A07, A08)
 
 /** M07a: a raw copy of every id lands in storage. */
 class StoresRawId extends MemorySessionIssuer {
@@ -149,7 +149,7 @@ class AcceptsHash extends MemorySessionIssuer {
   private readonly byHash = new Map<string, string>();
   async issue(...a: Parameters<MemorySessionIssuer['issue']>): Promise<SessionHandle> {
     const h = await super.issue(...a);
-    this.byHash.set(sha256hex(h.id), h.id);
+    this.byHash.set(sha256(h.id), h.id);
     return h;
   }
   async restore(raw: string) {
@@ -164,6 +164,19 @@ class RotateKeepsOld extends MemorySessionIssuer {
     const next = await this.issue(r.identity, r.facts);
     for (const [k, v] of r.data) await this.set(next, k, v);
     return next;
+  }
+}
+
+/** M08a: a move saves the new session whether or not the old one still exists. */
+class MovesEndedSession extends MemorySessionIssuer {
+  async rotate(h: SessionHandle): Promise<SessionHandle> {
+    const s = (await this.restore(h.id))!;
+    const next = await this.issue(s.identity, s.facts);
+    await this.revoke(h);
+    return next;
+  }
+  async elevate(h: SessionHandle): Promise<SessionHandle> {
+    return this.rotate(h);
   }
 }
 
@@ -279,4 +292,12 @@ describe('mutation checks (design §10.4)', function () {
       issuer,
       withIssuer((o) => new RotateKeepsOld(o)),
     ));
+  for (const move of ['rotates', 'is elevated']) {
+    it(`M08a a session that ${move} outlives revokeAll`, () =>
+      bites(
+        `A08 revokeAll ends a session that ${move} at the same moment`,
+        issuer,
+        withIssuer((o) => new MovesEndedSession(o)),
+      ));
+  }
 });

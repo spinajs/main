@@ -7,11 +7,11 @@ What each `fs` method does on an `fsFTP` provider. The API is the abstract `fs` 
 Every `fsFTP` instance owns one `basic-ftp` `Client` and one control connection. The connection has one current working directory, which methods change with `cd`.
 
 1. A call such as `ftp.write('reports/2026/q3.csv', csv)` enters the `fsFTP` method.
-2. Every method that talks to the server first calls `_restoreRootDir()`: it reads `pwd` and sends `cd ..` once per path segment until the connection is back at `/`.
+2. The method waits until the earlier calls on the provider are over, opens the connection again when it was closed, and calls `_restoreRootDir()`: it reads `pwd` and sends `cd ..` once per path segment until the connection is back at `/`, the root the server shows.
 3. They then call `_setWorkingDir(path)`, which sends `cd /<parent>` (or `cd .` for a file in the root), or `_ensureDir(path)`, which creates the parent directories with `Client.ensureDir()` first.
 4. The FTP command runs against the file's base name: `uploadFrom`, `appendFrom`, `downloadTo`, `list`, `remove` or `removeDir`. `mkdir()` and `rename()` send their paths relative to the root instead.
-5. Methods that need the bytes locally (`read()`, `copy()`, cross-provider `move()`, `hash()`, `metadata()`, `zip()`, `unzip()`) first `download()` the file into the `fs-temp` provider and delete the temp copy afterwards.
-6. `basic-ftp` errors (`FTPError` with the server's reply code, socket errors) reach the caller unchanged; `fsFTP` does not map them.
+5. Methods that need the bytes locally (`read()`, `readStream()`, `copy()`, cross-provider `move()`, `hash()`, `metadata()`, `zip()`, `unzip()`) first `download()` the file into the `fs-temp` provider and delete the temp copy afterwards.
+6. `basic-ftp` errors (`FTPError` with the server's reply code, socket errors) reach the caller unchanged; `fsFTP` does not map them to `IOFail`.
 
 ## Method reference
 
@@ -19,29 +19,30 @@ Every `fsFTP` instance owns one `basic-ftp` `Client` and one control connection.
 | --- | --- | --- |
 | `download(path)` | Root, `cd` to parent, `RETR` into `fs-temp` via `TempFs.writeStream(TempFs.tmppath(extname(path)))` | Absolute local temp path with the remote file's extension. You delete it. A failed download removes it |
 | `read(path, encoding)` | `download()`, `TempFs.read()`, `TempFs.rm()` | File content as `string` (with `encoding`) or `Buffer`. The temp copy is deleted also when the read fails |
-| `readStream(path, encoding?)` | Root, `cd` to parent, starts `RETR` into a `PassThrough` without waiting | The `PassThrough`. A transfer error destroys it with that error |
-| `write(path, data, encoding?)` | Root, `ensureDir` parent, `STOR` base name | Creates missing directories, overwrites an existing file |
-| `append(path, data, encoding?)` | Root, `ensureDir` parent, `APPE` base name | Appends to the remote file; FTP servers create it when missing |
-| `upload(localPath, destPath?, options?)` | Root, `ensureDir` parent, `STOR` from the local file | `destPath` defaults to the base name of `localPath`, in the root. With `{ exclusive: true }` an existing file throws `ResourceDuplicated`. The provider checks `exists()` inside the action frame (unchecked), after every middleware's `before`; the check is not atomic, so two clients can still race |
+| `readStream(path, encoding?)` | `download()`, `TempFs.readStream()`, `TempFs.rm()` when the stream closes | A stream of the temp copy. It resolves after the whole download, and rejects when the file is missing or the transfer fails. The temp copy is deleted when the stream ended, failed or was destroyed |
+| `write(path, data, encoding?)` | Root, `ensureDir` parent, `STOR` base name | Creates missing directories, overwrites an existing file. A string is stored in `encoding` (default `utf8`); bytes are stored as they are |
+| `append(path, data, encoding?)` | Root, `ensureDir` parent, `APPE` base name | Appends to the remote file; FTP servers create it when missing. `encoding` as in `write()` |
+| `upload(localPath, destPath?, options?)` | Root, `ensureDir` parent, `STOR` from the local file | `destPath` defaults to the base name of `localPath`, in the root. A missing local file rejects with the raw `ENOENT` error, after the parent directory was created. With `{ exclusive: true }` an existing file throws `ResourceDuplicated`. The provider looks for the file right before it sends it, after every middleware's `before`; of two calls on one provider only one stores the file, but another client can still create it in between |
 | `writeStream(...)` | none | Throws `MethodNotImplemented('fs ftp does not support writing streams')` |
-| `exists(path)` | `stat(path)` | `true` only for a **file**. A directory or any error gives `false` |
-| `dirExists(path)` | `stat(path)` | `true` when the entry is a directory; any error gives `false` |
-| `stat(path)` | Root, `cd` to parent, `LIST` the parent, find the entry by base name | `IStat` with `IsFile`, `IsDirectory`, `Size`, `ModifiedTime`, `AdditionalData` (the `basic-ftp` `FileInfo`). `AccessTime`, `CreationTime`, `Version` stay `undefined`. Not found: `null` |
-| `isDir(path)` | `stat(path)` | `IsDirectory`; `false` when the entry does not exist |
-| `list(path)` | Root, `cd` to parent, `LIST` base name | Entry names (files and directories). `list('/')` lists the root |
+| `exists(path)` | as `stat(path)` | `true` only for a **file**, `false` for a directory or a missing file. Rejects when the server cannot be asked |
+| `dirExists(path)` | as `stat(path)` | `true` when the entry is a directory, and for the root. Rejects when the server cannot be asked |
+| `stat(path)` | Root, `cd` to parent, `LIST` the parent, find the entry by base name | `IStat` with `IsFile`, `IsDirectory`, `Size`, `ModifiedTime`, `AdditionalData` (the `basic-ftp` `FileInfo`). `AccessTime`, `CreationTime`, `Version` stay `undefined`. Not found: throws `IOFail`, also when the parent directory is missing and for the root, which has no entry in a listing. A symbolic link in a `LIST` reply is neither a file nor a directory |
+| `isDir(path)` | as `stat(path)` | `IsDirectory`; `true` for the root, `false` for a missing entry or a missing parent directory |
+| `hasEntries(path)` | `isDir(path)`, then `LIST` | `true` when the directory holds an entry; `false` when it is empty or missing |
+| `list(path)` | Root, `cd` to parent, `LIST` base name | Entry names (files and directories). `list('/')` lists the root. For a missing directory the server decides: a `550` error or an empty list |
 | `mkdir(path)` | Root, `Client.ensureDir(path)` | Creates every missing segment. Leaves the connection inside the new directory |
-| `rename(oldPath, newPath)` | Root, `RNFR` / `RNTO` | Renames or moves within the server |
+| `rename(oldPath, newPath)` | Root, `RNFR` / `RNTO` | Renames or moves within the server. Does not create the target directory |
 | `move(oldPath, newPath)` | `rename()` | Same server only |
 | `move(oldPath, newPath, dstFs)` | `download()`, `dstFs.upload(temp, newPath)`, `rm(oldPath)`, `TempFs.rm(temp)` | Moves to another provider. A destination that is the source file is refused with `IOFail` before the download, see Important behaviour |
 | `copy(path, dest)` | `download()`, `upload(temp, dest)`, `TempFs.rm(temp)` | Creates missing directories of `dest`. `copy(path, path)` is refused with `IOFail` |
 | `copy(path, dest, dstFs)` | `download()`, `dstFs.upload(temp, dest)`, `TempFs.rm(temp)` | Copies to another provider. A destination that is the source file is refused as for `move` |
-| `rm(path)` | `stat(path)`, then `DELE` base name, or `Client.removeDir()` for a directory | Deletes a file, or a directory with all its content. A missing file fails with the server's `550` reply |
-| `zip(paths, dstFs?, dstFile?)` | `download()` each entry, `TempFs.zip()` | `IZipResult` on `dstFs`, default `fs-temp`. Entry names are the normalised remote paths; a `[remotePath, entryName]` pair renames an entry. Directories are not supported |
-| `unzip(path, destPath?, dstFs?)` | `download()`, `TempFs.unzip(temp, destPath, dstFs ?? TempFs)`, `TempFs.rm(temp)` | Path of the extracted content. `dstFs` must be a local provider; extracting onto FTP is not supported |
+| `rm(path)` | Root, `cd` to parent, `LIST` the parent, then `DELE` base name, or `Client.removeDir()` for a directory | Deletes a file, or a directory with all its content. A missing path fails with the server's `550` reply, where `fsNative` and `fsS3` succeed. The root cannot be removed |
+| `zip(paths, dstFs?, dstFile?)` | `download()` each entry, `TempFs.zip()` | `IZipResult` on `dstFs`, default `fs-temp`. Entry names are the normalised remote paths; a `[remotePath, entryName]` pair renames an entry. Directories are not supported. `dstFs` cannot be an `fsFTP`: the archive is written with `writeStream()` |
+| `unzip(path, destPath?, dstFs?)` | `download()`, `TempFs.unzip(temp, destPath, dstFs ?? TempFs)`, `TempFs.rm(temp)` | Path of the extracted content. `dstFs` must be a local provider; extracting onto FTP throws `MethodNotImplemented` |
 | `tmppath()` | none | Throws `MethodNotImplemented` |
 | `resolvePath(path)` | none | Throws `MethodNotImplemented` |
 | `hash(path, algo?)`, `metadata(path)` | `download()`, `FileHasher.hash()` / `FileInfo.getInfo()` on the temp copy, `TempFs.rm(temp)` | Hash or `IFileInfo` of the remote file |
-| `signedUrl(path, opts?)`, `getSignedUrl(path, until?)` | none | Throw `MethodNotImplemented`: `fsFTP` has no `doSignedUrl` |
+| `signedUrl(path, opts?)` | none | Throws `MethodNotImplemented`: `fsFTP` has no `doSignedUrl` |
 
 The static `fs.*(uri)` methods and the `@spinajs/fs` helpers (`read()`, `copy()`, `zip()` ...) delegate to these instance methods, so the same rules apply to `fs://ftp/...` URIs.
 
@@ -55,32 +56,31 @@ The static `fs.*(uri)` methods and the `@spinajs/fs` helpers (`read()`, `copy()`
 
 ## Important behaviour
 
-- **One command at a time.** `basic-ftp` rejects a command started while another runs: `User launched a task while another one is still running`. `fsFTP` does not queue calls, so two concurrent requests on the same provider fail. Serialize them in a subclass: [Serialize concurrent calls](03-extending-the-ftp-provider.md#serialize-concurrent-calls).
-- **`readStream()` holds the connection.** The download keeps running after the promise resolves. Consume the stream to the end before the next call on that provider.
-- **Paths are relative to the root.** Every method resets the working directory first, so a relative path means the same thing whatever the previous call did.
+- **One call at a time.** FTP runs one command at a time on a connection, so concurrent calls on one provider are queued: `Promise.all()` works and is not faster than a loop. A slow transfer holds up every other caller of the provider, such as HTTP requests that share it. With a server that accepts connections but never answers, the queued calls time out one after another, 30 seconds each.
+- **`readStream()` downloads the whole file first.** The first byte comes when the download is over, and `fs-temp` needs room for the file. The open stream does not hold the connection, so other calls go on while you read it. Read it to the end or destroy it: the temp copy stays until then.
+- **Paths are relative to the root, not to the login directory.** Every method resets the working directory first, so a relative path means the same thing whatever the previous call did. On a server that starts the login in `/home/reports` and does not hide the directories above it, `write('a.csv', ...)` targets `/a.csv`: write the full path.
+- **Build remote names from safe characters.** Never take a file name from a user as it is: replace every character outside a set you allow. A path with a line break is refused with `InvalidArgument` before anything is sent, also by `exists()`.
 - **`stat()` lists the whole parent directory.** `LIST <name>` cannot be used, because for a directory servers return its content, not its own entry. In a directory with many entries every `stat()`, `exists()`, `dirExists()`, `isDir()` and `rm()` transfers the full listing.
 - **`ModifiedTime`** is built from `FileInfo.modifiedAt`. When the server's listing has no parseable date, it is an invalid Luxon `DateTime`, not `undefined`.
-- **Calls inside an action are unchecked.** `read()` calls `download()`, `exists()` calls `stat()`, `copy()` calls `dstFs.upload()` and `TempFs` calls run inside the action frame, so [middlewares](04-middlewares-on-the-ftp-provider.md) see only the outer call.
-- **No error mapping.** A missing file fails with the raw `FTPError` (`550 ...`), not `IOFail`.
+- **`exists()` answers only what the server said.** It is `false` for a directory and for a missing file. When the server cannot be reached, `exists()` and `dirExists()` reject, so a lost connection never passes for a missing file.
+- **Calls inside an action are unchecked.** `read()` calls `download()`, `copy()` calls `dstFs.upload()` and `TempFs` calls run inside the action frame, so [middlewares](04-middlewares-on-the-ftp-provider.md) see only the outer call.
+- **No error mapping, except in `stat()`.** `stat()` of a missing file throws `IOFail`. Every other method that needs the file fails with the raw `FTPError` (`550 ...`).
 - **A move onto itself is refused.** Two provider names can point to one server, and `fs.move(uri, uri)` passes the source provider as `dstFs`. With `dstFs` an `fsFTP` on the same host and port (host compared without case) and the same user, the same path is refused. With another user, or a wrapper (`fsTenant`, `fsReadOnly`, `fsTemp`) as `dstFs`, the file at the destination is refused when its listing shows the same size and date as the source: a different file with both equal is refused too. A server without `MLSD` lists dates only to the minute, so there two different files of equal size changed in the same minute are refused. A server reached under another host name is not recognised. On a server that ignores the case of names, `a.txt` and `A.txt` are not recognised as one file.
 
 ## Best practices
 
-- Call operations on one provider one after another (`for ... of` with `await`), never with `Promise.all()`.
 - Use `copy(path, dest, getFs('local'))` or `move(path, dest, getFs('local'))` to pull a file off the server: they handle the temp file for you.
 - Delete what `download()` returns with `getFs('fs-temp').rm(localPath)`, or use `fsTemp` with `cleanup: true` as `fs-temp`.
-- Check existence with `exists()`, which resets the working directory and returns `false` instead of throwing.
+- Check existence with `exists()` before `read()`, `copy()` or `rm()` of a file that may be gone: those fail with `550`.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: both writes share one FTP control connection; the second one throws
-await Promise.all(invoices.map((i) => ftp.write(`out/${i.no}.xml`, i.xml)));
+// Don't: pipe() leaves the source open when the target goes away, and the temp copy stays
+(await ftp.readStream('out/large.csv')).pipe(res);
 
-// Do
-for (const i of invoices) {
-  await ftp.write(`out/${i.no}.xml`, i.xml);
-}
+// Do: pipeline() destroys the source, which deletes the temp copy
+await pipeline(await ftp.readStream('out/large.csv'), res);
 ```
 
 ```ts
@@ -146,10 +146,9 @@ import { getFs } from '@spinajs/fs';
 import '@spinajs/fs-ftp';
 
 export async function fetchExport(remotePath: string, localPath: string) {
-  const ftp = getFs('ftp-partner');
+  const ftp = getFs('ftp-partner-exports');
   const source = await ftp.readStream(remotePath);
 
-  // the provider stays busy until the pipeline ends; no other call on it before that
   await pipeline(source, createWriteStream(localPath));
 }
 ```
@@ -180,5 +179,5 @@ export async function bundleMonth(month: string) {
 ## Related
 
 - [FTP provider](01-ftp-provider.md): configuration, connection, `fs-temp`.
-- [Extending the FTP provider](03-extending-the-ftp-provider.md): implement `writeStream()`, reconnect after a dropped connection.
+- [Extending the FTP provider](03-extending-the-ftp-provider.md): implement `writeStream()`, add your own options.
 - [`@spinajs/fs`](../fs/README.md): the abstract `fs` API, `IStat`, `IZipResult`, `fileHash()`.

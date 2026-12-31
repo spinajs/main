@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { SessionExpirationProvider, SessionProvider } from '../src/contracts.js';
 import { AbsoluteExpiration, MemorySessionStore, SlidingCappedExpiration, SlidingExpiration } from '../src/index.js';
 import shipped from '../src/config/session.js';
@@ -10,22 +11,21 @@ let registered = false;
 
 /** Config for authn-session tests: the shipped config plus per-test overrides, with a silent logger. */
 export class SessionTestConfiguration extends FrameworkConfiguration {
-  // The shipped session config is merged below; the file sources would load every installed @spinajs package's.
+  // The shipped session config comes from onLoad(); the file sources would load every installed @spinajs package's.
   protected loadSources(): void {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    // Tests run from the package folder, where the configuration loader finds no package configs; start from ours.
-    merge(this.Config as Record<string, unknown>, structuredClone(shipped));
-    merge(this.Config as Record<string, unknown>, {
+  protected onLoad(): IConfigLike {
+    const config: IConfigLike = {
+      ...structuredClone(shipped),
       logger: {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
-    });
-    merge(this.Config as Record<string, unknown>, structuredClone(overrides));
+    };
+    merge(config, structuredClone(overrides));
+    return config;
   }
 }
 
@@ -41,7 +41,7 @@ export const UNREADABLE_INSTANTS: [string, DateTime][] = [
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-function merge(target: Record<string, unknown>, source: Record<string, unknown>): void {
+export function merge(target: Record<string, unknown>, source: Record<string, unknown>): void {
   for (const [k, v] of Object.entries(source)) {
     if (isPlain(v) && isPlain(target[k])) {
       merge(target[k] as Record<string, unknown>, v);

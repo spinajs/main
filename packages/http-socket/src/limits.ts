@@ -1,5 +1,5 @@
 import { SocketException } from '@spinajs/http-socket-common';
-import type { IConnectionRuntime, ISocketServerConfig } from './interfaces.js';
+import type { IConnectionRuntime } from './interfaces.js';
 
 /**
  * Wire size of a command payload: the UTF-8 length of its JSON form plus the bytes of every
@@ -105,20 +105,6 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
   });
 }
 
-const MAX_TIMER_MS = 2 ** 31 - 1;
-
-export function assertShutdownConfig(options: Pick<ISocketServerConfig, 'drainMs' | 'shutdownRetryAfterMs'>): void {
-  const { drainMs, shutdownRetryAfterMs } = options;
-
-  if (!(typeof drainMs === 'number' && drainMs >= 0 && drainMs <= MAX_TIMER_MS)) {
-    throw new RangeError(`http.socket.drainMs must be within [0, ${MAX_TIMER_MS}], got ${String(drainMs)}`);
-  }
-
-  if (!(typeof shutdownRetryAfterMs === 'number' && shutdownRetryAfterMs > 0 && Number.isFinite(shutdownRetryAfterMs))) {
-    throw new RangeError(`http.socket.shutdownRetryAfterMs must be a finite number above 0, got ${String(shutdownRetryAfterMs)}`);
-  }
-}
-
 /** How long the replies, stream `fail` frames and transports of a shutdown get to flush, and a started keyed command gets past `drainMs`. */
 export const SHUTDOWN_FLUSH_MS = 1_000;
 
@@ -133,4 +119,18 @@ export function shutdownOverrun(drainMs: number, shutdownTimeoutMs: number): { d
   }
 
   return { drainMs, graceMs, shutdownTimeoutMs };
+}
+
+/** True once every promise settled; false when `ms` passes first. */
+export function within(work: Array<Promise<unknown>>, ms: number): Promise<boolean> {
+  if (work.length === 0) {
+    return Promise.resolve(true);
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+
+  return Promise.race([Promise.all(work).then(() => true), timeout]).finally(() => clearTimeout(timer));
 }

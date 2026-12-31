@@ -25,7 +25,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 1. Importing `@spinajs/authn-orm` runs `@PerChildInstance()` and `@Injectable(AuthnThrottle)` on `DbAuthnThrottle`. It is registered under `AuthnThrottle` and as itself.
 2. `DefaultAuthnService` takes the throttle named in `authn.throttle.service`. When the key is unset it takes the only registered throttle besides `MemoryAuthnThrottle`, which is `DbAuthnThrottle` once this package is imported.
 3. When the authn service resolves, it calls `DbAuthnThrottle.checkConfiguration(configuration)`. Without a hash key (`options.hashKey`, else `authn.audit.hashKey.secret`) it throws `InvalidOption`, unless the app env is development or test.
-4. The first `attempt`, `peek` or `succeed`, and every `purge`, call `init()`. It resolves `Configuration` from the container that resolved the throttle (`@Autoinject(Container)`) and reads `authn.throttle` once: it drops `service`, `maxRows` and `memory`, checks the rest and deep-freezes it. It reads `authn.audit.hashKey.secret`; when that is unset it uses a random 32-byte key of the process and logs one warning to the `authn-orm` logger.
+4. The first `attempt`, `peek` or `succeed`, and every `purge`, call `init()`. It resolves `Configuration` from the container that resolved the throttle (`@Autoinject(Container)`) and reads `authn.throttle` once: it drops `service`, `maxRows`, `memory` and `ipv6Prefix` and deep-freezes the rest, which the `@spinajs/authn` schema has already checked. It reads `authn.audit.hashKey.secret`; when that is unset it uses a random 32-byte key of the process and logs one warning to the `authn-orm` logger.
 5. `DbAuthnThrottle.createStore({ resetAfterMs })` builds one `DbThrottleStore`, with `resetAfterMs` = `authn.throttle.resetAfterSeconds` × 1000.
 
 ### Attempt, `attempt(keys, flow, ctx)`
@@ -88,7 +88,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.throttle.service` | `string` | unset | class name of a registered `AuthnThrottle` | Unset: the only throttle besides `MemoryAuthnThrottle`. Read by `DefaultAuthnService`. |
-| `authn.throttle.login.account` | `BackoffParams` | `{ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }` | `free` integer ≥ 0, `baseDelayMs` integer ≥ 0, `maxDelayMs` integer ≥ 1 | Backoff of the account key in the `login` flow. |
+| `authn.throttle.login.account` | `BackoffParams` | `{ free: 5, baseDelayMs: 1000, maxDelayMs: 60000 }` | `free` integer ≥ 0, `baseDelayMs` integer ≥ 1, `maxDelayMs` integer ≥ 1 | Backoff of the account key in the `login` flow. |
 | `authn.throttle.login.ip` | `BackoffParams` | `{ free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | Backoff of the IP key in the `login` flow. |
 | `authn.throttle.mfa.account` | `BackoffParams` | `{ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | `mfa` flow, account key. |
 | `authn.throttle.mfa.ip` | `BackoffParams` | `{ free: 20, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | `mfa` flow, IP key. |

@@ -69,8 +69,6 @@ Placing or editing an order touches several rows: the order, new lines, changed 
      const order = new Order({ Status: 'new' });
      order.Customer.attach(customer);
 
-     // a new model's relations start unpopulated, and save() skips unpopulated relations
-     order.Lines.Populated = true;
      for (const sku of skus) {
        order.Lines.push(new OrderLine({ Sku: sku, Quantity: 1 }));
      }
@@ -105,7 +103,7 @@ Placing or editing an order touches several rows: the order, new lines, changed 
 ## How it works
 
 1. `save()` opens a transaction on the model's connection (a savepoint when one is already open).
-2. It walks the graph from the root: every `@BelongsTo` with a value, and every `@HasMany` and `@HasManyToMany` whose `Populated` flag is `true`.
+2. It walks the graph from the root: every `@BelongsTo` with a value, every `@HasMany` and `@HasManyToMany` of a new model, and those of a loaded model that were populated.
 3. Each model is compared with the snapshot taken when it was read: no snapshot means insert, a difference means update. Removed members of a populated list become orphans, handled by the relation's `orphan` policy.
 4. Inserts are sorted parents first, so a child gets its parent's generated key. Then updates, junction rows and orphans run.
 5. Any failure rolls the whole graph back, and the models get back the values, snapshots and keys they had before the call, so you can fix the cause and call `save()` again.
@@ -116,13 +114,13 @@ Details: [Unit of work](../07-unit-of-work.md).
 
 - `OrphanPolicy` values: `Nullify` (the default, sets the foreign key to `NULL`), `Delete`, `SoftDelete` (stamps the child's `@SoftDelete` column) and `Disable` (leaves removed rows alone).
 - Models edited across requests: `save({ reload: true })` re-reads every row in the transaction and writes only the columns you changed over what is there now.
-- Many-to-many links in the same graph: populate the `@HasManyToMany` list, `push()` or `remove()` members, and `save()` writes and deletes junction rows. Target rows are never deleted.
+- Many-to-many links in the same graph: populate the `@HasManyToMany` list, `push()` or `remove()` members, and `save()` writes and deletes junction rows. A target already in the database is only linked: it is never deleted, and an edit of it is not saved with the graph.
 - Preview the statements without touching the database with `SubjectBuilder` and `SubjectSorter`: see [Preview what save() would write](../07-unit-of-work.md#preview-what-save-would-write).
 - Reject a save that would overwrite someone else's edit: add `@Version()`, see [Reject a stale edit](05-reject-a-stale-edit.md).
 
 ## Pitfalls
 
-- Pushing onto a relation that was never populated inserts nothing. Set `Populated = true` on a new model's list, or load the list with `populate()` before editing it.
+- Pushing onto a list of a loaded model that was never populated inserts nothing. Load the list with `populate()` before editing it. A new model needs no such step.
 - `order.Lines.empty()` on a populated list removes every line on the next `save()`.
 - Without an `orphan` option, a removed child of a `NOT NULL` foreign key makes `save()` throw: deleting rows is never inferred. Declare the policy.
 - Set a `@BelongsTo` with `relation.attach(model)`, not by writing the foreign key column: the attached relation wins.

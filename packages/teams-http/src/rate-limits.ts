@@ -1,5 +1,4 @@
-import { Bootstrapper, Injectable } from '@spinajs/di';
-import { registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { configuredRateLimit, rateLimitsSchema } from '@spinajs/http';
 import type { RateLimitDefaults } from '@spinajs/http';
 
@@ -33,13 +32,5 @@ export const TEAMS_HTTP_RATE_LIMIT_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(TEAMS_HTTP_RATE_LIMIT_SCHEMA);
-
-// DI.clearCache() drops the registration made at import.
-@Injectable(Bootstrapper)
-export class TeamsHttpConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(TEAMS_HTTP_RATE_LIMIT_SCHEMA);
-  }
-}
 
 export const TeamsRateLimit = configuredRateLimit('teams.http.rateLimit', TEAMS_HTTP_RATE_LIMITS);

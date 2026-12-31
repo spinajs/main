@@ -10,7 +10,7 @@ const { explain, modelTimeoutMs, maxDelegation, neverRead, cacheMaxEntries, cach
 
 const DECISION_LOG_MODE: 'off' | 'deny' | 'sampled' | 'all' = 'deny';
 
-/** The schema's root-level defaults, and the base every domain merges over (a Configuration that skips the schema starts from these). */
+/** The schema's root-level defaults, which every domain inherits. */
 export const AUTHZ_DEFAULTS = Object.freeze({
   combine: DEFAULT_COMBINE,
   fields: Object.freeze({ neverRead, write: Object.freeze({ mode: 'strip' as 'strip' | 'reject' }) }),

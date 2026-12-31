@@ -1,4 +1,5 @@
 import type { ColumnFamily, Manifest, ModelColumn, SqlDialectProfile, SqlRowColumn } from '@spinajs/manifest';
+import { unionMembers } from '../union-text.js';
 import type { SqlNode } from './parse.js';
 
 /** A column as raw SQL returns it; `family` picks the type of SUM and AVG over it. */
@@ -45,23 +46,6 @@ function rowType(text: string): string {
 const TS_FAMILIES: Readonly<Record<string, ColumnFamily>> = { boolean: 'boolean', bigint: 'bigint', Date: 'datetime' };
 
 const LIST_TYPE = /^(readonly .+\[\]|.+\[\]|Array<.+>|ReadonlyArray<.+>)$/;
-
-/** The members of a union type text, split only outside brackets: `Array<string | null> | undefined` has two. */
-function unionMembers(text: string): string[] {
-  const members: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < text.length; i++) {
-    const char = text.charAt(i);
-    if (char === '<' || char === '(' || char === '[' || char === '{') depth++;
-    else if (char === '>' || char === ')' || char === ']' || char === '}') depth--;
-    else if (depth === 0 && text.startsWith(' | ', i)) {
-      members.push(text.slice(start, i));
-      start = i + 3;
-    }
-  }
-  return [...members, text.slice(start)];
-}
 
 /** `T[]`, `readonly T[]`, `Array<T>` or `ReadonlyArray<T>`, once `null` and `undefined` are left out of the union. */
 function isListType(text: string): boolean {
@@ -114,8 +98,6 @@ export function schemaIndex(manifest: Manifest, connection: string | undefined, 
 export function asNode(value: unknown): SqlNode | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as SqlNode) : undefined;
 }
-
-export const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
 
 /** An identifier as the grammars spell it: a string, `{ value }`, `{ expr: { value } }` or a dotted `[{ value }]` list (its last part). */
 export function nameOf(value: unknown): string | undefined {

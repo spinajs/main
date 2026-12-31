@@ -1,7 +1,7 @@
 import { AuthzAdminFailure } from '../contracts/admin.js';
 import type { AdminContext, AuthzCommand } from '../contracts/admin.js';
 import { AuthzConfigError } from '../contracts/errors.js';
-import { isObject } from '../engine/internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { adminContainer } from './context.js';
 
 /** What a guard tells the caller of a batch it let through. `index` names the command it is about; without one it is about the batch. */
@@ -48,7 +48,7 @@ export async function checkPolicyWrites(commands: readonly AuthzCommand[], ctx: 
   let judged = false;
   if (!container.hasRegistered(PolicyWriteGuard)) return { judged, notes };
   for (const guard of [...(await container.resolve(Array.chainOf(PolicyWriteGuard)))]) {
-    if (!isObject(guard) || typeof guard.checkBatch !== 'function') throw new AuthzConfigError(`Authz domain ${JSON.stringify(ctx.domain)}: a registered PolicyWriteGuard has no checkBatch()`);
+    if (!isObjectLike(guard) || typeof guard.checkBatch !== 'function') throw new AuthzConfigError(`Authz domain ${JSON.stringify(ctx.domain)}: a registered PolicyWriteGuard has no checkBatch()`);
     const verdict = await guard.checkBatch(commands, ctx, pin);
     judged ||= verdict.judged;
     notes.push(...verdict.notes);

@@ -192,8 +192,11 @@ describe('Session expiration strategy defaults', () => {
   });
 
   it('without a ttl and maxLifetime the schema filled, a session expires at once instead of living on', async () => {
-    // The test configuration merges its overrides after the schema check, as a runtime set would.
-    await withConfig({ service: 'SlidingCappedExpiration', ttl: undefined, maxLifetime: undefined });
+    await withConfig({ service: 'SlidingCappedExpiration' });
+    // Taken out of the checked tree: the schema fills the defaults at boot and on set().
+    const expiration = DI.get(Configuration)!.get<{ ttl?: number; maxLifetime?: number }>('authn.session.expiration');
+    delete expiration.ttl;
+    delete expiration.maxLifetime;
     const capped = await DI.resolve(SlidingCappedExpiration);
     const absolute = await DI.resolve(AbsoluteExpiration);
 

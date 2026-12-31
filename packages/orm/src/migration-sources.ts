@@ -15,7 +15,7 @@ import { MIGRATION_FILE_REGEXP } from './symbols.js';
 import { MIGRATIONS } from './tokens.js';
 
 /**
- * Fallback for `system.dirs.migrations` when that key is absent or empty - see the comment on it
+ * Fallback for `system.dirs.migrations` while that list is empty - see the comment on it
  * in `config/orm.ts` for why the defaults live here rather than shipping in the config value
  * itself. One entry per build layout a project might have been compiled to; a migration found at the same relative
  * path in more than one is imported once, from the first directory whose copy imports.
@@ -73,7 +73,7 @@ export class FilesystemMigrationSource extends MigrationSource {
       return [];
     }
 
-    const configured = this.Configuration.get<string[]>('system.dirs.migrations', []) ?? [];
+    const configured = this.Configuration.get<string[]>('system.dirs.migrations');
 
     // a configured value REPLACES the defaults rather than adding to them - the config key itself
     // ships empty for exactly this reason, see `config/orm.ts`.
@@ -104,7 +104,7 @@ export class FilesystemMigrationSource extends MigrationSource {
 
     const files = _.uniq(dirs)
       .filter((d) => {
-        if (fs.existsSync(d)) {
+        if (fs.existsSync(d) && fs.statSync(d).isDirectory()) {
           return true;
         }
 
@@ -113,7 +113,7 @@ export class FilesystemMigrationSource extends MigrationSource {
       })
       .flatMap((d) =>
         patterns
-          .flatMap((p) => glob.sync(path.join(d, p).replace(/\\/g, '/')))
+          .flatMap((p) => glob.sync(path.join('.', p).replace(/\\/g, '/'), { cwd: d, absolute: true }))
           .map((f) => {
             const file = path.normalize(path.resolve(f));
             const relative = path.relative(d, file).replace(/\\/g, '/');

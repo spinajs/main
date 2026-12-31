@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import type { IdentityLinkStore, IdentityRef } from '@spinajs/authn/contracts';
 import type { ConfigOverrides, JwtIssuerOverride } from '../harness/config.js';
 import type { KitKeyPair } from '../harness/ports.js';
-import { b64url, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '../helpers/index.js';
+import { compactJws, generateKeyPair, signCompactJws, startJwksServer } from '../helpers/index.js';
+import { encodeB64url } from '@spinajs/util/crypto';
 import type { JwksServer } from '../helpers/index.js';
 import { ALICE, auth, expectFail, expectFailure, expectSuccess, seedUser } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
@@ -69,7 +70,7 @@ const REFUSED_ROWS: readonly RefusedRow[] = [
   { label: 'wrong audience', token: (k) => jwt(k, { aud: 'other' }) },
   {
     label: 'alg none',
-    token: (k) => compactJws([b64url(JSON.stringify({ alg: 'none', kid: world(k).kp1.kid, typ: 'JWT' })), b64url(JSON.stringify(claimsAt(nowSeconds(k)))), '']),
+    token: (k) => compactJws([encodeB64url(JSON.stringify({ alg: 'none', kid: world(k).kp1.kid, typ: 'JWT' })), encodeB64url(JSON.stringify(claimsAt(nowSeconds(k)))), '']),
   },
   {
     label: 'HMAC with the public key',

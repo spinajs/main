@@ -1,6 +1,6 @@
 # Inserts, upserts and `RETURNING`
 
-SQLite is the driver with `RETURNING` (`insertReturning: true`), so it reads generated keys back exactly, also from multi-row inserts. An insert that came back without `RETURNING` rows reports a key only for one row written through the rowid alias. This page covers how SQLite spells `INSERT`, `INSERT OR IGNORE` / `OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `RETURNING`, how the raw result becomes a `DbServerResponse`, and how a model becomes an insert row.
+SQLite has `RETURNING` (`insertReturning: true`), so the driver reads generated keys back exactly, also from multi-row inserts. An insert that came back without `RETURNING` rows reports a key only for one row written through the rowid alias. This page covers how SQLite spells `INSERT`, `INSERT OR IGNORE` / `OR REPLACE`, `ON CONFLICT ... DO UPDATE` and `RETURNING`, how the raw result becomes a `DbServerResponse`, and how a model becomes an insert row.
 
 ## How it works
 
@@ -14,7 +14,7 @@ SQLite is the driver with `RETURNING` (`insertReturning: true`), so it reads gen
      - no row supplies the column: it is left out, and the table default applies;
      - some rows supply it: the others render `NULL` when the column is known (model inserts) to be nullable without a default; otherwise compiling throws `InvalidArgument('insert into <t>: a row has no value for column <c> ...')`.
    - a model whose only column is its `auto` key, inserted without a key, has no column left: ``INSERT INTO `t`  DEFAULT VALUES  RETURNING `Id` `` (see `isKeyOnlyRow()` in [orm-sql query compilers](../orm-sql/02-query-compilers.md#insert-rules)).
-   - `upsort()`: when `onDuplicate()` was called and `orReplace()` was not, resolves `OnDuplicateQueryCompiler`: `SqliteOnDuplicateQueryCompiler`, which emits ``ON CONFLICT(`target`) DO UPDATE SET `col` = excluded.`col`, ... RETURNING <cols|*>;``. `excluded.col` is the row being inserted, so each conflicting row of a multi-row upsert gets its own values. Without `update()` it emits `DO NOTHING`. A `RawQuery` in `update()` is copied as is, with its bindings. With `whenSame('owner_id')` each column is ``CASE WHEN `t`.`owner_id` = excluded.`owner_id` THEN excluded.`col` ELSE `t`.`col` END``, `owner_id` is not assigned, and a conflicting row of another owner keeps its values and is still returned (see [Guarded upserts](../orm/05-query-builder.md#guarded-upserts)).
+   - `upsort()`: when `onDuplicate()` was called and `orReplace()` was not, resolves `OnDuplicateQueryCompiler`: `SqlOnConflictQueryCompiler` from `@spinajs/orm-sql`, which emits ``ON CONFLICT (`target`) DO UPDATE SET `col` = EXCLUDED.`col`, ... RETURNING <cols|*>``. `EXCLUDED.col` is the row being inserted, so each conflicting row of a multi-row upsert gets its own values. Without `update()` it emits `DO NOTHING`. A `RawQuery` in `update()` is copied as is, with its bindings. With `whenSame('owner_id')` each column is ``CASE WHEN `t`.`owner_id` = EXCLUDED.`owner_id` THEN EXCLUDED.`col` ELSE `t`.`col` END``, `owner_id` is not assigned, and a conflicting row of another owner keeps its values and is still returned (see [Guarded upserts](../orm/29-insert-update-and-delete.md#guarded-upserts)).
    - `returning()`: ``RETURNING `a`,`b` `` (or `*`), skipped when an upsert clause is present, because `ON CONFLICT` already carries one.
 3. **Split.** `driver.MaxBindings` is `32766`, SQLite's `SQLITE_MAX_VARIABLE_NUMBER` in the build `sqlite3` 5.x bundles. A multi-row insert that would bind more values is sent as several statements, each under the limit. They are atomic: when a later statement fails, the rows of the earlier ones are rolled back too.
 4. **Execute.** `executeOnDb()` uses `run()` for `Insert` and `all()` for `InsertReturning` and `Upsert` (see [Result shapes](01-connection.md#result-shapes)).
@@ -63,7 +63,7 @@ Measured with `sqlite3` 5.x (SQLite 3.44.2) on a table `t (Id INTEGER PRIMARY KE
 `model.toSql()` resolves `ModelToSqlConverter` from the driver container: `SqliteModelToSqlConverter`. Per column of the model descriptor:
 
 1. Skips `Virtual` and `@Ignore()` columns and the foreign-key columns a `@BelongsTo` or recursive relation writes (`relationKeyColumns(descriptor)`); a column a `@HasMany` or many-to-many names on the other table is written.
-2. Throws `OrmException('Field <col> cannot be null')` for a non-key, non-nullable column holding `null`, `undefined` or `''`.
+2. Throws `OrmException('Field <col> cannot be null')` for a non-key, non-nullable column holding `null`, `undefined` or `''`; `undefined` is accepted when the column's default is an expression.
 3. Leaves out columns whose value is `undefined`, so the table default applies. SQLite does not accept `DEFAULT` inside `VALUES`.
 4. Writes the rest through the column's converter (`toDB`), if any.
 
@@ -73,7 +73,7 @@ The only difference from `StandardModelToSqlConverter` in `@spinajs/orm` is step
 
 ## Configuration
 
-No keys. `supportedFeatures()` is fixed: `{ events: false, insertReturning: true, nativeJson: false, concurrentTransactions: false, streaming, tableIndexes: true, tableForeignKeys: true, foreignKeyEnforcement: true }` (`streaming` is `true` with a read pool on a WAL file), and `MaxBindings` is `32766`. `MaxBindings` sets where a multi-row insert is split. `concurrentTransactions: false` makes the core queue outermost transactions (see [Transactions](03-transactions.md)).
+No keys. Of `supportedFeatures()`, `insertReturning: true` allows `returning()` and `upsertGuard: true` allows `whenSame()`; the full list is in [Connection](01-connection.md#services-and-extension-points). `MaxBindings`, `32766`, sets where a multi-row insert is split.
 
 ## Services and extension points
 
@@ -81,11 +81,11 @@ All registered by `SqliteOrmDriver.resolve()` in the connection's child containe
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Insert compiler | `InsertQueryCompiler`, new instance, constructor `(container, builder)` | `SqliteInsertQueryCompiler` (exported) | `SqlInsertQueryCompiler` from `@spinajs/orm-sql` (no `RETURNING`, MySQL `IGNORE`) | Subclass; override `compile()`, `into()`, `returning()`, `upsort()`, `values()`, `columns()`, `autoIncrementPlaceholder()`. |
-| Upsert compiler | `OnDuplicateQueryCompiler`, new instance, constructor `(builder: OnDuplicateQueryBuilder)` | `SqliteOnDuplicateQueryCompiler` (exported) | `SqlOnDuplicateQueryCompiler` (MySQL `ON DUPLICATE KEY UPDATE`) | Subclass; override `compile()`. |
-| Insert response | `ServerResponseMapper`, new instance | `SqliteServerResponseMapper` (exported) | none; the base class throws `MethodNotImplemented` | Subclass `SqliteServerResponseMapper`; override `read(data, pkNames?)`, or `insertedKeys(response, insert)` for the keys of inserted rows. |
-| Model to row | `ModelToSqlConverter`, new instance | `SqliteModelToSqlConverter` (exported) | `StandardModelToSqlConverter` from `@spinajs/orm` | Subclass `SqliteModelToSqlConverter`; override `toSql(model)`. |
-| Plain object to row | `ObjectToSqlConverter`, new instance, registered by `OrmDriver.resolve()` | `StandardObjectToSqlConverter` | | Used by `Model.insert()` with plain objects; it already leaves out `undefined`. |
+| Insert compiler | `InsertQueryCompiler`, new instance, constructor `(container, builder)` | `SqliteInsertQueryCompiler` (exported) | `SqlInsertQueryCompiler` from `@spinajs/orm-sql` (no `RETURNING`, MySQL `IGNORE`) | Subclass; override `compile()`, `into()`, `returning()`, `upsort()`, `values()`, `omittedValue()`, `columns()`, `autoIncrementPlaceholder()`. |
+| Upsert compiler | `OnDuplicateQueryCompiler`, new instance, constructor `(builder: OnDuplicateQueryBuilder)` | `SqlOnConflictQueryCompiler` from `@spinajs/orm-sql` | `SqlOnDuplicateQueryCompiler` (MySQL `ON DUPLICATE KEY UPDATE`) | Subclass; override `compile()`. |
+| Insert response | `ServerResponseMapper`, one per connection | `SqliteServerResponseMapper` (exported) | none; the base class throws `MethodNotImplemented` | Subclass `SqliteServerResponseMapper`; override `read(data, pkNames?)`, or `insertedKeys(response, insert)` for the keys of inserted rows. |
+| Model to row | `ModelToSqlConverter`, one per connection | `SqliteModelToSqlConverter` (exported) | `StandardModelToSqlConverter` from `@spinajs/orm` | Subclass `SqliteModelToSqlConverter`; override `toSql(model)`. |
+| Plain object to row | `ObjectToSqlConverter`, one per connection, registered by `OrmDriver.resolve()` | `StandardObjectToSqlConverter` | | Used by `Model.insert()` with plain objects; it already leaves out `undefined`. |
 
 ### Upsert compiler: custom implementation
 
@@ -94,10 +94,11 @@ Keep the newer of two timestamps on conflict instead of overwriting it, by addin
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { OnDuplicateQueryCompiler } from '@spinajs/orm';
-import { SqliteOnDuplicateQueryCompiler, SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { SqlOnConflictQueryCompiler } from '@spinajs/orm-sql';
+import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
 @NewInstance()
-export class NewerWinsUpsertCompiler extends SqliteOnDuplicateQueryCompiler {
+export class NewerWinsUpsertCompiler extends SqlOnConflictQueryCompiler {
   public compile() {
     const output = super.compile();
 
@@ -106,7 +107,7 @@ export class NewerWinsUpsertCompiler extends SqliteOnDuplicateQueryCompiler {
       return output;
     }
 
-    return { ...output, expression: output.expression.replace(' RETURNING ', ' WHERE excluded.`UpdatedAt` > `UpdatedAt` RETURNING ') };
+    return { ...output, expression: output.expression.replace(' RETURNING ', ' WHERE EXCLUDED.`UpdatedAt` > `UpdatedAt` RETURNING ') };
   }
 }
 
@@ -159,34 +160,35 @@ export class UniformRowsSqliteDriver extends SqliteOrmDriver {
 
 ### Insert response: custom implementation
 
-Count rows written per connection, eg. for an import report.
+Fail an insert that wrote no row, eg. because a `RAISE(IGNORE)` trigger skipped it, instead of leaving the model without a key.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { DbServerResponse, ServerResponseMapper } from '@spinajs/orm';
+import { InsertQueryBuilder, OrmException, ServerResponseMapper } from '@spinajs/orm';
 import { SqliteOrmDriver, SqliteServerResponseMapper } from '@spinajs/orm-sqlite';
 
-export class CountingResponseMapper extends SqliteServerResponseMapper {
-  public static RowsInserted = 0;
+export class StrictResponseMapper extends SqliteServerResponseMapper {
+  public insertedKeys(response: unknown, insert: InsertQueryBuilder) {
+    // orIgnore() may skip its row, an upsert may leave the stored row as it is
+    if (!insert.Ignore && !insert.Update && this.read(response).RowsAffected === 0) {
+      throw new OrmException('insert wrote no row');
+    }
 
-  public read(data: any, pkNames?: string[]): DbServerResponse {
-    const response = super.read(data, pkNames);
-    CountingResponseMapper.RowsInserted += response.RowsAffected;
-    return response;
+    return super.insertedKeys(response, insert);
   }
 }
 
-@Injectable('orm-driver-sqlite-counting')
+@Injectable('orm-driver-sqlite-strict')
 @NewInstance()
-export class CountingSqliteDriver extends SqliteOrmDriver {
+export class StrictSqliteDriver extends SqliteOrmDriver {
   public resolve() {
     super.resolve();
-    this.Container.register(CountingResponseMapper).as(ServerResponseMapper);
+    this.Container.register(StrictResponseMapper).as(ServerResponseMapper);
   }
 }
 ```
 
-The mapper runs for model inserts, unit-of-work saves and the write capture; a raw `driver.insert()` resolves with the driver's result without calling it.
+`insertedKeys()` runs for a model insert or unit-of-work save that waits for a key, and again for the write capture; `read()` runs up to several times per insert. Do not count rows in either. A raw `driver.insert()` resolves with the driver's result without calling the mapper.
 
 ### Model to row: custom implementation
 
@@ -224,9 +226,9 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 ## Important behaviour
 
 - `RETURNING` rows arrive in insert order, which is how a batch of `auto`-key models gets one key each.
-- `LastInsertId` of a plain `Insert` is `sqlite3`'s `lastID`: the row id of the **last** row the statement wrote, also when an `orIgnore()` insert skipped some of its rows. An insert that wrote no row (every row skipped by `orIgnore()`, a `RAISE(IGNORE)` trigger) reports `RowsAffected: 0` and `LastInsertId: 0`, as MySQL and PostgreSQL do. Before, it reported `lastID` of the connection's previous insert, which may be a row of another table or another tenant. A `WITHOUT ROWID` table has no row id: there `LastInsertId` still holds the connection's previous row id; read the key from `RETURNING` rows.
+- `LastInsertId` of a plain `Insert` is `sqlite3`'s `lastID`: the row id of the **last** row the statement wrote, also when an `orIgnore()` insert skipped some of its rows. An insert that wrote no row (every row skipped by `orIgnore()`, a `RAISE(IGNORE)` trigger) reports `RowsAffected: 0` and `LastInsertId: 0`, as MySQL and PostgreSQL do. A `WITHOUT ROWID` table has no row id: there `LastInsertId` still holds the connection's previous row id; read the key from `RETURNING` rows.
 - `INTEGER PRIMARY KEY DESC` is not a rowid alias (an SQLite quirk), so the table info does not flag it `AutoIncrement`. A row inserted without a key stores `NULL` as its key and reports no key; a model inserted without one is refused (next point). Supply the key, or declare an integer key without `DESC`.
-- SQLite generates a key only for the rowid alias, and, unlike the other engines, stores `NULL` in any other primary key column. So a model insert whose `auto` key (plain `@Primary()`) is not the rowid alias is refused when a row leaves it out and it has no column default, or gives it an explicit `null`, before anything is sent: `InvalidArgument("model <Model>, insert into <t>: primary key <c> is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give <c> a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })")`. This covers a `TEXT` key, every column of a composite key, `INTEGER PRIMARY KEY DESC` and the key of a `WITHOUT ROWID` table; the instance `insert()`, the static `Model.insert()` and bulk inserts alike. A key with a column default left out of the row, a `uuid` or `assigned` key, and a model-less `driver.insert()` are not checked. Before, such a row was stored with a `NULL` key that could not be read back by key. Under `db.Models.Source = 'manifest'` the descriptors flag `AutoIncrement` as `tableInfo()` does: only the single key of the rowid type.
+- SQLite generates a key only for the rowid alias, and, unlike the other engines, stores `NULL` in any other primary key column. So a model insert whose `auto` key (plain `@Primary()`) is not the rowid alias is refused when a row leaves it out and it has no column default, or gives it an explicit `null`, before anything is sent: `InvalidArgument("model <Model>, insert into <t>: primary key <c> is generated: 'auto', but sqlite generates only an INTEGER PRIMARY KEY, so the row would store NULL; give <c> a value, or declare @Primary({ generated: 'uuid' }) or @Primary({ generated: 'assigned' })")`. This covers a `TEXT` key, every column of a composite key, `INTEGER PRIMARY KEY DESC` and the key of a `WITHOUT ROWID` table; the instance `insert()`, the static `Model.insert()` and bulk inserts alike. A key with a column default left out of the row, a `uuid` or `assigned` key, and a model-less `driver.insert()` are not checked. Under `db.Models.Source = 'manifest'` the descriptors flag `AutoIncrement` as `tableInfo()` does: only the single key of the rowid type.
 - The key of a `WITHOUT ROWID` table is not flagged `AutoIncrement` either. For an `auto` key (plain `@Primary()`) the refusal of the previous point comes first: a row whose key is `null` is refused before it reaches SQLite, also when the column has a `DEFAULT`, and so is a row that leaves out a key that has no `DEFAULT`. A row that leaves out a key with a `DEFAULT` gets the default. An `assigned` key given as `null` fails with `InvalidArgument('value column <c> cannot be null')`. The model's request schema requires the key, and `getOrNew()` keeps a key the caller passes.
 - For `uuid` and `assigned` keys `LastInsertId` means nothing: SQLite's internal row id on a plain insert, `0` from `RETURNING` rows. The model keeps the key it generated; check `RowsAffected` for success.
 - A multi-row upsert updates each conflicting row with its own values (`excluded.col`).
@@ -238,7 +240,7 @@ export class TrimmingSqliteDriver extends SqliteOrmDriver {
 - `orIgnore()` with `returning()` returns no row for a skipped insert.
 - A multi-row insert whose rows set different columns renders `NULL` for the gaps only when the column is known to be nullable without a default (model inserts); a raw `driver.insert()` with such gaps throws `InvalidArgument`, because the driver cannot tell what the table default is.
 - An insert of more than 32766 bound values runs as several statements, so it reaches the database as more than one round trip. `RowsAffected` is the total over all of them.
-- A unique or primary key failure is `UniqueViolation` on every path (`Insert`, `InsertReturning`, `Upsert`); other constraint failures are `ConstraintViolation`. See [Connection and driver](01-connection.md#errors).
+- A unique or primary key failure is `UniqueViolation` on every path (`Insert`, `InsertReturning`, `Upsert`); other constraint failures are `ConstraintViolation`. See [Connection](01-connection.md#errors).
 
 ## Best practices
 
@@ -296,7 +298,7 @@ import { OrmDriver } from '@spinajs/orm';
 export async function upsertPrice(sku: string, price: number) {
   const driver = DI.resolve<OrmDriver>('OrmConnection', ['main'])!;
 
-  // INSERT INTO `prices` (`Sku`,`Price`) VALUES (?,?) ON CONFLICT(`Sku`) DO UPDATE SET `Price` = excluded.`Price` RETURNING *;
+  // INSERT INTO `prices` (`Sku`,`Price`) VALUES (?,?) ON CONFLICT (`Sku`) DO UPDATE SET `Price` = EXCLUDED.`Price` RETURNING *
   return await driver.insert().into('prices').values({ Sku: sku, Price: price }).onDuplicate('Sku').update(['Price']);
 }
 ```
@@ -332,4 +334,4 @@ export async function createInvoice(number: string, total: number): Promise<numb
 - [Query compilers](../orm-sql/02-query-compilers.md): the shared `SqlInsertQueryCompiler` and how compilers are resolved.
 - [Unit of work](../orm/07-unit-of-work.md): how cascaded saves use `insertReturning` and generated keys.
 - [Converters and hydration](../orm/04-converters-and-hydration.md): `ModelToSqlConverter`, `ObjectToSqlConverter` and value converters.
-- [Connection and driver](01-connection.md#errors): how insert errors are mapped.
+- [Connection](01-connection.md#errors): how insert errors are mapped.

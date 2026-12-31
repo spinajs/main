@@ -117,7 +117,7 @@ Details: [Throttling](../18-throttling.md).
 - **Your own counting key.** `key: (ctx) => ...` counts per pending sign-in or per session the server already validated. Never take the key straight from a header or a body field: a client picks a new value per request ([the options form](../18-throttling.md#the-options-form-configured-limits-answer-headers-key)).
 - **A floor for every route.** `http.routes.middlewares: [{ service: 'RateLimitMiddleware', options: [600, 60] }]`; a route with its own `@RateLimit` replaces the floor, and `@RateLimit({ config: false })` exempts one.
 - **Several instances.** Register a shared `ThrottleStore` (Redis or any store with an atomic increment) with `@Injectable(ThrottleStore)` ([custom store](../18-throttling.md#throttlestore-custom-implementation)).
-- **Together with `@Idempotent`.** Put `@RateLimit` below `@Idempotent()` to count every retry, above it to let replays through uncounted.
+- **Together with `@Idempotent`.** Put `@RateLimit` below `@Idempotent()` to count retries, above it to let replays through uncounted. A signed-in user's completed key on a route with policies is replayed before any limit, in either order ([Replays before the policies](../26-idempotency.md#replays-before-the-policies)).
 
 ## Pitfalls
 

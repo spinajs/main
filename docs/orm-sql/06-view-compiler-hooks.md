@@ -30,7 +30,7 @@ Errors: a hook for a clause the engine lacks throws `MethodNotImplemented('<Engi
 | `_withOptions()` | | `''`; clauses between the column list and `AS` |
 | `_body()` | `Body` | compiled select or raw query, bindings inlined |
 | `_checkOption()` | `CheckOption` (`true`, `'CASCADED'`, `'LOCAL'`) | throws `CHECK OPTION` |
-| `checkOptionSql()` | `CheckOption` | helper: `WITH CHECK OPTION` or `WITH <CASCADED|LOCAL> CHECK OPTION` |
+| `checkOptionSql()` | `CheckOption` | helper: `WITH CHECK OPTION` or `WITH <CASCADED\|LOCAL> CHECK OPTION` |
 | `unsupported(clause)` | | helper: throws `MethodNotImplemented` naming `Engine` |
 | `Engine` | | `'this database engine'`; set it to your engine's name for the error messages |
 
@@ -42,7 +42,7 @@ What each shipped driver overrides:
 | --- | --- | --- |
 | `SqliteCreateViewCompiler` | `sqlite` | `_temporary()` returns `TEMP`, `_ifNotExists()` returns `IF NOT EXISTS` |
 | `MySqlCreateViewCompiler` | `mysql` | `_replace()` returns `OR REPLACE`, `_prefixOptions()` writes `ALGORITHM=...` and `SQL SECURITY ...`, `_checkOption()` uses `checkOptionSql()` |
-| `MsSqlCreateViewCompiler` | `mssql` | `_replace()` returns `OR ALTER`, `_name()` refuses a database prefix, `_checkOption()` allows only plain `WITH CHECK OPTION` |
+| `MsSqlCreateViewCompiler` | `mssql` | `_replace()` returns `OR ALTER`, `_name()` refuses a database prefix, `_body()` refuses a recursive CTE query with `NotSupported`, `_checkOption()` allows only plain `WITH CHECK OPTION` |
 | `PostgresCreateViewCompiler` | `postgres` | `OR REPLACE`, `TEMPORARY`, `WITH (security_invoker = ...)` from `security()`, `checkOptionSql()` |
 
 ```ts sample

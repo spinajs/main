@@ -43,18 +43,3 @@ export function findCycle<N, E = N>(nodes: Iterable<N>, edgesOf: (node: N) => It
   }
   return undefined;
 }
-
-/** `start` and every node reachable from it, in breadth-first order. Without `targetOf`, edges are the nodes they lead to. */
-export function reachable<N, E = N>(start: N, edgesOf: (node: N) => Iterable<E>, targetOf: (edge: E) => N = identity): N[] {
-  const closure = [start];
-  const seen = new Set(closure);
-  for (let i = 0; i < closure.length; i++) {
-    for (const edge of edgesOf(closure[i])) {
-      const to = targetOf(edge);
-      if (seen.has(to)) continue;
-      seen.add(to);
-      closure.push(to);
-    }
-  }
-  return closure;
-}

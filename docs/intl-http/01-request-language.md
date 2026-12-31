@@ -43,7 +43,7 @@ sequenceDiagram
 
 ## Configuration
 
-`intl.queryParameter`, `intl.defaultLocale` and `intl.locales` belong to `@spinajs/intl`, whose config file ships their defaults. `intl.http.vary` belongs to this package: its schema (`INTL_HTTP_CONFIGURATION_SCHEMA`) gives the default, and no config file ships it.
+`intl.queryParameter`, `intl.defaultLocale` and `intl.locales` belong to `@spinajs/intl`, whose schema holds their defaults. `intl.http.vary` belongs to this package: its schema (`INTL_HTTP_CONFIGURATION_SCHEMA`) gives the default.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
@@ -121,8 +121,9 @@ DI.unregister(IntlHttpMiddleware);
 ## Important behaviour
 
 - **Lookup order:** query string, then cookie, then `x-<name>` header. An empty value (`?lang=`) counts as missing and falls through to the next source.
-- **No locale check:** any string of 2 to 5 characters passes, eg. `?lang=xx`. `@spinajs/intl` has no `xx` table and falls back to the default locale's translations.
+- **No locale check:** any string of 2 to 5 characters passes, eg. `?lang=xx`. `@spinajs/intl` has no `xx` table and falls back to the default locale's translations. A [`@Translatable()`](../intl-orm/01-translatable-models.md) row that is updated in such a request saves its translated columns under `xx`, so put `@Lang([...])` with your languages on the routes that write.
 - **Length limit:** `en-US` and `pt_BR` pass; `zh-Hans` (7 characters) fails with `400`.
+- **The cookie follows the same limit:** a cookie with the name in `intl.queryParameter` must hold 2 to 5 characters, otherwise each request that sends it without `?lang=` answers `400`. When another application on the same domain keeps something else in a `lang` cookie, such as `english`, choose another `intl.queryParameter`; the query parameter and the `x-<name>` header take the new name too.
 - **Repeated parameter:** `?lang=en&lang=pl` parses to an array, fails the string check and answers `400`.
 - **Every request is checked:** the middleware runs before static files and before routing, so `GET /static/logo.png?lang=toolong` also answers `400`.
 - **Header name is lower-cased:** the lookup uses `x-<name>` lower-cased, because Node lower-cases incoming header names. Query and cookie names keep the configured case.
@@ -211,7 +212,7 @@ export class PagesController extends BaseController {
 
 ## Related
 
-- [`@Lang()` route argument](02-lang-route-argument.md): the same detection, as an action parameter with an allow-list.
+- [`@Lang()` route argument](02-lang-route-argument.md): the stored language as an action parameter, with an allow-list.
 - [Custom language resolution](03-custom-language-resolution.md): refine the stored language without replacing this middleware.
 - [`@spinajs/http`](../http/README.md): `ServerMiddleware`, `Order` and `http.middlewares`.
 - [`@spinajs/intl`](../intl/README.md): `guessLanguage()`, `__()` and the `intl.*` config.

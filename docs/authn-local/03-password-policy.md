@@ -95,7 +95,7 @@ Set `authn.local.policy.description` to tell users about the extra rule: `policy
 ## Important behaviour
 
 - **Passwords are never trimmed or normalised.** Leading and trailing spaces count. A composed and a decomposed form of the same letter are different passwords of different lengths.
-- **8 to 128 is a hard frame.** The schema keeps both bounds inside it, and the code refuses a `minLength` below 8 even when the schema is skipped.
+- **8 to 128 is a hard frame.** The schema keeps both bounds inside it and fails the boot otherwise. Constructor `options` are not checked: keep them inside it too.
 - **The login bound is fixed.** A login accepts 8 to 128 code points whatever `minLength` says, so raising it does not lock anyone out. It applies to new passwords only.
 - **The hard cap protects the rule and the blocklist.** Above 1024 code points neither runs.
 - **The rule compiles once**, at boot when DI resolves the policy.

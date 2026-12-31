@@ -6,7 +6,7 @@ import type { Ceiling, Principal, ResourceRef, ResourceType } from '../../contra
 import { GLOBAL } from '../../contracts/resource.js';
 import { subtractFieldGlobs, unionFieldGlobs } from '../../contracts/fields.js';
 import { ceilingOutcome, readCeiling, scopeCovers } from '../ceiling.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike, isStringArray } from '@spinajs/util';
 import { copyData, copyRef, deepFreeze } from '../vote.js';
 import { delegationOf } from '../pipeline/delegate.js';
 import { firmFieldsOf } from '../support/compare.js';
@@ -119,19 +119,19 @@ export function summaryCeiling(p: Principal): Ceiling | undefined {
 /** A frozen engine copy of a model's summary, stamped with the model's name; throws when malformed or over the data budget. */
 export function copySummary(raw: unknown, model: string): ModelSummary {
   const data = copyData(raw, true);
-  if (!isObject(data) || !Array.isArray(data.permissions)) throw new Error('the summary has no permissions list');
+  if (!isObjectLike(data) || !Array.isArray(data.permissions)) throw new Error('the summary has no permissions list');
   const permissions = data.permissions.map((p: unknown, i): ModelSummary['permissions'][number] => {
-    if (!isObject(p) || typeof p.name !== 'string' || typeof p.conditional !== 'boolean') throw new Error(`permissions[${i}] is not { name, conditional }`);
+    if (!isObjectLike(p) || typeof p.name !== 'string' || typeof p.conditional !== 'boolean') throw new Error(`permissions[${i}] is not { name, conditional }`);
     if (p.fields === undefined) return { name: p.name, conditional: p.conditional };
     const given = p.fields;
-    if (!isObject(given)) throw new Error(`permissions[${i}].fields is not a field set`);
+    if (!isObjectLike(given)) throw new Error(`permissions[${i}].fields is not a field set`);
     // Rebuilt: anything else a model puts there would reach the access summary (B25).
     const fields: { -readonly [K in keyof FieldSet]: FieldSet[K] } = {};
     for (const k of ['read', 'write', 'hide'] as const) {
       const globs = given[k];
       if (globs === undefined) continue;
-      if (!isStrings(globs)) throw new Error(`permissions[${i}].fields is not a field set`);
-      fields[k] = globs as string[];
+      if (!isStringArray(globs)) throw new Error(`permissions[${i}].fields is not a field set`);
+      fields[k] = globs;
     }
     return { name: p.name, conditional: p.conditional, fields };
   });
@@ -139,12 +139,10 @@ export function copySummary(raw: unknown, model: string): ModelSummary {
   if (data.roles !== undefined) {
     if (!Array.isArray(data.roles)) throw new Error('roles is not a list');
     out.roles = data.roles.map((r: unknown, i) => {
-      const scope = isObject(r) ? copyRef(r.scope) : undefined;
-      if (!isObject(r) || typeof r.role !== 'string' || !scope || (r.expiresAt !== undefined && typeof r.expiresAt !== 'string')) throw new Error(`roles[${i}] is not { role, scope, expiresAt? }`);
+      const scope = isObjectLike(r) ? copyRef(r.scope) : undefined;
+      if (!isObjectLike(r) || typeof r.role !== 'string' || !scope || (r.expiresAt !== undefined && typeof r.expiresAt !== 'string')) throw new Error(`roles[${i}] is not { role, scope, expiresAt? }`);
       return r.expiresAt === undefined ? { role: r.role, scope } : { role: r.role, scope, expiresAt: r.expiresAt };
     });
   }
   return deepFreeze(out);
 }
-
-const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string');

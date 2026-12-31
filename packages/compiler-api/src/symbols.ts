@@ -44,9 +44,8 @@ export function baseChain(checker: ts.TypeChecker, type: ts.Type): ts.Type[] {
 
 /** `cls` and the classes it extends, nearest first; a base without a class declaration is left out. */
 export function classChain(checker: ts.TypeChecker, cls: ts.ClassDeclaration | undefined): ts.ClassDeclaration[] {
-  const symbol = cls?.name && checker.getSymbolAtLocation(cls.name);
-  if (!symbol) return [];
-  const declared = checker.getDeclaredTypeOfSymbol(symbol);
+  if (!cls) return [];
+  const declared = checker.getTypeAtLocation(cls);
   return [declared, ...baseChain(checker, declared)].flatMap((t) => t.getSymbol()?.declarations?.find(ts.isClassDeclaration) ?? []);
 }
 

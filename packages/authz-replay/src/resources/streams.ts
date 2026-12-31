@@ -3,9 +3,10 @@ import type { AuthzContribution, ResourceType } from '@spinajs/authz';
 import { classesOf, entryOf, registeredTypes } from '@spinajs/authz-orm';
 import type { ResourceEntry } from '@spinajs/authz-orm';
 import { DI, Injectable, Singleton } from '@spinajs/di';
-import { ModelBase, Orm, OrmMigrationGuard, QueryMethod, QueryMiddleware, extractModelDescriptor, findColumn, forQueries, writeStatementOf } from '@spinajs/orm';
+import { Orm, isModelClass, OrmMigrationGuard, QueryMethod, QueryMiddleware, extractModelDescriptor, findColumn, forQueries, writeStatementOf } from '@spinajs/orm';
 import type { ModelBaseClass, QueryBuilder } from '@spinajs/orm';
 import { HistoryConfigError, HistoryCoverage, historyOf, registerHistory } from '@spinajs/orm-history';
+import { errorMessage } from '@spinajs/exceptions';
 import { declareReplayState, registerReplayState } from '@spinajs/replay-orm';
 
 import { AUTHZ_STATE_HISTORY } from '../names.js';
@@ -41,11 +42,9 @@ export type PlannedResource = ReadableResource | RefusedResource;
 // Registrations outlive a container, as registerHistory's own declarations do: a later boot must still tell them from the app's.
 const registeredHere = new Set<ModelBaseClass>();
 
-const isModelClass = (c: unknown): c is ModelBaseClass => typeof c === 'function' && c.prototype instanceof ModelBase;
 
 const refused = (model: unknown, type: ResourceType, reason: string): RefusedResource => ({ readable: false, model, type, reason });
 
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 // A migration tool's Orm (a deploy, or spinajs authz:replay, which only reads) records no coverage, and without an
 // Orm nothing is recorded either.
@@ -133,7 +132,7 @@ function enrolled(p: PlannedResource): PlannedResource {
   } catch (e) {
     // replay-orm keeps one model per entity: its refusal is this model's, not a failed boot.
     if (p.own) registerHistory(p.model, false);
-    return refused(p.model, p.entry.type, `${p.model.name} (resource '${p.entry.type}') cannot be registered for replay: ${messageOf(e)}`);
+    return refused(p.model, p.entry.type, `${p.model.name} (resource '${p.entry.type}') cannot be registered for replay: ${errorMessage(e)}`);
   }
 }
 
@@ -166,7 +165,7 @@ export class ResourceStreams {
     };
     // A failure leaves the coverage unrecorded, which replays read as gaps.
     this.settling = this.settling.then(run).catch((e: unknown) => {
-      process.emitWarning(`authz-replay: the resource models could not be probed or covered: ${messageOf(e)}`);
+      process.emitWarning(`authz-replay: the resource models could not be probed or covered: ${errorMessage(e)}`);
     });
     return this.settling;
   }

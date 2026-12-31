@@ -8,6 +8,7 @@ import { SchedulerActionHook } from '@spinajs/scheduler';
 import type { SchedulerActionDetails, SchedulerActionInfo } from '@spinajs/scheduler';
 
 import { actionEvent, actionRules, outcomeOf, requestSnapshot } from './rules.js';
+import type { AuditSchedulerConfig } from './rules.js';
 
 /** Inside a tenant hook (-100), outside every hook of the default order: a refusal by an inner hook is recorded. */
 export const SCHEDULER_AUDIT_HOOK_ORDER = -75;
@@ -19,8 +20,8 @@ const elapsed = (started: number): number => Math.round((performance.now() - sta
 export class SchedulerAuditActionHook extends SchedulerActionHook {
   public override readonly order: number = SCHEDULER_AUDIT_HOOK_ORDER;
 
-  @Config('audit.scheduler', { defaultValue: {} })
-  protected Section!: unknown;
+  @Config('audit.scheduler')
+  protected Section!: AuditSchedulerConfig;
 
   private logger: Log | undefined;
 

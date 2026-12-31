@@ -128,7 +128,7 @@ const throttle = new Throttle({
 
 ### `keyId`: hash raw keys before they reach the store
 
-`@spinajs/util` does not use `node:crypto`, so the default id contains the raw value. Pass a `keyId` that hashes, so neither the memory table nor a database keeps logins or IP addresses.
+The default id contains the raw value. Pass a `keyId` that hashes, so neither the memory table nor a database keeps logins or IP addresses.
 
 ```ts sample
 import { createHmac } from 'node:crypto';
@@ -157,7 +157,7 @@ signupThrottle
 - Editing the `flows` object after construction changes nothing: the throttle keeps a frozen copy.
 - An id that is both a gate and counted is a gate.
 - `succeed` calls the store even when no key matched, because a store may end a full-table refusal there (`MemoryThrottleStore` calls `release()`).
-- `MemoryThrottleStore` throws `InvalidArgument` for a flow not in its `flows` list. It builds every flow's table on the first call for any flow.
+- `MemoryThrottleStore` throws `InvalidArgument` for a flow not in its `flows` list. It builds every flow's table on the first call for any flow, so an invalid `maxRows` or `resetAfterMs` throws there, not in the constructor.
 - `MemoryThrottleStore` methods never await internally, so each call is atomic in one process: a burst of parallel attempts on a fresh key lets exactly `free` through.
 - `MemoryThrottleStore.peek` ignores a full table; only `attempt` refuses for capacity.
 - `throttleIp` only masks; it does not validate that the caller's address is real. Pass the address your proxy setup trusts, not a client-set header.

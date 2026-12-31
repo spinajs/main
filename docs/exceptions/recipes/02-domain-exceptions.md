@@ -79,7 +79,7 @@ Thrown from a controller, `InvoiceLocked` answers 403:
   "title": "Invoice Locked",
   "status": 403,
   "detail": "invoice 2026-0042 is locked: paid",
-  "instance": "/invoices/42",
+  "instance": "/invoices/:id",
   "code": "paid",
   "invoiceNumber": "2026-0042"
 }

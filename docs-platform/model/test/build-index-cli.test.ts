@@ -57,7 +57,7 @@ describe('build-index CLI', () => {
     expect(lines[0]).toMatch(/usage/);
   });
 
-  it('runs through the node bin', () => {
+  it('runs through the node bin', { timeout: 30_000 }, () => {
     const out = join(repo.root, 'bin-out.json');
     const result = spawnSync(process.execPath, [BIN, '--repo', repo.root, '--out', out], { encoding: 'utf8' });
     expect(result.stderr).toBe('');

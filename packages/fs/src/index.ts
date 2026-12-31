@@ -1,4 +1,4 @@
-import { Config, InvalidConfiguration } from '@spinajs/configuration';
+import { checkOptions, Config, InvalidConfiguration } from '@spinajs/configuration';
 import { AsyncService, ResolveException, sortByDependencies } from '@spinajs/di';
 import { Injectable, Bootstrapper, DI, IContainer, token } from '@spinajs/di';
 import { fs, IFsConfiguration, IProviderConfiguration } from './interfaces.js';
@@ -16,7 +16,6 @@ export * from './file-hasher.js';
 export * from './file-info.js';
 export * from './helpers.js';
 export * from './tokens.js';
-export * from './fp.js';
 export * from './paths.js';
 export * from './actions.js';
 export * from './streams.js';
@@ -84,7 +83,8 @@ export class fsService extends AsyncService {
         );
       }
 
-      const fs = await DI.resolve<fs>(type, [cProvider.value]);
+      const built = DI.RootContainer.getImplementation(type) ?? type;
+      const fs = await DI.resolve<fs>(type, [checkOptions(built, cProvider.value, `fs.providers.${cProvider.value.name}`)]);
       DI.register(fs).asMapValue(FILE_PROVIDER_INSTANCES, cProvider.value.name);
       DI.register(this).asMapValue(PROVIDER_PUBLISHERS, cProvider.value.name);
       this.published.set(cProvider.value.name, fs);

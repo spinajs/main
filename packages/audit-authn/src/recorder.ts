@@ -8,7 +8,6 @@ import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { securityInput } from './security-event.js';
 
 const LOG_STORE = 'LogAuditStore';
-const SECURITY_TRAIL = 'security';
 // What the authentication log never carried.
 const LOG_OMIT: readonly string[] = ['data.userAgent', 'data.detail'];
 
@@ -32,7 +31,7 @@ export function logRedaction(e: AuthnEvent): { readonly hash: readonly string[];
 @PerChildInstance()
 @Injectable(AuthnEventListener)
 export class AuthnAuditRecorder extends AuthnEventListener {
-  @Config('audit.authn.trail', { defaultValue: SECURITY_TRAIL })
+  @Config('audit.authn.trail')
   protected Trail!: string;
 
   @Autoinject(Container)

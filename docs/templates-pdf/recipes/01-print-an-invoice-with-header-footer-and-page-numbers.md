@@ -18,8 +18,7 @@ Resolve a `PdfRenderer` with Puppeteer `PDFOptions` that set the paper, the marg
 
 1. Write the template. The `title` element is what the header prints through its `title` class, so each invoice gets its own number in the header without its own options.
 
-```pug
-//- templates/invoice/invoice.pug
+```pug title="templates/invoice/invoice.pug"
 doctype html
 html
   head
@@ -54,7 +53,6 @@ html
 import '@spinajs/templates-pdf';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { ensureParentDir } from '@spinajs/templates';
 import { PdfRenderer } from '@spinajs/templates-pdf';
 import { PDFOptions } from 'puppeteer';
 
@@ -77,7 +75,6 @@ const INVOICE_PDF: PDFOptions = {
 
 export async function printInvoice(invoice: IInvoice, language: string): Promise<string> {
   const output = `./storage/invoices/${invoice.number.replace(/\//g, '-')}.pdf`;
-  ensureParentDir(output);
 
   const renderer = await DI.resolve(PdfRenderer, [INVOICE_PDF]);
   await renderer.renderToFile('./templates/invoice/invoice.pdf', invoice, output, language);
@@ -123,8 +120,7 @@ The full flow is in [Rendering PDFs](../01-rendering-pdfs.md#how-it-works). Opti
 
 - **The same layout for every `.pdf` path of `Templates`.** `templates.pdf.options` applies to every render, also to `Templates.renderToFile('x.pdf', ...)`, whose renderer has no options of its own. Options passed to `DI.resolve()` override its keys.
 
-```ts
-// src/config/pdf.ts
+```ts title="src/config/pdf.ts"
 export default {
   templates: {
     pdf: {
@@ -150,7 +146,6 @@ export default {
 - **Margins too small hide the header.** The header and footer live inside `margin.top` and `margin.bottom`. Without margins they overlap the content or are cut off.
 - **A footer alone still prints a default header.** With `displayHeaderFooter: true`, an unset `headerTemplate` prints Chromium's date and title. Pass `headerTemplate: '<span></span>'` to leave it empty.
 - **No `printBackground`, no shading.** Without it Chromium drops background colours and images, like the `th` background above.
-- **The output folder must exist.** `PdfRenderer` does not create it; call `ensureParentDir()` first.
 
 ## See also
 

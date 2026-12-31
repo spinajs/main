@@ -39,8 +39,8 @@ class RawBodySpikeController extends BaseController {
 }
 
 class ShippedMiddlewaresConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     (this.Config as { http: { middlewares: unknown[] } }).http.middlewares = shipped.http.middlewares;
   }
 }

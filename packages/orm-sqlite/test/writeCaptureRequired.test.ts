@@ -5,7 +5,7 @@ import 'mocha';
 import sinon from 'sinon';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 import { FrameworkLogger } from '@spinajs/log';
-import { InsertQueryBuilder, OrmException, UpdateQueryBuilder, WriteCaptureRequired,WriteObserver, createQuery, deleteChunked, insertChunked, purgeBatch } from '@spinajs/orm';
+import { InsertQueryBuilder, OrmException, UpdateQueryBuilder, WriteCaptureRequired,WriteObserver, createQuery } from '@spinajs/orm';
 import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/orm';
 import { SqliteOrmDriver } from '../src/index.js';
 import { TEST_MIGRATION_TABLE_NAME, db } from './common.js';
@@ -165,27 +165,17 @@ describe('db.WriteCapture.Required on sqlite', function () {
       await expect(driver.insert().into('uow_tag').values({ Id: 1, Name: 'bare' }).onDuplicate('Id').update(['Name'])).to.be.rejectedWith(WriteCaptureRequired, unseen('an insert'));
       await expect(driver.update().in('uow_tag').update({ Name: 'bare' }).where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('an update'));
       await expect(driver.del().from('uow_tag').where('Id', 1)).to.be.rejectedWith(WriteCaptureRequired, unseen('a delete'));
-      await expect(insertChunked(driver, 'uow_tag', [{ Name: 'a' }, { Name: 'b' }])).to.be.rejectedWith(WriteCaptureRequired, unseen('an insert'));
-      await expect(deleteChunked(driver, 'uow_tag', 'Id', [1])).to.be.rejectedWith(WriteCaptureRequired, unseen('a delete'));
+      await expect(driver.insert().into('uow_tag').values([{ Name: 'a' }, { Name: 'b' }])).to.be.rejectedWith(WriteCaptureRequired, unseen('an insert'));
+      await expect(driver.del().from('uow_tag').whereIn('Id', [1])).to.be.rejectedWith(WriteCaptureRequired, unseen('a delete'));
       await expect(UowTag.truncate()).to.be.rejectedWith(WriteCaptureRequired, unseen('a truncate'));
       await expect(driver.truncate('uow_tag')).to.be.rejectedWith(WriteCaptureRequired, unseen('a truncate'));
       // The observers were asked about UowClient, not about the table this builder writes.
       await expect(createQuery(UowClient, InsertQueryBuilder).query.into('uow_tag').values({ Name: 'bare' })).to.be.rejectedWith(WriteCaptureRequired, unseen('an insert'));
-      await expect(
-        purgeBatch(driver, {
-          table: 'uow_tag',
-          key: 'Id',
-          where: function () {
-            this.where('Name', 'red');
-          },
-        }),
-      ).to.be.rejectedWith(WriteCaptureRequired, unseen('a delete'));
     } finally {
       restore();
     }
 
-    // Only the select of purgeBatch reached the driver.
-    expect(statements.map((s) => s.expression.split(' ')[0])).to.deep.eq(['SELECT']);
+    expect(statements).to.deep.eq([]);
     expect(await names('uow_tag')).to.deep.eq(['red']);
   });
 

@@ -11,12 +11,12 @@ Call it through `EmailService.send()` or `sendDeferred()` from `@spinajs/email`.
 3. **Template filesystem.** Only when `email.template` is set:
    - a string is downloaded from the `email.templateFs` filesystem, resolved at boot;
    - an `IEmailTemplate` (`{ file, fs }`) is downloaded from `getFs(template.fs)`.
-4. **Render.** `Templates.render(file, { ...templates.defaults, ...email.model }, email.lang, { redact })` returns the HTML body. `@spinajs/templates` picks the engine by file extension. A render error is logged at `error` and rethrown, redacted. It is not retried.
+4. **Render.** `Templates.render(file, { ...templates.defaults, ...email.model }, email.lang, { redact })` returns the HTML body. `@spinajs/templates` picks the engine by file extension (`.handlebars`, `.pug`, `.mjml`; `.hbs` is not one of them). A render error is logged at `error` and rethrown, redacted. It is not retried.
 5. **Message.** `send()` builds the `nodemailer` message; see [Field mapping](#field-mapping).
 6. **Attachments.** Each attachment becomes `{ cid, filename: name, path }`. `path` is `attachment.file` when the email service already read it. Otherwise `attachmentFile()` downloads `attachment.path` through `attachment.provider`, or through `fs.defaultProvider`.
 7. **Send.** `SendPipeline.execute(() => Transporter.sendMail(message))` sends with timeout and retries; see [Send resilience](03-send-resilience.md).
-8. **Failure.** The last error is redacted with `redactError(err, email.redact)`, logged at `error` with the connection, subject and recipient count, and rethrown.
-9. **Success.** It logs the addresses, `messageId` and server response at `trace`.
+8. **Failure.** Credentials of the connection quoted in the last error are replaced by `[redacted]`, then `redactError(err, email.redact)` runs; the result is logged at `error` with the connection, subject and recipient count, and rethrown.
+9. **Success.** It logs the addresses, `messageId`, server response and refused addresses at `trace`, and a `warn` line when the server refused some of the recipients.
 
 ```mermaid
 sequenceDiagram
@@ -65,12 +65,11 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `email.connections[].defaults.mailFrom` | `string` | none | address or `Name <address>` | Sender when `IEmail.from` is empty. |
 | `email.connections[].templates.defaults` | `object` | none | any | Merged into every template model of this connection. `IEmail.model` keys win over it. |
-| `email.templateFs` | `string` | `'email-templates'` | a registered `fs` provider name | Filesystem for string templates. |
+| `email.templateFs` | `string` | `'email-templates'` | a registered `fs` provider name, or `''` | Filesystem for string templates. |
 | `email.attachments.check` | `boolean` | `true` | `true`, `false` | Read by `EmailService`. `true`: the service reads every attachment and the transport sends `file`. `false`: the transport reads `path` itself. |
 | `fs.defaultProvider` | `string` | none | a registered `fs` provider name | Filesystem for attachments without `provider`. |
 
-```ts
-// config/email.ts
+```ts title="config/email.ts"
 export default {
   email: {
     templateFs: 'email-templates',
@@ -113,8 +112,9 @@ export default {
 - `IEmail.templateId` is ignored. A mail with only `templateId` goes out with no HTML body.
 - A text-only mail (no `template`) skips the filesystem and `Templates` entirely.
 - With `email.redact` set, both the render error and the send error are replaced by a new `Error` with the secret values, raw and URI-encoded, replaced by `[redacted]`. The new error has no `cause` and no stack of the original.
-- With no `redact`, the original error object is thrown, `nodemailer` fields such as `responseCode` included.
-- Recipient addresses are logged at `trace` only; `error` lines carry the recipient count.
+- With no `redact`, the original error object is thrown, `nodemailer` fields such as `responseCode` included. Only an error that quotes a credential of the connection is thrown as a redacted copy, which keeps `code`, `command`, `responseCode` and `response`.
+- Recipient addresses are logged at `trace` only; `error` and `warn` lines carry the recipient count.
+- **One accepted recipient makes the send succeed.** When the server refuses some addresses and accepts others, `send()` resolves; it throws only when every recipient is refused. The `warn` line has the connection, the `messageId` and both counts; the refused addresses are in the `trace` line. Send one mail per recipient when each result matters.
 - `send()` does not change the `IEmail` it gets.
 
 ## Best practices
@@ -129,10 +129,10 @@ export default {
 ```ts
 // Don't: a secret in the model without `redact`. A rejected send logs the server
 // response, which may quote the message and its link.
-await emails.send({ connection: 'smtp-main', to: [user.email], subject: 'Reset your password', template: 'reset.hbs', model: { link } });
+await emails.send({ connection: 'smtp-main', to: [user.email], subject: 'Reset your password', template: 'reset.handlebars', model: { link } });
 
 // Do: list the secret values, and send in-process
-await emails.send({ connection: 'smtp-main', to: [user.email], subject: 'Reset your password', template: 'reset.hbs', model: { link }, redact: [token, link] });
+await emails.send({ connection: 'smtp-main', to: [user.email], subject: 'Reset your password', template: 'reset.handlebars', model: { link }, redact: [token, link] });
 ```
 
 ## Examples
@@ -152,7 +152,7 @@ export async function sendPasswordReset(address: string, token: string) {
     connection: 'smtp-main',
     to: [address],
     subject: 'Reset your password',
-    template: 'password-reset.hbs',
+    template: 'password-reset.handlebars',
     model: { link },
     text: `Open ${link} to set a new password.`,
     lang: 'en',

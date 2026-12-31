@@ -31,7 +31,8 @@ import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsC
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
 import { callRoute, withParams } from '../support/route-call.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const CODE = 'not-today';
 
@@ -128,7 +129,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const principal = { authenticated: true, type: 'user', id: alice.id, authn: { ...session.facts } } as unknown as Principal;
 
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
-    readingFrom(controller, fakeContainer(values));
+    bindConfigurationContainer(controller, fakeContainer(values));
     Object.assign(controller, { Container: container, Hooks: hooks, Sessions: sessions });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
@@ -380,7 +381,7 @@ describe('action hooks on the 3.0 routes', function () {
     }
 
     async function registration() {
-      const mail = readingFrom(new RegistrationMailHook(), fakeContainer({ 'authn.http.registration.notifyExisting': true }));
+      const mail = bindConfigurationContainer(new RegistrationMailHook(), fakeContainer({ 'authn.http.registration.notifyExisting': true }));
       Object.defineProperty(mail, 'Log', { value: { warn: () => undefined } });
       const w = await world([mail]);
       Object.assign(mail, { Container: w.container });
@@ -563,7 +564,7 @@ describe('action hooks on the 3.0 routes', function () {
   describe('authn.request', () => {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
-      const middleware = readingFrom(new AuthnMiddleware(), fakeContainer(values));
+      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer(values));
       Object.assign(middleware, { Container: w.container, Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;

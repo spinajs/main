@@ -1,12 +1,15 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { RowLease } from '@spinajs/durable';
 import { InvalidArgument } from '@spinajs/exceptions';
 
-import { InstanceStore, LeaseLostError, WorkflowNotFound, WorkflowService, deleteWorkflowTenantRows, workflowDriver } from '../src/index.js';
+import { WorkflowNotFound, WorkflowService, WorkflowTenantRows } from '../src/index.js';
+import { InstanceStore } from '../src/store.js';
+import { LeaseLostError } from '../src/errors.js';
 import { bootTestEnv, disposeTestEnv, sqlite } from './support/env.js';
 import { T0, eventsOf, instance, seedEvent, seedInstance, seedStep, stepsOf } from './support/rows.js';
+
+const purge = async (tenant: string): Promise<number> => (await DI.resolve(WorkflowTenantRows)).purge(tenant);
 
 describe('the workflow rows of a deleted tenant', function () {
   this.timeout(30_000);
@@ -26,7 +29,7 @@ describe('the workflow rows of a deleted tenant', function () {
       await seedEvent(id, 'approved');
     }
 
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(2);
+    expect(await purge('acme')).to.eq(2);
     for (const id of ['wf-acme-1', 'wf-acme-2']) {
       expect(await instance(id)).to.eq(undefined);
       expect([...(await stepsOf(id)), ...(await eventsOf(id))]).to.deep.eq([]);
@@ -41,21 +44,21 @@ describe('the workflow rows of a deleted tenant', function () {
   it('deletes an instance a worker holds at this moment, and a finished one', async () => {
     await seedInstance('wf-acme-claimed', { Tenant: 'acme', ClaimedBy: 'worker-1', ClaimedUntil: T0 + 60_000, ClaimEpoch: 3 });
     await seedInstance('wf-acme-done', { Tenant: 'acme', Status: 'succeeded', FinishedAt: T0 });
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(2);
+    expect(await purge('acme')).to.eq(2);
     expect(await instance('wf-acme-claimed')).to.eq(undefined);
     expect(await instance('wf-acme-done')).to.eq(undefined);
   });
 
   it('counts the instances of every page it deletes', async () => {
     for (let i = 0; i < 501; i++) await seedInstance(`wf-acme-many-${String(i).padStart(3, '0')}`, { Tenant: 'acme' });
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(501);
+    expect(await purge('acme')).to.eq(501);
   });
 
   it('refuses a step or an event written for an instance after it was deleted, so none is left without its instance', async () => {
     await seedInstance('wf-acme-after', { Tenant: 'acme', ClaimedBy: 'worker-1', ClaimedUntil: T0 + 60_000, ClaimEpoch: 2 });
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(1);
+    expect(await purge('acme')).to.eq(1);
 
-    const store = new InstanceStore(new RowLease(await workflowDriver()), 'worker-1');
+    const store = await DI.resolve(InstanceStore, ['worker-1']);
     const journaled: unknown = await store.fenced('wf-acme-after', 2, T0 + 1, () => seedStep('wf-acme-after', 1, 'step:one')).then(
       () => undefined,
       (err: unknown) => err,
@@ -70,7 +73,7 @@ describe('the workflow rows of a deleted tenant', function () {
   });
 
   it('refuses the rows of no tenant', async () => {
-    const refused: unknown = await deleteWorkflowTenantRows('').then(
+    const refused: unknown = await purge('').then(
       () => undefined,
       (err: unknown) => err,
     );
@@ -81,8 +84,8 @@ describe('the workflow rows of a deleted tenant', function () {
   it('removes and counts on the next call an instance started after the first: the final pass of a deletion', async () => {
     await seedInstance('wf-acme-late', { Tenant: 'acme' });
     await seedStep('wf-acme-late', 1, 'step:one');
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(1);
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(0);
+    expect(await purge('acme')).to.eq(1);
+    expect(await purge('acme')).to.eq(0);
     expect(await stepsOf('wf-acme-late')).to.deep.eq([]);
   });
 });
@@ -98,7 +101,7 @@ describe('the workflow rows of a deleted tenant, with a read replica', function 
     // the replica is an empty :memory: database: a page read routed there fails on the missing table
     await bootTestEnv({ extra: { db: { DefaultConnection: 'sqlite', Connections: [{ ...sqlite('sqlite'), Replicas: [{ Name: 'sqlite-replica' }] }, sqlite('queue')], Aliases: { workflow: 'sqlite' } } } });
     await seedInstance('wf-replica', { Tenant: 'acme' });
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(1);
-    expect(await deleteWorkflowTenantRows('acme')).to.eq(0);
+    expect(await purge('acme')).to.eq(1);
+    expect(await purge('acme')).to.eq(0);
   });
 });

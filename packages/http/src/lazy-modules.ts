@@ -1,21 +1,13 @@
-// Loaded on first use, not at import: only a multipart form, CSV upload or XML body needs them.
-/** Memoises `load`, but forgets a rejection so a transient failure (EMFILE, ...) is retried on the next call. */
-export function memoize<T>(load: () => Promise<T>): () => Promise<T> {
-  let loaded: Promise<T> | undefined;
-  return () =>
-    (loaded ??= load().catch((err) => {
-      loaded = undefined;
-      throw err;
-    }));
-}
+import { onceAsync } from '@spinajs/util';
 
-export const loadFormidable = memoize(() => import('formidable'));
-export const loadCsv = memoize(() => import('csv'));
+// Loaded on first use, not at import: only a multipart form, CSV upload or XML body needs them.
+export const loadFormidable = onceAsync(() => import('formidable'));
+export const loadCsv = onceAsync(() => import('csv'));
 
 type FastXmlParser = typeof import('fast-xml-parser');
 const importFastXmlParser = (): Promise<FastXmlParser> => import('fast-xml-parser');
 
-export let loadFastXmlParser = memoize(importFastXmlParser);
+export let loadFastXmlParser = onceAsync(importFastXmlParser);
 
 let fastXmlParser: FastXmlParser | undefined;
 
@@ -29,5 +21,5 @@ export const loadedFastXmlParser = () => fastXmlParser;
 /** Test-only: forgets the loaded builder so the next XML response loads it again, optionally through `importer`. */
 export function resetXmlBuilder(importer: () => Promise<FastXmlParser> = importFastXmlParser): void {
   fastXmlParser = undefined;
-  loadFastXmlParser = memoize(importer);
+  loadFastXmlParser = onceAsync(importer);
 }

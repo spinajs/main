@@ -116,8 +116,6 @@ export interface FsActionRun<R> {
   readonly stream?: boolean;
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000;
-
 const registration = (entry: unknown): string =>
   typeof entry === 'function' ? (entry.name ? `factory ${entry.name}` : 'an anonymous factory') : `an instance of ${(entry as object)?.constructor?.name ?? typeof entry}`;
 
@@ -134,8 +132,10 @@ async function middlewares(target: FsActionTarget): Promise<FsMiddleware[]> {
 
 function timeoutMs(): number {
   const configuration = DI.get(Configuration) as Configuration | undefined;
-  const value = configuration?.get<number>('fs.middlewareTimeoutMs');
-  return typeof value === 'number' && value > 0 ? value : DEFAULT_TIMEOUT_MS;
+  if (!configuration) {
+    throw new InvalidOperation('Cannot read configuration path fs.middlewareTimeoutMs: the Configuration is not resolved');
+  }
+  return configuration.get<number>('fs.middlewareTimeoutMs');
 }
 
 export async function executeFsAction<R>(run: FsActionRun<R>): Promise<R> {

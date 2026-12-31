@@ -13,7 +13,7 @@ Importing `@spinajs/authn-keys` registers the key registry, the stores, the JWS 
 3. The package's config file adds its `lib/cli` folder to `system.dirs.cli`, so the `spinajs` bin finds `authn:key-add`, `authn:key-list` and `authn:key-revoke`. It adds nothing else: the `authn.keys` defaults come from the `@spinajs/authn` schema.
 4. At boot, the authn core's `StrategyRegistry` reads `authn.strategies` and picks each listed strategy by class name. A registered strategy that is not listed never runs. See [Strategies](../authn/03-strategies.md).
 5. `JwsAssertionStrategy.resolve()` throws when `authn.keys.assertion.audience` is `null`. `KeyChallengeStrategy.resolve()` throws when both `authn.keys.challenge.audience` and `authn.keys.assertion.audience` are `null`. `HttpSignatureStrategy` needs no audience. Both also throw when no `NonceStore` is registered; see [Replay protection](07-replay-protection.md#booting-without-a-noncestore).
-6. Every class reads `authn.keys` through `@Config('authn.keys')` and passes it to `keysOptionsOf()`. That function checks the numeric ranges, freezes the result, and fills `challenge.audience` from `assertion.audience` when it is `null`. A value outside a range throws `InvalidOption('authn.keys.<block>.<key> must be an integer from <min> to <max>')`.
+6. Every class reads `authn.keys` through `@Config('authn.keys')` and passes it to `keysOptionsOf()`. That function freezes the result and fills `challenge.audience` from `assertion.audience` when it is `null`. The schema checks the ranges: a value outside one fails the boot with `InvalidConfiguration` naming the key.
 
 ## Configuration
 
@@ -30,7 +30,7 @@ Importing `@spinajs/authn-keys` registers the key registry, the stores, the JWS 
 | `authn.keys.httpSignature.skewSeconds` | `integer` | `30` | `0`-`300` | How far `created` may lie in the future |
 | `authn.keys.signer` | `{ current, keys } | null` | `null` | `keys` non-empty secret references to private JWKs; `current` one of their `kid`s | Registers a `JwsSigner`; see [Signing keys and rotation](10-signing-keys.md) |
 | `authn.keys.httpSignature.requiredComponents` | `string[]` | `['@method', '@target-uri', 'content-digest']` | component names | Components every signature must cover; `content-digest` only applies to a request with a body |
-| `authn.keys.cache.ttlSeconds` | `integer` | `10` | `>= 0`; above `300` 300 is used (a warning at first use) | Seconds `KeyRegistry.byId` serves a key from memory; `0` turns the cache off. See [Key cache](02-key-registry.md#key-cache) |
+| `authn.keys.cache.ttlSeconds` | `integer` | `10` | `0`-`300` | Seconds `KeyRegistry.byId` serves a key from memory; `0` turns the cache off. See [Key cache](02-key-registry.md#key-cache) |
 | `authn.keys.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached keys held at most |
 | `authn.strategies` | `{ name, service }[]` | `[]` | see below | The strategies that run; owned by `@spinajs/authn` |
 

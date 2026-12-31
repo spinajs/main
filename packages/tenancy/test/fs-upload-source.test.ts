@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, IOFail } from '@spinajs/exceptions';
 import { fsService, getFs, zip } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
 import { Log } from '@spinajs/log-common';
@@ -48,6 +48,8 @@ const PROVIDERS = [
   { service: 'fsTemp', name: 'fs-temp', provider: 'tmpbase' },
 ];
 
+const LONG_PATH = 'a \\\\?\\ spelling';
+
 const SECRET: Record<string, string | URL> = {
   'beta prefixed file': join(beta, 'secret.txt'),
   "bigcorp's dedicated folder": join(dir('bucket'), 'big.txt'),
@@ -56,7 +58,7 @@ const SECRET: Record<string, string | URL> = {
   // join() would resolve the climb before the upload sees it
   "a '..' climb into beta": [incoming, '..', 'uploads', 'tenants', 'beta', 'secret.txt'].join(sep),
   "a prefix sibling's file (acme2)": join(dir('uploads'), 'tenants', 'acme2', 'a.txt'),
-  'a \\\\?\\ spelling': `\\\\?\\${join(beta, 'secret.txt')}`,
+  [LONG_PATH]: `\\\\?\\${join(beta, 'secret.txt')}`,
   'a file beta does not have': join(beta, 'missing.txt'),
   // it holds every destination too: a check that lets it through makes cp refuse to copy into its own subfolder
   'a folder that holds the providers': root,
@@ -119,7 +121,9 @@ describe('files per tenant: the local source of an upload', function () {
           const into = files();
           await Reflect.apply(into.upload.bind(into), undefined, [source, 'stolen.txt']);
         }).then(() => 'copied', (error: unknown) => error);
-        if (!(outcome instanceof InvalidArgument)) failures.push(`${from} into ${into}: ${String(outcome)}`);
+        // Only Windows reads the spelling as beta's file; elsewhere it is the relative path of a file nobody has.
+        const refusal = from === LONG_PATH && process.platform !== 'win32' ? IOFail : InvalidArgument;
+        if (!(outcome instanceof refusal)) failures.push(`${from} into ${into}: ${String(outcome)}`);
         const copied = await runInTenant('acme', () => files().exists('stolen.txt'));
         if (copied) failures.push(`${from} into ${into}: the file was copied`);
       }
@@ -164,7 +168,9 @@ describe('files per tenant: the local source of an upload', function () {
   it("other operations of a provider that is not a tenant provider take provider paths: another tenant's local path is refused", async () => {
     const other = () => getFs('other');
     const operations = [() => other().copy(betaFile, 'c.txt'), () => other().zip(betaFile, other(), 'z.zip'), () => other().download(betaFile), () => other().hash(betaFile), () => other().stat(betaFile), () => other().readStream(betaFile), () => getFs('fs-temp').read(betaFile)];
-    for (const operation of operations) await expect(runInTenant('acme', async () => { await operation(); })).to.be.rejectedWith(InvalidArgument);
+    // A rooted path without a drive starts at the provider's own root, where beta's file does not exist.
+    const refusal = process.platform === 'win32' ? InvalidArgument : IOFail;
+    for (const operation of operations) await expect(runInTenant('acme', async () => { await operation(); })).to.be.rejectedWith(refusal);
     expect(existsSync(join(dir('other'), 'c.txt'))).to.equal(false);
     expect(readFileSync(betaFile, 'utf-8')).to.equal('SECRET');
   });

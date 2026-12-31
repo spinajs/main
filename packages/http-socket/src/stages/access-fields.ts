@@ -1,6 +1,6 @@
 import { DI, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { AUTHZ_DEFAULTS, AuthzDomains, DefaultAuthzDomains, readDomainConfig, redact } from '@spinajs/authz';
+import { AUTHZ_DEFAULTS, AuthzConfigError, AuthzDomains, DefaultAuthzDomains, readDomainConfig, redact } from '@spinajs/authz';
 import type { Decision, RedactFieldSet } from '@spinajs/authz';
 import { IRegisteredHandler, ISocketCommandContext, ISocketReplyContext, STAGE_ORDER, SocketMiddleware } from '../interfaces.js';
 import { ISocketAccess, socketAccessDomain, socketAccessOf } from '../access.js';
@@ -75,7 +75,9 @@ export class AccessFieldsStage extends SocketMiddleware {
 
   protected readable(decision: Decision | undefined, domain: string): RedactFieldSet {
     const domains = DI.get(AuthzDomains);
-    const neverRead = domains instanceof DefaultAuthzDomains ? readDomainConfig(this.Authz, domains.lineage(decision?.domain ?? domain)).fields.neverRead : AUTHZ_DEFAULTS.fields.neverRead;
+    const neverRead: readonly string[] | undefined = domains instanceof DefaultAuthzDomains ? readDomainConfig(this.Authz, domains.lineage(decision?.domain ?? domain)).fields.neverRead : AUTHZ_DEFAULTS.fields.neverRead;
+    // redact() strips nothing without the list, and a Configuration class that skips the schemas leaves it unset.
+    if (neverRead === undefined) throw new AuthzConfigError('authz.fields.neverRead is not set');
     return { read: decision?.fields.read ?? ['*'], neverRead };
   }
 }

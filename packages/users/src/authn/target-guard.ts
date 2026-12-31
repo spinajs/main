@@ -9,15 +9,13 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 
 import { UserPrincipalFactory } from '../principal/user-principal-factory.js';
-import { DEFAULT_ACCESS_DOMAIN } from './access-schema.js';
+import './access-schema.js';
 
 /** The permission an impersonator needs at GLOBAL (B26). */
 export const IMPERSONATION_PERMISSION_KEY = 'authz.impersonation.permission';
-export const DEFAULT_IMPERSONATION_PERMISSION = 'user:impersonate';
 
 /** Roles whose holders nobody may impersonate or administer (B26, A25). */
 export const PROTECTED_ROLES_KEY = 'authz.impersonation.protectedRoles';
-export const DEFAULT_PROTECTED_ROLES: readonly string[] = Object.freeze(['admin']);
 
 /** The authz domain whose rights the rule compares; authz-http's key, read here so users needs no authz-http. */
 export const ACCESS_DOMAIN_KEY = 'authz.http.access.domain';
@@ -72,22 +70,17 @@ export function actingFacts(facts: AuthnFacts): AuthnFacts {
  * @throws AuthzConfigError when the access domain has no RbacService of its own
  */
 export class AuthzTargetGuard {
-  @Config(ACCESS_DOMAIN_KEY, { defaultValue: DEFAULT_ACCESS_DOMAIN })
+  @Config(ACCESS_DOMAIN_KEY)
   protected AccessDomain: string;
 
-  @Config(PROTECTED_ROLES_KEY, { defaultValue: DEFAULT_PROTECTED_ROLES })
+  @Config(PROTECTED_ROLES_KEY)
   protected ProtectedRoles: readonly string[];
 
   constructor(private readonly opts: AuthzTargetGuardOptions = {}) {}
 
   /** `target` is the principal the actor would act as or on; build it the way the session that uses it will carry it. */
   public async check(actor: Principal, target: Principal): Promise<TargetRuleAnswer> {
-    const guarded: unknown = this.ProtectedRoles;
-    // A value set past the schema that is not a list would skip the protected-role check.
-    if (!Array.isArray(guarded)) {
-      throw new AuthzConfigError(`users: ${PROTECTED_ROLES_KEY} must be a list of role names`);
-    }
-
+    const guarded = this.ProtectedRoles;
     const domain = await accessDomain(this.AccessDomain);
     const rbac = await registeredInDomain(domain, RbacService);
     const authz = await domain.service();

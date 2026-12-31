@@ -1,6 +1,7 @@
 import { RelationType } from '@spinajs/orm';
 import type { IRelationDescriptor } from '@spinajs/orm';
 import { runAcrossTenants } from '@spinajs/tenancy';
+import { isObjectLike } from '@spinajs/util';
 
 import type { CheckedModel } from './options.js';
 import type { World } from './world.js';
@@ -35,14 +36,12 @@ export const tenantText = (value: unknown): string =>
 /** Whether two column values are equal as the snapshot compares them. */
 export const sameValue = (x: unknown, y: unknown): boolean => JSON.stringify(plain(x)) === JSON.stringify(plain(y));
 
-const isRow = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-
 export async function snapshot(models: readonly CheckedModel[]): Promise<Snapshot> {
   const tables = new Map<string, Map<string, SnapshotRow>>();
   for (const m of models) {
     const result: unknown = await runAcrossTenants('tenantIsolation snapshot', async () => await m.driver.select().from(m.table));
     const rows = new Map<string, SnapshotRow>();
-    for (const values of Array.isArray(result) ? result.filter(isRow) : []) {
+    for (const values of Array.isArray(result) ? result.filter(isObjectLike) : []) {
       const key = String(values[m.primaryKey]);
       rows.set(key, { key, tenant: tenantText(values[m.column]), values, canonical: canonical(values) });
     }

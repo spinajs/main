@@ -1,0 +1,45 @@
+---
+/** A number in the digits of the brand. A screen reader reads it as an image with the number as its name. */
+import { DIGITS } from './digits.ts';
+
+interface Props {
+  /** Digits only, for example "140" or "01". */
+  value: string;
+  /** In px: 60 in the number band, 38 for a step. */
+  height: number;
+}
+
+const STROKE = 0.23;
+const GAP = 0.5;
+const VIEW_HEIGHT = 1.68;
+
+const { value, height } = Astro.props;
+const round = (number: number): number => Math.round(number * 1000) / 1000;
+let x = 0;
+const glyphs = [...value].map((character) => {
+  const digit = DIGITS[character];
+  if (digit === undefined) throw new Error(`No display digit for "${character}"`);
+  const at = round(x);
+  x += digit.width + GAP;
+  return { ...digit, at };
+});
+const width = round(x - GAP + STROKE);
+---
+
+<svg width={round((width / VIEW_HEIGHT) * height)} height={height} viewBox={`${-STROKE / 2} ${-STROKE / 2} ${width} ${VIEW_HEIGHT}`} role="img" aria-label={value}>
+  {
+    glyphs.map(({ at, lines, shapes }) => (
+      <g transform={`translate(${at} 0)`}>
+        <path d={lines} fill="none" stroke="currentColor" stroke-width={STROKE} stroke-miterlimit="8" />
+        {shapes && <path d={shapes} fill="currentColor" />}
+      </g>
+    ))
+  }
+</svg>
+
+<style>
+  svg {
+    display: block;
+    overflow: visible;
+  }
+</style>

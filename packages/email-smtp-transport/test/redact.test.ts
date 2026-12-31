@@ -4,6 +4,7 @@ import { expect } from 'chai';
 import { EmailConnectionOptions, IEmail } from '@spinajs/email';
 
 import { EmailSenderSmtp } from '../src/index.js';
+import { smtpOptions } from './smtp-options.js';
 
 const TOKEN = 'tok-3f9a/+=secret';
 const LINK = `https://app.example.com/password-reset?token=${encodeURIComponent(TOKEN)}&email=alice%40example.com`;
@@ -12,7 +13,7 @@ function senderFailingWith(err: Error) {
   const logged: unknown[][] = [];
   const record = (...args: unknown[]) => void logged.push(args);
   const options: EmailConnectionOptions = { service: 'EmailSenderSmtp', name: 'test', host: 'localhost', port: 25, resilience: { retries: 0, timeout: 1000 } };
-  const sender = new EmailSenderSmtp(options);
+  const sender = new EmailSenderSmtp(smtpOptions(options));
   // @Logger installs a getter-only `Log` accessor, so redefine it rather than assign
   Object.defineProperty(sender, 'Log', { value: { trace: record, info: record, success: record, warn: record, error: record, debug: record }, configurable: true });
   (sender as any).Transporter = { sendMail: () => Promise.reject(err) };

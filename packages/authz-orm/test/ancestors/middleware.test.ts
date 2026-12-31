@@ -421,7 +421,7 @@ describe('AncestorObserver', function () {
         const q = Task.update({ project_id: 'p2' }) as unknown as QueryBuilder;
         let err: unknown;
         try {
-          new AncestorObserver().prepare(statementOf(q));
+          await new AncestorObserver().prepare(statementOf(q));
         } catch (e) {
           err = e;
         }

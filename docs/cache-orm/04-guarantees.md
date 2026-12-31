@@ -4,11 +4,11 @@ A cached read answers what the same read answers without the cache (`@spinajs/te
 checks it on every pull request). When something breaks, a stale answer can appear; this page states how long it
 can live. `packages/cache-orm/test/faults/` checks every row with `@spinajs/simulation`.
 
-| Fault | `DbTagBus` (the default) | in-process or pub/sub bus |
+| Fault | `DbMessageTransport` (the default) | in-process or pub/sub transport |
 |---|---|---|
 | A replica is cut off while a write commits | stale until that replica's next tail (`cache.orm.tagLog.pollMs`) | stale until the entry's TTL: the message is lost |
 | The writer dies after its commit, before it applied its own bumps (or published them) | stale on other replicas until their next tail; the restarted writer re-reads the log of the last lag window. A write outside a transaction appends its log row in a second statement: a writer that dies between the two leaves the other replicas stale until the entry's TTL | stale until the entry's TTL on every replica |
-| A read replica of the database lags | a miss within `cache.orm.replicaGuardMs` after a bump reads the primary, so no entry is older than the replica; a lag longer than that window can store old rows until the TTL | same |
+| A read replica of the database lags | a miss within `cache.orm.replicaGuardMs` after a bump reads the primary, so no entry is older than the replica; old rows can be stored until the TTL when the lag is longer than that window, or when more than 50,000 other tags were bumped since (the process remembers the last 50,000) | same |
 | The shared tier (`TieredCacheStore`'s lower tier) is down | no read or write fails: reads are answered from the replica's memory tier or the database, and a replica that heard the write never serves an entry from before it. A replica that stayed up and heard the write keeps the bump the tier refused and sends it before it uses the tier again: it never reads an entry from before the write. A replica that was not running for the whole outage (started or restarted during or after it) kept nothing: until a replica that kept the bump has used the tier, it can read such an entry as valid and copy it into its memory tier, at most until the entry's TTL | same |
 | The shared tier lost a tag's version (eviction, expiry, a flush) | none: an entry that holds the lost version is a miss, and the tag gets a version nobody had before | same |
 
@@ -31,7 +31,7 @@ them fails the pull request that makes it.
 
 - Two processes that read a tag without a version at the same moment get one token: in one process two readers
   cannot interleave, so this suite proves the single-process case only. The race is proved for Redis by the server
-  suite of `@spinajs/cache-redis` (two connections) from `v4-ca-03b` on. It runs against a Redis named by
+  suite of `@spinajs/cache-redis` (two connections). It runs against a Redis named by
   `CACHE_REDIS_URL`: the workflow `cache-redis.yml` gives it a Redis service on every pull request that changes
   `packages/cache` or `packages/cache-redis`, and fails a run that skipped itself; anywhere else it is reported
   as pending.
@@ -45,9 +45,12 @@ them fails the pull request that makes it.
 - An entry written after nothing of `cache.maxTtl` is left is tested on a miss's fill and on `wrap()`, not on the
   refresh of a stale entry: a refresh that correctly stores nothing leaves the test nothing to wait for. All three
   ways end in the cache's one write, which makes the cut.
+- A commit that the database made but whose answer was lost (the connection broke during `COMMIT`) is not injected. The
+  write fails for its caller, the tag log tells every other process, and the writer keeps its own old entries until their
+  TTL.
 - A shared tier restored to an earlier state (a failover to a lagging replica, an older snapshot) is not injected:
   no store of these suites can be restored. Its bound is `cache.maxTtl` after the write.
-- Raw SQL followed by `invalidateModel` / `invalidateRow` (forgetting the call leaves entries stale until their
+- Raw SQL followed by a call of `CachedModelInvalidator` (forgetting the call leaves entries stale until their
   TTL), reads with `consistency: 'strict'`, explicit `tags` on a statement the cache cannot describe, soft-deleted
   models, a declared junction written through `sync()` and a model on a second connection are not generated; the
   suites of `@spinajs/cache-orm` test them on their own.

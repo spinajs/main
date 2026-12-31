@@ -30,8 +30,9 @@ export const AUTHN_TOKEN_CONFIGURATION_SCHEMA = {
     length: { type: 'integer', minimum: 32, default: 32, description: 'Random bytes; at least 256 bits (A14). With the prefix a token stays within 1024 characters (a boot check).' },
     generation: {
       type: 'object',
+      default: {},
       properties: {
-        service: { type: 'string', minLength: 1 },
+        service: { type: 'string', minLength: 1, default: 'SecureRandomTokenProvider', description: 'Class name of a registered AccessTokenGenerationProvider.' },
       },
     },
     maxTtlDays: { type: 'integer', minimum: 1, default: 90 },
@@ -42,7 +43,14 @@ export const AUTHN_TOKEN_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       properties: {
-        ttlSeconds: { type: 'integer', minimum: 0, default: 10, description: 'Seconds a successful validation is served from memory; 0 turns the cache off.' },
+        ttlSeconds: {
+          type: 'integer',
+          minimum: 0,
+          // Bounds how long another process may still accept a revoked token.
+          maximum: 300,
+          default: 10,
+          description: 'Seconds a successful validation is served from memory; 0 turns the cache off.',
+        },
         maxEntries: { type: 'integer', minimum: 1, default: 10000 },
       },
     },

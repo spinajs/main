@@ -9,19 +9,19 @@ import { TenantChangeBus } from './changes.js';
 import { TenantAccess, TenantRegistry } from './contracts.js';
 import type { TenantProposal, TenantRecord } from './contracts.js';
 import { TenantUnavailable } from './errors.js';
-import { TENANCY_DEFAULTS } from './schema.js';
+import './schema.js';
 import { isTenantId } from './scope.js';
 import { TenantSettings, overridablePaths, overridesOf } from './settings.js';
 
 // @spinajs/tenancy-orm/authz registers AuthzTenantAccess: importing it makes authz decide who enters.
-const DEFAULT_ACCESS: readonly string[] = ['AuthzTenantAccess', TENANCY_DEFAULTS.access];
+const DEFAULT_ACCESS: readonly string[] = ['AuthzTenantAccess', 'PrincipalAttributeTenantAccess'];
 
 /** The registry and the access check a container's configuration names; one instance per container. */
 export class TenancyServices extends AsyncService {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Config('tenancy.registryCacheMs', { defaultValue: TENANCY_DEFAULTS.registryCacheMs })
+  @Config('tenancy.registryCacheMs')
   protected CacheMs!: number;
 
   @Logger('tenancy')
@@ -37,7 +37,7 @@ export class TenancyServices extends AsyncService {
   private stopListening: (() => void) | undefined;
 
   public async resolve(): Promise<void> {
-    const inner = await resolveNamedService(this.Container, 'tenancy.registry', TenantRegistry, { default: TENANCY_DEFAULTS.registry });
+    const inner = await resolveNamedService(this.Container, 'tenancy.registry', TenantRegistry);
     this.registry = new CachedTenantRegistry(inner, () => this.CacheMs);
     this.settings = new TenantSettings(this.registry, () => this.CacheMs, (tenant, error) => {
       this.Log.warn({ tenant, error }, 'Tenant ${tenant}: its settings could not be read again; the last ones stay');
@@ -92,16 +92,17 @@ export async function admitTenant(proposal: TenantProposal, principal?: Principa
 
   if (!record) throw new TenantUnavailable('unknown', 'no such tenant');
   if (record.state !== 'active') throw new TenantUnavailable('inactive', `tenant "${record.id}" is ${record.state}`);
+  // Before the access check: a write during it loads newer settings, which must stay.
+  services.settings.remember(record);
   if (principal !== undefined && !(await mayEnter(services.access, principal, record))) {
     throw new TenantUnavailable('forbidden', `${principal.type}:${principal.id} may not enter tenant "${record.id}"`);
   }
-  services.settings.remember(record);
   return record;
 }
 
 /** Loads (again) the settings of `tenant` into this process: for code that enters a tenant with runInTenant alone, and after writing them. */
 export async function loadTenantSettings(tenant: string, container: IContainer = DI.RootContainer): Promise<void> {
-  await (await container.resolve(TenancyServices)).settings.load(tenant);
+  await (await container.resolve(TenancyServices)).settings.reload(tenant);
 }
 
 /**
@@ -114,5 +115,5 @@ export async function checkTenantSettings(settings: Readonly<Record<string, unkn
   if (!(configuration instanceof FrameworkConfiguration)) {
     throw new InvalidOperation('checkTenantSettings validates through FrameworkConfiguration.checkBranchValues, and the registered Configuration is another class');
   }
-  configuration.checkBranchValues(overridesOf(settings, overridablePaths(configuration.get<unknown>('tenancy.config.overridable'))));
+  configuration.checkBranchValues(overridesOf(settings, overridablePaths(configuration.get<string[]>('tenancy.config.overridable'))));
 }

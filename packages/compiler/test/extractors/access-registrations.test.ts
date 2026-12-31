@@ -1,12 +1,12 @@
 import { expect } from 'chai';
 import { createContext } from '../../src/context.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { accessResources } from '../../src/extractors/access-resources.js';
 
 const REFUSED = 'with other options; authz-orm refuses the second registration when the application starts';
 
 describe('access resource registrations of one class', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+  const loaded = fixtureProgram('unit');
   const ctx = createContext(loaded, 'unit', 'test/fixtures/unit');
   const file = loaded.sourceFiles.find((f) => f.fileName.endsWith('access-registrations.ts'))!;
   accessResources(ctx, [file], []);

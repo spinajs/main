@@ -16,7 +16,7 @@ Write a reusable package that logs and records timings, but leaves the choice of
 
 ## Steps
 
-1. Declare the dependencies. This is how the SpinaJS packages themselves do it (`@spinajs/orm-history`, `@spinajs/workflow`, `@spinajs/cache-orm` and others): `log-common` at run time, `log` only for tests. Use the same version as the app's other `@spinajs/*` packages.
+1. Declare the dependencies. This is how the SpinaJS packages themselves do it (`@spinajs/orm-history`, `@spinajs/cache-orm` and others): `log-common` at run time, `log` only for tests. Use the same version as the app's other `@spinajs/*` packages.
 
 ```json
 {
@@ -90,8 +90,7 @@ export class WebhookSender {
 
 6. In the app, route the library's loggers and set a threshold for its metric. `@spinajs/log`'s `LogMetricSink` writes a `warn` line on the `perf` logger for each `webhooks.send` span at or over 2 s.
 
-```js
-// config/logger.js (in the app)
+```js title="config/logger.js"
 export default {
   logger: {
     targets: [{ name: 'Console', type: 'ConsoleTarget' }],
@@ -117,10 +116,9 @@ await DI.resolve(Configuration);
 await DI.resolve(WebhookSender).send({ url: 'https://hooks.example.com/orders', event: 'order.paid', payload: { id: 1042 } });
 ```
 
-7. In the library's tests, import `@spinajs/log` so `@Logger` has a `Log` to resolve, boot a test app whose logger writes to a `BlackHoleTarget`, and register a recording `PerfSink` to assert on measurements. Call `Perf.refreshSinks()` after the registration: `Perf` caches the sink list on first use. The empty-logger setup is the one the SpinaJS packages use in their own tests.
+7. In the library's tests, import `@spinajs/log` so the lines go through a real logger, boot a test app whose logger writes to a `BlackHoleTarget`, and register a recording `PerfSink` to assert on measurements. Call `Perf.refreshSinks()` after the registration: `Perf` caches the sink list on first use. The empty-logger setup is the one the SpinaJS packages use in their own tests.
 
-```ts
-// test/webhooks.test.ts (in the library)
+```ts title="test/webhooks.test.ts"
 import 'mocha';
 import { expect } from 'chai';
 import '@spinajs/log';
@@ -194,9 +192,9 @@ See [Logger contract](../01-logger-contract.md) and [Perf instrumentation](../09
 
 ## Pitfalls
 
-- **No `Log` registered.** `log-common` has no console fallback. If nothing registers `Log`, the first log call in the library throws a `TypeError`. The app must import `@spinajs/log` (or register its own `Log`) before library code runs; say so in the library's README.
+- **No `Log` registered.** `log-common` has no console fallback. If nothing registers `Log`, the library works and its log lines are lost. An app that wants them imports `@spinajs/log` (or registers its own `Log`); say so in the library's README. Only `@Logger` is silent: a call on `DI.resolve(Log, [name])` throws a `TypeError` then.
 - **Importing `@spinajs/log` from library source.** It registers the `Log` factory and every shipped target as a side effect, and forces the dependency on every consumer. Keep it in `devDependencies` and import it only in tests.
-- **Two copies of `@spinajs/log-common` or `@spinajs/di`.** DI matches classes by identity. If the library resolves its own nested copy, its `Log` and `PerfSink` are different classes from the ones the app registered, so logging throws and no sink receives metrics. Keep the versions in step with the app; `npm ls @spinajs/log-common` must show one version.
+- **Two copies of `@spinajs/log-common` or `@spinajs/di`.** DI matches classes by identity. If the library resolves its own nested copy, its `Log` and `PerfSink` are different classes from the ones the app registered, so its log lines are lost and no sink receives metrics. Keep the versions in step with the app; `npm ls @spinajs/log-common` must show one version.
 - **Assigning the `@Logger` property.** `protected Log: Log = ...` throws at construction, and a class field from `useDefineForClassFields` hides the getter. Declare it `protected Log!: Log;`.
 - **High-cardinality labels.** URLs, ids or SQL in `labels` become one Prometheus series each in `PromMetricSink`. Put them in `fields` (the `span.end()` argument), as above.
 

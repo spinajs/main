@@ -12,9 +12,11 @@ describe('normalizePageId', () => {
     ['docs/di/01-registering-services.md', 'di/01-registering-services'],
     ['di/README.md', 'di'],
     ['di/README', 'di'],
-    ['README.md', 'index'],
-    ['/', 'index'],
-    ['', 'index'],
+    ['README.md', 'docs'],
+    ['docs/README.md', 'docs'],
+    ['https://docs.example.com/docs/#start-here', 'docs'],
+    ['/', 'docs'],
+    ['', 'docs'],
     ['upgrading/4.0', 'upgrading/4.0'],
   ])('%s -> %s', (input, expected) => {
     expect(normalizePageId(input, ORIGIN)).toBe(expected);

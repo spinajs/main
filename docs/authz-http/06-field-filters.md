@@ -47,12 +47,12 @@ These are core `authz.*` keys ([`authz.*` config](../authz/04-host-boot-and-conf
 ```ts
 export default {
   authz: {
-    fields: { neverRead: ['Password', 'TotpSecret'], write: { mode: 'reject' } },
+    fields: { neverRead: ['Password', '*.Password', 'TotpSecret', '*.TotpSecret'], write: { mode: 'reject' } },
   },
 };
 ```
 
-`authz.fields.neverRead` concatenates across every config file and source (see [Arrays](../configuration/01-configuration-service.md#arrays)), so a package can add to it and an app cannot remove what a package added.
+The `authz.fields.neverRead` lists of all config files and sources are joined (see [Arrays](../configuration/01-configuration-service.md#arrays)), so a package can add to it and an app cannot remove what a package added. The default `['Password']` applies only when none of them sets the key, so keep `Password` in a list of your own.
 
 ## Services and extension points
 
@@ -68,6 +68,7 @@ export default {
 - **Strip is silent.** In `strip` mode a refused field disappears; a required argument that becomes `undefined` then fails validation with 400.
 - **A named object argument is matched as a record**, not as `<name>.*`: `@Body() settings: object` with `{ Name }` passes when `Name` is writable. This keeps `neverRead` effective for record DTOs next to other body args. Give such an argument its own route, or check it in the action.
 - **A list holding anything but records is one field.** A client cannot turn `['admin']` into a record list by adding `{}`.
+- **A field name is a path from the top of the record.** `TotpSecret` is the record's own field, `*.TotpSecret` the same field of a record nested in it, such as `User.TotpSecret` in `{ User: row }`, and `*.*.TotpSecret` one level deeper. List a field for every level your records have.
 - **`neverRead` holds even when another policy group admitted the request.** With no decision the sets are `['*']` minus `neverRead`.
 - **The deciding rule's `fields` counts.** A route `@Access` without `fields: 'filter'` turns the class's response filter off for that route.
 - **Query, URL, header and cookie arguments are never filtered**: they are not writes.

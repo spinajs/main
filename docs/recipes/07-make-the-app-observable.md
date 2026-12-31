@@ -60,7 +60,7 @@ export default {
 };
 ```
 
-3. Import the packages in the app entry and resolve `OtelTracing` after the configuration. Its `resolve()` attaches the OTLP exporter to the shared tracer provider; `DI.dispose()` flushes it on shutdown.
+3. Import the packages in the app entry and run the bootstrappers. With `otel.enabled: true` one of them attaches the OTLP exporter to the shared tracer provider once the configuration is resolved; `DI.dispose()` flushes it on shutdown.
 
 ```ts sample
 import '@spinajs/telemetry';
@@ -68,14 +68,12 @@ import '@spinajs/telemetry-otel';
 import { Configuration } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Controllers, HttpServer } from '@spinajs/http';
-import { OtelTracing } from '@spinajs/telemetry-otel';
 
 async function main() {
   for (const bootstrapper of DI.resolve(Array.ofType(Bootstrapper))) {
     await bootstrapper.bootstrap();
   }
   await DI.resolve(Configuration);
-  await DI.resolve(OtelTracing);
   await DI.resolve(Controllers);
   await (await DI.resolve(HttpServer)).start();
 
@@ -91,23 +89,17 @@ void main();
 import { DI, Injectable, Singleton } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { Metrics } from '@spinajs/telemetry';
-import type { Counter, Histogram, MetricMap } from '@spinajs/telemetry';
+import type { Counter, Histogram, MetricDef, MetricMap } from '@spinajs/telemetry';
 import { withSpan } from '@spinajs/tracing';
 
-const DEFINED = new WeakMap<Metrics, MetricMap>();
+const CHECKOUT_METRICS: MetricDef[] = [
+  { name: 'completed_total', help: 'Completed checkouts', type: 'counter', labelNames: ['payment'] },
+  { name: 'value_eur', help: 'Checkout value in EUR', type: 'histogram', buckets: [10, 50, 100, 500, 1000] },
+];
 
 function checkoutMetrics(): MetricMap | null {
   try {
-    const metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
-    let map = DEFINED.get(metrics);
-    if (!map) {
-      map = metrics.defineMetrics('checkout', [
-        { name: 'completed_total', help: 'Completed checkouts', type: 'counter', labelNames: ['payment'] },
-        { name: 'value_eur', help: 'Checkout value in EUR', type: 'histogram', buckets: [10, 50, 100, 500, 1000] },
-      ]);
-      DEFINED.set(metrics, map);
-    }
-    return map;
+    return (DI.get(Metrics) ?? DI.resolve(Metrics)).defineMetrics('checkout', CHECKOUT_METRICS);
   } catch {
     // a metrics failure never fails a checkout
     return null;
@@ -208,7 +200,7 @@ sequenceDiagram
 
 ## Pitfalls
 
-- **No processor, no traces.** Tracing is on by default but records nothing until a processor is attached: resolve `OtelTracing` with `otel.enabled: true`, or add your own processor.
+- **No processor, no traces.** Tracing is on by default but records nothing until a processor is attached: import `@spinajs/telemetry-otel` and set `otel.enabled: true`, or add your own processor.
 - **Resolve `Configuration` before the first log line.** Until then `DI.resolve(Log, ...)` returns a buffering proxy.
 - **An empty scrape token.** With `telemetry.auth.token` empty no `service:telemetry` principal is made, so a scraper that sends a token gets 401. `/telemetry/health` stays a public liveness probe; `/metrics` and the other data endpoints are guarded.
 - **Labels with unbounded values.** A user id or a URL as a metric label creates a series per value. Use route templates, enums and status codes.

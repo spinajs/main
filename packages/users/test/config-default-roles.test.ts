@@ -38,7 +38,7 @@ describe('authz.rbac.defaultRoles', () => {
 
   it('boots with a list of role names and with none at all', async () => {
     expect((await bootChild(configured(['user', 'editor']), AUTHZ_RBAC_CONFIGURATION_SCHEMA)).config.get(DEFAULT_ROLES_KEY)).to.deep.equal(['user', 'editor']);
-    expect((await bootChild({}, AUTHZ_RBAC_CONFIGURATION_SCHEMA)).config.get(DEFAULT_ROLES_KEY)).to.equal(undefined);
+    expect((await bootChild({}, AUTHZ_RBAC_CONFIGURATION_SCHEMA)).config.get(DEFAULT_ROLES_KEY)).to.deep.equal([]);
   });
 
   it('boots with a role name that holds an inner space', async () => {

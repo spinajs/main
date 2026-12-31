@@ -100,7 +100,7 @@ See [Runtime targets and levels](../13-runtime-targets-and-levels.md) for the fu
 - **A logger resolved before `Configuration`** is a buffering proxy: `addTarget()` on it returns `undefined` and records nothing. Resolve `Configuration` first.
 - **`setLevel()` alone shows nothing new.** It opens the gate but routes nowhere; a target whose window holds the level must be attached too.
 - **Forgetting `clearLoggers()`.** Attached targets and level overrides live on the cached logger and leak into the next test.
-- **Missing `TESTING`.** Without it, `LogBotstrapper` catches uncaught exceptions and rejections, logs them as `fatal` and keeps the process running, which hides failures from the runner.
+- **Missing `TESTING`.** Without it, `LogBotstrapper` catches uncaught exceptions and rejections, logs them as `fatal`, flushes the targets and exits with 1, which ends the runner in the middle of the suite.
 
 ## See also
 

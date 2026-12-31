@@ -10,7 +10,7 @@ Base classes give a service hooks the container calls: `resolve()` after injecti
    - A `SyncService` gets `resolve()` called synchronously; the instance is returned at once.
    - An `AsyncService` gets `resolve()` called and awaited; the container returns a `Promise` that settles with the instance, or rejects with the error `resolve()` threw.
 4. **Cache.** A singleton-like instance is cached only after `resolve()` finishes, and concurrent resolves of it share one promise, so `resolve()` runs once per instance.
-5. **Dispose.** `container.dispose()` disposes every child container first, then calls `dispose()` on each cached value that is a `Service`, in cache order. With `{ plainOwners: true }` (passed on to the children) it first calls `dispose()` once on each cached value that is not a `Service` but has one, eg. a model; the container itself is skipped. Errors are collected and reported with one `console.warn`; `dispose()` itself does not reject. Then the cache is cleared and `di.dispose` is emitted.
+5. **Dispose.** `container.dispose()` disposes every child container first, then calls `dispose()` on each cached instance that is a `Service`, latest resolved first, and on each `Service` bound with `asValue`. With `{ plainOwners: true }` (passed on to the children) it first calls `dispose()` once on each cached value that is not a `Service` but has one, eg. a model; the container itself is skipped. Errors are collected and reported with one `console.warn`; `dispose()` itself does not reject. Then the cache is cleared and `di.dispose` is emitted.
 
 ## API
 
@@ -33,8 +33,8 @@ Base classes give a service hooks the container calls: `resolve()` after injecti
 
 The container never runs a bootstrapper; the entry point does. The `spinajs` bin and an application's own entry follow the same rule:
 
-1. Run the bootstrappers before `DI.resolve(Configuration)`. They register the configuration schemas, and the `Configuration` applies them when it boots, so a refused value fails the boot.
-2. Resolve the list again after `Configuration`, and run only the bootstrappers that have not run yet. The `Configuration` imports the config files while it boots, and a module that a config file imports registers its bootstrappers then.
+1. Run the bootstrappers before `DI.resolve(Configuration)`: they register DI overrides, process handlers and listeners the boot needs. Import your packages in the entry file, before this step. A package registers its bootstrappers and its configuration schemas when it is imported, so the `Configuration` checks every schema when it boots, a refused value fails the boot, and one pass is enough.
+2. When a config file imports modules, resolve the list again after `Configuration`, and run only the bootstrappers that have not run yet. The `Configuration` imports the config files while it boots, and a module that a config file imports registers its bootstrappers then. Its schemas are registered then too, and a value they refuse is only logged: to stop the start, [register the schemas again](../configuration/06-schema-validation.md#schemas-stop-on-a-value-a-late-module-refuses).
 3. Do the same after any later step that imports modules, eg. the controller scan of `@spinajs/http`, if a module imported there registers a bootstrapper.
 
 Each bootstrapper runs once: remember the classes that ran. Repeat a pass until it finds nothing new, because a bootstrapper may import a module that registers another.
@@ -58,11 +58,11 @@ await DI.resolve(Configuration);
 await runPendingBootstrappers();
 ```
 
-The `spinajs` bin runs steps 1 and 2, the second pass after it also imported the [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) modules. It runs no pass after it scans `system.dirs.cli` for commands, so a bootstrapper registered by a module that only a command file imports never runs in the CLI.
+The `spinajs` bin runs all three: the second pass after it also imported the [`system.cli.imports`](../cli/01-running-the-cli.md#configuration) modules, the third after it imported the command files of `system.dirs.cli`.
 
-Bootstrappers typically register configuration schemas, process handlers or DI overrides. A bootstrapper that runs after `Configuration` and registers a schema has it checked at once: `registerConfigurationSchema()` validates it against the resolved `Configuration` and throws on a refused value.
+Bootstrappers typically register process handlers, listeners or DI overrides. A configuration schema needs none: its module [registers it at import](../configuration/06-schema-validation.md#schemas-register-for-a-module).
 
-In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/README.md#building-without-decorator-metadata).
+In a build without decorator metadata, a bootstrapper runs before anything can read the manifest, so an `@Autoinject()` property with no type on it throws `ResolveException`, as on any class resolved before `Configuration`. Pass the type to the decorator, `@Autoinject(Dep)`. That holds for a single class only: a list resolved here gets one instance, and the check after `Configuration` fails a `require` boot or logs a named error in `prefer`. State the list instead, `@Autoinject(Array.ofType(Dep))`. See [Building without decorator metadata](../manifest/06-building-without-decorator-metadata.md).
 
 ### A custom bootstrapper and an async service
 
@@ -119,16 +119,18 @@ void start();
 - An override of `resolve()` that does not call `super.resolve()` leaves `Resolved` at `false`.
 - `@Autoinject` properties are available in `resolve()` but not in the constructor.
 - A `SyncService.resolve()` that throws fails the `resolve()` call synchronously; an `AsyncService.resolve()` that rejects rejects the returned promise and nothing is cached. The resolve of a service that injects it rejects with the same error.
-- Dispose order is cache insertion order, not reverse dependency order. A service can be disposed before another service that still uses it; make `dispose()` safe to run in any order.
+- Dispose runs in reverse resolution order. An injected dependency is resolved before the service that uses it, so it is disposed after that service and the service can still use it in its `dispose()`. A service reached later, through `@LazyInject` or a `resolve()` at run time, may already be disposed by then.
 - A singleton reached through `Array.ofType(T)` is cached under `T` and under its own name; `dispose()` still calls its `dispose()` once.
 - `@NewInstance()` services and factory results are never cached, so `dispose()` never reaches them.
+- `dispose()` does not wait for a resolve in flight. A service that finishes after the disposal is disposed at once and never cached, and its caller gets a `ResolveException`. `clearCache()` and `clear()` do the same. Await every resolve you started before you dispose the container, or handle its rejection.
+- A service that finishes resolving, or that another `dispose()` resolves, while the disposal runs is disposed next, before the older ones. A `dispose()` that resolves a new cached instance each time therefore keeps the disposal running without end.
 - After `DI.dispose()` the root registry is intact; the next resolve builds fresh instances.
 
 ## Best practices
 
 - Do I/O in `AsyncService.resolve()`, not in the constructor: errors reach the caller as a rejected resolve, and concurrent callers share one initialization.
-- Guard `dispose()` with a flag so any order is harmless.
-- Keep `bootstrap()` short and side-effect focused (register schemas, overrides, handlers); resolve heavy services after all bootstrappers ran.
+- Guard `dispose()` with a flag so a second call is harmless.
+- Keep `bootstrap()` short and side-effect focused (register overrides, handlers, listeners); resolve heavy services after all bootstrappers ran.
 
 ## Patterns and antipatterns
 

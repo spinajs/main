@@ -2,12 +2,16 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { FaultInjector } from '@spinajs/durable';
+import { Log } from '@spinajs/log';
 import type { ICompilerOutput } from '@spinajs/orm';
 import type { FakeClock } from '@spinajs/durable/testing';
 import { Workflow, WorkflowDefinition, WorkflowEngine, WorkflowInstanceModel, WorkflowService, type WorkflowContext } from '../src/index.js';
+import { ActivationContext } from '../src/context.js';
+import { InstanceStore } from '../src/store.js';
 import { engine } from './support/engine.js';
 import { bootTestEnv, disposeTestEnv, waitFor } from './support/env.js';
 import { TestCrash, TestFaults } from './support/faults.js';
+import { recordLog } from './support/log.js';
 import { deferred, expireLease, instance, pick, rejects, seedEvent, seedInstance, seedStep, stepsOf, T0 } from './support/rows.js';
 
 const calls = { sum: 0, noop: 0, gated: 0 };
@@ -59,6 +63,14 @@ export class EngGated extends WorkflowDefinition<null, string> {
   }
 }
 
+@Workflow('eng-undo')
+export class EngUndo extends WorkflowDefinition<null, void> {
+  public async run(ctx: WorkflowContext<null>): Promise<void> {
+    await ctx.step('pay', () => 1, { compensate: async () => undefined });
+    ctx.fail('declined');
+  }
+}
+
 @Workflow('eng-abortable')
 export class EngAbortable extends WorkflowDefinition<null, string> {
   public run(ctx: WorkflowContext<null>): Promise<string> {
@@ -66,14 +78,6 @@ export class EngAbortable extends WorkflowDefinition<null, string> {
       started.resolve();
       return new Promise<string>((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')), { once: true }));
     });
-  }
-}
-
-/** Its warnings are captured whichever logger the process resolved first. */
-class WarningsEngine extends WorkflowEngine {
-  public static warnings: string[] = [];
-  protected warn(message: string): void {
-    WarningsEngine.warnings.push(message);
   }
 }
 
@@ -128,14 +132,36 @@ describe('WorkflowEngine.tick', () => {
 
   it('clamps workflow.concurrency to 1 on SQLite, which runs one transaction at a time, and says so once', async () => {
     await boot({ concurrency: 2 });
-    WarningsEngine.warnings = [];
+    await Log.clearLoggers();
+    const log = recordLog();
     for (const id of ['n1', 'n2', 'n3']) await service.start('eng-noop', null, { id });
-    await (await DI.resolve(WarningsEngine, [{ replicaId: 'r1' }])).tick();
+    await (await engine()).tick();
     const statuses = await Promise.all(['n1', 'n2', 'n3'].map(async (id) => (await instance(id)).Status));
     expect(statuses.filter((s) => s === 'completed').length).to.equal(1);
     expect(calls.noop).to.equal(1);
-    expect(WarningsEngine.warnings).to.deep.equal([
+    expect(log.lines.map((l) => l.message)).to.deep.equal([
       "workflow.concurrency 2 clamped to 1: the 'orm-driver-sqlite' driver runs one transaction at a time, and a transactional step would stall every other activation's heartbeat",
+    ]);
+  });
+
+  it('logs the instance and the error when a journal row cannot be written, and the key of a compensation', async () => {
+    await boot({ concurrency: 1 });
+    await Log.clearLoggers();
+    const log = recordLog();
+    const failWrite = (prefix: string) => {
+      TestFaults.failure = (point, detail) => (point === 'workflow.before-journal' && String(detail?.key).startsWith(prefix) ? new Error('disk full') : undefined);
+    };
+    failWrite('step:');
+    await service.start('eng-undo', null, { id: 'j1' });
+    const eng = await engine();
+    await eng.tick();
+    failWrite('compensate:');
+    await eng.tick();
+
+    const text = (what: string) => `workflow instance j1: ${what}; the activation is abandoned and replays later`;
+    expect(log.lines.map((l) => [l.message, l.instanceId, l.key, (l.error as Error).message])).to.deep.equal([
+      [text('a journal row could not be written'), 'j1', undefined, 'disk full'],
+      [text("the journal row of 'compensate:pay#1' could not be written"), 'j1', 'compensate:pay#1', 'disk full'],
     ]);
   });
 
@@ -330,6 +356,33 @@ describe('WorkflowEngine.tick', () => {
     expect(TestFaults.hits.filter((h) => h === 'workflow.lease-renew').length).to.equal(1);
     expect((await stepsOf(id)).length).to.equal(0);
     expect(pick(await instance(id), 'Status', 'ClaimedBy', 'ClaimedUntil')).to.deep.equal({ Status: 'running', ClaimedBy: 'r1', ClaimedUntil: T0 + 60_000 });
+  });
+
+  it('takes its store and its activations from the container, so a registered class replaces either', async () => {
+    const used: string[] = [];
+    class OwnStore extends InstanceStore {
+      public release(instanceId: string, epoch: number): Promise<boolean> {
+        used.push(`${this.owner} releases ${instanceId}`);
+        return super.release(instanceId, epoch);
+      }
+    }
+    class OwnContext extends ActivationContext {
+      public resolve(): void {
+        super.resolve();
+        used.push(`${this.instanceId} activates at epoch ${this.epoch}`);
+      }
+    }
+    DI.register(OwnStore).as(InstanceStore);
+    DI.register(OwnContext).as(ActivationContext);
+    try {
+      await boot();
+      await seedInstance('own', { Workflow: 'eng-noop' });
+      await (await engine('r1')).tick();
+      expect([(await instance('own')).Status, used]).to.deep.equal(['completed', ['own activates at epoch 1', 'r1 releases own']]);
+    } finally {
+      DI.unregister(InstanceStore, OwnStore);
+      DI.unregister(ActivationContext, OwnContext);
+    }
   });
 
   it('CancelRequested ends a parked instance as cancelled without running it', async () => {

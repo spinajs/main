@@ -8,10 +8,11 @@
 
 1. The app builds a `RebacModel`, registers it as a named factory under `AuthorizationModel` in the domain's container and lists that name in the domain's `models` ([Models by name](../authz/05-domains.md#models-by-name)), with its store registered as `TupleStore` when admin commands should write to it.
 2. The host calls `init(ctx)`:
-   1. The limits: `limit` option, else `authz.<name>.limit`, else `maxDepth: 8`, `maxCalls: 10000`. Each must be a positive integer (`AuthzConfigError`).
-   2. The namespaces and the permission map: the `namespaces` and `permissions` options, else `authz.<name>.namespaces` and `authz.<name>.permissions`. They compile into a `NamespaceSchema`; any problem fails the boot ([Namespaces](02-namespaces.md#boot-checks)).
-   3. The store: the `store` option, else the `TupleStore` registered in the domain container, else the one `authz.<name>.store` names (`DbTupleStore` by default, or `MemoryTupleStore`).
-   4. It registers the `NativeFilter` of `native:rebac.check`.
+   1. The configuration section: the model registers the schema of `authz.<name>`, which checks it and fills its defaults ([Configuration](#configuration)).
+   2. The limits: `limit` option, else `authz.<name>.limit`. Each must be a positive integer (`AuthzConfigError` for the option).
+   3. The namespaces and the permission map: the `namespaces` and `permissions` options, else `authz.<name>.namespaces` and `authz.<name>.permissions`. They compile into a `NamespaceSchema`; any problem fails the boot ([Namespaces](02-namespaces.md#boot-checks)).
+   4. The store: the `store` option, else the `TupleStore` registered in the domain container, else the one `authz.<name>.store` names (`DbTupleStore` by default, or `MemoryTupleStore`).
+   5. It registers the `NativeFilter` of `native:rebac.check`.
 3. The first `applies()` checks that every permission of the map is registered (`UnknownPermission`). After that `applies(permission, type)` is true when the map sends the permission to that type.
 
 | Option | Default | |
@@ -20,7 +21,11 @@
 | `store` | domain `TupleStore`, else `authz.<name>.store` | Where the tuples are read. |
 | `namespaces` | `authz.<name>.namespaces` | See [Namespaces](02-namespaces.md). |
 | `permissions` | `authz.<name>.permissions` | Permission to `<namespace>#<name>`. |
-| `limit` | `authz.<name>.limit`, then `{ maxDepth: 8, maxCalls: 10000 }` | |
+| `limit` | `authz.<name>.limit` (default `{ maxDepth: 8, maxCalls: 10000 }`) | |
+
+### Configuration
+
+`AUTHZ_REBAC_CONFIGURATION_SCHEMA` checks `authz.rebac`. A model with another `name` reads `authz.<name>.*`, with the same keys and defaults: its `init` registers `rebacConfigurationSchema(name)` for that section, so a missing section gets the defaults and a bad value fails the domain's boot with an `AuthzConfigError` that names the key and has the `InvalidConfiguration` as its `cause`. A dot in the name does not nest: `new RebacModel({ name: 'shares.eu' })` reads the key `'shares.eu'` of `authz`. A name whose section another schema covers (`fields`, `admin`, `rbac`, `token`) is refused with `AuthzConfigError`.
 
 ### A check
 

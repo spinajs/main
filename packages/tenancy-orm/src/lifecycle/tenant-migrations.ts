@@ -3,6 +3,7 @@ import { PlacementMigrations } from '@spinajs/orm';
 import type { IPlacementMigrationOutcome, IPlacementMigrationReport } from '@spinajs/orm';
 import { runAcrossTenants, tenantRegistry, tenantScope } from '@spinajs/tenancy';
 import type { TenantState } from '@spinajs/tenancy';
+import { _concurrent } from '@spinajs/util';
 
 import { messageOf } from './announce.js';
 import { TenantLifecycle } from './contracts.js';
@@ -17,21 +18,6 @@ async function outcomeOf(lifecycle: TenantLifecycle, id: string): Promise<IPlace
   } catch (err) {
     return { placement: id, status: 'failed', executed: [], error: messageOf(err) };
   }
-}
-
-// Each tenant runs on migration connections of its own: no transaction is shared between the workers.
-async function inParallel<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = [];
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await fn(items[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
-  return results;
 }
 
 /** `migrate-up --tenant <id>` and `--all-tenants <reason>`: the scope the CLI's program options set. */
@@ -55,7 +41,8 @@ export class TenantPlacementMigrations extends PlacementMigrations {
         // One unreadable row stops the run before any tenant is migrated.
         return { outcomes: [], aborted: messageOf(err) };
       }
-      return { outcomes: await inParallel(ids, migrationSettings().concurrency, (id) => outcomeOf(lifecycle, id)) };
+      // Each tenant runs on migration connections of its own: no transaction is shared between the workers.
+      return { outcomes: await _concurrent((id: string) => outcomeOf(lifecycle, id), migrationSettings().concurrency)(ids) };
     });
   }
 }

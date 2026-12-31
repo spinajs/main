@@ -15,7 +15,7 @@ Pass `onProgress` to any render call to receive throttled `IRenderProgress` snap
 | --- | --- | --- |
 | `starting` | 0 | `Starting renderer` |
 | `preparing` | 10 | `Preparing HTML` (template compile happens here) |
-| `loading` | 15 to 80 | `Loading resources (N done, M pending, K failed)`, or `<task> done/total, ...` |
+| `loading` | 15 to 80 | `Loading resources (N done, M pending, K failed)`, or `<task> done/total, ...`; `pending` and `failed` only when not zero |
 | `rendering` | 80 | `Generating output` (`page.pdf()`) |
 | `done` | 100 | `Done` |
 | `failed` | last percent | The error message |
@@ -61,23 +61,19 @@ function catalogueHtml(photos: string[]): string {
 
 export async function printCatalogue(photos: string[]): Promise<void> {
   const renderer = await DI.resolve(PdfRenderer, [{ format: 'A4', printBackground: true }]);
-  try {
-    await renderer.renderHtmlToFile(catalogueHtml(photos), './storage/catalogue.pdf', {
-      assetBasePath: './storage/photos',
-      onProgress: (p: IRenderProgress) => {
-        const photosTask = p.tasks?.photos;
-        console.log(`${p.percent}% ${p.phase} ${photosTask ? `${photosTask.done}/${photosTask.total}` : p.message ?? ''}`);
-      },
-    });
-  } finally {
-    await renderer.dispose();
-  }
+  await renderer.renderHtmlToFile(catalogueHtml(photos), './storage/catalogue.pdf', {
+    assetBasePath: './storage/photos',
+    onProgress: (p: IRenderProgress) => {
+      const photosTask = p.tasks?.photos;
+      console.log(`${p.percent}% ${p.phase} ${photosTask ? `${photosTask.done}/${photosTask.total}` : p.message ?? ''}`);
+    },
+  });
 }
 ```
 
 ## Important behaviour
 
-- `setContent()` waits for the page's `load` event. Images a script adds after `load` may still be missing from the PDF; report them with the protocol and wait for them in the page, or override `performRender()` to wait (see [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md)).
+- `setContent()` waits for the page's `load` event. Images a script adds after `load` may still be missing from the PDF; report them with the protocol and wait for them in the page, or override `performRender()` to wait (see [Extending the renderer](06-customizing-the-pdf-renderer.md)).
 - Snapshots are throttled; do not count callback calls to count resources. Read `resourcesLoaded`, `resourcesPending` and `resourcesFailed`.
 - A slow callback cannot slow the render, and its errors are lost. Log inside the callback if you need them.
 - `failed` keeps the last percent and carries the error message in `message`.

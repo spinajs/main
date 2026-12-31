@@ -1,6 +1,7 @@
 import { InvalidArgument } from '@spinajs/exceptions';
 import { OnError } from '@spinajs/http';
 import type { ErrorClass, ErrorContext, OnErrorHandler, OnErrorResult } from '@spinajs/http';
+import { unescapeJsonPointer } from '@spinajs/util';
 import { ValidationFailed } from '@spinajs/validation';
 import type { IValidationError } from '@spinajs/validation';
 
@@ -21,8 +22,6 @@ export interface FailedInput {
   readonly rules: ReadonlyMap<string, string>;
 }
 
-const unescape = (segment: string): string => segment.replace(/~1/g, '/').replace(/~0/g, '~');
-
 /** The top-level field one schema error is about: `{ unknown }` for a field the schema does not know, null for none. */
 function fieldOf(e: IValidationError): { field: string } | { unknown: string } | null {
   // if/then and oneOf report their own error next to the one of the branch that failed.
@@ -32,7 +31,7 @@ function fieldOf(e: IValidationError): { field: string } | { unknown: string } |
   if (path === '' && e.keyword === 'additionalProperties' && typeof params.additionalProperty === 'string') return { unknown: params.additionalProperty };
   if (path === '' && e.keyword === 'required' && typeof params.missingProperty === 'string') return { field: params.missingProperty };
   // @spinajs/http's own required check of an absent argument names the parameter, without a slash.
-  return { field: path.startsWith('/') ? unescape(path.split('/')[1]) : '' };
+  return { field: path.startsWith('/') ? unescapeJsonPointer(path.split('/')[1]) : '' };
 }
 
 export function failedInput(err: unknown): FailedInput {

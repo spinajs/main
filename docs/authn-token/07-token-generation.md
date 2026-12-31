@@ -6,7 +6,7 @@
 
 1. `DbTokenService` injects the provider into its `Generator` property with `@AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)`: the registered class whose name is `authn.token.generation.service`, resolved once, when `DbTokenService` is built. `create` and `validate` both use it. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
 2. On create, `generate()` returns `{ Plaintext, Hash }`:
-   1. `checkTokenSize(prefix, length)` throws `InvalidOption` unless `length` is an integer of at least 32 and `prefix.length + ceil(length × 4 / 3)` is at most `MAX_TOKEN_LENGTH` (1024).
+   1. `checkTokenSize(prefix, length)` throws `InvalidOption` unless `prefix.length + ceil(length × 4 / 3)` is at most `MAX_TOKEN_LENGTH` (1024). The schema has already refused a `length` under 32 or not whole.
    2. `randomBytes(length)` from `node:crypto`, encoded base64url, after `authn.token.prefix`.
    3. `Hash` is `hash(Plaintext)`.
 3. `DbTokenService` then checks the plaintext: it must start with the prefix, the rest must be base64url of at least `ceil(length × 4 / 3)` characters, and the whole must fit in 1024 characters. Otherwise create throws `UnexpectedServerError` and stores nothing.
@@ -17,7 +17,7 @@
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.token.generation.service` | `string` | `'SecureRandomTokenProvider'` (package config) | class name of a registered `AccessTokenGenerationProvider` | The provider used for every create and validate. |
+| `authn.token.generation.service` | `string` | `'SecureRandomTokenProvider'` | class name of a registered `AccessTokenGenerationProvider` | The provider used for every create and validate. |
 | `authn.token.prefix` | `string` | `'spt_'` | non-empty | Stable plaintext prefix; lets secret scanners find leaked tokens and lets the `bearer` dispatch tell tokens from JWTs. |
 | `authn.token.length` | `integer` | `32` | `>= 32`, and prefix plus body at most 1024 characters | Random bytes per token (32 bytes = 256 bits). |
 

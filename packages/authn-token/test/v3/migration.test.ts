@@ -10,17 +10,17 @@ import { v4 as uuidv4 } from 'uuid';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { AuthnTokenRotation_2026_10_21_00_00_00 } from '../../src/migrations/AuthnTokenRotation_2026_10_21_00_00_00.js';
 import { AuthnTokenTenant_2026_12_15_00_00_00 } from '../../src/migrations/AuthnTokenTenant_2026_12_15_00_00_00.js';
-import { RbacHttpTokenInitial_2026_08_11_01_00_00 } from '../../src/migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js';
+import { AuthnTokenInitial_2026_08_11_01_00_00 } from '../../src/migrations/AuthnTokenInitial_2026_08_11_01_00_00.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
 
 const COLUMNS = ['Id', 'Uuid', 'Name', 'Token', 'Roles', 'Profile', 'ExpiresAt', 'CreatedAt', 'LastUsedAt', 'user_id', 'Scope', 'Kind', 'RevokedAt', 'LastUsedIp', 'PreviousToken', 'PreviousValidUntil', 'Tenant'];
 
-describe('RbacHttpTokenInitial migration', function () {
+describe('AuthnTokenInitial migration', function () {
   this.timeout(15000);
 
   let connection: OrmDriver;
   let owner: number;
-  const migration = new RbacHttpTokenInitial_2026_08_11_01_00_00();
+  const migration = new AuthnTokenInitial_2026_08_11_01_00_00();
 
   before(async () => {
     connection = await bootV3Db();
@@ -112,6 +112,33 @@ describe('RbacHttpTokenInitial migration', function () {
       .values(values({ Login: uuid }))
       .catch((e: unknown) => e);
     expect(sameLogin, 'duplicate Login').to.be.instanceOf(Error);
+  });
+
+  it('down of the later migrations removes their columns, and up adds them again', async () => {
+    const rotation = new AuthnTokenRotation_2026_10_21_00_00_00();
+    const tenant = new AuthnTokenTenant_2026_12_15_00_00_00();
+
+    await tenant.down(connection);
+    await rotation.down(connection);
+    expect(await columns()).to.not.include.any.members(['PreviousToken', 'PreviousValidUntil', 'Tenant']);
+
+    await rotation.up(connection);
+    await tenant.up(connection);
+    expect(await columns()).to.have.members(COLUMNS);
+  });
+
+  it('refuses to drop the Tenant column while a token is bound to a tenant', async () => {
+    const uuid = uuidv4();
+    await connection
+      .insert()
+      .into('rbac_access_tokens')
+      .values({ Uuid: uuid, Name: 'tenant', Token: 't'.repeat(64), Roles: 'user', user_id: owner, Tenant: 'acme' });
+
+    const error = await new AuthnTokenTenant_2026_12_15_00_00_00().down(connection).catch((e: unknown) => e);
+
+    expect(error).to.be.instanceOf(Error);
+    expect(await columns()).to.include('Tenant');
+    await connection.del().from('rbac_access_tokens').where('Uuid', uuid);
   });
 
   it('down drops the table', async () => {

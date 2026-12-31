@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { InvalidOperation } from '@spinajs/exceptions';
 import '@spinajs/log';
-import { configurationViolations, createTestApp, setPastSchema } from '@spinajs/testing';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { configurationViolations, createTestApp } from '@spinajs/testing';
 
-import { REPLAY_DEFAULTS, replayLimits, replayWindow } from '../src/index.js';
+import { REPLAY_CONFIGURATION_SCHEMA } from '../src/config.js';
+import { REPLAY_MAX_CHANGES_LIMIT, replayLimits, replayWindow } from '../src/index.js';
 
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
 const bad = (replay: Record<string, unknown>): Promise<string[]> => configurationViolations({ config: { logger: SILENT, replay } });
@@ -13,9 +14,22 @@ const SAFE = Number.MAX_SAFE_INTEGER;
 describe('replay configuration', function () {
   this.timeout(60000);
 
-  it('answers the defaults while no configuration is resolved', () => {
-    expect(replayLimits()).to.deep.equal({ maxChanges: 50_000, maxKeys: 5_000, maxDepth: 8, maxCalls: 10_000, timeoutMs: 15_000, concurrency: 2, clockSkewMs: 1_000, commitLagMs: 5_000 });
-    expect(replayLimits('authz')).to.deep.equal(REPLAY_DEFAULTS);
+  it('refuses to answer limits while no configuration is resolved', () => {
+    expect(() => replayLimits('authz')).to.throw(InvalidOperation, 'the configuration, which is not resolved');
+  });
+
+  it('takes at most as many changes as a caller may ask for', () => {
+    const { maxChanges, domains } = REPLAY_CONFIGURATION_SCHEMA.properties;
+    expect([maxChanges.maximum, domains.additionalProperties.properties.maxChanges.maximum]).to.deep.equal([REPLAY_MAX_CHANGES_LIMIT, REPLAY_MAX_CHANGES_LIMIT]);
+  });
+
+  it('takes its defaults from the schema', async () => {
+    const app = await createTestApp({ config: { logger: SILENT }, schemas: [REPLAY_CONFIGURATION_SCHEMA], scope: 'child', bootstrap: false });
+    try {
+      expect(app.config.get('replay')).to.deep.equal({ maxChanges: 50_000, maxKeys: 5_000, maxDepth: 8, maxCalls: 10_000, timeoutMs: 15_000, concurrency: 2, clockSkewMs: 1_000, commitLagMs: 5_000 });
+    } finally {
+      await app.dispose();
+    }
   });
 
   it('fills the defaults into replay and lays replay.domains.<domain> over replay', async () => {
@@ -58,36 +72,6 @@ describe('replay configuration', function () {
         expect(await bad({ [key]: value }), `${key} ${String(value)}`).to.include(`replay.${key}`);
         expect(await bad({ domains: { authz: { [key]: value } } }), `authz ${key} ${String(value)}`).to.include(`replay.domains.authz.${key}`);
       }
-    }
-  });
-
-  it('refuses a key or a value that got past the schema, each time it is read', async () => {
-    const app = await createTestApp({ config: { logger: SILENT } });
-    const reading = (domain?: string): string => {
-      try {
-        replayLimits(domain);
-        return 'read';
-      } catch (e) {
-        return e instanceof InvalidOperation ? e.message : 'another error';
-      }
-    };
-    try {
-      setPastSchema(app.config, 'replay.__file__', ['config/replay.js']);
-      setPastSchema(app.config, 'replay.domains.authz.maxKeys', '7');
-      expect(reading()).to.equal('read');
-      expect(reading('authz')).to.equal(`replay.domains.authz.maxKeys must be an integer of at least 1 and at most ${SAFE}`);
-      setPastSchema(app.config, 'replay.domains.authz.maxKeys', 7);
-      setPastSchema(app.config, 'replay.domains.authz.maxKey', 7);
-      expect(reading('authz')).to.equal('replay.domains.authz.maxKey is not a replay setting');
-      setPastSchema(app.config, 'replay.maxChanges', 900_000);
-      expect(reading()).to.equal('replay.maxChanges must be an integer of at least 1 and at most 500000');
-      setPastSchema(app.config, 'replay.maxChanges', 50_000);
-      setPastSchema(app.config, 'replay.timeoutMs', 2.5);
-      expect(reading('pricing')).to.equal('replay.timeoutMs must be an integer of at least 1 and at most 2147483647');
-      setPastSchema(app.config, 'replay.timeoutMs', Number.NaN);
-      expect(reading()).to.equal('replay.timeoutMs must be an integer of at least 1 and at most 2147483647');
-    } finally {
-      await app.dispose();
     }
   });
 

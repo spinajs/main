@@ -20,28 +20,38 @@
 | `Name` | `COLUMN_NAME` |
 | `Type`, `NativeType` | `DATA_TYPE`, eg. `int`, `varchar`, `tinyint` (not the full `int(10) unsigned` form) |
 | `Nullable` | `IS_NULLABLE === 'YES'` |
-| `DefaultValue` | `parseColumnDefault(COLUMN_DEFAULT, DATA_TYPE)` |
+| `DefaultValue` | `parseColumnDefault(COLUMN_DEFAULT, DATA_TYPE, EXTRA)` |
 | `PrimaryKey` | the column is in the `PRIMARY` index |
 | `Unique` | the column is in any index with `Non_unique = 0`, including `PRIMARY` and multi-column unique indexes |
 | `AutoIncrement` | `EXTRA` contains `auto_increment` |
 | `Schema` | `schema` argument, else `Options.Database` |
-| `MaxLength` | always `-1` |
-| `Unsigned`, `Uuid`, `IsForeignKey`, `Virtual`, `Ignore`, `Aggregate` | always `false` |
-| `Comment` | always `''` |
+| `MaxLength` | `CHARACTER_MAXIMUM_LENGTH` for `varchar(n)` and `char(n)`, else `-1`. A model's JSON schema gets it as `maxLength` |
+| `Unsigned` | `COLUMN_TYPE` says `unsigned` |
+| `Uuid`, `IsForeignKey`, `Virtual`, `Ignore`, `Aggregate` | always `false` |
+| `Comment` | `COLUMN_COMMENT`, `''` without one. A model's JSON schema gets it as `description` |
 | `ForeignKeyDescription`, `Converter` | always `null` |
 
 `tableIndexes()` reads `INFORMATION_SCHEMA.STATISTICS` (the primary key is the index named `PRIMARY`; functional parts are left out and, like prefix parts (`SUB_PART`), mark the index `inexact`) and `tableForeignKeys()` reads `KEY_COLUMN_USAGE` with `REFERENTIAL_CONSTRAINTS`. MySQL creates an index for every foreign key column, so it reports indexes the other dialects do not.
 
 A schema is a database here. `driver.schema().schemaExists(schema)` reads `INFORMATION_SCHEMA.SCHEMATA` (`MySqlSchemaExistsCompiler`); `tablesIn(schema?)` reads the tables and views of `INFORMATION_SCHEMA.TABLES` (`MySqlTablesInCompiler`), in `DATABASE()` when no schema is given: the connection's database, or the one a `USE` selected; empty when none is selected.
 
-### `parseColumnDefault(raw, dataType)`
+### `parseColumnDefault(raw, dataType, extra?)`
 
-`INFORMATION_SCHEMA.COLUMNS.COLUMN_DEFAULT` is text, so `DEFAULT 0` on a `FLOAT` arrives as `'0'`. `parseColumnDefault()` returns a number when:
+`INFORMATION_SCHEMA.COLUMNS.COLUMN_DEFAULT` is text, so `DEFAULT 0` on a `FLOAT` arrives as `'0'` and `DEFAULT (uuid())` as `'uuid()'`. `parseColumnDefault()` returns a `RawQuery` for an expression, which a new model leaves unset so the insert takes the default:
+
+- `CURRENT_TIMESTAMP`, with or without a precision, of a `datetime` or `timestamp` column, as it is;
+- any other default when `extra` contains `DEFAULT_GENERATED`, in the form a column definition needs: in parentheses (`(uuid())`) and without the backslashes MySQL puts before the quotes and backslashes of an expression (`_utf8mb4\'abc\'` becomes `(_utf8mb4'abc')`).
+
+MySQL garbles non-ASCII characters of a string inside an expression in `COLUMN_DEFAULT` (`ż` comes back as `Å¼`). An insert takes the right default, but `migrate-diff` would write the garbled text when it modifies such a column: write that default by hand in the migration.
+
+MySQL 5.7 and MariaDB do not write `DEFAULT_GENERATED`, so there only the first rule applies and any other expression stays text.
+
+It returns a number when:
 
 - `dataType` is `tinyint`, `smallint`, `mediumint`, `int`, `integer`, `bigint`, `float` or `double`; and
 - `raw` is not blank and `Number(raw)` is finite.
 
-Everything else returns `raw` unchanged: `null`, `undefined`, string defaults, expressions such as `CURRENT_TIMESTAMP` or `(uuid())`, and `DECIMAL` / `NUMERIC` defaults, which stay strings like their values.
+Everything else returns `raw` unchanged: `null`, `undefined`, string defaults and `DECIMAL` / `NUMERIC` defaults, which stay strings like their values.
 
 ### `ResponseSchemaTypes`
 
@@ -73,17 +83,15 @@ Everything else returns `raw` unchanged: `null`, `undefined`, string defaults, e
 
 ### Table reflection: custom implementation
 
-The `tableInfo()` of `MySqlCatalogReader` leaves `Unsigned`, `MaxLength` and `Comment` empty. This reader subclass fills them from `COLUMN_TYPE`, `CHARACTER_MAXIMUM_LENGTH` and `COLUMN_COMMENT`, so admin screens built from model descriptors can show column lengths and comments. It keeps `NativeType` as `DATA_TYPE`, because value converters are looked up by it.
+`MySqlCatalogReader.tableInfo()` leaves `IsForeignKey` and `ForeignKeyDescription` empty. This reader subclass fills them from `tableForeignKeys()`, so an admin screen built from model descriptors can link a column to the table it references.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
-import { CatalogReader, IColumnDescriptor, QueryContext } from '@spinajs/orm';
+import { CatalogReader, IColumnDescriptor } from '@spinajs/orm';
 import { MySqlCatalogReader, MySqlOrmDriver } from '@spinajs/orm-mysql';
 
-type ColumnDetails = { COLUMN_NAME: string; COLUMN_TYPE: string; CHARACTER_MAXIMUM_LENGTH: number | null; COLUMN_COMMENT: string };
-
 @NewInstance()
-export class DescribingMySqlCatalog extends MySqlCatalogReader {
+export class LinkingMySqlCatalog extends MySqlCatalogReader {
   public async tableInfo(name: string, schema?: string): Promise<IColumnDescriptor[]> {
     const columns = await super.tableInfo(name, schema);
 
@@ -91,18 +99,11 @@ export class DescribingMySqlCatalog extends MySqlCatalogReader {
       return columns;
     }
 
-    const details = (await this.driver.executeOnDb(
-      'SELECT COLUMN_NAME, COLUMN_TYPE, CHARACTER_MAXIMUM_LENGTH, COLUMN_COMMENT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?',
-      [name, schema ?? this.driver.Options.Database],
-      QueryContext.Select,
-    )) as ColumnDetails[];
-
-    for (const column of columns) {
-      const d = details.find((x) => x.COLUMN_NAME === column.Name);
-      if (d) {
-        column.Unsigned = d.COLUMN_TYPE.includes('unsigned');
-        column.MaxLength = d.CHARACTER_MAXIMUM_LENGTH ?? -1;
-        column.Comment = d.COLUMN_COMMENT;
+    for (const key of await this.tableForeignKeys(name, schema)) {
+      const column = columns.find((c) => c.Name === key.column);
+      if (column) {
+        column.IsForeignKey = true;
+        column.ForeignKeyDescription = { From: key.column, Table: key.table, To: key.references };
       }
     }
 
@@ -112,17 +113,17 @@ export class DescribingMySqlCatalog extends MySqlCatalogReader {
 
 @Injectable('orm-driver-mysql')
 @NewInstance()
-export class DescribingMySqlDriver extends MySqlOrmDriver {
+export class LinkingMySqlDriver extends MySqlOrmDriver {
   public resolve(): void {
     super.resolve();
-    this.Container.register(DescribingMySqlCatalog).as(CatalogReader);
+    this.Container.register(LinkingMySqlCatalog).as(CatalogReader);
   }
 }
 ```
 
 ### Response schema types: custom implementation
 
-A driver that turns `decimalNumbers` on (through its own `connect()`, see [Connection setup](01-mysql-driver.md#connection-setup-custom-implementation)) must also say that `DECIMAL` arrives as a number, or the generated OpenAPI response schema rejects every row.
+A connection with `Options: { decimalNumbers: true }` needs a driver that also says that `DECIMAL` arrives as a number, or the generated OpenAPI response schema rejects every row.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
@@ -131,7 +132,7 @@ import { MySqlOrmDriver } from '@spinajs/orm-mysql';
 @Injectable('orm-driver-mysql-float-decimals')
 @NewInstance()
 export class FloatDecimalMySqlDriver extends MySqlOrmDriver {
-  // matches a connect() override that passes decimalNumbers: true to mysql2
+  // for a connection with Options.decimalNumbers: true
   public readonly ResponseSchemaTypes: Readonly<Record<string, unknown>> = {};
 }
 ```
@@ -181,7 +182,7 @@ export class StrictMigrationsMySqlDriver extends MySqlOrmDriver {
 ## Best practices
 
 - Set `Database` on every MySQL connection; reflection, `tableExists()` and the migration table depend on it.
-- Apply migrations before the app serves ([`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) in the deploy step): models then reflect the migrated columns. The app refuses to boot while a migration is pending, and `migrate-up` re-reads the tables its migrations touched.
+- Apply migrations before the app serves ([`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) in the deploy step): models then reflect the migrated columns. The app refuses to boot while a migration is pending, and `migrate-up` re-reads the tables its migrations touched.
 - Declare `@Bool()`, `@DateTime()` and similar converters on columns whose `DATA_TYPE` does not say their JS type.
 
 ## Patterns and antipatterns
@@ -190,8 +191,8 @@ export class StrictMigrationsMySqlDriver extends MySqlOrmDriver {
 // Don't: rewrite NativeType to the full COLUMN_TYPE; converter lookup by type stops matching
 column.NativeType = d.COLUMN_TYPE; // 'tinyint(1)'
 
-// Do: keep NativeType, put the detail in the fields made for it
-column.Unsigned = d.COLUMN_TYPE.includes('unsigned');
+// Do: keep NativeType, read the detail from the fields made for it
+const positiveOnly = column.NativeType === 'int' && column.Unsigned;
 ```
 
 ## Examples
@@ -218,8 +219,11 @@ import { parseColumnDefault } from '@spinajs/orm-mysql';
 // 0 (number): a FLOAT default is a numeric literal
 export const discount = parseColumnDefault('0', 'float');
 
-// 'CURRENT_TIMESTAMP' (unchanged): an expression, not a value
+// RawQuery('CURRENT_TIMESTAMP'): an expression, not a value
 export const createdAt = parseColumnDefault('CURRENT_TIMESTAMP', 'datetime');
+
+// RawQuery('(uuid())'): the third argument is the column's EXTRA
+export const token = parseColumnDefault('uuid()', 'varchar', 'DEFAULT_GENERATED');
 
 // '0.00' (unchanged): DECIMAL stays a string, like its values
 export const total = parseColumnDefault('0.00', 'decimal');
@@ -229,5 +233,5 @@ export const total = parseColumnDefault('0.00', 'decimal');
 
 - [Models](../orm/02-models.md): how reflected columns merge with decorator metadata.
 - [JSON schema](../orm/11-json-schema.md): `Schema` and `ResponseSchema`, where `ResponseSchemaTypes` applies.
-- [Migrations](../orm/10-migrations.md): `createTableIfAbsent` and the tracking-table probe.
-- [MySQL driver](01-mysql-driver.md): where `decimalNumbers` is set.
+- [Migrations](../orm/10-migrations.md): how to write a migration that creates or changes a table.
+- [Connection](01-mysql-driver.md): where `decimalNumbers` is set.

@@ -21,8 +21,8 @@ Read colored lines on your machine, ship one JSON object per line from productio
 3. Put the specific rules with `final: true` **before** the catch-all `*` rule, so the loggers they match stop there.
 4. Put the parts that differ per environment into environment files. The app's own config files replace arrays, so `logger.prod.js` replaces the `targets` and `rules` of `logger.js`.
 
-```js
-// config/logger.js: development and every environment without its own file
+```js title="config/logger.js"
+// development and every environment without its own file
 export default {
   logger: {
     targets: [
@@ -38,8 +38,8 @@ export default {
 };
 ```
 
-```js
-// config/logger.prod.js: replaces targets and rules above when APP_ENV is prod or production
+```js title="config/logger.prod.js"
+// replaces targets and rules above when APP_ENV is prod or production
 export default {
   logger: {
     targets: [
@@ -107,8 +107,8 @@ See [Configuration and rules](../02-configuration-and-rules.md) for every key, t
 ## Pitfalls
 
 - **`final` after the catch-all does nothing.** `*` already routed the logger to the console. Put `final` rules first.
-- **Two definitions of one singleton type.** `ConsoleTarget`, `JsonTarget`, `MemoryTarget` and the wrapper targets are singletons: a second `JsonTarget` definition reuses the first one's instance and options, and a logger routed to both writes each entry twice. Keep one definition per singleton type and split by rules.
-- **A typo in a rule's target name** throws `InvalidOption` on the first resolve of every logger the rule matches. A rule that names only disabled targets routes nowhere, silently.
+- **Two definitions of one singleton type.** `ConsoleTarget`, `JsonTarget` and `MemoryTarget` are singletons: a second `JsonTarget` definition reuses the first one's instance and options, and a logger routed to both writes each entry twice. Keep one definition per singleton type and split by rules.
+- **A typo in a rule's target name** throws `InvalidOption`, which names the rule and the target, for the first logger, also when the rule is for other loggers. A rule that names only disabled targets routes nowhere, silently.
 - **`${logger}` in a file `path` is the target name**, not the logger name. One file target per file you want.
 - **Raising the level of a logger does not route it.** `log.setLevel('trace')` lets `trace` calls past the gate, but no target takes them unless a rule's window holds `trace`.
 

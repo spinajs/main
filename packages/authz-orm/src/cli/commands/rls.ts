@@ -65,8 +65,7 @@ export class RlsCommand extends AuthzOrmCliCommand {
   }
 
   private configuredBypassRole(): string | undefined {
-    const v = DI.get(Configuration)?.get<unknown>(['authz', 'orm', 'rls', 'bypassRole']);
-    return typeof v === 'string' && v !== '' ? v : undefined;
+    return DI.get(Configuration)?.get<string | undefined>(['authz', 'orm', 'rls', 'bypassRole']);
   }
 
   /** Prints the diagnostics; false when one is an error. */

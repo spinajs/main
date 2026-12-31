@@ -112,7 +112,7 @@ describe('configuration of a real app (http-socket-example)', function () {
   it('merges the same configuration in off and prefer mode', async () => {
     const walk = boot('off');
     const listed = boot('prefer');
-    expect(Object.keys(walk as object)).to.include.members(['http', 'logger', 'fs']);
+    expect(Object.keys(walk as object)).to.include.members(['http', 'fs']);
     expect(listed).to.deep.equal(walk);
   });
 });

@@ -5,7 +5,7 @@ import { ceilingOutcome, mergeCeilings } from '../ceiling.js';
 import type { CeilingOutcome } from '../ceiling.js';
 import { resolveDelegation } from '../delegation.js';
 import type { Delegation } from '../delegation.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { principalCacheId, principalRef } from '../support/misc.js';
 import type { Engine, Parties, Checked, Run } from '../types.js';
 import type { CheckInput } from '../../contracts/service.js';
@@ -13,7 +13,7 @@ import type { Pipeline } from '../run.js';
 
 /** Throws AuthzConfigError for a malformed actor and for a chain deeper than the budget or with a cycle (B08). */
 export function delegationOf(engine: Engine, principal: Principal, actor: unknown, budget: number): Delegation {
-  if (actor !== undefined && (!isObject(actor) || typeof actor.type !== 'string' || typeof actor.id !== 'string')) throw new AuthzConfigError(`${engine.where}: actor must be a principal`);
+  if (actor !== undefined && (!isObjectLike(actor) || typeof actor.type !== 'string' || typeof actor.id !== 'string')) throw new AuthzConfigError(`${engine.where}: actor must be a principal`);
   try {
     return resolveDelegation(principal, actor as Principal | undefined, budget);
   } catch (e) {

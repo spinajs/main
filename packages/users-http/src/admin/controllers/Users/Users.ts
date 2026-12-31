@@ -3,17 +3,17 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
+import { errorClassOf, InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
 import { assertLoginNotReserved, assertUserUnique, create, deleteUser, globalRoleHoldersQuery, loadUserAsSystem, requestEmailChange, restoreUser, roleList, runAsSystem, updateUser, User, UserAlreadyExists, UserCreatedIncomplete, userModel, userRef, voidMailedSecrets } from '@spinajs/users';
 import type { EmailChangeResult } from '@spinajs/users';
-import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
+import { AuthzDomains, authzStorage, compileFieldGlobs, ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN } from '@spinajs/authz';
 import type { AuthzCommand, Principal } from '@spinajs/authz';
-import { Access, CurrentPrincipal } from '@spinajs/authz-http';
+import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
 import { UsersRateLimit } from '../../../rate-limits.js';
@@ -145,9 +145,15 @@ export class UpdateUserDto {
   }
 }
 
-function filtersOn(entries: IFilterEntry[], column: string): boolean {
-  return entries.some((entry) => (isFilterGroup(entry) ? filtersOn(entry.filters, column) : entry.Column === column));
+/** Every column a filter request names, those of nested groups included. */
+function filteredColumns(entries: IFilterEntry[]): string[] {
+  return entries.flatMap((entry) => (isFilterGroup(entry) ? filteredColumns(entry.filters) : [entry.Column]));
 }
+
+/** The answered field a filter column reads, where the two names differ. */
+const FILTERED_FIELD: Readonly<Record<string, string>> = { 'user:niceName': 'Metadata.Value' };
+
+const DEFAULT_SORT = 'CreatedAt';
 
 /**
  * User model filter
@@ -266,11 +272,17 @@ export class Users extends BaseController {
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
 
-  @Config('authn.login.requireVerifiedAddress', { defaultValue: false })
+  @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
 
   @Logger('users-http')
   protected Log: Log;
+
+  @Config('authz')
+  protected Authz: unknown;
+
+  @Autoinject(AuthzDomains)
+  protected Domains: AuthzDomains;
 
   /**
    * List users (admin)
@@ -282,13 +294,15 @@ export class Users extends BaseController {
    * Role (eq, neq, in-set: holds any of the listed roles at GLOBAL, nin-set: holds none of them),
    * user:niceName metadata (eq, neq, like, b-like, e-like). Soft-deleted accounts are listed only when the
    * filter has a DeletedAt condition.
+   * A filter on a field the caller may not read is refused, and so is an `order` on one other than the default
+   * CreatedAt: `Role` needs the field `Role` in the grant, user:niceName needs `Metadata.Value`.
    * @security cookieAuth
    * @param pagination.page Page number (zero-based)
    * @param pagination.limit Number of users per page (default: 10, max: 100)
    * @param sort Query key `order`, JSON `{"column":"Login","order":"ASC"}`: a `@Sortable()` column of the user model, `User` or the subclass registered as `RBAC_USER_MODEL` (default: CreatedAt), ASC or DESC in any case (default: DESC)
    * @param include Relations to include: Metadata
    * @returns {User[]} Paginated list of user accounts, each with optional Metadata relation
-   * @response 400 Validation error — a sort column that is not sortable, a sort order other than ASC / DESC, or an unknown relation to include
+   * @response 400 Validation error — a sort column that is not sortable, a sort order other than ASC / DESC, an unknown relation to include, or a filter or sort on a field the caller may not read
    * @response 401 Unauthorized — no signed-in principal
    * @response 403 Forbidden — no `users:read` on every user (a conditional grant does not list)
    */
@@ -297,7 +311,7 @@ export class Users extends BaseController {
   @Access('users:read', { fields: 'filter' })
   public async list(
     @CurrentPrincipal() caller: Principal,
-    @Sort(User, { default: 'CreatedAt', order: SortOrder.DESC, resolve: userModel }) sort: Sort<User>,
+    @Sort(User, { default: DEFAULT_SORT, order: SortOrder.DESC, resolve: userModel }) sort: Sort<User>,
     @Include(User, ['Metadata']) include: RelationName<User>[],
     @Query() pagination?: PaginationDTO,
     @Filter(USER_FILTER)
@@ -306,6 +320,9 @@ export class Users extends BaseController {
     // The query cannot apply a residual, so a conditional grant is refused rather than listing everyone.
     await requireEveryUser(caller, 'users:read');
 
+    const filtered = filteredColumns(filter?.filters ?? []);
+    this.refuseHiddenFields(filtered, sort);
+
     // ONE limit for both take and skip. They used to disagree — take fell back
     // to 10 while skip fell back to 0 — so any request that sent a page but no
     // limit silently got page 0 whatever it asked for.
@@ -313,7 +330,7 @@ export class Users extends BaseController {
 
     // Soft-deleted accounts are hidden by every model query, so a DeletedAt
     // condition could otherwise only ever match nothing.
-    const withDeleted = filtersOn(filter?.filters ?? [], 'DeletedAt');
+    const withDeleted = filtered.includes('DeletedAt');
 
     // The '*' is explicit: the join callback's select() below joins the user's column list and would narrow it.
     const query = userModel()
@@ -364,6 +381,21 @@ export class Users extends BaseController {
         ],
       },
     );
+  }
+
+  /** Refuses with 400 a filter or a sort on a field that `fields: 'filter'` cuts from the answer. */
+  protected refuseHiddenFields(filtered: readonly string[], sort: Sort<User>): void {
+    const answered = compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read);
+
+    const hidden = filtered.find((column) => !answered.allows(FILTERED_FIELD[column] ?? column));
+    if (hidden !== undefined) {
+      throw new InvalidArgument(`Column '${hidden}' is not answered by this list, so it cannot be filtered on`, hidden);
+    }
+
+    // Every plain list already shows the default order, so sorting by its column reveals nothing.
+    if (sort.column !== DEFAULT_SORT && !answered.allows(sort.column)) {
+      throw new InvalidArgument(`Column '${sort.column}' is not answered by this list, so it cannot be sorted by`, sort.column);
+    }
   }
 
   /**
@@ -439,7 +471,7 @@ export class Users extends BaseController {
    * @returns {User} Created user account
    * @response 400 Validation error — missing required fields, invalid format, an empty, unknown or non-assignable role, a reserved login, or a protected metadata key
    * @response 401 Unauthorized — no signed-in principal
-   * @response 403 Forbidden — no `users:create` on every user, the caller is not a signed-in user, or AuthzAdmin refused a requested role (escalation), or a `users.create` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:create` on every user, the caller is not a signed-in user, or AuthzAdmin refused a requested role (escalation), or a hook of `users.create` or of the role change refused it (`action_refused` with its `code`)
    * @response 409 Login or email already in use, naming the clashing field in `parameter`
    */
   @Post('/')
@@ -493,7 +525,7 @@ export class Users extends BaseController {
    * @response 200 User updated successfully; `{ EmailPending }` when the caller's own new email waits for confirmation
    * @response 400 Validation error — invalid field format, a reserved login, an empty role list or an unknown or non-assignable role
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change, the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
+   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
    * @response 409 Login, or another account's new email, already in use, naming the clashing field in `parameter`
    * @response 404 User not found
    * @response 429 Too many email change requests for this account (Retry-After)
@@ -601,7 +633,7 @@ export class Users extends BaseController {
         this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
       }
     } catch (err) {
-      this.Log.warn({ userUuid: target.Uuid, errorClass: err instanceof Error ? err.constructor.name : typeof err }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
+      this.Log.warn({ userUuid: target.Uuid, errorClass: errorClassOf(err) }, 'The verify mail of user ${userUuid} was not requested: ${errorClass}');
     }
   }
 
@@ -664,22 +696,9 @@ export class Users extends BaseController {
   }
 
   /**
-   * Runs `work`, turning rbac's duplicate-account refusal into the 409 this API
-   * has always answered.
+   * Runs `work`, answering rbac's {@link UserAlreadyExists} as a 409.
    *
-   * rbac throws a transport-agnostic {@link UserAlreadyExists} — it has no business
-   * knowing about status codes — so the translation belongs here. `__handle_error__`
-   * looks the response up by `err.constructor.name`, which is why this rethrows a
-   * plain {@link ResourceDuplicated} rather than a subclass: a subclass would miss
-   * the 409 mapping entirely and answer 500.
-   *
-   * The 409 carries WHICH field clashed, not only that something did. The error
-   * body is built by spreading the thrown exception's own enumerable properties
-   * (`__handle_error__`, @spinajs/http), so `parameter` reaches the client
-   * alongside `message` in the shape {@link ValidationFailed} already uses for
-   * schema rejections — an ajv-style entry per offending field. A form can then
-   * mark the Email input rather than showing "something is already in use"
-   * somewhere off to the side.
+   * `parameter` names the taken fields, one ajv-style entry each, so that a form can mark the input.
    */
   protected async asDuplicateResponse<T>(work: () => Promise<T>): Promise<T> {
     try {
@@ -689,22 +708,16 @@ export class Users extends BaseController {
         throw err;
       }
 
-      const clashes = ((err.data as { fields?: string[] })?.fields ?? []).slice();
-      const duplicated = new ResourceDuplicated(err.message);
+      const clashes = (err.data as { fields?: string[] })?.fields ?? [];
 
-      Object.assign(duplicated, {
+      throw withProblemFields(new ResourceDuplicated(err.message), {
         parameter: clashes.map((field) => ({
-          // JSON Pointer into the request body, exactly as ajv reports one — a
-          // client maps it to its own field name with the same code path it
-          // already uses for a 400.
           instancePath: `/${field}`,
           keyword: 'duplicate',
           params: { field },
           message: `${field} already in use`,
         })),
       });
-
-      throw duplicated;
     }
   }
 }

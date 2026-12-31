@@ -54,7 +54,7 @@ export class UnscopedJobTableHook extends QueueTrackingHook {
 
 ## Important behaviour
 
-- **`next` may run more than one query.** The purge selects and deletes inside one `next`; the consumer runs one operation per `next`.
+- **One `next` is one operation**: one row read, one row write, or the purge's delete. It can run more than once when your hook retries it.
 - **Hooks see no message.** `aroundTracking()` has no argument; read context from your own async storage.
 - **A hook error fails the operation it wraps.** In the consumer that fails the delivery; a failed insert is followed by a re-read, also through the hooks.
 - **`@NewInstance()` hooks are ignored**, as with every `Array.ofType` list.
