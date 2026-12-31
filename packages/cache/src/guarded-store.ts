@@ -26,8 +26,6 @@ export class GuardedStore {
 
   /** What `run` answers; undefined when it failed or the store is not used now. */
   public async call<R>(op: CacheErrorOp, labels: Record<string, string>, run: (store: CacheStore) => Promise<R>): Promise<R | undefined> {
-    // Asked before the breaker: nothing is sent to the store here, so it must not count as a call that succeeded.
-    if (this.refused.waiting) return this.skipped('refused', labels);
     const before = this.breaker.state;
     let running = op;
     try {
