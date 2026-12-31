@@ -12,7 +12,7 @@ export const LLMS_SMALL_EXCLUDE = ['*/*', '*/*/**'];
 
 export const LLMS_DETAILS = [
   '- One file per package: `/_llms-txt/<package>.txt`, listed below.',
-  '- Raw Markdown of any page: its path with `.md`, e.g. `/di/01-registering-services.md`; a package overview is `/<package>/README.md`.',
+  '- Raw Markdown of any page: its path with `.md`, e.g. `/di/01-registering-services.md`; a package overview is `/<package>/README.md`, the docs home `/README.md`.',
   '- `llms-small.txt` holds the package overviews only; `llms-full.txt` holds every page.',
 ].join('\n');
 

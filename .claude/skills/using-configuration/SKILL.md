@@ -18,8 +18,12 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | Typed `get()` and `@Config` | `spinajs generate:config-types` | `README.md`, "Typed paths" |
 | Files the package ships | `src/config/<name>.ts` | `03-config-files.md` |
 | Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
+| A Redis connection opened from a section | A subclass of `RedisConnection` of `@spinajs/redis` | `docs/redis/README.md` |
 | Config names the implementation | `@AutoinjectNamedService`, `@AutoinjectService` | `08-config-selected-services.md` |
-| Values from a database or service | `ConfigurationSource` | `04-custom-configuration-sources.md` |
+| A setting that operators change at runtime | `@Config(path, { expose: true, exposeOptions })` with `@spinajs/configuration-db-source` | `docs/configuration-db-source/recipes/01-settings-operators-can-change.md` |
+| Read and change those settings over HTTP | `@spinajs/configuration-http`, no controller of your own | `docs/configuration-http/recipes/01-let-admins-change-settings.md` |
+| A file as a setting | `type: 'file'` and `ConfigFileUploads`; the upload route is yours | `docs/configuration-http/recipes/03-upload-a-file-setting.md` |
+| Values from another service or table | `ConfigurationSource` | `04-custom-configuration-sources.md` |
 | Values per region, tenant or other scope | Branches, `ConfigurationBranchResolver` | `11-configuration-branches.md` |
 | Change a value at runtime | `set()`, which checks the schema | `recipes/06-change-settings-at-runtime.md` |
 | Manifest instead of a scan | `activeManifestOf(container)` | `12-manifest-settings.md` |
@@ -45,6 +49,12 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 - **Arrays:** the app's array replaces yours, except at the paths in `COMPOSED_CONFIG_ARRAYS`.
 - **Read in `resolve()` or later, not in a constructor or field initializer.** A `@Config` field has no initializer. A
   source or protocol uses the configuration it is given; resolving `Configuration` there never ends.
+- **A subclass changes a `@Config` property by declaring it again with its own `@Config(path)`.** The property is a
+  getter: assigning to it throws.
+- **An exposed option names its `exposeOptions.type`**, or its row is not written. The database row wins over the config
+  files. A default or `watch` changed in code later reaches only new rows: change the existing ones in a migration.
+- **Read an exposed option at each use.** With `watch: true` the value changes while the app runs; a copy in a field keeps
+  the old one. No `watch` on a row that holds a `proto://` reference: the poll does not load it.
 - **A protocol whose look-up fails refuses the load** with `InvalidConfiguration`. A `proto://` string whose protocol
   is not registered stays as the value: the schema of a secret refuses it with
   `not: { pattern: '^[a-zA-Z0-9-]+://' }`. Never on a key that may hold a URL.

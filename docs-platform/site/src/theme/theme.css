@@ -25,13 +25,14 @@
   --docs-danger-bg: #fdecec;
   --docs-inverse-bg: #0e0e0e;
   --docs-inverse-text: #ffffff;
-  --docs-overlay: rgb(0 0 0 / 60%);
+  --docs-overlay: rgb(0 0 0 / 32%);
 
   /* Code is dark in both themes, so the dark block does not repeat these. */
   --docs-code-bg: #171717;
   --docs-code-bar: #1d1d1d;
   --docs-code-line: #2a2a2a;
   --docs-code-text: #e8e8e8;
+  --docs-code-command: #ffffff; /* on the product page */
   --docs-code-muted: #9a9a9a;
   --docs-code-soft: #878787; /* not in Figma: 6f6f6f */
   --docs-code-accent: #1fd17a;
@@ -42,9 +43,9 @@
   --docs-code-danger: #e75156;
 }
 
-/* The page opens dark. Only on screen: paper always gets the light values. */
+/* The docs open dark, and a band of a product page can be dark. Only on screen: paper always gets the light values. */
 @media screen {
-  :root[data-theme='dark'],
+  [data-theme='dark'],
   [data-theme='dark'] ::backdrop {
     --docs-bg: #0e0e0e;
     --docs-surface: #171717;
@@ -63,7 +64,19 @@
     --docs-danger-bg: #2a1414;
     --docs-inverse-bg: #ffffff;
     --docs-inverse-text: #0e0e0e;
+    --docs-overlay: rgb(0 0 0 / 60%);
   }
+}
+
+/* Also on a dark band, because a variable made from others keeps the values of the element that sets it. */
+:root,
+[data-theme='dark'] {
+  --docs-border: 1px solid var(--docs-line);
+}
+
+:where([data-theme='dark']:not(:root)) {
+  background-color: var(--docs-bg);
+  color: var(--docs-text);
 }
 
 /* Type: `font: var(--docs-type-…)`, with `letter-spacing: var(--docs-tracking-…)` where one exists. Phone sizes first. */
@@ -80,6 +93,7 @@
   --docs-type-title-lg: 500 1.25rem / 1.75rem var(--docs-font);
   --docs-tracking-title-lg: 0;
   --docs-type-title: 500 1.25rem / 1.75rem var(--docs-font);
+  --docs-type-tagline: 500 1.25rem / 1.75rem var(--docs-font);
   --docs-type-title-sm: 500 1rem / 1.5rem var(--docs-font);
   --docs-type-item: 500 1rem / 1.5rem var(--docs-font);
   --docs-type-lead: 400 1.125rem / 1.625rem var(--docs-font);
@@ -111,7 +125,7 @@
   --docs-leading-h3: 1.4;
 
   --docs-radius: 2px;
-  --docs-border: 1px solid var(--docs-line);
+  --docs-card-radius: var(--docs-radius); /* cards and chips */
   --docs-article-gap: 1rem;
   --docs-code-size: 0.75rem;
   --docs-code-leading: 1.25rem;
@@ -120,6 +134,10 @@
   --docs-toc-width: 16.5rem;
   --docs-landing-width: 80rem;
   --docs-landing-pad-x: 1.25rem;
+  --docs-section-pad: 2.5rem;
+  --docs-head-gap: 1rem;
+  --docs-section-gap: 1rem;
+  --docs-button-pad: 1rem;
 }
 
 @media (min-width: 50rem) {
@@ -152,6 +170,9 @@
     --docs-code-pad-y: 1.25rem;
     --docs-code-pad-x: 1.5rem;
     --docs-landing-pad-x: 2.5rem;
+    --docs-section-pad: 6rem;
+    --docs-head-gap: 1.25rem;
+    --docs-section-gap: 2.5rem;
   }
 }
 
@@ -161,8 +182,54 @@
   }
 }
 
+/* Product pages have the class `product` on `html`. The parts of components/ui/ are the same, with more room and larger titles on phones. */
+:root.product {
+  --docs-bar-line: #cfcfcf; /* the bar on wide screens */
+  --docs-menu-shadow: 0 0.75rem 2rem rgb(0 0 0 / 12%);
+
+  --docs-type-display: 500 2.5rem / 2.75rem var(--docs-font);
+  --docs-type-headline: 500 2rem / 2.375rem var(--docs-font);
+  --docs-tracking-headline: -0.05rem;
+  --docs-type-title-lg: 500 1.5rem / 1.875rem var(--docs-font);
+  --docs-tracking-title-lg: -0.01875rem;
+  --docs-type-title: 500 1.375rem / 1.875rem var(--docs-font);
+  --docs-type-title-sm: 500 1.125rem / 1.625rem var(--docs-font);
+  --docs-type-tab: 400 0.9375rem / 1.5rem var(--docs-font);
+  --docs-type-menu-item: 500 0.9375rem / 1.375rem var(--docs-font);
+  --docs-type-lead: 400 1rem / 1.5rem var(--docs-font);
+  --docs-type-body: 400 1rem / 1.5rem var(--docs-font);
+
+  --docs-card-radius: 0;
+  --docs-landing-width: 90rem;
+  --docs-section-pad: 4rem;
+  --docs-head-gap: 1.25rem;
+  --docs-section-gap: 2.5rem;
+  --docs-button-pad: 1.3125rem;
+}
+
+@media (min-width: 50rem) {
+  :root.product {
+    --docs-type-display: 500 4.5rem / 4.75rem var(--docs-font);
+    --docs-type-headline: 500 3rem / 3.375rem var(--docs-font);
+    --docs-tracking-headline: -0.075rem;
+    --docs-type-lead: 400 1.125rem / 1.75rem var(--docs-font);
+
+    --docs-code-size: 0.875rem;
+    --docs-code-leading: 1.625rem;
+    --docs-section-pad: 7rem;
+    --docs-section-gap: 3.5rem;
+  }
+}
+
+@media (min-width: 110rem) {
+  :root.product {
+    --docs-type-display: 500 5.5rem / 5.75rem var(--docs-font);
+  }
+}
+
 /* Starlight's own parts read these. Its light values sit in a cascade layer, so this one block covers both themes. */
 :root,
+[data-theme='dark'],
 ::backdrop {
   --sl-color-white: var(--docs-text);
   --sl-color-gray-1: var(--docs-text);
@@ -268,7 +335,31 @@ html {
   box-shadow: inset 0 -1px var(--docs-code-line);
 }
 
+/* A contrast theme changes the ground of a logo, but not the logo. */
+@media (forced-colors: active) {
+  .product [data-theme='dark'] svg {
+    color: CanvasText;
+  }
+
+  .product svg :is([fill='white'], [fill='#0E0E0E']) {
+    fill: CanvasText;
+  }
+
+  .product svg :is([stroke='white'], [stroke='#0E0E0E']) {
+    stroke: CanvasText;
+  }
+}
+
 @media print {
+  /* A dark band prints light, and the letters of the logo for dark grounds are white. */
+  [data-theme='dark'] svg [fill='white'] {
+    fill: var(--docs-text);
+  }
+
+  [data-theme='dark'] svg [stroke='white'] {
+    stroke: var(--docs-text);
+  }
+
   .expressive-code {
     print-color-adjust: exact;
   }

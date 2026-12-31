@@ -34,6 +34,11 @@ describe('matchesFilter', () => {
   ])('%o gives %s', (filter, expected) => {
     expect(matchesFilter(filter, item)).toBe(expected);
   });
+
+  it('finds an item by each of its values', () => {
+    const both = { value: 'error,warning', text: 'DI002' };
+    expect(['error', 'warning', 'info'].map((value) => matchesFilter({ value, text: '' }, both))).toEqual([true, true, false]);
+  });
 });
 
 it('says how many are left, and names the filter that found nothing', () => {

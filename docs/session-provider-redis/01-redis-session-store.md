@@ -33,14 +33,12 @@
 
 ### Touch, `touch(session, only?)`
 
-`touch` renews the STORED row: the caller's `session` supplies only `Data`, or with `only` the one entry of `Data` it names (and the `SessionId` and `State` the row is matched on). Its `Expiration` and `Creation` are never read, so a view with a later or earlier `Expiration`, or a moved `Creation`, cannot change when the session ends. To set an expiration on purpose, `save` the session; to end it, revoke it (`SessionIssuer.revoke`).
+`touch` renews the stored row. Which fields it takes from `session`, what `only` does and when it answers `false` is the same in every store: see [Writing a session store](../authn-session/05-writing-a-session-store.md#how-it-works). In Redis:
 
-1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the value is not a JSON object, its stored `State` differs from `session.State`, or it is expired. A row with a field that cannot be read counts as expired.
-2. `SessionProvider.applyRenewedExpiration()` computes the new expiration from the row read in step 1, with `Data` from `session`. With `only`, `Data` is the stored one plus that entry of `session`, so an entry another request stored meanwhile stays. The issuer always passes `only`. A `pending` row keeps its stored expiration.
-3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`. A `pending` row replaces only `Data`: it keeps the stored `Expiration` whatever `session.Expiration` holds (absent, later or earlier), so a pending session is never extended and never loses its expiry. To end a pending session early, delete it (`SessionIssuer.revoke`).
-4. A Lua script (`EVAL`) compares the key with the value read in step 1 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`). For a `pending` row the `PEXPIREAT` is the stored instant read in step 1, so the key keeps its expiry.
-5. A lost write (the key changed in between, for example by a concurrent `save`) goes back to step 1 and renews from the new row, 10 rounds in all. With `only`, the touch stops and returns `false` when that entry is no longer the one the first round read: the other write of it counts as the later one. The tenth lost write throws `SessionWriteConflict` of `@spinajs/authn-session`, and nothing is stored. The loop is `renewStored()` of `SessionProvider`, the same for every store.
-6. It returns `true` when the written expiration differs from the stored one, `false` when it is the same (always `false` for a `pending` row). After an active write `session.Expiration` holds the written instant, also when `touch` returns `false`. A `pending` write, and a touch that writes nothing, leave it as it was passed in, except that after a lost write an active session takes the stored `Expiration`.
+1. `GET session:<SessionId>` reads the row.
+2. The store builds the next value from the stored JSON and replaces only `Expiration` and `Data`.
+3. A Lua script (`EVAL`) compares the key with the text read in step 1. Only when it is unchanged, the script writes the next value and its `PEXPIREAT` (or `PERSIST`). A session that a logout or a ban deleted in between stays deleted.
+4. When the key changed in between, the store starts again at step 1, 10 rounds in all. The tenth lost write throws `SessionWriteConflict` of `@spinajs/authn-session`, and nothing is stored.
 
 ```mermaid
 sequenceDiagram
@@ -51,9 +49,8 @@ sequenceDiagram
   loop up to 10 rounds
     S->>R: GET session:<id>
     R-->>S: raw row
-    S->>S: gone, unreadable, other State or expired? return false
-    S->>S: the entry (argument only) changed since the first round? return false
-    S->>S: applyRenewedExpiration(stored row + that entry)
+    S->>S: may the row be renewed? if not, return false
+    S->>S: next value = stored row + new Expiration and Data
     S->>R: EVAL compare-and-set(raw, next, PEXPIREAT)
     R-->>S: 1 written, or 0 changed meanwhile
   end
@@ -142,20 +139,22 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 | `session:external:<ExternalKey>` | set | `SessionId`s of one IdP session, read by `deleteByExternalKey` (back-channel logout) | None; stale members are removed when met, and a member whose row carries another key is deleted with its row, not counted |
 | `session:tenant:<Tenant>` | set | `SessionId`s bound to one tenant, read by `deleteByTenant` | None; stale members are removed when met, and a member whose row carries another tenant is deleted with its row, not counted |
 
-`<principalKey>` is `principalKey(ref)` from `@spinajs/authn/contracts`: the type with `%` escaped as `%25` and `:` as `%3A`, a `:`, then the id. `{ type: 'user', id: '42' }` is `user:42`. The store reads `Subject` and `Impersonator` back with `parsePrincipalKey`: a text `principalKey` never writes, such as a type with a bare `%` (`user%x:admin`), is unreadable. Such a `Subject` reads as absent and such an `Impersonator` as expired, since a revocation's equality could never match it.
+`<principalKey>` is `principalKey(ref)` from `@spinajs/authn/contracts`: the type with `%` escaped as `%25` and `:` as `%3A`, a `:`, then the id. `{ type: 'user', id: '42' }` is `user:42`.
 
 ### Session key
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `Subject` | `string` | Owner as a principal key; while impersonating, the target. A value without a readable `Subject` reads as absent |
-| `Impersonator` | `string`, optional | The impersonating principal key. An absent field or `null` means not impersonated. Any other value that is not a principal key with a non-empty type and id (an empty string, a number, `'admin'`, `'user:'`) makes the session count as expired |
-| `State` | `'active' \| 'pending'` | Any other value, or none, makes the session count as expired |
-| `Creation` | ISO 8601 string | Issue time. A missing value, or one that is not an ISO 8601 instant, makes the session count as expired |
-| `Expiration` | ISO 8601 string, optional | Only an absent field means never expires. Any other value that is not an ISO 8601 instant (an empty string, `null`, a number, `false`) counts as already passed |
-| `Data` | `string` | `encodeSessionData(session.Data)`: JSON that keeps `Map`, `Set` and luxon `DateTime` values. A value it never writes makes the session count as expired |
-| `ExternalKey` | `string`, optional | The IdP session the login came from, `sha256(provider + '\0' + sid)`. An absent field or `null` means none. Any other value that is not a string (a number, an object) makes the session count as expired |
-| `Tenant` | `string`, optional | The tenant id the session is bound to. An absent field or `null` means none. Any other value that is not a string makes the session count as expired |
+| `Subject` | `string` | Owner as a principal key; while impersonating, the target |
+| `Impersonator` | `string`, optional | The impersonating principal key |
+| `State` | `'active' \| 'pending'` | A pending session waits for its second factor |
+| `Creation` | ISO 8601 string | Issue time |
+| `Expiration` | ISO 8601 string, optional | Only an absent field means never expires; `null` counts as damaged |
+| `Data` | `string` | `encodeSessionData(session.Data)`: JSON that keeps `Map`, `Set` and luxon `DateTime` values |
+| `ExternalKey` | `string`, optional | The IdP session the login came from, `sha256(provider + '\0' + sid)` |
+| `Tenant` | `string`, optional | The tenant id the session is bound to |
+
+An absent or `null` `Impersonator`, `ExternalKey` or `Tenant` means none. A value without a readable `Subject` is no session. Any other field that cannot be read makes the session count as expired, by the rules all stores share: [Damaged rows](../authn-session/05-writing-a-session-store.md#damaged-rows).
 
 ## Services and extension points
 
@@ -169,17 +168,13 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 
 ## Important behaviour
 
+- **The rules of every store hold here too:** what `save`, `touch` and a revocation guarantee is in [Session stores](../authn-session/04-session-stores.md#important-behaviour) and [Writing a session store](../authn-session/05-writing-a-session-store.md#important-behaviour).
+- **`save` is not guarded.** It overwrites what the key holds, so a `save` of a session that a logout or a ban deleted in between brings it back. Change a stored session with `touch`.
 - **Liveness is judged in Node.** `restore`, `touch`, `listBySubject` and `deleteBySubject` compare `Expiration` with `DateTime.now()`. The Redis TTL frees memory, and Redis applies it by its own clock: a Redis clock ahead of the app ends sessions early by the difference, one behind only keeps dead keys longer.
-- **`touch` renews the stored row, never the caller's view.** An `AbsoluteExpiration` session ends at its stored instant and the `SlidingCappedExpiration` cap counts from the stored `Creation`, whatever `Expiration` or `Creation` the session passed to `touch` carries.
-- **Requests that write different entries at the same time all keep their value.** `SessionIssuer.set` and the renewal in `restore` name the one entry they write. More than ten writes of one session at the same moment can end in the `SessionWriteConflict` of step 5: `set` passes it on, so its caller knows that the value is not stored, and `restore` skips the renewal.
-- **`touch` never re-creates a row.** The compare-and-set writes only over the exact value it read, so a session deleted (logout, ban) between the read and the write stays deleted.
-- **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
-- **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
-- **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
 - **Index sets heal themselves.** A member whose row is gone or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read. That is the rule for `session:external:<key>`: no later login writes to it, so its last ids stay until a back-channel logout reads it.
 - **A damaged row signs nobody in, and it stays.** `restore` returns `null`, so the user signs in again; a listing leaves the session out and `touch` returns `false`. None of them deletes the row or takes its id out of an index set. A revocation by its `Subject` deletes it without counting it. Each read logs one warning, except for an object without a readable `Subject`. No warning names the session id, the storage key of a bearer credential, or quotes a stored value.
 - **What a revocation does not find.** `deleteByExternalKey`, `deleteByTenant` and the search by impersonator do not delete a row whose own `ExternalKey`, `Tenant` or `Impersonator` cannot be read. No revocation deletes a value that is not a JSON object or has no readable `Subject`. Such a row signs nobody in, and its key goes at its TTL, if it has one.
-- **A Redis outage fails requests, not the boot.** The boot sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
+- **A Redis outage fails requests, not the boot.** The boot sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`, 20 by default). A Redis that is connected and does not answer holds the request without a limit, unless you set `commandTimeout` (milliseconds) in `authn.session.redis`.
 - **Connection errors are logged, once per outage.** The line goes to the `redis-session-store` logger. Errors that leave the store and the logged one keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`): session keys, stored values, the Redis password after a refused `AUTH`. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the arguments Redis quotes in its reply to a command it does not know.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.
 - **A revocation costs memory for the ids of the whole set.** It holds all ids of the set in memory, but the sessions of 1,000 ids at a time.
@@ -189,7 +184,7 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 ## Best practices
 
 - Set a `keyPrefix` (for example `'shop:'`) or a dedicated `db`, so `truncate()` touches only this application's keys.
-- Configure Redis with `maxmemory-policy noeviction` or a `volatile-*` policy. Under `allkeys-*` Redis can evict an index set, and a ban then misses the sessions that set listed.
+- Give the sessions a Redis server of their own with `maxmemory-policy noeviction`, and watch its memory: a full one refuses logins. Under `volatile-*` Redis can evict a session, which signs the user out. Never use `allkeys-*`: Redis can evict an index set, and a ban then misses the sessions that set listed. For one server with the cache see [One Redis for the cache and the sessions](../cache-redis/README.md#one-redis-for-the-cache-and-the-sessions).
 - Revoke through `deleteBySubject(subject, { includeImpersonations: true })` when banning a user, so the impersonations that user started end too.
 - Use `listBySubject()` for "signed-in devices" views; its `SessionId` values are storage keys, so never show or compare them with cookie values.
 

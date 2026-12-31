@@ -22,9 +22,9 @@ export function writeFilter(query: string, param: string, filter: Filter): strin
   return params.size === 0 ? '' : `?${params.toString()}`;
 }
 
-/** Every word of the filter has to be in the text, in any order. */
+/** An item can have several values, with commas between them. Every word of the filter has to be in the text, in any order. */
 export function matchesFilter(filter: Filter, item: Filter): boolean {
-  if (filter.value !== '' && filter.value !== item.value) return false;
+  if (filter.value !== '' && !item.value.split(',').includes(filter.value)) return false;
   const text = item.text.toLowerCase();
   return filter.text.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }
@@ -50,6 +50,7 @@ export function initFilter(row: HTMLElement): void {
   const input = row.querySelector('input');
   const status = row.querySelector('[role="status"]');
   const clear = row.querySelector<HTMLElement>('.clear');
+  const result = row.querySelector('.result');
   const items = [...document.querySelectorAll<HTMLElement>('[data-filter]')].map((element) => ({
     element,
     value: element.dataset.filter ?? '',
@@ -62,7 +63,13 @@ export function initFilter(row: HTMLElement): void {
     members: items.filter((item) => item.element.closest('[data-filter-group]')?.id === element.dataset.filterCount),
   }));
 
+  const folds = new Set(items.flatMap(({ element }) => element.closest('details') ?? []));
   const show = (filter: Filter): void => {
+    const active = filter.value !== '' || filter.text.trim() !== '';
+    if (active !== row.hasAttribute('data-active')) {
+      row.toggleAttribute('data-active', active);
+      for (const fold of folds) fold.open = active;
+    }
     for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.value === filter.value));
     let shown = 0;
     for (const item of items) {
@@ -77,6 +84,7 @@ export function initFilter(row: HTMLElement): void {
     }
     if (status !== null) status.textContent = resultText(shown, items.length, unit, filter);
     if (clear !== null) clear.hidden = shown > 0;
+    result?.classList.toggle('sr-only', shown > 0);
   };
   let current: Filter = { value: '', text: '' };
   const change = (part: Partial<Filter>): void => {
@@ -103,10 +111,19 @@ export function initFilter(row: HTMLElement): void {
   input?.addEventListener('input', () => {
     change({ text: input.value });
   });
-  clear?.addEventListener('click', () => {
+  const reset = (): void => {
     if (input !== null) input.value = '';
     change({ value: '', text: '' });
+  };
+  clear?.addEventListener('click', () => {
+    reset();
     // The button that had the focus is hidden now.
     (input ?? buttons[0])?.focus();
+  });
+  // A link to a heading that the filter hides would go nowhere.
+  document.addEventListener('click', ({ target }) => {
+    const link = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href^="#"]') : null;
+    const group = link && document.getElementById(link.hash.slice(1))?.closest('[data-filter-group]');
+    if (group?.querySelector('[data-filter]:not([hidden])') === null) reset();
   });
 }
