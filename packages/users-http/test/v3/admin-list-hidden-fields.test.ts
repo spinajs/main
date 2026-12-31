@@ -5,6 +5,7 @@ import sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import type { User } from '@spinajs/users';
 
+import { Profile } from '../../src/admin/controllers/Users/Profile.js';
 import { Users } from '../../src/admin/controllers/Users/Users.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { HttpClient, Res, RoleDefs, UsersHttpApp } from '../support/http-app.js';
@@ -12,7 +13,7 @@ import type { HttpClient, Res, RoleDefs, UsersHttpApp } from '../support/http-ap
 const reader = (...read: string[]) => ({ grants: [{ permission: 'users:read', fields: { read } }] });
 
 /** `GET /users` for callers whose `users:read` grant reads only some fields: what the answer hides, the query refuses. */
-describe('users-http v3: filter and sort of the user list on fields the caller may not read', function () {
+describe('users-http v3: user look-ups on fields the caller may not read', function () {
   this.timeout(120000);
 
   let app: UsersHttpApp;
@@ -22,10 +23,14 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
   before(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').resolves(undefined);
     app = await startUsersHttpApp({
-      controllers: [Users],
+      controllers: [Users, Profile],
       roles: (shipped: RoleDefs): RoleDefs => ({
         ...shipped,
         'login-reader': reader('Login', 'Uuid'),
+        'profile-uuid-reader': reader('User.Uuid'),
+        'profile-login-reader': reader('User.Login'),
+        'profile-no-email-reader': reader('*', '!User.Email'),
+        'no-email-reader': { grants: [{ permission: 'users:read', fields: { hide: ['Email'] } }] },
         'role-reader': reader('Login', 'Role'),
         'metadata-key-reader': reader('Login', 'Metadata.Key'),
         'metadata-reader': reader('Login', 'Metadata'),
@@ -33,7 +38,7 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
     });
 
     target = await app.seedUser({ login: 'target', email: 'target@hidden.test', roles: ['user'], metadata: { 'user:niceName': 'Nice Target' } });
-    for (const role of ['admin', 'login-reader', 'role-reader', 'metadata-key-reader', 'metadata-reader']) {
+    for (const role of ['admin', 'login-reader', 'profile-uuid-reader', 'profile-login-reader', 'profile-no-email-reader', 'no-email-reader', 'role-reader', 'metadata-key-reader', 'metadata-reader']) {
       clients[role] = await app.signIn((await app.seedUser({ login: `the-${role}`, roles: [role] })).Uuid);
     }
   });
@@ -127,6 +132,35 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
     for (const condition of HIDDEN) {
       const res = await list('admin', { filter: all(condition), order: { column: 'Email', order: 'ASC' } });
       expect(res.status, `${condition.Column}: ${res.text}`).to.eq(200);
+    }
+  });
+
+  describe('GET /users/profile/:login', () => {
+    const profile = (role: string, value: string) => clients[role].get(`/users/profile/${encodeURIComponent(value)}`);
+
+    /** Differ between any two requests. */
+    const VARYING = ['date', 'server-timing', 'traceparent', 'x-request-id', 'x-response-time'];
+    const seen = ({ status, text, headers }: Res) => ({ status, text, headers: Object.entries(headers).filter(([name]) => !VARYING.includes(name)) });
+
+    const PROFILE_BY = [
+      { role: 'admin', login: 200, email: 200, uuid: 200 },
+      { role: 'profile-uuid-reader', login: 404, email: 404, uuid: 200 },
+      { role: 'profile-login-reader', login: 200, email: 404, uuid: 200 },
+      { role: 'profile-no-email-reader', login: 200, email: 404, uuid: 200 },
+      { role: 'no-email-reader', login: 200, email: 404, uuid: 200 },
+    ];
+    for (const { role, ...want } of PROFILE_BY) {
+      it(`finds a profile for ${role} only by a uuid or a field it may read`, async () => {
+        const missing = await profile(role, 'nobody');
+        expect(missing.status, missing.text).to.eq(404);
+        const got = { login: await profile(role, 'target'), email: await profile(role, 'target@hidden.test'), uuid: await profile(role, target.Uuid) };
+
+        for (const [by, status] of Object.entries(want)) {
+          const res = got[by as keyof typeof got];
+          expect(res.status, `${by}: ${res.text}`).to.eq(status);
+          if (status === 404) expect(seen(res), by).to.deep.eq(seen(missing));
+        }
+      });
     }
   });
 });
