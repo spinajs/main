@@ -102,7 +102,6 @@ export abstract class RedisConnection extends AsyncService {
     // Between two attempts ioredis only stops its timer, and waiting and later commands never settle. A new attempt that
     // disconnect() ends at once fails them.
     if (client.status === 'reconnecting') client.connect().catch(() => undefined);
-    // On an ended client it starts a timer that keeps the process alive for two seconds.
-    if (client.status !== 'end') client.disconnect();
+    client.disconnect();
   }
 }

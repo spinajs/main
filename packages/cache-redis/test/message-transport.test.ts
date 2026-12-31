@@ -236,7 +236,6 @@ describe('RedisMessageTransport', () => {
       expect(keepAlive.lastCall.args).to.deep.eq([true, 5000]);
     });
 
-    // ioredis starts a timer of `disconnectTimeout` for it, which keeps the process alive.
     it('does not end the connection that listens again when the bus leaves after the connection closed', async () => {
       fake.rule = (name, [channel]) => (name === 'subscribe' ? subscribed(channel) : name === 'quit' ? { close: ok } : undefined);
       await boot();
