@@ -16,7 +16,10 @@ const reader = (...read: string[]) => ({ grants: [{ permission: 'users:read', fi
 
 const ROLES: RoleDefs = {
   'no-email': { grants: [{ permission: 'users:read', fields: { hide: ['Email'] } }] },
+  // The role of docs/users-http/recipes/03-protect-admin-routes-and-limit-fields.md.
+  support: reader('Uuid', 'Login', 'IsActive', 'CreatedAt', 'LastLoginAt', 'DeletedAt'),
   'plain-names': reader('Login', 'Email', 'User.Uuid'),
+  'nested-login': reader('User.Login'),
   'nested-email': reader('Uuid', 'User.Email'),
   'nested-no-email': reader('*', '!User.Email'),
 };
@@ -87,4 +90,26 @@ describe('users-http v3: fields of the admin profile the caller may not read', f
   it('leaves AdditionalData to the names the grant gives for it', async () => {
     expect((await profile('no-email')).AdditionalData).to.deep.eq({ Email: 'orders@shop.test' });
   });
+
+  const lookUp = (role: string, value: string) => clients[role].get(`/users/profile/${encodeURIComponent(value)}`);
+
+  const LOOK_UPS = [
+    { role: 'admin', login: 200, email: 200 },
+    { role: 'no-email', login: 200, email: 404 },
+    { role: 'nested-login', login: 200, email: 404 },
+    { role: 'nested-no-email', login: 200, email: 404 },
+    { role: 'support', login: 404, email: 404 },
+  ];
+  for (const { role, ...want } of LOOK_UPS) {
+    it(`finds a profile for ${role} only by a field it reads, else answers as for a missing user`, async () => {
+      const missing = await lookUp(role, 'nobody');
+      expect(missing.status, missing.text).to.eq(404);
+
+      const got = { login: await lookUp(role, 'target'), email: await lookUp(role, 'target@hidden.test') };
+      for (const by of ['login', 'email'] as const) {
+        expect(got[by].status, `${by}: ${got[by].text}`).to.eq(want[by]);
+        if (want[by] === 404) expect(got[by].text, by).to.eq(missing.text);
+      }
+    });
+  }
 });
