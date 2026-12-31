@@ -61,11 +61,15 @@ jobs:
       # The base may predate `spinajs build`; the head CLI builds both manifests. It runs from the head app because
       # the CLI loads the commands of the packages under its working directory: from the base app it would load the
       # base packages next to its own, and two copies of @spinajs/di in one process.
+      # The example imports its socket controllers itself and declares no system.dirs, which the build refuses (CMP007).
+      # The dirs given here keep those controllers in the diff; --allow-no-dirs would leave them out.
       - name: manifests
         working-directory: head/${{ env.APP }}
         run: |
           for side in base head; do
-            node "$GITHUB_WORKSPACE/head/packages/cli/lib/cli.js" build --tsconfig "$GITHUB_WORKSPACE/$side/$APP/tsconfig.build.json" --out "$GITHUB_WORKSPACE/$side.manifest.json"
+            mkdir -p "$RUNNER_TEMP/$side-config"
+            echo "export default { system: { dirs: { socketControllers: ['$GITHUB_WORKSPACE/$side/$APP/lib'] } } };" > "$RUNNER_TEMP/$side-config/app.js"
+            node "$GITHUB_WORKSPACE/head/packages/cli/lib/cli.js" build --config-path "$RUNNER_TEMP/$side-config" --tsconfig "$GITHUB_WORKSPACE/$side/$APP/tsconfig.build.json" --out "$GITHUB_WORKSPACE/$side.manifest.json"
           done
 
       # Exit 1 with a non-empty report means breaking changes; any other failure is a real error.

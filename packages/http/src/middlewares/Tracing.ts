@@ -16,7 +16,7 @@ import { SpinaAttr, extractTraceContext, tracer } from '@spinajs/tracing';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { IFinishContext, IMiddlewareContext, IRouteOutcome } from '../interfaces.js';
-import { RouteClientGone } from '../exceptions.js';
+import { proceedUnlessGone } from '../exceptions.js';
 import { UNMATCHED_PATH, routePathOf } from '../reply-pipeline.js';
 
 // semconv: any other method is recorded as _OTHER, so a client cannot mint span names
@@ -36,7 +36,7 @@ export class TracingMiddleware extends ServerMiddleware {
   constructor() {
     super();
     // First of the server middlewares, so the span covers all of them and RequestId (1) reads its ids.
-    // `http.bodyLimits` and `http.middlewares` (body parsers) are mounted before every server middleware and stay outside it.
+    // `http.middlewares`, and `http.bodyLimits` when that list holds a handler of the app, are mounted earlier and stay outside it.
     this.Order = -3;
   }
 
@@ -69,14 +69,8 @@ export class TracingMiddleware extends ServerMiddleware {
       this.Log.error({ error }, 'Tracing could not start the server span; the request runs untraced');
     }
 
-    try {
-      await (active ? context.with(active, proceed) : proceed());
-    } catch (err) {
-      // onFinish ends the span of a request the client left
-      if (!(err instanceof RouteClientGone)) {
-        throw err;
-      }
-    }
+    // onFinish ends the span of a request the client left
+    await proceedUnlessGone(() => (active ? context.with(active, proceed) : proceed()));
   }
 
   public onFinish({ req, res, path, aborted }: IFinishContext): void {

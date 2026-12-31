@@ -1,8 +1,10 @@
 import { resolve } from 'node:path';
 import { Autoinject } from '@spinajs/di';
+import { errorMessage } from '@spinajs/exceptions';
 import { Configuration } from '@spinajs/configuration-common';
-import type { Diagnostic } from '@spinajs/manifest';
+import { appRootOf, readManifest, type Diagnostic } from '@spinajs/manifest';
 import { CliCommand, Command, Option } from '../index.js';
+import { optionalPeer } from '../optional-peer.js';
 
 type DoctorFormat = 'text' | 'json' | 'github';
 
@@ -24,16 +26,12 @@ export class DoctorCommand extends CliCommand {
 
   public async execute(options: DoctorOptions): Promise<void> {
     // Loaded lazily: @spinajs/compiler is an optional peer, command discovery must not need it.
-    const { readManifest, appRootOf } = await import('@spinajs/manifest');
-    const { runDoctor, createDoctorContext, doctorRulesFor, formatDiagnostics, ownFinding, summarize } = await import('@spinajs/compiler').catch((err: NodeJS.ErrnoException) => {
-      if (err.code === 'ERR_MODULE_NOT_FOUND') throw new Error('install @spinajs/compiler to use doctor', { cause: err });
-      throw err;
-    });
+    const { runDoctor, createDoctorContext, doctorRulesFor, formatDiagnostics, ownFinding, summarize } = await optionalPeer('@spinajs/compiler', 'to use doctor', () => import('@spinajs/compiler'));
 
     const path = resolve(process.cwd(), options.manifest);
     const read = await readManifest(path).then(
       (manifest) => ({ manifest }),
-      (err: unknown) => ({ reason: err instanceof Error ? err.message : String(err) }),
+      (err: unknown) => ({ reason: errorMessage(err) }),
     );
     let diagnostics: Diagnostic[];
     let own: (d: Diagnostic) => boolean = () => true;

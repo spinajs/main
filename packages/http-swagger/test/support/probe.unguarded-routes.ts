@@ -10,8 +10,8 @@ import { TestConfiguration, req, srcDir } from '../common.js';
 import '../../src/index.js';
 
 class ThrowOnUnguardedConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config = { ...this.Config, system: { dirs: { controllers: [srcDir('./controllers')] } }, authz: { http: { unguardedRoutes: 'throw' } } };
   }
 }

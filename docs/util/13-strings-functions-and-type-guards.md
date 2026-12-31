@@ -8,10 +8,10 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 
 | Function | Behaviour |
 | --- | --- |
-| `trimChar(s, char)` | Removes `char` from both ends: `trimChar('__x__', '_')` is `'x'` |
+| `trimChar(s, char)` | Removes the single character `char` from both ends: `trimChar('__x__', '_')` is `'x'`. A longer `char` never matches, and `s` comes back unchanged |
 | `capitalize(s)` | Upper-cases the first character |
 | `capitalizeWords(s)` | Capitalizes every whitespace-separated word, keeping the original spacing |
-| `truncate(s, length, suffix = '…', { codePoints? })` | At most `length` characters, suffix included: `truncate('the quick brown fox', 9)` is `'the quic…'`. With `codePoints: true` it counts code points and never splits a surrogate pair |
+| `truncate(s, length, suffix = '…', { codePoints? })` | At most `length` characters, suffix included: `truncate('the quick brown fox', 9)` is `'the quic…'`. With `codePoints: true` (`TruncateOptions`) it counts code points and never splits a surrogate pair |
 | `truncateWords(s, count, suffix = '…')` | At most `count` words: `truncateWords('the quick brown fox', 2)` is `'the quick…'` |
 | `isNullOrWhitespace(s)` | `true` for `null`, `undefined`, `''` and whitespace only |
 | `asciiLower(s)` | Lower-cases `A`-`Z` only. `toLowerCase` also folds some non-ASCII letters to ASCII (the Kelvin sign U+212A becomes `k`), so use this for identifiers such as e-mail addresses |
@@ -19,7 +19,12 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `compareStrings(a, b)` | UTF-16 code-unit order, the order of `sort()` without a comparator |
 | `compareCodePoints(a, b)` | Unicode code-point order (UTF-8 byte order); differs from `compareStrings` only for characters above U+FFFF against U+E000-U+FFFF |
 | `quote(v)` | A value for an error message: strings JSON-quoted, anything else through `String`; never throws |
-| `describeValue(v)` | A short, safe description of an unknown value: strings quoted and cut to 64 code points, `array(n)`, `object` or the class name; runs no getter or `toString` of the value |
+| `safeDecodeURIComponent(s)` | The percent-decoded text, or `s` itself when it is not valid percent-encoding |
+| `escapeRegExp(s)` | `s` with the regular expression metacharacters and `/` escaped, so `new RegExp(escapeRegExp(s))` matches `s` literally |
+| `formUrlEncode(s)` | One value in `application/x-www-form-urlencoded` form (a space is `+`), as OAuth client credentials need it (RFC 6749 section 2.3.1) |
+| `matchesNamePattern(patterns, name)` | `true` when `name` equals a pattern, or starts with the part before the trailing `*` of one: `audit.*` matches `audit.purge` |
+| `idText(v)` | A row id as text: a string as is, a safe integer or a bigint in decimal; `undefined` for a float, `null` or an object |
+| `redactError(err, secrets, mask = '[redacted]')` | `err` itself when no secret is non-empty; otherwise a new `Error` with the same name whose message and name have every secret, raw and URI-encoded, replaced by `mask`, and no cause. Unlike `redactSecrets` it redacts secrets of any length |
 
 ### Dates
 
@@ -27,7 +32,10 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | --- | --- |
 | `toEpochMs(v)` | Milliseconds of a valid `Date`, also one from another realm (read through `Date.prototype.getTime`); `undefined` for an invalid Date or anything else |
 | `isValidDate(v)` | Type guard: a `Date` from any realm that holds a time |
-| `parseIsoInstant(text, { dateOnly? })` | Strict ISO 8601 instant: `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or `±hh:mm`. A time needs a zone, and every field must be in range, so `2026-02-30`, `24:00` and `:60` give `undefined` instead of rolling over. `dateOnly: true` also reads `YYYY-MM-DD` as UTC midnight. Fractions past milliseconds are truncated |
+| `parseIsoInstant(text, { dateOnly? })` | Strict ISO 8601 instant: `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or `±hh:mm`. A time needs a zone, and every field must be in range, so `2026-02-30`, `24:00` and `:60` give `undefined` instead of rolling over. `dateOnly: true` also reads `YYYY-MM-DD` as UTC midnight. Fractions past milliseconds are truncated. The options type is `ParseIsoInstantOptions` |
+| `sameInstant(a?, b?)` | `true` when two optional Luxon `DateTime`s are the same moment; two absent values are equal, an absent and a present one are not |
+| `parseDuration(value, field = 'duration')` | Milliseconds from a number (taken as milliseconds) or text such as `500ms`, `10s`, `5m`, `1.5h`, `30d`, `1w`, in any case (`5M` is five minutes); a negative or non-finite number, or other text, throws `InvalidArgument` naming `field` |
+| `DURATION_PATTERN`, `POSITIVE_DURATION_PATTERN` | The text `parseDuration` reads, for the `pattern` of a string key in a configuration schema: `{ type: 'string', pattern: DURATION_PATTERN }`. The positive one refuses a zero amount such as `0s` |
 
 ### Maybe-async values
 
@@ -36,7 +44,6 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | Function | Behaviour |
 | --- | --- |
 | `thenMaybe(value, next)` | `next(value)` right away, or once `value` resolves when it is a promise or another thenable |
-| `allMaybe(values)` | The values themselves when none is a thenable, else `Promise.all(values)` |
 
 ### Functions
 
@@ -55,11 +62,11 @@ Small helpers for strings, dates, deferred, cached and maybe-async function call
 | `isPromise(v)` | A native `Promise` only (`instanceof Promise`) |
 | `isThenable(v)` | Any object or function with a callable `then`: promises from other realms or libraries, and awaitable objects |
 | `isDefined(v)` | Not `null` and not `undefined`; narrows to `T`, so `list.filter(isDefined)` drops nils from the type |
-| `isFunction(v)` | `typeof v === 'function'`, classes included |
 | `isNonEmptyString(v)` | A string other than `''` |
 | `isStringArray(v, { nonEmpty? })` | An array of strings; with `nonEmpty: true` no element may be `''` (an empty array still matches) |
 | `isFiniteNumber(v)` | A number other than `NaN` and `±Infinity` |
 | `isNonNegativeInt(v)` | A safe integer `>= 0` |
+| `isObjectLike(v)` | Any non-null object, arrays included; narrows to `Record<string, unknown>`. `isPlainObject` is the one that refuses arrays |
 
 ### Readers for untyped data
 
@@ -70,6 +77,8 @@ Each reader returns the value when it has the expected shape, otherwise `undefin
 | `asPlainObject(v)` | `v` when it is a non-null object that is not an array, otherwise `undefined` |
 | `asString(v)` | `v` when it is a string, `''` included, otherwise `undefined` |
 | `toFiniteNumber(v)` | A finite number from a number or a numeric string, surrounding whitespace allowed: `' 12.25 '` gives `12.25`, `'1e3'` gives `1000`. A blank string, `'12 rows'`, `NaN`, `±Infinity` (also `'Infinity'`) and any other type give `undefined` |
+| `asNonEmptyString(v)` | `v` when it is a string other than `''`, otherwise `undefined` |
+| `numberOrNull(v)` | `null` for `null` and `undefined`, otherwise `Number(v)`: a BIGINT column that a driver returns as a string becomes a number |
 
 ## Services and extension points
 
@@ -136,5 +145,4 @@ console.log(table, cost); // orders 12.25
 ## Related
 
 - [Collections, objects and JSON](12-collections-objects-and-json.md): array, `Map` and plain-data object helpers, `sortedUnique`, `stableStringify`.
-- [Assertions](03-assertions.md): guards that throw instead of returning `false`.
 - [`@spinajs/di`](../di/README.md): uses `isPromise` when resolving services.

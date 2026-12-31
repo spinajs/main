@@ -50,10 +50,10 @@ How the monorepo resolves it:
 
 | Consumer | How it resolves `Metrics` | When |
 | --- | --- | --- |
-| `TelemetryBootstrapper` (`@spinajs/telemetry`) | `DI.get(Metrics) ?? DI.resolve(Metrics)` | At bootstrap, to call `collectDefault()` |
+| `TelemetryBootstrapper` (`@spinajs/telemetry`) | `resolve(Metrics)` on its own container | At bootstrap, to call `collectDefault()` |
 | `MetricsController` (`@spinajs/telemetry`) | `@Autoinject(Metrics)` | When the controller is built |
-| `PromMetricSink`, telemetry HTTP middleware | `DI.get(Metrics) ?? DI.resolve(Metrics)` | Lazily, on the first measurement or request |
-| `ormMetrics()` (`@spinajs/orm`), `socketMetrics()` (`@spinajs/http-socket`) | `DI.get(Metrics) ?? DI.resolve(Metrics)`, inside `try`/`catch` returning `null` | Lazily, on the first probe tick or command |
+| `PromMetricSink`, `TelemetryMiddleware` (`@spinajs/telemetry`) | `@Autoinject(Metrics)` | When the sink or the middleware is built |
+| `ormMetrics()` (`@spinajs/orm`), `socketMetrics()` (`@spinajs/http-socket`), `schedulerMetrics()` (`@spinajs/scheduler`) | `DI.get(Metrics) ?? DI.resolve(Metrics)`, inside `try`/`catch` returning `null` | Lazily, on the first probe tick, command or run |
 
 ## Important behaviour
 
@@ -155,7 +155,7 @@ void loginFailuresAreCounted();
 
 ## Related
 
-- [Metric definitions](02-metric-definitions.md): what `defineMetrics()` builds and its rebuild rule.
+- [Metric definitions](02-metric-definitions.md): what `defineMetrics()` builds, and what a second call returns.
 - [Custom metrics service](03-custom-metrics-service.md): replacing or extending this service.
 - [`@spinajs/telemetry`](../telemetry/README.md): the `GET /metrics` endpoint and `telemetry.collectDefaultMetrics`.
 - [Lifetimes](../di/04-lifetimes.md): how the singleton is cached.

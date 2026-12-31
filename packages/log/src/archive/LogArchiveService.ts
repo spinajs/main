@@ -1,6 +1,7 @@
-import { AsyncService, Class, DI, Injectable, NewInstance, ResolveException } from "@spinajs/di";
+import { AsyncService, DI, Injectable, NewInstance } from "@spinajs/di";
 import { Logger, Log } from "@spinajs/log-common";
 import { DateTime } from "luxon";
+import { escapeRegExp } from "@spinajs/util";
 import { parse, posix } from "path";
 import { LogArchiveStrategy } from "./archive-strategy.js";
 import { LogRetentionStrategy } from "./retention-strategy.js";
@@ -29,25 +30,15 @@ export class LogArchiveService extends AsyncService {
   protected RetentionStrategies: LogRetentionStrategy[] = [];
 
   /**
-   * Resolves the configured rotation + retention strategies by class name.
-   * Follows the fs temp-provider mechanism: look the class up in the DI
-   * registry by name, then resolve an instance.
-   */
-  public async resolve(): Promise<void> {
-    await super.resolve();
-  }
-
-  /**
    * Wires strategies for the given context and starts the rotation schedule.
    */
   public async start(ctx: ILogArchiveContext): Promise<void> {
-    // archiveStrategy / retentionStrategies are populated from the logger.file
-    // config defaults ( see FileTarget.resolve ), so no inline fallback here -
-    // the config is the single source of truth for what runs.
-    this.ArchiveStrategy = this.resolveStrategy(LogArchiveStrategy, ctx.options.archiveStrategy as string);
+    this.ArchiveStrategy = await DI.RootContainer.resolveNamed(LogArchiveStrategy, ctx.options.archiveStrategy);
 
-    const retentionNames = ctx.options.retentionStrategies ?? [];
-    this.RetentionStrategies = retentionNames.map((n) => this.resolveStrategy(LogRetentionStrategy, n));
+    this.RetentionStrategies = [];
+    for (const name of ctx.options.retentionStrategies) {
+      this.RetentionStrategies.push(await DI.RootContainer.resolveNamed(LogRetentionStrategy, name));
+    }
 
     this.ArchiveStrategy.start(ctx);
   }
@@ -111,9 +102,8 @@ export class LogArchiveService extends AsyncService {
     }
 
     // cross-fs: rename to a temp name inside `fs`, then move into archiveFs
-    const stagingRel = `${ARCHIVE_PREFIX}${name}_${seq}${ext}`;
-    await ctx.fs.rename(ctx.activePath, stagingRel);
-    await ctx.fs.move(stagingRel, archiveRel, ctx.archiveFs);
+    await ctx.fs.rename(ctx.activePath, archiveName);
+    await ctx.fs.move(archiveName, archiveRel, ctx.archiveFs);
     return archiveRel;
   }
 
@@ -171,28 +161,4 @@ export class LogArchiveService extends AsyncService {
 
     return next;
   }
-
-  /**
-   * Resolves a strategy instance by class name, mirroring the fs temp-provider
-   * mechanism: look the class up in the DI registry by name, then resolve an
-   * instance ( `@NewInstance()` gives a fresh per-target instance ).
-   */
-  protected resolveStrategy<T>(base: Class<T>, className: string): T {
-    const types = DI.RootContainer.Registry.getTypes(base);
-    const type = types.find((x) => (x as { name: string }).name === className);
-
-    if (!type) {
-      const baseName = (base as { name: string }).name;
-      throw new ResolveException(
-        `Log archive strategy ${className} ( ${baseName} ) not registered, make sure it is imported and registered in DI container`
-      );
-    }
-
-    // strategies are plain ( non-async ) services, so resolve is synchronous
-    return DI.resolve(type as Class<T>) as T;
-  }
-}
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

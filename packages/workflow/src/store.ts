@@ -1,12 +1,13 @@
-import type { RowLease, RowLeaseTarget } from '@spinajs/durable';
+import { Autoinject, Injectable, NewInstance, SyncService } from '@spinajs/di';
+import { RowLease, type RowLeaseTarget } from '@spinajs/durable';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { WorkflowConnection } from './connection.js';
 import type { SerializedError, StepKind, StepMeta, StepStatus } from './contract.js';
 import { LeaseLostError } from './errors.js';
 import type { StepRow } from './journal.js';
 import { jsonColumn } from './models/converters.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
-import { scopedWorkflowDriver } from './sql.js';
 
 export interface StepWrite {
   instanceId: string;
@@ -28,8 +29,23 @@ export interface StepWrite {
  * Every write of an activation names its claim epoch. A replica whose claim was taken over matches no
  * row, so its late writes are discarded instead of overwriting the new owner's progress (semantic 5).
  */
-export class InstanceStore {
-  constructor(public readonly lease: RowLease, public readonly owner: string) {}
+@NewInstance()
+@Injectable()
+export class InstanceStore extends SyncService {
+  @Autoinject(WorkflowConnection)
+  public Connection: WorkflowConnection;
+
+  public lease: RowLease;
+
+  /** `owner`: the replica whose claims this store writes under. */
+  constructor(public readonly owner: string) {
+    super();
+  }
+
+  public resolve(): void {
+    this.lease = new RowLease(this.Connection.root);
+    super.resolve();
+  }
 
   public target(instanceId: string): RowLeaseTarget {
     return { table: '__workflow', key: { Id: instanceId } };
@@ -44,7 +60,7 @@ export class InstanceStore {
    * (a savepoint inside an open one), and the UPDATE's row lock keeps a new claim out until the commit.
    */
   public fenced<T>(instanceId: string, epoch: number, now: number, work: () => Promise<T>): Promise<T> {
-    return scopedWorkflowDriver().transaction(async () => {
+    return this.Connection.scoped.transaction(async () => {
       const r = await WorkflowInstanceModel.update({ UpdatedAt: now }).where(this.fence(instanceId, epoch));
       if (r.RowsAffected !== 1) throw new LeaseLostError(instanceId);
       return work();

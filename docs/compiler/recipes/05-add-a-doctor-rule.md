@@ -97,9 +97,10 @@ Everything a rule can check is in the manifest: services and their injections, c
 
 ## Variations
 
+- **Ship the rule with a package.** When several apps need the rule, put it into `doctorRules` of a compiler plugin. `spinajs doctor` then runs it in every app that allows the plugin, and needs no script. See [Compiler plugins](../06-compiler-plugins.md#doctor-rules).
 - **Only your rules.** Pass your own list, `runDoctor(manifest, ctx, [adminRoutesCheckAccess])`, and keep `spinajs doctor` for the built-in ones.
 - **Rules that read configuration.** Pass the merged configuration as `createDoctorContext(manifest, { cwd, config })`; inside a rule read it from `ctx.config`. Built-in rules that `spinajs doctor --config` turns on use the same field.
-- **Fail on warnings.** Check `summarize(diagnostics).warning` too, as `spinajs doctor --fail-on warning` does.
+- **Fail on warnings.** Check `summarize(diagnostics, ownFinding(manifest, ctx.ownPackages)).warning` too. `ownFinding` leaves out the warnings of installed packages, as `spinajs doctor --fail-on warning` does.
 
 ## Pitfalls
 

@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { isValidDate } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DbMfaStore, identityKey, parseIdentityKey, readInstant } from '@spinajs/authn-orm';
@@ -20,10 +21,8 @@ import { CHALLENGE_ID_MAX, checkedChallenge, checkedCounter, checkedCredential, 
 const PURGE_EVERY = 64;
 const PURGE_BATCH = 500;
 
-const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
-
 function utc(at: Date, what: string): DateTime {
-  if (!(at instanceof Date) || !Number.isFinite(at.getTime())) throw new InvalidArgument(`${what} must be a valid date`);
+  if (!isValidDate(at)) throw new InvalidArgument(`${what} must be a valid date`);
   return DateTime.fromMillis(at.getTime(), { zone: 'utc' });
 }
 
@@ -74,7 +73,7 @@ export class DbWebAuthnCredentialStore extends WebAuthnCredentialStore {
     const identity = identityKey(row.identity);
     try {
       await AuthnWebauthnCredential.insert({
-        id_hash: sha256hex(row.credentialId),
+        id_hash: sha256(row.credentialId),
         credential_id: row.credentialId,
         identity,
         public_key: Buffer.from(row.publicKey).toString('base64url'),
@@ -92,7 +91,7 @@ export class DbWebAuthnCredentialStore extends WebAuthnCredentialStore {
 
   async get(credentialId: string): Promise<WebAuthnCredential | null> {
     if (typeof credentialId !== 'string' || credentialId === '') return null;
-    const rows = await AuthnWebauthnCredential.query().columns(COLUMNS).where('id_hash', sha256hex(credentialId));
+    const rows = await AuthnWebauthnCredential.query().columns(COLUMNS).where('id_hash', sha256(credentialId));
     const r = rows.find((x) => x.credential_id === credentialId);
     return r ? credentialOf(r) : null;
   }
@@ -108,13 +107,13 @@ export class DbWebAuthnCredentialStore extends WebAuthnCredentialStore {
     checkedCounter(expected, 'expected');
     checkedCounter(next, 'next');
     const when = utc(at, 'DbWebAuthnCredentialStore.advance: at');
-    return (await AuthnWebauthnCredential.update({ counter: next, last_used_at: when }).where('id_hash', sha256hex(credentialId)).where('counter', expected)).RowsAffected === 1;
+    return (await AuthnWebauthnCredential.update({ counter: next, last_used_at: when }).where('id_hash', sha256(credentialId)).where('counter', expected)).RowsAffected === 1;
   }
 
   async remove(id: IdentityRef, credentialId: string): Promise<boolean> {
     const identity = identityKey(id);
     if (typeof credentialId !== 'string' || credentialId === '') return false;
-    return (await AuthnWebauthnCredential.destroy().where('id_hash', sha256hex(credentialId)).where('identity', identity)).RowsAffected === 1;
+    return (await AuthnWebauthnCredential.destroy().where('id_hash', sha256(credentialId)).where('identity', identity)).RowsAffected === 1;
   }
 }
 

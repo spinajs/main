@@ -7,7 +7,7 @@ import { SelectQueryBuilder } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import { TransparencyViolation } from '@spinajs/testing-orm/cache-transparency';
 import type { CacheTransparencySubject } from '@spinajs/testing-orm/cache-transparency';
-import { CacheOpaqueStatement, CacheUntrackedTable, planStatement, registerCacheable, statementKey } from '../../src/index.js';
+import { CacheOpaqueStatement, CacheUntrackedTable, SelectCachePlanner, registerCacheable, statementKey } from '../../src/index.js';
 
 /** `cache.*` of every transparency app: no tail poll runs on a timer. */
 export const TRANSPARENCY_CACHE = { orm: { tagLog: { pollMs: 3_600_000 } } };
@@ -35,7 +35,7 @@ export function cacheOrmSubject(): CacheTransparencySubject {
     wrap: async (query, ttl) => {
       const marked = query.cache({ ttl });
       if (!(marked instanceof SelectQueryBuilder)) throw new InvalidArgument('cacheOrmSubject: wrap() reads select builders');
-      const plan = planStatement(marked);
+      const plan = DI.resolve(SelectCachePlanner).plan(marked);
       if (plan === undefined) throw new InvalidArgument('cacheOrmSubject: a wrapped read must ask for the cache');
       // As plan C's port: inside a transaction the read may see the transaction's own writes, whose bumps wait for the commit.
       if (marked.Driver.Transactions.InScope !== undefined) {

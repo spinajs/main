@@ -1,10 +1,12 @@
 import 'mocha';
+import { createHash } from 'crypto';
 import { once } from 'events';
 import { mkdtempSync, rmSync } from 'fs';
 import { writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { PassThrough, Readable } from 'stream';
+import { DateTime } from 'luxon';
 import sinon from 'sinon';
 import { expect } from 'chai';
 import {
@@ -23,7 +25,7 @@ import { IOFail, ResourceDuplicated } from '@spinajs/exceptions';
 
 import './common.js';
 import { fsS3 } from './../src/index.js';
-import { LOCALSTACK, atomicBackend, bucketProvider, dropBucket, quiet, requireLocalstack, writeAll } from './backends.js';
+import { newProvider, LOCALSTACK, atomicBackend, bucketProvider, dropBucket, quiet, requireLocalstack, writeAll } from './backends.js';
 
 const SMALL = Buffer.from('small body');
 // over lib-storage's 5 MiB part size: written as a multipart upload
@@ -43,10 +45,17 @@ function stubbed(reply: (command: unknown) => unknown, logger: unknown = quiet) 
     return new Promise((resolve) => resolve(reply(command)));
   });
   Object.defineProperty(client, 'send', { value: send });
-  const s3 = new fsS3({ name: 's3-ws-unit', bucket: 'b' });
+  const s3 = newProvider({ name: 's3-ws-unit', bucket: 'b' });
   Object.defineProperty(s3, 'S3', { value: client });
   Object.defineProperty(s3, 'Logger', { value: logger });
   return { s3, sent };
+}
+
+async function localFile(dir: string, name: string, content: Buffer): Promise<string> {
+  const path = join(dir, name);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp path of this test
+  await writeFile(path, content);
+  return path;
 }
 
 const refused = (status: number) => () => {
@@ -191,14 +200,69 @@ describe('fs s3 exclusive multipart refusal, abort failing (no server)', functio
 
   it('upload: still ResourceDuplicated, and an AbortMultipartUpload was sent', async () => {
     const { s3, sent } = stubbed(multipartRefusedThenAbortFails);
-    const src = join(dir, 'big.bin');
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp path of this test
-    await writeFile(src, BIG);
+    const src = await localFile(dir, 'big.bin', BIG);
     const doUpload = (s3 as unknown as { doUpload(src: string, dest: string, options: { exclusive: boolean }): Promise<void> }).doUpload.bind(s3);
 
     await expect(doUpload(src, 'taken.bin', { exclusive: true })).to.be.rejectedWith(ResourceDuplicated);
 
     expect(sent.filter((c) => c instanceof AbortMultipartUploadCommand)).to.have.length(1);
+  });
+});
+
+describe('fs s3 stored content hash (no server)', () => {
+  let dir: string;
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), 'fs-s3-hash-'));
+  });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => sinon.restore());
+
+  const metadata = (sent: Command[]) => sent.find((c) => c instanceof PutObjectCommand)?.input.Metadata;
+
+  it('write() stores the SHA-256 of the bytes it sends, and nothing else', async () => {
+    const { s3, sent } = stubbed(() => ({}));
+
+    await s3.write('a.txt', 'zażółć', 'utf16le');
+
+    expect(metadata(sent)).to.deep.equal({ hash: createHash('sha256').update(Buffer.from('zażółć', 'utf16le')).digest('hex') });
+  });
+
+  it('upload() stores the SHA-256 of the file and no MD5', async () => {
+    const { s3, sent } = stubbed(() => ({}));
+    const src = await localFile(dir, 'a.txt', SMALL);
+
+    await s3.upload(src, 'a.txt');
+
+    expect(metadata(sent)).to.include({ hash: createHash('sha256').update(SMALL).digest('hex') });
+    expect(metadata(sent)).to.not.have.property('md5');
+  });
+
+  it('upload() stores the known file info fields, and metadata() reads them back', async () => {
+    const date = DateTime.fromISO('2026-01-02T03:04:05.000Z');
+    const numbers = { FileSize: 10, Width: 1920, Height: 1080, Duration: 2.5, FrameCount: 60, FrameRate: 24, AudioChannels: 2, Bitrate: 128, WordCount: 3, LineCount: 0 };
+    const texts = { MimeType: 'video/mp4', Encoding: 'utf-8', Codec: 'h264' };
+    const dates = { AccessDate: date, CreationDate: date, ModificationDate: date };
+    const { s3, sent } = stubbed(() => ({ Metadata: Object.fromEntries(Object.entries(metadata(sent) ?? {}).map(([key, value]) => [key.toLowerCase(), value])) }));
+    Object.defineProperty(s3, 'FileInfo', { value: { getInfo: async () => ({ ...numbers, ...texts, ...dates, Make: 'a raw tag', Raw: {} }) } });
+    const src = await localFile(dir, 'b.mp4', SMALL);
+
+    await s3.upload(src, 'b.mp4');
+
+    const all = Object.entries({ ...numbers, ...texts, ...dates });
+    expect(metadata(sent)).to.deep.equal({ ...Object.fromEntries(all.map(([key, value]) => [key, String(value)])), hash: createHash('sha256').update(SMALL).digest('hex') });
+    const info = await s3.metadata('b.mp4');
+    expect(info).to.include({ ...numbers, ...texts });
+    expect(info.CreationDate?.toMillis()).to.equal(date.toMillis());
+  });
+
+  it('upload() leaves out file info fields without a value', async () => {
+    const { s3, sent } = stubbed(() => ({}));
+    Object.defineProperty(s3, 'FileInfo', { value: { getInfo: async () => ({ FileSize: 10, Width: undefined, Codec: null }) } });
+    const src = await localFile(dir, 'c.bin', SMALL);
+
+    await s3.upload(src, 'c.bin');
+
+    expect(Object.keys(metadata(sent) ?? {})).to.deep.equal(['FileSize', 'hash']);
   });
 });
 

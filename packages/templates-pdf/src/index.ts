@@ -4,6 +4,8 @@ import { TemplateRenderer } from '@spinajs/templates';
 import { Config } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 
+export * from './schemas/pdf.configuration.js';
+
 @Injectable(TemplateRenderer)
 @PerInstanceCheck()
 export class PdfRenderer extends PuppeteerRenderer {
@@ -31,7 +33,7 @@ export class PdfRenderer extends PuppeteerRenderer {
 
   protected async performRender(page: Page, filePath: string): Promise<void> {
     await page.pdf({
-      ...this.Options?.options,
+      ...this.Options.options,
       ...this.pdfOptions,
       path: filePath,
     });

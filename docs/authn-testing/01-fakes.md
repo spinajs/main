@@ -61,7 +61,7 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 ### `MemoryPasswordCredentialStore` and the fake hash
 
 - `set(id, hash, expected?)`: with `expected` undefined it writes and answers `true`. With `expected` (or `null` for "no password") it writes only when the stored value still equals it, and answers whether it wrote.
-- `fakeHash(password)` gives `'fake$' + sha256hex(password)`; `fakeVerify(hash, password)` compares in constant time. `FAKE_DUMMY_HASH` is the hash `FakeStrategy.password` verifies against for an unknown login, so unknown and known logins cost the same.
+- `fakeHash(password)` gives `'fake$' + sha256(password)`; `fakeVerify(hash, password)` compares in constant time. `FAKE_DUMMY_HASH` is the hash `FakeStrategy.password` verifies against for an unknown login, so unknown and known logins cost the same.
 - These hashes exist for tests only; they are not argon2.
 
 ### `MemorySecretStore`

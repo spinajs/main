@@ -9,6 +9,12 @@ const SLIDING = { service: 'SlidingExpiration', ttl: 60 };
 
 const session = (over: Partial<ISession>) => new Session({ Subject: user('u-1'), State: 'active', Expiration: DateTime.now().plus({ minutes: 10 }), Data: new Map<string, unknown>(), ...over });
 
+function dropTable(): void {
+  fake.tableExists = false;
+  fake.ttlAttribute = undefined;
+  fake.items.clear();
+}
+
 describe('dynamodb session provider: 3.0 item layout', function () {
   this.timeout(15000);
 
@@ -74,15 +80,23 @@ describe('dynamodb session provider: 3.0 item layout', function () {
   });
 
   it('resolve() creates the table keyed by SessionId with TTL on Expiration when it is missing, and leaves an existing table alone', async () => {
-    fake.tableExists = false;
-    fake.items.clear();
+    dropTable();
 
     await bootStore({ expiration: SLIDING });
     expect(fake.tableExists).to.be.true;
     expect(fake.ttlAttribute).to.equal('Expiration');
+    expect(fake.sent.find((s) => s.command === 'CreateTableCommand')?.input).to.include({ TableName: 'rbac_sessions', BillingMode: 'PAY_PER_REQUEST' });
 
     await bootStore({ expiration: SLIDING });
     expect(fake.sent.map((s) => s.command)).to.deep.equal(['DescribeTableCommand', 'DescribeTimeToLiveCommand']);
+  });
+
+  it('resolve() sends nothing when createTable is false', async () => {
+    dropTable();
+
+    await bootStore({ expiration: SLIDING, aws: { createTable: false } });
+
+    expect(fake.sent).to.deep.equal([]);
   });
 
   it('resolve() enables TTL on an existing table that has none', async () => {

@@ -40,7 +40,7 @@ export default {
     targets: [
       { name: 'Console', type: 'ConsoleTarget' },
       // Only this target drops debug noise.
-      { name: 'Audit', type: 'FileTarget', options: { path: 'audit.log' }, filters: [{ type: 'LevelFilter', level: 'info' }] },
+      { name: 'Audit', type: 'FileTarget', options: { path: 'audit.log' }, filters: [{ type: 'LevelFilter', min: 'info' }] },
     ],
     rules: [{ name: '*', level: 'debug', target: ['Console', 'Audit'] }],
   },
@@ -134,7 +134,7 @@ console.log(filter.apply(refused('10.0.0.6:5432')) !== null); // false: counted 
 - Logger-level filters change the entry every target gets. Target-level filters work on a shallow copy, so a changed `message` stays with that target; nested objects are still shared.
 - `WhenRepeatedFilter` has no timer. A suppressed count is reported only when the same key is logged again after the window; if it never repeats, the count is never written.
 - `WhenRepeatedFilter` keys on the formatted message. Messages with changing values (`Retry 1`, `Retry 2`) never repeat; override `keyOf()` or log the value as a field.
-- A spec `type` with no registration is not reported at config load or logger resolve: DI returns `null` for an unknown string key, and the logger throws a `TypeError` on its first write. Import the module that registers the filter before the first logger resolves.
+- A spec `type` with no registration is not reported at config load. The first resolve of a logger that uses it, or `addTarget()`, throws `InvalidOption`. Import the module that registers the filter before the first logger resolves.
 
 ## Best practices
 

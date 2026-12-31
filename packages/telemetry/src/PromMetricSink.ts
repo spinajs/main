@@ -1,4 +1,4 @@
-import { Singleton, Injectable, DI } from "@spinajs/di";
+import { Autoinject, Singleton, Injectable } from "@spinajs/di";
 import { PerfSink, IPerfMetric, IPerfRollup } from "@spinajs/log";
 import { Counter, Histogram } from "prom-client";
 import { Metrics, MetricMap } from "./metrics.js";
@@ -19,7 +19,9 @@ export const PERF_DURATION_BUCKETS_MS = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 
 @Singleton()
 @Injectable(PerfSink)
 export class PromMetricSink extends PerfSink {
+  @Autoinject(Metrics)
   protected metrics!: Metrics;
+
   protected duration!: Histogram<string>;
   protected events!: Counter<string>;
   protected scopeTotal!: Histogram<string>;
@@ -27,7 +29,6 @@ export class PromMetricSink extends PerfSink {
 
   private ensure(): void {
     if (this.defined) return;
-    this.metrics = DI.get(Metrics) ?? DI.resolve(Metrics);
     const map: MetricMap = this.metrics.defineMetrics("perf", [
       { name: "span_duration_ms", help: "Perf span duration in ms", type: "histogram", labelNames: ["name"], buckets: PERF_DURATION_BUCKETS_MS },
       { name: "events_total", help: "Perf counter/value events", type: "counter", labelNames: ["name"] },

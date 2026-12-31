@@ -3,20 +3,18 @@ import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { RelationType } from './interfaces.js';
 import type { IRelationDescriptor, IModelDescriptor, ForwardRefFunction, ISelectQueryBuilder, IColumnDescriptor } from './interfaces.js';
 import { JoinStatement } from './statements.js';
-import { DI, NewInstance, Inject, Container } from '@spinajs/di';
+import { NewInstance, Inject, Container } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 
 import { BelongsToPopulateDataMiddleware, BelongsToRelationRecursiveMiddleware, BelongsToRelationResultTransformMiddleware, DiscriminationMapMiddleware, HasManyRelationMiddleware, HasManyToManyRelationMiddleware, QueryRelationMiddleware, VirtualRelationMiddleware } from './middlewares.js';
 import type { ModelBase } from './model.js';
-import type { Orm } from './orm.js';
-import { Orm as OrmClass } from './orm.js';
 import type { OrmDriver } from './driver.js';
 import type _ from 'lodash';
 import { JoinMethod } from './enums.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { registerRelation } from './relation-registry.js';
 import { whereVisible, whereVisibleOn } from './visibility.js';
-import { ORM_CONNECTION } from './tokens.js';
+import { modelDriver } from './model-driver.js';
 import type { BuilderExecution } from './extensions.js';
 
 
@@ -139,14 +137,6 @@ export abstract class NativeOrmRelation extends OrmRelation {
   protected _separator: string;
   protected _driver: OrmDriver;
 
-  public get Name() {
-    return this._description.Name;
-  }
-
-  public get Descriptor() {
-    return this._description;
-  }
-
   /** The query that selects the related rows: merged into the owning select for a to-one relation, run on its own otherwise. */
   public get RelationQuery(): ISelectQueryBuilder {
     return this._relationQuery;
@@ -173,11 +163,11 @@ export abstract class NativeOrmRelation extends OrmRelation {
     return alias;
   }
 
-  constructor(protected _container: Container, protected _query: ISelectQueryBuilder, protected _description: IRelationDescriptor, public parentRelation?: NativeOrmRelation) {
+  constructor(_container: Container, _query: ISelectQueryBuilder, _description: IRelationDescriptor, parentRelation?: NativeOrmRelation) {
     super(_container, _query, _description, parentRelation);
     this._targetModel = this._description.TargetModel;
     this._targetModelDescriptor = _paramCheck(() => extractModelDescriptor(this._targetModel), `Model ${this._targetModel?.name} does not have model descriptor set`);
-    this._driver = _paramCheck(() => DI.resolve(ORM_CONNECTION, [this._targetModelDescriptor.Connection, this._description.TargetModel]), `Connection ${this._targetModelDescriptor.Connection} is not set in configuration file`);
+    this._driver = modelDriver(this._description.TargetModel);
     const execution = this.relationQueryExecution();
     this._relationQuery = this._container.resolve('SelectQueryBuilder', [this._driver, this._targetModel, this, true, execution]);
     // A relation merged into the owner's select is a LEFT JOIN: in WHERE the filter would drop an owner whose target is deleted.
@@ -191,8 +181,6 @@ export abstract class NativeOrmRelation extends OrmRelation {
       this._relationQuery.database(this._driver.Options.Database);
     }
   }
-
-  public abstract compile(): void;
 
   /** How this relation's query reaches the database. A relation that folds its query into another builder overrides it. */
   protected relationQueryExecution(): BuilderExecution {
@@ -387,7 +375,7 @@ export class VirtualRelation extends OrmRelation {
       return;
     }
 
-    this._query.attachMiddleware(new VirtualRelationMiddleware(this._relationCallback!, this._description.Callback!, this._description.Mapper!, this._description));
+    this._query.attachMiddleware(new VirtualRelationMiddleware(this._relationCallback!, this._description));
 
     this._compiled = true;
   }
@@ -419,15 +407,15 @@ export class OneToManyRelation extends NativeOrmRelation {
 
     this._relationQuery.Relations.forEach((r) => r.compile());
 
-    this._query.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
-    this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description, ''));
+    this._relationQuery.attachMiddleware(new DiscriminationMapMiddleware(this._targetModelDescriptor));
+    this._query.attachMiddleware(new HasManyRelationMiddleware(this._relationQuery, this._description));
 
     this._compiled = true;
   }
 }
 
 @NewInstance()
-@Inject(Container, OrmClass)
+@Inject(Container)
 export class ManyToManyRelation extends NativeOrmRelation {
   protected _joinModel: Constructor<ModelBase>;
   protected _joinModelDescriptor: IModelDescriptor;
@@ -450,21 +438,17 @@ export class ManyToManyRelation extends NativeOrmRelation {
     return copy;
   }
 
-  constructor(_container: Container, protected _orm: Orm, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
+  constructor(_container: Container, _query: ISelectQueryBuilder<any>, _description: IRelationDescriptor, _parentRelation?: NativeOrmRelation) {
     super(_container, _query, _description, _parentRelation);
 
-    this._joinModel = this._orm.Models.find((m) => m.name === this._description.JunctionModel?.name)?.type ?? undefined;
+    this._joinModel = this._description.JunctionModel!;
+    this._joinModelDescriptor = _paramCheck(() => extractModelDescriptor(this._joinModel), `Model ${this._joinModel.name} does not have model descriptor set`);
 
+    const driver = modelDriver(this._joinModel);
 
-    if (this._joinModel === undefined) {
-      throw new InvalidOperation(`model ${this._description.JunctionModel} not exists in orm module`);
-    }
-
-    this._joinModelDescriptor = extractModelDescriptor(this._joinModel)!;
-
-    const driver = DI.resolve(ORM_CONNECTION, [this._joinModelDescriptor.Connection, this._joinModel]);
-    if (!driver) {
-      throw new InvalidOperation(`model ${this._joinModelDescriptor.Name} have invalid connection ${this._joinModelDescriptor.Connection}`);
+    // Set by the Orm for each model it registered; without it the junction's columns were never read.
+    if (!this._joinModelDescriptor.Driver) {
+      throw new InvalidOperation(`junction model ${this._joinModel.name} of relation ${_description.Name} is not registered in the Orm; import its file before the Orm is resolved`);
     }
 
     const cnt = driver.Container;
@@ -516,13 +500,14 @@ export class ManyToManyRelation extends NativeOrmRelation {
       return;
     }
 
-    this._joinQuery.join(this._description.JoinMode === 'RightJoin' ? JoinMethod.RIGHT : JoinMethod.LEFT,
+    // A link whose target row is gone is no member.
+    this._joinQuery.join(JoinMethod.INNER,
       {
         joinTable: this._targetModelDescriptor.TableName,
         joinTableAlias: this.Alias,
         sourceTablePrimaryKey: this._description.JunctionModelTargetModelFKey_Name,
         joinTableDatabase: this._targetModelDescriptor.Driver?.Options.Database,
-        joinTableForeignKey: this._description.PrimaryKey,
+        joinTableForeignKey: this._description.ForeignKey,
         joinTableDriver: this._targetModelDescriptor.Driver!,
         relation: this._description,
       }

@@ -18,8 +18,7 @@ Let anyone add a feature by dropping a class file into a folder. `@ResolveFromFi
 
 1. Add the folder to a `system.dirs.*` key in a config file of your app. Use absolute paths. Config files concatenate `system.dirs.*` arrays, so a package can add its own folder to the same key.
 
-```ts
-// src/config/export.ts
+```ts title="src/config/export.ts"
 import { join, resolve } from 'path';
 
 export default {
@@ -33,8 +32,7 @@ export default {
 
 2. Put one class per file in that folder. A plugin is a normal class: it can use `@Autoinject`, `@Config` and a lifetime decorator.
 
-```ts
-// src/export-formats/CsvExportFormat.ts
+```ts title="src/export-formats/CsvExportFormat.ts"
 import { ExportFormat } from '../export/ExportFormat.js';
 
 export class CsvExportFormat extends ExportFormat {
@@ -91,10 +89,10 @@ void main();
 
 ## How it works
 
-- The decorator replaces the property with a getter. The first read starts the scan and caches its `Promise`; every later read returns the same `Promise`.
-- The scan reads the key from `DI.get(Configuration)`, drops duplicate and missing directories (a missing one is logged at `warn`), and globs each one with the filter. `SCAN_GLOB` is `'/**/!(*.d).{ts,js}'`: every `.ts` and `.js` file at any depth, without `.d.ts`.
+- The decorator replaces the property with a getter. The first read starts the scan and caches its `Promise`; every later read returns the same `Promise`, unless the scan failed.
+- The scan reads the key from `DI.get(Configuration)`, drops duplicate and missing directories (a missing one is logged at `warn`, inside `node_modules` at `debug`), and globs each one with the filter. `SCAN_GLOB` is `'/**/!(*.d).{ts,js}'`: every `.ts` and `.js` file at any depth, without `.d.ts`.
 - Each file is imported through `DI.__spinajs_require__`, and every exported class becomes a `ClassInfo` with `file`, `name`, `type` and `instance`. Constants and arrow functions are skipped.
-- `@ResolveFromFiles` fills `instance` with `DI.resolve(type)` from the root container, and awaits it when the class extends `AsyncService`. A class that fails to resolve is logged at `error` and left out.
+- `@ResolveFromFiles` fills `instance` with `DI.resolve(type)` from the root container after all files are imported. Classes that extend `AsyncService` start together, and the list is ready when the last one is. A class that fails to resolve is logged at `error` and left out.
 
 See [Loading classes from directories](../01-loading-classes-from-directories.md) for the full flow and [Choosing and resolving scanned classes](../02-choosing-and-resolving-scanned-classes.md) for what `instance` holds.
 
@@ -113,10 +111,11 @@ const format = (await DI.resolve(entry.type)) as ExportFormat;
 - **Plugins with asynchronous start-up.** Make the plugin extend `AsyncService` and do its I/O in `resolve()`. `@ResolveFromFiles` awaits it, so `instance` is ready when the list arrives.
 - **One class per file, picked by name.** A third argument `typeMatcher(fileName, exportKey)` returns the export name to use, eg. `` (file) => `${file}Format` ``. Other exports of the file are ignored. See [Type matcher](../02-choosing-and-resolving-scanned-classes.md#type-matcher).
 - **Only import the files.** When the files register themselves with class decorators, await a `@ListFromFiles` property and ignore the result. `ScheduleRegistry` in `@spinajs/scheduler` loads `system.dirs.schedules` this way, so every `@Schedule` decorator runs.
-- **Framework keys follow the manifest.** For `system.dirs.controllers`, `socketControllers`, `schedules`, `cli` and `migrations`, a scan without a `typeMatcher` lists the matching manifest section instead of globbing when `system.manifest.mode` is `prefer` or `require` and a manifest is loaded. A fourth argument `{ manifest: 'commands' }` picks a section for another key that lists the same classes. See [Runtime modes](../../manifest/README.md#runtime-modes).
+- **Framework keys follow the manifest.** For `system.dirs.controllers`, `socketControllers`, `schedules`, `cli` and `migrations`, a scan without a `typeMatcher` lists the matching manifest section instead of globbing when `system.manifest.mode` is `prefer` or `require` and a manifest is loaded. A fourth argument `{ manifest: 'commands' }` picks a section for another key that lists the same classes. See [Listing from a manifest](../07-listing-from-a-manifest.md).
 
 ## Pitfalls
 
+- **One broken file breaks the list.** A plugin whose module throws on import, or imports a package that is not installed, rejects the whole property, and no class of the folder is resolved. The next read scans again. Only errors while a class is resolved are skipped.
 - **A field initializer throws.** The property has a getter and no setter, so `Formats: ClassInfo<ExportFormat>[] = []` fails at construction. Declare it with `!` only.
 - **`Configuration` not resolved yet.** The read rejects with `ReflectionException`. Read scanned properties after the app has booted, or `await DI.resolve(Configuration)` first.
 - **Every exported class is resolved.** A DTO exported next to the plugin becomes a DI singleton too. Move it to its own module, or pass a `typeMatcher`.

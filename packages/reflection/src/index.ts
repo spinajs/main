@@ -1,10 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import _ from 'lodash';
 import { Configuration } from '@spinajs/configuration-common';
-import { AsyncService, Class, ClassInfo, DI, IContainer } from '@spinajs/di';
+import { Class, ClassInfo, DI, IContainer } from '@spinajs/di';
 import { Exception } from '@spinajs/exceptions';
-import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
+import { _check_arg, _is_string, _non_empty, memoizeAsync } from '@spinajs/util';
 import { Log } from '@spinajs/log-common';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
 
@@ -46,7 +45,7 @@ async function loadGlob(configPath: string): Promise<typeof import('glob')> {
  *
  * The scanned dirs come from the root container's Configuration; the manifest and its effective mode from the
  * decorated instance's container lineage. The result is cached per decorated property and effective manifest
- * settings, so an app booted with another mode lists again.
+ * settings, so an app booted with another mode lists again. A failed listing is not cached.
  */
 export function ResolveFromFiles(filter: string, configPath: string, typeMatcher?: (fileName: string, exportName: string) => string, options: ListOptions = {}) {
   return _listOrResolveFromFiles(filter, configPath, false, typeMatcher, options);
@@ -90,13 +89,7 @@ function _listOrResolveFromFiles(
         cache.set(settingsKey, byManifest);
       }
       const manifestKey = manifestOf(container) ?? NO_SETTINGS;
-      let instances = byManifest.get(manifestKey);
-      if (!instances) {
-        instances = _loadInstances(owner);
-        byManifest.set(manifestKey, instances);
-      }
-
-      return instances;
+      return memoizeAsync(byManifest, manifestKey, () => _loadInstances(owner));
     };
 
     Object.defineProperty(target, propertyKey, {
@@ -116,12 +109,14 @@ function _listOrResolveFromFiles(
       // tsconfig reference cycle, so fall back to the pre-logger proxy
       const logger = DI.check(Log) ? DI.resolve(Log, ['reflection']) : DI.resolve(InternalLoggerProxy, ['reflection']);
 
+      const resolved = (listed: Array<ClassInfo<any>>) =>
+        noResolve ? listed : resolveListed(listed, (err, ci) => logger.error({ error: err, type: ci.name, file: ci.file }, 'Cannot resolve type ${type} from file ${file}'));
+
       const section = options.manifest ?? (typeMatcher ? undefined : MANIFEST_SECTIONS[configPath]);
       if (section) {
-        const container = owner ?? DI.RootContainer;
-        const listed = await listFromManifest(container, section);
+        const listed = await listFromManifest(owner ?? DI.RootContainer, section);
         if (listed) {
-          return noResolve ? listed : resolveListed(listed, (err, ci) => logger.error({ error: err, type: ci.name, file: ci.file }, 'Cannot resolve type ${type} from file ${file}'));
+          return resolved(listed);
         }
       }
 
@@ -137,10 +132,8 @@ function _listOrResolveFromFiles(
 
       const glob = await loadGlob(configPath);
 
-      // eslint-disable -next-line @typescript-eslint/await-thenable
-      const fPromises = _.uniq(directories)
+      const fPromises = [...new Set(directories)]
         .filter((d: string) => {
-          /* eslint-disable */
           const exists = fs.existsSync(path.normalize(d));
           if (!exists) {
             if (isInstalledPackageDir(d)) {
@@ -149,23 +142,28 @@ function _listOrResolveFromFiles(
               logger.warn({ directory: d }, 'Directory ${directory} not exists');
             }
           }
-          return exists;
+          return exists && fs.statSync(d).isDirectory();
         })
-        .flatMap((d: string) => glob.sync(path.join(d, filter).replace(/\\/g, '/')))
+        .flatMap((d: string) => glob.sync(path.join('.', filter).replace(/\\/g, '/'), { cwd: d, absolute: true }))
         .flatMap((f: string) => {
           logger.trace({ file: f }, 'Loading file ${file}');
 
-          return DI.__spinajs_require__(f).then((loaded: any) => {
+          const load = DI.__spinajs_require__(f).catch((err: unknown) => {
+            throw new ReflectionException(`Cannot load file ${f}: ${err instanceof Error ? err.message : String(err)}`, err);
+          });
+
+          return load.then((module) => {
+            const loaded = module as Record<string, unknown> | (Class<unknown> & { name: string });
             // __spinajs_require__ unwraps a default export to the class itself
-            const fTypes = typeof loaded === 'function' ? { [loaded.name]: loaded } : loaded;
+            const fTypes: Record<string, unknown> = typeof loaded === 'function' ? { [loaded.name]: loaded } : loaded;
             const _k = Object.keys(fTypes);
             if (_k.length === 0) {
               logger.warn({ file: f }, 'File ${file} does not contain any exported type !');
-              return null;
+              return [];
             }
 
             const seen = new Set<unknown>();
-            const found: Array<Promise<ClassInfo<any> | null>> = [];
+            const found: Array<ClassInfo<any>> = [];
 
             for (const key of _k) {
               const nameToResolve = typeMatcher ? typeMatcher(path.parse(f).name, key) : key;
@@ -178,57 +176,14 @@ function _listOrResolveFromFiles(
               }
               seen.add(type);
 
-              if (noResolve) {
-                found.push(
-                  Promise.resolve({
-                    file: f,
-                    name: nameToResolve,
-                    instance: undefined,
-                    type,
-                  }),
-                );
-                continue;
-              }
-
-              try {
-                if (type.prototype instanceof AsyncService) {
-                  found.push(
-                    (DI.resolve(type) as any).then(
-                      (instance: any) => {
-                        return {
-                          file: f,
-                          instance,
-                          name: nameToResolve,
-                          type,
-                        };
-                      },
-                      (err: unknown) => {
-                        logger.error({ error: err, type: nameToResolve, file: f }, 'Cannot resolve type ${type} from file ${file}');
-                        return null;
-                      },
-                    ),
-                  );
-                  continue;
-                }
-
-                found.push(
-                  Promise.resolve({
-                    file: f,
-                    instance: DI.resolve(type),
-                    name: nameToResolve,
-                    type,
-                  }),
-                );
-              } catch (err) {
-                logger.error({ error: err, type: nameToResolve, file: f }, 'Cannot resolve type ${type} from file ${file}');
-              }
+              found.push({ file: f, name: nameToResolve, instance: undefined, type });
             }
 
-            return Promise.all(found);
+            return found;
           });
         });
 
-      return Promise.all(fPromises).then((x) => x.flat().filter((i) => i !== null && i !== undefined));
+      return resolved((await Promise.all(fPromises)).flat());
     }
   };
 }

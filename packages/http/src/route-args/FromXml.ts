@@ -1,5 +1,5 @@
 import { RouteArgs, IRouteArgsResult } from './RouteArgs.js';
-import { IRouteParameter, ParameterType, IRouteCall, IRoute, Request } from '../interfaces.js';
+import { IRouteParameter, IRouteCall, IRoute, Request } from '../interfaces.js';
 import { Injectable } from '@spinajs/di';
 import { BadRequest } from '@spinajs/exceptions';
 import type { X2jOptions } from 'fast-xml-parser';
@@ -19,10 +19,6 @@ const INVALID_XML_MESSAGE = 'request body is not valid XML';
  */
 @Injectable()
 export class FromXmlRouteArgs extends RouteArgs {
-  public get SupportedType(): ParameterType | string {
-    return ParameterType.FromXml;
-  }
-
   public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter<Partial<X2jOptions>>, req: Request, _res?: unknown, route?: IRoute): Promise<IRouteArgsResult> {
     const body = req.body;
 

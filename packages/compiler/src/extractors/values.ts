@@ -1,8 +1,9 @@
 import { ts } from '@spinajs/compiler-api';
 import type { ValueEntry } from '@spinajs/manifest';
-import type { Extractor } from '../context.js';
+import { isNamedClass, walk, type Extractor, type NamedClass } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';
 import type { ExtractorContext } from '../context.js';
+import { builtFileOf } from './built-file.js';
 import { classDeclarationOf, registerChainOf } from './register-chain.js';
 import { tokenKey } from './injections.js';
 import { conditionOf } from './conditions.js';
@@ -17,26 +18,12 @@ const STATUS_MEMBER = '_errorCode';
 
 const isStatusMember = (m: ts.ClassElement): m is ts.PropertyDeclaration => ts.isPropertyDeclaration(m) && ts.isIdentifier(m.name) && m.name.text === STATUS_MEMBER;
 
-const builtFiles = new Map<string, ts.SourceFile | undefined>();
-
-/** The JavaScript tsc wrote next to a declaration file, which has lost every initializer. */
-function builtFileOf(declarationFile: string): ts.SourceFile | undefined {
-  const path = declarationFile.replace(/\.d\.([mc]?)ts$/, '.$1js');
-  if (!builtFiles.has(path)) {
-    const text = path !== declarationFile ? ts.sys.readFile(path) : undefined;
-    builtFiles.set(path, text !== undefined ? ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS) : undefined);
-  }
-  return builtFiles.get(path);
-}
-
 /** A decorated class is emitted as a class expression, so both forms count. */
 function classNamed(file: ts.SourceFile, name: string): ts.ClassLikeDeclaration | undefined {
   const found: ts.ClassLikeDeclaration[] = [];
-  const visit = (node: ts.Node): void => {
+  walk(file, (node) => {
     if (ts.isClassLike(node) && node.name?.text === name) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return found.length === 1 ? found[0] : undefined;
 }
 
@@ -94,7 +81,7 @@ function responseStatusOf(type: ts.Type, ctx: ExtractorContext): number | undefi
   return undefined;
 }
 
-function handledExceptions(node: ts.ClassDeclaration & { name: ts.Identifier }, ctx: ExtractorContext, out: ValueEntry[]): void {
+function handledExceptions(node: NamedClass, ctx: ExtractorContext, out: ValueEntry[]): void {
   const decorator = findDecorator(node, 'HandleException');
   const arg = decorator?.args[0];
   if (!arg) return;
@@ -118,8 +105,8 @@ function handledExceptions(node: ts.ClassDeclaration & { name: ts.Identifier }, 
 
 export const extractValues: Extractor<ValueEntry> = (ctx, file) => {
   const out: ValueEntry[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isClassDeclaration(node) && node.name) handledExceptions(node as ts.ClassDeclaration & { name: ts.Identifier }, ctx, out);
+  walk(file, (node) => {
+    if (isNamedClass(node)) handledExceptions(node, ctx, out);
     if (ts.isExpressionStatement(node)) {
       const base = (): Pick<ValueEntry, 'condition' | 'source'> => {
         const condition = conditionOf(node, ctx);
@@ -139,8 +126,6 @@ export const extractValues: Extractor<ValueEntry> = (ctx, file) => {
         out.push({ token: '__configurationSchema__', kind: 'value', ...base() });
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return out;
 };

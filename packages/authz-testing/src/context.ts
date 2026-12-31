@@ -3,9 +3,10 @@ import type { Decision, DecisionRequest, EvaluationContext, ModelInitContext, Na
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
+import { TestConfiguration } from './host/support.js';
 import { FakePermissionRegistry, toPermissionDef } from './registry.js';
 import type { FakePermissionInput } from './registry.js';
-import { defaultAncestors, readPath } from './util.js';
+import { defaultAncestors } from './util.js';
 
 export class ThrowingConditionCompiler extends ConditionCompiler {
   async compile(): Promise<never> {
@@ -122,7 +123,7 @@ export function fakeEvaluationContext(opts: FakeEvaluationContextOptions = {}): 
 
 export interface FakeModelInitContextOptions {
   readonly domain?: string;
-  /** The model's config section (what `authz.<model>.*` holds); config(path) reads a dotted path in it. */
+  /** The model's config section (what `authz.<model>.*` holds); config(path) reads a dotted path in it, schema defaults included. */
   readonly config?: Readonly<Record<string, unknown>>;
   /** Registered permissions are added here when it is a FakePermissionRegistry. */
   readonly permissions?: PermissionRegistry | readonly FakePermissionInput[];
@@ -145,16 +146,16 @@ export function fakeModelInitContext(opts: FakeModelInitContextOptions = {}): Fa
   const permissions: PermissionDef[] = [];
   const nativeFilters: NativeFilter[] = [];
   const relations: RelationResolver[] = [];
-  const source = `model:${opts.model ?? 'fake'}`;
+  const model = opts.model ?? 'fake';
+  const source = `model:${model}`;
+  const configuration = new TestConfiguration();
+  configuration.set(['authz', model], opts.config ?? {});
 
   return {
     domain: opts.domain ?? 'root',
     container: opts.container ?? DI.RootContainer,
     permissions: registry,
-    config: <T>(path: string, dflt?: T): T => {
-      const v = readPath(opts.config ?? {}, path);
-      return (v === undefined ? dflt : v) as T;
-    },
+    config: <T>(path: string, dflt?: T): T => configuration.get<T>(['authz', model, ...path.split('.')], dflt),
     registerPermissions(defs) {
       for (const d of defs) {
         const def = toPermissionDef({ ...d, source }, source);

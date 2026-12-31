@@ -1,5 +1,6 @@
 import type { Condition } from '@spinajs/authz';
 import type { CaveatContext, CaveatParamType, OpaqueRef, PolicyIR, TypeName } from '@spinajs/authz-ir';
+import { isPlainObject } from '@spinajs/util';
 
 import { Unsupported, and, not, or } from './formula.js';
 import type { Formula, Term } from './formula.js';
@@ -28,9 +29,7 @@ const ORDER: Record<string, (a: Term, b: Term) => Formula> = {
   gt: (a, b) => compare('lt', b, a),
   gte: (a, b) => compare('le', b, a),
 };
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-const refOf = (operand: unknown): string | undefined => (isRecord(operand) && typeof operand.ref === 'string' ? operand.ref : undefined);
+const refOf = (operand: unknown): string | undefined => (isPlainObject(operand) && typeof operand.ref === 'string' ? operand.ref : undefined);
 
 /** The context variable of the principal's id. A model's value for it names the principal of the scenario; it is not a context value. */
 export const PRINCIPAL_ID = 'c:principal.id';
@@ -235,7 +234,7 @@ function infer(v: unknown): CaveatParamType {
 function set(out: Record<string, unknown>, path: readonly string[], value: unknown): void {
   let at = out;
   for (const s of path.slice(0, -1)) {
-    if (!isRecord(at[s])) at[s] = {};
+    if (!isPlainObject(at[s])) at[s] = {};
     at = at[s] as Record<string, unknown>;
   }
   at[path[path.length - 1]] = value;

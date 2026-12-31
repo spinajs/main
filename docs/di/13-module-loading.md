@@ -1,6 +1,6 @@
 # Module loading
 
-`DI.__spinajs_require__(path)` is the one place where SpinaJS loads a module by file path at runtime: configuration files, controllers, migrations, translations, classes found by `@spinajs/reflection`. It uses `import()`, or delegates to a loader you register, which is how bundled and browser builds load modules without a file system.
+`DI.__spinajs_require__(path)` is the one place where SpinaJS loads a module by file path at runtime: configuration files, controllers, migrations, translations, classes found by `@spinajs/reflection`. It uses `import()`, or delegates to a loader you register, which is how a bundled build loads modules without a file system.
 
 ## How it works
 
@@ -13,6 +13,7 @@
 | --- | --- |
 | `DI.__spinajs_require__(module: string): Promise<unknown>` | Loads a module by path or URL |
 | `DI.IModuleLoader` | `{ load(module: string): Promise<unknown> }`; exported inside the `DI` namespace only |
+| `DI.MODULE_LOADER` | The [typed token](16-typed-tokens.md) of the key `'__module_loader__'`: `DI.get(DI.MODULE_LOADER)` returns the loader, `asValue(DI.MODULE_LOADER.key)` registers one |
 
 ## Services and extension points
 
@@ -22,13 +23,13 @@
 
 ### A custom module loader
 
-Register a loader when modules cannot be loaded from disk: a bundle that maps paths to pre-imported modules, a browser build, a test that serves fixtures from memory. The loader receives the exact string the caller passed (a path or a `file://` URL) and returns what `require` would.
+Register a loader when modules cannot be loaded from disk: a bundle that maps paths to pre-imported modules, a test that serves fixtures from memory. The loader receives the exact string the caller passed (a path or a `file://` URL) and must return what callers expect: the module's `default` export when it has one, otherwise the module namespace.
 
 ```ts sample
 import { DI } from '@spinajs/di';
 
 // Modules the bundler imported statically, keyed by the path the framework asks for.
-const bundled: Record<string, unknown> = {
+const bundled: Record<string, { default?: unknown }> = {
   '/app/config/app.js': { default: { app: { name: 'billing' } } },
 };
 
@@ -38,16 +39,16 @@ class BundleLoader implements DI.IModuleLoader {
     if (!(key in bundled)) {
       throw new Error(`module ${key} is not in the bundle`);
     }
-    return bundled[key];
+    return bundled[key].default ?? bundled[key];
   }
 }
 
-DI.register(new BundleLoader()).asValue('__module_loader__');
+DI.register(new BundleLoader()).asValue(DI.MODULE_LOADER.key);
 
 async function main() {
   const config = await DI.__spinajs_require__('/app/config/app.js');
   console.log(config);
-  // { default: { app: { name: 'billing' } } }
+  // { app: { name: 'billing' } }
 }
 
 void main();
@@ -56,8 +57,9 @@ void main();
 ## Important behaviour
 
 - The loader is read from the **root** container on every call; registering it in a child has no effect.
-- A registered loader takes over completely: `import()` is not used, and the loader's result is returned as is, without unwrapping `default`.
-- `default` is unwrapped; a module without a default export returns its namespace object.
+- A registered loader takes over completely: `import()` is not used, and the loader's result is returned as is, without unwrapping `default`. A loader that returns the namespace of a config file with a default export gives `Configuration` one key, `default`.
+- The package imports `node:url`, so a browser bundle needs a polyfill for it, also with a loader registered.
+- Without a loader, `default` is unwrapped; a module without a default export returns its namespace object.
 - The loader is a value: `DI.clear()`, `DI.clearRegistry()` and `DI.uncache('__module_loader__')` remove it, `DI.clearCache()` and `DI.dispose()` keep it.
 
 ## Best practices

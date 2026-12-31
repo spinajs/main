@@ -12,6 +12,7 @@ Small, dependency-free functions for code that reads request headers or builds c
 | `strictHeader(req, name, { maxLength, pattern? })` | The value of header `name` (any case) when the client sent it exactly once, it is at most `maxLength` long and, with `pattern`, the pattern matches all of it. `undefined` otherwise: absent, an array, repeated, too long or not matching. See [Reading an untrusted header](#reading-an-untrusted-header). |
 | `strictHeaderReader(name, { maxLength, pattern? })` | `strictHeader` for one header: it checks `maxLength` and `pattern` once, when called (a bad option throws `TypeError` at startup, not on the first request), and returns `(req) => string | undefined`. `@Header()` with `once`, `maxLength` or `pattern` uses it (see [Route arguments](04-route-arguments.md)). |
 | `repeatedHeader(req, names)` | The first of `names`, in lower case, that the client sent on more than one line of `req.rawHeaders`, or `undefined`. For singleton fields, whose repeat Node hides by keeping the first copy. |
+| `FIELD_NAME_PATTERN` | A `RegExp` for a header name (an RFC 9110 token). Test a name that comes from configuration or a client before you use it as a header. |
 | `SINGLETON_CREDENTIAL_HEADERS` | `['authorization', 'proxy-authorization']`: the credential fields a client sends once (RFC 9110 §11.6.2, §11.7.2). `@spinajs/authn-http` and `@spinajs/http-socket` refuse a request that repeats one of them, or the `authn.token.headerName` header. |
 
 ### Reading an untrusted header
@@ -19,6 +20,7 @@ Small, dependency-free functions for code that reads request headers or builds c
 Request headers come from the client. `req.headers` hides two things: Node joins most repeated headers with `, ` and keeps only the first of others (`Authorization`, `Host`, `Content-Type`), and it puts no bound on a value below the 16 KiB of all headers. `strictHeader` reads one header by a grammar you state:
 
 - It counts the header in `req.rawHeaders`, so a repeat is refused whichever way Node folded it. A value your own code put in `req.headers` is read as it is, unless the client sent that header more than once.
+- The first argument is a `HeaderSource`: an Express request, a Node `IncomingMessage`, a socket handshake, or any object with `headers` and, to find repeats, `rawHeaders`. The options are `StrictHeaderOptions`.
 - `maxLength` is required. Node decodes header bytes as latin1, so it bounds bytes too.
 - `pattern` must start with `^` and end with `$`, and have no `g`, `y` or `m` flag; any other pattern throws `TypeError`. The match must also cover the whole value, so `/^a|b$/` matches neither `xb` nor `ab`: group an alternation, `/^(?:a|b)$/`.
 - Keep `pattern` free of nested or overlapping quantifiers (`(a+)+`, `(a|ab)*`, `\s*-?\s*`). `maxLength` bounds the input, not the time a backtracking pattern takes on it.
@@ -78,15 +80,10 @@ export class FlowController extends BaseController {
 
 ## IP ranges
 
-| Function | Returns |
-| --- | --- |
-| `parseCidr(value)` | `{ network, prefix, type }` for `10.0.0.0/8`, `2001:db8::/32` or a single address (prefix 32 or 128); `type` is `'ipv4'` or `'ipv6'`. `null` for anything else, for a zone id (`fe80::1%eth0`), and for a network with host bits set (`10.0.0.1/8`), so a typo cannot widen a range. |
-| `cidrMatcher(cidrs)` | A function `(ip) => boolean` that is `true` when `ip` lies in one of the ranges, or `null` when any entry fails `parseCidr`. A value that is not an IP address, or carries a zone id, matches nothing. IPv4 and IPv4-mapped IPv6 forms match each other, so `::/0` matches IPv4 addresses too. |
-
-These are stricter than `http.trustProxy` (see [Client IP and trusted proxies](17-client-ip-and-trust-proxy.md)), which accepts host bits and the names `loopback`, `linklocal` and `uniquelocal`.
+`parseCidr` and `cidrMatcher` of `@spinajs/util` read and match CIDR ranges; see [HTTP and network helpers](../util/17-http-and-network-helpers.md). They are stricter than `http.trustProxy` (see [Client IP and trusted proxies](17-client-ip-and-trust-proxy.md)), which accepts host bits and the names `loopback`, `linklocal` and `uniquelocal`.
 
 ```ts sample
-import { cidrMatcher } from '@spinajs/http';
+import { cidrMatcher } from '@spinajs/util';
 
 const office = cidrMatcher(['10.20.0.0/16', '2001:db8:20::/48']);
 if (!office) throw new Error('bad office ranges');

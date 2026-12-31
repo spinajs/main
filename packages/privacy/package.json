@@ -59,8 +59,8 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
     "lint": "cd ../.. && npm run lint -- packages/privacy"
@@ -87,11 +87,11 @@
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
-    "@spinajs/durable": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/manifest": "3.0.23",
-    "@spinajs/orm": "3.0.23"
+    "@spinajs/orm": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
     "@spinajs/audit": "3.0.23",

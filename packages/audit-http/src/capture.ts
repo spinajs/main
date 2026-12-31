@@ -1,6 +1,6 @@
 import { REDACTED, answeredAsServerError, redactFields, urlPath } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
-import { isPlainObject } from '@spinajs/util';
+import { isPlainObject, safeDecodeURIComponent } from '@spinajs/util';
 
 export interface IAuditError {
   name: string;
@@ -42,14 +42,6 @@ export function describeError(error: unknown): IAuditError {
   return { name, message: message.length > MAX_ERROR_MESSAGE ? `${message.slice(0, MAX_ERROR_MESSAGE)}...` : message };
 }
 
-function decodeSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
-}
-
 /** `url` with every path segment that holds a route parameter of a sensitive name replaced by `[redacted]`. */
 export function redactPathParams(url: string, params: Record<string, unknown>, sensitive: (key: string) => boolean): string {
   const values = Object.entries(params).flatMap(([key, value]) => (sensitive(key) && typeof value === 'string' && value !== '' ? [value] : []));
@@ -58,7 +50,7 @@ export function redactPathParams(url: string, params: Record<string, unknown>, s
   const path = urlPath(url);
   const redacted = path
     .split('/')
-    .map((segment) => (values.includes(decodeSegment(segment)) ? REDACTED : segment))
+    .map((segment) => (values.includes(safeDecodeURIComponent(segment)) ? REDACTED : segment))
     .join('/');
   return redacted + url.slice(path.length);
 }

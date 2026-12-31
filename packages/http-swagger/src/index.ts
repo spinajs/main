@@ -1,4 +1,5 @@
 export * from './interfaces.js';
+export * from './schemas/http-swagger.configuration.js';
 export * from './swagger-cache.js';
 export * from './swagger-service.js';
 export * from './controllers/SwaggerController.js';

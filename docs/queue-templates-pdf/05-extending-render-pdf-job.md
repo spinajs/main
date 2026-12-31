@@ -25,13 +25,13 @@ Subclass `RenderPdfJob` to change what every render does without touching caller
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@Job(opts?)` | class | `{ runAs?: 'initiator' \| 'system' }` | Marks the class as a job. `RenderPdfJob` uses `@Job()` with no `runAs`. A subclass needs its own `@Job()` for its own `runAs`: the options are read from the message class's **own** metadata |
-| `@NewInstance()` | class | none | A fresh instance per delivery; see [Important behaviour](#important-behaviour) |
+| `@NewInstance()` | class | none | A fresh instance per delivery. `@Job()` applies it, and a subclass inherits it |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| The job class | `RenderPdfJob`; resolved per delivery; `@NewInstance()`, a subclass needs its own `@NewInstance()` | `RenderPdfJob` | Your subclass | Replace: `DI.register(MyJob).as(RenderPdfJob)` before `consume()`. Run beside it: own `@Job()` class, `consume(MyJob)`, `MyJob.emit()` |
+| The job class | `RenderPdfJob`; resolved per delivery; `@NewInstance()`, also for a subclass | `RenderPdfJob` | Your subclass | Replace: `DI.register(MyJob).as(RenderPdfJob)` before `consume()`. Run beside it: own `@Job()` class, `consume(MyJob)`, `MyJob.emit()` |
 
 ### Add defaults to every request
 
@@ -39,13 +39,12 @@ Override `buildRequest()`, call `super.buildRequest()` and fill what the caller 
 
 ```ts sample
 import { join } from 'path';
-import { DI, NewInstance } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Job, QueueService } from '@spinajs/queue';
 import { IRenderRequest, RenderPdfJob } from '@spinajs/queue-templates-pdf';
 
 const BRAND_ASSETS = join(process.cwd(), 'templates', 'brand');
 
-@NewInstance()
 @Job()
 class BrandedRenderPdfJob extends RenderPdfJob {
   protected buildRequest(): IRenderRequest {
@@ -77,7 +76,7 @@ async function startPdfConsumer(): Promise<void> {
 `onFailed()` runs after every failed attempt; `ctx.isFinal` is `true` when the job is marked `dead`. Errors thrown from it are logged and never replace the render error.
 
 ```ts sample
-import { Autoinject, DI, NewInstance, Singleton } from '@spinajs/di';
+import { Autoinject, DI, Singleton } from '@spinajs/di';
 import { IJobFailureContext, Job } from '@spinajs/queue';
 import { RenderPdfJob } from '@spinajs/queue-templates-pdf';
 
@@ -88,7 +87,6 @@ class OpsChannel {
   }
 }
 
-@NewInstance()
 @Job()
 class AlertingRenderPdfJob extends RenderPdfJob {
   @Autoinject()
@@ -112,11 +110,10 @@ DI.register(AlertingRenderPdfJob).as(RenderPdfJob);
 A subclass with its own name gets its own routing, its own consumer and its own defaults, and leaves `RenderPdfJob` as it is.
 
 ```ts sample
-import { DI, NewInstance } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Job, QueueService } from '@spinajs/queue';
 import { IRenderRequest, RenderPdfJob } from '@spinajs/queue-templates-pdf';
 
-@NewInstance()
 @Job({ runAs: 'initiator' })
 class ContractPdfJob extends RenderPdfJob {
   protected buildRequest(): IRenderRequest {
@@ -143,8 +140,7 @@ async function renderContract(contractNo: string): Promise<string | undefined> {
 
 ## Important behaviour
 
-- `RenderPdfJob` is `@NewInstance()`, so every delivery gets its own object. `hydrate()` only assigns the fields present in the message, so a subclass registered without `@NewInstance()` becomes a singleton and keeps the previous job's `template`, `config`, `assetBasePath` and `timeoutMs`. Put `@NewInstance()` on your subclass.
-- Repeat `@NewInstance()` on every subclass: a subclass with its own `@Autoinject` or `@Inject` gets the singleton default, not its parent's lifetime.
+- Every delivery gets its own object, also in a subclass with `@Autoinject` properties. Do not put `@Singleton()` on a job class: `hydrate()` assigns only the fields present in the message, so the next job would keep the previous one's `assetBasePath` and `timeoutMs`.
 - `scheduleRenderPdf()` always emits `RenderPdfJob`. A subclass under its own name needs `MySubclass.emit()`; a message named `ContractPdfJob` is never handled by `consume(RenderPdfJob)`.
 - Register the replacement before `consume()`. A registration added later applies from the next delivery, since the class is resolved per delivery.
 - The queue stores the `Name` from the message, so a replacement registered as `RenderPdfJob` still shows `RenderPdfJob` in `queue_jobs.Name`.
@@ -157,17 +153,6 @@ async function renderContract(contractNo: string): Promise<string | undefined> {
 - Keep `onFailed()` short and non-throwing; it runs inside the consumer.
 
 ## Patterns and antipatterns
-
-```ts
-// Don't: subclass without @NewInstance(); deliveries share one instance and stale fields leak into the next render
-@Job()
-class BrandedRenderPdfJob extends RenderPdfJob {}
-
-// Do
-@NewInstance()
-@Job()
-class BrandedRenderPdfJob extends RenderPdfJob {}
-```
 
 ```ts
 // Don't: override execute() and forget the supervision; the worker is never forked or never killed
@@ -186,7 +171,7 @@ public async execute(progress: JobProgressCallback) {
 ### Mark an invoice ready when its PDF is uploaded
 
 ```ts sample
-import { Autoinject, DI, NewInstance, Singleton } from '@spinajs/di';
+import { Autoinject, DI, Singleton } from '@spinajs/di';
 import { Job, JobProgressCallback } from '@spinajs/queue';
 import { IRenderOutput, RenderPdfJob } from '@spinajs/queue-templates-pdf';
 
@@ -199,7 +184,6 @@ class InvoiceRegistry {
   }
 }
 
-@NewInstance()
 @Job()
 class InvoicePdfJob extends RenderPdfJob {
   @Autoinject()

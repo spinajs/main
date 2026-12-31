@@ -2,7 +2,8 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { IsolationLevel } from '@spinajs/orm';
 import { UniqueViolation } from '@spinajs/orm';
-import { defineWorkflow, WorkflowDefinition, WorkflowIdConflict, WorkflowInstanceModel, WorkflowService, WorkflowStartConflict, workflowDriver } from '../../src/index.js';
+import { Workflow, WorkflowDefinition, WorkflowIdConflict, WorkflowInstanceModel, WorkflowService, WorkflowStartConflict } from '../../src/index.js';
+import { WorkflowConnection } from '../../src/connection.js';
 import { disposeTestEnv } from '../support/env.js';
 import { deferred, instance } from '../support/rows.js';
 import { bootRealDb, REAL_DB_TARGETS } from './real-db.js';
@@ -19,8 +20,8 @@ class ItStartB extends WorkflowDefinition {
   }
 }
 
-defineWorkflow(ItStartA, 'it-start-a');
-defineWorkflow(ItStartB, 'it-start-b');
+Workflow('it-start-a')(ItStartA);
+Workflow('it-start-b')(ItStartB);
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: Error };
 
@@ -45,7 +46,7 @@ for (const target of REAL_DB_TARGETS) {
 
     /** The caller's transaction takes its snapshot, a competitor commits a start of the same id, then the caller starts it. */
     async function startAfterCompetitor(id: string, isolation?: IsolationLevel) {
-      const driver = await workflowDriver();
+      const driver = (await DI.resolve(WorkflowConnection)).root;
       const snapshotTaken = deferred();
       const competitorDone = deferred();
       const competitor = (async () => {

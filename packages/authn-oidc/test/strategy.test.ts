@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { Credentials } from '@spinajs/authn/contracts';
 import { authnFailureResponse } from '@spinajs/authn-http';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { hasRequiredClaims, mapClaims, rawClaims, readClaim } from '../src/claims.js';
 import { DEFAULT_CLAIMS, OIDC_PRESETS } from '../src/presets.js';
@@ -247,8 +248,8 @@ describe('authn-oidc login', () => {
 
     it('never runs a link flow as a login', async () => {
       const w = await world();
-      const { encodeFlow, sha256hex } = await import('../src/flow/cookie.js');
-      const { flow, location } = await w.provider.begin({ redirectUri: `${ORIGIN}/cb`, now: new Date(), mode: 'link', sessionHash: sha256hex('s') });
+      const { encodeFlow } = await import('../src/flow/cookie.js');
+      const { flow, location } = await w.provider.begin({ redirectUri: `${ORIGIN}/cb`, now: new Date(), mode: 'link', sessionHash: sha256('s') });
       await w.links.link({ type: 'user', id: 'u-1' }, { provider: 'oidc:corp', subject: 'kc-1' });
       const c: Credentials = { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims: { sub: 'kc-1' } }) } };
       expect(await w.strategy.verify(c, w.ctx())).to.deep.eq({ ok: false, reason: 'invalid_credentials' });

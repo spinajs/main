@@ -1,11 +1,11 @@
 import 'mocha';
-import { fsApp } from './common.js';
+import { fsApp, tempOptions } from './common.js';
 import { expect } from 'chai';
 import sinon from 'sinon';
 
-import { DI, Injectable, NewInstance, ResolveException } from '@spinajs/di';
+import { DI, Injectable, NewInstance, ResolveException, ServiceNotFound } from '@spinajs/di';
 import { fs, fsService, fsTemp, IFsTempOptions, IProviderConfiguration, MaxAgeTempCleanupStrategy, TempCleanupStrategy } from '../src/index.js';
-import { sleep } from '@spinajs/threading';
+import { sleep } from '@spinajs/util';
 import type { TestApp } from '@spinajs/testing';
 
 // custom sweep, interval scheduling inherited from MaxAgeTempCleanupStrategy
@@ -16,6 +16,18 @@ class TestCleanupStrategy extends MaxAgeTempCleanupStrategy {
 
   public async cleanup(f: fs, options: IFsTempOptions): Promise<void> {
     TestCleanupStrategy.Calls.push({ fs: f, options });
+  }
+}
+
+@Injectable(TempCleanupStrategy)
+@NewInstance()
+class SlowCleanupStrategy extends MaxAgeTempCleanupStrategy {
+  public static Events: ('start' | 'end')[] = [];
+
+  public async cleanup(): Promise<void> {
+    SlowCleanupStrategy.Events.push('start');
+    await sleep(200);
+    SlowCleanupStrategy.Events.push('end');
   }
 }
 
@@ -111,7 +123,7 @@ describe('fs temp generic ( any backend ) tests', function () {
 
   it('should fail when backend fs is not registered in DI container', async () => {
     await expect(
-      DI.resolve(fsTemp, [{ name: 'bad-temp', provider: 'not-registered', cleanup: false }]),
+      DI.resolve(fsTemp, [tempOptions({ name: 'bad-temp', provider: 'not-registered', cleanup: false })]),
     ).to.be.rejectedWith(ResolveException);
   });
 
@@ -122,9 +134,9 @@ describe('fs temp generic ( any backend ) tests', function () {
   it('should fail when cleanup strategy is not registered', async () => {
     await expect(
       DI.resolve(fsTemp, [
-        { name: 'bad-strategy', provider: 'fs-temp-local', cleanup: false, cleanupStrategy: 'NoSuchStrategy' },
+        tempOptions({ name: 'bad-strategy', provider: 'fs-temp-local', cleanup: false, cleanupStrategy: 'NoSuchStrategy' }),
       ]),
-    ).to.be.rejectedWith(ResolveException);
+    ).to.be.rejectedWith(ServiceNotFound, 'NoSuchStrategy');
   });
 
   it('should fail at service level when configured backend is missing', async () => {
@@ -150,14 +162,14 @@ describe('fs temp generic ( any backend ) tests', function () {
 
   it('should use custom cleanup strategy from configuration', async () => {
     const t = await DI.resolve<fsTemp>(fsTemp, [
-      {
+      tempOptions({
         name: 'fs-temp-custom',
         provider: 'fs-temp-local',
         cleanup: true,
         cleanupInterval: 50,
         maxFileAge: 1,
         cleanupStrategy: 'TestCleanupStrategy',
-      },
+      }),
     ]);
 
     try {
@@ -175,13 +187,13 @@ describe('fs temp generic ( any backend ) tests', function () {
 
   it('should stop cleanup scheduling on dispose', async () => {
     const t = await DI.resolve<fsTemp>(fsTemp, [
-      {
+      tempOptions({
         name: 'fs-temp-stop-on-dispose',
         provider: 'fs-temp-local',
         cleanup: true,
         cleanupInterval: 50,
         cleanupStrategy: 'TestCleanupStrategy',
-      },
+      }),
     ]);
 
     await sleep(300);
@@ -194,11 +206,30 @@ describe('fs temp generic ( any backend ) tests', function () {
     expect(TestCleanupStrategy.Calls.length).to.eq(countAfterDispose);
   });
 
+  it('should wait on dispose for a sweep that is still running', async () => {
+    SlowCleanupStrategy.Events = [];
+    const t = await DI.resolve<fsTemp>(fsTemp, [
+      tempOptions({
+        name: 'fs-temp-running-sweep',
+        provider: 'fs-temp-local',
+        cleanup: true,
+        cleanupInterval: 20,
+        cleanupStrategy: 'SlowCleanupStrategy',
+      }),
+    ]);
+
+    while (SlowCleanupStrategy.Events.length === 0) await sleep(5);
+    await t.dispose();
+
+    const events = SlowCleanupStrategy.Events;
+    expect(events.filter((e) => e === 'end').length).to.eq(events.filter((e) => e === 'start').length);
+  });
+
   it('should not start cleanup scheduling when cleanup is disabled', async () => {
     const start = sinon.spy(MaxAgeTempCleanupStrategy.prototype, 'start');
 
     const t = await DI.resolve<fsTemp>(fsTemp, [
-      { name: 'fs-temp-no-cleanup', provider: 'fs-temp-local', cleanup: false, cleanupInterval: 50 },
+      tempOptions({ name: 'fs-temp-no-cleanup', provider: 'fs-temp-local', cleanup: false, cleanupInterval: 50 }),
     ]);
 
     try {
@@ -210,10 +241,10 @@ describe('fs temp generic ( any backend ) tests', function () {
 
   it('should give each temp fs its own cleanup strategy instance', async () => {
     const t1 = await DI.resolve<fsTemp>(fsTemp, [
-      { name: 'fs-temp-own-strategy-1', provider: 'fs-temp-local', cleanup: false },
+      tempOptions({ name: 'fs-temp-own-strategy-1', provider: 'fs-temp-local', cleanup: false }),
     ]);
     const t2 = await DI.resolve<fsTemp>(fsTemp, [
-      { name: 'fs-temp-own-strategy-2', provider: 'fs-temp-local', cleanup: false },
+      tempOptions({ name: 'fs-temp-own-strategy-2', provider: 'fs-temp-local', cleanup: false }),
     ]);
 
     try {
@@ -231,7 +262,7 @@ describe('fs temp generic ( any backend ) tests', function () {
   it('should not dispose backend fs when temp fs is disposed', async () => {
     const b = await backend();
     const t = await DI.resolve<fsTemp>(fsTemp, [
-      { name: 'fs-temp-disposable', provider: 'fs-temp-local', cleanup: true, cleanupInterval: 10000, maxFileAge: 5 },
+      tempOptions({ name: 'fs-temp-disposable', provider: 'fs-temp-local', cleanup: true, cleanupInterval: 10000, maxFileAge: 5 }),
     ]);
 
     const spy = sinon.spy(b, 'dispose');

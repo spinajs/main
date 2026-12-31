@@ -8,7 +8,7 @@ Every `OrmMutex` lock is a row of the `__mutex__` table, read and written throug
    - `@Model('__mutex__')` registers the `__mutex__` class under `__models__`; `@Connection('default')` binds it to the `default` connection.
    - `@Migration('default')` registers `Mutex_2024_12_03_11_41_00` and `MutexHolder_2026_11_16_00_00_00` under `__migrations__`.
 2. `Orm.resolve()` finds the migrations through `DiRegistryMigrationSource`; no directory scan is needed.
-3. [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) applies them; `Orm.resolve()` (`DI.resolve(Orm)`) fails while one is pending.
+3. [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) applies them; `Orm.resolve()` (`DI.resolve(Orm)`) fails while one is pending.
 4. `Mutex_2024_12_03_11_41_00.up()` creates the table; `MutexHolder_2026_11_16_00_00_00.up()` renames the column the first one created as `Tenant` to `Holder`, keeping the rows. Their `down()` rename it back and drop the table.
 5. `Orm` binds the model to the driver stored under `default`, which is the connection named in `db.DefaultConnection`.
 
@@ -162,5 +162,6 @@ export async function releaseStaleLocks(maxAgeMinutes = 60): Promise<number> {
 - [Database mutex](01-database-mutex.md): how `OrmMutex` reads and writes these rows.
 - [Custom mutex backends](02-custom-mutex-backends.md): extend `OrmMutex` or replace it.
 - [Models](../orm/02-models.md) and [Model API](../orm/03-model-api.md): `@Model`, `@Primary`, `where()`, `update()`.
-- [Migrations](../orm/10-migrations.md): discovery, deploying with `migrate-up` and rollback.
+- [Migrations](../orm/10-migrations.md): discovery.
+- [Running migrations](../orm/31-running-migrations.md): deploying with `migrate-up` and rollback.
 - [Schema builder](../orm/09-schema-builder.md): `alterTable()` and `modify()`.

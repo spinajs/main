@@ -64,8 +64,8 @@ describe('inserts of rows under one parent', function () {
         stubs = [sinon.stub(console, 'log').callsFake((...a: unknown[]) => void out.push(a.join(' '))), sinon.stub(console, 'error').callsFake((...a: unknown[]) => void out.push(a.join(' ')))];
         driver = db.driver(dialect);
         const text = dialect === 'mysql' ? 'VARCHAR(64)' : 'TEXT';
-        const Project = (await db.define({ name: 'Project', columns: { org_id: text }, decorate: (c, p) => { AccessResource('project')(c); Parent('org')(p, 'org_id'); } }, dialect)) as M;
-        Task = (await db.define({ name: 'Task', columns: { project_id: text }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } }, dialect)) as M;
+        const Project = await db.define({ name: 'Project', columns: { org_id: text }, decorate: (c, p) => { AccessResource('project')(c); Parent('org')(p, 'org_id'); } }, dialect);
+        Task = await db.define({ name: 'Task', columns: { project_id: text }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } }, dialect);
         await Project.insert({ id: 'p1', org_id: 'o1' });
       });
 

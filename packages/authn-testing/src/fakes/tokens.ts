@@ -1,5 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { TokenService } from '@spinajs/authn/contracts';
+import { randomBytes } from 'node:crypto';
+import { isValidDate } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
+import { TokenService, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 
@@ -14,9 +16,6 @@ interface Row {
   revoked: boolean;
 }
 
-const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
-const sameOwner = (a: IdentityRef, b: IdentityRef): boolean => a.type === b.type && a.id === b.id;
-const isDate = (v: unknown): v is Date => v instanceof Date && !Number.isNaN(v.getTime());
 
 /** A TokenService over memory, for suites that need one without a database; the conformance runner holds it to the contract. */
 export class MemoryTokenService extends TokenService {
@@ -34,7 +33,7 @@ export class MemoryTokenService extends TokenService {
       return { ok: false, code: 'invalid_scope' };
     }
     const cap = now + (agent ? this.caps.agentMaxTtlMinutes * MINUTE_MS : this.caps.maxTtlDays * DAY_MS);
-    if (!isDate(opts.expiresAt) || opts.expiresAt.getTime() <= now || opts.expiresAt.getTime() > cap) {
+    if (!isValidDate(opts.expiresAt) || opts.expiresAt.getTime() <= now || opts.expiresAt.getTime() > cap) {
       return { ok: false, code: 'invalid_expiry' };
     }
 
@@ -55,7 +54,7 @@ export class MemoryTokenService extends TokenService {
   }
 
   async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {
-    return this.rows.filter((r) => !r.revoked && sameOwner(r.record.owner, owner)).map((r) => r.record);
+    return this.rows.filter((r) => !r.revoked && sameRef(r.record.owner, owner)).map((r) => r.record);
   }
 
   async revoke(owner: IdentityRef, id: string, _ctx: AuthnContext): Promise<boolean> {
@@ -94,7 +93,7 @@ export class MemoryTokenService extends TokenService {
         return { ok: false, reason: 'invalid_scope' };
       }
     }
-    if (change.expiresAt !== undefined && !(isDate(change.expiresAt) && change.expiresAt.getTime() > ctx.now.getTime() && change.expiresAt.getTime() <= record.expiresAt.getTime())) {
+    if (change.expiresAt !== undefined && !(isValidDate(change.expiresAt) && change.expiresAt.getTime() > ctx.now.getTime() && change.expiresAt.getTime() <= record.expiresAt.getTime())) {
       return { ok: false, reason: 'invalid_expiry' };
     }
 
@@ -108,7 +107,7 @@ export class MemoryTokenService extends TokenService {
   }
 
   async revokeAllFor(owner: IdentityRef, _ctx: AuthnContext): Promise<number> {
-    const hit = this.rows.filter((r) => !r.revoked && sameOwner(r.record.owner, owner));
+    const hit = this.rows.filter((r) => !r.revoked && sameRef(r.record.owner, owner));
     hit.forEach((r) => (r.revoked = true));
     return hit.length;
   }
@@ -150,6 +149,6 @@ export class MemoryTokenService extends TokenService {
   }
 
   private liveRow(owner: IdentityRef, id: string): Row | undefined {
-    return this.rows.find((r) => !r.revoked && r.record.id === id && sameOwner(r.record.owner, owner));
+    return this.rows.find((r) => !r.revoked && r.record.id === id && sameRef(r.record.owner, owner));
   }
 }

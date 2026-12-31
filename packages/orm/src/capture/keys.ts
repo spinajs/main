@@ -2,8 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { DI } from '@spinajs/di';
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
+import { idText } from '@spinajs/util';
 
 import { SelectQueryBuilder, createQuery } from '../builders.js';
+import { cloneStatement } from '../builders/internal.js';
 import { columnToDb, hydratedValue } from '../column-values.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import type { DeleteQueryBuilder, InsertQueryBuilder, UpdateQueryBuilder } from '../builders.js';
@@ -25,18 +27,10 @@ export function captureReadScope(): CaptureReadScope {
   return DI.RootContainer.hasRegistered(CaptureReadScope) ? DI.resolve(CaptureReadScope) : DIRECT;
 }
 
-/** A primary key value as text; undefined for a value no row key can have. */
-export function captureKeyText(value: unknown): string | undefined {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return Number.isSafeInteger(value) ? String(value) : undefined;
-  if (typeof value === 'bigint') return value.toString();
-  return undefined;
-}
-
 /** The model text of a raw value without text of its own, accepted only when it converts back to that exact value. */
 function convertedKeyText(descriptor: IModelDescriptor, column: string, value: unknown): string | undefined {
   try {
-    const text = captureKeyText(hydratedValue(descriptor, column, { [column]: value }));
+    const text = idText(hydratedValue(descriptor, column, { [column]: value }));
     return text !== undefined && isDeepStrictEqual(columnToDb(descriptor, column, text), value) ? text : undefined;
   } catch {
     return undefined;
@@ -49,7 +43,7 @@ function convertedKeyText(descriptor: IModelDescriptor, column: string, value: u
  * one outside the safe range may be rounded already, and its model value would name another row.
  */
 export function columnKeyText(descriptor: IModelDescriptor | null | undefined, column: string, value: unknown): string | undefined {
-  const text = captureKeyText(value);
+  const text = idText(value);
   if (text !== undefined || !descriptor || value === null || value === undefined || typeof value === 'number') return text;
   return convertedKeyText(descriptor, column, value);
 }
@@ -63,7 +57,7 @@ export function convertedKeyValue(descriptor: IModelDescriptor | null | undefine
   } catch {
     return undefined;
   }
-  if (value === null || value === undefined || typeof value === 'number' || captureKeyText(value) !== undefined) return undefined;
+  if (value === null || value === undefined || typeof value === 'number' || idText(value) !== undefined) return undefined;
   return convertedKeyText(descriptor, column, value) === text ? value : undefined;
 }
 
@@ -79,7 +73,7 @@ export function keyTexts(values: readonly unknown[], descriptor?: IModelDescript
   const keys = new Set<string>();
   const keyless: unknown[] = [];
   for (const value of values) {
-    const key = column === undefined ? captureKeyText(value) : columnKeyText(descriptor, column, value);
+    const key = column === undefined ? idText(value) : columnKeyText(descriptor, column, value);
     if (key === undefined) keyless.push(value);
     else keys.add(key);
   }
@@ -157,12 +151,7 @@ export async function writeTargetKeyTexts(query: UpdateQueryBuilder<unknown> | D
     if (query.Database) select.database(query.Database);
     select.withDeleted().withArchived().onPrimary();
     if (lockedReads(query.Driver)) select.forUpdate();
-    const clones = query.Statements.map((s) => {
-      const c = s.clone(select);
-      c.Boolean = s.Boolean;
-      return c;
-    });
-    select.Statements.splice(0, select.Statements.length, ...clones);
+    select.Statements.splice(0, select.Statements.length, ...query.Statements.map((s) => cloneStatement(s, select)));
     select.columns([pk]);
     if (limit !== undefined) select.take(limit);
     const rows = await select.asRaw<Record<string, unknown>[]>();

@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 
+import { isPlainObject } from '@spinajs/util';
+
 import type { ReplayReport } from '@spinajs/authz';
 import type { ReplayDeps } from '@spinajs/authz-ir';
 
-type Json = Readonly<Record<string, unknown>>;
 type Read = ReplayReport['reads'][number];
 
-const isJson = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const member = (v: unknown, key: string): unknown => (isJson(v) && Object.hasOwn(v, key) ? v[key] : undefined);
+const member = (v: unknown, key: string): unknown => (isPlainObject(v) && Object.hasOwn(v, key) ? v[key] : undefined);
 const text = (v: unknown): string => (typeof v === 'string' ? v : String(v));
 
 // authz-ir leaves the kind out of a read that no registered part serves (ReplayRead of @spinajs/authz).
@@ -18,7 +18,7 @@ const WHERE = 'in the process; a spinajs command loads it from a file of system.
 /** The store subpaths of this package as an application imports them, from its own `exports`. */
 export function storeSubpaths(manifest: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))): string[] {
   const exports = member(manifest, 'exports');
-  return Object.keys(isJson(exports) ? exports : {})
+  return Object.keys(isPlainObject(exports) ? exports : {})
     .filter((key) => key !== '.' && key !== './package.json')
     .map((key) => `${text(member(manifest, 'name'))}/${key.slice(2)}`);
 }

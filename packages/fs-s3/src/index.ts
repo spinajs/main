@@ -1,12 +1,13 @@
-import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
+import { Autoinject, DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream } from '@spinajs/fs';
+import { fs, fsWrapper, IStat, IZipResult, FileSystem, FileInfoService, IFileInfo, IFsUploadOptions, IWriteStreamOptions, DigestStream, withLocalCopies } from '@spinajs/fs';
 import {
   AbortMultipartUploadCommand,
   S3Client,
   S3ClientConfig,
   S3ServiceException,
   HeadObjectCommand,
+  HeadObjectCommandOutput,
   CopyObjectCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -15,19 +16,20 @@ import {
   HeadBucketCommand,
   CreateBucketCommand,
   BucketLocationConstraint,
+  waitUntilBucketExists,
 } from '@aws-sdk/client-s3';
 
 import { Upload } from '@aws-sdk/lib-storage';
-import { Config } from '@spinajs/configuration';
+import { checkOptions, Config, OptionsSchema } from '@spinajs/configuration';
 import path, { extname } from 'path';
 import { InvalidArgument, InvalidOperation, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { createReadStream, existsSync } from 'fs';
 import crypto from 'crypto';
 import { DateTime } from 'luxon';
-import { finished, PassThrough, pipeline as pipelineWithCallback, Readable, Writable } from 'stream';
+import { finished, PassThrough, Readable, Writable } from 'stream';
+import { buffer } from 'stream/consumers';
 import { pipeline } from 'stream/promises';
-import iconv from 'iconv-lite';
-import { S3UrlSigner, IS3Config } from './interfaces.js';
+import { S3UrlSigner, IS3Config, IS3UrlSigner } from './interfaces.js';
 
 export * from './interfaces.js';
 export * from './s3BucketSigner.js';
@@ -41,15 +43,16 @@ const toDate = (v: string) => DateTime.fromISO(v);
 // 412: the condition does not hold (the key exists, or its ETag changed); 409: a concurrent write to the key won (AWS ConditionalRequestConflict)
 const conditionFailed =(err: unknown): boolean => err instanceof S3ServiceException && [409, 412].includes(err.$metadata?.httpStatusCode ?? 0);
 
+// S3 refuses the slower of two callers that create one bucket: OperationAborted while the other call still runs, BucketAlreadyOwnedByYou after it.
+const createdByAnother = (err: unknown): err is S3ServiceException => err instanceof S3ServiceException && ['BucketAlreadyOwnedByYou', 'OperationAborted'].includes(err.name);
+
 /** The algorithm of the `hash` metadata that write() and upload() store. */
 const STORED_HASH_ALGORITHM = 'sha256';
 
 /** The DeleteObjects key limit on AWS and MinIO (localstack accepts more, so only the unit test pins it). */
 const DELETE_BATCH = 1000;
 
-/**
- * IFileInfo fields upload() stores as s3 metadata
- */
+/** IFileInfo fields upload() stores as s3 metadata, and how metadata() reads each back. */
 const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
   ['FileSize', toNumber],
   ['MimeType', toText],
@@ -69,17 +72,27 @@ const FILE_INFO_FIELDS: [string, (v: string) => unknown][] = [
   ['ModificationDate', toDate],
 ];
 
-/**
- * Abstract layer for file operations.
- * Basic implementation is just wrapper for native node fs functions
- *
- * It allows to wrap other libs eg. aws s3, ftp
- * and inject it into code without changing logic that use them.
- *
- * TODO: map errors to some kind of common errors shared with other implementations
- */
+/** An SDK log entry without the content of files: the SDK does not mask `Body`, and the output of a read holds its stream. */
+const withoutContent = (entry: { input?: object }) => ({ ...entry, input: { ...entry.input, Body: undefined }, output: undefined });
+
+/** Files as objects of one S3 bucket. */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  required: ['bucket'],
+  properties: {
+    bucket: { type: 'string', minLength: 1 },
+    createBucketIfNotExists: { type: 'boolean', default: true },
+    conditionalDelete: { type: 'boolean', default: true },
+    provider: { type: 'string', minLength: 1, description: 'Read by fsService: a provider that is created before this one.' },
+    signer: {
+      type: 'object',
+      required: ['service'],
+      properties: { service: { type: 'string', minLength: 1, description: 'DI name of the signer; the other keys are the options of its class.' } },
+    },
+  },
+})
 export class fsS3 extends fs {
   @Logger('fs')
   protected Logger: Log;
@@ -88,6 +101,9 @@ export class fsS3 extends fs {
 
   @Config('fs.s3.config')
   protected AwsConfig: S3ClientConfig;
+
+  @Config('fs.hasher.defaultAlgorithm')
+  protected DefaultAlgorithm: string;
 
   /**
    * File system for temporary files
@@ -124,7 +140,7 @@ export class fsS3 extends fs {
     } catch (err) {
       const error = err as { name?: string; $metadata?: { httpStatusCode?: number } };
       if (error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
-        if (this.Options.createBucketIfNotExists === false) {
+        if (!this.Options.createBucketIfNotExists) {
           this.Logger.error({ bucket: this.Options.bucket }, 'Bucket ${bucket} does not exist and createBucketIfNotExists is disabled');
           throw new IOFail(`Bucket '${this.Options.bucket}' does not exist`);
         }
@@ -141,6 +157,11 @@ export class fsS3 extends fs {
           );
           this.Logger.info({ bucket: this.Options.bucket }, 'Successfully created bucket ${bucket}');
         } catch (createError) {
+          if (createdByAnother(createError)) {
+            this.Logger.info({ bucket: this.Options.bucket, code: createError.name }, 'Bucket ${bucket} is being created by another instance (${code}), waiting for it');
+            await waitUntilBucketExists({ client: this.S3, maxWaitTime: 60, minDelay: 1, maxDelay: 5 }, { Bucket: this.Options.bucket });
+            return;
+          }
           this.Logger.error({ error: createError, bucket: this.Options.bucket }, 'Failed to create bucket ${bucket}');
           throw createError;
         }
@@ -181,9 +202,9 @@ export class fsS3 extends fs {
         logger: {
           trace: (msg: any) => this.Logger.trace(msg),
           debug: (msg: any) => this.Logger.debug(msg),
-          info: (msg: any) => this.Logger.info(msg),
+          info: (entry: object) => this.Logger.info(withoutContent(entry)),
           warn: (msg: any) => this.Logger.warn(msg),
-          error: (msg: any) => this.Logger.error(msg),
+          error: (entry: object) => this.Logger.error(withoutContent(entry)),
         },
       }),
     );
@@ -193,11 +214,21 @@ export class fsS3 extends fs {
 
     if (this.Options.signer) {
       this.Logger.info({ service: this.Options.signer.service }, 'Initializing URL signer for service ${service}');
-      this.Signer = await DI.resolve(this.Options.signer.service, [{...this.Options.signer, bucket: this.Options.bucket, s3Client: this.S3 }]);
+      this.Signer = await DI.resolve(this.Options.signer.service, [this.signerOptions(this.Options.signer)]);
+      // DI answers null for a name nothing is registered under
+      if (!this.Signer) {
+        throw new ResolveException(`Signer ${this.Options.signer.service} of fs provider ${this.Options.name} is not registered, make sure it is imported`);
+      }
       this.Logger.trace(`URL signer initialized successfully`);
     }
 
     this.Logger.info({ provider: this.Options.name }, 'S3 file provider ${provider} initialized successfully');
+  }
+
+  private signerOptions(signer: NonNullable<IS3Config['signer']>): IS3UrlSigner {
+    const options = { ...signer, bucket: this.Options.bucket, s3Client: this.S3 };
+    const type = DI.RootContainer.getImplementation(signer.service);
+    return type ? checkOptions(type, options, `fs.providers.${this.Options.name}.signer`) : options;
   }
 
   /**
@@ -218,13 +249,7 @@ export class fsS3 extends fs {
     this.Logger.info({ provider: this.Options.name }, 'S3 provider ${provider} disposed successfully');
   }
 
-  /**
-   *
-   * Tries to download file to local filesystem, then returns local filesystem path.
-   * Native implementation simply returns local path and does nothing.
-   *
-   * @param path - file to download
-   */
+  /** Downloads into `fs-temp-s3` and returns the path of that copy; the caller deletes it. */
   protected async doDownload(path: string): Promise<string> {
     const tmpName = this.TempFs.tmppath(extname(path));
     const { Body: body } = await this.S3.send(new GetObjectCommand({ Bucket: this.Options.bucket, Key: path }));
@@ -249,20 +274,15 @@ export class fsS3 extends fs {
    * read all content of file
    */
   protected async doRead(path: string, encoding?: BufferEncoding): Promise<string | Buffer> {
-    const fLocal = await this.download(path);
-    const content = await this.TempFs.read(fLocal, encoding);
-
-    await this.TempFs.rm(fLocal);
-
-    return content;
+    const body = await this.doReadStream(path);
+    try {
+      const content = await buffer(body);
+      return encoding ? content.toString(encoding) : content;
+    } catch (err) {
+      throw new IOFail(`Cannot read file ${path}, bucket ${this.Options.bucket}`, err);
+    }
   }
 
-  /**
-   *
-   * @param path
-   * @param _encoding
-   * @returns
-   */
   protected async doReadStream(path: string, encoding?: BufferEncoding): Promise<NodeJS.ReadableStream> {
     const command = new GetObjectCommand({
       Bucket: this.Options.bucket,
@@ -271,42 +291,24 @@ export class fsS3 extends fs {
 
     const result = await this.S3.send(command);
     const rStream = result.Body as Readable;
-    if (encoding) {
-      // the callback form returns the decoder, destroys it when the body fails, and the body when the reader stops
-      return pipelineWithCallback(rStream, iconv.decodeStream(encoding), () => undefined);
-    }
-
-    return rStream;
+    return encoding ? rStream.setEncoding(encoding) : rStream;
   }
 
   /**
    * Write to file string or buffer
    */
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    // store the same hash metadata as upload() does - otherwise hash() throws
-    // for files created via write()
-    const shaHash = crypto.createHash('sha256');
-    const md5Hash = crypto.createHash('md5');
-
-    if (typeof data === 'string') {
-      shaHash.update(data, encoding ?? 'utf8');
-      md5Hash.update(data, encoding ?? 'utf8');
-    } else {
-      shaHash.update(data);
-      md5Hash.update(data);
-    }
+    // the SDK would send a string as utf8 regardless of `encoding`
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data;
 
     const upload = new Upload({
       client: this.S3,
       params: {
         Bucket: this.Options.bucket,
         Key: path,
-        // the SDK would send a string as utf8 regardless of `encoding`, so the stored bytes would not match the hashes
-        Body: typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data,
-        Metadata: {
-          hash: shaHash.digest('hex'),
-          md5: md5Hash.digest('hex'),
-        },
+        Body: body,
+        // without it hash() would download the object
+        Metadata: { hash: crypto.createHash(STORED_HASH_ALGORITHM).update(body).digest('hex') },
       },
     });
 
@@ -322,27 +324,14 @@ export class fsS3 extends fs {
    * @param encoding
    */
   protected async doAppend(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    /**
-     * We cannot append to file in s3 directly,
-     * we have to download file first, append locally, then upload again new file
-     */
-    const fLocal = await this.download(path);
-
-    try {
-      await this.TempFs.append(fLocal, data, encoding);
-      await this.upload(fLocal, path);
-    } finally {
-      await this.TempFs.rm(fLocal);
-    }
+    await withLocalCopies(this, this.TempFs, [path], async ([local]) => {
+      await this.TempFs.append(local, data, encoding);
+      await this.upload(local, path);
+    });
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    const command = new HeadObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
-    const result = await this.S3.send(command);
-    const info: Record<string, unknown> = { ...result.Metadata };
+    const info: Record<string, unknown> = { ...(await this.head(path)).Metadata };
 
     // s3 returns metadata keys lowercased and values as strings - restore the IFileInfo fields upload() stores
     for (const [key, parse] of FILE_INFO_FIELDS) {
@@ -360,17 +349,16 @@ export class fsS3 extends fs {
    * Returns the hex digest of the object. The `hash` metadata that write() and upload() store answers a sha256
    * request with one HeadObject and is trusted as stored; anything else streams the object through DigestStream.
    *
-   * @param algo any algorithm node's crypto supports, default sha256
+   * @param algo any algorithm node's crypto supports, default `fs.hasher.defaultAlgorithm`
    */
   protected async doHash(path: string, algo?: string): Promise<string> {
-    const algorithm = (algo ?? STORED_HASH_ALGORITHM).toLowerCase();
+    const algorithm = (algo ?? this.DefaultAlgorithm).toLowerCase();
     if (!crypto.getHashes().some((h) => h.toLowerCase() === algorithm)) {
-      throw new InvalidArgument(`Hash algorithm ${algo} is not supported`);
+      throw new InvalidArgument(`Hash algorithm ${algorithm} is not supported`);
     }
 
     if (algorithm === STORED_HASH_ALGORITHM) {
-      const head = await this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: path }));
-      const stored = head.Metadata?.['hash'];
+      const stored = (await this.head(path)).Metadata?.['hash'];
       if (stored) {
         return stored;
       }
@@ -387,8 +375,7 @@ export class fsS3 extends fs {
     }
 
     // srcPath is a local file; the public hash() would read it as a key of this bucket.
-    const hash = await super.doHash(srcPath, 'md5');
-    const shaHash = await super.doHash(srcPath, 'sha256');
+    const hash = await super.doHash(srcPath, STORED_HASH_ALGORITHM);
 
     let fInfo: Partial<IFileInfo> = {};
 
@@ -414,31 +401,15 @@ export class fsS3 extends fs {
 
         // IFileInfo now carries every raw exiftool tag; storing all of them would
         // exceed s3's 2KB user-metadata limit, so persist only a bounded, stable
-        // subset ( plus the content hashes ). Undefined fields are skipped.
-        Metadata: Object.fromEntries(
-          Object.entries({
-            FileSize: fInfo.FileSize,
-            MimeType: fInfo.MimeType,
-            Encoding: fInfo.Encoding,
-            Width: fInfo.Width,
-            Height: fInfo.Height,
-            Duration: fInfo.Duration,
-            FrameCount: fInfo.FrameCount,
-            FrameRate: fInfo.FrameRate,
-            AudioChannels: fInfo.AudioChannels,
-            Bitrate: fInfo.Bitrate,
-            Codec: fInfo.Codec,
-            WordCount: fInfo.WordCount,
-            LineCount: fInfo.LineCount,
-            AccessDate: fInfo.AccessDate,
-            CreationDate: fInfo.CreationDate,
-            ModificationDate: fInfo.ModificationDate,
-            hash: shaHash,
-            md5: hash,
-          })
-            .filter(([, value]) => value !== undefined && value !== null)
-            .map(([key, value]) => [key, String(value)]),
-        ),
+        // subset ( plus the content hash ). Undefined fields are skipped.
+        Metadata: {
+          ...Object.fromEntries(
+            FILE_INFO_FIELDS.map(([key]) => [key, fInfo[key]])
+              .filter(([, value]) => value !== undefined && value !== null)
+              .map(([key, value]) => [key, String(value)]),
+          ),
+          hash,
+        },
       },
     });
 
@@ -453,10 +424,7 @@ export class fsS3 extends fs {
    * @returns
    */
   public async getMetadata(path: string): Promise<Record<string, string> | undefined> {
-    return this.runAction('getMetadata', [{ path, kind: 'file', access: ['stat'] }], [], async ([target]) => {
-      const result = await this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: target.path }));
-      return result.Metadata;
-    });
+    return this.runAction('getMetadata', [{ path, kind: 'file', access: ['stat'] }], [], async ([target]) => (await this.head(target.path)).Metadata);
   }
 
   /**
@@ -606,12 +574,7 @@ export class fsS3 extends fs {
       if (await this.isSameObject(path, dest, dstFs)) {
         throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same object in bucket ${this.Options.bucket}`);
       }
-      const file = await this.download(path);
-      try {
-        await dstFs.upload(file, dest);
-      } finally {
-        await this.TempFs.rm(file);
-      }
+      await withLocalCopies(this, this.TempFs, [path], ([local]) => dstFs.upload(local, dest));
     } else {
       // AWS refuses a copy onto itself, not every S3-compatible store does: move() would then delete the only copy
       if (path === dest) {
@@ -632,7 +595,7 @@ export class fsS3 extends fs {
    */
   protected async doMove(oldPath: string, newPath: string, dstFs?: fs): Promise<void> {
     // The ETag is read before the copy, so a version written during the transfer fails the delete instead of being lost
-    const version = this.Options.conditionalDelete === false ? undefined : await this.currentVersion(oldPath);
+    const version = this.Options.conditionalDelete ? await this.currentVersion(oldPath) : undefined;
     await this.copy(oldPath, newPath, dstFs);
     try {
       // copy took one key; rm would also remove the keys under oldPath/, which were not copied
@@ -660,7 +623,7 @@ export class fsS3 extends fs {
     try {
       return (await this.doStat(key)).Version;
     } catch (err) {
-      if (err instanceof Error && err.name === 'NotFound') {
+      if (err instanceof IOFail) {
         return undefined;
       }
       throw err;
@@ -681,7 +644,7 @@ export class fsS3 extends fs {
       source = await this.doStat(path);
     } catch (err) {
       // A missing source is not the destination; the download then rejects with the error a copy of it always had
-      if (err instanceof Error && err.name === 'NotFound') {
+      if (err instanceof IOFail) {
         return false;
       }
       throw err;
@@ -754,15 +717,20 @@ export class fsS3 extends fs {
   }
 
   /**
+   * The answer to HeadObject. S3 sends no message with a missing key, so its error is replaced.
+   * @throws {IOFail} only for a missing key; any other S3 error is passed on
+   */
+  private async head(path: string): Promise<HeadObjectCommandOutput> {
+    return this.S3.send(new HeadObjectCommand({ Bucket: this.Options.bucket, Key: path })).catch((err: Error) => {
+      throw err.name === 'NotFound' ? new IOFail(`File ${path} does not exist in bucket ${this.Options.bucket}`, err) : err;
+    });
+  }
+
+  /**
    * Returns file statistics, not all fields may be accesible
    */
   protected async doStat(path: string): Promise<IStat> {
-    const command = new HeadObjectCommand({
-      Bucket: this.Options.bucket,
-      Key: path,
-    });
-
-    const result = await this.S3.send(command);
+    const result = await this.head(path);
 
     return {
       // no directories in s3
@@ -793,8 +761,7 @@ export class fsS3 extends fs {
       throw new IOFail(`File ${path} does not exists in bucket ${this.Options.bucket}, fs: ${this.Options.name}`);
     }
 
-    // Neither signer supports a content disposition yet, so opts.disposition is not applied.
-    return this.Signer.sign(path, opts.until);
+    return this.Signer.sign(path, opts.until, opts.disposition);
   }
 
   public tmppath(): string {
@@ -846,17 +813,7 @@ export class fsS3 extends fs {
    * extracting directly onto s3 is not supported.
    */
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.download(srcPath);
-
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      try {
-        await this.TempFs.rm(local);
-      } catch {
-        /* best effort cleanup */
-      }
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   /**
@@ -865,27 +822,16 @@ export class fsS3 extends fs {
    * object keys.
    */
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const keys = entries.map(([key]) => key);
 
-    try {
-      for (const p of paths) {
-        const remote = Array.isArray(p) ? p[0] : p;
-        const entryName = Array.isArray(p) ? p[1] : p;
-        const local = await this.download(remote);
-        downloaded.push([local, entryName]);
-      }
-
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        try {
-          await this.TempFs.rm(local);
-        } catch {
-          /* best effort cleanup */
-        }
-      }
-    }
+    return withLocalCopies(this, this.TempFs, keys, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected zipDestination(): fs {

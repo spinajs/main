@@ -1,7 +1,7 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ICompilerOutput, ISelectQueryBuilder, Orm, Wrapper } from '@spinajs/orm';
+import { ICompilerOutput, Orm, Wrapper } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -60,6 +60,6 @@ describe('sqlite Wrapper.Text', function () {
   });
 
   it('refuses a wrapped column with a sub-query', () => {
-    expect(() => driver().select().from('tw_item').whereIn(Wrapper.Text('Id'), driver().select().from('tw_item') as unknown as ISelectQueryBuilder)).to.throw(InvalidArgument, /a wrapped column takes a list of values/);
+    expect(() => driver().select().from('tw_item').whereIn(Wrapper.Text('Id'), driver().select().from('tw_item'))).to.throw(InvalidArgument, /a wrapped column takes a list of values/);
   });
 });

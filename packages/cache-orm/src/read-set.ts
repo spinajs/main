@@ -1,4 +1,4 @@
-import { isNullOrWhitespace } from '@spinajs/util';
+import { isDefined, isNullOrWhitespace, unique } from '@spinajs/util';
 import { BelongsToRecursiveRelation, BelongsToRelation, BetweenStatement, ColumnCompareStatement, ColumnConditionStatement, ColumnStatement, ExactlyStatement, extractModelDescriptor, GroupByStatement, InSetStatement, InStatement, JoinStatement, ManyToManyRelation, OneToManyRelation, pkColumns, RawQuery, RawQueryStatement, SqlOperator, StartsWithStatement, WhereBoolean, WhereQueryStatement, WhereStatement } from '@spinajs/orm';
 import type { IOrmRelation, IQueryStatement, SelectQueryBuilder } from '@spinajs/orm';
 import { tagValue } from './tag-value.js';
@@ -24,8 +24,6 @@ export interface ReadSet {
 export interface ReadSetOptions {
   /** The columns of `table` a `part` read may name; every column when this is absent or answers undefined. */
   readonly partitions?: (table: string) => readonly string[] | undefined;
-  /** Top-level statements to leave out: the filters a source described (`BuilderContext.principalReads`). */
-  readonly ignore?: readonly IQueryStatement[];
 }
 
 /** What `where(true)`, `where(false)` and `whereIn(column, [])` compile to. */
@@ -36,16 +34,14 @@ export function readSet(query: SelectQueryBuilder, options: ReadSetOptions = {})
   // Compiling turns a populated to-one relation into a join; inside an execution it returns the kept compilation.
   query.toDB();
 
-  const ignored = new Set(options.ignore ?? []);
-  const statements = query.Statements.filter((statement) => !ignored.has(statement));
   const walk = new ReadWalk();
   if (isNullOrWhitespace(query.Table)) {
     walk.opaque = true;
   } else {
-    walk.add(mainRead(query, statements, options));
+    walk.add(mainRead(query, options));
   }
 
-  walk.statements(statements);
+  walk.statements(query.Statements);
   walk.statements(query.getColumns());
   walk.statements(query.GroupStatements);
   walk.statements(query.JoinStatements);
@@ -133,9 +129,9 @@ function isTransparent(statement: IQueryStatement): boolean {
   return statement instanceof InStatement || statement instanceof BetweenStatement || statement instanceof InSetStatement || statement instanceof StartsWithStatement || statement instanceof ExactlyStatement || statement instanceof ColumnCompareStatement;
 }
 
-function mainRead(query: SelectQueryBuilder, statements: readonly IQueryStatement[], options: ReadSetOptions): TableRead {
+function mainRead(query: SelectQueryBuilder, options: ReadSetOptions): TableRead {
   const table = query.Table;
-  const terms = conjunctTerms(query, statements);
+  const terms = conjunctTerms(query, query.Statements);
 
   const descriptor = extractModelDescriptor(query.Model);
   const keyColumns = descriptor?.TableName === table ? pkColumns(descriptor) : [];
@@ -190,10 +186,11 @@ function termColumn(statement: IQueryStatement): string | undefined {
 function termValues(statement: IQueryStatement): string[] | undefined {
   const raw: readonly unknown[] = statement instanceof WhereStatement ? [statement.Value] : statement instanceof InStatement ? statement.Values : [];
   const values = raw.map(tagValue);
-  return values.length > 0 && values.every((v): v is string => v !== undefined) ? [...new Set(values)] : undefined;
+  return values.length > 0 && values.every(isDefined) ? unique(values) : undefined;
 }
 
-function valuesOn(terms: readonly IQueryStatement[], column: string): string[] | undefined {
+/** What the terms restrict `column` to, from the first term on it whose values all have a text. */
+export function valuesOn(terms: readonly IQueryStatement[], column: string): string[] | undefined {
   for (const term of terms) {
     const values = termColumn(term) === column ? termValues(term) : undefined;
     if (values !== undefined) {

@@ -129,22 +129,15 @@ export class PredicateBuilder<T> {
  * Normalizes a `ShouldHandle` option into a predicate. Defaults to "handle any exception".
  */
 export function _resolveShouldHandle<T>(shouldHandle?: ShouldHandle<T>): ShouldHandlePredicate<T> {
-  if (!shouldHandle) {
-    return (o) => o.Error !== undefined;
-  }
-
-  if (shouldHandle instanceof PredicateBuilder) {
-    return shouldHandle.build();
-  }
-
-  return shouldHandle;
+  const rule = shouldHandle ?? new PredicateBuilder<T>();
+  return rule instanceof PredicateBuilder ? rule.build() : rule;
 }
 
 /**
  * Runs an executor capturing its result or error into an {@link Outcome}.
  * A thrown `undefined` is captured as an `Error`, so it still counts as a failure.
  */
-export async function _capture<T>(exec: Executor<T>, ctx: ResilienceContext): Promise<Outcome<T>> {
+export async function _capture<T, C = ResilienceContext>(exec: (ctx: C) => Promise<T>, ctx: C): Promise<Outcome<T>> {
   try {
     return { Result: await exec(ctx) };
   } catch (error) {

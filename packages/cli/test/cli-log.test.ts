@@ -1,27 +1,28 @@
 import 'mocha';
 import { expect } from 'chai';
+import sinon from 'sinon';
 
 import '@spinajs/log';
 import { InternalLoggerProxy } from '@spinajs/internal-logger';
 import { CommanderError } from 'commander';
-import { fatalMessage, reportFatal, resolveCliLog } from '../src/cliLog.js';
-
-describe('fatalMessage', () => {
-  it('keeps what an error hides out of the output', () => {
-    const driver = Object.assign(new Error('Duplicate entry'), { sql: 'INSERT INTO users VALUES (1)', code: 'ER_DUP_ENTRY' });
-    expect(fatalMessage(new Error('Cannot run the query', { cause: driver }))).to.equal('Cannot run the query');
-  });
-
-  it('prints a thrown value that is no Error', () => {
-    expect(fatalMessage('boom')).to.equal('boom');
-  });
-});
+import { reportFatal, resolveCliLog } from '../src/cliLog.js';
 
 describe('reportFatal', () => {
   it('writes a failure to stderr', async () => {
     const lines: string[] = [];
     await reportFatal(new Error('boom'), (line) => lines.push(line));
     expect(lines).to.deep.equal(['boom']);
+  });
+
+  it('gives the logger the error itself and a text that does not repeat its message', async () => {
+    const failure = new Error('cannot copy', { cause: new Error('access denied') });
+    const error = sinon.stub(resolveCliLog(), 'error');
+    try {
+      await reportFatal(failure, () => undefined);
+      expect(error.args).to.deep.equal([[failure, 'Command failed']]);
+    } finally {
+      error.restore();
+    }
   });
 
   it('leaves a commander error to the writeErr that already printed it', async () => {

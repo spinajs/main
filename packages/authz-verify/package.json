@@ -20,8 +20,8 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json",
     "lint": "cd ../.. && npm run lint -- packages/authz-verify"
@@ -47,7 +47,8 @@
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@spinajs/authz": "3.0.23",
-    "@spinajs/authz-ir": "3.0.23"
+    "@spinajs/authz-ir": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "z3-solver": "^5.3.3"

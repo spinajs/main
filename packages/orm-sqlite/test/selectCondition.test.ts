@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { ICompilerOutput, ISelectQueryBuilder, Orm, Wrapper, outer } from '@spinajs/orm';
+import { ICompilerOutput, Orm, Wrapper, outer } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 import '@spinajs/log';
@@ -81,7 +81,7 @@ describe('sqlite selectCondition()', function () {
       .from('sc_item')
       .selectCondition('hasChild', function () {
         // The interface type: a test file that augments ISelectQueryBuilder (orm-http's filter()) leaves the class behind.
-        this.whereExist(driver().select().from('sc_child', 'c').whereColumn('ParentRef', '=', outer(Wrapper.Text('Id'))) as unknown as ISelectQueryBuilder);
+        this.whereExist(driver().select().from('sc_child', 'c').whereColumn('ParentRef', '=', outer(Wrapper.Text('Id'))));
       });
     expect(await values(hasChild, 'hasChild')).to.deep.eq([
       [1, true],

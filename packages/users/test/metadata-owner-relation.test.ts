@@ -7,6 +7,7 @@ import { DefaultQueueService } from '@spinajs/queue';
 
 import { UserMetadata, UserMetadataOwnerRelation } from '../src/index.js';
 import { userModel } from '../src/model-token.js';
+import { rootAuthz } from './support/authz-host.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, seedUser, setIdentityFlags } from './support/users-db.js';
 
 /** Rejects with `what` when `work` has not settled after `ms`, so a hang fails its own test instead of reaching mocha's timeout. */
@@ -126,6 +127,8 @@ describe('user.metadata owner relation on the database', function () {
   beforeEach(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').returns(Promise.resolve(undefined));
     await bootUsersDb();
+    // At start, as an app does: a boot first asked for inside the transactions below reads its tables behind their savepoint.
+    await rootAuthz();
   });
 
   afterEach(() => {

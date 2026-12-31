@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { describeError, errorClassOf, errorMessage, InvalidOption, isErrorOf, toError } from '../src/index.js';
+import { describeError, errorClassOf, errorCode, errorMessage, InvalidOption, isCrash, isErrorOf, someCause, toError } from '../src/index.js';
 
 // A second copy of a class, as the cjs and the mjs build of one package each define it.
 const otherCopy = () => {
@@ -61,6 +61,24 @@ describe('error description helpers', () => {
 
     it('does not throw on an error whose getters throw', () => {
       expect(errorMessage(throwing)).to.eq('unprintable error');
+    });
+
+    it('gives the messages of the errors in an AggregateError that has none', () => {
+      const refused = [new Error('connect ECONNREFUSED ::1:61614'), new Error('connect ECONNREFUSED 127.0.0.1:61614')];
+      expect(errorMessage(new AggregateError(refused))).to.eq('connect ECONNREFUSED ::1:61614; connect ECONNREFUSED 127.0.0.1:61614');
+      expect(errorMessage(new AggregateError(refused, 'no address answered'))).to.eq('no address answered');
+      expect(errorMessage(new AggregateError([]))).to.eq('');
+    });
+
+    it('leaves out the errors of an AggregateError that have no message', () => {
+      expect(errorMessage(new AggregateError([new Error(''), new Error('')]))).to.eq('');
+      expect(errorMessage(new AggregateError([new AggregateError([new Error('a')]), new Error('b')]))).to.eq('b');
+    });
+
+    it('does not follow an AggregateError that holds itself', () => {
+      const own = new AggregateError([]);
+      own.errors.push(own, throwing);
+      expect(errorMessage(own)).to.eq('unprintable error');
     });
   });
 
@@ -124,6 +142,65 @@ describe('error description helpers', () => {
 
     it('does not throw on an error whose getters throw', () => {
       expect(isErrorOf(throwing, InvalidOption)).to.eq(false);
+    });
+  });
+
+  describe('errorCode', () => {
+    it('gives a string code', () => {
+      expect(errorCode(Object.assign(new Error('x'), { code: 'ENOTFOUND' }))).to.eq('ENOTFOUND');
+      expect(errorCode({ code: 'E1' })).to.eq('E1');
+    });
+
+    it('gives undefined for a missing or non-string code and for non-objects', () => {
+      expect(errorCode(new Error('x'))).to.eq(undefined);
+      expect(errorCode({ code: 42 })).to.eq(undefined);
+      expect(errorCode(null)).to.eq(undefined);
+      expect(errorCode('ENOTFOUND')).to.eq(undefined);
+    });
+
+    it('does not throw on an error whose getters throw', () => {
+      expect(errorCode(throwing)).to.eq(undefined);
+    });
+  });
+
+  describe('someCause', () => {
+    const deadlock = (err: Record<string, unknown>): boolean => err.code === '40P01';
+
+    it('looks at the error and at what it wraps, by inner or cause', () => {
+      const native = Object.assign(new Error('x'), { code: '40P01' });
+      expect(someCause(native, deadlock)).to.eq(true);
+      expect(someCause(new InvalidOption('outer', native), deadlock)).to.eq(true);
+      expect(someCause(new Error('outer', { cause: { inner: native } }), deadlock)).to.eq(true);
+      expect(someCause(new InvalidOption('outer', new Error('other')), deadlock)).to.eq(false);
+    });
+
+    it('stops after five errors, also in a cycle', () => {
+      const chain = (length: number): unknown => (length === 0 ? { code: '40P01' } : { inner: chain(length - 1) });
+      const cycle: { inner?: unknown } = {};
+      cycle.inner = cycle;
+      expect(someCause(chain(4), deadlock)).to.eq(true);
+      expect(someCause(chain(5), deadlock)).to.eq(false);
+      expect(someCause(cycle, deadlock)).to.eq(false);
+    });
+
+    it('is false for a non-object and for an error whose getters throw', () => {
+      for (const err of [null, undefined, '40P01', 40, throwing]) expect(someCause(err, deadlock)).to.eq(false);
+    });
+  });
+
+  describe('isCrash', () => {
+    it('is true only for crash: true', () => {
+      expect(isCrash(Object.assign(new Error('x'), { crash: true }))).to.eq(true);
+      expect(isCrash({ crash: true })).to.eq(true);
+      expect(isCrash({ crash: 'true' })).to.eq(false);
+      expect(isCrash(new Error('x'))).to.eq(false);
+      expect(isCrash(null)).to.eq(false);
+      expect(isCrash(undefined)).to.eq(false);
+      expect(isCrash('crash')).to.eq(false);
+    });
+
+    it('does not throw on an error whose getters throw', () => {
+      expect(isCrash(throwing)).to.eq(false);
     });
   });
 });

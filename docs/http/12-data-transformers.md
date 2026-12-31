@@ -14,7 +14,7 @@ A `DataTransformer` reshapes the data of a JSON answer when the client asks for 
 
 A header sent twice, or longer than 256 characters, names no transformer: it answers that 400 too, even when each copy names one.
 
-Transformers do not run for HTML, XML or text answers, nor for `Json`, `Xml`, file and redirect responses.
+Transformers do not run for HTML, XML or text answers, nor for `Json`, `RawJsonResponse`, `Xml`, file, event stream and redirect responses, nor for the answer of a [`CodedHttpException`](11-error-handling.md#coded-errors).
 
 ## Services and extension points
 
@@ -72,34 +72,33 @@ export class CustomersController extends BaseController {
 
 ### Default error transform: custom implementation
 
-Replace the error body for every JSON error, for example with RFC 9457 problem details:
+The error body is a [problem document](11-error-handling.md#problem-bodies). Replace it for every JSON error when your clients expect another shape, for example `{ error: { status, message } }`:
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
-import { DefaultErrorTransform } from '@spinajs/http';
-import * as express from 'express';
+import { DefaultErrorTransform, isProblem } from '@spinajs/http';
+import type { ProblemDetails } from '@spinajs/http';
 
 @Injectable()
-export class ProblemDetailsTransform extends DefaultErrorTransform {
-  public transform(data: any, request?: express.Request): any {
-    const error = data ?? {};
-    return {
-      type: 'about:blank',
-      title: error.message ?? 'Error',
-      instance: request?.originalUrl?.split('?')[0],
-      ...(error.stack ? { stack: error.stack } : {}),
-    };
+export class EnvelopeErrorTransform extends DefaultErrorTransform {
+  public transform(data: any): any {
+    if (!isProblem(data)) {
+      return data; // data an action gave to an error response, such as new NotFound({ ... })
+    }
+    const { status, detail, title, code, errors } = data as ProblemDetails;
+    return { error: { status, message: detail ?? title, code, errors } };
   }
 }
 
-// The list holds DefaultErrorTransform; resolving it now yields ProblemDetailsTransform.
-DI.register(ProblemDetailsTransform).as(DefaultErrorTransform);
+// The list holds DefaultErrorTransform; resolving it yields EnvelopeErrorTransform.
+DI.register(EnvelopeErrorTransform).as(DefaultErrorTransform);
 ```
 
 ## Important behaviour
 
 - The client picks the transformer. Never put access control in a transformer: a client can omit the header. `@spinajs/authz-http` uses `authz-fields` as an opt-in view, and filters on the input side with an [input filter](07-argument-input-filters.md).
-- `x-error-transform` applies to every JSON answer with status 400 or above, including 404 and 500 from the error handler.
+- `x-error-transform` applies to every negotiated JSON answer with status 400 or above, including 404 and 500 from the error handler. The data is a problem document for a thrown error, and whatever the action passed for a returned one.
+- A transformed problem document is sent as `application/json`, unless the transformer returns the document it got.
 - `transform()` is synchronous; the result is sent at once.
 - Two transformers with the same `Type`: the first in the list wins.
 - `Array.ofType` drops `@NewInstance()` registrations: a transformer decorated `@NewInstance()` is never found.
@@ -107,7 +106,7 @@ DI.register(ProblemDetailsTransform).as(DefaultErrorTransform);
 ## Best practices
 
 - Name transformers after the client format (`datatables`, `mobile-v1`), not after the endpoint.
-- Keep the default error transform returning `message`; the HTML error pages and clients rely on it.
+- When you replace the default error transform, keep `status`, `detail` and `errors` reachable: the [generated client](../client/README.md) and most API clients read them from the problem document.
 - Declare the expected input type with `DataTransformer<TIn, TOut>`; a transformer receives the data of every endpoint the client calls with the header.
 
 ## Patterns and antipatterns

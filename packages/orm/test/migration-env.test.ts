@@ -6,7 +6,7 @@ import { MIGRATION_DI_SOURCE, Migration, MigrationSource, Orm, OrmDriver, OrmExc
 import { ConnectionConf, ormApp, registerMigrationFakes, stubDb, logText } from './misc.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import '../src/bootstrap.js';
-import '@spinajs/log';
+import { FrameworkLogger } from '@spinajs/log';
 
 const expect = chai.expect;
 
@@ -173,14 +173,8 @@ describe('Orm migration environments', function () {
   });
 
   it('warns on a genuine name collision without misdiagnosing it as one migration claiming two environments', async () => {
-    FakeMigrationSource.Entries = [];
-
-    // primes Orm.prototype's shared `Log` getter - the property decorator caches the resolved
-    // logger on first access, on the PROTOTYPE, so any Orm instance's `.Log` from here on is this
-    // same object and a spy on it observes what the Orm resolved below logs internally
-    const warmup = await ormUnder('prod');
-    const warn = sinon.spy((warmup as any).Log, 'warn');
-    await disposeTestApps();
+    // On the class: the Orm logs the collision while the app boots, through a logger of that app.
+    const warn = sinon.spy(FrameworkLogger.prototype, 'warn');
 
     class MigrationEnvTest_CollisionA_2026_07_29_10_03_00 extends OrmMigration {
       public async up(_c: OrmDriver): Promise<void> {}

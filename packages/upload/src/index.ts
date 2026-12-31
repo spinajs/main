@@ -5,7 +5,6 @@ export * from './errors.js';
 export * from './parts.js';
 export * from './limits.js';
 export * from './schema.js';
-export * from './bootstrap.js';
 export * from './models/index.js';
 export * from './migrations/index.js';
 export * from './store.js';

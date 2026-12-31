@@ -1,26 +1,22 @@
 # Publishing messages
 
-`StompQueueClient.emit()` sends a job or event to every channel its route names and resolves only when the broker has confirmed each publish with a `RECEIPT` frame. Failed or unconfirmed publishes are retried with backoff; messages emitted while disconnected wait for the next connect.
+`StompQueueClient.emit()` sends a job or event to every channel its route names and resolves only when the broker has confirmed each publish with a `RECEIPT` frame. Failed or unconfirmed publishes are retried with backoff; messages emitted while disconnected wait for the next connect, about four minutes with the defaults.
 
 You do not call `emit()` directly: `QueueService.emit()`, `QueueJob.emit()` and `QueueEvent.emit()` from `@spinajs/queue` pick the connection and call it.
 
 ## How it works
 
 1. `DefaultQueueService.emit(message)` picks the connections from `queue.routing.<Name>.connection` or `queue.default`, gives a job a `JobId` when it has none, and awaits `client.emit(message)` on each.
-2. `StompQueueClient.emit(message)` checks the connection:
-   - connected: it calls `publishMessage(message)`;
-   - disconnected, and `dispose()` has started: it throws `UnexpectedServerError('Cannot emit message, queue connection <name> is disposing')`;
-   - disconnected otherwise: it buffers the message, logs a warning with the number pending, and returns a promise that settles when the buffer is flushed.
+2. `StompQueueClient.emit(message)` calls `publishMessage(message)`, with a warning in the log when the connection is down. While `dispose()` waits for running handlers it still publishes (see [Dispose](01-stomp-connection.md#dispose)); once `dispose()` closes the connection it rejects with `UnexpectedServerError('Queue connection <name> is disposed')`.
 3. `publishMessage(message)` resolves the channels with `getChannelForMessage(message)` from `QueueClient`:
    - `queue.routing.<Name>` as a string: that channel;
    - as an object: its `channel`, else the connection default;
    - as a list: each entry's channel, without duplicates;
    - no route: `defaultQueueChannel` for a job, `defaultTopicChannel` for an event, with a warning log.
 4. It builds the STOMP headers (table below) and the body, `JSON.stringify(message)`.
-5. For every channel at once it runs `EmitPipeline.execute(() => publishWhenConnected(channel, body, headers, message))`. `publishWhenConnected()` rejects once `dispose()` has started, calls `publishWithReceipt()` when connected, and otherwise waits up to `options.emitReconnectTimeout` (default `60000` ms) in `whenReady()` before it does.
+5. For every channel at once it runs `EmitPipeline.execute(() => publishWhenConnected(channel, body, headers, message))`. `publishWhenConnected()` waits in `whenReady()` for the connection, at most `options.emitReconnectTimeout` (default `60000` ms), then calls `publishWithReceipt()`.
 6. `publishWithReceipt()` adds a `receipt` header with a new UUID, registers `client.watchForReceipt()`, publishes, and resolves when the receipt arrives. After `receiptTimeout` it rejects with `UnexpectedServerError('Timeout waiting for broker receipt while publishing to <channel> ( <name> )')`.
-7. `EmitPipeline`, built by `buildEmitPipeline()`, retries any failure of step 6 with exponential backoff and jitter. When the retries run out, `emit()` rejects with the last error.
-8. On the next connect, `flushPendingEmits()` publishes every buffered message through steps 3 to 7 and settles each buffered promise with the result.
+7. `EmitPipeline`, built by `buildEmitPipeline()`, retries any failure of steps 5 and 6 with exponential backoff from 200 ms and jitter. When the retries run out, `emit()` rejects with the last error. `dispose()` ends the wait and the retries at once.
 
 ```mermaid
 sequenceDiagram
@@ -31,19 +27,16 @@ sequenceDiagram
   participant B as Broker
   App->>QS: GenerateInvoice.emit({ OrderId })
   QS->>C: emit(message)
-  alt connected
-    C->>C: getChannelForMessage(), headers, JSON body
-    C->>P: execute(publishWithReceipt) per channel
-    P->>B: SEND (receipt: uuid)
-    B-->>P: RECEIPT
-    P-->>C: resolved
-    C-->>QS: resolved
-  else disconnected
-    C->>C: PendingEmits.push(message)
-    B-->>C: CONNECTED (later)
-    C->>P: flushPendingEmits()
-    P-->>QS: buffered promise settles
+  C->>C: getChannelForMessage(), headers, JSON body
+  C->>P: execute(publishWhenConnected) per channel
+  opt disconnected
+    P->>P: whenReady(emitReconnectTimeout)
+    B-->>C: CONNECTED
   end
+  P->>B: SEND (receipt: uuid)
+  B-->>P: RECEIPT
+  P-->>C: resolved
+  C-->>QS: resolved
   QS-->>App: JobId
 ```
 
@@ -54,7 +47,7 @@ sequenceDiagram
 | | `content-type: application/json` | always |
 | | `receipt: <uuid>` | always, a new id per attempt |
 | `JobId` | `correlation-id` | `JobId` is set; `QueueService` sets it on every job |
-| `Persistent` | `persistent: true` | `Persistent` is `true`; `QueueJob.emit()` defaults it to `true`, `QueueEvent.emit()` does not |
+| `Persistent` | `persistent: true` | `Persistent` is `true`; `QueueJob.emit()` and the `QueueJob` constructor default it to `true`, `QueueEvent.emit()` does not |
 | `Priority` | `priority` | `Priority` is not `0` |
 | `ScheduleDelay` | `AMQ_SCHEDULED_DELAY` | set and not `0` |
 | `SchedulePeriod` | `AMQ_SCHEDULED_PERIOD` | set and not `0` |
@@ -74,8 +67,8 @@ The `AMQ_SCHEDULED_*` headers are ActiveMQ's. ActiveMQ Classic applies them only
 | `queue.connections[].defaultTopicChannel` | `string` | `undefined` | STOMP destination | Channel for events with no route. |
 | `queue.connections[].receiptTimeout` | `number` (ms) | `options.receiptTimeout`, else `5000` | `> 0` | Wait for the receipt of one publish attempt. |
 | `queue.connections[].options.receiptTimeout` | `number` (ms) | `5000` | `> 0` | Used when the top-level key is not set. |
-| `queue.connections[].options.emitRetries` | `number` | `3` | `>= 0` | Retries after the first attempt; `0` disables retry. |
-| `queue.connections[].retryDelay` | `number` (ms) | `0`, which means a `200` ms base here | `>= 0` | Base delay of the exponential publish backoff, capped at `30000` ms. Also the job retry base; see [Consuming](03-consuming-retries-and-dead-letters.md). |
+| `queue.connections[].options.emitReconnectTimeout` | `number` (ms) | `60000` | `>= 0`; `0` waits without a limit | Wait of one publish attempt for the connection. |
+| `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Retries after the first attempt; `0` disables retry. |
 
 ```ts
 // config/queue.ts
@@ -94,7 +87,6 @@ export default {
         name: 'activemq',
         host: 'ws://activemq:61614/ws',
         receiptTimeout: 3000,
-        retryDelay: 500,
         options: { emitRetries: 4 },
         defaultQueueChannel: '/queue/default',
         defaultTopicChannel: '/topic/default',
@@ -111,16 +103,17 @@ export default {
 | Publish pipeline | `protected buildEmitPipeline(): ResiliencePipeline<void>`, built once per client | exponential retry, `emitRetries` attempts, jitter | circuit breaker, timeout, concurrency limit from `@spinajs/util` | Override in a subclass; see below |
 | Message to frame | `protected publishMessage(message)` | the header table above | | Override, call `super.publishMessage()` with a changed message, or build your own headers and call `publishWithReceipt()` |
 | One confirmed publish | `protected publishWithReceipt(channel, body, headers, message)` | receipt watch plus timeout | | Override to add headers to every frame, then call `super` |
-| Receipt timeout | `protected get ReceiptTimeout()` | `receiptTimeout ?? options.receiptTimeout ?? 5000` | | Override the getter |
+| Receipt timeout | `protected get ReceiptTimeout()` | `receiptTimeout`, else `options.receiptTimeout` | | Override the getter |
 | Channel routing | `public getChannelForMessage(message)` from `QueueClient` | `queue.routing`, then the connection defaults | | Override in a subclass, eg. to add a tenant prefix |
 
 ### Publish pipeline: custom implementation
 
 Replace the pipeline when the defaults do not fit: here a circuit breaker makes emits fail at once while the broker keeps failing, instead of every caller waiting through four receipt timeouts. The breaker is outermost, so one `emit()` counts as one action; its state is shared by all emits of the connection.
 
-`buildEmitPipeline()` runs in a field initializer of `StompQueueClient`, before your subclass's own fields exist. Read only `this.Options` in it.
+`buildEmitPipeline()` runs in a field initializer of `StompQueueClient`, before your subclass's own fields exist. Read only `this.Options` in it. The subclass also changes the default of `options.emitRetries` to `2` with an [options schema](06-extending-the-stomp-client.md#websocket-custom-tls-and-handshake-headers) of its own.
 
 ```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { QueueClient } from '@spinajs/queue';
 import { StompQueueClient } from '@spinajs/queue-stomp-transport';
@@ -128,13 +121,15 @@ import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder } from '@spi
 
 @PerInstanceCheck()
 @Injectable(QueueClient)
+@OptionsSchema({
+  type: 'object',
+  properties: { options: { type: 'object', default: {}, properties: { emitRetries: { type: 'integer', default: 2 } } } },
+})
 export class FailFastStompClient extends StompQueueClient {
   protected buildEmitPipeline(): ResiliencePipeline<void> {
-    const retries = (this.Options.options?.emitRetries as number | undefined) ?? 2;
-
     return new ResiliencePipelineBuilder<void>()
       .addCircuitBreaker({ FailureRatio: 0.5, MinimumThroughput: 20, SamplingDuration: 30000, BreakDuration: 10000 })
-      .addRetry({ MaxRetryAttempts: retries, Delay: 250, MaxDelay: 5000, BackoffType: BackoffType.Exponential, UseJitter: true })
+      .addRetry({ MaxRetryAttempts: this.Options.options.emitRetries, Delay: 250, MaxDelay: 5000, BackoffType: BackoffType.Exponential, UseJitter: true })
       .build();
   }
 }
@@ -189,19 +184,20 @@ export class TenantStompClient extends StompQueueClient {
 ## Important behaviour
 
 - `emit()` resolves only after a broker receipt on **every** routed channel. With a list route, a failure on one channel rejects `emit()` while the others may already be published.
-- A retry re-sends the message with a new receipt id. A receipt that arrives after its timeout leaves a duplicate on the broker; consumers get it twice. `QueueService` skips a job whose tracking row is already terminal (`queue.deduplicate`, default `true`); make event handlers idempotent.
-- Worst case, one `emit()` takes `(emitRetries + 1) × receiptTimeout` plus the backoff delays: about 21 s with the defaults.
-- A message emitted while disconnected is buffered with no limit and no timeout. Its promise stays pending until the next connect or until `dispose()`, which rejects it. With `reconnectDelay: 0` it stays pending.
-- Buffered messages are flushed concurrently on connect; their order on the broker is not guaranteed.
-- A socket that drops in the middle of a publish makes the attempt throw or time out; the pipeline's next attempt waits for the reconnect (up to `options.emitReconnectTimeout`) instead of failing at once. The message is not moved to the buffer.
+- A retry re-sends the message with a new receipt id. A receipt that arrives after its timeout leaves a duplicate on the broker; consumers get it twice. `QueueService` skips a job whose tracking row is already terminal (`queue.deduplicate`, default `true`), except a repeating job: the duplicate of a `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` message is a second schedule, and [every occurrence runs twice](../queue/01-events-and-jobs.md#important-behaviour). Make event handlers idempotent.
+- While the broker is connected, one `emit()` takes at most `(emitRetries + 1) × receiptTimeout` plus the backoff delays: about 21 s with the defaults.
+- While the broker is away, one `emit()` waits at most `(emitRetries + 1) × options.emitReconnectTimeout` plus the backoff delays, about four minutes with the defaults, then rejects. `emitReconnectTimeout: 0` waits until the broker is back or `dispose()` rejects it. The messages wait in memory, and their number has no limit.
+- Messages that waited are sent concurrently on connect; their order on the broker is not guaranteed.
+- A socket that drops in the middle of a publish makes the attempt throw or time out; the pipeline's next attempt waits for the reconnect (up to `options.emitReconnectTimeout`) instead of failing at once.
 - `Priority: 0` and `ScheduleDelay: 0` are not sent: `0` means unset.
-- `getChannelForMessage()` falls back to `defaultQueueChannel` or `defaultTopicChannel`. When that default is not configured either, the frame has no usable destination; expect a broker error or a receipt timeout.
+- `getChannelForMessage()` falls back to `defaultQueueChannel` or `defaultTopicChannel`. When that default is not configured either, `emit()` rejects with `InvalidArgument` and nothing is sent. A message buffered while disconnected is refused on the next connect.
 
 ## Best practices
 
-- Route every job type to its own `/queue/...` channel; see [Consuming](03-consuming-retries-and-dead-letters.md#important-behaviour) for why channels must not be shared.
-- Keep `Persistent: true` on jobs (the `QueueJob.emit()` default). Set it on events only when losing one on a broker restart matters.
+- Route every job type to its own `/queue/...` channel; see [Consuming](03-consuming-retries-and-dead-letters.md#important-behaviour) for what classes that share a channel share.
+- Keep `Persistent: true` on jobs (the default of `QueueJob.emit()` and of the `QueueJob` constructor). Set it on events only when losing one on a broker restart matters.
 - Lower `receiptTimeout` and `emitRetries` for request paths that emit inline, so a slow broker does not hold the HTTP response for 20 s.
+- With the [outbox](../queue/10-outbox.md), keep `(emitRetries + 1) × (emitReconnectTimeout + receiptTimeout)` plus the backoff delays below `queue.outbox.maxPublishMs`. The relay sends one row after another, and a row that takes longer can outlive its claim, so another relay publishes it too. The defaults do not fit: about four minutes against 10 s. `emitRetries: 1`, `emitReconnectTimeout: 2000` and `receiptTimeout: 2000` do, with at most about 8.3 s; the relay retries a failed row later. A message routed to several connections goes to one after another, so their times add up.
 - Use `ScheduleDelay` for one-off delays and `ScheduleCron` for recurring jobs only on ActiveMQ with the scheduler on.
 
 ## Patterns and antipatterns

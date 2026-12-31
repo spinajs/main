@@ -7,8 +7,8 @@ import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { TestConfiguration, dir, req, srcDir } from '../common.js';
 
 class InvalidProducesConfiguration extends TestConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     this.Config = { ...this.Config, system: { dirs: { controllers: [srcDir('./controllers'), dir('./controllers-invalid-produces')] } } };
   }
 }

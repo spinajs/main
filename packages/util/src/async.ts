@@ -120,6 +120,9 @@ export class TaskTracker {
   }
 }
 
+/** The longest delay `setTimeout` and `setInterval` take, about 24.8 days: Node runs a longer timer after 1 ms. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /** The outcome of {@link settleWithin}; `brokenThenable` marks a `then()` that threw instead of rejecting. */
 export type SettledWithin<T> =
   | { readonly status: 'fulfilled'; readonly value: T }
@@ -193,7 +196,9 @@ function attempt<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function laterTurn(): Promise<void> {
-  return new Promise<void>((resolve) => (typeof setImmediate === 'function' ? setImmediate(resolve) : setTimeout(resolve, 0)));
+  return new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
 }
 
 function swallow(p: PromiseLike<unknown>): void {

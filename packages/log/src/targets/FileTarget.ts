@@ -2,13 +2,12 @@ import { EOL } from "os";
 import { posix } from "path";
 import { Configuration, format } from "@spinajs/configuration";
 import { InvalidOption } from "@spinajs/exceptions";
-import { DI, IInstanceCheck, Injectable, PerInstanceCheck } from "@spinajs/di";
+import { DI, Injectable, PerInstanceCheck } from "@spinajs/di";
 import { fs, getFs } from "@spinajs/fs";
 import { IFileTargetOptions, Logger, Log, ILogEntry, LogTarget, BatchQueue } from "@spinajs/log-common";
 
 import { LogArchiveService } from "../archive/LogArchiveService.js";
-import { ILogArchiveContext } from "../archive/context.js";
-import { LOG_FILE_DEFAULTS } from "../config/log.js";
+import { FileTargetDefaults, ILogArchiveContext, ResolvedFileTargetOptions } from "../archive/context.js";
 
 /**
  * Writes log messages to a file through the @spinajs/fs abstraction.
@@ -25,7 +24,7 @@ import { LOG_FILE_DEFAULTS } from "../config/log.js";
  */
 @PerInstanceCheck()
 @Injectable("FileTarget")
-export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstanceCheck {
+export class FileTarget extends LogTarget<IFileTargetOptions> {
   @Logger("LogFileTarget")
   protected Log: Log;
 
@@ -73,19 +72,16 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
 
   protected Disposed = false;
 
-  __checkInstance__(creationOptions: IFileTargetOptions[]): boolean {
-    return this.Options.name === creationOptions[0].name;
-  }
+  protected FileOptions: ResolvedFileTargetOptions;
 
   public resolve(): void {
-    // Defaults come from the shipped `logger.file` config ( discoverable and
-    // user-overridable like every other spinajs package ). LOG_FILE_DEFAULTS is
-    // the same object the config ships and is used as a last-resort fallback for
-    // environments where the config file was not discovered ( eg. some tests ).
-    // Merge order ( lowest to highest ): constant < config < per-target options.
-    const cfg = DI.get(Configuration);
-    const fileDefaults = cfg ? cfg.get<Partial<IFileTargetOptions["options"]>>("logger.file", {}) : {};
-    this.Options.options = Object.assign({}, LOG_FILE_DEFAULTS, fileDefaults, this.Options.options);
+    const config = DI.get(Configuration);
+    if (!config) {
+      throw new InvalidOption(`FileTarget ${this.Options.name} needs a resolved Configuration for its logger.file defaults`);
+    }
+
+    this.FileOptions = { ...config.get<FileTargetDefaults>("logger.file"), ...this.Options.options };
+    this.Options.options = this.FileOptions;
 
     if (!this.Options.options.path) {
       throw new InvalidOption(`FileTarget ${this.Options.name} requires a 'path' option`);
@@ -101,7 +97,7 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
     this.Queue = new BatchQueue<string>({
       maxBatch: this.Options.options.maxBufferSize,
       maxQueue: this.Options.options.maxQueueSize,
-      flushIntervalMs: this.Options.options.flushInterval ?? LOG_FILE_DEFAULTS.flushInterval,
+      flushIntervalMs: this.FileOptions.flushInterval,
       onFlush: (batch) => this.append(batch),
       onOverflow: (droppedItems) => {
         // droppedItems here are already-formatted STRINGS, so we cannot
@@ -137,10 +133,8 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
    * context and starts the archive service.
    */
   protected async init(): Promise<void> {
-    const o = this.Options.options;
-
-    // o.fs is always populated from LOG_FILE_DEFAULTS ( see resolve() )
-    const logFs = getFs(o.fs!);
+    const o = this.FileOptions;
+    const logFs = getFs(o.fs);
     const archiveFs = o.archiveFs ? getFs(o.archiveFs) : logFs;
     if (!logFs || !archiveFs) {
       throw new InvalidOption(`FileTarget ${this.Options.name}: fs provider '${String(logFs ? o.archiveFs : o.fs)}' is not registered`);
@@ -172,7 +166,8 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
         return target.activePath();
       },
       archiveDir: this.ArchiveDir,
-      options: o,
+      // retention treats a placeholder as any text, so the target name is filled in to tell two targets apart
+      options: { ...o, path: o.path.replaceAll("${logger}", () => this.Options.name) },
       get logger() {
         return target.Log;
       },
@@ -182,6 +177,10 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
 
     this.ArchiveService = await DI.resolve(LogArchiveService);
     await this.ArchiveService.start(this.Context);
+
+    // a retried init ends the failure episode of the first one, so a failing append is logged again
+    this.HasError = false;
+    this.Error = null;
   }
 
   public async write(data: ILogEntry): Promise<void> {
@@ -252,9 +251,12 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
         // batch appended successfully - allow the next overflow episode to warn again
         this.Overflowed = false;
       } catch (err) {
+        // this line may be routed back to this target, so it is logged once per failure episode
+        if (!this.HasError) {
+          this.Log.error({ error: err, path }, "Cannot write log messages to file target at path ${path}");
+        }
         this.HasError = true;
         this.Error = err;
-        this.Log.error({ error: err, path }, "Cannot write log messages to file target at path ${path}");
 
         // restore the batch in front of anything queued meanwhile - never drop.
         // the queue caps at maxQueue, dropping the oldest if the sink stays down.
@@ -268,7 +270,12 @@ export class FileTarget extends LogTarget<IFileTargetOptions> implements IInstan
 
     // stops the flush timer and performs a final flush of anything buffered
     await this.Queue.shutdown();
+    if (this.Queue.size > 0) {
+      this.Log.error({ target: this.Options.name, lines: this.Queue.size }, "File target ${target} closed, ${lines} buffered lines were not written");
+    }
 
+    // an init that still runs would start the rotation schedule after stop()
+    await this.Ready.catch(() => undefined);
     this.ArchiveService?.stop();
   }
 

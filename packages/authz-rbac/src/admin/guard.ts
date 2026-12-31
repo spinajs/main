@@ -34,27 +34,18 @@ export interface AdminGuardConfig {
   readonly keepHolders: readonly KeepHolder[];
 }
 
-// The schema is the gate; this floor holds for values that never went through it (runtime Configuration.set, unvalidated configs).
+// The privilegedPermission rule spans the core schema and this one. It also refuses a missing section, which holds no
+// switch and would leave every guard off.
 export function guardSwitches(section: unknown, reader: string): AdminGuardConfig {
   const raw: Record<string, unknown> = isPlainObject(section) ? section : {};
-  const cfg = {
-    protectSystemRole: raw.protectSystemRole !== false,
-    preventEscalation: raw.preventEscalation !== false,
-    preventSelfLockout: raw.preventSelfLockout !== false,
-    preventLastPrivilegedRemoval: raw.preventLastPrivilegedRemoval !== false,
-  };
-  const needsPermission = cfg.preventSelfLockout || cfg.preventLastPrivilegedRemoval;
+  const needsPermission = raw.preventSelfLockout !== false || raw.preventLastPrivilegedRemoval !== false;
   if (needsPermission && !isPermission(raw.privilegedPermission)) {
     throw new AuthzConfigError(`${reader}: authz.admin.guard.privilegedPermission must name a permission while preventSelfLockout or preventLastPrivilegedRemoval is on`);
   }
-  return { ...cfg, privilegedPermission: isPermission(raw.privilegedPermission) ? raw.privilegedPermission : undefined, keepHolders: readKeepHolders(raw.keepHolders, reader) };
-}
-
-function readKeepHolders(v: unknown, reader: string): readonly KeepHolder[] {
-  if (v === undefined || v === null) return Object.freeze([]);
-  const entry = (e: unknown): e is KeepHolder => isPlainObject(e) && typeof e.role === 'string' && e.role !== '' && typeof e.scopeType === 'string' && e.scopeType !== '' && Object.keys(e).every((k) => k === 'role' || k === 'scopeType');
-  if (!Array.isArray(v) || !v.every(entry)) throw new AuthzConfigError(`${reader}: authz.admin.guard.keepHolders must be an array of { role, scopeType }, got ${JSON.stringify(v)}`);
-  return Object.freeze(v.map((e) => Object.freeze({ role: e.role, scopeType: e.scopeType })));
+  const { protectSystemRole, preventEscalation, preventSelfLockout, preventLastPrivilegedRemoval, privilegedPermission } = raw as unknown as AdminGuardConfig;
+  // The schema gives keepHolders no default (see AUTHZ_RBAC_GUARD_CONFIGURATION_SCHEMA).
+  const keepHolders = (raw.keepHolders ?? []) as readonly KeepHolder[];
+  return { protectSystemRole, preventEscalation, preventSelfLockout, preventLastPrivilegedRemoval, privilegedPermission, keepHolders: Object.freeze(keepHolders.map((e) => Object.freeze({ role: e.role, scopeType: e.scopeType }))) };
 }
 
 // The RBAC kinds and the core's; another model's kinds are not guarded here.

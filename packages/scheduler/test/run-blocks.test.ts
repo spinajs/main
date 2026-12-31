@@ -7,7 +7,6 @@ import {
   FakeClock,
   Heartbeat,
   HeartbeatOptions,
-  resolveSchedulerConfig,
   RunContext,
   RunEventWriter,
   RunFinalizer,
@@ -16,6 +15,7 @@ import {
   toStructuredError,
   DbClock,
 } from '../src/index.js';
+import { shippedSchedulerConfig } from './support/config.js';
 import { bootTestEnv } from './support/env.js';
 
 chai.use(chaiAsPromised);
@@ -275,7 +275,7 @@ describe('RunContext (identity) and RunFinalizer', () => {
       events: DI.resolve(RunEventWriter),
       clock: DI.resolve(DbClock),
       log: DI.resolve(Log, ['SCHEDULER']),
-      config: resolveSchedulerConfig({}),
+      config: shippedSchedulerConfig(),
       saveCheckpoint: () => Promise.resolve(true),
     });
     expect(ctx).to.include({ runId: 'r1', schedule: 'a', trigger: 'manual', attempt: 2 });

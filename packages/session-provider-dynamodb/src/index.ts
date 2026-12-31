@@ -1,17 +1,20 @@
-import { readFileSync } from 'fs';
-import { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand, ScanCommand, DescribeTableCommand, DescribeTimeToLiveCommand, CreateTableCommand, UpdateTimeToLiveCommand, waitUntilTableExists } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, GetItemCommand, PutItemCommand, DeleteItemCommand, UpdateItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
 import type { AttributeValue, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import { DateTime } from 'luxon';
 
-import { SessionProvider, UserSession, belongsTo, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
+import { SessionProvider, StoredSessionReader, belongsTo, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { Injectable } from '@spinajs/di';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { DynamoDbTables } from '@spinajs/dynamodb';
+import { InvalidOption } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
+import { _check_arg, _is_string } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
+
+export * from './schemas/session-dynamodb.configuration.js';
 
 type AttributeMap = Record<string, AttributeValue>;
 
@@ -22,47 +25,13 @@ interface IScanInput {
   ExpressionAttributeValues?: AttributeMap;
 }
 
-function unreadableRevocationAttribute(item: AttributeMap): 'ImpersonatorId' | 'ExternalKey' | 'Tenant' | undefined {
-  if (item.ImpersonatorId !== undefined && !refFromKey(item.ImpersonatorId.S)?.id) {
-    return 'ImpersonatorId';
-  }
-  if (item.ExternalKey !== undefined && typeof item.ExternalKey.S !== 'string') {
-    return 'ExternalKey';
-  }
-  return item.Tenant !== undefined && typeof item.Tenant.S !== 'string' ? 'Tenant' : undefined;
-}
-
-/** A function, not `?.S` inline, so toSession stays under the complexity limit. */
-const textOf = (value: AttributeValue | undefined): string | undefined => value?.S;
-
-/** Fractional seconds keep the millisecond precision the session round-trips. */
-const toTtl = (d: DateTime) => `${d.toMillis() / 1000}`;
-
-/**
- * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
- * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
- */
-const expirationTtl = (d: DateTime) => {
-  const now = DateTime.now();
-  return toTtl(d > now ? d : now);
-};
-
 const isConditionFailure = (err: unknown) => (err as { name?: string } | null)?.name === 'ConditionalCheckFailedException';
 
 /**
- * DynamoDB-backed session store (AWS SDK v3), one item per session keyed by
- * `SessionId`.
+ * Session store on DynamoDB, one item per session keyed by `SessionId`.
  *
- * Item attributes: `Subject`, `ImpersonatorId` (principal keys), `State`,
- * `Creation` (ISO), `Expiration` (epoch seconds, the TTL attribute), `Data` (the
- * session codec), `ExternalKey` (only on rows of an IdP session), `Tenant`
- * (only on rows bound to a tenant).
- *
- * deleteBySubject / listBySubject / deleteByExternalKey / deleteByTenant run a
- * strongly consistent Scan filtered on Subject / ImpersonatorId / ExternalKey /
- * Tenant: a GSI
- * would answer only eventually consistent reads, and the table is keyed by
- * SessionId alone. Liveness is always judged with `isExpired` in Node.
+ * Lookups by subject, external key or tenant are strongly consistent scans: a global secondary index answers only
+ * eventually consistent reads. TTL deletes late, so `isExpired` decides whether a session lives.
  */
 @Injectable(SessionProvider)
 export class DynamoDbSessionProvider extends SessionProvider {
@@ -70,66 +39,31 @@ export class DynamoDbSessionProvider extends SessionProvider {
   protected Log: Log;
 
   @Config('authn.session.aws.table')
-  protected Table: string;
+  protected Table: string | undefined;
 
   @Config('authn.session.aws.config')
-  protected AwsConfig: any;
+  protected AwsConfig: DynamoDBClientConfig;
 
-  @Config('authn.session.aws.configPath')
-  protected ConfigPath: any;
+  @Config('authn.session.aws.createTable')
+  protected CreateTable: boolean;
 
-  @Config('authn.session.aws.readCapacityUnits', {
-    defaultValue: 10,
-  })
-  protected ReadCapacityUnits: any;
+  @Autoinject()
+  protected Tables: DynamoDbTables;
 
-  @Config('authn.session.aws.writeCapacityUnits', {
-    defaultValue: 10,
-  })
-  protected WriteCapacityUnits: any;
+  @Autoinject()
+  protected Reader: StoredSessionReader;
 
   protected DynamoDb: DynamoDBClient;
 
   public async resolve() {
-    // v3 has no global `AWS.config` / `loadFromPath`: region, endpoint and
-    // credentials all go to the client constructor.
-    if (typeof this.Table !== 'string' || this.Table.length === 0) {
-      throw new Error('DynamoDbSessionProvider: config key authn.session.aws.table is required');
+    // Not `required` in the schema: an application that loads this package but uses another store configures no table.
+    if (!this.Table) {
+      throw new InvalidOption('DynamoDbSessionProvider: authn.session.aws.table is required');
     }
 
-    let cfg: DynamoDBClientConfig = {};
-
-    if (this.AwsConfig) {
-      cfg = { ...cfg, ...this.AwsConfig };
-    }
-
-    if (this.ConfigPath) {
-      const file = JSON.parse(readFileSync(this.ConfigPath, 'utf-8'));
-      // 2.x loadFromPath files keep credentials at the top level.
-      const { accessKeyId, secretAccessKey, sessionToken, ...rest } = file;
-      cfg = { ...cfg, ...rest };
-      if (!cfg.credentials && accessKeyId && secretAccessKey) {
-        cfg.credentials = { accessKeyId, secretAccessKey, sessionToken };
-      }
-    }
-
-    this.DynamoDb = this.createClient(cfg);
-
-    const table = await this.checkSessionTable();
-    if (!table) {
-      try {
-        await this.createSessionTable();
-      } catch (err) {
-        // Another instance booting at the same time created it first.
-        if ((err as { name?: string } | null)?.name !== 'ResourceInUseException') {
-          throw err;
-        }
-      }
-      // A new table stays CREATING for a while; TTL can only be set once it is ACTIVE.
-      await waitUntilTableExists({ client: this.DynamoDb, maxWaitTime: 120 }, { TableName: this.Table });
-      await this.updateTimeToLive();
-    } else if (!(await this.isTimeToLiveEnabled())) {
-      await this.updateTimeToLive();
+    this.DynamoDb = this.createClient(this.AwsConfig);
+    if (this.CreateTable) {
+      await this.Tables.ensure(this.DynamoDb, { name: this.Table, key: 'SessionId', ttl: 'Expiration' });
     }
   }
 
@@ -166,9 +100,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   public async save(session: ISession): Promise<void> {
-    if (session.Expiration === undefined) {
-      this.applyInitialExpiration(session);
-    }
+    this.applyInitialExpiration(session);
 
     const item: AttributeMap = {
       SessionId: { S: session.SessionId },
@@ -191,7 +123,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     if (session.Expiration !== undefined) {
-      item.Expiration = { N: expirationTtl(session.Expiration) };
+      item.Expiration = { N: this.expirationTtl(session.Expiration) };
     }
 
     await this.DynamoDb.send(
@@ -203,74 +135,55 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * Renews the STORED item, never the caller's view: a strongly consistent
-   * GetItem reads it, the strategy renews it with only the view's Data, and one
-   * conditional UpdateItem writes Expiration and Data (Data only for a pending
-   * session). The write needs the item to still exist, be live, be stored in
-   * the caller's State (SR-07) and keep the Creation it was renewed from.
+   * Renews the STORED item: a strongly consistent GetItem, then one conditional UpdateItem of Expiration and Data (Data
+   * only for a pending session). A write that finds the item changed reads again, see renewStored.
    */
-  public async touch(session: ISession): Promise<boolean> {
-    const read = await this.readLive(session.SessionId);
-    // The renewal reads Creation, so a stored one that is not an instant cannot be renewed.
-    if (!read || read.session.State !== session.State || !read.session.Creation.isValid) {
-      return false;
-    }
+  public async touch(session: ISession, only?: string): Promise<boolean> {
+    return this.renewStored(
+      session,
+      only,
+      () => this.readLive(session.SessionId),
+      (stored, next) => this.writeRenewed(stored.item, next),
+    );
+  }
 
-    const renewed = new UserSession({ ...read.session, Data: session.Data });
-    this.applyRenewedExpiration(renewed);
-
+  /** Writes only onto the live item that still has the State, Creation and Data of `read`. */
+  private async writeRenewed(read: AttributeMap, next: ISession): Promise<boolean> {
     const values: AttributeMap = {
-      ':state': { S: renewed.State },
-      ':now': { N: toTtl(DateTime.now()) },
-      ':data': { S: encodeSessionData(renewed.Data) },
-      ':cr': read.item.Creation,
+      ':state': read.State,
+      ':now': { N: this.toTtl(DateTime.now()) },
+      ':data': { S: encodeSessionData(next.Data) },
+      ':cr': read.Creation,
+      ':read': read.Data,
     };
     const names: Record<string, string> = { '#id': 'SessionId', '#state': 'State', '#exp': 'Expiration', '#data': 'Data', '#cr': 'Creation' };
     let update = 'SET #data = :data REMOVE #exp';
-    if (renewed.State === 'pending') {
+    if (next.State === 'pending') {
       // A pending session keeps the expiration it was issued with (A09).
       update = 'SET #data = :data';
-    } else if (renewed.Expiration !== undefined) {
-      values[':exp'] = { N: expirationTtl(renewed.Expiration) };
+    } else if (next.Expiration !== undefined) {
+      values[':exp'] = { N: this.expirationTtl(next.Expiration) };
       update = 'SET #exp = :exp, #data = :data';
-    }
-
-    // The caller read these as readable; a rewrite since (an unreadable value the revocations cannot match) is not renewed.
-    let condition = 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr';
-    if (session.Impersonator) {
-      names['#imp'] = 'ImpersonatorId';
-      values[':imp'] = { S: principalKey(session.Impersonator) };
-      condition += ' AND #imp = :imp';
-    }
-    if (session.ExternalKey !== undefined) {
-      names['#ext'] = 'ExternalKey';
-      values[':ext'] = { S: session.ExternalKey };
-      condition += ' AND #ext = :ext';
     }
 
     try {
       await this.DynamoDb.send(
         new UpdateItemCommand({
           TableName: this.Table,
-          Key: { SessionId: { S: session.SessionId } },
+          Key: { SessionId: read.SessionId },
           UpdateExpression: update,
-          ConditionExpression: condition,
+          ConditionExpression: 'attribute_exists(#id) AND #state = :state AND (attribute_not_exists(#exp) OR #exp > :now) AND #cr = :cr AND #data = :read',
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
         }),
       );
+      return true;
     } catch (err) {
       if (isConditionFailure(err)) {
         return false;
       }
       throw err;
     }
-
-    if (renewed.State === 'pending') {
-      return false;
-    }
-    session.Expiration = renewed.Expiration;
-    return !this.expirationEquals(read.session.Expiration, renewed.Expiration);
   }
 
   public async delete(sessionId: string): Promise<boolean> {
@@ -284,35 +197,9 @@ export class DynamoDbSessionProvider extends SessionProvider {
     return result.Attributes !== undefined;
   }
 
-  /**
-   * List-then-delete, repeated until a Scan finds no new item, so an item
-   * saved during the call (a rotation racing a ban) also ends. Only items
-   * live when read and still there when deleted count.
-   */
-  public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    const seen = new Set<string>();
-    let count = 0;
-
-    for (;;) {
-      const found = (await this.matching(subject, opts?.includeImpersonations)).filter((s) => s.SessionId !== opts?.except && !seen.has(s.SessionId));
-      if (found.length === 0) {
-        return count;
-      }
-
-      for (const session of found) {
-        seen.add(session.SessionId);
-        const result = await this.DynamoDb.send(
-          new DeleteItemCommand({
-            TableName: this.Table,
-            Key: { SessionId: { S: session.SessionId } },
-            ReturnValues: 'ALL_OLD',
-          }),
-        );
-        if (result.Attributes && !this.isExpired(session)) {
-          count++;
-        }
-      }
-    }
+  /** Ends every session of the subject but `except`, expired items included; returns how many live ones it ended. */
+  public deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
+    return this.deleteAll(async () => (await this.matching(subject, opts?.includeImpersonations)).filter((s) => s.SessionId !== opts?.except));
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
@@ -325,41 +212,40 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `tenant`. */
-  public override deleteByTenant(tenant: string): Promise<number> {
-    if (typeof tenant !== 'string') {
-      return Promise.reject(new InvalidArgument(`DynamoDbSessionProvider: the tenant of deleteByTenant must be text, got ${String(tenant)}`));
-    }
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    _check_arg(_is_string())(tenant, 'tenant');
     return this.deleteMatching('Tenant', tenant, (s) => s.Tenant === tenant);
   }
 
   /** As deleteBySubject, over the items whose `attribute` is the text `value`. */
-  protected async deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
+  protected deleteMatching(attribute: string, value: string, belongs: (s: ISession) => boolean): Promise<number> {
+    return this.deleteAll(async () => {
+      const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
+      return items.map((item) => this.toSession(item)).filter((s): s is ISession => !!s && belongs(s));
+    });
+  }
+
+  /**
+   * Deletes what `find` answers until two scans in a row find nothing new: a session that gets a new id while a scan
+   * reads its pages can be missed by that scan. Only items live when read and still there when deleted count.
+   */
+  private async deleteAll(find: () => Promise<ISession[]>): Promise<number> {
     const seen = new Set<string>();
     let count = 0;
 
-    for (;;) {
-      const items = await this.scan({ FilterExpression: '#attr = :value', ExpressionAttributeNames: { '#attr': attribute }, ExpressionAttributeValues: { ':value': { S: value } } });
-      const found = items
-        .map((item) => this.toSession(item, true))
-        .filter((s): s is ISession => !!s && belongs(s) && !seen.has(s.SessionId));
-      if (found.length === 0) {
-        return count;
-      }
+    for (let empty = 0; empty < 2; ) {
+      const found = (await find()).filter((s) => !seen.has(s.SessionId));
+      empty = found.length === 0 ? empty + 1 : 0;
 
       for (const session of found) {
         seen.add(session.SessionId);
-        const result = await this.DynamoDb.send(
-          new DeleteItemCommand({
-            TableName: this.Table,
-            Key: { SessionId: { S: session.SessionId } },
-            ReturnValues: 'ALL_OLD',
-          }),
-        );
-        if (result.Attributes && !this.isExpired(session)) {
+        if ((await this.delete(session.SessionId)) && !this.isExpired(session)) {
           count++;
         }
       }
     }
+
+    return count;
   }
 
   /** Deletes every item and keeps the table: a deleted table stays DELETING for a while and cannot be recreated at once. */
@@ -384,7 +270,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
     }
 
     const items = await this.scan({ FilterExpression: filter, ExpressionAttributeNames: names, ExpressionAttributeValues: { ':key': { S: principalKey(subject) } } });
-    return items.map((item) => this.toSession(item, true)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
+    return items.map((item) => this.toSession(item)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
   }
 
   /** Every page of a strongly consistent Scan. */
@@ -408,133 +294,34 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /**
-   * The session of an item; null for an item without a readable Subject, and
-   * for one whose Data does not decode. `lenient` (revocation and listing): such
-   * an item keeps the owner its attributes give and an empty Data, so one bad
-   * item cannot make a revokeAll throw.
+   * The session of an item, null without a readable Subject. An attribute of another type goes to the reader as it is, so
+   * it is not taken for an absent one: a revocation cannot find it, the session must not stay live.
    */
-  protected toSession(item: AttributeMap, lenient = false): ISession | null {
-    const subject = refFromKey(item.Subject?.S);
-    if (!subject?.id) {
-      return null;
-    }
-
-    let data: Map<string, unknown>;
-    try {
-      data = decodeSessionData(item.Data?.S);
-    } catch {
-      // The SessionId is a bearer credential's storage key, and the decoder's message can quote the stored Data.
-      this.Log.warn(`A session of ${principalKey(subject)} has Data that does not decode; ${lenient ? 'it is read with an empty Data' : 'it is treated as signed out'}`);
-      if (!lenient) {
-        return null;
-      }
-      data = new Map();
-    }
-
-    return new UserSession({
+  protected toSession(item: AttributeMap): ISession | null {
+    return this.Reader.read({
       SessionId: item.SessionId.S!,
-      Subject: subject,
-      Impersonator: refFromKey(item.ImpersonatorId?.S),
-      State: item.State?.S === 'active' ? 'active' : 'pending',
-      Creation: DateTime.fromISO(item.Creation?.S ?? ''),
-      Expiration: this.expirationOf(item, subject),
-      Data: data,
-      ExternalKey: textOf(item.ExternalKey),
-      Tenant: textOf(item.Tenant),
+      Subject: item.Subject?.S,
+      Impersonator: item.ImpersonatorId?.S ?? item.ImpersonatorId,
+      State: item.State?.S,
+      Creation: item.Creation?.S,
+      Expiration: item.Expiration && DateTime.fromMillis(Math.round(Number(item.Expiration.N) * 1000)),
+      Data: item.Data?.S,
+      ExternalKey: item.ExternalKey?.S ?? item.ExternalKey,
+      Tenant: item.Tenant?.S ?? item.Tenant,
     });
   }
 
+  /** Fractional seconds keep the millisecond precision the session round-trips. */
+  private toTtl(at: DateTime): string {
+    return `${at.toMillis() / 1000}`;
+  }
+
   /**
-   * Revocations find an item by an exact `S` match on ImpersonatorId, ExternalKey and Tenant:
-   * one present but unreadable would leave the session live after its revocation,
-   * so the item counts as expired. Only an absent attribute means none.
+   * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
+   * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
    */
-  protected expirationOf(item: AttributeMap, subject: IdentityRef): DateTime | undefined {
-    const attribute = unreadableRevocationAttribute(item);
-    if (attribute === undefined) {
-      return item.Expiration ? this.instant(item.Expiration) : undefined;
-    }
-    this.Log.warn(`A session of ${principalKey(subject)} has an ${attribute} the store cannot read; it is treated as expired`);
-    return DateTime.fromMillis(0);
-  }
-
-  /** An Expiration that is not a number counts as already passed. */
-  protected instant(value: AttributeValue): DateTime {
-    const n = value.N !== undefined ? Number(value.N) : NaN;
-    if (!Number.isFinite(n)) {
-      return DateTime.fromMillis(0);
-    }
-    return DateTime.fromMillis(Math.round(n * 1000));
-  }
-
-  protected expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {
-    if (a === undefined || b === undefined) {
-      return a === b;
-    }
-    return a.toMillis() === b.toMillis();
-  }
-
-  protected async isTimeToLiveEnabled(): Promise<boolean> {
-    try {
-      const res = await this.DynamoDb.send(new DescribeTimeToLiveCommand({ TableName: this.Table }));
-      const status = res.TimeToLiveDescription?.TimeToLiveStatus;
-      return status === 'ENABLED' || status === 'ENABLING';
-    } catch (err) {
-      this.Log.warn(`Cannot read TTL setting of ${this.Table}: ${(err as Error).message}`);
-      return true;
-    }
-  }
-
-  protected updateTimeToLive() {
-    return this.DynamoDb.send(
-      new UpdateTimeToLiveCommand({
-        TableName: this.Table,
-        TimeToLiveSpecification: {
-          AttributeName: 'Expiration',
-          Enabled: true,
-        },
-      }),
-    );
-  }
-
-  protected createSessionTable() {
-    return this.DynamoDb.send(
-      new CreateTableCommand({
-        TableName: this.Table,
-        AttributeDefinitions: [
-          {
-            AttributeName: 'SessionId',
-            AttributeType: 'S',
-          },
-        ],
-        KeySchema: [
-          {
-            AttributeName: 'SessionId',
-            KeyType: 'HASH',
-          },
-        ],
-        ProvisionedThroughput: {
-          ReadCapacityUnits: this.ReadCapacityUnits,
-          WriteCapacityUnits: this.WriteCapacityUnits,
-        },
-      }),
-    );
-  }
-
-  protected async checkSessionTable() {
-    try {
-      return await this.DynamoDb.send(
-        new DescribeTableCommand({
-          TableName: this.Table,
-        }),
-      );
-    } catch (err) {
-      // v3 names the error class in `err.name` (v2 used `err.code`).
-      if (err instanceof Error && err.name === 'ResourceNotFoundException') {
-        return null;
-      }
-
-      throw err;
-    }
+  private expirationTtl(at: DateTime): string {
+    const now = DateTime.now();
+    return this.toTtl(at > now ? at : now);
   }
 }

@@ -18,7 +18,7 @@ A model declares the columns the app uses; the table may have more (a column ano
 |---|---|---|
 | Existence | every declared column | missing → added |
 | Family (`integer`, `text`, `datetime`, …) | every declared column | integer → bigint is safe; any other change is `DESTRUCTIVE` |
-| Length | explicit `@Column({ length })` | only where the driver reports lengths (postgres, mssql); sqlite and mysql report none, so `MIG003` |
+| Length | explicit `@Column({ length })` | only where the driver reports lengths (postgres, mssql, mysql for `varchar(n)` and `char(n)`); sqlite reports none, so `MIG003` |
 | Nullability | explicit `@Column` | never for sqlite booleans, which sqlite always creates `NOT NULL` |
 | Indexes, unique columns | `@Index`, `@Column({ unique })` | needs `schema().tableIndexes()` (the driver's `tableIndexes` flag), otherwise `MIG003`; `@Index(..., { unique: true, nullsNotDistinct: true })` is created with `NULLS NOT DISTINCT` where the profile declares `nullsNotDistinct` and is an error (`MIG008`) elsewhere, since a plain unique index there lets an upsert with a `NULL` member insert a duplicate; a live index on the same columns whose NULL handling differs is replaced (dropped, then created) as one `DESTRUCTIVE` change, because creating it fails on rows equal but for a `NULL` member (a live unique that is a PostgreSQL constraint cannot be dropped with `DROP INDEX`: replace it by hand with `ALTER TABLE ... DROP CONSTRAINT`); an expression or prefix index (`lower(email)`, MySQL `email(10)`) is not compared: it is listed as `MIG007` (info), never counts as a declared index and is never dropped, and a declared index whose name it holds is not added |
 | Foreign keys | `@BelongsTo` with a foreign key | created with a new table only; one missing on an existing table is `MIG005` |
@@ -55,6 +55,37 @@ const changes = diffSchema(target, columns, extras, { dialect: sqlDialectOf(Sqli
 
 `columns` maps each table to its `schema().tableInfo()` descriptors; `extras` maps it to its `schema().tableIndexes()`, `schema().tableForeignKeys()` and whether it has rows.
 
+### Types
+
+| Type | What it holds |
+|---|---|
+| `TargetTable` | One declared table: `name`, `columns` (`TargetColumn[]`), `indexes`, `foreignKeys` (`TargetForeignKey[]`: `column`, `table`, `references`), `exhaustive`, `models` (class names) |
+| `TargetColumn` | `name`, `sql` (the `ColumnSqlSpec` of the manifest), `nullable`, `primary` |
+| `SchemaChange` | One difference: `kind`, `table`, `detail`, `destructive`, `reason?`. The kinds are `createTable`, `dropTable`, `addColumn`, `dropColumn`, `alterColumn`, `addIndex`, `dropIndex` and `unmanaged` |
+| `ActionableChange`, `isActionable(change)` | Every change except `unmanaged`, which never becomes a step |
+| `DiffOptions` | Options of `diffSchema`: `base`, `prune`, `dialect`, `foreignKeysEnforced`, `allowDestructive`, `diagnostics` |
+| `LiveSchema` | What `introspectSchema()` returns: `columns`, `extras`, `dialect`, `foreignKeysEnforced?` |
+| `LiveExtras`, `LiveTableExtras` | Per table `indexes?`, `foreignKeys?` and `hasRows?`; a missing member was not read, and without `hasRows` the table counts as having rows |
+| `PlannedStep` | What `planMigration()` returns: `step`, `destructive`, `reason?`, and `undo?`, the step `down()` runs |
+| `MigrationStep` | `createTable`, `alterTable`, `createIndex`, `dropIndex` or `dropTable`, with what the schema builder needs for it. Its columns are `ColumnCall`s: `method`, `args` and `chain`, each argument a `CallArg` |
+| `GenerateOptions` | Options of `generateMigration`: `name`, `connection`, `allowDestructive`, `now` |
+
+### Helpers for a tool of your own
+
+| Function | Answers |
+|---|---|
+| `columnCall(column, mode, from?)` | The schema-builder call for a column; `mode` is `'create'`, `'add'` or `'modify'`. With `'modify'`, `from` is the live column, which supplies what the model does not state |
+| `renderStep(step)` | The TypeScript lines of a step |
+| `indexName(table, index)` | The name of an index: its own, or `uq_<table>_<columns>` / `ix_<table>_<columns>` |
+| `familiesOf(nativeType, dialect)` | The families a native type can hold; `undefined` when the type or the dialect is unknown |
+| `reportsNullability(dialect, family)` | `false` for a family listed in `untrustedNullability` |
+| `columnSpecOf(column)` | The spec of a manifest column, inferred from its TypeScript type when it has none |
+| `autoIncrementOf(column)` | Whether a column is created with auto-increment: as its spec says, else when it is an inferred integer primary key |
+| `nullsNotDistinctOf(index)` | Whether an index is unique and treats `NULL`s as equal |
+| `foldTargetTables(tables, fold, diagnostics?)` | Merges tables and columns whose names are equal under `fold`. `diffSchema` calls it for a dialect with `caseInsensitiveIdentifiers` |
+
+### Diagnostics
+
 | Code | Severity | Meaning |
 |---|---|---|
 | `MIG001` | error | Two models declare one column with different specs, or one unique index with different NULL handling |
@@ -86,20 +117,18 @@ export class SchemaDiff_2026_11_03_10_20_30 extends OrmMigration {
 }
 ```
 
-Tables are created before the tables that reference them, then columns are added, altered, indexed, and dropped. `down()` reverses created tables, added columns and added indexes. A `DESTRUCTIVE` step stays a comment unless `allowDestructive` is set. `introspectSchema(driver, tables)` reads `schema().tableInfo()`, `schema().tableIndexes()`/`tableForeignKeys()` where the driver's `tableIndexes`/`tableForeignKeys` flags are set, whether each table has rows (all of these in the connection's `Database` when it names one, so on SQLite a same-named table in `main` does not answer for an attached database), and `schema().foreignKeysEnforced()` where its `foreignKeyEnforcement` flag is set (sqlite reads `PRAGMA foreign_keys` on the connection that runs migrations). Pass that value and `allowDestructive` to `diffSchema` in its options. The value is read on the CLI's own writer connection, so it reflects `PRAGMA foreign_keys` as the driver's `connect()` leaves it (`@spinajs/orm-sqlite` keeps sqlite's default, off); enforcement switched on elsewhere (an app bootstrap, an earlier migration in the same run) is not seen, and the driver's `NotSupported` is then the backstop.
+Tables are created before the tables that reference them, then columns are added, altered, indexed, and dropped. `down()` reverses created tables, added columns and added indexes. A `DESTRUCTIVE` step stays a comment unless `allowDestructive` is set. `introspectSchema(driver, tables)` reads `schema().tableInfo()`, `schema().tableIndexes()`/`tableForeignKeys()` where the driver's `tableIndexes`/`tableForeignKeys` flags are set, whether each table has rows (all of these in the connection's `Database` when it names one, so on SQLite a same-named table in `main` does not answer for an attached database), and `schema().foreignKeysEnforced()` where its `foreignKeyEnforcement` flag is set (sqlite reads `PRAGMA foreign_keys` on the connection that runs migrations). Pass that value and `allowDestructive` to `diffSchema` in its options. The value is read on the CLI's own writer connection, so it reflects `PRAGMA foreign_keys` as the driver's `connect()` leaves it (off, unless the connection sets [`ForeignKeys`](../orm-sqlite/01-connection.md#configuration)); enforcement switched on elsewhere (an app bootstrap, an earlier migration in the same run) is not seen, and the driver's `NotSupported` is then the backstop.
 
 A `modify()` re-states the whole column, so it keeps what the spec does not state from the live column:
 - the nullability of an inferred column;
 - the default, verbatim when the driver reports an expression (`DEFAULT CURRENT_TIMESTAMP` stays `CURRENT_TIMESTAMP`);
-- `unsigned` and `unique`;
+- `unsigned`, when the new type is a number, and `unique`;
 - the length, when the driver reports one.
 
 An aspect the driver does not report cannot be kept, so re-stating it makes the change `DESTRUCTIVE`:
 - the precision of a `decimal` (`precision not compared; re-stated as (10,2)`, or `as the driver's default` without one);
-- an explicit text length on mysql, or a binary length on sqlite or mysql (`length not compared; re-stated as 50`); sqlite stores text as `TEXT`, so its profile's `unboundedText` skips the text case;
+- a binary length on sqlite or mysql, or a text length on a mysql `TEXT` column (`length not compared; re-stated as 50`); sqlite stores text as `TEXT`, so its profile's `unboundedText` skips the text case;
 - a live default that a value converter turned into an object, such as a `TimeSpan` (`live default not re-statable`).
-
-On a driver that reports no length (mysql), a modify of a text column whose spec states no length rewrites `VARCHAR(n)` as `TEXT`, and an index on that column can then fail. Give such a column an explicit `length`.
 
 Other limits of a modify:
 - A `uuid` column is re-stated as `binary(16)`: the schema builder has no other uuid type outside `createTable`, so on postgres a modify re-types a native `uuid` column to `bytea`. Review such a step before running it.
@@ -108,3 +137,9 @@ Other limits of a modify:
 ## Running or printing the steps
 
 `runStep(driver, step)` runs one planned step (`planMigration(changes)[i].step`) on a driver, as the generated `up()` would. `renderSql(changes, driver, { allowDestructive })` returns the DDL those steps compile to on the driver's dialect without writing to the database: the steps run on a copy of the driver that records each statement, answers every query with no rows, and runs a transaction body without opening a transaction. A `DESTRUCTIVE` step is left out unless `allowDestructive` is set, as one `-- DESTRUCTIVE <kind> <table>: <reason> (left out; pass --allow-destructive)` line. A step that needs the live table to compile (a sqlite column change, which rebuilds the table and reads its definition, while the recorder answers no rows) yields one `-- <kind> <table> is not compiled offline: <driver error>` line instead. Statements carry no trailing `;`. The driver must send its DDL through `executeOnDb` and open transactions through `transaction()`; `renderSql` refuses a driver without `executeOnDb` with `NotSupported`. `spinajs migrate-diff --sql` prints this list; the command is described in [Generating migrations](../orm-cli/09-generating-migrations.md).
+
+## Related
+
+- [Generating migrations](../orm-cli/09-generating-migrations.md): the `spinajs migrate-diff` command.
+- [Migrations](10-migrations.md): write and run the migration.
+- [Models](02-models.md#column-sql-specs-indexes-and-partial-models): declare column types and indexes for the comparison.

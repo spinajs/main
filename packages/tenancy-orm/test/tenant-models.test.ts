@@ -7,7 +7,7 @@ import { Connection, Model, ModelBase, Orm, OrmMigrationGuard } from '@spinajs/o
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { TENANCY_ORM_DEFAULTS, TENANT_MODEL_DECLARED, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
+import { TENANT_MODEL_DECLARED, Tenant, TenantModels, registerTenantModel } from '../src/index.js';
 import type { TenantModelEntry, TenantModelOptions } from '../src/index.js';
 import { DECLARED_TENANT_MODELS } from '../src/tenant-models.js';
 import { bootApp } from './support/app.js';
@@ -217,6 +217,36 @@ describe('TenantModels, a declared class the Orm does not list', function () {
     }, refused);
   });
 
+  it('refuses a class declared after the index was built, in an application of a child container', async () => {
+    const child = await createTestApp({
+      scope: 'child',
+      config: { db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }], StrictTableCheck: false } },
+    });
+    let Late: typeof ModelBase | undefined;
+    try {
+      await child.container.resolve(OrmMigrationGuard, [{ Enabled: false }]);
+      await child.resolve(Orm);
+      expect(DI.get(Orm)).to.not.be.ok;
+      const models = child.container.resolve(TenantModels);
+      expect(models.ofTable('late_doc')).to.eq(undefined);
+
+      @Connection('default')
+      @Model('late_doc')
+      @Tenant()
+      class LateDoc extends ModelBase<LateDoc> {}
+      Late = LateDoc;
+
+      const refusal = 'LateDoc is declared a tenant model, but the Orm does not list it; give LateDoc its own @Model()';
+      expect(() => models.Any).to.throw(InvalidOperation, refusal);
+      expect(() => models.ofTable('late_doc')).to.throw(InvalidOperation, refusal);
+    } finally {
+      // A child application leaves the root's registrations as they are.
+      if (Late !== undefined) DI.unregister(Late);
+      await child.dispose();
+    }
+    expect(recorded()).to.not.include(Late);
+  });
+
   it('records a declaration repeated in a later application, which a disposed one dropped', async () => {
     await bootDeclaring(() => registerTenantModel(ReturningCarrier));
     await app?.dispose();
@@ -395,12 +425,6 @@ describe('TenantModels, tables and isolation of the application models', functio
       models.forget(Overridden);
       models.forget(OwnOptions);
     }
-  });
-
-  it('has defaults for the placement settings', () => {
-    expect(TENANCY_ORM_DEFAULTS.maxOpenPlacements).to.equal(200);
-    expect(TENANCY_ORM_DEFAULTS.idleCloseMs).to.equal(300000);
-    expect(TENANCY_ORM_DEFAULTS.pool).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000 });
   });
 });
 

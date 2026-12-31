@@ -19,7 +19,7 @@ Add a persistent store for anything beyond one process: [`@spinajs/session-provi
 | [Issuing and restoring sessions](01-issuing-and-restoring-sessions.md) | `DefaultSessionIssuer`: `issue`, per-request `restore`, `peek`, `rotate`, `elevate` (pending to active) and `set`; hashed ids and handles |
 | [Revocation and the session list](02-revocation-and-session-list.md) | `revoke`, `revokeAll`, `revokeHandle` and `list`: logout, "sign out everywhere", the device list |
 | [Expiration strategies](03-expiration-strategies.md) | Idle and absolute timeouts: `AbsoluteExpiration`, `SlidingExpiration`, `SlidingCappedExpiration`, and your own `SessionExpirationProvider` |
-| [Session stores](04-session-stores.md) | The `SessionProvider` contract, the `ISession` row, `UserSession`, `MemorySessionStore`, and how the shipped stores plug in |
+| [Session stores](04-session-stores.md) | The `ISession` row, `UserSession`, `MemorySessionStore`, and how the shipped stores plug in |
 | [Writing a session store](05-writing-a-session-store.md) | A `SessionProvider` of your own: the rules every store keeps, a complete example, the conformance suites |
 | [Session data codec](06-session-data-codec.md) | `encodeSessionData` and `decodeSessionData`: the JSON form of `ISession.Data` that persistent stores share |
 | [Session cookie](07-session-cookie.md) | `sessionCookie`, `clearSessionCookie` and the `authn.session.cookie` keys: name, `__Host-` prefix, `Secure`, `SameSite`, the signing secret check |

@@ -1,6 +1,7 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IdentityRef, SecretStore } from '@spinajs/authn/contracts';
+import { throwaway } from '../throwaway.js';
 
 /** The SecretStore purpose of the code; the attempt tickets use `<purpose>-try-<n>`. */
 export const EMAIL_CODE_PURPOSE = 'email-code';
@@ -11,7 +12,6 @@ export const EMAIL_CODE_MAX_ATTEMPTS = 5;
 const FORMAT = new RegExp(`^\\d{${EMAIL_CODE_DIGITS}}$`);
 const TICKET = 'try';
 const ticketPurpose = (n: number) => `${EMAIL_CODE_PURPOSE}-try-${n}`;
-const throwaway = (): IdentityRef => ({ type: 'user', id: randomUUID() });
 
 /**
  * One-time 6-digit codes over a SecretStore: the code is a single-use secret of purpose `email-code`, and the attempts left

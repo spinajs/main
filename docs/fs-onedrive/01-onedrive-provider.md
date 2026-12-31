@@ -7,20 +7,18 @@ It implements the whole `fs` contract except `tmppath()`, `resolvePath()` and `s
 ## How it works
 
 1. `fsService.resolve()` (from `@spinajs/fs`) reads `fs.providers`, orders the entries by their `provider` key, and looks up the registered `fs` type whose class name equals the entry's `service` (`'fsOneDrive'`).
-2. `DI.resolve(fsOneDrive, [entry])` creates the instance with the whole provider entry as `Options`. `@PerInstanceCheck()` returns the existing instance when one with the same `name` exists.
-3. `fsOneDrive.resolve()` runs:
+2. The entry is checked against the options schema of `fsOneDrive` (see [Configuration](#configuration)); the instance gets a checked copy with the defaults filled in.
+3. `DI.resolve(fsOneDrive, [options])` creates the instance with that copy as `Options`. `@PerInstanceCheck()` returns the existing instance when one with the same `name` exists.
+4. `fsOneDrive.resolve()` runs:
    1. creates `OneDriveCredentials`, a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret`, with `fs.onedrive.aad_endpoint` as authority host;
-   2. creates `Client` with `Client.initWithMiddleware()`, with `debugLogging` set from `debug`, `fs.onedrive.graph_endpoint` as base URL (the client adds `v1.0`) and an auth provider that requests a token for `GRAPH_SCOPE` (`https://graph.microsoft.com/.default`, read from the instance's class, so a subclass can redeclare it) on every Graph call. The token is sent to the `graph_endpoint` host, also when it is not a Microsoft Graph host.
+   2. creates `Client` with `Client.initWithMiddleware()`, with `fs.onedrive.graph_endpoint` as base URL (the client adds `v1.0`) and an auth provider that requests a token for `GRAPH_SCOPE` (`https://graph.microsoft.com/.default`, read from the instance's class, so a subclass can redeclare it) on every Graph call. The token is sent to the `graph_endpoint` host, also when it is not a Microsoft Graph host.
 
    `TempFs` is not set in `resolve()`: it is looked up lazily from `fs-temp` when first used.
-4. `fsService` publishes the instance itself under its `name`. Nothing wraps it.
-5. Callers get it through `getFs('<name>')`, `@FileSystem('<name>')` or `DI.resolve('__file_provider__', ['<name>'])`.
-6. Any file operation on the instance first runs the registered [middlewares](../fs/07-middlewares.md), then reaches a `doX` hook. The hook calls Graph on the item's path, `/drives/{drive}/root:/{path}:`. The probes that middlewares run (`ctx.exists()`, `ctx.isDir()`, `ctx.hasEntries()`) are answered by Graph too.
+5. `fsService` publishes the instance itself under its `name`. Nothing wraps it.
+6. Callers get it through `getFs('<name>')`, `@FileSystem('<name>')` or `DI.resolve('__file_provider__', ['<name>'])`.
+7. Any file operation on the instance first runs the registered [middlewares](../fs/07-middlewares.md), then reaches a `doX` hook. The hook calls Graph on the item's path, `/drives/{drive}/root:/{path}:`. The probes that middlewares run (`ctx.exists()`, `ctx.isDir()`, `ctx.hasEntries()`) are answered by Graph too.
 
-Boot fails when:
-
-- `tenantId`, `clientId` or `clientSecret` is empty: `ClientSecretCredential` throws an `Error` in step 3.1.
-- `simpleUploadLimit` or `uploadFragmentSize` is out of range: `resolve()` throws `InvalidArgument`.
+Boot fails with `InvalidConfiguration`, which names the entry and the key but no value, when `tenantId`, `clientId` or `clientSecret` is missing or empty, or when any key has a value outside its allowed values below.
 
 No token is requested at boot. A wrong secret or tenant surfaces on the first file operation.
 
@@ -30,33 +28,36 @@ sequenceDiagram
   participant DI
   participant O as fsOneDrive
   participant G as Graph Client
-  S->>DI: resolve(fsOneDrive, [entry])
-  DI->>O: new fsOneDrive(entry)
+  S->>S: checkOptions(fsOneDrive, entry)
+  S->>DI: resolve(fsOneDrive, [options])
+  DI->>O: new fsOneDrive(options)
   DI->>O: resolve()
   O->>O: new ClientSecretCredential(tenantId, clientId, clientSecret)
-  O->>G: Client.initWithMiddleware({ debugLogging, authProvider })
+  O->>G: Client.initWithMiddleware({ middleware, baseUrl })
   S->>S: register the instance under entry.name
   Note over O,DI: TempFs is not resolved here: the first use of TempFs calls getFs('fs-temp')
 ```
 
 ## Configuration
 
-Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types the OneDrive-specific keys.
+Each OneDrive provider is one entry in `fs.providers`. `IOnedriveConfig` types the OneDrive-specific keys, and an options schema on the class checks them. Numbers and booleans may be strings from environment variables. `null` counts as a key that is not set. A key the schema does not know is logged as a warning and passed on.
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | none | `'fsOneDrive'` or the class name of a registered subclass | Selects the provider class |
 | `fs.providers[].name` | `string` | none | unique provider name | Name used by `getFs()`, `@FileSystem()` and as `fsOneDrive.Name`; one instance per name |
-| `fs.providers[].tenantId` | `string` | none | Entra ID tenant id or domain | Tenant of the app registration; required |
-| `fs.providers[].clientId` | `string` | none | application (client) id | App registration id; required |
-| `fs.providers[].clientSecret` | `string` | none | client secret value | App registration secret; required |
-| `fs.providers[].drive` | `string` | none | Graph drive id | `driveRoot()` builds `/drives/{drive}` from it. Required unless a subclass overrides `driveRoot()` |
-| `fs.providers[].simpleUploadLimit` | `number` (bytes) | `4194304` (4 MiB) | `0` to `250000000` | Largest file stored with one `PUT`; larger files go through an upload session |
-| `fs.providers[].uploadFragmentSize` | `number` (bytes) | `10485760` (10 MiB) | a multiple of `327680` (320 KiB) below 60 MiB | Bytes per request of an upload session, and the memory one upload holds |
-| `fs.providers[].debug` | `boolean` | `undefined` (off) | `true`, `false` | Passed as `debugLogging` to the Graph client |
+| `fs.providers[].tenantId` | `string` | none | Entra ID tenant id or domain, not empty | Tenant of the app registration; required |
+| `fs.providers[].clientId` | `string` | none | application (client) id, not empty | App registration id; required |
+| `fs.providers[].clientSecret` | `string` | none | client secret value, not empty | App registration secret; required |
+| `fs.providers[].drive` | `string` | none | Graph drive id | `driveRoot()` builds `/drives/{drive}` from it. Not checked at boot, because a subclass that overrides `driveRoot()` needs none; without it every operation of `fsOneDrive` throws `InvalidArgument` |
+| `fs.providers[].simpleUploadLimit` | `integer` (bytes) | `4194304` (4 MiB) | `0` to `250000000` | Largest file stored with one `PUT`; larger files go through an upload session |
+| `fs.providers[].uploadFragmentSize` | `integer` (bytes) | `10485760` (10 MiB) | a multiple of `327680` (320 KiB), from `327680` to `62586880` (below 60 MiB) | Bytes per request of an upload session, and the memory one upload holds |
+| `fs.providers[].debug` | `boolean` | `false` | `true`, `false` | `true` logs the method and URL of every Graph request, file names included, to the `fs-onedrive` logger at `debug` |
 | `fs.providers[].provider` | `string` | none | `'fs-temp'` | Not read by `fsOneDrive`; `fsService` creates the named provider first. Optional: `TempFs` is resolved lazily |
 | `fs.onedrive.aad_endpoint` | `string` | `'https://login.microsoftonline.com/'` | URL | Authority host of the credential |
 | `fs.onedrive.graph_endpoint` | `string` | `'https://graph.microsoft.com/'` | URL | Graph host; requests go to this URL plus `v1.0`, and the token is sent to its host, only over `https`: requests to an `http` URL carry no token. The token scope stays `GRAPH_SCOPE` |
+
+`FS_ONEDRIVE_CONFIGURATION_SCHEMA` checks `fs.onedrive` at boot: an endpoint that is not a URL fails with `InvalidConfiguration`, and an unset one gets the default above.
 
 `download()`, `metadata()`, `zip()`, `unzip()`, `writeStream()`, `append()`, and a `copy()` or `move()` to another provider, stage files in a temp provider named exactly `fs-temp`. The name is hard-coded, but it is resolved on first use, so config order does not matter.
 
@@ -88,13 +89,13 @@ The provider requests the `https://graph.microsoft.com/.default` scope unless a 
 | --- | --- | --- | --- | --- |
 | `fsOneDrive` | Registered under the `fs` key (`@Injectable('fs')`) at import; `@PerInstanceCheck()`: one instance per `name` | `fsOneDrive` | Other `fs` providers: `fsNative`, `fsTemp` (`@spinajs/fs`), `fsS3`, `fsFTP` | Subclass it, decorate the subclass with `@Injectable('fs')` and `@PerInstanceCheck()`, set `service` to the subclass name. See [Extending the provider](02-extending-the-provider.md) |
 | Graph client and credential | Protected fields `Client` and `OneDriveCredentials`, built in `fsOneDrive.resolve()`; not in DI | `Client.initWithMiddleware()` with a `ClientSecretCredential` | none shipped | Override `resolve()`, call `super.resolve()`, then replace `this.Client`. See [Change the Graph cloud or token](02-extending-the-provider.md#change-the-graph-cloud-or-token) |
-| `FsMiddleware` | `Array.ofType(FsMiddleware)`, resolved on every top-level action | none | `AuthzFsMiddleware` and any registered middleware | Defined in [`@spinajs/fs`](../fs/07-middlewares.md); applies to `fsOneDrive` like to any provider |
+| `FsMiddleware` | `Array.ofType(FsMiddleware)`, resolved on every top-level action | `ReadOnlyFsGuard` of `@spinajs/fs`, which acts only on a `ReadOnly` provider | `AuthzFsMiddleware` and any registered middleware | Defined in [`@spinajs/fs`](../fs/07-middlewares.md); applies to `fsOneDrive` like to any provider |
 
 Members a subclass can use:
 
 | Member | Type | Meaning |
 | --- | --- | --- |
-| `Options` | `IOnedriveConfig` | The provider entry from `fs.providers`, including extra keys you add |
+| `Options` | `IOnedriveConfig` | The checked copy of the provider entry from `fs.providers`, including extra keys you add |
 | `Client` | `Client` (`@microsoft/microsoft-graph-client`) | Authenticated Graph client, ready after `resolve()` |
 | `OneDriveCredentials` | `ClientSecretCredential` | Credential behind `Client` |
 | `TempFs` | `fs` | The `fs-temp` provider, for staging downloads and streamed writes |
@@ -120,7 +121,7 @@ Members a subclass can use:
 | `download` | Streams the content into `fs-temp` and returns the local path. The caller removes the file. A failed download, also one whose temp file cannot be opened, rejects, closes the connection to Graph and leaves no local file |
 | `hash` | Hashes the content while it is streamed, without a local copy |
 | `metadata` | Downloads the file to `fs-temp`, reads it with `FileInfoService` and removes the copy |
-| `zip` | Downloads the sources to `fs-temp` and archives them there. The archive lands on `dstFs`, by default `fs-temp` |
+| `zip` | Downloads the sources, files only, to `fs-temp` and archives them there; a plain path keeps its folders as the entry name. The archive lands on `dstFs`, by default `fs-temp` |
 | `unzip` | Downloads the archive to `fs-temp` and extracts it onto `dstFs`, by default `fs-temp` |
 
 ### Writing
@@ -139,7 +140,7 @@ Members a subclass can use:
 | --- | --- |
 | `copy` | Asks Graph to copy the item and waits until the copy is done, up to 10 minutes. Creates the parent folders and replaces an existing file. A missing source, an item in the way that is not a file (a folder, a OneNote notebook), or the source itself as destination rejects with `IOFail` |
 | `move`, `rename` | Changes the parent and the name of the item. Creates the parent folders and replaces an existing file, never a folder or another kind of item. A missing source or such an item in the way rejects with `IOFail` and leaves the destination as it was. A rename that changes only the case of a name works |
-| `copy`, `move` to another provider | Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or a tenant's dedicated provider of `fsTenant`, or under another case of the name, both reject with `IOFail` before they upload. To find out, they first call `exists()` and `stat()` of the destination on the other provider |
+| `copy`, `move` to another provider | Files only. Downloads the file to `fs-temp`, uploads it to the other provider and removes the copy; `move` then removes the source, unless it changed meanwhile: then `move` rejects with `IOFail` and both files stay. When the other provider leads to the same item, also through a wrapper or a tenant's dedicated provider of `fsTenant`, or under another case of the name, both reject with `IOFail` before they upload. To find out, they first call `exists()` and `stat()` of the destination on the other provider |
 | `rm` | Deletes a file, or a folder with everything in it. A missing item is fine. The drive root (`''`) is refused with `InvalidArgument` |
 
 ### Not supported
@@ -148,7 +149,7 @@ Members a subclass can use:
 | --- | --- |
 | `tmppath` | Throws `MethodNotImplemented`: the drive has no local temp paths. Use the `fs-temp` provider |
 | `resolvePath` | Throws `MethodNotImplemented`: the drive has no local paths. A `fs-path://` config value for this provider stays `null` |
-| `signedUrl`, `getSignedUrl` | Reject with `MethodNotImplemented` |
+| `signedUrl` | Rejects with `MethodNotImplemented` |
 | `unzip` onto a OneDrive provider | Rejects with `MethodNotImplemented`, because it needs a local destination path |
 
 `zip()` onto a OneDrive provider works, but the `asFilePath()`, `asStream()` and `asBase64()` of its result expect a local file. Read the archive with `zip.fs.readStream()`.
@@ -192,11 +193,12 @@ sequenceDiagram
 - `list()` returns the names of the children, not full paths, like `fsNative`.
 - A missing item makes `exists()`, `dirExists()`, `isDir()` and `hasEntries()` return `false`. Every other failed Graph call rejects with `IOFail`.
 - The temp provider name `fs-temp` is hard-coded and resolved lazily on first `TempFs` access; a missing provider throws `ResolveException` then, not at boot.
-- The `Config` field (`@Config('fs.onedrive')`) holds the `{ aad_endpoint, graph_endpoint }` object, not provider options. Provider options come from `Options`.
+- The `Config` field (`@Config('fs.onedrive')`) holds the `{ aad_endpoint, graph_endpoint }` object (`IOnedriveEndpoints`), not provider options. Provider options come from `Options`.
 - The auth provider calls `ClientSecretCredential.getToken()` on each Graph request and sends an empty token when the call returns `null`.
 
 ## Best practices
 
+- When your own code creates the provider, call `DI.resolve(fsOneDrive, [checkOptions(fsOneDrive, options)])` with `checkOptions` from `@spinajs/configuration`: the class itself has no defaults.
 - Keep `clientSecret` out of config files: read it from `process.env` in the config entry.
 - Declare an `fs-temp` provider with room for the largest file: `writeStream()`, `append()`, `download()`, `metadata()`, `zip()` and `unzip()` use it.
 - Give each drive its own entry and `name`; `@PerInstanceCheck()` keeps one Graph client per name.

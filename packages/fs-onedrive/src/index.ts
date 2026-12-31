@@ -6,23 +6,25 @@ import type { ReadableStream } from 'node:stream/web';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DateTime } from 'luxon';
 import { ClientSecretCredential } from '@azure/identity';
-import { Client, ClientOptions, GraphError, ResponseType } from '@microsoft/microsoft-graph-client';
+import { Client, ClientOptions, GraphError, Middleware, MiddlewareFactory, ResponseType } from '@microsoft/microsoft-graph-client';
 
 import { Autoinject, DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
-import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult } from '@spinajs/fs';
-import { Config } from '@spinajs/configuration';
+import { fs, FileHasher, FileInfoService, FileSystem, IFileInfo, IFsUploadOptions, IStat, IWriteStreamOptions, IZipResult, withLocalCopies } from '@spinajs/fs';
+import { Config, OptionsSchema } from '@spinajs/configuration';
 import { InvalidArgument, IOFail, MethodNotImplemented, ResourceDuplicated } from '@spinajs/exceptions';
 import { IDriveItem, IDriveItemPage, isDriveItem, isGraphStatus, STAT_FIELDS } from './graph.js';
-import { bufferSource, checkUploadSizes, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, IUploadSource } from './upload-session.js';
+import { bufferSource, DEFAULT_FRAGMENT_SIZE, DEFAULT_SIMPLE_UPLOAD_LIMIT, fileSource, FRAGMENT_UNIT, IUploadSource, MAX_FRAGMENT_SIZE, MAX_SIMPLE_UPLOAD_LIMIT } from './upload-session.js';
 
 export * from './graph.js';
+export * from './schemas/fs-onedrive.configuration.js';
 
 /** As the Graph client retries its own requests, plus the 5xx codes Graph asks to retry for an upload range. */
 const RETRY_STATUSES = [429, 500, 502, 503, 504];
 const MAX_RETRIES = 3;
 const MAX_RETRY_AFTER = 180;
 
+/** The options of a provider after `checkOptions()` filled in the defaults. */
 export interface IOnedriveConfig {
   tenantId: string;
   clientId: string;
@@ -32,9 +34,9 @@ export interface IOnedriveConfig {
   drive: string;
   debug: boolean;
   /** Largest file stored with one PUT; larger files go through an upload session. Default 4 MiB, at most 250 MB. */
-  simpleUploadLimit?: number;
+  simpleUploadLimit: number;
   /** Bytes per upload session request: a multiple of 320 KiB below 60 MiB. Default 10 MiB. */
-  uploadFragmentSize?: number;
+  uploadFragmentSize: number;
 }
 
 export interface IOnedriveEndpoints {
@@ -50,6 +52,21 @@ export interface IOnedriveEndpoints {
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  // Not `drive`: a subclass that overrides driveRoot() needs none.
+  required: ['tenantId', 'clientId', 'clientSecret'],
+  properties: {
+    provider: { type: 'string', description: 'Provider that fsService creates before this one.' },
+    tenantId: { type: 'string', minLength: 1 },
+    clientId: { type: 'string', minLength: 1 },
+    clientSecret: { type: 'string', minLength: 1 },
+    drive: { type: 'string' },
+    debug: { type: 'boolean', default: false },
+    simpleUploadLimit: { type: 'integer', minimum: 0, maximum: MAX_SIMPLE_UPLOAD_LIMIT, default: DEFAULT_SIMPLE_UPLOAD_LIMIT },
+    uploadFragmentSize: { type: 'integer', minimum: FRAGMENT_UNIT, maximum: MAX_FRAGMENT_SIZE, multipleOf: FRAGMENT_UNIT, default: DEFAULT_FRAGMENT_SIZE },
+  },
+})
 export class fsOneDrive extends fs {
   @Logger('fs-onedrive')
   protected Logger: Log;
@@ -92,11 +109,11 @@ export class fsOneDrive extends fs {
   }
 
   protected get FragmentSize(): number {
-    return this.Options.uploadFragmentSize ?? DEFAULT_FRAGMENT_SIZE;
+    return this.Options.uploadFragmentSize;
   }
 
   protected get SimpleUploadLimit(): number {
-    return this.Options.simpleUploadLimit ?? DEFAULT_SIMPLE_UPLOAD_LIMIT;
+    return this.Options.simpleUploadLimit;
   }
 
   constructor(public Options: IOnedriveConfig) {
@@ -106,31 +123,45 @@ export class fsOneDrive extends fs {
   public async resolve() {
     await super.resolve();
 
-    checkUploadSizes(this.Name, this.FragmentSize, this.SimpleUploadLimit);
-
     this.OneDriveCredentials = new ClientSecretCredential(this.Options.tenantId, this.Options.clientId, this.Options.clientSecret, {
-      authorityHost: this.Config?.aad_endpoint,
+      authorityHost: this.Config.aad_endpoint,
     });
 
-    this.Client = Client.initWithMiddleware({
-      debugLogging: this.Options.debug,
-      authProvider: {
-        getAccessToken: async () => {
-          const token = await this.OneDriveCredentials.getToken((this.constructor as typeof fsOneDrive).GRAPH_SCOPE);
-          return token?.token ?? '';
-        },
+    const middleware = MiddlewareFactory.getDefaultMiddlewareChain({
+      getAccessToken: async () => {
+        const token = await this.OneDriveCredentials.getToken((this.constructor as typeof fsOneDrive).GRAPH_SCOPE);
+        return token?.token ?? '';
       },
-      ...this.graphHost(),
     });
+    if (this.Options.debug) {
+      middleware.unshift(this.requestLog());
+    }
+
+    this.Client = Client.initWithMiddleware({ middleware, ...this.graphHost() });
+  }
+
+  /** Logs every Graph request. The client's own `debugLogging` can only print to the console. */
+  protected requestLog(): Middleware {
+    let next: Middleware;
+    return {
+      setNext: (middleware) => {
+        next = middleware;
+      },
+      execute: (context) => {
+        const url = typeof context.request === 'string' ? context.request : context.request.url;
+        this.Logger.debug({ provider: this.Name, method: context.options?.method, url }, 'Graph request of ${provider}: ${method} ${url}');
+        return next.execute(context);
+      },
+    };
   }
 
   /**
-   * The client appends the API version to `baseUrl` itself, copies an `undefined` option over its default, and attaches
-   * the token only to the Graph hosts it knows and to `customHosts`.
+   * The client appends the API version to `baseUrl` itself and attaches the token only to the Graph hosts it knows and
+   * to `customHosts`.
    */
   protected graphHost(): Pick<ClientOptions, 'baseUrl' | 'customHosts'> {
-    const endpoint = this.Config?.graph_endpoint;
-    return endpoint ? { baseUrl: endpoint, customHosts: new Set([new URL(endpoint).hostname]) } : {};
+    const endpoint = this.Config.graph_endpoint;
+    return { baseUrl: endpoint, customHosts: new Set([new URL(endpoint).hostname]) };
   }
 
   /** Graph path of the drive. Override for another root, such as `/users/{id}/drive`. */
@@ -266,38 +297,24 @@ export class fsOneDrive extends fs {
   }
 
   protected async doMetadata(path: string): Promise<IFileInfo> {
-    const local = await this.doDownload(path);
-    try {
-      return await this.FileInfo.getInfo(local);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    return withLocalCopies(this, this.TempFs, [path], ([local]) => this.FileInfo.getInfo(local));
   }
 
   protected async doZip(sources: string | (string | string[])[], dstFs: fs, dstFile: string): Promise<IZipResult> {
-    const paths = Array.isArray(sources) ? sources : [sources];
-    const downloaded: [string, string][] = [];
+    const entries = (Array.isArray(sources) ? sources : [sources]).map((s) => (Array.isArray(s) ? s : [s, s]));
+    const paths = entries.map(([path]) => path);
 
-    try {
-      for (const entry of paths) {
-        const remote = Array.isArray(entry) ? entry[0] : entry;
-        downloaded.push([await this.doDownload(remote), Array.isArray(entry) ? entry[1] : entry]);
-      }
-      return await this.TempFs.zip(downloaded, dstFs, dstFile);
-    } finally {
-      for (const [local] of downloaded) {
-        await this.TempFs.rm(local).catch(() => undefined);
-      }
-    }
+    return withLocalCopies(this, this.TempFs, paths, (locals) =>
+      this.TempFs.zip(
+        locals.map((local, i) => [local, entries[i][1]]),
+        dstFs,
+        dstFile,
+      ),
+    );
   }
 
   protected async doUnzip(srcPath: string, destPath: string, dstFs: fs): Promise<string> {
-    const local = await this.doDownload(srcPath);
-    try {
-      return await this.TempFs.unzip(local, destPath, dstFs);
-    } finally {
-      await this.TempFs.rm(local).catch(() => undefined);
-    }
+    return withLocalCopies(this, this.TempFs, [srcPath], ([local]) => this.TempFs.unzip(local, destPath, dstFs));
   }
 
   protected zipDestination(): fs {
@@ -548,14 +565,12 @@ export class fsOneDrive extends fs {
       return;
     }
 
-    const local = await this.doDownload(path);
-    try {
+    const { eTag } = item;
+    await withLocalCopies(this, this.TempFs, [path], async ([local]) => {
       await this.TempFs.append(local, body);
       // Graph compares the eTag when the session is created, so a write that landed since the read above fails the append.
-      await this.uploadFile(this.TempFs.resolvePath(local), path, false, item.eTag);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+      await this.uploadFile(this.TempFs.resolvePath(local), path, false, eTag);
+    });
   }
 
   protected async doMkdir(path: string): Promise<void> {
@@ -745,12 +760,7 @@ export class fsOneDrive extends fs {
       throw new IOFail(`Cannot copy or move ${path} to ${dest} in ${dstFs.Name}, they are the same item in onedrive ${this.Name}`);
     }
 
-    const local = await this.doDownload(path);
-    try {
-      await dstFs.upload(local, dest);
-    } finally {
-      await this.TempFs.rm(local);
-    }
+    await withLocalCopies(this, this.TempFs, [path], ([local]) => dstFs.upload(local, dest));
     return source;
   }
 

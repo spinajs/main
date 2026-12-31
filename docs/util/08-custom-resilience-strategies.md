@@ -25,7 +25,9 @@ The built-in `add*` methods are shortcuts: `addRetry(o)` is `addStrategy(retrySt
 | `_linkSignal(parent)` | `{ controller, dispose }` | A child `AbortController` aborted with the parent; call `dispose()` when done |
 | `_backoff({ attempt, baseDelay, type, jitter, maxDelay? })` | `TimeSpan` | The retry delay formula, rounded to whole milliseconds |
 
-Types: `Outcome<T>`, `Executor<T>`, `ResilienceStrategy<T>`, `ShouldHandle<T>`, `ShouldHandlePredicate<T>`, `ResilienceContext`, `BackoffType`, and each strategy's options interface (`RetryStrategyOptions<T>`, `OnRetryArguments<T>`, `TimeoutStrategyOptions`, `FallbackStrategyOptions<T>`, `CircuitBreakerStrategyOptions<T>`, `CircuitState`, `HedgingStrategyOptions<T>`, `ConcurrencyLimiterStrategyOptions`).
+`CircuitBreaker` is the class behind `circuitBreakerStrategy`, for use [without a pipeline](07-resilience-pipeline.md#circuit-breaker).
+
+Types: `Outcome<T>`, `Executor<T>`, `ResilienceStrategy<T>`, `ShouldHandle<T>`, `ShouldHandlePredicate<T>`, `ResilienceContext`, `BackoffType`, and each strategy's options interface (`RetryStrategyOptions<T>`, `OnRetryArguments<T>`, `TimeoutStrategyOptions`, `FallbackStrategyOptions<T>`, `CircuitBreakerStrategyOptions<T>`, `CircuitState`, `HedgingStrategyOptions<T>`, `ConcurrencyLimiterStrategyOptions`, `ConcurrencyLimiterStrategy<T>`, `ConcurrencyLimiterStats`).
 
 ## Services and extension points
 
@@ -111,11 +113,11 @@ function deadlineStrategy<T>(): ResilienceStrategy<T> {
     if (typeof deadline !== 'number') {
       return next(ctx);
     }
-    const { controller, dispose } = _linkSignal(ctx.Signal);
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       throw new CanceledException('deadline already passed');
     }
+    const { controller, dispose } = _linkSignal(ctx.Signal);
     const timer = setTimeout(() => controller.abort(new CanceledException('request deadline passed')), remaining);
     try {
       const result = next({ ...ctx, Signal: controller.signal });

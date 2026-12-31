@@ -1,3 +1,4 @@
+import { isPromise } from '@spinajs/util';
 import { ResolveType } from './enums.js';
 import { IAutoinjectOptions, IContainer, IInjectDescriptor, IToInject, RegisterOptions } from './interfaces.js';
 import { ResolveException } from './exceptions.js';
@@ -5,8 +6,9 @@ import { Class } from './types.js';
 import type { TypedArray } from './array.js';
 import * as DI from './root.js';
 import { notePendingProperty, PROPERTY_TYPE_RESOLVER } from './property-type.js';
-import { getTypeName, isChainArray, isConstructor, isPromise, isTypedArray } from './helpers.js';
+import { getTypeName, isChainArray, isConstructor, isTypedArray } from './helpers.js';
 import { DI_DESCRIPTION_SYMBOL } from './descriptor-key.js';
+import { toMap } from './to-map.js';
 
 export { DI_DESCRIPTION_SYMBOL };
 
@@ -70,7 +72,7 @@ export function AddDependency(callback?: (descriptor: IInjectDescriptor<unknown>
  *
  *
  * // somewhere else in code
- * const avaibleDrivers = DI.resolve(Array.of(OrmDriver));
+ * const avaibleDrivers = DI.resolve(Array.ofType(OrmDriver));
  *
  *
  * ```
@@ -87,7 +89,7 @@ export function Injectable<C = unknown>(as?: Class<unknown> | string, options?: 
 
 /**
  * Sets dependency injection guidelines - what to inject for specified class. If multiple instances are registered at specified type,
- * only first one is resolved and injected
+ * the last one is resolved and injected
  * @param args - what to inject - class definitions
  * @example
  * ```javascript
@@ -115,19 +117,7 @@ export function Inject(...args: (Class<any> | TypedArray<any>)[]) {
   return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
     for (const a of args) {
       // avoid injecting duplicates
-      if (
-        !descriptor.inject.find((i) => {
-          if (isTypedArray(i)) {
-            if (isTypedArray(a)) {
-              return i.Type === a.Type;
-            } else {
-              return i.Type === a;
-            }
-          } else {
-            return !i.autoinject && i.inject === a;
-          }
-        })
-      ) {
+      if (!descriptor.inject.some((i) => !i.autoinject && i.inject === a)) {
         descriptor.inject.push({
           autoinject: false,
           autoinjectKey: '',
@@ -141,7 +131,7 @@ export function Inject(...args: (Class<any> | TypedArray<any>)[]) {
 
 /**
  * Automatically injects dependency based on reflected property type. Uses experimental typescript reflection api
- * If decorator is applied to array property all registered type instances are injected, otherwise only first / only that exists
+ * If decorator is applied to array property all registered type instances are injected, otherwise the last registered one
  *
  * @param injectType - when injecting array of some type, type must be explicitly provided. Typescript reflection cant reflect declared array types.
  *                     `Array.ofType(T)` is the same as `T` on an array property;
@@ -253,20 +243,6 @@ function propertyInjection<T>(type: Class<unknown>, propertyKey: string | symbol
 
 function listName(list: TypedArray<unknown>) {
   return `Array.${isChainArray(list) ? 'chainOf' : 'ofType'}(${getTypeName(list)})`;
-}
-
-function toMap(value: unknown, mapFunc: (x: any) => string | undefined) {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-  const map = new Map<string, unknown>();
-  for (const v of value) {
-    const key = mapFunc(v);
-    if (key !== undefined) {
-      map.set(key, v);
-    }
-  }
-  return map;
 }
 
 class LazyInjectBinding {
@@ -392,21 +368,6 @@ export function PerChildInstance() {
 export function NewInstance() {
   return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
     descriptor.resolver = ResolveType.NewInstance;
-  });
-}
-
-/**
- * If we have multiple registered types at one base type
- * we can resolve only one by default. Per instance means, that
- * we can resolve all types registered at base type once. Limitaiton is
- * that, you should call resolve not on base type, but on target type.
- *
- * In comparison, Singleton flag means that only one instance can be resolved
- * for base class
- */
-export function PerInstance() {
-  return AddDependency((descriptor: IInjectDescriptor<unknown>) => {
-    descriptor.resolver = ResolveType.PerInstance;
   });
 }
 

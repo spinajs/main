@@ -1,5 +1,8 @@
 import { AggregateFunction, IAggregateColumns, IAggregateRequest, IColumnFilter, IFilterEntry, IFilterRequest, FilterableLogicalOperators } from './interfaces.js';
 
+/** `B` itself. `_Row` is the row type a merged builder declaration has to repeat. */
+type SameQuery<B, _Row> = B;
+
 declare module '@spinajs/orm' {
   export interface IModelDescriptor {
     /**
@@ -39,8 +42,8 @@ declare module '@spinajs/orm' {
   }
   // The class too: a SelectQueryBuilder (driver.select(), a model query) is passed where ISelectQueryBuilder is expected.
   export interface SelectQueryBuilder<T> {
-    filter(filter?: IFilterEntry[] | null, logicalOperator?: FilterableLogicalOperators, filters?: IColumnFilter<unknown>[]): this;
-    aggregate(spec: IAggregateRequest, columns?: IAggregateColumns): this;
+    filter(filter?: IFilterEntry[] | null, logicalOperator?: FilterableLogicalOperators, filters?: IColumnFilter<unknown>[]): SameQuery<this, T>;
+    aggregate(spec: IAggregateRequest, columns?: IAggregateColumns): SameQuery<this, T>;
   }
 
   namespace ModelBase {

@@ -9,7 +9,7 @@ import _ from 'lodash';
 import { v4 as uuidv4 } from 'uuid';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { FILE_PROVIDER_INSTANCES, fsService } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
@@ -59,6 +59,11 @@ const APP_VALUES = {
 };
 
 class UsersHttpSeedConfiguration extends TestConfiguration {
+  // This app needs the package defaults, which TestConfiguration leaves out.
+  protected loadSources(): void {
+    FrameworkConfiguration.prototype['loadSources'].call(this);
+  }
+
   protected onLoad(): unknown {
     const values = _.merge({}, super.onLoad(), APP_VALUES) as { authz?: Record<string, unknown> };
     // This app registers its root model itself (registerRootRbac), and a hostHarness suite its domain's.

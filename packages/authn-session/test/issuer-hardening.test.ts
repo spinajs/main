@@ -35,18 +35,18 @@ const rowOf = (store: MemorySessionStore, h: SessionHandle) => rowsOf(store).get
 
 /** Runs `action` once, right before the store's next write (save or touch): a revocation landing between the issuer's read and write. */
 function beforeNextWrite(store: MemorySessionStore, action: () => Promise<unknown>): void {
-  const s = store as unknown as Record<'save' | 'touch', (x: ISession) => Promise<unknown>>;
+  const s = store as unknown as Record<'save' | 'touch', (...args: unknown[]) => Promise<unknown>>;
   const originals = { save: s.save, touch: s.touch };
   let fired = false;
   for (const name of ['save', 'touch'] as const) {
-    s[name] = async (x: ISession) => {
+    s[name] = async (...args: unknown[]) => {
       if (!fired) {
         fired = true;
         s.save = originals.save;
         s.touch = originals.touch;
         await action();
       }
-      return originals[name].call(store, x);
+      return originals[name].apply(store, args);
     };
   }
 }
@@ -196,9 +196,10 @@ describe('DefaultSessionIssuer hardening', () => {
     });
 
     it('without a pendingTtlSeconds the schema filled, a pending session expires at once', async () => {
-      // The test configuration merges its overrides after the schema check, as a runtime set would.
       const c = fake();
-      await withSessionConfig({ authn: { session: { ...SESSION_CONFIG.authn.session, pendingTtlSeconds: undefined } } }, [DefaultSessionIssuer, SessionIssuer]);
+      await withSessionConfig(SESSION_CONFIG, [DefaultSessionIssuer, SessionIssuer]);
+      // Taken out of the checked tree: the schema fills the default at boot and on set().
+      delete DI.get(Configuration)!.get<{ pendingTtlSeconds?: number }>('authn.session').pendingTtlSeconds;
       const issuer = await DI.resolve(DefaultSessionIssuer);
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();
@@ -352,6 +353,40 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(rowsOf(store).size).to.equal(1);
     });
 
+  });
+
+  describe('a write keeps what another request stored meanwhile', () => {
+    let clock: FakeClock;
+    beforeEach(() => {
+      clock = new FakeClock();
+      clock.install();
+    });
+    afterEach(() => clock.uninstall());
+
+    it('a restore that read the session before a set does not undo it', async () => {
+      const { issuer, store } = await setup();
+      const h = await issuer.issue(alice, facts());
+      await issuer.set(h, 'cart', 1);
+      clock.set(new Date(clock.now().getTime() + 2 * MIN));
+      beforeNextWrite(store, () => issuer.set(h, 'cart', 2));
+
+      expect(await issuer.restore(h.id)).to.not.equal(null);
+
+      expect(rowOf(store, h)!.Data.get('cart')).to.equal(2);
+      expect(rowOf(store, h)!.Data.get('authn:lastSeenAt')).to.equal(clock.now().getTime());
+    });
+
+    it('a set that read the session before a set of another key does not undo it', async () => {
+      const { issuer, store } = await setup();
+      const h = await issuer.issue(alice, facts());
+      await issuer.set(h, 'cart', 1);
+      beforeNextWrite(store, () => issuer.set(h, 'cart', 2));
+
+      await issuer.set(h, 'theme', 'dark');
+
+      expect(rowOf(store, h)!.Data.get('cart')).to.equal(2);
+      expect(rowOf(store, h)!.Data.get('theme')).to.equal('dark');
+    });
   });
 
   describe('malformed handles', () => {

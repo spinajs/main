@@ -38,8 +38,9 @@ const HELD: Record<string, string> = { sys: 'system', adm: 'admin', adm2: 'admin
 
 const DOMAIN = 'test';
 
-// The guard reads its domain and protected roles from config; system is the protected role.
-const guardConfig = (protectedRoles: readonly string[]) => ({ http: { access: { domain: DOMAIN } }, impersonation: { protectedRoles: [...protectedRoles] } });
+// The guard reads its domain, permission and protected roles from config; system is the protected role. The harness
+// writes the world's section without the schema defaults, so the default permission is given here.
+const guardConfig = (protectedRoles: readonly string[]) => ({ http: { access: { domain: DOMAIN } }, impersonation: { permission: 'user:impersonate', protectedRoles: [...protectedRoles] } });
 
 const worldWith = (roles: typeof ROLES, protectedRoles: readonly string[] = ['system']): World => ({
   permissions: PERMISSIONS,

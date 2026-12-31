@@ -7,14 +7,14 @@
 Queueing, in `DefaultEmailService.sendDeferred(email)`:
 
 1. A mail with any non-empty `redact` value is refused with `InvalidOperation` (`An email with secret values (redact) cannot be sent deferred, use send()`). Nothing is emitted.
-2. A new `EmailSend` job is built and `hydrate(email)` copies every field of the mail onto it.
-3. `RetryCount` is set to `email.retryCount`, else `email.retry.count`, else `3`.
+2. A new `EmailSend` job is built and `hydrate(email)` copies every field of the mail onto it. The connection name and the attachments are not checked here: a wrong one fails in the worker.
+3. `RetryCount` is set to `email.retryCount`, else `email.retry.count` (`3` by default).
 4. `email.schedule` is copied to `ScheduleCron`, `ScheduleDelay`, `SchedulePeriod` and `ScheduleRepeat`.
 5. `QueueService.emit(job)` sends it to the connection routed by `queue.routing.EmailSend`. The job is returned.
 
 Delivery, in the worker:
 
-1. `processDeferredEmails()` calls `QueueService.consume(EmailSend)`. The `email-server` CLI command does this, see [CLI commands](09-cli-commands.md).
+1. `processDeferredEmails()` calls `QueueService.consume(EmailSend)`. The [`email-server` command](09-cli-commands.md#email-server) does this; to call it in a worker process of your own, see [Send email in the background](recipes/02-send-in-the-background.md).
 2. For each message the queue runs `EmailSend.execute()`, which calls `emailSend(this)`: the normal [send pipeline](01-sending-email.md#how-it-works) on the resolved `EmailService`. It returns `{ result: true }`.
 3. `EmailSend` is `@Job({ runAs: 'initiator' })`: with `@spinajs/authz-queue`, the job runs as the principal that queued it, so attachments are read with that principal's rights.
 4. A failed run is retried by the queue up to `RetryCount` times.
@@ -25,7 +25,7 @@ sequenceDiagram
   participant App
   participant Service as EmailService
   participant Queue as QueueService
-  participant Worker as email-server
+  participant Worker as mail worker
   participant Sender as EmailSender
   App->>Service: sendDeferred(email)
   Service->>Queue: emit(EmailSend)
@@ -46,7 +46,7 @@ sequenceDiagram
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `email.retry.count` | `number` | `3` | `>= 0` | Queue retries of a deferred mail; `IEmail.retryCount` overrides it per mail. |
+| `email.retry.count` | `number` | `3` | integer `>= 0` | Queue retries of a deferred mail; `IEmail.retryCount` overrides it per mail. |
 | `queue.routing.EmailSend.connection` | `string` | `'email-queue-black-hole'` | a `queue.connections` name | Queue connection that carries the jobs. |
 | `queue.routing.EmailSent.connection` | `string` | `'email-queue-black-hole'` | a `queue.connections` name | Where `EmailSent` events go. |
 | `queue.routing.EmailSendFailed.connection` | `string` | `'email-queue-black-hole'` | a `queue.connections` name | Where `EmailSendFailed` events go. |
@@ -55,8 +55,7 @@ sequenceDiagram
 
 Route all three to a real broker to make deferred mail work:
 
-```ts
-// config/queue.ts in your app
+```ts title="config/queue.ts"
 export default {
   queue: {
     routing: {
@@ -88,6 +87,9 @@ export default {
 | `repeat` | `ScheduleRepeat` | How many times to repeat. |
 
 Whether a schedule is honoured depends on the queue transport; see [`@spinajs/queue`](../queue/README.md).
+
+> [!WARNING]
+> `cron`, `period` and `repeat` need a transport that repeats messages. Every repeat has the same `JobId` and job row, so `queue.deduplicate` does not protect it: a message that the broker delivers twice sends the mail twice. For a recurring mail, prefer to queue a new one from a [scheduled task](#send-a-monthly-usage-report).
 
 ### The `EmailSendFailed` event
 
@@ -154,6 +156,8 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 
 - **Shipped routing drops deferred mail.** `EmailSend`, `EmailSent` and `EmailSendFailed` go to `BlackHoleQueueClient` until you route them elsewhere. `sendDeferred()` still resolves.
 - **The whole mail sits on the queue**, and with a persistent queue in a table. That is why mails with `redact` values are refused.
+- **`model` travels as JSON.** A `Date` reaches the template as a string and a class instance as a plain object. Attachments travel as their `path` and `provider`; the worker reads the file, so it must still be there.
+- **A queued mail is a persistent message.** The STOMP and AMQP transports pass the flag on, and the broker keeps the job over a restart.
 - **Two retry layers.** The transport retries one send in-process (`resilience`); the queue retries the job (`RetryCount`) after the transport gives up.
 - **A refused attachment read is retried too**, although the answer stays the same.
 - **A mail queued without a principal**, or by a delegated or impersonating one, runs unattended: a guarded attachment is refused on delivery.
@@ -163,7 +167,7 @@ export async function countDeliveries(counts: Map<string, number>): Promise<void
 
 - Set `emailId` and `tag` on deferred mails; `EmailSendFailed` has no model or text to identify them by.
 - Lower `retryCount` for mails that are worthless late, e.g. sign-in codes (or send those with `send()`).
-- Run `email-server` as its own process; `processDeferredEmails()` keeps consuming.
+- Run the mail worker as its own process, next to the app.
 
 ## Patterns and antipatterns
 
@@ -177,23 +181,39 @@ await emails.send({ connection: 'main', to: [user], subject: 'Reset your passwor
 
 ## Examples
 
-### Send a monthly usage report on a schedule
+### Send a monthly usage report
+
+[`@spinajs/scheduler`](../scheduler/README.md) keeps the time, on every transport, and each run queues new mails.
 
 ```ts sample
-import { EmailSend, emailDeferred } from '@spinajs/email';
+import { emailDeferred } from '@spinajs/email';
+import { RunContext, Schedule, ScheduledTask } from '@spinajs/scheduler';
 
-export async function scheduleMonthlyUsageReport(accountManager: string): Promise<EmailSend> {
-  return emailDeferred({
-    connection: 'main',
-    to: [accountManager],
-    subject: 'Monthly usage report',
-    template: 'usage-report.pug',
-    model: { Period: 'previous-month' },
-    tag: 'reports',
-    emailId: `usage-report-${accountManager}`,
-    retryCount: 5,
-    schedule: { cron: '0 7 1 * *' },
-  });
+async function accountManagers(): Promise<string[]> {
+  return ['anna@example.com', 'jan@example.com'];
+}
+
+@Schedule('monthly-usage-report', { cron: '0 7 1 * *', overlap: 'skip' })
+export class MonthlyUsageReport extends ScheduledTask {
+  public async execute(ctx: RunContext) {
+    const month = new Date().toISOString().slice(0, 7);
+    const recipients = await ctx.step('load recipients', () => accountManagers());
+
+    for (const recipient of recipients) {
+      await emailDeferred({
+        connection: 'main',
+        to: [recipient],
+        subject: 'Monthly usage report',
+        template: 'usage-report.pug',
+        model: { month },
+        tag: 'reports',
+        emailId: `usage-report-${recipient}-${month}`,
+        retryCount: 5,
+      });
+    }
+
+    return { queued: recipients.length };
+  }
 }
 ```
 
@@ -201,6 +221,6 @@ export async function scheduleMonthlyUsageReport(accountManager: string): Promis
 
 - [Sending email](01-sending-email.md): what the worker runs for each job.
 - [Secret redaction](07-secret-redaction.md): why secrets are never queued.
-- [CLI commands](09-cli-commands.md): `email-server`.
+- [CLI commands](09-cli-commands.md): `email-server`, the worker as a command.
 - [`@spinajs/queue`](../queue/README.md): routing, retries, schedules and `QueueClient` transports.
 - [`@spinajs/authz`](../authz/README.md): `runAs: 'initiator'` and unattended jobs.

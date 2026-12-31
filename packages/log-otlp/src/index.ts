@@ -1,71 +1,12 @@
 /* eslint-disable promise/always-return */
 /* eslint-disable security/detect-object-injection */
-import { IInstanceCheck, Injectable, PerInstanceCheck } from "@spinajs/di";
+import { Injectable, PerInstanceCheck } from "@spinajs/di";
 import { Log, ILogEntry, LogTarget, ICommonTargetOptions, Logger, BatchQueue, LogLevelToSeverityNumber, safeStringify } from "@spinajs/log";
 
-import axios, { AxiosError, AxiosInstance } from "axios";
-import { BackoffType, ResiliencePipeline, ResiliencePipelineBuilder, TimeSpan, loggableEndpoint } from "@spinajs/util";
+import axios, { AxiosInstance } from "axios";
+import { ResiliencePipeline, httpPushRetry, isRetryableHttpStatus, loggableEndpoint, loggableHttpError } from "@spinajs/util";
 
-import { loggableExportError } from "./export-error.js";
-
-/**
- * HTTP status codes worth retrying against an OTLP endpoint: rate limiting and
- * transient upstream / gateway failures.
- */
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-/**
- * Decide whether a failed OTLP export is worth retrying.
- *
- * Retryable: any error without an HTTP response ( network / timeout / DNS, eg.
- * ECONNREFUSED / ETIMEDOUT / ECONNRESET / EAI_AGAIN ), or an HTTP response with
- * status 429 / 502 / 503 / 504. Everything else ( 4xx client errors like 400 /
- * 401 / 403 / 404, and any other status ) is treated as a permanent error that
- * must surface rather than loop forever.
- */
-export function isRetryableOtlpError(error: unknown): boolean {
-  const status = (error as AxiosError | undefined)?.response?.status;
-
-  // No HTTP response -> network / timeout / DNS failure ( axios reports these
-  // without a `.response`, carrying codes like ECONNREFUSED / ETIMEDOUT /
-  // ECONNRESET / EAI_AGAIN ) -> retryable.
-  if (status === undefined) {
-    return true;
-  }
-
-  return RETRYABLE_STATUS.has(status);
-}
-
-/**
- * Read a `Retry-After` header from an OTLP error response and return the delay
- * in milliseconds. Supports both the numeric ( delta-seconds ) and HTTP-date
- * forms. Returns `undefined` when there is no usable header.
- */
-export function retryAfterMs(error: unknown): number | undefined {
-  const err = error as AxiosError | undefined;
-  const headers = err?.response?.headers as Record<string, unknown> | undefined;
-  const raw = headers?.["retry-after"];
-
-  if (raw === undefined || raw === null) {
-    return undefined;
-  }
-
-  const value = Array.isArray(raw) ? raw[0] : raw;
-
-  // numeric delta-seconds ( either a real number or a numeric string )
-  const asNumber = typeof value === "number" ? value : Number(value);
-  if (typeof value !== "boolean" && !Number.isNaN(asNumber) && `${value}`.trim() !== "") {
-    return Math.max(0, asNumber * 1000);
-  }
-
-  // HTTP-date form
-  const asDate = Date.parse(String(value));
-  if (!Number.isNaN(asDate)) {
-    return Math.max(0, asDate - Date.now());
-  }
-
-  return undefined;
-}
+export * from "./schemas/log-otlp.configuration.js";
 
 export interface IOtlpTargetOptions extends ICommonTargetOptions {
   /**
@@ -268,12 +209,9 @@ export function toOtlp(batch: IOtlpRecord[], resource?: Record<string, string | 
 
 const OTLP_TARGET_LOGGER = "LogOtlpTarget";
 
-// we mark per instance check because we can have multiple otlp targets for
-// different endpoints/logs but we dont want to create the writer twice for the
-// same one.
 @PerInstanceCheck()
 @Injectable("OtlpLogTarget")
-export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IInstanceCheck {
+export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> {
   @Logger(OTLP_TARGET_LOGGER)
   protected Log: Log;
 
@@ -325,16 +263,6 @@ export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IIns
     );
   }
 
-  __checkInstance__(creationOptions: IOtlpTargetOptions[]): boolean {
-    const def = creationOptions?.[0];
-    if (!def) {
-      return false;
-    }
-
-    const endpoint = ((def as any).options as Partial<IOtlpTargetOptions> | undefined)?.endpoint ?? def.endpoint;
-    return this.Options.name === def.name && this.Options.endpoint === endpoint;
-  }
-
   public resolve(): void {
     this.AxiosInstance = axios.create({
       baseURL: this.Options.endpoint,
@@ -345,31 +273,14 @@ export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IIns
       timeout: this.Options.timeout,
     });
 
-    // one reusable pipeline: exponential backoff + jitter, 5 attempts, 1s..5s,
-    // honoring Retry-After and retrying only transient errors ( network + 429 /
-    // 502 / 503 / 504 ). Non-retryable errors fall straight through to .catch.
-    this.RetryPipeline = new ResiliencePipelineBuilder<void>()
-      .addRetry({
-        MaxRetryAttempts: 5,
-        Delay: TimeSpan.fromSeconds(1),
-        MaxDelay: TimeSpan.fromSeconds(5),
-        BackoffType: BackoffType.Exponential,
-        UseJitter: true,
-        ShouldHandle: (o) => o.Error !== undefined && isRetryableOtlpError(o.Error),
-        DelayGenerator: ({ Outcome }) => {
-          const ms = retryAfterMs(Outcome.Error);
-          // a custom delay bypasses MaxDelay, and a long wait would stall the single flush slot and dispose()
-          return ms !== undefined ? TimeSpan.fromMilliseconds(Math.min(ms, 5000)) : undefined;
-        },
-      })
-      .build();
+    this.RetryPipeline = httpPushRetry();
 
     // one BatchQueue owns accumulation, the periodic flush timer and the
     // maxQueue cap ( dropping the oldest ). The actual export happens in send().
     this.Queue = new BatchQueue<IOtlpRecord>({
       maxBatch: this.Options.bufferSize,
       maxQueue: this.Options.maxBufferSize,
-      flushIntervalMs: this.Options.interval ?? 3000,
+      flushIntervalMs: this.Options.interval,
       onFlush: (batch) => this.send(batch),
       onOverflow: (droppedItems) => {
         // emit the drop warning ONCE per overflow episode; reset on the next
@@ -450,12 +361,12 @@ export class OtlpLogTarget extends LogTarget<IOtlpTargetOptions> implements IIns
     } catch (err) {
       // reached only after retries are exhausted ( transient ) or immediately
       // for a non-retryable error.
-      const error = loggableExportError(err, this.Options.endpoint);
+      const error = loggableHttpError(err, this.Options.endpoint);
       this.HasError = true;
       // an Error, so a health check that reads `Error.message` keeps working without the request the axios error carries
       this.Error = Object.assign(new Error(error.message), error);
 
-      if (isRetryableOtlpError(err) && !this.Disposed) {
+      if (isRetryableHttpStatus(error.status) && !this.Disposed) {
         // retryable but exhausted: put the batch back at the front so the next
         // flush retries it. The queue enforces the maxQueue cap ( dropping the
         // oldest + onOverflow ) so the retry buffer never grows without bound.

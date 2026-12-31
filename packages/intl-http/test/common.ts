@@ -38,8 +38,8 @@ export function dir(path: string) {
 export class TestConfiguration extends FrameworkConfiguration {
   // Replaces rather than merges: every @spinajs package in node_modules ships a config, and
   // merging would scan all their controllers too.
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
 
     this.Config = {
       system: {
@@ -70,6 +70,7 @@ export class TestConfiguration extends FrameworkConfiguration {
         ],
       },
       intl: {
+        http: { vary: true },
         // supported locales
         locales: ['en', 'pl'],
 
@@ -89,6 +90,7 @@ export class TestConfiguration extends FrameworkConfiguration {
       },
       http: {
         port: 0,
+        cors: { origins: ['http://partner.example'] },
         // helmet; the body parsers and the cookie parser are the built-in server middlewares
         middlewares: defaultMiddlewares(),
 

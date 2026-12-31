@@ -9,6 +9,7 @@ import type Stomp from '@stomp/stompjs';
 import { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../src/connection.js';
+import { connectionOptions } from './support/connection.js';
 
 const SECRET = 'planted-secret';
 const TOKEN = 'planted-token';
@@ -54,18 +55,19 @@ class QuietConf extends FrameworkConfiguration {
 }
 
 function probe(host: string, extra: Partial<IQueueConnectionOptions> = {}): ProbeClient {
-  return new ProbeClient({
-    name: 'stomp-redacted',
-    service: 'StompQueueClient',
-    host,
-    login: 'stomp-user',
-    password: PASSCODE,
-    reconnectDelay: 50,
-    connectionTimeout: 1000,
-    heartbeatIncoming: 0,
-    heartbeatOutgoing: 0,
-    ...extra,
-  });
+  return new ProbeClient(
+    connectionOptions({
+      name: 'stomp-redacted',
+      host,
+      login: 'stomp-user',
+      password: PASSCODE,
+      reconnectDelay: 50,
+      connectionTimeout: 1000,
+      heartbeatIncoming: 0,
+      heartbeatOutgoing: 0,
+      ...extra,
+    }),
+  );
 }
 
 const deepText = (value: unknown): string => inspect(value, { depth: 6, showHidden: true });

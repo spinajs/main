@@ -243,7 +243,7 @@ export class LocalPasswordPolicy extends SyncService {
   }
 
   protected similarity(): boolean {
-    return this.Options ? (this.Options.similarity ?? AUTHN_LOCAL_DEFAULTS.policy.similarity) : this.Similarity !== false;
+    return this.Options ? (this.Options.similarity ?? AUTHN_LOCAL_DEFAULTS.policy.similarity) : this.Similarity;
   }
 
   protected async blocklist(): Promise<PasswordBlocklist | null> {
@@ -291,12 +291,6 @@ export class LocalPasswordPolicy extends SyncService {
   private buildSettings(options: LocalPasswordPolicyOptions): PolicySettings {
     const minLength = options.minLength ?? AUTHN_LOCAL_DEFAULTS.policy.minLength;
     const maxLength = options.maxLength ?? AUTHN_LOCAL_DEFAULTS.policy.maxLength;
-
-    // A seam or a raw config can skip the schema's minimum; a shorter one, or a NaN or string that no length is below,
-    // would accept weak passwords at set time.
-    if (!(Number.isInteger(minLength) && minLength >= PASSWORD_MIN_LENGTH)) {
-      throw new InvalidOption(`authn.local.policy.minLength must be at least ${PASSWORD_MIN_LENGTH}, got ${minLength}`);
-    }
 
     const schema = options.rule ?? null;
     let rule: ValidateFunction | null = null;

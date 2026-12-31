@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import type { IActionLocalStoregeContext } from '@spinajs/http';
+import { sleep } from '@spinajs/util';
 import type { CollectedRead, ResponseReads } from '../../src/index.js';
 
 const readsOfRequest = (): ResponseReads | undefined => DI.resolve<AsyncLocalStorage<IActionLocalStoregeContext>>(AsyncLocalStorage).getStore()?.responseReads;
@@ -17,13 +18,11 @@ export function unseenRead(): void {
   readsOfRequest()?.selectStarted();
 }
 
-export const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 /** Asks until `check` holds: an entry is kept after the reply was sent. */
-export async function eventually(check: () => Promise<boolean>, ms = 3000): Promise<void> {
-  for (let waited = 0; waited < ms; waited += 20) {
-    if (await check()) return;
-    await settle(20);
+export async function until(check: () => boolean | Promise<boolean>, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() >= end) throw new Error(`the condition did not hold within ${ms} ms`);
+    await sleep(10);
   }
-  throw new Error(`the condition did not hold within ${ms} ms`);
 }

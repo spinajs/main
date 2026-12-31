@@ -11,7 +11,7 @@
    - `AxiosInstance`: `baseURL` = `host`, `Content-Type: application/json`, a Basic `Authorization` header when `auth.username` is set, request `timeout`;
    - `RetryPipeline`: retry with exponential backoff, see [Delivery, retry and buffering](02-delivery-and-retry.md);
    - `Queue`: a `BatchQueue<ILogEntry>` that flushes every `interval` ms or when `bufferSize` entries are buffered.
-5. `write(entry)` returns at once when `enabled` is `false`. Otherwise it enqueues a copy of the entry, with `Variables.n_timestamp` set to the current time in nanoseconds, without awaiting.
+5. `write(entry)` returns at once when `enabled` is `false` or the entry comes from the target's own `LogLokiTarget` logger. Otherwise it enqueues a copy of the entry, with `Variables.n_timestamp` set to the current time in nanoseconds, without awaiting.
 6. On flush, `send(batch)` groups the batch into streams. Entries with the same `labels.app`, `logger`, `level` and label values share one stream. Each value is `[n_timestamp as string, format(entry.Variables, layout)]`.
 7. `send()` posts `{ streams }` to `/loki/api/v1/push` through `RetryPipeline`. Success clears `HasError`; a failure keeps or drops the batch, see [Delivery, retry and buffering](02-delivery-and-retry.md#how-it-works).
 
@@ -36,6 +36,8 @@ sequenceDiagram
 
 Target definitions live in `logger.targets`. The keys below can sit flat on the definition or nested in `options`; a nested key wins. Keep `name`, `type` and `enabled` at the top level, because the logger reads them there.
 
+`@spinajs/log-source-graphana-loki` registers a schema that checks these keys, flat or under `options`, in every `logger.targets` entry of type `GraphanaLogTarget` at boot: a wrong type or a value out of range fails the boot with `InvalidConfiguration`. Definitions inside a wrapper target's `options` are not checked. The defaults below are applied by the constructor.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `logger.targets[].name` | `string` | none | unique per target | Rules route to this name. Also the instance identity: one target instance per `name`. |
@@ -44,16 +46,15 @@ Target definitions live in `logger.targets`. The keys below can sit flat on the 
 | `logger.targets[].layout` | `string` | `${datetime} ${level} ${message}${?error} Exception: ${error:message}${/error} (${logger})` | any layout string | Renders the log line sent as the Loki value. |
 | `logger.targets[].options.host` | `string` | none | Loki base URL, eg. `http://loki:3100` | Base URL of the push request. The target's own log lines print it without userinfo and query, and with a path segment that may be a token as `***`. Put credentials in `auth`: axios sends userinfo in `host` as a Basic header that replaces the one built from `auth`. In a failure's message, besides `host`, userinfo is masked in any `scheme://user:password@host` the message quotes, and the query and fragment values of any `scheme://` URL it quotes become `***`; a `user:password@host` without a scheme, or a password with an unencoded `/`, `?` or `#`, is not recognised as userinfo, and its start is not masked (after an unencoded `?` or `#`, the rest is masked as a query or a fragment). |
 | `logger.targets[].options.auth.username` | `string` | none | any | When set, every request carries `Authorization: Basic base64(username:password)`. |
-| `logger.targets[].options.auth.password` | `string` | none | any | Password for Basic auth. |
+| `logger.targets[].options.auth.password` | `string` | none | not beginning like `name://` | Password for Basic auth. A reference whose [protocol](../configuration/05-config-var-protocols.md) nobody registered is refused at boot. |
 | `logger.targets[].options.labels.app` | `string` | none | any | Stream label `app`, also part of the stream key. `labels` is optional. |
 | `logger.targets[].options.labels.<label>` | `string` | none | Loki label values | Extra static labels added to every stream. |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Periodic flush tick. |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Periodic flush tick. |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Flush as soon as this many entries are buffered. |
-| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
-| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `> 0` | Timeout of each HTTP attempt. |
+| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= 1`, at least `bufferSize` | Hard cap on buffered and retained entries; the oldest are dropped beyond it. |
+| `logger.targets[].options.timeout` | `number` (ms) | `1000` | `>= 0`; `0` waits without a limit | Timeout of each HTTP attempt. |
 
-```ts sample
-// config/logger.js
+```ts sample title="src/config/logger.ts"
 export default {
   logger: {
     targets: [
@@ -116,17 +117,17 @@ One flush sends one request. Its body for two `INFO` entries and one `WARN` entr
 
 ## Important behaviour
 
-- The target registers only when the package is imported. Without the import, DI returns `null` for `GraphanaLogTarget` and the logger fails with `InvalidOperation` when it dispatches to that target.
+- The target registers only when the package is imported. Without the import, the first resolve of a logger routed to the target fails with `InvalidOption`: `Log target Loki has unregistered type 'GraphanaLogTarget'`.
 - `labels` has no default. A target without `labels`, or a `labels` object without `app`, pushes streams with no `app` label.
 - `write()` stamps `n_timestamp` on a copy of the entry, so other targets sharing the original entry do not see it.
 - The Loki timestamp is the time `write()` ran, not the time the entry was created.
 - Each distinct label set is its own Loki stream. Keep `labels` static and low-cardinality; put request ids and user ids in the message, not in `labels`.
-- The DI cache keeps the instance of the **first** Loki target name only. A second Loki target with another `name` is rebuilt for every logger that routes to it, each with its own buffer and timer. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
-- The target logs its own failures through the logger named `LogLokiTarget`. A `*` rule that routes to Loki sends those messages back into the Loki buffer.
+- All loggers that route to one target `name` share one instance, with one buffer and one timer. Only `name` is compared: a second definition with the same `name` and another `host` gets the first instance and its `host`, so give every Loki target its own `name`. See [DI lifetimes](../di/04-lifetimes.md#important-behaviour).
+- The target logs through its own logger named `LogLokiTarget`: a `trace` line after every push, `warn` on overflow, `error` on failed pushes. `write()` ignores entries from that logger, so a `*` rule never sends them to Loki.
 
 ## Best practices
 
-- Route the target's own logger away from Loki: add `{ name: 'LogLokiTarget', level: 'warn', target: 'Console', final: true }` before the `*` rule.
+- Route the target's own logger to another target, or you do not see a failing push: add `{ name: 'LogLokiTarget', level: 'warn', target: 'Console', final: true }` before the `*` rule.
 - Put secrets in `auth` through a config var protocol, not in a committed config file. See [Config var protocols](../configuration/05-config-var-protocols.md).
 - Set `layout` without `${datetime}` when Grafana shows the Loki timestamp anyway; it shortens every line.
 

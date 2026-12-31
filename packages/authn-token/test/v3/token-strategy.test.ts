@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AuthenticationStrategy, IdentityStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
@@ -15,7 +15,6 @@ import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
-import { readingFrom } from '@spinajs/testing';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const SECOND = 1000;
@@ -259,7 +258,7 @@ describe('TokenStrategy', function () {
       try {
         child.register(RefusingConfiguration).as(Configuration);
         await child.resolve(Configuration);
-        const s = readingFrom(tokenStrategyOver(tokens), child);
+        const s = bindConfigurationContainer(tokenStrategyOver(tokens), child);
         const c = bearer(`spt_${'a'.repeat(43)}`);
 
         expect(() => s.accepts(c)).to.throw(InvalidConfiguration);

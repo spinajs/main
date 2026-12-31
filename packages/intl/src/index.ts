@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { Injectable, AsyncService, Autoinject, DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration-common';
-import { Log, Logger } from '@spinajs/log-common';
+import { Configuration } from '@spinajs/configuration';
+import { Log, Logger } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
 import _ from 'lodash';
 import * as util from 'util';
@@ -10,7 +10,6 @@ import intervalParse from 'math-interval-parser';
 import { TranslationSource } from './interfaces.js';
 
 export * from "./interfaces.js"
-export * from "./schemas/intl.configuration.js";
 
 const globalAny: any = global;
 
@@ -65,7 +64,7 @@ export abstract class Intl extends AsyncService {
   public abstract __(text: string | IPhraseWithOptions, ...args: any[]): string;
 
   /**
-   * Plurals translation of a single phrase. Singular and plural forms will get added to locales if unknown.
+   * Plurals translation of a single phrase.
    * Returns translated parsed and substituted string based on last count parameter.
    *
    * @param text  - text to localize
@@ -96,11 +95,6 @@ export abstract class Intl extends AsyncService {
 @Injectable(Intl)
 export class SpineJsInternationalizationFromJson extends Intl {
   /**
-   * Map with avaible translations, keyed by locale name
-   */
-  public Locales = {};
-
-  /**
    * Logger for this module
    */
   @Logger('Intl')
@@ -114,13 +108,12 @@ export class SpineJsInternationalizationFromJson extends Intl {
 
     await super.resolve();
 
-    this.CurrentLocale = this.Configuration.get('intl.defaultLocale', 'en');
+    this.CurrentLocale = this.Configuration.get<string>('intl.defaultLocale');
 
     const sources = await DI.resolve(Array.ofType(TranslationSource));
 
     for (const s of sources) {
-      const translations = await s.load();
-      this.Locales = _.merge(translations, this.Locales);
+      _.merge(this.Locales, await s.load());
     }
   }
 
@@ -133,24 +126,22 @@ export class SpineJsInternationalizationFromJson extends Intl {
    * @param args  - argument passed to formatted text
    */
   public __(text: string | IPhraseWithOptions, ...args: any[]): string {
-    let locTable;
-    let toLocalize;
-
     if (!text) return '';
 
-    if (_.isString(text)) {
-      locTable = (this.Locales as any)[this.CurrentLocale];
-      toLocalize = text;
-    } else {
-      locTable = (this.Locales as any)[text.locale] ?? (this.Locales as any)[this.CurrentLocale];
-      toLocalize = text.phrase;
-    }
+    const { phrase, translation } = this.lookup(text);
+    return util.format(translation ?? phrase, ...args);
+  }
 
-    if (!locTable) {
-      return util.format(toLocalize, ...args);
-    }
+  /**
+   * The translation of a phrase, with the locale it comes from, whose plural rule applies to it.
+   */
+  private lookup(text: string | IPhraseWithOptions) {
+    const tables = this.Locales as Record<string, Record<string, any> | undefined>;
+    const phrase = _.isString(text) ? text : text.phrase;
+    const chosen = !_.isString(text) && tables[text.locale] ? text.locale : this.CurrentLocale;
+    const locale = tables[chosen]?.[phrase] === undefined ? this.Configuration.get<string>('intl.defaultLocale') : chosen;
 
-    return util.format(locTable[toLocalize] ?? toLocalize, ...args);
+    return { phrase, locale, translation: tables[locale]?.[phrase] };
   }
 
   /**
@@ -162,30 +153,17 @@ export class SpineJsInternationalizationFromJson extends Intl {
    * @example use like `__n("%s cats", 1) returns '1 cat'`
    */
   public __n(text: string | IPhraseWithOptions, count: number): string {
-    let locTable;
-    let toLocalize;
-    let locale;
-
     if (!text) return '';
 
-    if (_.isString(text)) {
-      locale = this.CurrentLocale;
-      locTable = (this.Locales as any)[this.CurrentLocale];
-      toLocalize = text;
-    } else {
-      locale = text.locale ?? this.CurrentLocale;
-      locTable = (this.Locales as any)[text.locale] ?? (this.Locales as any)[this.CurrentLocale];
-      toLocalize = text.phrase;
-    }
+    const { phrase, locale, translation } = this.lookup(text);
 
-    if (/%/.test(toLocalize) && (this.Locales as any)[locale] && locTable[toLocalize]) {
-      const phrase = locTable[toLocalize];
+    if (/%/.test(phrase) && translation) {
       const pluralVerb = _pluralRule(locale)?.(count) ?? 'other';
 
-      if (pluralVerb !== 'other' && phrase[pluralVerb]) {
-        return _format(phrase[pluralVerb]);
-      } else if (phrase.other) {
-        return _format(_getInterval(phrase.other, count));
+      if (pluralVerb !== 'other' && translation[pluralVerb]) {
+        return _format(translation[pluralVerb]);
+      } else if (translation.other) {
+        return _format(_getInterval(translation.other, count));
       }
 
       return this.__(text, count);
@@ -288,14 +266,14 @@ export class SpineJsInternationalizationFromJson extends Intl {
  * default language, if still no translation exists, original text is returned
  *
  * @param text  - text to localize.
- * @param locale  - selected locale, if not specified - default locale is selected
+ * @param args  - argument passed to formatted text
  */
 globalAny.__ = (text: string | IPhraseWithOptions, ...args: any[]) => {
   return DI.get<Intl>(Intl)!.__(text, ...args);
 };
 
 /**
- * Plurals translation of a single phrase. Singular and plural forms will get added to locales if unknown.
+ * Plurals translation of a single phrase.
  * Returns translated parsed and substituted string based on last count parameter.
  *
  * @param text  - text to localize
@@ -372,23 +350,13 @@ export function __translateH(text: string) {
 }
 
 export function guessLanguage(lang?: string) {
-  if (!lang) {
+  if (lang) return lang;
 
-    if (typeof AsyncLocalStorage === 'function') {
-      const store = DI.get(AsyncLocalStorage);
-      if (store) {
-        const storage = store.getStore() as IIntlAsyncStorage;
-        if (storage && storage.language) {
-          return storage.language;
-        }
-      }
-    }
-
-  }
-
-  return lang ?? DI.get(Configuration)!.get<string>('intl.defaultLocale', 'en');
+  // not a function in the browser
+  const storage = typeof AsyncLocalStorage === 'function' ? (DI.get(AsyncLocalStorage)?.getStore() as IIntlAsyncStorage | undefined) : undefined;
+  return storage?.language || defaultLanguage();
 }
 
 export function defaultLanguage() {
-  return DI.get(Configuration)!.get<string>('intl.defaultLocale', 'en');
+  return DI.get(Configuration)!.get<string>('intl.defaultLocale');
 }

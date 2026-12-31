@@ -2,7 +2,9 @@ import { AuthzAdminFailure, AuthzAdminReader } from '@spinajs/authz';
 import type { AdminContext, AuthzAdminQuery, ResourceRef } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
 
-import { isPlainObject, quote, sameScope, writableStore } from './common.js';
+import { compareStrings, isPlainObject, quote } from '@spinajs/util';
+
+import { sameScope, writableStore } from './common.js';
 
 // AuthzAdmin passes a checked page; a direct caller gets the admin's default.
 function pageOf(q: AuthzAdminQuery): { limit: number; offset: number } {
@@ -30,7 +32,7 @@ export class AbacPolicyReader extends AuthzAdminReader {
     const page = pageOf(q);
     const scope = scopeOf(q);
     const all = await (await writableStore(ctx)).load();
-    const items = all.filter((p) => scope === undefined || sameScope(p, { scope })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const items = all.filter((p) => scope === undefined || sameScope(p, { scope })).sort((a, b) => compareStrings(a.id, b.id));
     // Copies: a caller changing an item must not change the store behind its version.
     return { items: items.slice(page.offset, page.offset + page.limit).map((p) => structuredClone(p)), total: items.length };
   }

@@ -94,7 +94,8 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
 
    ```ts sample title="src/email/resend.ts"
    import { Injectable, NewInstance } from '@spinajs/di';
-   import { EmailSender, IEmail, redactError } from '@spinajs/email';
+   import { EmailSender, IEmail } from '@spinajs/email';
+   import { redactError } from '@spinajs/util';
    import { IOFail } from '@spinajs/exceptions';
    import { Resend } from 'resend';
    import { ApiEmailSender } from './api-sender.js';
@@ -125,7 +126,8 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
 
    ```ts sample title="src/email/postmark.ts"
    import { Injectable, NewInstance } from '@spinajs/di';
-   import { EmailSender, IEmail, redactError } from '@spinajs/email';
+   import { EmailSender, IEmail } from '@spinajs/email';
+   import { redactError } from '@spinajs/util';
    import { IOFail } from '@spinajs/exceptions';
    import { ServerClient } from 'postmark';
    import { ApiEmailSender } from './api-sender.js';
@@ -158,7 +160,8 @@ Write one `EmailSender` per provider and name it in `email.connections`. The res
 
    ```ts sample title="src/email/sendgrid.ts"
    import { Injectable, NewInstance } from '@spinajs/di';
-   import { EmailSender, IEmail, redactError } from '@spinajs/email';
+   import { EmailSender, IEmail } from '@spinajs/email';
+   import { redactError } from '@spinajs/util';
    import { IOFail } from '@spinajs/exceptions';
    import { MailService } from '@sendgrid/mail';
    import { ApiEmailSender } from './api-sender.js';

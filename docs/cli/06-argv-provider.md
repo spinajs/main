@@ -1,11 +1,11 @@
 # Argv provider
 
-`Cli` does not read `process.argv` itself. It resolves the string token `'__cli_argv_provider__'` from DI and parses whatever array that returns. Replace the provider to drive commands from tests, from your own entry point, or from a source other than the process arguments.
+`Cli` does not read `process.argv` itself. It resolves the token `CLI_ARGV_PROVIDER` from DI and parses whatever array that returns. Replace the provider to drive commands from tests, from your own entry point, or from a source other than the process arguments.
 
 ## How it works
 
-1. **Registration.** The bin's `src/args.ts` runs `DI.register(factory).as('__cli_argv_provider__')` when `cli.js` imports it. It is not part of the package entry (`@spinajs/cli`), so a program that imports only `@spinajs/cli` has no provider.
-2. **Resolution.** After building the command tree, `Cli.resolve()` calls `DI.resolve<string[]>('__cli_argv_provider__')`. A factory registration is called on every resolve, and the last registration under the token wins. With no registration, `Cli` uses `process.argv` through the default filter.
+1. **Registration.** The bin's `src/args.ts` runs `DI.register(factory).asToken(CLI_ARGV_PROVIDER)` when `cli.js` imports it. It is not part of the package entry (`@spinajs/cli`), so a program that imports only `@spinajs/cli` has no provider.
+2. **Resolution.** After building the command tree, `Cli.resolve()` calls `DI.resolve(CLI_ARGV_PROVIDER)`. A factory registration is called on every resolve, and the last registration under the token wins. With no registration, or when the factory returns `null`, `Cli` uses `process.argv` through the default filter.
 3. **Default filter.** The default factory copies `process.argv` and removes `--app`, `--env`, `--apppath`, `--config-path` together with their value (`--env production`), and the single-token forms (`--env=production`).
 4. **Empty check.** When the array has no entries after the first two (`node` and the script), `Cli` prints the program help and returns.
 5. **Parse.** Otherwise `program.parseAsync(argv)` parses it with commander's default `{ from: 'node' }`: the first two entries are skipped.
@@ -14,7 +14,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Argv provider | String token `'__cli_argv_provider__'`; a factory `() => string[]`, called on each resolve; last registration wins | Factory in `src/args.ts`: `process.argv` minus `--app`, `--env`, `--apppath` and their values | none shipped | `DI.register(() => [...]).as('__cli_argv_provider__')` before `DI.resolve(Cli)` |
+| Argv provider | `CLI_ARGV_PROVIDER`, a `Token<string[] \| null>` with the key `'__cli_argv_provider__'`; a factory `() => string[]`, called on each resolve; last registration wins | Factory in `src/args.ts`: `process.argv` minus `--app`, `--env`, `--apppath`, `--config-path` and their values | none shipped | `DI.register(() => [...]).asToken(CLI_ARGV_PROVIDER)` before `DI.resolve(Cli)` |
 
 The returned array must keep the Node layout: two leading entries (any strings), then the command and its arguments.
 
@@ -28,11 +28,11 @@ Register a factory when you run `Cli` yourself. Two common reasons:
 ```ts sample
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Cli } from '@spinajs/cli';
+import { Cli, CLI_ARGV_PROVIDER } from '@spinajs/cli';
 import '@spinajs/log';
 
 /** Options this tool reads itself and must hide from commander. */
-const TOOL_OPTIONS = ['--app', '--env', '--apppath', '--profile'];
+const TOOL_OPTIONS = ['--app', '--env', '--apppath', '--config-path', '--profile'];
 
 function stripToolOptions(argv: string[]): string[] {
   const result: string[] = [];
@@ -49,7 +49,7 @@ function stripToolOptions(argv: string[]): string[] {
 }
 
 export async function main(): Promise<void> {
-  DI.register(() => stripToolOptions(process.argv)).as('__cli_argv_provider__');
+  DI.register(() => stripToolOptions(process.argv)).asToken(CLI_ARGV_PROVIDER);
 
   await DI.resolve(Configuration);
   await DI.resolve(Cli);
@@ -58,9 +58,9 @@ export async function main(): Promise<void> {
 
 ## Important behaviour
 
-- Without a registered provider, `Cli` parses `process.argv` minus `--app`, `--env` and `--apppath`, as the `spinajs` bin does. Register a provider only to parse something else.
+- Without a registered provider, `Cli` parses `process.argv` minus the four framework options, as the `spinajs` bin does. Register a provider only to parse something else.
 - The provider runs after the tree is built and after every command file is imported. A command file can therefore register a provider at import time and override the default; avoid that, it changes argv for every command.
-- The default filter removes the token after `--app`, `--env` or `--apppath` even when it looks like another option: `spinajs --env --help` drops `--help`.
+- The default filter removes the token after `--app`, `--env`, `--apppath` or `--config-path` even when it looks like another option: `spinajs --env --help` drops `--help`.
 - `Cli` is a singleton. Resolving it a second time in the same container returns the cached instance without parsing again; tests call `DI.clearCache()` between runs.
 
 ## Best practices
@@ -72,10 +72,10 @@ export async function main(): Promise<void> {
 
 ```ts
 // Don't: commander skips the first two entries, so 'cache:warm' and '--all' are lost and the help is printed
-DI.register(() => ['cache:warm', '--all']).as('__cli_argv_provider__');
+DI.register(() => ['cache:warm', '--all']).asToken(CLI_ARGV_PROVIDER);
 
 // Do
-DI.register(() => ['node', 'spinajs', 'cache:warm', '--all']).as('__cli_argv_provider__');
+DI.register(() => ['node', 'spinajs', 'cache:warm', '--all']).asToken(CLI_ARGV_PROVIDER);
 ```
 
 ## Examples
@@ -87,7 +87,7 @@ import { strict as assert } from 'assert';
 import { join } from 'path';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Cli, CliCommand, Command, Option } from '@spinajs/cli';
+import { Cli, CLI_ARGV_PROVIDER, CliCommand, Command, Option } from '@spinajs/cli';
 import '@spinajs/log';
 
 // Lives in test/commands/WarmCache.ts, the scanned directory; inlined here to keep the sample complete.
@@ -119,7 +119,7 @@ export async function warmCacheRunsWithAll(): Promise<void> {
   DI.register(TestConfiguration).as(Configuration);
   await DI.resolve(Configuration);
 
-  DI.register(() => ['node', 'spinajs', 'cache:warm', '--all']).as('__cli_argv_provider__');
+  DI.register(() => ['node', 'spinajs', 'cache:warm', '--all']).asToken(CLI_ARGV_PROVIDER);
   await DI.resolve(Cli);
 
   assert.deepEqual(WarmCacheCommand.lastRun, { all: true });

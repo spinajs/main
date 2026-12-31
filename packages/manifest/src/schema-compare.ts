@@ -1,3 +1,4 @@
+import { arrayOrEmpty, isPlainObject, stringItems } from '@spinajs/util';
 import { canonicalize } from './hash.js';
 
 type Schema = Record<string, unknown>;
@@ -22,16 +23,13 @@ interface Walk {
 /** A resolved schema with `allOf` flattened and null-ability extracted; `lost` names a `$ref` that does not resolve. */
 type Norm = { schema: Schema; nullable: boolean; lost?: undefined } | { lost: string };
 
-const isSchema = (v: unknown): v is Schema => typeof v === 'object' && v !== null && !Array.isArray(v);
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-const props = (s: Schema): Schema => (isSchema(s.properties) ? s.properties : {});
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const isNullMember = (m: unknown): boolean => isSchema(m) && m.type === 'null';
-const typeNames = (v: unknown): string[] | undefined => (typeof v === 'string' ? [v] : Array.isArray(v) ? strings(v) : undefined);
+const props = (s: Schema): Schema => (isPlainObject(s.properties) ? s.properties : {});
+const isNullMember = (m: unknown): boolean => isPlainObject(m) && m.type === 'null';
+const typeNames = (v: unknown): string[] | undefined => (typeof v === 'string' ? [v] : Array.isArray(v) ? stringItems(v) : undefined);
 
 function mergeInto(target: Schema, part: Schema): void {
   target.properties = { ...props(part), ...props(target) };
-  target.required = [...new Set([...strings(target.required), ...strings(part.required)])];
+  target.required = [...new Set([...stringItems(target.required), ...stringItems(part.required)])];
   for (const key of ['type', 'enum', 'items', 'anyOf', 'oneOf'] as const) target[key] ??= part[key];
   if (part.additionalProperties === false) target.additionalProperties = false;
 }
@@ -46,7 +44,7 @@ function extractNull(schema: Schema): { nullable: boolean; single?: unknown } {
     schema.type = types.filter((t) => t !== 'null');
   }
   for (const key of ['anyOf', 'oneOf'] as const) {
-    const all = list(schema[key]);
+    const all = arrayOrEmpty(schema[key]);
     if (!all.some(isNullMember)) continue;
     nullable = true;
     const rest = all.filter((m) => !isNullMember(m));
@@ -59,16 +57,16 @@ function extractNull(schema: Schema): { nullable: boolean; single?: unknown } {
 }
 
 function normalize(s: unknown, schemas: SchemaMap, depth = 0): Norm {
-  if (!isSchema(s)) return { schema: {}, nullable: false };
+  if (!isPlainObject(s)) return { schema: {}, nullable: false };
   if (typeof s.$ref === 'string') {
     const next = schemas[s.$ref];
-    return isSchema(next) && depth < 32 ? normalize(next, schemas, depth + 1) : { lost: s.$ref };
+    return isPlainObject(next) && depth < 32 ? normalize(next, schemas, depth + 1) : { lost: s.$ref };
   }
 
   const schema: Schema = { ...s };
   delete schema.allOf;
   let nullable = s.nullable === true;
-  for (const part of list(s.allOf)) {
+  for (const part of arrayOrEmpty(s.allOf)) {
     const n = normalize(part, schemas, depth + 1);
     if (n.lost !== undefined) return n;
     nullable ||= n.nullable;
@@ -89,8 +87,8 @@ function report(w: Walk, breaking: boolean, path: string, what: string): void {
 }
 
 function compareRequired(b: Schema, h: Schema, path: string, w: Walk): void {
-  const before = strings(b.required);
-  const after = strings(h.required);
+  const before = stringItems(b.required);
+  const after = stringItems(h.required);
   const stillThere = new Set(Object.keys(props(h)));
 
   for (const name of after.filter((n) => !before.includes(n))) {
@@ -134,14 +132,14 @@ const NAMED_SCHEMAS = new Set(['properties', 'patternProperties', '$defs', 'defi
 /** `x-*` keys never change what a member accepts, and a compiler upgrade adds them (`x-spinajs-type`). */
 function withoutExtensions(value: unknown, named = false): unknown {
   if (Array.isArray(value)) return value.map((item) => withoutExtensions(item));
-  if (!isSchema(value)) return value;
+  if (!isPlainObject(value)) return value;
   const kept = Object.entries(value).filter(([key]) => named || !key.startsWith('x-'));
   return Object.fromEntries(kept.map(([key, child]) => [key, withoutExtensions(child, !named && NAMED_SCHEMAS.has(key))]));
 }
 
-const memberKey = (m: unknown): string => (isSchema(m) && typeof m.$ref === 'string' ? `ref:${m.$ref}` : canonicalize(withoutExtensions(m)));
+const memberKey = (m: unknown): string => (isPlainObject(m) && typeof m.$ref === 'string' ? `ref:${m.$ref}` : canonicalize(withoutExtensions(m)));
 
-const memberLabel = (m: unknown): string => (isSchema(m) && typeof m.$ref === 'string' ? (m.$ref.split('/').pop() ?? m.$ref) : 'inline');
+const memberLabel = (m: unknown): string => (isPlainObject(m) && typeof m.$ref === 'string' ? (m.$ref.split('/').pop() ?? m.$ref) : 'inline');
 
 const ANNOTATIONS = new Set(['description', 'title', 'examples', 'default', '$comment']);
 
@@ -195,7 +193,7 @@ function compareNullable(b: boolean, h: boolean, path: string, w: Walk): void {
 }
 
 function walk(base: unknown, head: unknown, path: string, w: Walk): void {
-  if (!isSchema(base) || !isSchema(head)) return;
+  if (!isPlainObject(base) || !isPlainObject(head)) return;
 
   if (base.$ref !== undefined || head.$ref !== undefined) {
     const pair = `${String(base.$ref)}|${String(head.$ref)}`;

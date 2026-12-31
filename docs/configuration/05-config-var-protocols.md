@@ -10,8 +10,9 @@ A protocol turns a config string such as `fs-path://fs-temp/uploads` or `aws-sec
    1. a value starting with `http://`, `https://`, `ws://`, `wss://`, `ftp://`, `ftps://`, `file://`, `data://` or `blob://` is left alone;
    2. the value is matched against `<name>://<rest>`, where `<name>` is letters, digits and `-`;
    3. an unregistered `<name>://` logs a warning and the string stays.
-4. **Resolve.** `await protocol.getVar(rest, tree)` replaces the string with its result. An error is logged with `InternalLogger.error` and the string stays.
-5. **Wrap.** Each object that now holds a `ConfigVar` is wrapped in a proxy. Reading such a key calls `ConfigVar.get()`, which runs the factory and caches a truthy result.
+4. **Resolve.** `await protocol.getVar(rest, tree)` replaces the string with its result. An error is logged with `InternalLogger.error`, and the walk goes on.
+5. **Refuse.** When a look-up failed, `load()` throws one `InvalidConfiguration` after the walk. It names every such key and its protocol, not the string. The boot stops; a later `load()` keeps the values it had.
+6. **Wrap.** Each object that now holds a `ConfigVar` is wrapped in a proxy. Reading such a key calls `ConfigVar.get()`, which runs the factory and caches a truthy result.
 
 ```mermaid
 sequenceDiagram
@@ -34,8 +35,7 @@ sequenceDiagram
 
 Protocol strings go anywhere a string value goes:
 
-```js
-// config/db.js
+```js title="config/db.js"
 export default {
   db: {
     Connections: [
@@ -138,9 +138,11 @@ export class TenantProtocol extends ConfigVarProtocol {
 
 - Protocols resolve only during `load()`. A protocol string written with `set()` or `merge()` stays a string.
 - All protocol calls run in parallel. `getVar()` receives the tree as it is at that moment: another key's protocol string may still be unresolved. Read only plain values from it.
-- `getVar()` errors do not stop the boot: the raw `proto://...` string stays in the config, and a schema with a `format` or `pattern` is the place to catch it.
+- A configuration value that cannot be loaded is refused: when `getVar()` rejects, `load()` throws `InvalidConfiguration`. Each entry of `violations` holds the `path` of the key and, as `schema`, the protocol. This includes a value inside a [branch](11-configuration-branches.md) and an environment variable that holds a protocol string. For a value the app can run without, let the protocol return a fallback: the AWS protocols take `?optional=true` and `?default=`.
+- A `ConfigVar` is read later, so an error in its factory reaches the code that reads the key, not `load()`.
+- A string with an unregistered `<name>://` stays as it is, because it may be an ordinary address such as `redis://host`. In the schema of a secret, refuse it: `not: { pattern: '^[a-zA-Z0-9-]+://' }`.
 - A child container that registers any `ConfigVarProtocol` uses only its own protocols; one that registers none uses those of the nearest ancestor that does.
-- A `ConfigVar` is read through a proxy, so `get('db.Password')` returns its value. Copying the section with `{ ...section }` or `JSON.stringify` reads every var. A `ConfigVar` directly under `system`, or as an array element, is returned as the `ConfigVar` object.
+- A `ConfigVar` is read through a proxy, so `get('db.Password')` returns its value. Copying the section with `{ ...section }` or `JSON.stringify` reads every var. A `ConfigVar` anywhere under `system`, or as an array element, is returned as the `ConfigVar` object.
 - Schema validation reads only the vars whose keys the schema names; other vars stay lazy (see [Schema validation](06-schema-validation.md)).
 - The match needs a letter, digit or `-` name: `my_proto://x` is not a protocol string.
 

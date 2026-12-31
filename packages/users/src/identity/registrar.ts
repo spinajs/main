@@ -56,7 +56,7 @@ export class UserIdentityRegistrar extends IdentityRegistrar {
     }
 
     const id: IdentityRef = userRef(uuid);
-    if (cfg<boolean>('users.registration.activate', true) !== false) {
+    if (cfg<boolean>('users.registration.activate')) {
       await this.activated(id);
     }
     return { status: 'created', id };
@@ -91,5 +91,5 @@ export class UserIdentityRegistrar extends IdentityRegistrar {
 
 /** The IdentityRegistrar for `users.registration.enabled`: none while it is off, so the registration route answers 404. */
 export function identityRegistrar(container: IContainer): UserIdentityRegistrar | null {
-  return container.get(Configuration)?.get<boolean>('users.registration.enabled', false) === true ? new UserIdentityRegistrar() : null;
+  return container.get(Configuration)?.get<boolean>('users.registration.enabled') === true ? new UserIdentityRegistrar() : null;
 }

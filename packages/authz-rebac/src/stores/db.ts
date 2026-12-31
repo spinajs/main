@@ -1,13 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { chunk } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { AUTHZ_CONNECTION, AuthzConfigError, changeLog, principalKey } from '@spinajs/authz';
 import type { AuthzTx, ChangeEntry, PrincipalRef, ResourceRef, ResourceType } from '@spinajs/authz';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 // Registers DbChangeLog and its migration: the tuple writes below append to it.
 import '@spinajs/authz-orm/changelog';
 import { stableStringify } from '@spinajs/authz-ir';
 import { ConcurrencyConflict } from '@spinajs/exceptions';
-import { Connection, ConnectionMismatch, DateTime as DateTimeColumn, Model, ModelBase, NotAnOrmDriver, OrmConnectionMissing, OrmNotResolved, Primary, TransactionRequired, UniqueViolation, modelDriver, requireModelTransaction, supportsRowLocks } from '@spinajs/orm';
+import { Connection, ConnectionMismatch, DateTime as DateTimeColumn, Model, ModelBase, NotAnOrmDriver, OrmConnectionMissing, OrmNotResolved, Primary, TransactionRequired, UniqueViolation, captureBatch, modelDriver, requireModelTransaction, supportsRowLocks } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 // A value import: @DateTime() reads the property's design type.
 import { DateTime } from 'luxon';
@@ -28,15 +28,6 @@ const IN_CHUNK = 500;
 
 // 13 bind parameters a row: 100 rows stay under the 2100 parameters of MSSQL.
 const INSERT_CHUNK = 100;
-
-/**
- * `size`, or `db.WriteCapture.MaxRows` when that is lower: the capture refuses a statement of more rows once the table
- * has history, and one statement per tuple never did. Read as the capture reads it.
- */
-function capped(size: number): number {
-  const limit = DI.get(Configuration)?.get<unknown>('db.WriteCapture.MaxRows', 0);
-  return typeof limit === 'number' && limit > 0 ? Math.min(size, limit) : size;
-}
 
 /** An `authz_rebac_tuple` row. */
 @Connection(AUTHZ_CONNECTION)
@@ -73,7 +64,7 @@ export class TupleRecord extends ModelBase<TupleRecord> {
 
 type TupleRow = Pick<TupleRecord, 'tuple_key' | 'namespace' | 'object_id' | 'relation' | 'subject_key' | 'subject_type' | 'subject_id' | 'subject_relation' | 'created_by' | 'created_at' | 'caveat' | 'caveat_key' | 'caveat_context'>;
 
-const hashOf = (t: Tuple): string => createHash('sha256').update(tupleKey(t)).digest('hex');
+const hashOf = (t: Tuple): string => sha256(tupleKey(t));
 
 function rowOf(t: Tuple, actor: PrincipalRef, now: Date): TupleRow {
   const s = t.subject;
@@ -130,17 +121,11 @@ export function requireTupleTransaction(tx: AuthzTx, where: string): OrmDriver {
   }
 }
 
-function chunks<T>(list: readonly T[], size = IN_CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
-  return out;
-}
-
 /** The rows among `keys` that authz_rebac_tuple holds, by tuple_key; with `shared`, read under a shared row lock. */
 async function storedRows(keys: readonly string[], shared = false): Promise<Map<string, TupleRecord>> {
   const stored = new Map<string, TupleRecord>();
   // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK tuple keys
-  for (const part of chunks([...new Set(keys)])) {
+  for (const part of chunk([...new Set(keys)], IN_CHUNK)) {
     const query = TupleRecord.query().whereIn('tuple_key', part);
     const rows = await (shared ? query.forShare() : query);
     for (const r of rows) stored.set(r.tuple_key, r);
@@ -164,7 +149,7 @@ async function removeRows(removes: readonly Tuple[], removed: (t: Tuple, key: st
     removed(tuple, key);
   }
   // spinajs-orm-ignore ORM102: deliberate batching, one statement per IN_CHUNK tuple keys
-  for (const part of chunks(keys, capped(IN_CHUNK))) await TupleRecord.destroy().whereIn('tuple_key', part);
+  for (const part of chunk(keys, captureBatch(IN_CHUNK))) await TupleRecord.destroy().whereIn('tuple_key', part);
   return out;
 }
 
@@ -191,7 +176,7 @@ async function insertRows(driver: OrmDriver, adds: readonly Tuple[], actor: Prin
   const out: Tuple[] = [];
   const raced: Tuple[] = [];
   // In sequence: savepoints of one transaction must not interleave.
-  for (const part of chunks(fresh, capped(INSERT_CHUNK))) {
+  for (const part of chunk(fresh, captureBatch(INSERT_CHUNK))) {
     const done = await insertPart(driver, part);
     for (const f of done.inserted) {
       out.push(f.tuple);
@@ -288,7 +273,7 @@ export class DbTupleStore extends TupleStore {
     if (keys.length === 0) return [];
     const out = new Map<string, ResourceRef>();
     // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK subject keys
-    for (const part of chunks(keys)) {
+    for (const part of chunk(keys, IN_CHUNK)) {
       const rows = await TupleRecord.query().where({ namespace: objectType, relation }).whereIn('subject_key', part);
       for (const r of rows) out.set(r.object_id, { type: objectType, id: r.object_id });
     }
@@ -336,7 +321,7 @@ export class DbTupleStore extends TupleStore {
   async reverseTuples(subjects: readonly TupleSubject[], relation: string, objectType: ResourceType): Promise<readonly Tuple[]> {
     const out: Tuple[] = [];
     // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK subject keys
-    for (const part of chunks([...new Set(subjects.map(subjectKey))])) {
+    for (const part of chunk([...new Set(subjects.map(subjectKey))], IN_CHUNK)) {
       const rows = await TupleRecord.query().where({ namespace: objectType, relation }).whereIn('subject_key', part);
       out.push(...rows.map(tupleOf));
     }
@@ -346,7 +331,7 @@ export class DbTupleStore extends TupleStore {
   async caveatsOn(objectType: ResourceType, relation: string, subjects: readonly TupleSubject[]): Promise<readonly TupleCaveat[]> {
     const out = new Map<string, TupleCaveat>();
     // spinajs-orm-ignore ORM102: deliberate batching, one query per IN_CHUNK subject keys
-    for (const part of chunks([...new Set(subjects.map(subjectKey))])) {
+    for (const part of chunk([...new Set(subjects.map(subjectKey))], IN_CHUNK)) {
       const rows = await TupleRecord.query().where({ namespace: objectType, relation }).whereNotNull('caveat_key').whereIn('subject_key', part);
       for (const r of rows) {
         const { caveat } = tupleOf(r);

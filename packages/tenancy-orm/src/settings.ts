@@ -1,14 +1,12 @@
 import { Config } from '@spinajs/configuration';
-import { DI, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import {
   CLOSED_CONFIGURATION_ROOTS,
   OVERRIDABLE_PATH_PATTERN,
   TenantMismatch,
-  TenantUnavailable,
   checkTenantSettings,
   currentTenant,
-  isTenantId,
   loadTenantSettings,
   overridablePaths,
 } from '@spinajs/tenancy';
@@ -18,7 +16,7 @@ import { DateTime } from 'luxon';
 
 import { announce } from './lifecycle/announce.js';
 import { TenantStateConflict } from './lifecycle/contracts.js';
-import { TENANT_MODEL } from './models/TenantModel.js';
+import { requireRow } from './lifecycle/record.js';
 import type { TenantModel } from './models/TenantModel.js';
 
 type Settings = Readonly<Record<string, unknown>>;
@@ -65,8 +63,8 @@ export function storableSettings(id: string, settings: Settings): Record<string,
  */
 @Injectable()
 export class TenantSettingsService {
-  @Config('tenancy.config.overridable', { defaultValue: [] })
-  protected Overridable!: unknown;
+  @Config('tenancy.config.overridable')
+  protected Overridable!: string[];
 
   private readonly writing = new KeyedMutex();
 
@@ -110,18 +108,11 @@ export class TenantSettingsService {
     row.updated_at = DateTime.utc();
     await row.update();
     // The registry caches and the settings snapshots of every process would keep the old settings for tenancy.registryCacheMs.
-    await announce(id, async () => {
-      // The first load can join a refresh that read the row before this write; the second reads it again.
-      await loadTenantSettings(id);
-      await loadTenantSettings(id);
-    });
+    await announce(id, () => loadTenantSettings(id));
     return (await this.current(id)).toRecord();
   }
 
-  protected async current(id: string): Promise<TenantModel> {
-    // MySQL and MSSQL would find `t1` for `t1 `, and the cache would then be invalidated for the wrong key.
-    const row = isTenantId(id) ? await DI.resolve(TENANT_MODEL).where('id', id).first() : undefined;
-    if (!row) throw new TenantUnavailable('unknown', `tenancy-orm: no tenant "${id}"`);
-    return row;
+  protected current(id: string): Promise<TenantModel> {
+    return requireRow(id);
   }
 }

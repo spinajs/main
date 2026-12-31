@@ -20,8 +20,8 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "clean": "rimraf lib/ && rimraf tsconfig.build.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json",
     "mutation": "stryker run stryker.config.json",
@@ -47,7 +47,8 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
-    "@spinajs/authz": "3.0.23"
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "devDependencies": {
     "ajv": "^8.12.0",

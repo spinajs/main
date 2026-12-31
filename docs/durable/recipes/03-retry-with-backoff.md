@@ -1,6 +1,6 @@
 # Retry a failed row later with backoff
 
-A row whose work failed should come back after a delay that grows with each attempt, on any replica, even after every replica restarted. `computeBackoff` gives the delay, `isRetryable` and `NonRetryableError` decide whether to try again, and the next attempt's time is stored on the row in database time.
+A row whose work failed should come back after a delay that grows with each attempt, on any replica, even after every replica restarted. `normalizeRetry` checks the policy, `computeBackoff` gives the delay, `isRetryable` and `NonRetryableError` decide whether to try again, and the next attempt's time is stored on the row in database time.
 
 ## When to use
 
@@ -17,13 +17,13 @@ The scheduler, the workflow engine and the outbox relay already retry this way; 
 
 ## Steps
 
-1. Write the policy as `RetryPolicyOptions` and turn it into a `NormalizedRetry` with `parseDuration`. `@spinajs/durable` exports no normalizer of its own, so the defaults below are this sample's choice.
+1. Write the policy and pass it through `normalizeRetry()` once, when the module loads, so a wrong one stops the start and not the first retry. The second argument holds the defaults for what the policy leaves out; the third names the policy in the error.
 2. On failure, ask `isRetryable()`. When the row has attempts left, store `DueAt = now + computeBackoff(retry, attempt)` and set it `pending` again; otherwise mark it `failed`. Do it in one fenced `UPDATE` that also releases the claim.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { computeBackoff, DbClock, isRetryable, NonRetryableError, parseDuration, RowLease, type NormalizedRetry, type RetryPolicyOptions } from '@spinajs/durable';
-import { Orm, type IUpdateResult } from '@spinajs/orm';
+import { computeBackoff, DbClock, isRetryable, NonRetryableError, normalizeRetry, RowLease } from '@spinajs/durable';
+import { Orm, rowsAffected } from '@spinajs/orm';
 
 export class ExportRejected extends Error {
   constructor(
@@ -35,24 +35,17 @@ export class ExportRejected extends Error {
   }
 }
 
-export function normalizeRetry(o: RetryPolicyOptions): NormalizedRetry {
-  return {
-    attempts: o.attempts,
-    backoff: o.backoff ?? 'exponential',
-    delayMs: parseDuration(o.delay ?? '10s', 'retry.delay'),
-    maxDelayMs: parseDuration(o.maxDelay ?? '30m', 'retry.maxDelay'),
-    retryOn: o.retryOn,
-  };
-}
-
-export const EXPORT_RETRY = normalizeRetry({
-  attempts: 5,
-  backoff: 'exponential',
-  delay: '30s',
-  maxDelay: '15m',
-  // a 4xx answer will not change on the next attempt
-  retryOn: (err) => !(err instanceof ExportRejected && err.status < 500),
-});
+export const EXPORT_RETRY = normalizeRetry(
+  {
+    attempts: 5,
+    delay: '30s',
+    maxDelay: '15m',
+    // a 4xx answer will not change on the next attempt
+    retryOn: (err) => !(err instanceof ExportRejected && err.status < 500),
+  },
+  { backoff: 'exponential', delayMs: 10_000, maxDelayMs: 1_800_000 },
+  'export jobs',
+);
 
 export interface ClaimedJob {
   id: string;
@@ -70,13 +63,13 @@ export async function recordFailure(job: ClaimedJob, replicaId: string, error: u
   const retry = attempt < EXPORT_RETRY.attempts && isRetryable(EXPORT_RETRY, error);
   const patch = retry ? { Status: 'pending', DueAt: now + computeBackoff(EXPORT_RETRY, attempt) } : { Status: 'failed' };
 
-  const r = (await driver
+  const r = await driver
     .update()
     .in('export_jobs')
     .update({ ...patch, Attempt: attempt, LastError: error instanceof Error ? error.message : String(error), ClaimedBy: null, ClaimedUntil: null })
-    .where(lease.fenced(target, replicaId, job.epoch))) as IUpdateResult;
+    .where(lease.fenced(target, replicaId, job.epoch));
 
-  if (r.RowsAffected !== 1) return 'lost';
+  if (rowsAffected(r) !== 1) return 'lost';
   return retry ? 'retrying' : 'failed';
 }
 
@@ -92,10 +85,10 @@ export function rejectEmptyExport(rows: number): void {
 1. `attempts` is the total number of attempts, the first one included. `Attempt` on the row counts the finished ones, so the row above gets attempts 1 to 5.
 2. `computeBackoff(retry, attempt)` returns `delayMs` for `'fixed'`. For `'exponential'` it returns `delayMs × 2^(attempt-1)`, capped at `maxDelayMs`, with ±10 % jitter and the result capped again. With `30s` and `15m` that is about 30 s, 1 min, 2 min and 4 min.
 3. `isRetryable(retry, err)` is `false` for a `NonRetryableError`, whatever `retryOn` says. Without `retryOn` every other error is retryable; a `retryOn` that throws counts as `false`.
-4. `parseDuration` accepts `500ms`, `10s`, `5m`, `2h`, `30d`, `1w` or a number of milliseconds, and throws `InvalidArgument` naming the field for anything else.
+4. `delay` and `maxDelay` accept `500ms`, `10s`, `5m`, `2h`, `30d`, `1w` or a number of milliseconds. For anything else `normalizeRetry` throws an `InvalidArgument` such as `export jobs retry.delay: cannot parse duration 'soon' (...)`.
 5. `DueAt` is database time (`DbClock.now()`), so the delay holds whichever replica picks the row up next, and a restart only delays the row until a replica polls again.
 
-See [What it provides](../README.md#what-it-provides).
+See [Retry](../README.md#retry).
 
 ## Variations
 

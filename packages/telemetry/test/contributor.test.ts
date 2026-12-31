@@ -7,7 +7,9 @@ import { testHost } from '@spinajs/authz-testing';
 import { TELEMETRY_CONFIGURATION_SCHEMA, TelemetryAccessContributor } from '../src/index.js';
 import { bootChild, disposeChildren } from './support/child-config.js';
 
-const SLOTS = { a: 'AccessPolicy', b: 'PublicPolicy', c: 'AccessPolicy' };
+// The schema fills every built-in slot an app leaves out; open ones contribute nothing.
+const BUILT_IN_OPEN = Object.fromEntries(['metrics', 'stats', 'timeline', 'routes', 'perf', 'health', 'ready', 'probeDetail'].map((slot) => [slot, 'PublicPolicy']));
+const SLOTS = { ...BUILT_IN_OPEN, a: 'AccessPolicy', b: 'PublicPolicy', c: 'AccessPolicy' };
 
 describe('TelemetryAccessContributor', function () {
   this.timeout(30000);
@@ -27,6 +29,9 @@ describe('TelemetryAccessContributor', function () {
       await testHost.installHost();
     }
   });
+
+  // testHost's in-memory configuration applies no schema defaults; auth-config.test.ts pins the default domain.
+  beforeEach(() => set('telemetry.auth.domain', 'root'));
 
   afterEach(async () => {
     await disposeChildren();
@@ -53,15 +58,8 @@ describe('TelemetryAccessContributor', function () {
     expect(contribute('root')).to.deep.eq([]);
   });
 
-  it('checks in root when telemetry.auth.domain is unset', () => {
-    set('telemetry.auth.policies', { a: 'AccessPolicy' });
-    set('telemetry.auth.permissions', { a: 'telemetry:read' });
-
-    expect(contribute('root')).to.deep.eq([{ permission: 'telemetry:read', type: 'telemetry', source: 'telemetry.auth.permissions.a' }]);
-  });
-
   it('reads the root configuration when a domain container resolves it, as TelemetryAccessPolicy does', async () => {
-    set('telemetry.auth.policies', { a: 'AccessPolicy' });
+    set('telemetry.auth.policies', { ...BUILT_IN_OPEN, a: 'AccessPolicy' });
     set('telemetry.auth.permissions', { a: 'telemetry:read' });
     const { child } = await bootChild({ telemetry: { auth: { domain: 'tel', policies: { b: 'AccessPolicy' }, permissions: { b: 'logs:read' } } } }, TELEMETRY_CONFIGURATION_SCHEMA);
 

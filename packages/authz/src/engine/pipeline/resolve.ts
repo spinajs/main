@@ -1,8 +1,7 @@
-import { quote } from '@spinajs/util';
+import { quote, isObjectLike } from '@spinajs/util';
 import { AuthzConfigError } from '../../contracts/errors.js';
 import type { PermissionDef } from '../../contracts/permission.js';
 import type { ResourceRef } from '../../contracts/principal.js';
-import { isObject } from '../internal/util.js';
 import type { Pipeline } from '../run.js';
 import { copyRef } from '../vote.js';
 import { refShaped } from '../support/misc.js';
@@ -15,7 +14,7 @@ export function* resolveResource(engine: Engine, resource: unknown, subject: unk
 }
 
 export function* resolveObject(engine: Engine, resource: unknown): Pipeline<{ readonly ref: ResourceRef; readonly subject: unknown }> {
-  if (!isObject(resource)) throw new AuthzConfigError(`${engine.where}: a resource must be a ResourceRef or an object an adapter accepts, got ${resource === null ? 'null' : typeof resource}`);
+  if (!isObjectLike(resource)) throw new AuthzConfigError(`${engine.where}: a resource must be a ResourceRef or an object an adapter accepts, got ${resource === null ? 'null' : typeof resource}`);
   for (const adapter of engine.adapterList) {
     if (adapter.accepts(resource) !== true) continue;
     const ref = copyRef(yield adapter.refOf(resource));

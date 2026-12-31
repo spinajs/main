@@ -36,7 +36,7 @@ The guard has no configuration keys of its own. A subclass reads its allowed ori
 | `SameOriginGuard` | abstract `ServerMiddleware`, not registered | | | Subclass, decorate with `@Injectable(ServerMiddleware)`. Override `appliesTo(req)`, `allowedOrigins()`, `refuse(reason, req)` (returns the `Response`), set `MissingOrigin` or `Order`. |
 | `checkSameOrigin(headers, ownOrigin, options)` | exported function | | | The decision above, for code that is not an Express middleware (a socket handshake, a controller). |
 | `parseAllowedOrigins(entries, key)` | exported function | | | A normalised `ReadonlySet<string>` for `allowedOrigins`. |
-| `OriginRefusal`, `OriginDecision`, `MissingOriginRule` | exported types | | | |
+| `OriginRefusal`, `OriginDecision`, `MissingOriginRule`, `SameOriginOptions` | exported types | | | The reason and the result above, and the options `checkSameOrigin()` takes. |
 
 ## Important behaviour
 

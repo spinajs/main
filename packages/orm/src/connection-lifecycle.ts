@@ -3,7 +3,8 @@ import type { OrmDriver } from './driver.js';
 import { OrmConnectionRemoved } from './exceptions.js';
 import type { IDriverOptions, IPoolOptions } from './interfaces.js';
 import { ORM_METRIC_KEY_ACQUIRE_SECONDS, ORM_METRIC_KEY_CONNECTION_STATE, ORM_METRIC_KEY_POOL_IN_USE, ORM_METRIC_KEY_POOL_SIZE, ORM_METRIC_KEY_POOL_WAITING, ormGauge, ormHistogram, ormMetrics } from './metrics.js';
-import { backoffDelay, ConnectionState, delay } from './resilience.js';
+import { backoffDelay, ConnectionState } from './resilience.js';
+import { onceAsync, sleep } from '@spinajs/util';
 import type { IConnectionResilienceOptions } from './resilience.js';
 
 const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previousState})';
@@ -18,6 +19,9 @@ const STATE_CHANGE_TEMPLATE = 'connection ${connection} is ${state} (was ${previ
 export class ConnectionLifecycle {
   private _state: ConnectionState = ConnectionState.Disconnected;
 
+  /** Closed by `disconnect()`: no statement or probe may open the connection again, only a caller of `connect()`. */
+  private _closed = false;
+
   constructor(protected readonly driver: OrmDriver) {}
 
   /**
@@ -29,12 +33,15 @@ export class ConnectionLifecycle {
 
   /**
    * Records a state transition and logs it. Repeat transitions to the same state are ignored. Engines call it from
-   * `connect()` and `disconnect()`.
+   * `connect()` and `disconnect()`: after `Disconnected` nothing reconnects until `Connected` is recorded.
    *
    * @param lost - the connection went away rather than being closed by `disconnect()`; a lost one is logged at warn,
    * a closed one at debug. Ignored for every state other than `Disconnected`
    */
   public setState(state: ConnectionState, lost = false): void {
+    if (state === ConnectionState.Connected) this._closed = false;
+    else if (state === ConnectionState.Disconnected && !lost) this._closed = true;
+
     if (this._state === state) {
       return;
     }
@@ -203,6 +210,19 @@ export class ConnectionLifecycle {
   }
 
   /**
+   * Replaces the lost connection, once for everybody who lost it: take it before using the connection and call that one
+   * after a failure. It does nothing when the connection was replaced since; a failed attempt is repeated by the next call.
+   */
+  private _reopen = this.nextReopen();
+
+  private nextReopen(): () => Promise<void> {
+    return onceAsync(async () => {
+      await this.driver.connect();
+      this._reopen = this.nextReopen();
+    });
+  }
+
+  /**
    * Runs `operation`, and on a retryable transport failure reconnects and retries with bounded
    * exponential backoff. Query errors propagate on the first attempt untouched.
    */
@@ -211,9 +231,10 @@ export class ConnectionLifecycle {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= MaxRetries; attempt++) {
+      const reopen = this._reopen;
       try {
         const result = await operation();
-        this.setState(ConnectionState.Connected);
+        if (!this._closed) this.setState(ConnectionState.Connected);
         return result;
       } catch (err) {
         if (!this.driver.isRetryableError(err)) {
@@ -225,8 +246,11 @@ export class ConnectionLifecycle {
           throw this.removed();
         }
 
+        if (this._closed) throw err;
+
         lastError = err;
-        this.setState(ConnectionState.Degraded);
+        // once the connection was replaced, its state is not for this statement to change
+        if (reopen === this._reopen) this.setState(ConnectionState.Degraded);
 
         if (attempt === MaxRetries) {
           break;
@@ -234,12 +258,16 @@ export class ConnectionLifecycle {
 
         const wait = backoffDelay(attempt, RetryDelay, MaxRetryDelay);
         this.driver.Log.warn({ error: err, connection: this.driver.Options.Name, attempt: attempt + 1, maxRetries: MaxRetries, wait }, 'connection ${connection} lost; reconnect attempt ${attempt}/${maxRetries} in ${wait}ms');
-        await delay(wait);
+        await sleep(wait);
+        if (this._closed) throw err;
 
         try {
-          this.setState(ConnectionState.Connecting);
-          await this.driver.connect();
+          if (reopen === this._reopen) {
+            this.setState(ConnectionState.Connecting);
+            await reopen();
+          }
         } catch (reconnectErr) {
+          if (this._closed) throw err;
           this.driver.Log.warn({ error: reconnectErr, attempt: attempt + 1, connection: this.driver.Options.Name }, 'reconnect attempt ${attempt} for ${connection} failed');
           this.setState(ConnectionState.Degraded);
         }
@@ -289,6 +317,7 @@ export class ConnectionLifecycle {
   protected async runHealthCheck(): Promise<void> {
     this.publishPoolMetrics();
 
+    const reopen = this._reopen;
     let alive: boolean;
 
     try {
@@ -297,10 +326,15 @@ export class ConnectionLifecycle {
       alive = false;
     }
 
+    if (this._closed) return;
+
     if (alive) {
       this.setState(ConnectionState.Connected);
       return;
     }
+
+    // a statement replaced the connection this probe used
+    if (reopen !== this._reopen) return;
 
     this.setState(ConnectionState.Degraded);
 
@@ -309,7 +343,7 @@ export class ConnectionLifecycle {
       // evidence that queries work. Only the next successful probe promotes it back to
       // Connected — drivers whose own connect() verifies the link ( mysql takes and releases
       // a real connection ) set the state themselves.
-      await this.driver.connect();
+      await reopen();
     } catch (err) {
       this.driver.Log.warn({ error: err, connection: this.driver.Options.Name }, 'health check reconnect for ${connection} failed');
     }

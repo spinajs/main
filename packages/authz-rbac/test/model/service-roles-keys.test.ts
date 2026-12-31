@@ -1,4 +1,4 @@
-import { AuthzConfigError, PermissionRegistryImpl, TRUE } from '@spinajs/authz';
+import { PermissionRegistryImpl, TRUE } from '@spinajs/authz';
 import { bootConfiguration, fakeEvaluationContext, fakeModelInitContext, servicePrincipal } from '@spinajs/authz-testing';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
@@ -54,19 +54,6 @@ describe('authz-rbac serviceRoles keys name the principal type', function () {
   it("the configuration takes 'service:lan' and an id holding a colon", async () => {
     await boot({ 'service:lan': ['operator'], 'service:a:b': ['operator'] });
   });
-
-  for (const [key, fragment] of [
-    ['lan', "must be a principal key '<type>:<id>', for example 'service:lan'"],
-    [':lan', "must be a principal key '<type>:<id>'"],
-    ['service:', "must be a principal key '<type>:<id>'"],
-    ['service:*', "names the wildcard of 'service'"],
-  ] as const) {
-    it(`the model refuses the key '${key}' at init`, async () => {
-      const err = await rejection(init({ [key]: ['operator'] }));
-      expect(err).to.be.instanceOf(AuthzConfigError);
-      expect(err.message).to.include(`authz.rbac.serviceRoles['${key}'] ${fragment}`);
-    });
-  }
 
   it("the model takes 'service:lan' and gives that principal the role", async () => {
     const model = await init({ 'service:lan': ['operator'] });

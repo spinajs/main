@@ -3,15 +3,15 @@ import { expect } from 'chai';
 import 'mocha';
 import { DateTime } from 'luxon';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { IColumnDescriptor } from '@spinajs/orm';
+import { IColumnDescriptor, JsonValueConverter } from '@spinajs/orm';
 
-import { PostgresDatetimeValueConverter, PostgresJsonValueConverter } from '../src/converters.js';
+import { PostgresDatetimeValueConverter } from '../src/converters.js';
 import { utcTypeParser } from '../src/index.js';
 
 const col = (Type: string) => ({ Type }) as IColumnDescriptor;
 
-describe('PostgresJsonValueConverter', () => {
-  const c = new PostgresJsonValueConverter();
+describe('JsonValueConverter with node-postgres', () => {
+  const c = new JsonValueConverter();
 
   it('passes through what node-postgres already parsed from json/jsonb', () => {
     expect(c.fromDB({ a: 1 })).to.deep.equal({ a: 1 });

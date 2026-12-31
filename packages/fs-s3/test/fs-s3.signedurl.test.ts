@@ -4,12 +4,12 @@ import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import { IOFail, InvalidOperation } from '@spinajs/exceptions';
 import './common.js';
-import { fsS3 } from './../src/index.js';
+import { newProvider } from './backends.js';
 import { S3UrlSigner } from './../src/interfaces.js';
 
 // Runs without S3: the signer and exists() are faked on an instance that is never resolved.
 function provider(signer?: Pick<S3UrlSigner, 'sign'>, exists = true) {
-  const p = new fsS3({ name: 'unit', bucket: 'unit-bucket' });
+  const p = newProvider({ name: 'unit', bucket: 'unit-bucket' });
   (p as unknown as { Signer?: Pick<S3UrlSigner, 'sign'> }).Signer = signer;
   sinon.stub(p, 'exists').resolves(exists);
   return p;
@@ -31,6 +31,13 @@ describe('fsS3 signedUrl – unit tests', function () {
     expect(sign.calledOnce).to.be.true;
     expect(sign.firstCall.args[0]).to.equal('a.txt');
     expect(sign.firstCall.args[1]).to.equal(until);
+  });
+
+  it('passes disposition to the signer', async () => {
+    const sign = sinon.stub().resolves('https://signed');
+    await provider({ sign }).signedUrl('a.txt', { disposition: 'attachment' });
+
+    expect(sign.firstCall.args).to.deep.equal(['a.txt', undefined, 'attachment']);
   });
 
   it('signs with the signer default when until is absent', async () => {
@@ -66,26 +73,5 @@ describe('fsS3 signedUrl – unit tests', function () {
 
     expect((p.exists as sinon.SinonStub).calledOnceWithExactly('dir/a.txt')).to.be.true;
     expect(sign.firstCall.args[0]).to.equal('dir/a.txt');
-  });
-
-  it('getSignedUrl delegates to signedUrl with until', async () => {
-    const sign = sinon.stub().resolves('https://signed');
-    const until = DateTime.now().plus({ minutes: 5 });
-    const p = provider({ sign });
-    const signedUrl = sinon.spy(p, 'signedUrl');
-
-    expect(await p.getSignedUrl('a.txt', until)).to.equal('https://signed');
-    expect(signedUrl.calledOnceWithExactly('a.txt', { until })).to.be.true;
-    expect(sign.firstCall.args[1]).to.equal(until);
-  });
-
-  it('getSignedUrl without until keeps the signer default', async () => {
-    const sign = sinon.stub().resolves('https://signed');
-    const p = provider({ sign });
-
-    await p.getSignedUrl('a.txt');
-
-    expect(sign.calledOnce).to.be.true;
-    expect(sign.firstCall.args[1]).to.be.undefined;
   });
 });

@@ -1,4 +1,6 @@
 import { isIP } from 'node:net';
+import { errorMessage } from '@spinajs/exceptions';
+import { safeDecodeURIComponent } from './string.js';
 
 // Some collectors take the API key as a path segment; a long or encoded segment is masked rather than guessed at.
 const PLAIN_PATH_SEGMENT = /^[\w.~-]{0,16}$/;
@@ -47,7 +49,7 @@ export function loggableEndpoint(endpoint: string): string {
  * the endpoint as configured, so every echo of it, whole or cut short, and every secret part of it is redacted.
  */
 export function loggableReason(error: unknown, endpoint: string): string {
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const message = error instanceof Error ? `${error.name}: ${errorMessage(error)}` : String(error);
   if (endpoint === '') return message;
   const url = parsed(endpoint);
   const safe = loggableEndpoint(endpoint);
@@ -113,7 +115,7 @@ function secretParts(url: URL | undefined): string[] {
   const query = [...url.searchParams].map(([name, value]) => (value === '' ? name : value));
   const raw = [url.username, url.password, url.search.slice(1), url.hash.slice(1), ...query];
   raw.push(...(url.host === '' ? [url.pathname] : url.pathname.split('/').filter((segment) => !isPlain(segment))));
-  const parts = raw.flatMap((part) => [part, attempt(decodeURIComponent, part) ?? part]).filter((part) => part.length >= MIN_PART);
+  const parts = raw.flatMap((part) => [part, safeDecodeURIComponent(part)]).filter((part) => part.length >= MIN_PART);
   return [...new Set(parts)].sort((a, b) => b.length - a.length);
 }
 

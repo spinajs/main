@@ -8,8 +8,8 @@ ESLint rules for SpinaJS authorization.
 npm i -D @spinajs/eslint-plugin-authz eslint typescript-eslint typescript
 ```
 
-ESLint 9 or 10 with a flat config. The rule is typed: the files it lints need typescript-eslint's parser
-with type information (`projectService` or `project`).
+ESLint 9 or 10 with a flat config. `require-accessible` is typed: the files it lints need typescript-eslint's
+parser with type information (`projectService` or `project`). The other rules read no types.
 
 ```js
 // eslint.config.mjs
@@ -27,7 +27,7 @@ export default defineConfig(
 );
 ```
 
-SpinaJS lints its own packages with this rule (root `eslint.config.mjs`).
+SpinaJS lints its own packages with `configs.recommended`, but turns `require-access` off (root `eslint.config.mjs`).
 
 The compiler is authoritative: `spinajs build` records every entry point and its access in the manifest, and
 `spinajs doctor` checks them across classes, inheritance and packages (AUTHZ003, AUTHZ004, AUTHZ005, AUTHZ007,
@@ -99,7 +99,8 @@ A socket command or event (`@Command`, `@OnEvent`) must have `@SocketAccess`, `@
 
 A queue job (a class with `@Job(...)` or one that extends `QueueJob`, not abstract) must declare the permissions
 it needs with `@Job({ access })`, or say why it needs none with `@SystemTask(reason)`. `runAs: 'system'` alone
-does not count. In `configs.recommended` as a warning in 4.x (`spinajs doctor` AUTHZ004 / AUTHZ009 warn too).
+does not count. In `configs.recommended` as a warning. `spinajs doctor` warns too (AUTHZ004), and reports a system job
+without a reason even when it has `access` (AUTHZ009).
 Details: [docs](../../docs/eslint-plugin-authz/07-require-handler-access.md).
 
 ## `no-raw-request`

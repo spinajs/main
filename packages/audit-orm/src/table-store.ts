@@ -1,8 +1,10 @@
 import { AuditStore, AuditWriteFailed } from '@spinajs/audit';
 import type { AuditAppend, AuditReader, TrailConfig } from '@spinajs/audit';
 import { DI, Injectable } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
+import { quote } from '@spinajs/util';
 
-import { insertForWrite, joinsCallerOn, quoted, writeDriver } from './orm-store.js';
+import { insertForWrite, joinsCallerOn, writeDriver } from './orm-store.js';
 import { assertOwnTable } from './own-tables.js';
 import { storedColumns } from './rows.js';
 import { TableAuditReader } from './table-reader.js';
@@ -27,12 +29,14 @@ export class TableAuditStore extends AuditStore {
       await insertForWrite(driver, write, write.trail.table, write.events.map(storedColumns));
     } catch (err) {
       if (err instanceof AuditWriteFailed) throw err;
-      throw new AuditWriteFailed(`audit: recording ${write.events.length} event(s) of trail ${quoted(write.trail.name)} in ${write.trail.table} on connection ${quoted(driver.Options.Name)} failed; is the table migrated there (AuditTrailTableMigration)?`, err);
+      throw new AuditWriteFailed(`audit: recording ${write.events.length} event(s) of trail ${quote(write.trail.name)} in ${write.trail.table} on connection ${quote(driver.Options.Name)} failed; is the table migrated there (AuditTrailTableMigration)?`, err);
     }
   }
 
-  reader(trail: TrailConfig): Promise<AuditReader | undefined> {
+  async reader(trail: TrailConfig): Promise<AuditReader | undefined> {
+    // A command or a script may read before anything started the Orm. The table check needs its connections too.
+    await DI.resolve(Orm);
     assertOwnTable(trail, TableAuditStore);
-    return Promise.resolve(DI.resolve(TableAuditReader));
+    return DI.resolve(TableAuditReader);
   }
 }

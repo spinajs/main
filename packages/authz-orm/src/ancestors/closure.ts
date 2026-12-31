@@ -1,4 +1,5 @@
 import { AuthzConfigError, resourceKey } from '@spinajs/authz';
+import { compareStrings } from '@spinajs/util';
 import type { ResourceRef } from '@spinajs/authz';
 
 export interface Link {
@@ -7,7 +8,7 @@ export interface Link {
   readonly depth: number;
 }
 
-const byDepthThenKey = (a: Link, b: Link): number => a.depth - b.depth || (resourceKey(a) < resourceKey(b) ? -1 : resourceKey(a) > resourceKey(b) ? 1 : 0);
+const byDepthThenKey = (a: Link, b: Link): number => a.depth - b.depth || compareStrings(resourceKey(a), resourceKey(b));
 
 /**
  * The proper ancestors of every node: per direct parent p, p at depth 1 and p's ancestors one deeper,

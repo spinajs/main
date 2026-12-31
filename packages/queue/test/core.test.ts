@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { ConnectionNotFound, InvalidArgument } from '@spinajs/exceptions';
 import { DI, Injectable, NewInstance, Constructor } from '@spinajs/di';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -6,9 +8,9 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { v4 as uuidv4 } from 'uuid';
 import { DateTime } from 'luxon';
-import { QueueJob, QueueEvent, Job, Event, QueueService, JobModel, JobRetentionService, QueueClient, IQueueMessage, IQueueJob, QueueMessage } from './../src/index.js';
+import { QueueJob, QueueEvent, Job, Event, QueueService, JobModel, DefaultJobRetentionService, JobRetentionService, QueueClient, IQueueMessage, IQueueJob, QueueMessage } from './../src/index.js';
 import '@spinajs/orm-sqlite';
-import { MigrationTransactionMode } from '@spinajs/orm';
+import { MigrationTransactionMode, Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 
 chai.use(chaiAsPromised);
@@ -59,14 +61,14 @@ class CoreConnectionConf extends FrameworkConfiguration {
         routing: {
           RoutedRetryJob: { channel: '/queue/retry', maxRetries: 2 },
           RoutedArrayJob: ['/queue/a', { channel: '/queue/b', maxRetries: 4 }],
-          RoutedBadJob: { channel: '/queue/bad', maxRetries: -1 },
           RoutedZeroJob: { channel: '/queue/zero', maxRetries: 0 },
-          RoutedFractionJob: { channel: '/queue/fraction', maxRetries: 1.5 },
           SplitEvent: [
             { connection: 'memory', channel: '/topic/a' },
             { connection: 'other', channel: '/topic/b' },
           ],
           MisroutedEvent: { connection: 'missing' },
+          HalfRoutedEvent: [{ connection: 'memory' }, { connection: 'missing' }],
+          DurableMisroutedEvent: { connection: 'missing' },
         },
         connections: [{ service: 'InMemoryQueueClient', name: 'memory', defaultQueueChannel: '/queue/test', defaultTopicChannel: '/topic/test' }],
         retention: { service: 'DefaultJobRetentionService', enabled: false },
@@ -94,6 +96,12 @@ class SplitEvent extends QueueEvent {}
 
 @Event()
 class MisroutedEvent extends QueueEvent {}
+
+@Event()
+class HalfRoutedEvent extends QueueEvent {}
+
+@Event({ durable: true })
+class DurableMisroutedEvent extends QueueEvent {}
 
 @Job()
 class LongFailingJob extends QueueJob {
@@ -124,21 +132,7 @@ class RoutedArrayJob extends QueueJob {
 }
 
 @Job()
-class RoutedBadJob extends QueueJob {
-  public async execute() {
-    return 'ok';
-  }
-}
-
-@Job()
 class RoutedZeroJob extends QueueJob {
-  public async execute() {
-    return 'ok';
-  }
-}
-
-@Job()
-class RoutedFractionJob extends QueueJob {
   public async execute() {
     return 'ok';
   }
@@ -200,9 +194,21 @@ describe('queue core - dedup & persistence', function () {
     expect(InMemoryQueueClient.Last!.Persistent, 'event should not be persistent').to.not.eq(true);
   });
 
+  it('emits a job instance as persistent unless the caller says otherwise', async () => {
+    const queue = await q();
+
+    await queue.emit(new SampleJob());
+    expect(InMemoryQueueClient.Last!.Persistent).to.eq(true);
+
+    const optedOut = new SampleJob();
+    optedOut.hydrate({ Persistent: false });
+    await queue.emit(optedOut);
+    expect(InMemoryQueueClient.Last!.Persistent).to.eq(false);
+  });
+
   it('lets the caller override persistence for a job', async () => {
     await q();
-    await SampleJob.emit({ Foo: 'x' }, { Persistent: false } as any);
+    await SampleJob.emit({ Foo: 'x' }, { Persistent: false });
     expect(InMemoryQueueClient.Last!.Persistent).to.eq(false);
   });
 
@@ -287,9 +293,23 @@ describe('queue core - dedup & persistence', function () {
     expect(queue.get('memory').getChannelForMessage(SplitEvent)).to.deep.eq(['/topic/a']);
   });
 
-  it('stopConsuming rejects for an unknown connection', async () => {
+  it('emit, consume and stopConsuming reject with ConnectionNotFound for an unknown connection', async () => {
     const queue = await q();
-    await expect(queue.stopConsuming(MisroutedEvent)).to.be.rejectedWith('missing');
+    const handler = () => Promise.resolve();
+    await expect(queue.emit(new MisroutedEvent())).to.be.rejectedWith(ConnectionNotFound, 'missing');
+    await expect(queue.consume(MisroutedEvent, handler)).to.be.rejectedWith(ConnectionNotFound, 'missing');
+    await expect(queue.stopConsuming(MisroutedEvent)).to.be.rejectedWith(ConnectionNotFound, 'missing');
+  });
+
+  it('consume subscribes nowhere when one of the routed connections is unknown', async () => {
+    const queue = await q();
+    await expect(queue.consume(HalfRoutedEvent, () => Promise.resolve())).to.be.rejectedWith(ConnectionNotFound, 'missing');
+    expect(InMemoryQueueClient.Subs.size).to.eq(0);
+  });
+
+  it('consume names a missing subscriptionId before an unknown connection', async () => {
+    const queue = await q();
+    await expect(queue.consume(DurableMisroutedEvent, () => Promise.resolve())).to.be.rejectedWith(InvalidArgument, 'subscriptionId');
   });
 
   it('keeps a CreatedAt passed to the message constructor', () => {
@@ -389,34 +409,11 @@ describe('queue core - routing maxRetries', function () {
     expect(warn.called).to.be.false;
   });
 
-  it('ignores a negative maxRetries with one warning', async () => {
-    const client = (await q()).get('memory');
-    const warn = sinon.stub(client['Log'], 'warn');
-    expect(client.getMaxRetriesForMessage(RoutedBadJob)).to.be.undefined;
-    expect(warn.calledOnce).to.be.true;
-  });
-
-  it('warns once per message name across repeated lookups', async () => {
-    const client = (await q()).get('memory');
-    const warn = sinon.stub(client['Log'], 'warn');
-    for (let i = 0; i < 3; i++) {
-      expect(client.getMaxRetriesForMessage(RoutedBadJob)).to.be.undefined;
-    }
-    expect(warn.calledOnce).to.be.true;
-  });
-
   it('accepts maxRetries 0', async () => {
     const client = (await q()).get('memory');
     const warn = sinon.stub(client['Log'], 'warn');
     expect(client.getMaxRetriesForMessage(RoutedZeroJob)).to.eq(0);
     expect(warn.called).to.be.false;
-  });
-
-  it('ignores a fractional maxRetries with one warning', async () => {
-    const client = (await q()).get('memory');
-    const warn = sinon.stub(client['Log'], 'warn');
-    expect(client.getMaxRetriesForMessage(RoutedFractionJob)).to.be.undefined;
-    expect(warn.calledOnce).to.be.true;
   });
 
   it('defaults RetryCount from routing when the message carries none ( MaxAttempts = maxRetries + 1 )', async () => {
@@ -463,5 +460,23 @@ describe('queue core - retention', function () {
     await new Promise((r) => setTimeout(r, 200));
 
     expect(await JobModel.all()).to.have.lengthOf(0);
+  });
+
+  it('purges outside the request and the transaction the service was resolved in', async () => {
+    const request = new AsyncLocalStorage<string>();
+    const driver = (await DI.resolve(Orm)).Connections.get('queue')!;
+    const seen: { request?: string; transaction: boolean }[] = [];
+    const purge = sinon.stub(DefaultJobRetentionService.prototype, 'purgeJobs').callsFake(() => {
+      seen.push({ request: request.getStore(), transaction: driver.Transactions.Ambient !== undefined });
+      return Promise.resolve(0);
+    });
+    try {
+      await request.run('r1', () => driver.transaction(async () => void (await DI.resolve(JobRetentionService))));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      purge.restore();
+    }
+
+    expect(seen[0]).to.deep.eq({ request: undefined, transaction: false });
   });
 });

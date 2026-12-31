@@ -85,24 +85,24 @@ export const MAILER_SCHEMA = {
 | Property | Type | Meaning |
 | --- | --- | --- |
 | `message` | `string` | `Invalid configuration: <path> <message> ( schema <name> ); ...` |
-| `violations` | `ConfigurationViolation[]` | `{ path, schema, message }` per bad value. `path` is the full config path (`mailer.retryCount`), with JSON Pointer escapes decoded; for `required` and `additionalProperties` it names the key. `schema` is the `$id`, else the `$configurationModule`. |
-| `validationExceptions` | `ErrorObject[]` | The raw Ajv errors. |
+| `violations` | `ConfigurationViolation[]` | `{ path, schema, message }` per bad value. `path` is the full config path (`mailer.retryCount`), with JSON Pointer escapes decoded; for `required` and `additionalProperties` it names the key. `schema` is the `$id`, else the `$configurationModule`; for a value a [protocol](05-config-var-protocols.md) could not load, it is the protocol (`vault://`). |
+| `validationExceptions` | `ErrorObject[] \| undefined` | The raw Ajv errors. Not set when an [options schema](#options-schemas) refuses an entry, or a protocol could not load a value. |
 
 Register a schema in one of three ways:
 
 | Function | When | On a bad value |
 | --- | --- | --- |
-| `registerConfigurationSchema(schema, container = DI.RootContainer)` | In a `Bootstrapper`, or any code after the schema's module is known | Throws `InvalidConfiguration` when the configuration is already resolved. |
-| `registerConfigurationSchemaAtImport(schema, container = DI.RootContainer)` | At a module's top level, for modules that can load after boot (directory scans, CLI commands) | Never throws `InvalidConfiguration`; the violations are logged and reads of the module throw. |
+| `registerConfigurationSchema(schema, container = DI.RootContainer)` | In code that runs after boot, for a schema known only then, or for a container other than the root one | Throws `InvalidConfiguration` when the configuration is already resolved. |
+| `registerConfigurationSchemaAtImport(schema, container = DI.RootContainer)` | At the top level of the module that holds the schema: the usual way | Never throws `InvalidConfiguration`; the violations are logged and reads of the module throw. |
 | `DI.register(schema).asValue('__configurationSchema__')` | Before the configuration resolves | Failed at boot only; no late check. |
 
 ### Schemas: register for a module
 
-Register at import, so a late-loaded module is still checked, and again in a `Bootstrapper`, because `DI.clearCache()` drops the import-time registration and a module's top level runs once per process.
+Register once, at import, right below the schema. A module loaded before the configuration resolves has its values checked at boot, a later one at once. `DI.clearCache()` keeps the registration: it clears resolved instances, not registered values. Only `DI.uncache('__configurationSchema__')` drops it, which a test may do to isolate itself; it then registers its schemas again with `registerConfigurationSchema()`.
 
 ```ts sample
-import { Bootstrapper, DI, Injectable } from '@spinajs/di';
-import { Config, Configuration, registerConfigurationSchema, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
+import { Config, Configuration, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 
 export const MAILER_SCHEMA = {
   $id: 'spinajs/mailer.configuration.schema.json',
@@ -115,13 +115,6 @@ export const MAILER_SCHEMA = {
 };
 
 registerConfigurationSchemaAtImport(MAILER_SCHEMA);
-
-@Injectable(Bootstrapper)
-export class MailerConfigBootstrapper extends Bootstrapper {
-  public bootstrap(): void {
-    registerConfigurationSchema(MAILER_SCHEMA);
-  }
-}
 
 class Mailer {
   // always set: the schema default fills it when no file does
@@ -139,6 +132,16 @@ async function main() {
 }
 
 void main();
+```
+
+### Schemas: stop on a value a late module refuses
+
+A module that a config file, a directory scan or a command imports registers its schema after the boot check. A value it refuses is logged and every read of that module throws, but the process goes on. An entry point that must stop instead registers the schemas again once those modules are loaded; `registerConfigurationSchema()` throws on the first refused one. The `spinajs` bin does this before it runs a command.
+
+```ts
+import { CONFIGURATION_SCHEMA, registerConfigurationSchema, type IConfigurationSchema } from '@spinajs/configuration';
+
+for (const schema of DI.get(Array.ofType<IConfigurationSchema>(CONFIGURATION_SCHEMA.key)) ?? []) registerConfigurationSchema(schema);
 ```
 
 ### Schemas: refuse unknown keys
@@ -195,6 +198,117 @@ async function main() {
 void main();
 ```
 
+## Options schemas
+
+A section schema cannot describe a list whose entries pick a class by name (`{ service: 'FtpStore', host: '...' }`): each class takes other options, and an application may add a class of its own. `@OptionsSchema(schema)` puts the schema on the class. `@AutoinjectService` checks every entry against the class it names, just before it creates the instance; the constructor gets a checked copy with defaults and coercion applied.
+
+A subclass inherits the check. To add options, it declares a schema with its own keys only:
+
+```ts sample
+import { DI, IMappableService, Injectable, NewInstance } from '@spinajs/di';
+import { AutoinjectService, Configuration, OptionsSchema } from '@spinajs/configuration';
+
+// In a package:
+export interface FtpStoreOptions {
+  service: string;
+  name: string;
+  host: string;
+  port: number;
+  password?: string;
+}
+
+export abstract class Store implements IMappableService {
+  public abstract ServiceName: string;
+}
+
+@NewInstance()
+@Injectable(Store)
+@OptionsSchema({
+  type: 'object',
+  required: ['host'],
+  properties: {
+    host: { type: 'string' },
+    port: { type: 'integer', minimum: 1, maximum: 65535, default: 21 },
+    password: { type: 'string' },
+  },
+})
+export class FtpStore extends Store {
+  public ServiceName: string;
+
+  constructor(protected Options: FtpStoreOptions) {
+    super();
+    this.ServiceName = Options.name;
+  }
+}
+
+// In the application:
+interface PartnerStoreOptions extends FtpStoreOptions {
+  partnerId: string;
+  retries: number;
+}
+
+@NewInstance()
+@Injectable(Store)
+@OptionsSchema({
+  type: 'object',
+  required: ['partnerId'],
+  properties: {
+    partnerId: { type: 'string' },
+    retries: { type: 'integer', minimum: 0, default: 3 },
+    port: { type: 'integer', default: 2121 },
+  },
+})
+export class PartnerStore extends FtpStore {
+  constructor(protected override Options: PartnerStoreOptions) {
+    super(Options);
+  }
+
+  public describe() {
+    return `${this.Options.host}:${this.Options.port}, partner ${this.Options.partnerId}, ${this.Options.retries} retries`;
+  }
+}
+
+export class Exchange {
+  // app.stores: [{ service: 'PartnerStore', name: 'acme', host: 'ftp.acme.example', partnerId: 'A-17' }]
+  @AutoinjectService('app.stores', Store)
+  protected Stores: Map<string, Store>;
+
+  public describe(name: string) {
+    return (this.Stores.get(name) as PartnerStore).describe();
+  }
+}
+
+async function main() {
+  await DI.resolve(Configuration);
+  console.log(DI.resolve(Exchange).describe('acme')); // ftp.acme.example:2121, partner A-17, 3 retries
+}
+
+void main();
+```
+
+An entry without `partnerId` is refused with `Invalid configuration: app.stores.0.partnerId must have required property 'partnerId' ( entry acme, class PartnerStore )`.
+
+`checkOptions(type, options, path?)` runs the same check. Call it where your code creates such an instance itself, in a factory or a test. It works without a resolved configuration and returns the options type it was given:
+
+```ts
+const store = new FtpStore(checkOptions(FtpStore, { service: 'FtpStore', name: 'test', host: 'localhost' } as FtpStoreOptions));
+```
+
+- Every schema in the class chain applies, base class first; a class without one in the middle changes nothing. Where two declare a default for the same key, the subclass default is used. A subclass cannot relax a rule of its base.
+- A class with no schema in its chain gets the entry as it is, the same object.
+- The schemas are those of the class DI builds. After `DI.register(PartnerStore).as(FtpStore)`, an entry that names `FtpStore` is checked as a `PartnerStore`. A factory registered over `FtpStore` gets the options checked against `FtpStore`. Code that resolves such a class itself finds the class to check with `container.getImplementation(type) ?? type`.
+- A refused entry throws `InvalidConfiguration` with the path, the entry's `name`, the class and each bad key. Values are left out, because entries hold passwords. Two things a message can repeat: a map key, and the value a `$data` rule reads (`minimum: { $data: '1/min' }`), so point `$data` at no secret.
+- A key no schema in the chain declares under its top-level `properties` is logged as a warning, with the nearest declared key as a hint, and passed on. `service` and `name` are always declared.
+- Leave `additionalProperties: false` out of the top level: it refuses `service`, `name` and every key a subclass adds. In a nested object it refuses an unknown key; nothing is removed.
+- `null` counts as a key that is not set, also when a `ConfigVar` reads it: the key is left out, gets its default, or is refused where it is `required`. A `null` inside an array stays and is coerced (`''`, `0` or `false`).
+- `ConfigVar`s are read for the check, so the schema sees their values and the instance keeps those: a value that changes later does not reach it.
+- Only plain objects and arrays are copied. Functions, class instances and buffers are passed on by reference. The configuration tree does not change.
+- The checked options reach the constructor only. A class that reads its settings through `@Config` sees neither the defaults nor the coercion of its `@OptionsSchema`: declare such settings in the schema of their section.
+- A bare name (`target: 'FtpStore'`) is checked as an entry without options. The constructor gets the defaults, or `undefined` when no default filled anything.
+- Options schemas are checked with the Ajv options of the configuration except `removeAdditional`, each by an instance of its own: a format or keyword added in `initValidator()` is unknown to them.
+- `$id` is optional; it names the schema in `violations`. Two schemas may share one, as two installed copies of a package do. A `$ref` reaches its own schema only, by `#/...` or by `$id`, never the schema of another class.
+- `@AutoinjectNamedService(s)` and `resolveNamedService(s)()` pass no entry to the constructor, so they check nothing. `BrowserFrameworkConfiguration` has no schema validation, and the browser entry exports neither `@OptionsSchema` nor `checkOptions()`.
+
 ## Removed keys
 
 Where a schema sets `additionalProperties: false`, the validator's `removeAdditional` deletes every key the schema does not declare instead of refusing it. The configuration logs one warning per deleted key on the `Configuration` logger, with the full path, the schema and, when a declared key is close, a suggestion:
@@ -209,7 +323,6 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 - It covers every way a value arrives: config files, other sources such as `@spinajs/configuration-db-source`, `set()`, `merge()`, `mergeSource()`, `load()` and a schema registered after boot.
 - It reports removed keys only. A key under a section no schema declares, or under a schema that does not set `additionalProperties: false` there, is kept and not reported.
 - One warning per schema and key for the life of the configuration: a reload, a repeated `set()` or a polled database row does not repeat it.
-- A `__file__` key at the root of a section is not reported.
 - A key inside a `oneOf` or `anyOf` of closed objects is removed by every branch that does not declare it, also when another branch does, and is reported like any other removed key. Describe such a value with one object and `propertyNames`, or with `if` / `then`.
 - The path names every object above the key, map keys included: do not use a secret as a map key.
 - To refuse an unknown key instead, list the allowed keys with `propertyNames: { enum: [...] }` (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
@@ -218,7 +331,8 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 
 - Validation **changes** the config: defaults are filled, types are coerced (`'7'` becomes `7` for an `integer`), and properties outside the schema are removed where the schema sets `additionalProperties: false`. Each removed key is logged as a warning, once per configuration; the boot does not fail. Use `propertyNames` to refuse them instead (see [Schemas: refuse unknown keys](#schemas-refuse-unknown-keys)).
 - **A validated module never holds a non-finite number.** A string that coerces to one (`'Infinity'`, `'-Infinity'`, `'1e999'`, often an environment variable) is a violation at its path with the message `must be a finite number`; Ajv alone would accept it and skip `minimum`, `maximum` and every other number rule. The check walks the whole validated module, so a literal `Infinity` or `NaN` a JS config file puts under a key the schema does not type is refused too. `ConfigVar`s the schema does not read are not loaded for it. The walk is `findNonFinite()`, the same one `@spinajs/validation` runs on request data.
-- A `ConfigVar` that reads `null` (not ready yet) is never replaced by its coercion: a key typed `string` keeps the var instead of `''`.
+- **A `ConfigVar` that reads `null` or `undefined` (not ready yet) reads as the schema default of its key** until it has a value, also in a nested object or a list entry. As for an absent key, the schema default goes before a default given at the read (`get(path, value)`, `@Config(path, { defaultValue })`). The default is found through `properties`, `items` and `additionalProperties` only, not inside `allOf`, `then` or a `$ref`, and it is not coerced: give it the type of the key. A value inside a [branch](11-configuration-branches.md) gets no default.
+- Without a schema default such a `ConfigVar` reads `null`, and it is never replaced by its coercion: a key typed `string` keeps the var instead of `''`.
 - A failing check leaves the stored value untouched: it is checked on a copy first. Defaults and coercion apply only to a value that passes.
 - A refused first boot prints its violations to the console before the resolve rejects (when the root `Configuration` and a `__log__` logger are already up, as for a later child configuration, they go to that logger instead), so they appear even when the entry point calls `process.exit()` in its `catch`. Without the `InternalLogger` bootstrapper run first, nothing is printed and only the thrown `InvalidConfiguration` carries them.
 - `null` counts as configured. `{ mailer: null }` is a violation of an object schema, not an unconfigured module.
@@ -239,7 +353,7 @@ The log entry carries the fields `path`, `schema` and, when there is one, `sugge
 
 - Give every schema a unique `$id` with your package name in it; violations name it.
 - Put defaults in the schema, not in `@Config` options, so `get()`, `@Config` and other readers agree.
-- Use `registerConfigurationSchemaAtImport` in the module that defines the schema and `registerConfigurationSchema` in a `Bootstrapper`; both are idempotent.
+- Call `registerConfigurationSchemaAtImport` once, in the module that defines the schema. A `Bootstrapper` for it is not needed.
 - Catch `InvalidConfiguration` in your entry point and print `violations`, one per line.
 
 ## Patterns and antipatterns

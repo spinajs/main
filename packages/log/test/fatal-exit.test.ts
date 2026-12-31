@@ -54,6 +54,21 @@ describe('LogBotstrapper process handlers', function () {
     expect(r.status, r.out).to.equal(1);
   });
 
+  for (const [mode, error] of [
+    ['throw-unregistered-target', 'probe uncaught exception'],
+    ['reject-unregistered-target', 'probe unhandled rejection'],
+    ['throw-throwing-target', 'probe uncaught exception'],
+  ]) {
+    it(`report the original error and end the process with 1 when the logger fails: ${mode}`, () => {
+      const r = probe(mode);
+
+      expect(r.out).to.contain('__PROBE__resolved__PROBE__');
+      expect(r.out).to.contain(error);
+      expect(r.out).to.not.contain('__PROBE__still-running__PROBE__');
+      expect(r.status, r.out).to.equal(1);
+    });
+  }
+
   it('log a rejection whose reason is undefined before the configuration is resolved, and end the process with 1', () => {
     const r = probe('early-reject-undefined');
 
@@ -110,6 +125,22 @@ describe('LogBotstrapper process handlers', function () {
 
     expect(r.status, r.out).to.equal(1);
     expect(r.ms, 'the 5 s bound, not the 60 s spawn timeout').to.be.lessThan(40_000);
+  });
+
+  it('exit with 0 after the flush time bound when a file target cannot write its file', () => {
+    const r = probe('exit-unwritable');
+
+    expect(r.out).to.contain('__PROBE__work-done__PROBE__');
+    expect(r.out.split('Cannot write log messages').length - 1, r.out).to.equal(1);
+    expect(r.status, r.out).to.equal(0);
+    expect(r.ms, 'the 5 s bound, not the 60 s spawn timeout').to.be.lessThan(40_000);
+  });
+
+  it('write what a target drops during the exit flush into the fallback file', () => {
+    const r = probe('exit-dropped');
+
+    expect(r.out).to.contain('__PROBE__file:probe last line__PROBE__');
+    expect(r.status, r.out).to.equal(0);
   });
 
   // `unhandledRejection,uncaughtException` listener counts

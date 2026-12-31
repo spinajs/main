@@ -10,11 +10,11 @@ spinajs migrate-create --name SeedDemoCustomers -e local
 
 ## How it works
 
-1. `MigrateCreateCommand.execute(options)` takes `name`, `connection` (default `DEFAULT_MIGRATION_CONNECTION`, `'default'`) and `env`. `env` is `options.env`, or else `parseEnvArgv()` reads `--env <value>` or `--env=<value>` from `process.argv`.
+1. `MigrateCreateCommand.execute(options)` takes `name`, `connection` (default `DEFAULT_MIGRATION_CONNECTION`, `'default'`) and `env`. `env` is `options.env`, or else the `--env` value of `process.argv` as `chooseEnvironment()` of `@spinajs/configuration` reads it.
 2. It validates, throwing `InvalidArgument` before any file is touched:
    - `name` against `MIGRATION_NAME_REGEXP`;
    - `connection` against `CONNECTION_NAME_REGEXP`;
-   - `env`, when set, against `ENV_NAME_REGEXP`, and not one of `test`, `spec`, `d`.
+   - `env`, when set, against `ENV_NAME_REGEXP`, and not one of `RESERVED_ENV_NAMES` (`test`, `spec`, `d`).
 3. It builds the class name `<name>_<now as yyyy_MM_dd_HH_mm_ss>` with luxon `DateTime.now()`, local time.
 4. It creates `dir` (default `DEFAULT_MIGRATION_DIR`, `'./src/migrations'`) recursively, relative to the process working directory.
 5. It writes `<dir>/<class>.ts`, or `<dir>/<class>.<env>.ts`, from `migrationTemplate(cls, connection, env)` with the `wx` flag. An existing file throws `IOFail`; nothing is overwritten.
@@ -30,6 +30,13 @@ spinajs migrate-create --name SeedDemoCustomers -e local
 | `-e, --env [env]` | `string` | none | `ENV_NAME_REGEXP`: `/^[A-Za-z][A-Za-z0-9-]*$/`, not `test`, `spec` or `d` | Tags the migration for one environment: a `.<env>.ts` file suffix and `{ Env: '<env>' }` in the decorator. Omit for every environment |
 
 `execute()` takes `IMigrateCreateCommandOptions`: `{ name: string; dir?: string; connection?: string; env?: string }`.
+
+## Exit codes
+
+| Result | Exit code |
+| --- | --- |
+| File written | `0` |
+| `--name` missing, an invalid name, connection or environment (`InvalidArgument`), a file that already exists (`IOFail`) or a directory that cannot be written | `-1` (255 on POSIX) |
 
 ## Generated file
 
@@ -71,16 +78,16 @@ With `-e local` the file is `CreateInvoices_<timestamp>.local.ts` and the decora
 | `MIGRATION_NAME_REGEXP` | `RegExp` | `/^[A-Za-z][A-Za-z0-9]*$/` |
 | `CONNECTION_NAME_REGEXP` | `RegExp` | `/^[A-Za-z0-9][A-Za-z0-9_.-]*$/` |
 | `ENV_NAME_REGEXP` | `RegExp` | `/^[A-Za-z][A-Za-z0-9-]*$/` |
+| `RESERVED_ENV_NAMES` | `string[]` | `['test', 'spec', 'd']` |
 | `DEFAULT_MIGRATION_DIR` | `string` | `'./src/migrations'` |
 | `DEFAULT_MIGRATION_CONNECTION` | `string` | `'default'` |
 | `migrationTemplate(cls, connection, env?)` | function | Returns the file source above |
-| `parseEnvArgv(argv = process.argv)` | function | Returns the value after `--env`, or of `--env=`, or `undefined` |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateCreateCommand` | Class token `MigrateCreateCommand`, singleton; also under `'__cli_command__'` | `MigrateCreateCommand` | none shipped | `DI.register(MySub).as(MigrateCreateCommand)` and override `execute()`. It has no smaller hook: `migrationTemplate()` is a module function the command calls directly, so overriding it on a subclass has no effect |
+| `MigrateCreateCommand` | Class token `MigrateCreateCommand`, singleton | `MigrateCreateCommand` | none shipped | `DI.register(MySub).as(MigrateCreateCommand)` and override `execute()`. It has no smaller hook: `migrationTemplate()` is a module function the command calls directly, so overriding it on a subclass has no effect |
 | Template | `migrationTemplate()` function, not a DI service | the scaffold above | none shipped | Write your own command that reuses the exported regexps, defaults and `migrationTemplate()`; see the example below |
 
 ### `MigrateCreateCommand`: open the new file in the editor
@@ -122,8 +129,8 @@ DI.register(EditingMigrateCreateCommand).as(MigrateCreateCommand);
 - **The timestamp is the only ordering the runner has.** It is read back from the class name, not from the file's date. Do not rename the class or the file.
 - **The class runs only once it is discovered.** A file under the application's own `system.dirs.migrations` (or the ORM's fallback directories) is found automatically. A migration inside a package must be re-exported from that package's index, so `@Migration` runs and registers it; a package's own directories are never scanned at a consumer's runtime. See [Migrations: discovery directories](../orm/10-migrations.md#discovery-directories).
 - **Two runs in the same second collide.** Both produce the same class name; the second throws `IOFail` instead of overwriting.
-- **`--env` also switches the CLI process's environment.** The bin's argv provider strips `--env <value>` and `--env=<value>` before commander parses, and `@spinajs/configuration` boots under that environment. `parseEnvArgv()` reads the value back from `process.argv`. This is harmless here, because the command touches no database. `-e <value>` reaches commander and changes nothing else.
-- **`parseEnvArgv()` reads `process.argv` when you call `execute()` directly.** A script started with `--env prod` that calls `execute({ name })` gets a `.prod.ts` file. Pass `env` explicitly to avoid it.
+- **`--env` also switches the CLI process's environment.** The bin's argv provider strips `--env <value>` and `--env=<value>` before commander parses, and `@spinajs/configuration` boots under that environment. The file is tagged with the same value. This is harmless here, because the command touches no database. `-e <value>` reaches commander and changes nothing else.
+- **`execute()` reads `--env` from `process.argv` when you call it without `env`.** A script started with `--env prod` that calls `execute({ name })` gets a `.prod.ts` file. Pass `env` explicitly to avoid it.
 - **`test`, `spec` and `d` are refused as environments.** The ORM's file parser treats `.test.ts`, `.spec.ts` and `.d.ts` as file kinds, never as environment tags, and many test globs would run a `.test.ts` migration as a suite.
 - **`--dir` is relative to the working directory**, not to the application or package root.
 - **The prefix allows no underscores or digit groups that look like a timestamp.** The runner splits the class name on the last `_yyyy_MM_dd_HH_mm_ss` run.
@@ -188,6 +195,7 @@ export class MigrateCreateTableCommand extends CliCommand {
     try {
       fs.writeFileSync(file, source, { flag: 'wx', encoding: 'utf-8' });
     } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       throw new IOFail(`Migration file ${file} already exists`, err as Error);
     }
 
@@ -196,7 +204,7 @@ export class MigrateCreateTableCommand extends CliCommand {
 }
 ```
 
-Put it in its own file in your application's `system.dirs.cli` directory, as the only export.
+Put it in its own file in your application's `system.dirs.cli` directory.
 
 ## Related
 

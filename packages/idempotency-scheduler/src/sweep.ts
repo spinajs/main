@@ -1,6 +1,6 @@
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { IDEMPOTENCY_CONFIGURATION_SCHEMA, IdempotencyService } from '@spinajs/idempotency';
+import { IdempotencyService } from '@spinajs/idempotency';
 import { registerBuiltinSchedule, ScheduledTask } from '@spinajs/scheduler';
 import type { RunContext } from '@spinajs/scheduler';
 
@@ -34,8 +34,7 @@ export class IdempotencySweepTask extends ScheduledTask {
   }
 }
 
-// a configuration the idempotency schema did not fill still gets the schema default
-const sweepEvery = (): string => DI.get(Configuration)?.get<string>('idempotency.sweepEvery') ?? IDEMPOTENCY_CONFIGURATION_SCHEMA.properties.sweepEvery.default;
+const sweepEvery = (): string | undefined => DI.get(Configuration)?.get<string>('idempotency.sweepEvery');
 
 // The factory runs when ScheduleRegistry resolves, after the Configuration; its argument holds scheduler.* only.
 registerBuiltinSchedule(() => ({
