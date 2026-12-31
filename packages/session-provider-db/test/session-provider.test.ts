@@ -324,6 +324,19 @@ describe('db session provider', function () {
       }
     });
 
+    it('touch does not renew such a session', async () => {
+      const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
+      for (const value of UNREADABLE) {
+        await store.truncate();
+        await save(store, 'sx21-bad', 'u-21');
+        const view = (await store.restore('sx21-bad'))!;
+        await writeExpiration('sx21-bad', value);
+
+        expect(await store.touch(view), value).to.equal(false);
+        expect(await store.restore('sx21-bad'), `${value}: still expired`).to.equal(null);
+      }
+    });
+
     it('revoking the subject or the external key deletes such a session without counting it as live', async () => {
       const store = await makeProvider({ service: 'SlidingExpiration', ttl: 60 });
       await store.truncate();

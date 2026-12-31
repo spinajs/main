@@ -7,10 +7,10 @@ export const SESSION_DYNAMODB_CONFIGURATION_SCHEMA = {
   type: 'object',
   properties: {
     table: { type: 'string', minLength: 1, description: 'Table that holds the sessions; the store refuses to start without it.' },
-    config: { type: 'object', description: 'DynamoDBClientConfig of the client: region, endpoint, credentials, ...' },
-    configPath: { type: 'string', minLength: 1, description: 'JSON file merged over config; its top-level accessKeyId and secretAccessKey become credentials.' },
-    readCapacityUnits: { type: 'integer', minimum: 1, default: 10, description: 'Provisioned read capacity of a table the store creates.' },
-    writeCapacityUnits: { type: 'integer', minimum: 1, default: 10, description: 'Provisioned write capacity of a table the store creates.' },
+    config: { type: 'object', default: {}, description: 'DynamoDBClientConfig of the client: region, endpoint, credentials, ...' },
+    createTable: { type: 'boolean', default: true, description: 'Create the table and turn on its TTL at the start; false when infrastructure code does it.' },
+    // Without this refusal, an application upgraded from 3.x would silently lose the region and credentials of that file.
+    configPath: { not: {}, description: 'Removed in 4.0: put the content of the file into config.' },
   },
 };
 

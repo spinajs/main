@@ -1,15 +1,28 @@
 import { expect } from 'chai';
 import 'mocha';
+import { Container } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { anyTag, bulkTag, cacheKey, hashKey, partTag, rowTag } from '../src/index.js';
+import { CacheKeys, CacheScope, anyTag, bulkTag, hashKey, partTag, rowTag } from '../src/index.js';
+
+/** The store key of `key` in `cache` while one registered scope, named S, answers `segments`. */
+function scoped(cache: string, key: string, segments: readonly string[]): string | null {
+  class S extends CacheScope {
+    public segments(): readonly string[] {
+      return segments;
+    }
+  }
+  const container = new Container();
+  container.register(S).as(CacheScope);
+  return container.resolve(CacheKeys).storeKey(cache, key);
+}
 
 describe('keys and tags', () => {
   it('builds a store key that no cache name or segment can forge', () => {
-    expect(cacheKey('default', 'k', [])).to.eq('default//k');
-    expect(cacheKey('a', 'k', ['t/1', 'x'])).to.eq('a/t%2F1/x//k');
-    expect(cacheKey('a', 'k', ['b/c'])).to.not.eq(cacheKey('a', 'k', ['b', 'c']));
-    expect(cacheKey('a/b', 'k', [])).to.not.eq(cacheKey('a', 'k', ['b']));
-    expect(cacheKey('a', 'k', ['', 'x'])).to.not.eq(cacheKey('a', 'x//k', []));
+    expect(new Container().resolve(CacheKeys).storeKey('default', 'k')).to.eq('default//k');
+    expect(new Container().resolve(CacheKeys).storeKey('a/S/1/b', 'k')).to.eq('a%2FS%2F1%2Fb//k');
+    expect(scoped('a', 'k', ['t/1', 'x'])).to.eq('a/S/2/t%2F1/x//k');
+    expect(scoped('a', 'k', ['b/c'])).to.eq('a/S/1/b%2Fc//k');
+    expect(scoped('a', 'k', ['', 'x'])).to.eq('a/S/2/%/x//k');
   });
 
   it('hashes key parts to a stable short key', () => {

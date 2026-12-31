@@ -35,8 +35,6 @@ function validatorIn(value: unknown): StoredValidator | undefined {
 @Injectable()
 @NewInstance()
 export class ResponseValidatorMiddleware extends CachedRouteMiddleware {
-  protected override readonly Store = 'validator';
-
   // settled by the first request, as in servesFromStore
   private shaped?: boolean;
 
