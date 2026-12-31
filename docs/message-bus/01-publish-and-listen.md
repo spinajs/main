@@ -36,13 +36,6 @@ A database transport stores the message in the transaction in scope, so the othe
 
 When the transaction is on another connection than the one of the transport, publish with `publishThrough(channel, tags)`. The message is stored on that connection, and the listeners of this process hear it once, after the commit. A rollback leaves nothing. `@spinajs/cache-orm` sends every write of a cacheable model this way, with [`DbMessageTransport.on(driver)`](../cache-orm/03-tag-log.md#messages-of-the-message-bus).
 
-For another store, write the `BusChannel` yourself. It is one connection, and both methods must use the transaction that is open on it:
-
-| Method of `BusChannel` | What it has to do |
-| --- | --- |
-| `send(message)` | Store `{ origin, tags }` on the connection, or reject |
-| `afterCommit(work)` | Run `work` after the commit, and never after a rollback. Without a transaction run it at once. The bus calls it also when `send` rejected |
-
 A listener must accept the same message twice. One that must not, because it sends an e-mail or a webhook, belongs in the service that publishes: tell your own listeners there, and skip the copy by `from`.
 
 ```ts sample

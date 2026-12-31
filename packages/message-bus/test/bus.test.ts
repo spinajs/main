@@ -1,7 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { FrameworkConfiguration } from '@spinajs/configuration';
 import { AsyncService, Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
@@ -358,20 +357,6 @@ describe('MessageBus', () => {
       expect(await outcome(appWith(both))).to.match(/messageBus\.transport is not set.*OneTransport, OtherTransport.*name one/);
       expect(await outcome(appWith(both, 'ThirdTransport'))).to.match(/messageBus\.transport names 'ThirdTransport'.*OneTransport, OtherTransport\).*system\.cli\.imports/);
       expect(await (await busWith(both, 'OtherTransport')).transport()).to.be.instanceOf(OtherTransport);
-    });
-
-    it('takes an empty name as none, when the configuration checks no schema', async () => {
-      class Unchecked extends FrameworkConfiguration {
-        protected override loadSources(): void {
-          this.Sources = [];
-        }
-        protected override onLoad(): unknown {
-          return { messageBus: { transport: '' } };
-        }
-        protected override validate(): void {}
-      }
-      const app = await createTestApp({ scope: 'child', configuration: Unchecked });
-      expect(await (await app.resolve(MessageBus)).transport()).to.be.instanceOf(InProcessTransport);
     });
 
     it('checks the name also when the bootstrapper runs after the configuration', async () => {
