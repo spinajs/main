@@ -1,10 +1,11 @@
-import { Injectable } from '@spinajs/di';
-import { idempotencyScopeParts } from '@spinajs/http';
-import type { IActionLocalStoregeContext, IdempotencyScopePart } from '@spinajs/http';
-import { ceilingHash, isPrincipal, principalKey } from '@spinajs/principal';
+import { hashKey } from '@spinajs/cache';
+import { Injectable, LazyInject, PerChildInstance } from '@spinajs/di';
+import { DataTransformer, IdempotencyScopePart, idempotencyScopeParts } from '@spinajs/http';
+import type { IActionLocalStoregeContext } from '@spinajs/http';
+import { isPrincipal, principalAuthority } from '@spinajs/principal';
 import type { AuthnFacts, Principal } from '@spinajs/principal';
-import { sha256 } from '@spinajs/util/crypto';
 import type { ResponseCacheScope } from './options.js';
+import { repliesPerPrincipal } from './route-support.js';
 
 /**
  * A value of the request's store that a reply depends on, put into the key of every stored reply. An application
@@ -23,57 +24,8 @@ export class LanguageKeyPart extends ResponseCacheKeyPart {
   }
 }
 
-/** Sorted: the key must not depend on the order the parts were registered in. */
-export function keyPartsOf(parts: readonly ResponseCacheKeyPart[], storage: IActionLocalStoregeContext): string[] {
-  return parts
-    .map((part) => part.partOf(storage))
-    .filter((part): part is string => part !== undefined)
-    .sort();
-}
-
-/**
- * The principal `@spinajs/authz-http` resolved for the request (`req.storage.Principal`), when there is one. A value
- * `isPrincipal` refuses is no principal, so the request gets no key instead of a TypeError or a half-read key.
- */
-export function principalIn(storage: IActionLocalStoregeContext): Principal | undefined {
-  if (!('Principal' in storage)) return undefined;
-  const principal: unknown = storage.Principal;
-  return isPrincipal(principal) ? principal : undefined;
-}
-
-// policy conditions may read principal.authn.*, so a step-up sign-in may see more than the same identity without it
-const signIn = (authn: AuthnFacts | undefined): unknown[] | null => (authn ? [authn.method, authn.strategy, authn.assurance, [...authn.mfa].sort()] : null);
-
-/**
- * The principal part of a reply's key: the identity (type and id) with its ceiling, delegation, impersonator,
- * companions and sign-in strength (method, strategy, assurance, MFA steps), so a reply stored for one of them never
- * reaches a narrower ceiling, delegation, impersonation or sign-in strength. Not in it: the sign-in time, the session
- * handle, the attributes, the source, the external login and the identity object; a reply that depends on one of them
- * must not be cached, or must add it through `vary` or a `ResponseCacheKeyPart`. The restriction rule of
- * `idempotencyPrincipal` of `@spinajs/idempotency` (not a dependency), plus the sign-in facts policies read.
- */
-export function responsePrincipal(principal: Principal): string {
-  return JSON.stringify([
-    principalKey(principal),
-    ceilingHash(principal.ceiling),
-    principal.onBehalfOf ? responsePrincipal(principal.onBehalfOf) : null,
-    principal.onBehalfOf ? (principal.delegation ?? 'intersect') : null,
-    principal.authn?.impersonator ? principalKey(principal.authn.impersonator) : null,
-    principal.companions?.length ? principal.companions.map(principalKey).sort() : null,
-    signIn(principal.authn),
-  ]);
-}
-
-/** '' on a wider scope; undefined when a per-principal request has no authenticated principal and so has no key. */
-function principalPart(scope: ResponseCacheScope, storage: IActionLocalStoregeContext): string | undefined {
-  if (scope !== 'principal') return '';
-  const principal = principalIn(storage);
-  // authz-http's anonymous principal is every caller without credentials, not one caller
-  return principal?.authenticated === true ? responsePrincipal(principal) : undefined;
-}
-
 export interface ResponseCacheRoute {
-  /** `responseCacheNamespace(route type, mounted path)` */
+  /** `routeChainName(route, mounted path)` of `@spinajs/http` */
   readonly namespace: string;
   readonly scope: ResponseCacheScope;
   /** The request headers the route names in `vary`. */
@@ -88,32 +40,95 @@ export interface ResponseCacheRequest {
   readonly headers: Readonly<Record<string, string | readonly string[] | undefined>>;
 }
 
-export const responseCacheNamespace = (routeType: string, path: string): string => `http:${routeType.toUpperCase()} ${path}`;
+/** The key of a reply, or why its request must run uncached. */
+export type ResponseCacheKeyAnswer = { readonly key: string } | { readonly uncached: string };
 
-// Not CacheKeys.hash(): another encoding, so every stored key would change.
-const digest = (parts: readonly unknown[]): string => sha256(JSON.stringify(parts), 'base64url');
+/** The keys of stored replies. One per container: a child container has parts of its own. */
+@Injectable()
+@PerChildInstance()
+export class ResponseCacheKeys {
+  // The lists are read for every key, so a part registered after the first request counts too.
+  @LazyInject(Array.ofType(IdempotencyScopePart))
+  protected ScopeParts!: IdempotencyScopePart[];
 
-/**
- * The key of a stored reply, inside its cache, besides the `CacheScope` segments the cache adds. Two requests share it
- * only when the route, the scope, the principal part, the URL as sent, `Accept`, `x-data-transform`, the `vary` headers,
- * the `IdempotencyScopePart` parts (the tenant) and the `ResponseCacheKeyPart` parts are all equal. undefined: the
- * request must run uncached. The request method is not in it, so a HEAD request is answered from a GET reply.
- */
-export function responseCacheKey(route: ResponseCacheRoute, req: ResponseCacheRequest, storage: IActionLocalStoregeContext, scopeParts: readonly IdempotencyScopePart[], keyParts: readonly ResponseCacheKeyPart[]): string | undefined {
-  const principal = principalPart(route.scope, storage);
-  if (principal === undefined) return undefined;
-  const headers = new Map(Object.entries(req.headers).map(([name, value]) => [name.toLowerCase(), value]));
-  const header = (name: string): string | readonly string[] | null => headers.get(name.toLowerCase()) ?? null;
-  return digest([
-    route.namespace,
-    route.scope,
-    principal,
-    req.originalUrl,
-    header('accept'),
-    // http picks the data transformer of a JSON reply from this header
-    header('x-data-transform'),
-    route.vary.map((name) => [name.toLowerCase(), header(name)]),
-    idempotencyScopeParts(scopeParts, storage),
-    keyPartsOf(keyParts, storage),
-  ]);
+  @LazyInject(Array.ofType(ResponseCacheKeyPart))
+  protected KeyParts!: ResponseCacheKeyPart[];
+
+  // http reads transformers from the root container, where the chain ends
+  @LazyInject(Array.chainOf(DataTransformer))
+  protected Transformers!: Promise<DataTransformer[]>;
+
+  /**
+   * The key of a stored reply, inside its cache, besides the `CacheScope` segments the cache adds. Two requests share it
+   * only when the route, the scope, the principal part, the URL as sent, `Accept`, `x-data-transform`, the `vary`
+   * headers, the `IdempotencyScopePart` parts (the tenant) and the `ResponseCacheKeyPart` parts are all equal. The
+   * request method is not in it, so a HEAD request is answered from a GET reply. Rejects when a part throws.
+   */
+  public async keyOf(route: ResponseCacheRoute, req: ResponseCacheRequest, storage: IActionLocalStoregeContext): Promise<ResponseCacheKeyAnswer> {
+    const headers = new Map(Object.entries(req.headers).map(([name, value]) => [name.toLowerCase(), value]));
+    const header = (name: string): string | readonly string[] | null => headers.get(name.toLowerCase()) ?? null;
+    // checked on the request, not on the route's arguments: any argument, and an action given req, may read the body
+    if (header('transfer-encoding') !== null || Number(header('content-length') ?? 0) !== 0) {
+      return { uncached: 'a request with a body runs uncached, because the body is not in the key' };
+    }
+    // on every scope: a stored reply is replayed without its transformer, so it would keep the view of its first caller
+    // (tenant, shared) or of its caller's decision at store time (principal)
+    if (await this.transformedPerPrincipal(header('x-data-transform'))) {
+      return { uncached: 'a request whose x-data-transform shapes the reply per principal runs uncached, because a stored reply is replayed without the transformer' };
+    }
+    const caller = route.scope === 'principal' ? this.callerOf(storage) : { key: '' };
+    if ('uncached' in caller) return caller;
+    const key = hashKey([
+      route.namespace,
+      route.scope,
+      caller.key,
+      req.originalUrl,
+      header('accept'),
+      // http picks the data transformer of a JSON reply from this header
+      header('x-data-transform'),
+      route.vary.map((name) => [name.toLowerCase(), header(name)]),
+      idempotencyScopeParts(this.ScopeParts, storage),
+      idempotencyScopeParts(this.KeyParts, storage),
+    ]);
+    return { key };
+  }
+
+  /** The caller's part of a per-principal key. Each reason for having none asks for another fix. */
+  private callerOf(storage: IActionLocalStoregeContext): ResponseCacheKeyAnswer {
+    const principal: unknown = 'Principal' in storage ? storage.Principal : undefined;
+    if (principal == null) {
+      return {
+        uncached:
+          "a request without req.storage.Principal runs uncached: @spinajs/authz-http resolves it, req.storage.AuthnPrincipal of @spinajs/authn-http alone is not read; declare scope: 'shared' with its sharedBecause when the reply is the same for everyone",
+      };
+    }
+    if (!isPrincipal(principal)) {
+      return { uncached: 'a request whose req.storage.Principal is not a principal the key can read (an id that is not a string, an authenticated that is not a boolean, a malformed ceiling or sign-in) runs uncached' };
+    }
+    // authz-http's anonymous principal is every caller without credentials, not one caller
+    if (!principal.authenticated) {
+      return { uncached: "a request with an unauthenticated principal (the anonymous principal every caller without credentials gets) runs uncached; a page for visitors is cached with scope: 'shared'" };
+    }
+    return { key: this.principalPart(principal) };
+  }
+
+  /**
+   * The identity with every restriction (`principalAuthority` of `@spinajs/principal`) and the sign-in, so a reply
+   * stored for one of them never reaches another. Not in it: the sign-in time, the session handle, the attributes, the
+   * source, the external login and the identity object; a reply that depends on one of them must not be cached, or must
+   * add it through `vary` or a `ResponseCacheKeyPart`.
+   */
+  private principalPart(principal: Principal): string {
+    return JSON.stringify([...principalAuthority(principal, (delegate) => this.principalPart(delegate)), this.signIn(principal.authn)]);
+  }
+
+  // policy conditions may read principal.authn.*: a step-up sign-in may see more than the same identity without it, and a
+  // sign-in bound to a tenant other rows than one bound to another
+  private signIn(authn: AuthnFacts | undefined): unknown[] | null {
+    return authn ? [authn.method, authn.strategy, authn.assurance, [...authn.mfa].sort(), authn.tenant ?? null] : null;
+  }
+
+  private async transformedPerPrincipal(asked: unknown): Promise<boolean> {
+    return typeof asked === 'string' && (await this.Transformers).some((t) => t.Type === asked && repliesPerPrincipal(t.constructor));
+  }
 }

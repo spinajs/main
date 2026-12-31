@@ -6,7 +6,7 @@ import type { IContainer } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { Orm, rowsAffected } from '@spinajs/orm';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
-import { chunk, isDefined } from '@spinajs/util';
+import { chunk, isDefined, isPlainObject } from '@spinajs/util';
 import { CacheableModels } from './cacheable-models.js';
 import { CacheTagLogWriteFailed } from './errors.js';
 import './config.js';
@@ -23,12 +23,10 @@ export interface TagLogRow {
 
 /** A log row as the driver answers it; Postgres answers BIGINT as text. */
 export function toTagLogRow(value: unknown): TagLogRow | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const seq = Number(Reflect.get(value, 'seq'));
-  const createdAt = Number(Reflect.get(value, 'created_at'));
-  const tag: unknown = Reflect.get(value, 'tag');
-  const stamp: unknown = Reflect.get(value, 'stamp');
-  const origin: unknown = Reflect.get(value, 'origin');
+  if (!isPlainObject(value)) return undefined;
+  const { tag, stamp, origin } = value;
+  const seq = Number(value.seq);
+  const createdAt = Number(value.created_at);
   if (!Number.isSafeInteger(seq) || typeof tag !== 'string' || typeof stamp !== 'string' || typeof origin !== 'string') return undefined;
   return { seq, tag, stamp, origin, createdAt };
 }

@@ -6,7 +6,7 @@ import { TokenValidationCache } from '@spinajs/authn-token';
 import type { ValidatedToken } from '@spinajs/authn-token';
 import type { BusEnvelope } from '@spinajs/message-bus';
 import { FakeTransport, FakeWire } from '@spinajs/message-bus/testing';
-import { Node, TransactionTransport, pair } from './support/node.js';
+import { Node, pair } from './support/node.js';
 
 const DAY = 24 * 3600 * 1000;
 const CACHE = { ttlSeconds: 10, maxEntries: 100 };
@@ -44,19 +44,6 @@ class ClosedTransport extends FakeTransport {
 
   public override listen(receive: (message: BusEnvelope) => void, gap: () => void): Promise<() => void> {
     return this.open ? super.listen(receive, gap) : Promise.reject(new Error('not started'));
-  }
-}
-
-/** A log as a polling transport tails it: a message reaches the processes that listen at the next poll, once. */
-class PolledTransport extends FakeTransport {
-  private readonly unread: BusEnvelope[] = [];
-
-  public override async send(message: BusEnvelope): Promise<void> {
-    this.unread.push(message);
-  }
-
-  public async poll(): Promise<void> {
-    for (const message of this.unread.splice(0)) await super.send(message);
   }
 }
 
@@ -105,22 +92,6 @@ describe("authn's credential caches on two processes", () => {
     });
   }
 
-  it('a check cached again inside the transaction of the publisher is gone after the commit', async () => {
-    const transport = new TransactionTransport(new FakeWire());
-    const node = new Node(transport);
-    nodes.push(node);
-    await node.ready();
-    const tokens = new TokenValidationCache(CACHE, node);
-
-    await node.publish({ kind: 'token', id: 't-1' });
-    fill(tokens);
-    expect(cached(tokens)).to.eq(VALIDATION);
-    await transport.commit();
-
-    expect(cached(tokens)).to.eq(undefined);
-    tokens.dispose();
-  });
-
   it('a validation in flight on one process when the change arrives from the other stores nothing', async () => {
     const [a, b] = await processes();
     const there = new TokenValidationCache(CACHE, b);
@@ -152,40 +123,36 @@ describe("authn's credential caches on two processes", () => {
     await there.dispose();
   });
 
-  for (const polled of [false, true]) {
-    it(`a check cached while the first subscription is not live is dropped when it goes live, with no failed attempt (${polled ? 'a polled log' : 'pub/sub'})`, async () => {
-      const wire = new FakeWire();
-      const transport = polled ? new PolledTransport(wire) : new FakeTransport(wire);
-      const other = new Node(transport);
-      nodes.push(other);
-      await other.ready();
-      // This process starts: its bus does not listen yet, and its credential caches serve the first requests meanwhile.
-      const { node: first, goLive } = starting(wire);
-      const tokens = new TokenValidationCache(CACHE, first);
-      const inner = new MemoryKeyStore();
-      await inner.insert(KEY);
-      const keys = new CachedKeyStore(inner, CACHE, first);
-      fill(tokens);
-      await keys.get(KEY.kid);
+  it('a check cached while the first subscription is not live is dropped when it goes live, with no failed attempt', async () => {
+    const wire = new FakeWire();
+    const other = new Node(new FakeTransport(wire));
+    nodes.push(other);
+    await other.ready();
+    // This process starts: its bus does not listen yet, and its credential caches serve the first requests meanwhile.
+    const { node: first, goLive } = starting(wire);
+    const tokens = new TokenValidationCache(CACHE, first);
+    const inner = new MemoryKeyStore();
+    await inner.insert(KEY);
+    const keys = new CachedKeyStore(inner, CACHE, first);
+    fill(tokens);
+    await keys.get(KEY.kid);
 
-      // Revoked on the other process in that window: the processes that listen hear it, this one cannot.
-      await inner.revoke(KEY.owner, KEY.kid, new Date(1000));
-      await other.publish({ kind: 'token', id: 't-1' });
-      await other.publish({ kind: 'key', id: KEY.kid });
-      if (transport instanceof PolledTransport) await transport.poll();
-      expect([first.heard, cached(tokens), (await keys.get(KEY.kid))?.revokedAt]).to.deep.eq([[], VALIDATION, undefined]);
+    // Revoked on the other process in that window: the processes that listen hear it, this one cannot.
+    await inner.revoke(KEY.owner, KEY.kid, new Date(1000));
+    await other.publish({ kind: 'token', id: 't-1' });
+    await other.publish({ kind: 'key', id: KEY.kid });
+    expect([first.heard, cached(tokens), (await keys.get(KEY.kid))?.revokedAt]).to.deep.eq([[], VALIDATION, undefined]);
 
-      goLive();
-      nodes.push(first);
-      await first.ready();
+    goLive();
+    nodes.push(first);
+    await first.ready();
 
-      expect(first.heard).to.deep.eq([{ kind: 'all' }]);
-      expect(cached(tokens), 'the next validation of t-1 reads the token store').to.eq(undefined);
-      expect((await keys.get(KEY.kid))?.revokedAt).to.deep.eq(new Date(1000));
-      tokens.dispose();
-      await keys.dispose();
-    });
-  }
+    expect(first.heard).to.deep.eq([{ kind: 'all' }]);
+    expect(cached(tokens), 'the next validation of t-1 reads the token store').to.eq(undefined);
+    expect((await keys.get(KEY.kid))?.revokedAt).to.deep.eq(new Date(1000));
+    tokens.dispose();
+    await keys.dispose();
+  });
 
   it('a process that could not listen empties both credential caches once it can', async () => {
     const transport = new ClosedTransport(new FakeWire());

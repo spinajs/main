@@ -26,7 +26,7 @@ interface RouterLike {
 type RouteMethods = Record<string, ((...handlers: Express.RequestHandler[]) => unknown) | undefined>;
 
 /** `http:<METHOD> <mounted path>`: the `path` middlewares get for a route. */
-export const routeChainName = (route: IRoute, path: string): string => `http:${String(route.Type).toUpperCase()} ${path}`;
+export const routeChainName = (route: Pick<IRoute, 'Type'>, path: string): string => `http:${String(route.Type).toUpperCase()} ${path}`;
 
 const NOOP: Express.RequestHandler = (_req, _res, next) => next();
 

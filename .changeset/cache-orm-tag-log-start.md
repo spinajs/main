@@ -2,7 +2,7 @@
 "@spinajs/cache-orm": minor
 ---
 
-Fixed: `DbTagBus` could skip invalidations of other processes. It counted its starting point from its first successful poll of `cache_tag_log`. When that poll came later than `cache.orm.tagLog.lagWindowMs`, for example because the database was not reachable at the start, older rows were skipped and the entries stayed until their TTL. A process now applies what was logged since it started listening.
+Fixed: with `cache.orm.tagLog.pollMs` above `cache.orm.tagLog.lagWindowMs`, for example one minute with the default window of 30 seconds, `DbTagBus` skipped invalidations that other processes logged in the first seconds after its start. It counted its starting point from its first poll of `cache_tag_log`, and the entries stayed until their TTL. It now counts from the moment the process started listening.
 
 The new class `TagLogTail` reads the log for `DbTagBus`, which no longer has the protected method `now()` and the protected fields `PollMs`, `LagWindowMs` and `Batch`.
 

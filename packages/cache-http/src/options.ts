@@ -1,7 +1,6 @@
-import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { FIELD_NAME_PATTERN } from '@spinajs/http';
-import { isNonEmptyString } from '@spinajs/util';
+import { isNonEmptyString, isPlainObject, isStringArray, parseDuration } from '@spinajs/util';
 
 /** Who shares a stored reply: the principal that asked (default), every principal of the tenant, or everyone. */
 export type ResponseCacheScope = 'principal' | 'tenant' | 'shared';
@@ -47,19 +46,13 @@ const SCOPES: ReadonlySet<unknown> = new Set(['principal', 'tenant', 'shared']);
 
 function texts(value: unknown, option: string): string[] {
   if (value === undefined) return [];
-  if (Array.isArray(value)) {
-    const list: unknown[] = value;
-    if (list.every(isNonEmptyString)) return list;
-  }
+  if (isStringArray(value, { nonEmpty: true })) return value;
   throw new InvalidArgument(`@ResponseCache ${option} must be a list of non-empty strings, got ${JSON.stringify(value)}`);
 }
 
-function aboveZero(ttl: unknown): boolean {
-  return (typeof ttl === 'number' || typeof ttl === 'string') && parseDuration(ttl, '@ResponseCache ttl') > 0;
-}
-
-function notBelowZero(swr: unknown): boolean {
-  return swr === undefined || ((typeof swr === 'number' || typeof swr === 'string') && parseDuration(swr, '@ResponseCache swr') >= 0);
+/** undefined for a value that is neither a number nor text; throws for one that is no duration. */
+function milliseconds(value: unknown, option: string): number | undefined {
+  return typeof value === 'number' || typeof value === 'string' ? parseDuration(value, `@ResponseCache ${option}`) : undefined;
 }
 
 function storeOf(store: unknown): { store?: ResponseCacheStore } {
@@ -89,10 +82,9 @@ function varyNames(value: unknown): string[] {
   return [...new Set(names)].sort();
 }
 
-/** Checks the options of `@ResponseCache` where it is written, so a wrong one fails at import. */
-export function resolveResponseCacheOptions(options: ResponseCacheOptions): ResolvedResponseCacheOptions {
+function checked(options: ResponseCacheOptions): ResolvedResponseCacheOptions {
   const given: unknown = options;
-  if (given === null || typeof given !== 'object' || Array.isArray(given)) {
+  if (!isPlainObject(given)) {
     throw new InvalidArgument(`@ResponseCache options must be an object, got ${JSON.stringify(given)}`);
   }
   const unknown = Object.keys(given).filter((name) => !OPTIONS.has(name));
@@ -100,10 +92,10 @@ export function resolveResponseCacheOptions(options: ResponseCacheOptions): Reso
     throw new InvalidArgument(`@ResponseCache has no option ${unknown.join(', ')}`);
   }
   const { ttl, swr, scope = 'principal', cache = 'default' } = options;
-  if (!aboveZero(ttl)) {
+  if ((milliseconds(ttl, 'ttl') ?? 0) <= 0) {
     throw new InvalidArgument(`@ResponseCache ttl must be a duration above 0 such as '5m', got ${JSON.stringify(ttl)}`);
   }
-  if (!notBelowZero(swr)) {
+  if (swr !== undefined && milliseconds(swr, 'swr') === undefined) {
     throw new InvalidArgument(`@ResponseCache swr must be a duration such as '1m', got ${JSON.stringify(swr)}`);
   }
   if (!SCOPES.has(scope)) {
@@ -115,4 +107,14 @@ export function resolveResponseCacheOptions(options: ResponseCacheOptions): Reso
     throw new InvalidArgument(`@ResponseCache cache must be the name of a cache, got ${JSON.stringify(cache)}`);
   }
   return Object.freeze({ ttl, ...(swr === undefined ? {} : { swr }), ...storeOf(options.store), scope, ...(sharedBecause === undefined ? {} : { sharedBecause }), vary, tags: texts(options.tags, 'tags'), cache });
+}
+
+/** The checked options with their defaults. Throws InvalidArgument for a wrong one; `route` is named in its message. */
+export function resolveResponseCacheOptions(options: ResponseCacheOptions, route?: string): ResolvedResponseCacheOptions {
+  try {
+    return checked(options);
+  } catch (err) {
+    if (route === undefined || !(err instanceof InvalidArgument)) throw err;
+    throw new InvalidArgument(`${route}: ${err.message}`, err.fieldName, err.errorCode, err);
+  }
 }

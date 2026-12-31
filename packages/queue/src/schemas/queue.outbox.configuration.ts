@@ -1,8 +1,4 @@
-/** The grammar of parseDuration (durable/src/duration.ts), units in either case. */
-export const DURATION_PATTERN = '^\\s*\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$';
-
-/** The same, without a zero amount: the lookahead wants a digit from 1 to 9 somewhere in the number. */
-export const POSITIVE_DURATION_PATTERN = '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$';
+import { DURATION_PATTERN, POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
 // The order and the pattern both carry weight under the validator's type coercion. The string branch is first and
 // passes only a duration with a unit; a number is coerced to a string there, fails the pattern, and the integer branch

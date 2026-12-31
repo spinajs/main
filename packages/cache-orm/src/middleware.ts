@@ -3,7 +3,7 @@ import { QueryBuilder, QueryMiddleware } from '@spinajs/orm';
 import { CacheableModels } from './cacheable-models.js';
 import { WriteTagPublisher } from './publish.js';
 import { blindTags } from './tags.js';
-import { rowsAffected, writeTags } from './write-tags.js';
+import { reportedCount, writeTags } from './write-tags.js';
 
 /** Turns every executed write to a cacheable model's table into tag bumps. Before a statement it throws only CacheUnlistedModel; after it, only CacheTagLogWriteFailed. */
 @Injectable(QueryMiddleware)
@@ -47,7 +47,7 @@ export class CacheInvalidationMiddleware extends QueryMiddleware {
   private async handedToCapture(query: QueryBuilder, result: unknown): Promise<boolean> {
     const taken = query.Context.cacheCapture;
     if (taken === undefined) return false;
-    query.Context.cacheCapture = { ...taken, handed: true, affected: rowsAffected(result) };
+    query.Context.cacheCapture = { ...taken, handed: true, affected: reportedCount(result) };
     await query.Driver.Transactions.afterCommit(() => this.publishUnobserved(query));
     return true;
   }

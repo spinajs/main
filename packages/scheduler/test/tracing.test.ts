@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
@@ -93,6 +94,28 @@ describe('scheduler spans', () => {
     expect(second.links.map((l) => l.context.spanId)).to.deep.equal([first.spanContext().spanId]);
     expect(second.attributes['spina.scheduler.resumed']).to.equal(true);
   });
+
+  for (const { name, recording, reads } of [
+    { name: 'reads the continued attempt once and links it while something records spans', recording: true, reads: 1 },
+    { name: 'does not read the continued attempt while nothing records spans', recording: false, reads: 0 },
+  ]) {
+    it(name, async () => {
+      const failed = await queuedRun('nightly', clock.now(), { MaxAttempts: 1 });
+      await tick();
+      if (!recording) await spans.detach();
+      const where = sinon.spy(RunAttemptModel, 'where');
+      try {
+        const resumed = await queuedRun('nightly', clock.now(), { ResumeFrom: { runId: failed.Id } });
+        await tick();
+
+        expect((await getRun(resumed.Id)).Status).to.eq('succeeded');
+        expect(where.args.filter((args) => (args as unknown[])[1] === failed.Id)).to.have.length(reads);
+        if (recording) expect(spans.byName('run nightly')[1].links).to.have.length(1);
+      } finally {
+        where.restore();
+      }
+    });
+  }
 
   it('gives an inline run its own run span under the caller and leaves the caller span unmarked when the body fails', async () => {
     const service = await DI.resolve(SchedulerService);

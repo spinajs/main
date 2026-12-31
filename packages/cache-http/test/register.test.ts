@@ -76,13 +76,19 @@ describe('ResponseCacheMiddleware registration', () => {
     expect((err as Error).message).to.eq('@ResponseCache caches GET and HEAD routes, not a POST route');
   });
 
-  it('refuses options that did not pass @ResponseCache, naming the route', async () => {
-    // a scope typo, and a shared scope without sharedBecause: both would share one caller's reply
-    for (const raw of [{ ttl: '1m', scope: 'Principal', vary: [], tags: [], cache: 'default' }, { ttl: '1m', scope: 'shared', vary: [], tags: [], cache: 'default' }]) {
-      const middleware = await app.container.resolve(ResponseCacheMiddleware, [raw]);
-      const err = await rejection(middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain()));
+  it('refuses wrong options that did not pass @ResponseCache', async () => {
+    const register = async (options: unknown): Promise<void> => {
+      const middleware = await app.container.resolve(ResponseCacheMiddleware, [options]);
+      await middleware.onRegister(route(RouteType.GET, []), '/items/list', new Plain());
+    };
+    // each would share one caller's reply
+    for (const [options, reason] of [
+      [{ ttl: '1m', scope: 'Principal' }, "scope must be 'principal', 'tenant' or 'shared'"],
+      [{ ttl: '1m', scope: 'shared' }, "scope 'shared' gives one stored reply to many callers"],
+    ] as const) {
+      const err = await rejection(register(options));
       expect(err).to.be.instanceOf(InvalidArgument);
-      expect((err as Error).message).to.contain('GET /items/list: ResponseCacheMiddleware is mounted by @ResponseCache(), not by @Middleware()');
+      expect((err as Error).message).to.contain(`@ResponseCache ${reason}`);
     }
   });
 

@@ -29,14 +29,14 @@ export abstract class RedisConnection extends AsyncService {
   public async resolve(): Promise<void> {
     const { url, ...options } = this.clientOptions();
     try {
-      this.client = this.watch(this.createClient(url, options), 'Redis connection error');
+      this.client = this.watch(this.createClient(url, options));
     } catch (error) {
       throw withoutArguments(error);
     }
     await super.resolve();
   }
 
-  /** Waits at most one second for Redis; commands still open then fail. */
+  /** Waits at most one second for Redis. Open commands then fail, but not those that wait between two reconnect attempts. */
   public async dispose(): Promise<void> {
     await Promise.all(this.clients.splice(0).map((client) => this.close(client)));
     await super.dispose();
@@ -79,15 +79,20 @@ export abstract class RedisConnection extends AsyncService {
     return url === undefined ? new Redis(options) : new Redis(url, options);
   }
 
-  /** One log line per outage: ioredis reports every failed reconnect attempt as an error. */
-  private watch(client: Redis, outage: string): Redis {
+  /** Called once per outage. Override it where an outage is no error, or to say what it costs. */
+  protected reportOutage(error: unknown, outage = 'Redis connection error'): void {
+    this.Log.error({ error }, outage);
+  }
+
+  /** One report per outage: ioredis emits every failed reconnect attempt as an error. */
+  private watch(client: Redis, outage?: string): Redis {
     let down = false;
     client.on('error', (error: unknown) => {
       // Cleaned on every attempt: the waiting commands are rejected with this same object.
       withoutArguments(error);
       if (down) return;
       down = true;
-      this.Log.error({ error }, outage);
+      this.reportOutage(error, outage);
     });
     client.on('ready', () => {
       down = false;
@@ -99,9 +104,6 @@ export abstract class RedisConnection extends AsyncService {
   private async close(client: Redis): Promise<void> {
     // On a client that is not ready, QUIT would wait until Redis is back.
     if (client.status === 'ready' && (await settleWithin(client.quit(), QUIT_TIMEOUT_MS)).status === 'fulfilled') return;
-    // Between two attempts ioredis only stops its timer, and waiting and later commands never settle. A new attempt that
-    // disconnect() ends at once fails them.
-    if (client.status === 'reconnecting') client.connect().catch(() => undefined);
     client.disconnect();
   }
 }

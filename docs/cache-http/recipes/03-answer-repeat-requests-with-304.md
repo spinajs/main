@@ -89,10 +89,9 @@ Details: [Tags and validators](../01-tags-and-validators.md).
 
 ## Variations
 
-- **Keep the body too.** Without `store` (the default `'body'`), the route stores its reply and the validator still
-  runs in front of it: a client with the current `ETag` gets 304 without the stored body being read. On a route with a
-  middleware that has an `onAfter` hook (`CacheControl`, a field filter), the stored body is replayed through those
-  hooks and Express answers the 304 from it, still without running the action.
+- **Keep the body too.** Without `store` (the default `'body'`), the route stores its reply: a client with the current
+  `ETag` gets 304 from it and any other client the stored body, both without running the action. Every hit reads the
+  stored body, also for a 304.
 - **Shared reports.** `scope: 'shared'` with `sharedBecause` keeps one `ETag` for every caller, under the rules of
   [Share one cached reply between callers](02-share-one-reply-between-callers.md).
 
@@ -100,7 +99,7 @@ Details: [Tags and validators](../01-tags-and-validators.md).
 
 - **A route with no `tags` keeps nothing.** Name the tags, or nothing beyond Express's own 304 after the action
   remains.
-- **A reply shaped per caller is never answered early.** On a route with a middleware that declares
+- **A reply shaped per caller is never answered early.** With `store: 'validator'` on a route with a middleware that declares
   `static PerPrincipalReply = true` (the field filter of `@Access(..., { fields: 'filter' })`), the action and the
   filter always run, so a caller who lost a field gets the reply without it at once.
 - **Your own `onAfter` that rewrites the body.** A route middleware that changes the reply from something outside the
@@ -109,8 +108,6 @@ Details: [Tags and validators](../01-tags-and-validators.md).
 - **Checks inside the action.** A 304 for a body built under a permission the caller has since lost is answered until
   `ttl` ends. The policies still run on every request; keep `ttl` short for a reply that a check inside the action
   shapes.
-- **Validation costs store reads.** On a body route with `tags`, a miss makes three more `versions` reads and one more
-  `get` than the body cache alone, and every hit one more `versions` read.
 
 ## See also
 
