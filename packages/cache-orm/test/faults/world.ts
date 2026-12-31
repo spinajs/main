@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CacheKeys, DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
+import { DEFAULT_CACHE, InProcessTagBus, MemoryCacheStore, NamedCache, TieredCacheStore } from '@spinajs/cache';
 import type { CacheEntry, CacheHost, CacheService, CacheStore, CacheStoreRead, CacheStoreReadOptions, TagBump } from '@spinajs/cache';
 import { SelectQueryBuilder } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
@@ -165,7 +165,7 @@ export class CacheReplica {
     const query = selectOf(build());
     const plan = planStatement(query);
     if (plan === undefined) throw new Error('a read of the fault suite must ask for the cache');
-    const key = statementKey(new CacheKeys(), 'main', query.toDB(), undefined);
+    const key = statementKey('main', query.toDB(), undefined);
     return this.cache.wrap(key, plan.options, async () => rowsOf(await query.Driver.execute(query)));
   }
 }
@@ -281,7 +281,7 @@ export class FaultWorld {
     if (this.options.tiering === 'memory') return new MemoryCacheStore();
     // Date moves only when a test expires entries, so a breaker with a reset period would stay open until then and send
     // every read to the database, past the shared tier a fault left behind.
-    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { breakerResetMs: 0 });
+    return new TieredCacheStore().useTiers(new MemoryCacheStore(), shared, { ...this.service.settings(DEFAULT_CACHE), breakerResetMs: 0 });
   }
 
   public cacheOver(host: CacheHost): NamedCache {
