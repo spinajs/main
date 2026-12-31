@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
 import { StrategyRegistry } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { AuthenticationStrategy, AuthnService, CredentialExtractor } from '@spinajs/authn/contracts';
@@ -52,8 +51,8 @@ async function until(condition: () => boolean, what: string, timeoutMs = 5000): 
 
 /** The services that keep `authn.strategies` or an origin they read once. */
 function forgetAuthn(): void {
-  for (const base of [AuthnService, CredentialExtractor] as unknown as Class<unknown>[]) {
-    for (const type of DI.getRegisteredTypes(base) ?? []) DI.uncache(type as Class<unknown>);
+  for (const base of [AuthnService.name, CredentialExtractor.name]) {
+    for (const type of DI.getRegisteredTypes(base) ?? []) DI.uncache(type);
     DI.uncache(base);
   }
   DI.uncache(StrategyRegistry);
