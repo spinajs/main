@@ -25,7 +25,7 @@ import '@spinajs/configuration-db-source';
 | [Watching options](03-watching-options.md) | the `Watch` column, seeded from `watch: true`, polls the row and updates the live configuration without a restart |
 | [Entry types and the value converter](04-entry-types-and-converter.md) | The 15 entry types, their stored text form, `DbConfigValueConverter` and `@DbConfigValue` |
 | [File entries and validators](05-file-entries-and-validators.md) | `type: 'file'` entries, `meta.file` options and custom `ConfigFileValidator` classes |
-| [Running under authz](06-running-under-authz.md) | `requireSystemPrincipal()` makes the package's own queries run as `SYSTEM` |
+| [Running under authz](06-running-under-authz.md) | The package's own queries run as `SYSTEM`, and how they are audited |
 | [Custom configuration source](07-custom-configuration-source.md) | Replace or subclass `ConfiguratioDbSource`, reusing `Connect()` and `CheckTable()` |
 | [Custom value converter](08-custom-value-converter.md) | Replace `DbConfigValueConverter` through DI to change how values are stored and read |
 | [Customizing the bootstrapper](09-customizing-the-bootstrapper.md) | Subclass `DbConfigSourceBotstrapper`, change its authz domain, trigger a poll on demand |
@@ -67,4 +67,4 @@ For this to work:
 - [`@spinajs/configuration`](../configuration/README.md): the `Configuration` service, `@Config` and the source pipeline this package plugs into.
 - [`@spinajs/configuration-http`](../configuration-http/README.md): REST endpoints and file uploads for the `configuration` table.
 - [`@spinajs/orm`](../orm/README.md): connections, the `DbConfig` model, the migration and `UniversalValueConverter`.
-- [`@spinajs/authz`](../authz/README.md): `SYSTEM` principal and `runAs()` used when the table is access-guarded.
+- [`@spinajs/authz`](../authz/README.md): the `SYSTEM` principal the package's queries run as, and `runAs()`, which audits them.

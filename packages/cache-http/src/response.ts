@@ -2,7 +2,7 @@ import { ReplayedResponse } from '@spinajs/http';
 import type { CapturedJsonReply, IRouteOutcome } from '@spinajs/http';
 import { isPlainObject } from '@spinajs/util';
 import type { ResponseCacheScope } from './options.js';
-import { cacheDirectives, isHeaderValue, namesIn } from './route-support.js';
+import { cacheDirectives, namesIn } from './route-support.js';
 
 // a reply whose route varies it on these was made for one caller
 const PER_CALLER_VARY: ReadonlySet<string> = new Set(['cookie', 'authorization']);
@@ -12,6 +12,9 @@ const PER_CALLER_VARY: ReadonlySet<string> = new Set(['cookie', 'authorization']
 const KEPT_HEADERS: ReadonlySet<string> = new Set(['content-type', 'content-language', 'content-disposition', 'etag', 'last-modified', 'location', 'link', 'cache-control', 'expires', 'vary']);
 
 const JSON_TYPE = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
+
+// what node's setHeader refuses in a value
+const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 
 /** The response headers `CachedResponse.toStore` reads; an express response is one. */
 export interface StoredResponseHeaders {
@@ -40,9 +43,9 @@ export class CachedResponse extends ReplayedResponse {
 
   /**
    * What the response cache stores of a finished route: the JSON reply when the route answered no error, the response set
-   * no cookie, did not vary on `*` (nor, on a tenant or shared route, on `Cookie` or `Authorization` in the route's own
-   * `Vary`) and said neither `no-store`, `no-cache` nor, on a tenant or shared route, `private`; undefined when nothing
-   * is stored. The stored reply keeps only the headers that describe its body.
+   * no cookie, did not vary on `*` (nor, on a tenant or shared route with a `Vary` of its own, on `Cookie` or
+   * `Authorization`, whoever added them) and said neither `no-store`, `no-cache` nor, on a tenant or shared route,
+   * `private`; undefined when nothing is stored. The stored reply keeps only the headers that describe its body.
    */
   public static toStore(outcome: IRouteOutcome, res: StoredResponseHeaders, scope: ResponseCacheScope): CapturedJsonReply | undefined {
     if (outcome.error !== undefined || res.getHeader('set-cookie') !== undefined || namesIn(res.getHeader('vary')).includes('*')) return undefined;
@@ -50,7 +53,7 @@ export class CachedResponse extends ReplayedResponse {
     // no-cache: a stored reply may not be used without asking the origin, and a hit never asks
     if (directives.includes('no-store') || directives.includes('no-cache') || (directives.includes('private') && scope !== 'principal')) return undefined;
     const reply = CachedResponse.checked(outcome.reply);
-    // the route's own Vary only: a server middleware's (intl-http's Cookie, CORS's Origin) names what it keys or sets again on a hit
+    // only when the route set a Vary, which then holds the middlewares' fields too: alone, theirs (intl-http's Cookie, CORS's Origin) name what they key or set again on a hit
     if (scope !== 'principal' && namesIn(reply?.headers.vary).some((name) => PER_CALLER_VARY.has(name))) return undefined;
     return reply;
   }
@@ -68,7 +71,7 @@ export class CachedResponse extends ReplayedResponse {
     for (const [given, text] of Object.entries(value)) {
       const name = given.toLowerCase();
       if (!KEPT_HEADERS.has(name)) continue;
-      if (!isHeaderValue(name, text)) return undefined;
+      if (typeof text !== 'string' || INVALID_VALUE.test(text)) return undefined;
       kept.push([name, text]);
     }
     const headers = Object.fromEntries(kept);

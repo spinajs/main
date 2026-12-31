@@ -1,13 +1,12 @@
 # Publishing
 
-`emit()` publishes one message to every channel it is routed to and resolves only after the broker confirms each publish. Each publish runs through a retry and timeout pipeline. Messages emitted while the client is disconnected wait in memory and go out after the reconnect.
+`emit()` publishes one message to every channel it is routed to and resolves only after the broker confirms each publish. Each publish runs through a retry and timeout pipeline. A message emitted while the client is disconnected waits in memory and goes out after the reconnect, for about four minutes with the defaults; then `emit()` rejects.
 
 ## How it works
 
 1. `QueueService.emit(message)`, `MyEvent.emit(...)` or `MyJob.emit(...)` (all from `@spinajs/queue`) pick the connection and call `AmqpQueueClient.emit(message)`. `QueueService` sets `JobId` on jobs before that.
 2. `warnOnUnsupportedScheduling()` logs a warning when `ScheduleDelay`, `ScheduleCron`, `SchedulePeriod` or `ScheduleRepeat` is set. The message is still sent at once.
-3. While `IsConnected` is `false`, the message goes into `PendingEmits` and the returned promise waits. `flushPendingEmits()` publishes it after the next successful connect and settles the promise.
-4. `publishMessage()` resolves the channels with `getChannelForMessage()`, serializes the message with `JSON.stringify()` and builds the publish options:
+3. `publishMessage()` resolves the channels with `getChannelForMessage()`, serializes the message with `JSON.stringify()` and builds the publish options:
 
    | AMQP property | Value |
    | --- | --- |
@@ -15,10 +14,12 @@
    | `contentType` | `application/json` |
    | `correlationId` | `message.JobId`, when set |
    | `priority` | `message.Priority`, when not `0` |
+   | `messageId` | `message.MessageId`, when set |
+   | `headers` | `message.Headers` without the headers the transport writes itself (`x-retry-count`, `x-error`, …), plus `x-spinajs-message-id` |
 
-5. For each channel, in order, `EmitPipeline.execute()` runs `publishToChannel()`. It declares the exchange or queue once (see [Channel topology](02-channel-topology.md)) and calls `publishWithConfirm()`.
-6. `publishWithConfirm()` publishes on the confirm channel and resolves on the broker ack. A broker nack rejects with the amqplib error, or with `UnexpectedServerError('Broker nacked message on <destination>')`.
-7. The pipeline retries a failed attempt; each attempt is bounded by `receiptTimeout`. When all attempts fail, `emit()` rejects with the last error.
+4. For each channel, in order, `EmitPipeline.execute()` runs `publishWhenConnected()`. It waits for the connection, at most `options.emitReconnectTimeout` ms, and calls `publishToChannel()`, which declares the exchange or queue once (see [Channel topology](02-channel-topology.md)) and calls `publishWithConfirm()`.
+5. `publishWithConfirm()` publishes on the confirm channel and resolves on the broker ack. A broker nack rejects with the amqplib error, or with `UnexpectedServerError('Broker nacked message on <destination>')`.
+6. The publish has `receiptTimeout` ms to be confirmed; the wait for the connection does not count. The pipeline retries a failed attempt, also one whose connection dropped before the confirm. When all attempts fail, `emit()` rejects with the last error. `dispose()` ends the wait and the retries.
 
 ```mermaid
 sequenceDiagram
@@ -27,39 +28,36 @@ sequenceDiagram
   participant P as EmitPipeline
   participant B as RabbitMQ
   App->>C: emit(message)
-  alt disconnected
-    C->>C: PendingEmits.push(message)
-    Note over C: flushed after reconnect
-  else connected
-    loop each routed channel
-      C->>P: execute(publishToChannel)
-      P->>B: assert exchange or queue (once)
-      P->>B: publish on confirm channel
-      B-->>P: ack (or nack, then retry)
+  loop each routed channel
+    C->>P: execute(publishWhenConnected)
+    opt disconnected
+      P->>P: whenReady(emitReconnectTimeout)
     end
-    C-->>App: resolved
+    P->>B: assert exchange or queue (once)
+    P->>B: publish on confirm channel
+    B-->>P: ack (or nack, then retry)
   end
+  C-->>App: resolved
 ```
 
 ### Emit pipeline
 
-`buildEmitPipeline()` builds the pipeline once, when the client is constructed:
+`buildEmitPipeline()` builds the pipeline once, when the client is constructed. The two limits of one attempt, `options.emitReconnectTimeout` and `receiptTimeout`, are not part of it: `publishWhenConnected()` applies them.
 
-| Strategy | Order | Setting | Source |
-| --- | --- | --- | --- |
-| Retry | outer | `MaxRetryAttempts` | `options.emitRetries` |
-| | | `Delay` | `retryDelay` when `> 0`, else `200` ms |
-| | | `MaxDelay` | `30000` ms |
-| | | `BackoffType`, `UseJitter` | `Exponential`, `true` |
-| Timeout | inner, per attempt | timeout | `receiptTimeout` ms |
+| Strategy | Setting | Source |
+| --- | --- | --- |
+| Retry | `MaxRetryAttempts` | `options.emitRetries` |
+| | `Delay` | `200` ms |
+| | `MaxDelay` | `30000` ms |
+| | `BackoffType`, `UseJitter` | `Exponential`, `true` |
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `queue.connections[].receiptTimeout` | `number` (ms) | `5000` | integer `1`..`2147483647` | Time one publish attempt may wait for the broker ack. |
-| `queue.connections[].retryDelay` | `number` (ms) | `0` (`200` for emits) | integer `>= 0` | Base delay of the emit retry. Also the base of consumer job retries; see [Retry and dead-letter](04-retry-and-dead-letter.md). |
+| `queue.connections[].receiptTimeout` | `number` (ms) | `5000` | integer `1`..`2147483647` | Time one publish attempt may wait for the broker ack, counted from the publish. |
 | `queue.connections[].options.emitRetries` | `number` | `3` | integer `>= 0` | Retries after the first publish attempt. |
+| `queue.connections[].options.emitReconnectTimeout` | `number` (ms) | `60000` | integer `0`..`2147483647` | Time one publish attempt waits for a lost connection. `0` waits without a limit. |
 
 ```ts
 // config/queue.ts
@@ -71,7 +69,6 @@ export default {
         name: 'rabbit',
         host: 'amqp://rabbitmq.internal',
         receiptTimeout: 2000,
-        retryDelay: 500,
         defaultTopicChannel: '/topic/default',
         defaultQueueChannel: '/queue/default',
         options: { emitRetries: 5 },
@@ -85,12 +82,12 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Emit pipeline | `protected buildEmitPipeline(): ResiliencePipeline<void>`, stored in `protected EmitPipeline` | retry, then timeout | add a circuit breaker, a concurrency limit, a fallback | Override; it runs from a field initializer, so read only `this.Options` in it |
-| Message publish | `protected publishMessage(message): Promise<void>` | steps 4 to 7 | delayed delivery, compression, extra headers | Override; call `super.publishMessage(message)` for the default path |
+| Emit pipeline | `protected buildEmitPipeline(): ResiliencePipeline<void>`, stored in `protected EmitPipeline` | retry | add a circuit breaker, a concurrency limit, a fallback | Override; it runs from a field initializer, so read only `this.Options` in it |
+| Message publish | `protected publishMessage(message): Promise<void>` | steps 3 to 6 | delayed delivery, compression, extra headers | Override; call `super.publishMessage(message)` for the default path |
 | Channel publish | `protected publishToChannel(channel, buffer, options)` | declare, then `publishWithConfirm()` | | Override, eg. to add headers to `options` |
 | Confirmed publish | `protected publishWithConfirm(exchange, routingKey, content, options)` | `PublishChannel.publish()` with an ack callback | | Call it from your own publish code to keep the confirm guarantee |
 | Scheduling warning | `protected warnOnUnsupportedScheduling(message)` | warns on any `Schedule*` field | | Override when a subclass supports some of them |
-| Pending buffer | `protected PendingEmits`, `protected flushPendingEmits()` | unbounded array, flushed after connect | | Override `emit()` to reject instead of buffering |
+| One attempt | `protected publishWhenConnected(channel, buffer, options)`, `protected get EmitReconnectTimeout(): number` | wait for the connection, then `publishToChannel()` within `receiptTimeout` | | Override, eg. to refuse an emit at once while disconnected |
 
 ### Emit pipeline: custom implementation
 
@@ -110,7 +107,6 @@ export class GuardedAmqpQueueClient extends AmqpQueueClient {
     return new ResiliencePipelineBuilder<void>()
       .addCircuitBreaker({ FailureRatio: 0.5, MinimumThroughput: 10, SamplingDuration: 30000, BreakDuration: 15000 })
       .addRetry({ MaxRetryAttempts: 2, Delay: 250, BackoffType: BackoffType.Exponential, UseJitter: true })
-      .addTimeout(this.Options.receiptTimeout)
       .build();
   }
 }
@@ -185,9 +181,12 @@ With `service: 'DelayedAmqpQueueClient'` on the connection, `SendReminder.emit({
 ## Important behaviour
 
 - `emit()` resolves after the broker acks, so a persistent job that `emit()` returned for is on the broker.
-- A retry after a timeout can publish the same message twice: the first attempt may still be acked. `QueueService` skips a job whose tracking row is already finished (`queue.deduplicate`), so jobs stay idempotent, except a repeating job (`ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`), which runs twice. Events have no such check.
+- A retry after a timeout can publish the same message twice: the first attempt may still be acked. `QueueService` skips a job whose tracking row is already finished (`queue.deduplicate`), so jobs stay idempotent, except a repeating job (`ScheduleCron`, `SchedulePeriod`, `ScheduleRepeat`), which runs twice. Events have such a check only with [`queue.deduplicateEvents`](../queue/12-event-deduplication.md).
 - A message routed to several channels is published channel by channel. When a later channel fails, the earlier ones already have the message.
-- `PendingEmits` has no size limit and no timeout. An `emit()` during a long outage waits until the reconnect. `dispose()` rejects the emits still waiting with `UnexpectedServerError`, and an `emit()` after `dispose()` rejects at once.
+- While the broker is away, one `emit()` to one channel waits at most `(emitRetries + 1) × options.emitReconnectTimeout` plus the backoff delays, about four minutes with the defaults, then rejects. Await it or handle its rejection. `emitReconnectTimeout: 0` waits until the broker is back. The messages wait in memory, and their number has no limit.
+- `dispose()` rejects the emits still waiting with `UnexpectedServerError`, and an `emit()` after `dispose()` rejects at once.
+- With the [outbox](../queue/10-outbox.md), keep `(emitRetries + 1) × (emitReconnectTimeout + receiptTimeout)` plus the backoff delays, for each channel of the route, below `queue.outbox.maxPublishMs`. The relay sends one row after another, and a row that takes longer can outlive its claim, so another relay publishes it too. The defaults do not fit: about four minutes against 10 s. `emitRetries: 1`, `emitReconnectTimeout: 2000` and `receiptTimeout: 2000` do for a route with one channel, with at most about 8.3 s; the relay retries a failed row later.
+- A timeout in an `EmitPipeline` of your own also covers the wait for the connection.
 - `Persistent` decides whether the broker writes the message to disk. `QueueJob.emit()` and the `QueueJob` constructor set it to `true`, and you can set it to `false`; `QueueEvent.emit()` leaves it unset, which publishes events as non-persistent.
 - `Priority` has no effect on queues declared without `x-max-priority`, which is the default; see [Channel topology](02-channel-topology.md#honour-message-priority).
 - The body is the JSON of the whole message object. Luxon `DateTime` fields such as `CreatedAt` become ISO strings.
@@ -195,7 +194,7 @@ With `service: 'DelayedAmqpQueueClient'` on the connection, `SendReminder.emit({
 
 ## Best practices
 
-- Keep `receiptTimeout` below any caller deadline. A request that emits a job waits up to `(emitRetries + 1) × receiptTimeout` plus the retry delays when the broker is slow.
+- Keep `receiptTimeout` below any caller deadline. A request that emits a job waits up to `(emitRetries + 1) × receiptTimeout` plus the retry delays when the broker is slow, and longer while it is away; lower `options.emitReconnectTimeout` when it must answer sooner.
 - Emit jobs through `MyJob.emit()` and keep the returned `JobId`; it is also the AMQP `correlationId`, which you can search for in the broker tools.
 - Give messages that must not be lost `Persistent: true`, and keep events that are only notifications non-persistent.
 
@@ -244,6 +243,6 @@ export async function requestReport(customerId: number, month: string) {
 
 - [Channel topology](02-channel-topology.md): where each channel's messages land.
 - [Retry and dead-letter](04-retry-and-dead-letter.md): what happens when the consumer fails.
-- [AMQP connection](01-amqp-connection.md): the reconnect that flushes buffered emits.
+- [AMQP connection](01-amqp-connection.md): the reconnect that waiting emits need.
 - [`@spinajs/queue`](../queue/README.md): `QueueService.emit()`, `QueueJob`, `QueueEvent` and job deduplication.
 - [`@spinajs/util`](../util/README.md): `ResiliencePipelineBuilder` and its strategies.

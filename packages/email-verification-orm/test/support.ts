@@ -9,18 +9,17 @@ import '@spinajs/email-verification/register-schema';
 import { OrmEmailVerificationStore } from '../src/index.js';
 import { ENTRIES_TABLE, META_TABLE, SOURCES_TABLE, VERDICTS_TABLE } from '../src/tables.js';
 
-const DEFAULT_CONNECTION = 'email-verification-connection';
-let connectionName = DEFAULT_CONNECTION;
+const ALIAS = 'email-verification-connection';
 
 export class OrmStoreTestConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
     return {
-      emailVerification: { enabled: true, store: 'OrmEmailVerificationStore', orm: { connection: DEFAULT_CONNECTION } },
+      emailVerification: { enabled: true, store: 'OrmEmailVerificationStore' },
       db: {
         DefaultConnection: 'sqlite',
+        Aliases: { [ALIAS]: 'verification' },
         Connections: [
-          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: DEFAULT_CONNECTION },
-          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'other-connection' },
+          { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'verification' },
           { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
         ],
       },
@@ -44,8 +43,8 @@ export async function disposeStore(): Promise<void> {
   for (const t of OWNED) DI.uncache(t as never);
 }
 
-/** A fresh in-memory database with the migration applied on `connection`, and the store over it. */
-export async function bootStore(connection = DEFAULT_CONNECTION): Promise<OrmEmailVerificationStore> {
+/** Fresh in-memory databases with the migration applied on the one the alias names, and the store over it. */
+export async function bootStore(connection = 'verification'): Promise<OrmEmailVerificationStore> {
   await disposeStore();
   if (!registered) {
     DI.register(OrmStoreTestConfiguration).as(Configuration);
@@ -53,8 +52,7 @@ export async function bootStore(connection = DEFAULT_CONNECTION): Promise<OrmEma
     for (const b of await DI.resolve(Array.ofType(Bootstrapper))) await b.bootstrap();
     registered = true;
   }
-  (await DI.resolve(Configuration)).set('emailVerification.orm.connection', connection);
-  connectionName = connection;
+  (await DI.resolve(Configuration)).set('db.Aliases', { [ALIAS]: connection });
   const { orm } = await migrateTestDatabase();
   const store = await DI.resolve(OrmEmailVerificationStore);
   current = { orm, store };
@@ -62,7 +60,7 @@ export async function bootStore(connection = DEFAULT_CONNECTION): Promise<OrmEma
 }
 
 export async function driver(): Promise<OrmDriver> {
-  return (await DI.resolve(Orm)).Connections.get(connectionName)!;
+  return (await DI.resolve(Orm)).Connections.get(ALIAS)!;
 }
 
 export async function truncate(): Promise<void> {

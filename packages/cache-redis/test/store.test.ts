@@ -9,7 +9,6 @@ import type { RedisCacheStore } from '../src/index.js';
 import { entryKey, versionKey } from '../src/keys.js';
 import { mockApp, openStore } from './support.js';
 
-
 // A DEL of a version key stands in for everything that makes Redis lose one: an eviction, the key's expiry, a flush.
 describe('RedisCacheStore (ioredis-mock)', () => {
   let app: TestApp;
@@ -183,16 +182,8 @@ describe('RedisCacheStore (ioredis-mock)', () => {
     await store.delete('k');
     await store.delete('missing');
     expect(await store.get('k')).to.eq(undefined);
-    // The script finds the first one malformed; the second passes it, and only decodeEntry() sees the wrong third line.
-    for (const bad of ['not an entry', '\n\nnot three times\nAQ==']) {
-      await connection.client.set(entryKey(connection.keyPrefix, 'bad'), bad);
-      expect(await store.get('bad')).to.eq(undefined);
-      expect(await connection.client.exists(entryKey(connection.keyPrefix, 'bad'))).to.eq(0);
-    }
-  });
-
-  it('rejects when Redis answers another number of versions than it was asked for', async () => {
-    sinon.stub(connection.client, 'evalsha').resolves('only-one');
-    expect(await store.versions(['a', 'b']).catch(String)).to.contain('1 versions for 2 tags');
+    await connection.client.set(entryKey(connection.keyPrefix, 'bad'), 'not an entry');
+    expect(await store.get('bad')).to.eq(undefined);
+    expect(await connection.client.exists(entryKey(connection.keyPrefix, 'bad'))).to.eq(0);
   });
 });

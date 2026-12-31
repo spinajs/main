@@ -18,11 +18,17 @@ tracing files then fail through shared state, although each passes alone. Judge 
   row as published on it.
 - **Failure rules live in `decideDelivery` only.** A transport carries the decision out and never counts retries itself.
   A changed rule needs a case in `src/testing/conformance-delivery.ts`, which every transport runs.
+- **A transport settles the original only after the broker confirmed the copy** (a retry or a dead letter). The other
+  order loses the message when the send fails.
 - **A crash (`isCrash`) is not a failure.** It is rethrown, never recorded, retried or acked.
 - **Recognise errors by `Symbol.for` marker or by name, not only by `instanceof`** (`hooks.ts`, `redeliver.ts`,
   `delivery.ts`): a transport can load a second copy of this package.
 - **Wrap every `JobModel` query of the consume path in `tracked()`** and every handler call in `runAroundHandle()`.
   Tenancy and authorization work through them; a bare query reads another scope.
+- **`ConnectionLoop.lost()` counts only while the connection is up**: that is what keeps it at one redial for two close
+  events, and allows a new one for a drop in the same turn as the reconnect. So a transport checks that the connection is
+  still open and calls `up()` in one turn, with no `await` between: a close while it restores the subscriptions is not
+  counted. It reports only the current connection, and its `redial` calls `up()` before it resolves.
 - **Resolve hooks on every call** (`hook-runner.ts`), never once in `resolve()`: an app can register them later.
 - **The final `success` update in `consume()` stays outside the `try`.** Inside it, a failed write would count as a
   failed attempt of a job that succeeded.
@@ -37,6 +43,8 @@ tracing files then fail through shared state, although each passes alone. Judge 
 
 - **`QueueHeaders`, `decideDelivery` or a `QueueClient` member**: the AMQP, SQS and STOMP transports,
   `MemoryQueueClient`, the conformance cases, and docs pages 04, 11 and 13.
+- **`QueueSubscriptions` holds the subscribe and unsubscribe rules** of AMQP, SQS and STOMP.
+- **A `protected` member of a transport is extension API**: keep it in the member table of its "Extending" docs page.
 - **A new abstract member on `QueueClient` or `QueueService`** also breaks the subclasses in `authz-queue`, `scheduler`,
   `upload` and applications. Give it a default.
 - **A new fault point** is a new `FaultPointName` in `packages/durable/src/faults.ts`.

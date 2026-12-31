@@ -17,7 +17,7 @@ An application that uses `@spinajs/authn` or `@spinajs/authz` has the package al
 | [Types](#types) | `Principal`, `PrincipalRef`, `ResourceRef`, `Ceiling`, `AuthnFacts` |
 | [Constant principals](#constant-principals) | `SYSTEM` and `UNATTENDED`, for code that runs without a caller |
 | [Keys](#keys-and-comparison) | `principalKey()`, `parsePrincipalKey()`, `sameRef()`, `ceilingHash()` |
-| [Restrictions](#restrictions) | `principalRestrictions()`, `principalAuthority()`: what limits a principal, and a key that holds it |
+| [Restrictions](#restrictions) | `principalAuthority()`: the parts of a key that hold what limits a principal |
 | [Guards](#guards) | `isPrincipal()` and four more, to check a value that came from outside |
 
 ## Quick start
@@ -81,25 +81,7 @@ Both are frozen and recognised by identity: compare with `===`. A copy, or an ob
 
 A type and an id do not say everything about a caller: a scoped token, a delegated agent and an impersonated session can all be `user:42`.
 
-| Function | Answers |
-| --- | --- |
-| `principalRestrictions(principal)` | Which of `'ceiling'`, `'delegation'`, `'impersonation'` and `'companions'` the principal has; `[]` for none |
-| `principalAuthority(principal, delegateKey)` | The key of the principal and each of these restrictions, as the parts of your own key |
-
-Refuse a principal whose restrictions your code cannot carry. Without them it would act with more rights:
-
-```ts sample
-import { principalKey, principalRestrictions } from '@spinajs/principal';
-import type { Principal } from '@spinajs/principal';
-
-export function ownerOf(principal: Principal): string {
-  const restrictions = principalRestrictions(principal);
-  if (restrictions.length > 0) throw new Error(`cannot store a principal with ${restrictions.join(', ')}`);
-  return principalKey(principal);
-}
-```
-
-Use `principalAuthority()` for a key under which something is stored per caller. The second argument writes the principal a delegate acts for; pass your own function again:
+Use `principalAuthority()` for a key under which something is stored per caller. It returns the key of the principal, its ceiling, delegation, impersonator and companions, as the parts of your own key. The second argument writes the principal a delegate acts for; pass your own function again:
 
 ```ts sample
 import { principalAuthority } from '@spinajs/principal';
@@ -110,7 +92,7 @@ export function callerKey(principal: Principal): string {
 }
 ```
 
-`delegation` counts only with `onBehalfOf`, and an empty `companions` list is no restriction. The type `'link'` is not one either: a share link is recognised by its type.
+A part is `null` or `''` where the principal has no such restriction. `delegation` counts only with `onBehalfOf`, and an empty `companions` list counts as none. A share link has no part of its own: the type `'link'` is in its key.
 
 ## Guards
 
