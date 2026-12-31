@@ -30,14 +30,13 @@ export async function disposeStore(): Promise<void> {
 
 /**
  * The store over the shared fake table (or a real endpoint given in `aws.config`); `session` is merged over
- * `authn.session`, `prepare` sets the fake up before the boot.
+ * `authn.session`.
  */
-export async function bootStore({ aws, ...session }: { aws?: Record<string, unknown>; [key: string]: unknown } = {}, prepare?: () => void): Promise<DynamoDbSessionProvider> {
+export async function bootStore({ aws, ...session }: { aws?: Record<string, unknown>; [key: string]: unknown } = {}): Promise<DynamoDbSessionProvider> {
   await disposeStore();
   fake.around = undefined;
   fake.pageSize = 2;
   fake.sent.length = 0;
-  prepare?.();
 
   app = await createTestApp({
     bootstrap: false,
