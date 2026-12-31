@@ -10,7 +10,7 @@ export interface FinalizeOptions {
   siteOrigin: string;
 }
 
-const HOSTING_FILES = ["_headers", "_redirects", "robots.txt"] as const;
+const HOSTING_FILES = ["_headers", "robots.txt"] as const;
 
 export function parseMode(value: string | undefined): DeployMode {
   if (value === "production" || value === "preview") return value;
@@ -41,8 +41,8 @@ async function exists(path: string): Promise<boolean> {
 }
 
 export async function finalizeDist(options: FinalizeOptions): Promise<void> {
-  if (!(await exists(join(options.distDir, "index.html")))) {
-    throw new Error(`${options.distDir}/index.html is missing: build the site or copy the placeholder first`);
+  if (!(await exists(join(options.distDir, "docs", "index.html")))) {
+    throw new Error(`${options.distDir}/docs/index.html is missing: build the site or copy the placeholder first`);
   }
   for (const name of HOSTING_FILES) {
     const path = join(options.distDir, name);

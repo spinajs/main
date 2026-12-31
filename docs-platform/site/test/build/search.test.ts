@@ -248,7 +248,7 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('search window in the b
     const plain = await browser.newPage({ javaScriptEnabled: false });
     await plain.setContent(await readDist(fixture, '404.html'));
     const main = plain.locator('main');
-    expect(await main.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(['/', '/packages/', 'https://github.com/spinajs/main/issues/new']);
+    expect(await main.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(['/docs/', '/packages/', 'https://github.com/spinajs/main/issues/new']);
     expect(await main.innerText()).not.toMatch(/No page at|Best matches/);
     await plain.close();
   });

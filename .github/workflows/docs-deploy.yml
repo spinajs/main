@@ -105,8 +105,8 @@ jobs:
           DOCS_REQUIRE_PUBLIC_ORIGIN: ${{ github.event_name == 'push' && '1' || '' }}
         run: |
           if [ -f site/package.json ]; then npm run build --workspace site --if-present; fi
-          if [ ! -f site/dist/index.html ]; then
-            echo "::notice::the site build produced no dist/index.html, deploying the placeholder"
+          if [ ! -f site/dist/docs/index.html ]; then
+            echo "::notice::the site build produced no dist/docs/index.html, deploying the placeholder"
             mkdir -p site/dist
             cp -R deploy/placeholder/. site/dist/
           fi

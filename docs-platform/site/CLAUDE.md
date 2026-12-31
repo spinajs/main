@@ -35,7 +35,7 @@ part is missing, add it to the file that owns it:
 | `src/components/overrides/` | Replaced Starlight components. One that does not wrap the original names the Starlight version it replaces |
 | `src/components/MobileMenu.astro`, `SiteFooter.astro` | The top of the phone menu and the footer of the site. `overrides/PageFrame.astro` puts them on every page |
 | `src/components/VersionLabel.astro` | The version in the header and the phone menu |
-| `public/` | The favicon |
+| `public/` | The favicon, and `_redirects` for the host. The previews do not apply it |
 | `../model/src/page-template.ts` | Which template a page has |
 | `../model/src/markdown-conventions.ts` | The syntax of callouts, status lines, tabs and file trees, and their checks |
 
@@ -50,7 +50,7 @@ part is missing, add it to the file that owns it:
 | `Label` | The small line above a title. `Hero` and `Section` have it as `label` | A heading |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
 | `FilterRow` | Filtering a list that is on the page, one row per page. Mark the items with `data-filter`, several values with commas between them, groups with `data-filter-group`, a number that follows the filter with `data-filter-count="<id of the group>"`. A `<details>` around items is open while the filter is in use. `small` for an article | Search over pages |
-| `SearchButton` | Opening the search from the home or 404 page | Filtering a list |
+| `SearchButton` | Opening the search from the docs home or the 404 page | Filtering a list |
 | `Button` | An action, or a link that must look like one | Links in text |
 
 - The page `/parts/` shows all of them: `npm run preview:fixture -w @docs-platform/site`, or the screenshots with `-- --page parts`. It is
@@ -113,7 +113,7 @@ The package page: `src/markdown/remark-package-sections.ts` titles the command u
 `## Not in this package`. The facts go after `## Install`, or above the first section of a README without it. The version is the label
 `v4 (next)` until the release, then the number from `package.json`.
 
-The home page: `HomePage.astro` prints `docs/README.md` with `parseIndexPage` and `parseIndexGroups` of the model, from the Markdown and not from
+The docs home at `/docs/`: `HomePage.astro` prints `docs/README.md` with `parseIndexPage` and `parseIndexGroups` of the model, from the Markdown and not from
 the default slot. The lead is also the description for search engines. The table under `## Start here` gives the links below the
 search button, each `###` with a paragraph and a list there gives a card, and each other table whose first header is `Page` gives the cards after the
 areas. The band for AI agents comes from `docs/ai-agents.md`: headline, lead and the code block with the title `.mcp.json`; without

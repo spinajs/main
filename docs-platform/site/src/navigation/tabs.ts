@@ -1,4 +1,4 @@
-import { GENERAL_PACKAGE, routeOf, type DocFileInfo } from '@docs-platform/model/content-rules';
+import { GENERAL_PACKAGE, HOME_ID, routeOf, type DocFileInfo } from '@docs-platform/model/content-rules';
 import type { DocMeta } from '../content/doc-meta.ts';
 
 export type TabId = 'docs' | 'packages' | 'examples' | 'tooling' | 'whats-new';
@@ -50,7 +50,7 @@ export function scopeOf(page: Pick<DocMeta, 'sourcePath' | 'pageTemplate'>, tab:
 /** The tabs whose landing page is in `pageIds`, in reading order. `whatsNew` is the path of the What's new page to open. */
 export function visibleTabs(pageIds: ReadonlySet<string>, whatsNew: string | undefined): Tab[] {
   const landings: [TabId, string | undefined][] = [
-    ['docs', 'getting-started'],
+    ['docs', HOME_ID],
     ['packages', 'packages'],
     ['examples', 'examples'],
     ['tooling', 'tooling'],

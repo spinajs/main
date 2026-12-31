@@ -7,7 +7,7 @@ The SpinaJS documentation is published in three forms that coding agents (Claude
 | Form | Where | Best for |
 | --- | --- | --- |
 | `llms.txt` | `/llms.txt` on the docs site, with `/llms-full.txt` (everything) and one file per package | Pasting context into a chat, tools that follow the llms.txt convention |
-| Markdown per page | Any page URL with `.md` instead of the trailing slash, e.g. `/di/01-registering-services.md`; a package overview is `/<package>/README.md` | Fetching one page without HTML |
+| Markdown per page | Any page URL with `.md` instead of the trailing slash, e.g. `/di/01-registering-services.md`; a package overview is `/<package>/README.md`, the docs home `/README.md` | Fetching one page without HTML |
 | MCP server | The npm package `@spinajs/docs-mcp` | Agents that search, open sections and cite pages on their own |
 
 ## MCP server

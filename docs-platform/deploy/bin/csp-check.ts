@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 const { values } = parseArgs({
   options: {
     origin: { type: "string" },
-    page: { type: "string", multiple: true, default: ["/", "/di/01-registering-services/", "/di/05-child-containers/"] },
+    page: { type: "string", multiple: true, default: ["/docs/", "/di/01-registering-services/", "/di/05-child-containers/"] },
     query: { type: "string", default: "container" },
   },
 });

@@ -7,7 +7,7 @@ import { buildSite, createFixture, readDesignTree, readDist, removeFixture, type
 const ORIGIN = 'https://docs.test';
 const PLAYWRIGHT = process.env.DOCS_TEST_PLAYWRIGHT === '1';
 // One of each kind. /parts/ has every variant of the shared parts.
-const PAGES = ['/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/compiler/diagnostics/DI002/', '/integrations/', '/parts/', '/404.html'];
+const PAGES = ['/docs/', '/packages/', '/http/', '/http/02-controllers-and-routing/', '/http/recipes/', '/blocks/', '/whats-new-4.0/', '/examples/', '/tooling/', '/compiler/diagnostics/', '/compiler/diagnostics/DI002/', '/integrations/', '/parts/', '/404.html'];
 
 describe('pages of the design fixture', () => {
   let fixture: SiteFixture;
@@ -36,7 +36,7 @@ describe('pages of the design fixture', () => {
   it('marks the tab of the page', async () => {
     expect(current(examples)).toEqual(['/examples/']);
     expect(current(tooling)).toEqual(['/tooling/']);
-    expect(current(await readDist(fixture, 'integrations/index.html'))).toEqual(['/getting-started/']);
+    expect(current(await readDist(fixture, 'integrations/index.html'))).toEqual(['/docs/']);
   });
 
   it('makes a band of each H2 and links those of Tooling from the top', () => {
