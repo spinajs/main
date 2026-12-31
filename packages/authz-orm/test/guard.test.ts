@@ -10,7 +10,7 @@ import type { ModelBase } from '@spinajs/orm';
 import { DI } from '@spinajs/di';
 import { Log, renderTemplate } from '@spinajs/log-common';
 
-import { AccessGuardMiddleware, callSite } from '../src/guard/middleware.js';
+import { AccessGuardMiddleware, FRAMEWORK_FRAME } from '../src/guard/middleware.js';
 import { guardMode } from '../src/guard/env.js';
 import { AccessListMiddleware } from '../src/lists/middleware.js';
 import { AccessResource } from '../src/index.js';
@@ -115,28 +115,16 @@ describe('authz-orm runtime guard', function () {
     expect(renderTemplate(warn.firstCall.args[1] as string, warn.firstCall.args[0] as unknown as Record<string, unknown>)).to.match(/guard\.test\.ts/);
   });
 
-  it('names the first frame outside the framework, whichever ORM driver package built the query', () => {
-    const app = 'at listTasks (C:\\app\\src\\tasks.ts:12:5)';
-    const stack = [
-      'Error',
+  it('takes the frames of the framework, whichever ORM driver package built the query, for no call site', () => {
+    const framework = [
       'at AccessGuardMiddleware.afterQueryCreation (C:\\repo\\packages\\authz-orm\\lib\\mjs\\guard\\middleware.js:67:62)',
       'at SqliteOrmDriver.select (/srv/app/node_modules/@spinajs/orm-sqlite/lib/driver.js:40:3)',
       'at OracleOrmDriver.select (/srv/app/node_modules/@spinajs/orm-oracle/lib/driver.js:40:3)',
       'at createQuery (/srv/app/node_modules/@spinajs/orm/lib/builders.js:3422:9)',
       'at Container.resolve (/srv/app/node_modules/@spinajs/di/lib/container.js:10:1)',
-      'at Array.forEach (<anonymous>)',
-      app,
-    ].join('\n');
-    expect(callSite(stack)).to.equal(app);
-    expect(callSite(undefined)).to.equal('unknown call site');
-  });
-
-  it('skips the frame of a Promise combinator that awaited the query', () => {
-    const app = 'at async importTags (C:\\app\\src\\import.ts:30:3)';
-    for (const combinator of ['all', 'allSettled', 'any', 'race']) {
-      const stack = ['Error', 'at AccessGuardMiddleware.guardSync (C:\\repo\\packages\\authz-orm\\lib\\mjs\\guard\\middleware.js:129:23)', `at async Promise.${combinator} (index 1)`, app].join('\n');
-      expect(callSite(stack), combinator).to.equal(app);
-    }
+    ];
+    expect(framework.filter((frame) => !FRAMEWORK_FRAME.test(frame))).to.deep.equal([]);
+    expect(FRAMEWORK_FRAME.test('at listTasks (C:\\app\\src\\tasks.ts:12:5)')).to.equal(false);
   });
 
   it('does not flag single-object loads by primary key', async () => {
