@@ -32,6 +32,8 @@ export interface Server {
   /** What the client sends first; the server answers it, or greets an empty one. */
   readonly hello: Uint8Array;
   readonly connection: Record<string, unknown>;
+  /** Runs once before the suite, when the server answers. */
+  readonly prepare?: () => Promise<void>;
 }
 
 const env = (name: string, fallback: string): string => process.env[name] ?? fallback;
@@ -76,6 +78,23 @@ export const MYSQL: Server = {
   },
 };
 
+const LATIN1_DATABASE = 'cache_orm_latin1';
+
+/** The default of MySQL 5.7: a column that names no character set cannot hold every text. */
+export const MYSQL_LATIN1: Server = {
+  ...MYSQL,
+  label: 'MySQL with a latin1 database',
+  connection: { ...MYSQL.connection, Database: LATIN1_DATABASE },
+  prepare: async () => {
+    const app = await bootCacheApp({ db: serverDb(MYSQL) });
+    try {
+      await isoDriver().schema().createDatabase(LATIN1_DATABASE).ifNotExists().charset('latin1');
+    } finally {
+      await app.dispose();
+    }
+  },
+};
+
 /** The test models' sqlite connection stays the default; the server is the connection `iso`. */
 const serverDb = (server: Server): Record<string, unknown> => ({
   DefaultConnection: 'main',
@@ -109,7 +128,7 @@ export function onServer(server: Server, title: string, body: () => void): void 
     let app: TestApp | undefined;
 
     before(async function () {
-      if (await reachable(server)) return;
+      if (await reachable(server)) return server.prepare?.();
       if (server.required) throw new Error(`${server.label} at ${server.host}:${server.port} does not answer`);
       this.skip();
     });

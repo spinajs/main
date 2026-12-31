@@ -3,9 +3,9 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { CacheTagLog, CacheTagLog_2026_11_17_00_00_00 } from '../../src/index.js';
 import { appendForeign } from '../support/log.js';
-import { MYSQL, POSTGRES, isoDriver, onServer } from '../support/servers.js';
+import { MYSQL, MYSQL_LATIN1, POSTGRES, isoDriver, onServer } from '../support/servers.js';
 
-for (const server of [MYSQL, POSTGRES]) {
+for (const server of [MYSQL, MYSQL_LATIN1, POSTGRES]) {
   onServer(server, 'cache_tag_log', () => {
     const migration = new CacheTagLog_2026_11_17_00_00_00();
     let log: CacheTagLog;
@@ -42,6 +42,12 @@ for (const server of [MYSQL, POSTGRES]) {
 
       expect(await log.prune()).to.eq(1);
       expect(await tagsAfter(0)).to.deep.eq(['new']);
+    });
+
+    it('stores a tag with any character', async () => {
+      await log.append(isoDriver(), ['row:ward:łódź 東京 🏥'], 'here');
+
+      expect(await tagsAfter(0)).to.deep.eq(['row:ward:łódź 東京 🏥']);
     });
   });
 }
