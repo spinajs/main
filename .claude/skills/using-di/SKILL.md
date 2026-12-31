@@ -34,6 +34,8 @@ a container per tenant.
 - Code that needs the container, configuration, a log or another service is a method of a service and gets them by
   injection, not a loose function that calls `DI.get()` or takes the container. A loose function is pure and small; a
   helper of one class is a private method.
+- The default lifetime keeps the first instance and ignores the arguments of later resolves. A class resolved with
+  arguments needs `@NewInstance()` or `@PerInstanceCheck()`.
 - Keys are class names, so an injectable class needs a name that is unique across all packages: `BillingClock`, not
   `Clock`.
 - Inject the contract, not the default implementation. Otherwise a replacement does not reach your code.

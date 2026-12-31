@@ -6,7 +6,7 @@ import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Logger } from '@spinajs/log';
 import type { Log } from '@spinajs/log';
-import { CacheScope, CacheService, cache, cacheSettings } from '@spinajs/cache';
+import { CacheScope, CacheService } from '@spinajs/cache';
 import type { Cache, CacheLookup, CacheOptions } from '@spinajs/cache';
 import { BaseController, CacheControl, DataTransformer, IdempotencyScopePart, ParameterType, RouteMiddleware, RouteType, sendReply } from '@spinajs/http';
 import type { CapturedJsonReply, IActionLocalStoregeContext, IController, IRoute, IRouteInvocation, IRouteOutcome, IRouteParameter } from '@spinajs/http';
@@ -82,6 +82,9 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
   @Autoinject(Array.chainOf(ResponseCacheKeyPart))
   protected KeyParts!: ResponseCacheKeyPart[];
 
+  @Autoinject(CacheService)
+  protected Caches!: CacheService;
+
   @Logger('cache')
   protected Log!: Log;
 
@@ -142,11 +145,11 @@ export class ResponseCacheMiddleware extends RouteMiddleware {
       throw new InvalidArgument(`${String(route.Type).toUpperCase()} ${path}: @ResponseCache scope 'tenant' needs a tenant in the key: install @spinajs/tenancy-http, or register an IdempotencyScopePart or a CacheScope`);
     }
     this.refuseUnkeyedArguments(route, `${String(route.Type).toUpperCase()} ${path}`, controller);
-    const service = await this.Container.resolve(CacheService);
-    cacheSettings(service.config, this.options.cache);
+    // checked here: cache() refuses an unknown name only at the first request
+    this.Caches.settings(this.options.cache);
     this.routeMethod = String(route.Type).toUpperCase();
     this.namespace = responseCacheNamespace(String(route.Type), path);
-    this.replies = cache(this.options.cache, this.Container);
+    this.replies = this.Caches.cache(this.options.cache);
   }
 
   public async onAround(invocation: IRouteInvocation, proceed: () => Promise<IRouteOutcome>): Promise<void> {

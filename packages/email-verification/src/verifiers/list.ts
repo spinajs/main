@@ -1,11 +1,11 @@
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
+import { withTimeout } from '@spinajs/util';
 
 import { ADMIN_SOURCE, DomainVerifier, EmailVerificationStore, UNKNOWN } from '../contracts.js';
 import type { DomainVerdict, ListKind } from '../contracts.js';
 import { suffixes } from '../domain.js';
-import { withTimeout } from '../timeout.js';
 
 interface Snapshot {
   readonly version: string | null;

@@ -1,7 +1,7 @@
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import './register-schema.js';
 import { EmailVerificationStore, LIST_KINDS, type ListKind } from './contracts.js';

@@ -1,4 +1,4 @@
-import { AsyncService, Injectable, Singleton, type Constructor } from '@spinajs/di';
+import { AsyncService, getTypeName, Injectable, Singleton, type Constructor } from '@spinajs/di';
 import { parseDuration } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ListFromFiles, SCAN_GLOB } from '@spinajs/reflection';
@@ -65,6 +65,7 @@ export class WorkflowRegistry extends AsyncService {
   public async resolve(): Promise<void> {
     await this.WorkflowFiles;
     const byKey = new Map<string, RegisteredWorkflow>();
+    const byClassName = new Map<string, RegisteredWorkflow>();
     for (const d of DECLARATIONS) {
       const w = normalize(d);
       const key = `${w.name}@${w.version}`;
@@ -73,6 +74,16 @@ export class WorkflowRegistry extends AsyncService {
         throw new DuplicateWorkflowDefinition(w.name, w.version, existing.target.name, w.target.name);
       }
       byKey.set(key, w);
+
+      // The container knows a class by its name: of two with one name, the one resolved first would run for both.
+      const className = getTypeName(w.target);
+      const namesake = byClassName.get(className);
+      if (namesake && namesake.target !== w.target) {
+        throw new InvalidArgument(
+          `workflow '${w.name}' version ${w.version}: its class has the name of another class, ${className} of '${namesake.name}' version ${namesake.version}; rename one of the two classes`,
+        );
+      }
+      byClassName.set(className, w);
     }
     this.byKey = byKey;
     await super.resolve();

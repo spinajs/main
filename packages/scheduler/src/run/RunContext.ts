@@ -1,6 +1,6 @@
 import { trace } from '@opentelemetry/api';
 import { InvalidArgument, InvalidOperation, isCrash } from '@spinajs/exceptions';
-import type { Log, LogVariables } from '@spinajs/log-common';
+import type { Log } from '@spinajs/log-common';
 import { SpinaAttr, markSpanErrorType, withSpan } from '@spinajs/tracing';
 import type {
   RunEventPayload,
@@ -407,13 +407,15 @@ export class RunContext {
   }
 
   protected createLogger(): RunLogger {
-    // LogVariables also types the per-line built-ins (level, message, ...), which the logger fills itself
-    const vars = { runId: this.runId, schedule: this.schedule, attempt: this.attempt } as unknown as LogVariables;
-    const base = this.init.log.child('SCHEDULER', vars);
     const write = (level: RunLogLevel, message: string, data?: unknown) => {
-      const fields: Record<string, unknown> = { step: this.currentStepName };
+      const fields: Record<string, unknown> = {
+        runId: this.runId,
+        schedule: this.schedule,
+        attempt: this.attempt,
+        step: this.currentStepName,
+      };
       if (data !== undefined) fields.data = data;
-      base[level](fields, message);
+      this.init.log[level](fields, message);
       if (level === 'trace' || level === 'debug') return;
       const json = data === undefined ? null : safeJson(data);
       void this.emit({

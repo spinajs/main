@@ -48,6 +48,8 @@ export class NotesController extends BaseController {
 
 When the route is open on purpose (a login, a health check, a webhook), say so and why with `@Public('reason')` instead. `@Public` adds no check at run time.
 
+A decorator of your own that returns `Policy(…)` is not read as a guard. Write `@Policy(YourPolicy, …)` on the route.
+
 ## Output
 
 ```text
