@@ -12,22 +12,25 @@ Without the key the bus takes the only registered transport that leaves the proc
 
 The check runs when the bus is created. `MessageBusBootstrapper` creates it with the configuration, so import every transport in the entry file, before `DI.resolve(Configuration)`. The `spinajs` bin does not run that file: list a module that imports the transport in `system.cli.imports` too, or every command stops. In an application that does not [run the bootstrappers](../di/10-service-lifecycle.md#who-runs-bootstrappers) the first service that uses the bus fails instead.
 
-[`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) of `@spinajs/cache-orm` sends the messages through the database.
-
-[`RedisMessageTransport`](../cache-redis/02-message-transport.md) of `@spinajs/cache-redis` sends the messages over Redis pub/sub. Importing either package registers its transport.
-
 ```ts
 export default {
   messageBus: { transport: 'WorkerTransport' },
 };
 ```
 
-Which one to name when both packages are installed:
+## Shipped transports
 
-| Application | Transport | What it gives |
-| --- | --- | --- |
-| With `@Cacheable` models | `DbMessageTransport` | A message is saved with the transaction that sent it. The others hear it within `cache.orm.tagLog.pollMs` |
-| Without them | `RedisMessageTransport` | The others hear it in milliseconds. One sent while a process is disconnected does not reach it; the process then starts fresh |
+Importing the package registers its transport.
+
+| Transport | Package | Other processes hear a message | Inside a transaction | After a broken connection |
+| --- | --- | --- | --- | --- |
+| `InProcessTransport` | `@spinajs/message-bus` | never | sent to nobody | nothing to lose |
+| [`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) | `@spinajs/cache-orm` | at their next poll, `cache.orm.tagLog.pollMs` (1 second) | saved with the transaction on its connection, gone after a rollback | the process reads the messages it has not read yet; no gap |
+| [`RedisMessageTransport`](../cache-redis/02-message-transport.md) | `@spinajs/cache-redis` | within milliseconds | sent at once, a rollback does not take it back | the messages sent meanwhile are lost; the process gets a [gap](01-publish-and-listen.md#gaps) and starts fresh |
+
+With both packages installed, name `DbMessageTransport` when the application has `@Cacheable` models: the message of a write is then saved in the transaction of the write. Without such models, name `RedisMessageTransport`.
+
+`DbMessageTransport` needs the table `cache_tag_log`. Without it a message stays in its process, with one warning. A message can also be missed, without a gap, when its transaction stays open longer than `cache.orm.tagLog.lagWindowMs` (30 seconds) after the publish.
 
 ## Services and extension points
 

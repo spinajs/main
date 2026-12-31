@@ -15,7 +15,7 @@ Protected methods to override:
 
 | Method | Override it to |
 | --- | --- |
-| `clientOptions()` | Change the options before the client is built. The default is a copy of `Options` |
+| `clientOptions()` | Change the options before the client is built, for example to add a `retryStrategy`. The default is a copy of `Options`. In a subclass of a shipped connection start from `super.clientOptions()` |
 | `createClient(url, options)` | Return another client, for example `ioredis-mock` in a test |
 | `reportOutage(error, outage)` | Log an outage in another way: `@spinajs/cache-redis` logs a warning, because a cache without Redis only misses. The default logs an error, `Redis connection error` |
 

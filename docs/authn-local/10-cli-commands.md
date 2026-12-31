@@ -78,7 +78,7 @@ spinajs authn:password agent.kowalska@acme.com --generate
 
 ### Expire old passwords nightly
 
-```sh
+```text
 # crontab: 02:30 every day
 30 2 * * * cd /srv/acme && npx spinajs authn:password-expire
 ```

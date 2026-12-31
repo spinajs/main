@@ -10,9 +10,10 @@ With `@spinajs/cache-orm` installed the tags of a write travel through the table
   between the two, or the append fails, other processes keep their entries until the TTL. Put the write in a
   transaction when that matters.
 - The writing process applies the tags to its caches right after the commit, before the write returns.
-- Every process tails the log of every connection declared in the configuration, every `cache.orm.tagLog.pollMs`
-  (default 1000), and applies what other processes appended. Another replica is stale for at most one poll. The tail
-  reads the primary. A failed poll is counted (`cache.error`, `op: 'poll'`) and retried on the next poll.
+- Every process that uses a cache or the message bus tails the log of every connection declared in the configuration,
+  every `cache.orm.tagLog.pollMs` (default 1000), and applies what other processes appended.
+  Another replica is stale for at most one poll. The tail reads the primary. A failed poll is counted (`cache.error`,
+  `op: 'poll'`) and retried on the next poll.
 - `cache().invalidate(tags)` outside a write is a [message](#messages-of-the-message-bus), logged on
   `cache.orm.tagLog.connection` (default `default`). Inside a transaction on another connection it is not part of that
   transaction: it is logged and applied at once, and a rollback does not undo it.
@@ -20,6 +21,16 @@ With `@spinajs/cache-orm` installed the tags of a write travel through the table
   `db.DefaultConnection` is set. With another name an invalidation outside a write reaches this process only: it is
   counted (`messageBus.publishFailed`) and a warning lists the known names. Reads work, and so do writes, which log
   their tags on their own connection. An application without an ORM needs no name.
+
+## When a process starts to read
+
+The tail starts when something in the process first listens on the [message bus](../message-bus/README.md). `CacheService`
+does when it resolves, so the first cached read, the first write to a cacheable table or the first
+published message starts it. A process that does none of these does not poll.
+
+A new tail does not read the whole log. It starts after the rows created more than `cache.orm.tagLog.lagWindowMs` before
+its start and applies the rest: a process that just started has no older entries in its memory. The start counts, not the
+first poll, so what others append in between is not lost.
 
 ## Connections added at run time
 
@@ -46,9 +57,26 @@ export class CacheTagLogReports_2026_11_17_00_00_01 extends CacheTagLog_2026_11_
 | Column | Type | Meaning |
 |---|---|---|
 | `seq` | bigint, auto-increment, primary key | the order the tail reads in |
-| `tag` | text | one tag of the message |
+| `tag` | text, [case and accents kept apart](#the-character-set-of-tag) | one tag of the message |
 | `origin` | string, 32 characters | the process that wrote the row, so that it skips its own |
 | `created_at` | bigint | when it was written, in milliseconds since 1970 by the clock of the writer; indexed for the clean-up |
+
+### The character set of `tag`
+
+A tag holds the values your rows hold, so the column takes every character and folds none. The migration declares it with
+`exact()`, and the database default does not matter:
+
+| Database | Column `tag` |
+|---|---|
+| MySQL | character set `utf8mb4`, collation `utf8mb4_bin`, also in a `latin1` database |
+| SQL Server | `nvarchar(max)` with collation `Latin1_General_100_BIN2` |
+| Postgres | collation `C`; the characters are those of the database encoding, so use `UTF8` |
+| SQLite | no collation of its own; SQLite compares text byte for byte by default |
+
+A table you create by hand needs the same: a `tag` column that refuses a character fails the insert, and with it the
+transaction of the write.
+
+### Without the table
 
 Without the table from the start (the migration was not run), writes still succeed and still invalidate this process's
 caches; other processes keep their entries until the TTL, and a warning names the connection (the tail does not warn

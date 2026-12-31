@@ -1,13 +1,13 @@
 # Extending the session store
 
-Every part of the database session store can be swapped or extended without forking the package: the store class behind the `SessionProvider` token, the expiration strategy it calls, the connection its model and migration use, migrations of the table, and its log output.
+Every part of the database session store can be swapped or extended without forking the package: the store class behind the `SessionProvider` token, the expiration strategy it calls, the connection its model and migrations use, migrations of the table, and its log output.
 
 ## How it works
 
 1. At import, `@Injectable(SessionProvider)` registers each store class under `SessionProvider` and under its own type. `DbSessionStore`, `MemorySessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` and your subclasses all sit side by side.
 2. When `DefaultSessionIssuer` is built, `@AutoinjectService('authn.session', SessionProvider)` reads `authn.session.service` and picks the registered class whose **class name** equals that value. The container builds it once (singleton) and calls its `resolve()`.
 3. The store's base class, `SessionProvider`, gets its expiration strategy the same way: `@AutoinjectService('authn.session.expiration', SessionExpirationProvider)` picks the class named by `authn.session.expiration.service`.
-4. `DbSession` and the migration find their database through the ORM connection name `session-provider-connection`.
+4. `DbSession` and the migrations find their database through the ORM connection name `session-provider-connection`.
 
 A replacement class must be imported, so that its decorator runs, before the container builds `DefaultSessionIssuer`. Import it from your application's entry module.
 
@@ -16,7 +16,7 @@ A replacement class must be imported, so that its decorator runs, before the con
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider`, singleton, by class name from `authn.session.service` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore` (`@spinajs/session-provider-redis`), `DynamoDbSessionProvider` (`@spinajs/session-provider-dynamodb`) | Name another store in config, or subclass `DbSessionStore` with `@Injectable(SessionProvider)` and name the subclass. |
-| `DbSessionStore` hooks | protected members of the class | the shipped bodies | | Override `cleanupExpired()`, `toSession()`, `matching()`, `resolve()` / `dispose()`, or `CleanupInterval`. |
+| `DbSessionStore` hooks | protected members of the class | the shipped bodies | | Override `cleanupExpired()`, `toSession()`, `matching()`, `resolve()` / `dispose()`, `CleanupInterval` or `CleanupBatch`. |
 | Expiration strategy | `SessionExpirationProvider`, singleton, by class name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | `@Injectable(SessionExpirationProvider)` on your class, then name it in config. |
 | Connection binding | ORM connection name `session-provider-connection` | none | any configured connection | `db.Aliases`, or a connection with that `Name`. |
 | Table migrations | `@Migration('session-provider-connection')`, registered in DI at import | the four [shipped migrations](02-session-table-and-migrations.md#the-migrations) | | Add your own migration on the same connection name, with a later timestamp. |
@@ -32,9 +32,9 @@ Subclass when the storage stays `user_sessions` but one behaviour changes. The m
 | `toSession(row)` | build the `ISession` differently, for example from extra columns. Call `super.toSession(row)` and pass its `null` on; it gives a damaged row an `Expiration` that has passed, keep that. |
 | `matching(subject, includeImpersonations)` | change which sessions `listBySubject()` answers. `deleteBySubject()` does not use it: override that method to end more sessions. |
 | `resolve()` / `dispose()` | start or stop extra work. Call `super` to keep the sweep timer. |
-| `CleanupInterval` | fix the sweep period in code instead of config; `0` starts no timer. |
+| `CleanupInterval`, `CleanupBatch` | read the sweep period or batch size from a key of your own: declare the property again with your `@Config('<key>')`. Assigning a value throws, because `@Config` gives the property a getter only. |
 
-The public storage methods (`restore`, `save`, `touch`, `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `listBySubject`) carry the security rules of the session contract: update-only `touch`, fail-closed `State`, exact revocation counts. Wrap them with `super` calls rather than rewriting them.
+The public storage methods (`restore`, `save`, `touch`, `delete`, `deleteBySubject`, `deleteByExternalKey`, `deleteByTenant`, `listBySubject`) carry the security rules of the session contract: update-only `touch`, fail-closed `State`, exact revocation counts. Wrap them with `super` calls rather than rewriting them. After you change one, run the [conformance suite](../authn-session/05-writing-a-session-store.md#test-the-store) of all stores against your subclass.
 
 ```ts sample
 import { Config } from '@spinajs/configuration';
@@ -143,7 +143,7 @@ export const expirationConfig = {
 
 ### Connection binding
 
-`DbSession` and the migration name the connection `session-provider-connection`. Point it at the application database with `db.Aliases`, or give a connection that name. `user_sessions` has no foreign key, so a separate database needs no other table.
+`DbSession` and the migrations name the connection `session-provider-connection`. Point it at the application database with `db.Aliases`, or give a connection that name. `user_sessions` has no foreign key, so a separate database needs no other table.
 
 ```ts sample
 import { FrameworkConfiguration } from '@spinajs/configuration';
@@ -176,7 +176,7 @@ export class SessionTestConfiguration extends FrameworkConfiguration {
 }
 ```
 
-The migration does not check the driver name: a driver subclass registered under its own name runs it as its parent does, and each driver maps the column types its own way; see [Session table and migrations](02-session-table-and-migrations.md#user_sessions).
+The migrations do not check the driver name: a driver subclass registered under its own name runs them as its parent does, and each driver maps the column types its own way; see [Session table and migrations](02-session-table-and-migrations.md#user_sessions).
 
 ### Extra migrations
 

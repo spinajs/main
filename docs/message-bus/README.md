@@ -53,9 +53,11 @@ Without a transport package the message stays in the process. See [Transports](0
 
 ## Not in this package
 
-No queue: a message is not stored, not retried and not answered. A process that is down misses it and starts fresh. For work that must be done once, use [`@spinajs/queue`](../queue/README.md).
+No queue: a message is not kept for a process that is down, not sent again after a refusal, and not answered. A process that was down starts fresh. For work that must be done once, use [`@spinajs/queue`](../queue/README.md).
 
 ## Related packages
 
 - [`@spinajs/cache`](../cache/README.md): named caches. An invalidation is a message on this bus, and every cache listens to it.
+- [`@spinajs/cache-orm`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) and [`@spinajs/cache-redis`](../cache-redis/02-message-transport.md): the transports that reach other processes.
+- [`@spinajs/authn-cache`](../authn-cache/README.md), [`@spinajs/authz-cache`](../authz-cache/README.md) and [`@spinajs/tenancy-cache`](../tenancy-cache/README.md#tenant-changes-on-every-process): send revoked credentials, access changes and tenant changes over this bus.
 - [`@spinajs/queue`](../queue/README.md): jobs and events that must not be lost.

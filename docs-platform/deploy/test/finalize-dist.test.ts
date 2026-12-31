@@ -12,8 +12,8 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "dh-finalize-"));
   dist = join(root, "dist");
   headersFile = join(root, "_headers");
-  await mkdir(dist);
-  await writeFile(join(dist, "index.html"), "<h1>docs</h1>");
+  await mkdir(join(dist, "docs"), { recursive: true });
+  await writeFile(join(dist, "docs", "index.html"), "<h1>docs</h1>");
   await writeFile(headersFile, "/*.md\n  Content-Type: text/markdown; charset=utf-8\n");
 });
 
@@ -42,11 +42,11 @@ describe("finalizeDist", () => {
     ).rejects.toThrow(/robots\.txt must not come from the site build/);
   });
 
-  it("refuses a dist without index.html", async () => {
-    await rm(join(dist, "index.html"));
+  it("refuses a dist without the docs home", async () => {
+    await rm(join(dist, "docs", "index.html"));
     await expect(
       finalizeDist({ distDir: dist, headersFile, mode: "production", siteOrigin: "https://docs.example.com" }),
-    ).rejects.toThrow(/index\.html is missing/);
+    ).rejects.toThrow(/docs\/index\.html is missing/);
   });
 });
 

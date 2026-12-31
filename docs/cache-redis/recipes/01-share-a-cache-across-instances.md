@@ -75,8 +75,8 @@ export async function renameProduct(id: string, name: string): Promise<void> {
 - **One read, one round trip.** A read is one Lua script: it loads the entry, compares the tag versions the entry was stored with to the current ones in Redis, and deletes the entry when one moved or is gone.
 - **Invalidation is shared state.** `invalidate(tags)` gives each tag a new version in Redis. Every process reads the same versions, so the bump is seen everywhere at once, also when the process that invalidates never read the cache.
 - **What Redis holds.** `<keyPrefix>e:<key>` holds one entry and expires after `ttl + swr`, at most `cache.maxTtl`. `<keyPrefix>v:<tag>` holds a tag's version. Values are base64 text, about a third larger than their bytes.
-- **A lost version is a miss.** When Redis evicts or forgets a version key, every entry holding the old version is a miss and the tag gets a new token. A memory limit (`maxmemory`) with any eviction policy costs misses, never old values.
-- **The connection is the package's own.** `cache.redis` opens one connection per container; the session and email-verification packages keep theirs. Every key except `url` and `keyPrefix` is passed to ioredis (`host`, `port`, `password`, `db`, `tls`, `sentinels`, ...).
+- **A lost version is a miss.** When Redis evicts or forgets a version key, every entry holding the old version is a miss and the tag gets a new token. So an eviction under `maxmemory` costs misses, never old values. With `noeviction` a full Redis refuses invalidations instead, see [One Redis for the cache and the sessions](../README.md#one-redis-for-the-cache-and-the-sessions).
+- **The connection is the package's own.** `cache.redis` opens one connection per container, and a second one to listen for messages; the session and email-verification packages keep theirs. Every key except `url` and `keyPrefix` is passed to ioredis (`host`, `port`, `password`, `db`, `tls`, `sentinels`, ...).
 
 See [What is stored](../README.md#what-is-stored) for the full rules.
 

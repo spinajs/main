@@ -100,13 +100,13 @@ The full flow, the redaction of the endpoint in log lines and the behaviour of a
 
 - **Endpoint from the environment.** Leave out `otel.endpoint` and `otel.metrics.endpoint` and set the standard variable; the exporters add `/v1/traces` and `/v1/metrics` to it. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` set one signal each, path included.
 
-```sh
+```dotenv
 OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4318"
 ```
 
 - **A hosted backend with an API key.** Put the key in the exporter's environment variables, never in the endpoint URL: userinfo and a query string in the URL are not sent.
 
-```sh
+```dotenv
 OTEL_EXPORTER_OTLP_TRACES_HEADERS="authorization=Bearer <your-ingest-token>"
 OTEL_EXPORTER_OTLP_METRICS_HEADERS="authorization=Bearer <your-ingest-token>"
 ```

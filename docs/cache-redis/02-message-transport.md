@@ -1,6 +1,6 @@
 # Messages of the message bus
 
-`RedisMessageTransport` carries the messages of [`@spinajs/message-bus`](../message-bus/README.md) over Redis pub/sub. The other processes hear a message within milliseconds. It uses the connection settings in `cache.redis`.
+`RedisMessageTransport` carries the messages of [`@spinajs/message-bus`](../message-bus/README.md) over Redis pub/sub. The other processes hear a message within milliseconds. It uses the connection settings in `cache.redis`. No cache has to keep its values in Redis.
 
 The bus uses it once this package is imported.
 
@@ -12,8 +12,8 @@ With a second transport package installed, such as `@spinajs/cache-orm`, name th
 
 ## How it works
 
-1. `MessageBus.publish(tags)` sends the message with `PUBLISH` to the channel `<keyPrefix>messages`.
-2. Every process with a subscriber on the bus listens on a second Redis connection, which only does that.
+1. `MessageBus.publish(tags)` sends the message with `PUBLISH` to the channel `<keyPrefix>messages`, on the connection of the cache stores (`RedisCacheConnection`).
+2. Every process with a subscriber on the bus listens on a second Redis connection, which only does that. It has the same options and closes with the first.
 3. After a break the connection opens again, and the transport subscribes again. Once Redis confirmed that, it reports one gap, and the listeners of the bus start fresh.
 
 ## Important behaviour

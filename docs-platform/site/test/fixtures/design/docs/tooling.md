@@ -1,5 +1,7 @@
 # Tooling
 
+**Tools around the framework. Open source, installed with npm.**
+
 Everything around your code: the command line, the checks and the generators. All of them read one file, `app.manifest.json`.
 
 ```sh
@@ -27,6 +29,8 @@ Both read `app.manifest.json`, so run `npx spinajs build` first.
 | [OpenAPI](http/02-controllers-and-routing.md) | An OpenAPI 3.1 document of the routes | `npx spinajs generate:openapi` | `openapi`, `cli` |
 
 ## In CI
+
+**Catch it in the pull request.**
 
 On each pull request this workflow compiles the app and checks the wiring:
 
