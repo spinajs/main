@@ -3,7 +3,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { Redis, RedisOptions } from 'ioredis';
 import RedisMock from 'ioredis-mock';
-import { RedisCacheConnection } from '../src/index.js';
+import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
 
 export const HOUR = 3_600_000;
 
@@ -29,6 +29,13 @@ export async function mockApp(cache: Record<string, unknown> = {}): Promise<Test
     config: { cache: { ttlJitter: 0, ...cache } },
     register: (container) => container.register(MockRedisCacheConnection).as(RedisCacheConnection),
   });
+}
+
+/** A store as a cache gets it; two of one app stand in for two processes on one Redis. */
+export async function openStore(app: TestApp, maxTtlMs = HOUR): Promise<RedisCacheStore> {
+  const store = await app.resolve(RedisCacheStore);
+  await store.configure({ maxTtlMs });
+  return store;
 }
 
 export const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));

@@ -2,13 +2,13 @@ import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
 import { TeamService } from '@spinajs/teams';
 import '../schemas/provider.js';
 import { TeamsRateLimit } from '../rate-limits.js';
 
 import { done } from '../http/answers.js';
-import { guarded } from '../http/errors.js';
+import { teamsErrorResponse } from '../http/errors.js';
 import { PARENT_TEAM, TEAM } from '../http/refs.js';
 import { definedOnly, pageOf, pageQuery, sizeQuery } from '../http/request.js';
 import { parseUser } from '../http/subjects.js';
@@ -20,6 +20,7 @@ import { CreateTeamBody, MoveTeamBody, TransferTeamBody, UpdateTeamBody } from '
  * @tags Teams
  */
 @BasePath('teams')
+@OnError(Error, teamsErrorResponse, { stages: ['action'] })
 export class TeamsController extends BaseController {
   @Autoinject(TeamService)
   protected Teams: TeamService;
@@ -39,11 +40,9 @@ export class TeamsController extends BaseController {
   @Get('/')
   @Access('team:read')
   public async list(@CurrentPrincipal() caller: Principal, @Query({ type: 'string', minLength: 1 }) parentId?: string, @Query() root?: boolean, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return guarded(async () => {
-      if (root && parentId !== undefined) throw new InvalidArgument('root and parentId exclude each other', 'root');
-      const parent = root ? { parentId: null } : parentId !== undefined ? { parentId } : {};
-      return new Ok(await this.Teams.listTeams(caller, { ...parent, page: pageOf(page, size) }));
-    });
+    if (root && parentId !== undefined) throw new InvalidArgument('root and parentId exclude each other', 'root');
+    const parent = root ? { parentId: null } : parentId !== undefined ? { parentId } : {};
+    return new Ok(await this.Teams.listTeams(caller, { ...parent, page: pageOf(page, size) }));
   }
 
   /**
@@ -60,7 +59,7 @@ export class TeamsController extends BaseController {
   @TeamsRateLimit('create')
   @Access('team:create', { resource: PARENT_TEAM })
   public async create(@CurrentPrincipal() caller: Principal, @Body() body: CreateTeamBody) {
-    return guarded(async () => new Ok(await this.Teams.createTeam(caller, definedOnly({ slug: body.slug, name: body.name, description: body.description, parentId: body.parentId }))));
+    return new Ok(await this.Teams.createTeam(caller, definedOnly({ slug: body.slug, name: body.name, description: body.description, parentId: body.parentId })));
   }
 
   /**
@@ -74,7 +73,7 @@ export class TeamsController extends BaseController {
   @Get(':team')
   @Access('team:read', { resource: TEAM })
   public async get(@CurrentPrincipal() caller: Principal, @Param() team: string) {
-    return guarded(async () => new Ok(await this.Teams.getTeam(caller, team)));
+    return new Ok(await this.Teams.getTeam(caller, team));
   }
 
   /**
@@ -91,7 +90,7 @@ export class TeamsController extends BaseController {
   @Patch(':team')
   @Access('team:update', { resource: TEAM })
   public async update(@CurrentPrincipal() caller: Principal, @Param() team: string, @Body() body: UpdateTeamBody) {
-    return guarded(async () => new Ok(await this.Teams.updateTeam(caller, team, definedOnly({ slug: body.slug, name: body.name, description: body.description }))));
+    return new Ok(await this.Teams.updateTeam(caller, team, definedOnly({ slug: body.slug, name: body.name, description: body.description })));
   }
 
   /**
@@ -106,10 +105,8 @@ export class TeamsController extends BaseController {
   @Del(':team')
   @Access('team:delete', { resource: TEAM })
   public async remove(@CurrentPrincipal() caller: Principal, @Param() team: string) {
-    return guarded(async () => {
-      await this.Teams.deleteTeam(caller, team);
-      return done();
-    });
+    await this.Teams.deleteTeam(caller, team);
+    return done();
   }
 
   /**
@@ -125,7 +122,7 @@ export class TeamsController extends BaseController {
   @Post(':team/restore')
   @Access('team:delete', { resource: TEAM })
   public async restore(@CurrentPrincipal() caller: Principal, @Param() team: string) {
-    return guarded(async () => new Ok(await this.Teams.restoreTeam(caller, team)));
+    return new Ok(await this.Teams.restoreTeam(caller, team));
   }
 
   /**
@@ -140,7 +137,7 @@ export class TeamsController extends BaseController {
   @Post(':team/archive')
   @Access('team:archive', { resource: TEAM })
   public async archive(@CurrentPrincipal() caller: Principal, @Param() team: string) {
-    return guarded(async () => new Ok(await this.Teams.archiveTeam(caller, team)));
+    return new Ok(await this.Teams.archiveTeam(caller, team));
   }
 
   /**
@@ -154,7 +151,7 @@ export class TeamsController extends BaseController {
   @Post(':team/unarchive')
   @Access('team:archive', { resource: TEAM })
   public async unarchive(@CurrentPrincipal() caller: Principal, @Param() team: string) {
-    return guarded(async () => new Ok(await this.Teams.unarchiveTeam(caller, team)));
+    return new Ok(await this.Teams.unarchiveTeam(caller, team));
   }
 
   /**
@@ -170,7 +167,7 @@ export class TeamsController extends BaseController {
   @Post(':team/move')
   @Access('team:update', { resource: TEAM })
   public async move(@CurrentPrincipal() caller: Principal, @Param() team: string, @Body() body: MoveTeamBody) {
-    return guarded(async () => new Ok(await this.Teams.moveTeam(caller, team, body.parentId)));
+    return new Ok(await this.Teams.moveTeam(caller, team, body.parentId));
   }
 
   /**
@@ -186,9 +183,7 @@ export class TeamsController extends BaseController {
   @Post(':team/transfer')
   @Access('team:ownership.transfer', { resource: TEAM })
   public async transfer(@CurrentPrincipal() caller: Principal, @Param() team: string, @Body() body: TransferTeamBody) {
-    return guarded(async () => {
-      await this.Teams.transferOwnership(caller, team, parseUser(body.to, 'to'), definedOnly({ keepAs: body.keepAs }));
-      return done();
-    });
+    await this.Teams.transferOwnership(caller, team, parseUser(body.to, 'to'), definedOnly({ keepAs: body.keepAs }));
+    return done();
   }
 }

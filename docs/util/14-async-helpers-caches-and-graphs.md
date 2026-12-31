@@ -12,6 +12,7 @@ Building blocks for services that load things lazily, cache them, serialise work
 | `KeyedMutex<K>` | `runExclusive(key, fn)` runs tasks one at a time per key, in call order. A failed task does not block the next; idle keys are forgotten (`size`) |
 | `TaskTracker` | `defer(work)` runs `work` on a later turn of the event loop; its error goes to the `onError` passed to the constructor (default `console.error`). `drain()` waits for everything deferred so far, including work deferred while draining |
 | `settleWithin(p, ms)` | Waits at most `ms` for `p` and never rejects. It resolves to a `SettledWithin<T>`: `{ status: 'fulfilled', value }`, `{ status: 'rejected', reason }` (with `brokenThenable: true` when `then()` itself threw) or `{ status: 'timeout' }` |
+| `MAX_TIMER_MS` | The longest delay a Node timer takes, 2^31 - 1 ms (about 24.8 days); a longer one runs after 1 ms. Use it as the `maximum` of a millisecond key in a configuration schema, or to cap a computed delay |
 | `Deadline` | One time limit shared by several steps. `new Deadline(ms)` starts the timer; `race(work)` answers `work`'s result or `Deadline.EXPIRED`; `expired` tells whether the limit passed; `clear()` stops the timer |
 
 `memoizeAsync` and `singleFlight` take a `PromiseMap<K, V>`: any object with `get`, `set` and `delete`, so a `Map`, a `BoundedMap` or an `LruTtlCache` can hold the promises.

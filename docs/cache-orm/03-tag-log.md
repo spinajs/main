@@ -27,15 +27,8 @@ opens per tenant in schema mode. A write there is logged in its transaction like
 with the schemas of its base connection, so the row lands in the log of the base connection, and other processes read it
 there.
 
-A run-time connection to a separate database is different: nobody reads or prunes the log there, so other processes keep
-their entries until the TTL, and no warning says so.
-
-- For a few such connections with fixed names, name each one on its cacheable models (`@Connection('reports')`). A
-  connection that a cacheable model or `cache.orm.tagLog.connection` names is read and pruned. Every poll uses it, so it
-  stays open: with `idleCloseMs` longer than `pollMs` it never closes as idle.
-- An application that adds a database per tenant by itself cannot name them all. Set `cache.bus` to a bus that does not
-  depend on the connection, such as [`RedisTagBus`](../cache-redis/01-tag-bus.md): it publishes after the commit,
-  whichever connection wrote, and appends nothing to a log. [Its guarantees](04-guarantees.md) are those of a pub/sub bus.
+A run-time connection to another database is not read or pruned: declare it in `db.Connections`, or set `cache.bus` to a
+bus that does not depend on the connection, such as [`RedisTagBus`](../cache-redis/01-tag-bus.md).
 
 ## The migration
 
@@ -55,8 +48,9 @@ the insert fails inside a transaction, the transaction fails with `CacheTagLogWr
 an invalidation never lets its write commit without it. Outside a transaction the write has committed already; the
 failure is counted (`cache.error`, `op: 'publish'`).
 
-A look-up of the table that fails, for example because the connection broke, does not count as a missing table. It has
-the effect of a failed insert, at a poll that of a failed poll, and the next write or poll looks again.
+A look-up of the table that fails, for example because PostgreSQL has no free connection when the process starts, does
+not count as a missing table. It has the effect of a failed insert, at a poll that of a failed poll, and the next write
+or poll looks again.
 
 ## Late commits
 
@@ -134,7 +128,7 @@ caches also get the tags of every message.
 | `lagWindowMs` | 30000 | how long a skipped sequence is read again; a new tail starts after the rows created this long before it |
 | `batch` | 1000 | rows read per select, up to 10 selects per poll |
 | `retentionHours` | 24 | rows older than this are deleted by `CacheTagLog.prune()` |
-| `connection` | `default` | the connection that logs an invalidation made outside a write; with an unknown name such an invalidation is counted, warned about and stays in the process |
+| `connection` | `default` | the connection that logs an invalidation made outside a write |
 
 ## Cost
 
