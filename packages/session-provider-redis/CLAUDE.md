@@ -9,9 +9,9 @@ alive after a logout or a ban, or signs everybody out.
 From `packages/session-provider-redis`, one file or one test:
 `npx mocha --no-config --extension ts --node-option loader=ts-node/esm test/<file>.test.ts --grep "<name>" --bail`.
 
-- `bootStore()` in `test/support.ts` puts `ioredis-mock` behind every `RedisSessionStore`. All mock clients share one
-  keyspace: call `truncate()` first. For what real `ioredis` throws, subclass the store over `FakeRedis`, as
-  `test/ioredis-errors.test.ts` does.
+- `bootStore()` in `test/support.ts` registers a `RedisSessionConnection` over `ioredis-mock`. All mock clients share one
+  keyspace: call `truncate()` first. For what real `ioredis` throws, point a `RedisSessionConnection` at `FakeRedis` of
+  `@spinajs/redis/testing`, as `test/ioredis-errors.test.ts` does.
 - `test/redis-server.test.ts` needs a real Redis and **skips** without `SESSION_REDIS_URL`; no other file needs one. It
   keeps to a key prefix of its own. The `redis` service of the root `docker-compose.yml` (profile `test`) serves
   `redis://127.0.0.1:16379/14`; `.github/workflows/session-provider-redis.yml` runs the suite on every change here and in
@@ -38,3 +38,4 @@ From `packages/session-provider-redis`, one file or one test:
   every user is signed out.
 - **A rule of `SessionProvider`** also holds for `MemorySessionStore`, `session-provider-db` and
   `session-provider-dynamodb`; its test goes into `packages/authn-session/test/conformance`.
+- **Connecting, closing, the log line of an outage and the cleaning of errors** are in `packages/redis`.

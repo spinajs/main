@@ -1,17 +1,16 @@
-import { Redis, RedisOptions } from 'ioredis';
-import type { ChainableCommander } from 'ioredis';
+import type { ChainableCommander, Redis } from 'ioredis';
 import { DateTime } from 'luxon';
 
 import { SessionProvider, UserSession, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { Injectable } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { _check_arg, _is_string, chunk, sameInstant } from '@spinajs/util';
-import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
+import { RedisSessionConnection } from './connection.js';
 
+export { RedisSessionConnection } from './connection.js';
 export * from './schemas/session-redis.configuration.js';
 
 /** The JSON value of `session:<SessionId>`. */
@@ -85,25 +84,6 @@ function withoutStoredText(err: unknown, message: string): unknown {
 }
 
 /**
- * ioredis copies a failed command's arguments onto its error as `command`, and onto each queued
- * error of a transaction in `previousErrors`: session keys, stored values, the AUTH password.
- * There is no client option to leave them out.
- */
-function withoutCommand<T>(err: T): T {
-  if (err instanceof Error) {
-    Reflect.deleteProperty(err, 'command');
-    if ('previousErrors' in err && Array.isArray(err.previousErrors)) {
-      for (const previous of err.previousErrors) {
-        if (previous instanceof Error) {
-          Reflect.deleteProperty(previous, 'command');
-        }
-      }
-    }
-  }
-  return err;
-}
-
-/**
  * Redis-backed session store (ioredis).
  *
  * Keys (under the connection `keyPrefix`):
@@ -124,25 +104,11 @@ export class RedisSessionStore extends SessionProvider {
   @Logger('redis-session-store')
   protected Log: Log;
 
-  @Config('authn.session.redis')
-  protected RedisConfig: RedisOptions;
+  @Autoinject(RedisSessionConnection)
+  protected Connection: RedisSessionConnection;
 
-  protected Client: Redis;
-
-  public async resolve() {
-    this.Client = this.createClient();
-    this.Client.on('error', (err: Error) => this.Log.error(withoutCommand(err), 'Redis connection error'));
-  }
-
-  public async dispose() {
-    if (!this.Client) {
-      return;
-    }
-    try {
-      await this.Client.quit();
-    } catch {
-      this.Client.disconnect();
-    }
+  protected get Client(): Redis {
+    return this.Connection.client;
   }
 
   public restore(sessionId: string): Promise<ISession | null> {
@@ -189,19 +155,20 @@ export class RedisSessionStore extends SessionProvider {
 
       const sets = this.indexSetsOf(session).map((s) => s.key);
       const dead = await this.sampleDead(sets);
-      const multi = this.Client.multi().set(key, JSON.stringify(stored));
-      this.expireAt(multi, key, session.Expiration);
-      // Before the SADDs: an id whose row expired may be the one saved again.
-      this.prune(multi, dead);
-      for (const set of sets) {
-        multi.sadd(set, session.SessionId);
-      }
-      for (const old of previous ? this.indexSetsOf(previous) : []) {
-        if (!sets.includes(old.key)) {
-          multi.srem(old.key, session.SessionId);
+      await this.Connection.transaction((multi) => {
+        multi.set(key, JSON.stringify(stored));
+        this.expireAt(multi, key, session.Expiration);
+        // Before the SADDs: an id whose row expired may be the one saved again.
+        this.prune(multi, dead);
+        for (const set of sets) {
+          multi.sadd(set, session.SessionId);
         }
-      }
-      await this.exec(multi);
+        for (const old of previous ? this.indexSetsOf(previous) : []) {
+          if (!sets.includes(old.key)) {
+            multi.srem(old.key, session.SessionId);
+          }
+        }
+      });
     });
   }
 
@@ -254,11 +221,12 @@ export class RedisSessionStore extends SessionProvider {
       // Quiet: this read only finds the index sets, and restore deletes through here a row it has just logged.
       const row = raw ? this.toSession(sessionId, raw, true, true) : null;
 
-      const multi = this.Client.multi().del(key);
-      for (const set of row ? this.indexSetsOf(row) : []) {
-        multi.srem(set.key, sessionId);
-      }
-      const [deleted] = await this.exec(multi);
+      const [deleted] = await this.Connection.transaction((multi) => {
+        multi.del(key);
+        for (const set of row ? this.indexSetsOf(row) : []) {
+          multi.srem(set.key, sessionId);
+        }
+      });
       return Number(deleted) === 1;
     });
   }
@@ -298,11 +266,6 @@ export class RedisSessionStore extends SessionProvider {
         await this.Client.del(...keys);
       }, this.keyPatterns());
     });
-  }
-
-  protected createClient(): Redis {
-    // The whole config object goes to ioredis (host, port, password, db, keyPrefix, tls, ...).
-    return new Redis(this.RedisConfig);
   }
 
   protected sessionKey(sessionId: string): string {
@@ -408,10 +371,10 @@ export class RedisSessionStore extends SessionProvider {
     }
 
     // Every DEL is queued before the first SREM, so reply `i` belongs to `rows[i]`.
-    const multi = this.Client.multi();
-    doomed.forEach((row) => multi.del(this.sessionKey(row.SessionId)));
-    this.prune(multi, [...doomed.flatMap((row) => this.indexSetsOf(row).map((set): [string, string] => [set.key, row.SessionId])), ...stale]);
-    const replies = await this.exec(multi);
+    const replies = await this.Connection.transaction((multi) => {
+      doomed.forEach((row) => multi.del(this.sessionKey(row.SessionId)));
+      this.prune(multi, [...doomed.flatMap((row) => this.indexSetsOf(row).map((set): [string, string] => [set.key, row.SessionId])), ...stale]);
+    });
     return rows.filter((row, i) => Number(replies[i]) === 1 && !this.isExpired(row)).length;
   }
 
@@ -555,22 +518,9 @@ export class RedisSessionStore extends SessionProvider {
     }
   }
 
-  /** Every public method that talks to Redis runs its body here, so its own later calls cannot skip the strip. */
-  protected async run<T>(fn: () => Promise<T>): Promise<T> {
-    try {
-      return await fn();
-    } catch (err) {
-      throw withoutCommand(err);
-    }
-  }
-
-  protected async exec(multi: ChainableCommander): Promise<unknown[]> {
-    const results = (await multi.exec()) ?? [];
-    const failed = results.find(([err]) => err);
-    if (failed) {
-      throw failed[0];
-    }
-    return results.map(([, value]) => value);
+  /** Every public method that talks to Redis runs its body here: an error of ioredis holds session keys and stored values. */
+  protected run<T>(fn: () => Promise<T>): Promise<T> {
+    return this.Connection.run(fn);
   }
 
   protected expirationEquals(a: DateTime | undefined, b: DateTime | undefined): boolean {

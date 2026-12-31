@@ -7,15 +7,15 @@
 1. `@Injectable(SessionProvider)` registers a class under the `SessionProvider` token and as itself, when its module is imported. `RedisSessionStore` and each of your subclasses are separate registrations.
 2. `DefaultSessionIssuer` resolves its store with `@AutoinjectService('authn.session', SessionProvider)`: the container reads `authn.session.service` and builds the registered `SessionProvider` with that class name. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
 3. The store is a singleton, cached by its concrete class name. `DI.resolve(RedisSessionStore)` and the issuer get the same instance when `authn.session.service` is `'RedisSessionStore'`; with a subclass selected, resolve the subclass instead.
-4. On the first resolve the container injects `Log` (`@Logger('redis-session-store')`), `RedisConfig` (`@Config('authn.session.redis')`) and `Expiration` (`@AutoinjectService('authn.session.expiration', SessionExpirationProvider)`, from `SessionProvider`), then awaits `resolve()`.
-5. `resolve()` calls `createClient()` and attaches an `error` listener that logs to `redis-session-store`. Every other method reads `this.Client`. The public ones run their body through `run()`, which strips ioredis's command arguments from the errors they throw.
+4. On the first resolve the container injects `Log` (`@Logger('redis-session-store')`), `Connection` (`RedisSessionConnection`) and `Expiration` (`@AutoinjectService('authn.session.expiration', SessionExpirationProvider)`, from `SessionProvider`), then awaits `resolve()`.
+5. `RedisSessionConnection` reads `authn.session.redis`, opens the client with `createClient()` and logs its errors. The methods of the store use that client as `this.Client`. The public ones run their body through `run()`, which strips ioredis's command arguments from the errors they throw.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.session.service` | `string` | `'MemorySessionStore'` | Class name of any registered `SessionProvider` | Selects the store, including your subclass |
-| `authn.session.redis` | `RedisOptions` | not set: `{}` | ioredis options | Injected as `this.RedisConfig`; the default `createClient()` passes it to `new Redis()` |
+| `authn.session.redis` | `RedisOptions` | not set: `{}` | ioredis options | The options of `RedisSessionConnection`, passed to `new Redis()` |
 | `authn.session.expiration.service` | `string` | `'SlidingCappedExpiration'` | Class name of any registered `SessionExpirationProvider` | Selects the expiration strategy |
 
 ```ts
@@ -37,7 +37,7 @@ export default {
 | --- | --- | --- | --- | --- |
 | Session store | `SessionProvider`, singleton, chosen by class name from `authn.session.service` | `MemorySessionStore` | `RedisSessionStore`, `DbSessionStore`, `DynamoDbSessionProvider` | Name another store in config; subclass `RedisSessionStore`; or extend `SessionProvider` and implement its abstract methods (see [Writing a session store](../authn-session/05-writing-a-session-store.md)) |
 | Store behaviour | Methods of `RedisSessionStore` | This package | Your subclass | Override public and protected methods; call `super` to keep the guarantees |
-| Redis connection | `createClient(): Redis`, called once in `resolve()` | `new Redis(this.RedisConfig)` | Your override | Override `createClient()`; override `dispose()` too when the client is shared |
+| Redis connection | `RedisSessionConnection`, singleton | `new Redis()` with the options of `authn.session.redis` | Your subclass | `container.register(MyConnection).as(RedisSessionConnection)`; override `dispose()` too when the client is shared |
 | Key layout | `sessionKey(id)`, `indexKey(role, ref)`, `externalIndexKey(key)`, `tenantIndexKey(tenant)` | `session:<id>`, `session:<role>:<principalKey>`, `session:external:<key>`, `session:tenant:<tenant>` | `authn.session.redis.keyPrefix` | Prefer `keyPrefix`; overriding the methods is [limited](#key-layout-sessionkey-and-indexkey) |
 | Expiration strategy | `SessionExpirationProvider`, resolved by name from `authn.session.expiration.service` | `SlidingCappedExpiration` | `AbsoluteExpiration`, `SlidingExpiration` | Register a class with `@Injectable(SessionExpirationProvider)` and name it in config |
 
@@ -51,13 +51,12 @@ Overridable members:
 | --- | --- | --- |
 | `resolve()`, `dispose()` | public | Add boot or shutdown steps; call `super` |
 | `restore`, `save`, `touch`, `delete`, `deleteBySubject`, `listBySubject`, `deleteByExternalKey`, `deleteByTenant`, `truncate` | public | Wrap the `SessionProvider` contract; call `super` to keep the atomicity and race handling |
-| `createClient()` | protected | Build the connection |
 | `sessionKey()`, `indexKey()`, `externalIndexKey()`, `tenantIndexKey()`, `indexSetsOf()`, `keyPatterns()` | protected | Change key names, which sets a row joins, or the patterns `truncate()` scans |
 | `toSession()`, `expirationOf()`, `instant()`, `creationOf()`, `hasReadableCreation()` | protected | Read another stored shape; keep returning `null` for a value without a readable `Subject`, and an expired session for one whose `Impersonator`, `ExternalKey` or `Tenant` cannot be read |
 | `revoke()` | protected | End every session of a set you added in `indexSetsOf()`: `return this.run(() => this.revoke([{ key, role }]))`, with the `role` you gave it there. It works in batches, repeats until no new id shows up and answers the number of live sessions ended |
-| `lookup()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `exec()`, `expirationEquals()` | protected | Low-level helpers the operations share |
+| `lookup()`, `prune()`, `scanSessionKeys()`, `expireAt()`, `expirationEquals()` | protected | Low-level helpers the operations share |
 | `run()` | protected | Run the body of a method you add that calls `this.Client`: `return this.run(async () => { … })`. It removes ioredis's `command` (session keys, stored values, the `AUTH` password) from the error it rethrows |
-| `Log`, `RedisConfig`, `Client`, `Expiration` | protected fields | The logger, the raw config, the ioredis client, the expiration strategy |
+| `Log`, `Connection`, `Client`, `Expiration` | protected fields | The logger, the `RedisSessionConnection` (its `transaction()` runs a `MULTI`), its ioredis client, the expiration strategy |
 
 The example below writes an audit line for every mass revocation (ban, password reset, "sign out everywhere"):
 
@@ -88,31 +87,29 @@ export class AppConfiguration extends FrameworkConfiguration {
 }
 ```
 
-### Redis connection: `createClient()`
+### Redis connection: `RedisSessionConnection`
 
-Override `createClient()` to tune the connection: a bounded retry, a connection name shown in `CLIENT LIST`. It runs once, in `resolve()`, which then attaches the store's `error` listener to the client it returns. Plain options such as TLS or Sentinel need no override: put them in `authn.session.redis`.
+Plain options such as TLS, Sentinel, `connectionName` or `maxRetriesPerRequest` need no code: put them in `authn.session.redis`. Subclass `RedisSessionConnection` for what a configuration file cannot hold, for example a retry function. Override `clientOptions()` to change the options, or `createClient(url, options)` to build the client yourself. Register the subclass before the store is first resolved:
 
 ```ts sample
-import { Injectable } from '@spinajs/di';
-import { SessionProvider } from '@spinajs/authn-session';
-import { RedisSessionStore } from '@spinajs/session-provider-redis';
-import { Redis } from 'ioredis';
+import { DI, Injectable, Singleton } from '@spinajs/di';
+import type { RedisConnectionOptions } from '@spinajs/redis';
+import { RedisSessionConnection } from '@spinajs/session-provider-redis';
 
-/** Select with `authn.session.service: 'ObservedRedisSessionStore'`. */
-@Injectable(SessionProvider)
-export class ObservedRedisSessionStore extends RedisSessionStore {
-  protected createClient(): Redis {
-    return new Redis({
-      ...this.RedisConfig,
-      connectionName: 'sessions',
-      maxRetriesPerRequest: 3,
-      retryStrategy: (times: number) => Math.min(times * 200, 5000),
-    });
+@Singleton()
+@Injectable()
+export class PatientSessionConnection extends RedisSessionConnection {
+  protected clientOptions(): RedisConnectionOptions {
+    return { ...super.clientOptions(), retryStrategy: (times: number) => Math.min(times * 200, 5000) };
   }
 }
+
+DI.register(PatientSessionConnection).as(RedisSessionConnection);
 ```
 
-The return type is `Redis`; an ioredis `Cluster` does not fit, and the store's `MULTI` and `SCAN` calls do not work across Cluster slots.
+In 3.x this hook was `createClient()` of the store. The compiler reports an old `createClient()` only when it uses `this.RedisConfig`; any other still compiles, but nothing calls it: move it.
+
+`createClient()` returns a `Redis`; an ioredis `Cluster` does not fit, and the store's `MULTI` and `SCAN` calls do not work across Cluster slots.
 
 ### Key layout: `sessionKey()` and `indexKey()`
 
@@ -174,13 +171,13 @@ A pending (pre-MFA) session never reaches the strategy on `touch()`, and must ca
 - **Register before the first resolve.** The issuer picks its store once, when it is built. A subclass imported after that is never used.
 - **The class name is the selector.** `authn.session.service` must equal the subclass's class name exactly.
 - **Two registrations, one selected.** Importing `@spinajs/session-provider-redis` always registers `RedisSessionStore`; it stays unused when config names your subclass.
-- **`dispose()` quits `this.Client`.** A client shared with other code is closed with it; override `dispose()` when you hand in a shared client.
+- **The connection closes its client.** A client shared with other code is closed with it; override `dispose()` of the connection when you hand in a shared client.
 - **Overrides must keep the contract** of `SessionProvider`: `restore` returns `null` for expired rows, `touch` never re-creates a deleted row, `delete` returns `true` only for the call that removed the key. Calling `super` keeps these.
 
 ## Best practices
 
 - Wrap with `super` calls instead of reimplementing `touch()` or `deleteBySubject()`; their compare-and-set and repeat-until-stable loops are what make revocation safe under races.
-- Keep `createClient()` free of `await` and I/O; it is synchronous and runs inside `resolve()`.
+- Keep `createClient()` of the connection free of `await` and I/O; it is synchronous and runs inside `resolve()`.
 - Give a custom expiration strategy its settings under `authn.session.expiration`, next to the shipped `ttl`, so one config block describes the session lifetime.
 
 ## Examples

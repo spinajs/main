@@ -94,7 +94,11 @@ Every function with an underscore is gone. Most take the same arguments without 
 
 ## Members
 
-The transform does not mark these. The compiler finds them.
+The compiler finds these, except an override in a subclass of one of these stores. It can still compile, but nothing calls it: the store connects with the plain options, or creates its table without your changes. The transform marks these overrides, and none of the other members.
+
+- `RedisSessionStore`: `createClient()`
+- `RedisEmailVerificationStore`: `createClient()`, `clientOptions()`
+- `DynamoDbSessionProvider`: `checkSessionTable()`, `createSessionTable()`
 
 | Removed | Write instead |
 | --- | --- |
@@ -107,6 +111,9 @@ The transform does not mark these. The compiler finds them.
 | `DefaultMigrationService.applied()` | `status(units)` |
 | `IdentityMap.has()`, `Size`, `clear()` | `get(model, pk) !== undefined`; a new map |
 | `joinMode` of `@HasManyToMany`, `IRelationDescriptor.JoinMode` | Nothing; delete it |
+| `createClient()`, `RedisConfig`, `exec()` of `RedisSessionStore` | [`createClient()` of `RedisSessionConnection`](../session-provider-redis/03-extending-the-redis-store.md#redis-connection-redissessionconnection), its `Options`, `Connection.transaction()` |
+| `checkSessionTable()`, `createSessionTable()` of `DynamoDbSessionProvider` | Create the table with infrastructure code and set [`authn.session.aws.createTable`](../session-provider-dynamodb/02-client-and-table-provisioning.md) to `false` |
+| `createTable()` of `DynamoDbEmailVerificationStore` | The same with `emailVerification.dynamodb.createTable`. The compiler does not find an old override: nothing calls it any more |
 | `SubjectSet.IsEmpty`, `SingleRelation.Orm` | The lists of the set; inject `Orm` |
 
 ## Names in configuration files

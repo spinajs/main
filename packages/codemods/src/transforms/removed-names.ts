@@ -1,3 +1,4 @@
+import { SyntaxKind, type Node } from 'ts-morph';
 import type { Transform } from '../index.js';
 import { insertNotes } from './notes.js';
 
@@ -23,17 +24,35 @@ const REMOVED_NAMES: Record<string, string> = {
 
 const REMOVED = new Map(Object.entries(REMOVED_NAMES).map(([from, names]) => [from, new Set(names.split(' '))]));
 
+/** Hooks that nothing calls any more, by class: an old override still compiles. */
+const MOVED_HOOKS = new Map([
+  ['RedisSessionStore', { hooks: ['createClient'], instead: 'move it to a subclass of RedisSessionConnection' }],
+  ['RedisEmailVerificationStore', { hooks: ['createClient', 'clientOptions'], instead: 'move it to a subclass of RedisEmailVerificationConnection' }],
+  ['DynamoDbSessionProvider', { hooks: ['checkSessionTable', 'createSessionTable'], instead: 'create the table yourself and set createTable to false' }],
+]);
+
 export const removedNames: Transform = {
   name: 'removed-names',
-  description: 'Adds a TODO above an import of a name listed in docs/codemods/04-removed-names.md',
+  description: 'Adds a TODO above an import of a name listed in docs/codemods/04-removed-names.md, and above an override that 4.0 no longer calls',
   apply(_project, file, report) {
-    const notes = file.getImportDeclarations().flatMap((node) => {
+    const notes: Array<{ node: Node; note: string }> = file.getImportDeclarations().flatMap((node) => {
       const from = node.getModuleSpecifierValue();
       const gone = node.getNamedImports().map((s) => s.getName()).filter((name) => REMOVED.get(from)?.has(name));
       if (gone.length === 0) return [];
       report?.(node, `not in ${from} any more: ${gone.join(', ')}; see docs/codemods/04-removed-names.md`);
       return [{ node, note: `// TODO(spinajs-4): imports a name ${from} no longer has, see docs/codemods/04-removed-names.md` }];
     });
+    for (const cls of file.getDescendantsOfKind(SyntaxKind.ClassDeclaration)) {
+      const base = cls.getExtends()?.getExpression().getText() ?? '';
+      const moved = MOVED_HOOKS.get(base);
+      for (const hook of moved?.hooks ?? []) {
+        const node = cls.getInstanceMethod(hook);
+        if (!node) continue;
+        const text = `${base} no longer calls ${hook}(): ${moved?.instead}, see docs/codemods/04-removed-names.md#members`;
+        report?.(node, text);
+        notes.push({ node, note: `// TODO(spinajs-4): ${text}` });
+      }
+    }
     return insertNotes(file, notes);
   },
 };
