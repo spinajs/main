@@ -88,7 +88,7 @@ Every reply also carries `Content-Language: <language>` and `Vary: Cookie, X-Lan
 
 ## How it works
 
-- `IntlHttpMiddleware.onBefore()` stores what `detectLanguage(req)` returns in `req.storage.language`. Overriding that one method changes the language seen by `guessLanguage()`, templates and translated models, and keeps the `Content-Language` header in step.
+- `IntlHttpMiddleware.onBefore()` stores what `detectLanguage(req)` returns in `req.storage.language`. Overriding that one method changes the language seen by `guessLanguage()`, `@Lang()`, templates and translated models, and keeps the `Content-Language` header in step.
 - `super.detectLanguage(req)` keeps the shipped rules: query, then cookie, then `x-<name>`, the 2 to 5 character check, and `intl.defaultLocale` when nothing is set.
 - `req.acceptsLanguages(...)` is the Express content negotiation: it weighs the `q` values, matches `pl-PL` to `pl`, and returns `false` when nothing matches.
 - `varyHeaders()` is called once, on the first reply. Adding `Accept-Language` tells shared caches that the answer now depends on it.
@@ -99,8 +99,7 @@ See [Request language](../01-request-language.md) for the full flow, and [Transl
 ## Variations
 
 - **Keep the default middleware, refine its result.** Add a second `ServerMiddleware` with `Order = 2` that overwrites `storage.language` only when the request made no explicit choice. Use it when the rule depends on something else, eg. the host name. See [Refine the language with a second middleware](../03-custom-language-resolution.md#refine-the-language-with-a-second-middleware).
-- **Same rules for `@Lang()`.** `LangArgument` re-reads the request and ignores this middleware. Inject the stored value with your own argument ([Inject the stored language](../03-custom-language-resolution.md#inject-the-stored-language)) or replace `LangArgument` the same way ([LangArgument: custom implementation](../02-lang-route-argument.md#langargument-custom-implementation)).
-- **Reject instead of falling through.** To answer `400` for an explicit language you do not translate, throw `InvalidArgument` from `@spinajs/exceptions` in place of the fall-through. `@Lang(['en', 'pl', 'de'])` does the same for one action.
+- **Reject instead of falling through.** To answer `400` for an explicit language you do not translate, throw `InvalidArgument` from `@spinajs/exceptions` in place of the fall-through.
 
 ## Pitfalls
 

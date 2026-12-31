@@ -1,6 +1,6 @@
 import type { ReadableSpan, SpanProcessor } from '@opentelemetry/sdk-trace-base';
 
-import { ensureTracing, resetTracingState, tracingState } from './bootstrap.js';
+import { ensureTracing, resetTracingState } from './bootstrap.js';
 import { DEFAULT_TRACING_OPTIONS } from './options.js';
 
 export interface SpanTreeNode {
@@ -66,7 +66,7 @@ async function waitForSpan(finished: readonly ReadableSpan[], name: string, time
 }
 
 export function useInMemorySpans(): InMemorySpans {
-  const state = tracingState().owner === 'none' ? ensureTracing({ ...DEFAULT_TRACING_OPTIONS, serviceName: 'spinajs-test' }) : tracingState();
+  const state = ensureTracing({ ...DEFAULT_TRACING_OPTIONS, serviceName: 'spinajs-test' });
   if (!state.hub) {
     throw new Error(`useInMemorySpans: tracing is owned by '${state.owner}'; add a processor to that SDK instead`);
   }

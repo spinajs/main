@@ -23,7 +23,7 @@ const DEFAULTS = {
   retryDelay: 0,
   shutdownTimeout: 10000,
   debug: false,
-  options: { maxReconnectDelay: 60000, receiptTimeout: 5000, emitReconnectTimeout: 60000, emitRetries: 3, emitRetryDelay: 200, prefetch: 1, virtualTopics: false },
+  options: { maxReconnectDelay: 60000, receiptTimeout: 5000, emitReconnectTimeout: 60000, emitRetries: 3, prefetch: 1, virtualTopics: false },
 };
 
 // Required<>: a key added to IQueueConnectionOptions has to be declared here, and so in the schema
@@ -51,7 +51,6 @@ const EVERY_KEY: Required<IQueueConnectionOptions> = {
     receiptTimeout: 3000,
     emitReconnectTimeout: 0,
     emitRetries: 0,
-    emitRetryDelay: 0,
     maxReconnectDelay: 1,
     prefetch: 4,
     virtualTopics: true,
@@ -129,7 +128,6 @@ describe('stomp transport - options schema', () => {
     ['options.receiptTimeout', [0, TOO_LONG]],
     ['options.emitReconnectTimeout', [-1, TOO_LONG]],
     ['options.emitRetries', [-1, 1.5]],
-    ['options.emitRetryDelay', [-1, 0.5, TOO_LONG]],
     ['options.maxReconnectDelay', [0, -5, Number.NaN, Number.POSITIVE_INFINITY, TOO_LONG]],
     ['options.prefetch', [0, -2, 1.5, 'many', '', '  ']],
     ['options.virtualTopics', ['yes']],
