@@ -21,6 +21,9 @@ on:
       - "docs/**"
       - "docs-platform/**"
       - "packages/*/package.json"
+      # The product page reads these two.
+      - "package.json"
+      - "packages/create-spinajs/templates/base/src/controllers/HealthController.ts"
       - ".github/workflows/docs-*.yml"
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -28,6 +31,9 @@ on:
       - "docs/**"
       - "docs-platform/**"
       - "packages/*/package.json"
+      # The product page reads these two.
+      - "package.json"
+      - "packages/create-spinajs/templates/base/src/controllers/HealthController.ts"
       - ".github/workflows/docs-*.yml"
   workflow_dispatch:
 

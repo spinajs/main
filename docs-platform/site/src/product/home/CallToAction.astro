@@ -1,0 +1,60 @@
+---
+import Pattern from '../../assets/pattern-band.svg';
+import Button from '../../components/ui/Button.astro';
+import Section from '../../components/ui/Section.astro';
+import Actions from '../Actions.astro';
+import { docs, github } from '../links.ts';
+---
+
+<div class="band" data-theme="dark">
+  <div class="art" aria-hidden="true"><Pattern /></div>
+  <Section title="Build your next backend on spinajs.">
+    <Fragment slot="lead">Read the docs, star the repository, or open an issue with your first question.</Fragment>
+    <Actions>
+      <Button href={docs.href} filled marker large>Read the documentation</Button>
+      <Button href={github.href} marker large>Star on GitHub</Button>
+    </Actions>
+  </Section>
+</div>
+
+<style>
+  .band {
+    --docs-section-gap: 1rem;
+
+    position: relative;
+    isolation: isolate;
+    padding-top: 1.5625rem;
+  }
+
+  .art {
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    z-index: -1;
+    width: 7.5rem;
+    color: var(--docs-accent);
+    opacity: 0.5;
+  }
+
+  .art > :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  @media (min-width: 50rem) {
+    .band {
+      --docs-section-pad: 5.125rem;
+
+      padding-top: 0;
+    }
+  }
+
+  /* From here on the headline fits left of the large pattern. */
+  @media (min-width: 72rem) {
+    .art {
+      width: 37.5rem;
+      opacity: 1;
+    }
+  }
+</style>

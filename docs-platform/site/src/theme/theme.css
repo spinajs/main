@@ -32,6 +32,7 @@
   --docs-code-bar: #1d1d1d;
   --docs-code-line: #2a2a2a;
   --docs-code-text: #e8e8e8;
+  --docs-code-command: #ffffff; /* on the product page */
   --docs-code-muted: #9a9a9a;
   --docs-code-soft: #878787; /* not in Figma: 6f6f6f */
   --docs-code-accent: #1fd17a;
@@ -133,6 +134,7 @@
   --docs-landing-width: 80rem;
   --docs-landing-pad-x: 1.25rem;
   --docs-section-pad: 2.5rem;
+  --docs-head-gap: 1rem;
   --docs-section-gap: 1rem;
   --docs-button-pad: 1rem;
 }
@@ -168,6 +170,7 @@
     --docs-code-pad-x: 1.5rem;
     --docs-landing-pad-x: 2.5rem;
     --docs-section-pad: 6rem;
+    --docs-head-gap: 1.25rem;
     --docs-section-gap: 2.5rem;
   }
 }
@@ -198,6 +201,7 @@
   --docs-card-radius: 0;
   --docs-landing-width: 90rem;
   --docs-section-pad: 4rem;
+  --docs-head-gap: 1.25rem;
   --docs-section-gap: 2.5rem;
   --docs-button-pad: 1.3125rem;
 }
@@ -209,6 +213,8 @@
     --docs-tracking-headline: -0.075rem;
     --docs-type-lead: 400 1.125rem / 1.75rem var(--docs-font);
 
+    --docs-code-size: 0.875rem;
+    --docs-code-leading: 1.625rem;
     --docs-section-pad: 7rem;
     --docs-section-gap: 3.5rem;
   }
@@ -328,7 +334,31 @@ html {
   box-shadow: inset 0 -1px var(--docs-code-line);
 }
 
+/* A contrast theme changes the ground of a logo, but not the logo. */
+@media (forced-colors: active) {
+  .product [data-theme='dark'] svg {
+    color: CanvasText;
+  }
+
+  .product svg :is([fill='white'], [fill='#0E0E0E']) {
+    fill: CanvasText;
+  }
+
+  .product svg :is([stroke='white'], [stroke='#0E0E0E']) {
+    stroke: CanvasText;
+  }
+}
+
 @media print {
+  /* A dark band prints light, and the letters of the logo for dark grounds are white. */
+  [data-theme='dark'] svg [fill='white'] {
+    fill: var(--docs-text);
+  }
+
+  [data-theme='dark'] svg [stroke='white'] {
+    stroke: var(--docs-text);
+  }
+
   .expressive-code {
     print-color-adjust: exact;
   }
