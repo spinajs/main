@@ -94,11 +94,7 @@ export class MessageBus extends SyncService {
   public override async dispose(): Promise<void> {
     this.disposed = true;
     clearTimeout(this.timer);
-    try {
-      this.leave?.();
-    } catch (error) {
-      this.Log.error({ error }, 'message bus: the transport failed when the bus left it');
-    }
+    this.leave?.();
     await super.dispose();
   }
 
@@ -118,13 +114,12 @@ export class MessageBus extends SyncService {
     this.connection ??= DETACHED.runInAsyncScope(() =>
       this.listen().catch((error: unknown) => {
         if (this.disposed) return;
+        this.Log.error({ error }, 'message bus: cannot listen to the other processes, trying again');
         this.timer = setTimeout(() => {
           this.connection = undefined;
           this.connect();
         }, this.retryMs);
         this.timer.unref();
-        // Last: a logger that throws must not end the tries.
-        this.Log.error({ error }, 'message bus: cannot listen to the other processes, trying again');
       }),
     );
   }
