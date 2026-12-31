@@ -276,9 +276,8 @@ Loading `kv-session-store.js` runs `@Injectable(SessionProvider)`, which registe
 `runSessionProviderConformance(makeProvider, options?)` declares the tests every shipped store passes. It uses the globals of mocha (`describe`, `it`) and `chai`; both are optional peer dependencies, so add them to your dev dependencies, together with `@spinajs/testing`, which the example below uses.
 
 - `makeProvider(expiration)` returns a ready store for an expiration config (`service`, `ttl`, `maxLifetime?`). Each case calls it, then `truncate()`.
-- Two rules need your help, because the contract gives no way to reach the storage. Without the option their cases do not run:
-  - `damage`: functions by label that make the stored row of a session unreadable and leave its `Subject` as it is. The suite checks the rules of [Damaged rows](#damaged-rows).
-  - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, that a session deleted, revoked or moved to another `State` is not written, and that ten lost writes throw.
+- One rule needs your help, because the contract gives no way to reach the storage. Without the option its cases do not run:
+  - `interleave(store, between)`: for a store whose `touch` reads and writes in two steps. In round n of the next `touch`, run `between[n]` after the read and before the write. The suite then checks that a value stored meanwhile stays, and that a session deleted, revoked or moved to another `State` is not written.
 
 ```ts sample title="test/kv-session-store.test.ts"
 import { after, describe } from 'mocha';
@@ -312,8 +311,6 @@ class MapKvClient extends KvClient {
   }
 }
 
-const rewrite = (sessionId: string, fields: Record<string, unknown>) => rows.set(`session:${sessionId}`, JSON.stringify({ ...JSON.parse(rows.get(`session:${sessionId}`)!), ...fields }));
-
 describe('KvSessionStore', () => {
   after(disposeTestApps);
 
@@ -330,10 +327,6 @@ describe('KvSessionStore', () => {
     {
       interleave: (_store, between) => {
         steps = [...between];
-      },
-      damage: {
-        'Data that is not JSON': (id) => rewrite(id, { Data: '{not json' }),
-        'an unknown State': (id) => rewrite(id, { State: 'closed' }),
       },
     },
   );

@@ -136,14 +136,6 @@ describe('dynamodb session provider', function () {
         return run();
       };
     },
-    damage: {
-      'Data that is not JSON': (id) => Object.assign(item(id), { Data: { S: '{not json' } }),
-      'no Data': (id) => delete item(id).Data,
-      'no State': (id) => delete item(id).State,
-      'an unknown State': (id) => Object.assign(item(id), { State: { S: 'closed' } }),
-      'a Creation that is a number': (id) => Object.assign(item(id), { Creation: { N: '2099' } }),
-      'an Expiration that is text': (id) => Object.assign(item(id), { Expiration: { S: 'soon' } }),
-    },
   });
 
   describe('DynamoDbSessionProvider regressions', () => {

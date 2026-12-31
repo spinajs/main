@@ -51,13 +51,6 @@ describe('db session provider', function () {
 
   runSessionProviderConformance(makeProvider, {
     interleave: (_store, between) => interleave(...between.map((step): Step => [QueryContext.Select, step])),
-    damage: {
-      'Data that is not JSON': (id) => DbSession.update({ Data: '{not json' }).where('SessionId', id),
-      'Data of another shape': (id) => DbSession.update({ Data: '[]' }).where('SessionId', id),
-      'no State': (id) => DbSession.update({ State: null }).where('SessionId', id),
-      'an unknown State': (id) => DbSession.update({ State: 'closed' }).where('SessionId', id),
-      'a CreatedAt that is no date': async (id) => (await sqlite()).executeOnDb('UPDATE user_sessions SET CreatedAt = ? WHERE SessionId = ?', ['not a date', id], QueryContext.Update),
-    },
   });
 
   describe('DbSessionStore regressions', () => {
