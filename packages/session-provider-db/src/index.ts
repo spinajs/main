@@ -248,8 +248,6 @@ export class DbSessionStore extends SessionProvider {
 
   /** As deleteBySubject: live rows by key for an exact count, then a DELETE by ExternalKey for rows saved since the read. */
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    // where('ExternalKey', null) would select every row without an external key.
-    _check_arg(_is_string())(externalKey, 'externalKey');
     const rows = (await this.rows().where('ExternalKey', externalKey)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
     const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
     const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;

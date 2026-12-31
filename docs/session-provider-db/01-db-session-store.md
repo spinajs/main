@@ -43,7 +43,7 @@
 
 `listBySubject(subject, opts)` uses the same `matching()` and returns the live sessions.
 
-`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns: they count the live rows they delete, then delete the rest. Both throw `InvalidArgument` for a value that is not text.
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns: they count the live rows they delete, then delete the rest. `deleteByTenant` throws `InvalidArgument` for a value that is not text.
 
 ### Expired-session sweep, `cleanupExpired()`
 
