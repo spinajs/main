@@ -95,6 +95,14 @@ describe('LocalPasswordService.inviteLink', function () {
     expect((await x.service.redeemReset(DAVE, secretOf(second), NEW, ctx())).status).to.equal('reset');
   });
 
+  it('a mailed invitation that is delivered later voids the link', async () => {
+    const x = await invited();
+    const requestedAt = new Date();
+    const link = await x.service.inviteLink(x.dave, ctx());
+    await x.service.deliver({ identity: x.dave, purpose: 'invite', ttlSeconds: 900, requestedAt });
+    expect(await x.service.redeemReset(DAVE, secretOf(link), NEW, ctx())).to.deep.equal({ status: 'invalid' });
+  });
+
   for (const [label, status] of [
     ['active', { active: true }],
     ['inactive without an invite', { active: false }],

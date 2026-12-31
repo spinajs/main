@@ -180,9 +180,10 @@ describe('users-http v3: the invitation link of an account that waits for it', f
     expect(issued()).to.deep.eq([]);
   });
 
-  it('needs what the admin password reset needs: users:credentials, and no protected role on the target', async () => {
+  it('needs what the admin password reset needs: users:credentials, no protected role on the target and more rights than it has', async () => {
     refused(await invite(lowerAdmin, (await invited()).Uuid), 403, 'forbidden');
     refused(await invite(inviter, (await invited(['admin'])).Uuid), 403, 'protected_role');
+    refused(await invite(inviter, (await invited(['inviter'])).Uuid), 403, 'escalation');
   });
 
   it('needs fresh authentication, by a recent login or the password', async () => {

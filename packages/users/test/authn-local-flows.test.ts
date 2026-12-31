@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordExpirationJob, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
@@ -49,7 +50,7 @@ describe('authn-local password flows over the users stores', function () {
     DI.clearCache();
   });
 
-  async function setup() {
+  async function setup({ resetUrl = 'https://app.test/reset' } = {}) {
     const identities = new UserIdentityStore();
     const passwords = new UserPasswordStore();
     const hasher = new Argon2PasswordHasher({});
@@ -58,7 +59,7 @@ describe('authn-local password flows over the users stores', function () {
     const mailer = new RecordingMailer();
     const listeners = [await DI.resolve(QueueAuthnEventListener), events];
     const sessions = new MemorySessionIssuer();
-    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), resetUrl: 'https://app.test/reset', hooks: await DI.resolve<Hooks>(Hooks) });
+    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), resetUrl, hooks: await DI.resolve<Hooks>(Hooks) });
     const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
     await strategy.resolve();
 
@@ -135,7 +136,7 @@ describe('authn-local password flows over the users stores', function () {
     expect((await x.login('flow-invite', NEW)).ok).to.eq(true);
   });
 
-  it('the link create() answers sets the first password and activates the account, without a mail', async () => {
+  it('the link create() answers sets the first password, activates the account and marks its address verified, without a mail', async () => {
     const x = await setup();
     sinon.stub(TestPasswordService.prototype, 'inviteLink').callsFake((id, c, opts) => x.service.inviteLink(id, c, opts));
 
@@ -144,8 +145,25 @@ describe('authn-local password flows over the users stores', function () {
     expect(await x.service.redeemReset(query.get('email')!, query.get('token')!, NEW, ctx(new Date()))).to.deep.eq({ status: 'reset', purpose: 'invite' });
 
     expect(Boolean((await storedUser(created.Uuid)).IsActive)).to.eq(true);
+    expect((await x.identities.status({ type: 'user', id: created.Uuid })).addressVerified).to.eq(true);
     expect((await x.login('flow-link', NEW)).ok).to.eq(true);
     expect(x.mailer.mails).to.have.lengthOf(0);
+  });
+
+  it('create() refuses an invite link before it writes anything while authn.local.reset.url is not set', async () => {
+    const x = await setup({ resetUrl: '' });
+    const local = () => x.service;
+    DI.register(local).as(PasswordService);
+    try {
+      const err = await create({ Email: 'flow-nourl@spinajs.pl', Login: 'flow-nourl' }, [], SYSTEM, { inviteLink: true }).then(
+        () => undefined,
+        (e: Error) => e,
+      );
+      expect(err?.message).to.contain('authn.local.reset.url');
+      expect(await User.query().withDeleted().where('Login', 'flow-nourl').first()).to.not.be.ok;
+    } finally {
+      DI.unregister(PasswordService, local);
+    }
   });
 
   it('a reset moves PasswordSetAt', async () => {

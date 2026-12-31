@@ -79,14 +79,14 @@ export async function inviteColleague(email: string, login: string, department: 
 4. It writes the metadata, emits `UserCreated` and, without a password, sends the invite. A failure here leaves the account and throws `UserCreatedIncomplete`.
 5. With a password, `UserLifecycleMailHook` queues the `created` [lifecycle mail](../05-lifecycle-mails.md).
 
-The full step list is in [User actions](../03-user-actions.md#createdata-roles-actor--system).
+The full step list is in [User actions](../03-user-actions.md#createdata-roles-actor--system-opts).
 
 ## Variations
 
 - **Explicit roles replace the defaults.** `create(data, ['partner'])` grants only `partner`; the defaults are not merged in.
 - **Keep the old id when importing.** `ICreateUserData.Id` sets the numeric id: `create({ Id: 1042, Email, Login }, ['user'])`.
 - **Let people sign up themselves.** Set `users.registration.enabled: true`; `POST /auth/register` of `@spinajs/authn-http` then creates accounts through `create()`. See [Self-service registration](../18-self-service-registration.md) and [Registration route](../../authn-http/22-registration-route.md).
-- **Invite without mail.** `create(data, roles, actor, { inviteLink: true })` answers the invitation as `Invite: { url, expiresAt, mailed }` for the administrator to pass on, and mails nothing. Set `authn.local.reset.url`, and raise `authn.local.invite.ttlSeconds` (900 seconds by default). For an account that exists, use `PasswordService.inviteLink()` or `POST /users/:uuid/invite` of users-http.
+- **Invite without mail.** `create(data, roles, actor, { inviteLink: true })` answers the invitation as `Invite: { url, expiresAt, mailed }` for the administrator to pass on, and mails nothing. Set `authn.local.reset.url`, and raise `authn.local.invite.ttlSeconds` (900 seconds by default). For an account that exists, use `PasswordService.inviteLink()` or `POST /users/:uuid/invite` of users-http. An invitation mail that is still in the queue [voids the link](../../users-http/06-user-administration.md#invitation-link-post-usersuuidinvite) when it is delivered.
 - **Create accounts over HTTP.** `POST /users` of [`@spinajs/users-http`](../../users-http/06-user-administration.md) invites an account as the calling administrator, with the same checks.
 - **From the command line.** `rbac:user-create` does the same from the CLI; see [CLI commands](../17-cli-commands.md).
 - **Activate on creation.** A `users.create` hook can set `IsActive` on the unsaved user, for example for a trusted email domain: [Action hooks](../04-action-hooks.md#activate-accounts-from-a-trusted-domain).

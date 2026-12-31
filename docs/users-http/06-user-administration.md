@@ -68,7 +68,13 @@ For an account whose owner has not set a password yet: an application without ma
 3. [`PasswordService.inviteLink()`](../authn-local/06-reset-and-invite.md) makes the link with the caller as actor. It voids every earlier invitation of the account, mailed or not. With `mail: true` the owner is also sent the same link, and `mailed` tells whether that worked.
 4. An account that does not wait for an invitation answers `400`, with one message for an active, a banned and a switched-off account. An `authn.password.invite` hook that refuses answers `403 action_refused` with its `code`.
 
-The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'link', mailed }`) names the caller, never the link. An empty `authn.local.reset.url` answers `500`; the logged error names the key.
+The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'link', mailed }`) names the caller, never the link. An `authn.local.reset.url` that is not an absolute URL answers `500`; the logged error names the key.
+
+- **An invitation mail that is still in the queue voids the link.** `POST /users` asks for that mail, and the mail issues its own secret when it is delivered, also when the sending then fails. Call this route only when no invitation mail is on its way.
+- **Code that wants the link asks for it at creation**: `create(..., { inviteLink: true })` [answers the link and asks for no mail](../users/03-user-actions.md#invite-a-new-employee-without-mail).
+- **Without mail, set `authn.local.mail.delivery: 'inline'`** before you call `POST /users` and then this route. `POST /users` still tries the mail, in the process right after its answer: the attempt fails, a warning is logged, and nothing is left in a queue to void the link. The default `'queue'` leaves the mail waiting, and outside development it needs [a real `authn-mail` connection](../authn-local/13-mail-delivery.md#who-registers-the-dispatcher).
+- **Handing out the link vouches for the address**: the account's address is [verified](../authn-local/06-reset-and-invite.md#important-behaviour) once the link is used, although nobody proved it.
+- **An account with a protected role gets no link here.** The credential admin rule refuses it with `protected_role` (`authz.impersonation.protectedRoles`, `['admin']` by default), and with `escalation` when the caller does not hold more rights than the account. Without mail, invite a second administrator with `create(..., { inviteLink: true })` from code.
 
 ### Update: `PATCH /users/:uuid`
 

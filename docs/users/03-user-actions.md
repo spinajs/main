@@ -6,11 +6,11 @@ Every action that takes `identifier` accepts a numeric id, a UUID, an email, a l
 
 ## How it works
 
-### `create(data, roles?, actor = SYSTEM)`
+### `create(data, roles?, actor = SYSTEM, opts?)`
 
 1. Validates `data.Email` (trimmed, an email, at most 64 characters) and `data.Login` (trimmed, at most 32 characters, not a [reserved login](01-user-model.md#reserved-keys-logins-and-markers)). Failures throw `InvalidArgument`.
 2. Picks the roles: `roleList(roles)`; when that is empty, `authz.rbac.defaultRoles` (see [Default roles](12-default-roles.md)).
-3. Resolves `PasswordService` (authn-local's `LocalPasswordService` by default). None registered throws `InvalidOption`. With `{ inviteLink: true }` as the fourth argument, a `PasswordService` without `inviteLink()` throws it too, and `data.Password` beside it throws `InvalidArgument`.
+3. Resolves `PasswordService` (authn-local's `LocalPasswordService` by default). None registered throws `InvalidOption`. With `{ inviteLink: true }` as the fourth argument, a `PasswordService` without `inviteLink()` throws it too, `data.Password` beside it throws `InvalidArgument`, and an `authn.local.reset.url` that is not an absolute URL throws authn-local's `InvalidOperation`, which names the key.
 4. With `data.Password`, runs `PasswordService.check()`. A failed policy throws `InvalidArgument('Password does not meet requirements', 'password', 'E_PASSWORD_DOES_NOT_MEET_REQUIREMENTS')`.
 5. `assertNoProtectedMetadata(data.Metadata)` and `assertUserUnique(login, email)`.
 6. Generates the UUID and dry-runs the role grants through `AuthzAdmin` (validated and guarded, then rolled back). A role `AuthzAdmin` refuses (`unknown_role`, `not_assignable`, `wrong_scope_type`) throws `InvalidArgument` on field `roles`; any other refusal throws the `AuthzAdminFailure`.
@@ -141,9 +141,10 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 ## Important behaviour
 
 - `create()` makes the account **inactive** (`IsActive = false`), with or without a password. Activate it with `activate()`, a `users.create` [hook](04-action-hooks.md#activate-accounts-from-a-trusted-domain), or the invite redeem (which activates invite-pending accounts, see [the password state](07-identity-and-password-stores.md#the-password-state)).
-- `create()` sends no users mail for an invited account; authn-local's `PasswordMailer` sends the invite at once, never through the queue.
+- `create()` sends no users mail for an invited account; authn-local mails the invite, by default from [a queued request that holds no secret](../authn-local/13-mail-delivery.md).
 - `Invite.url` is a credential: whoever holds it sets the password of the account. `create()` puts it in its result only; the `users.create` hooks, the events and `UserCreatedIncomplete` never hold it. Show it once, and do not log or store it.
-- `{ inviteLink: true }` needs [`authn.local.reset.url`](../authn-local/06-reset-and-invite.md#configuration). Without it the account is created and `create()` throws `UserCreatedIncomplete` with `resendInvite: true`. The link works for `authn.local.invite.ttlSeconds`, 900 seconds by default; raise it when links are passed on by hand.
+- `{ inviteLink: true }` asks for no mail, so no queued mail can void the link later. It needs [`authn.local.reset.url`](../authn-local/06-reset-and-invite.md#configuration); without it `create()` refuses before it writes anything.
+- Whoever passes the link on vouches for the address: redeeming it [marks the address verified](../authn-local/06-reset-and-invite.md#important-behaviour), as for a mailed invitation, although nobody proved it. The link works for `authn.local.invite.ttlSeconds`, 900 seconds by default; raise it when links are passed on by hand.
 - `create()` as `SYSTEM` skips `AuthzAdmin`'s guard. A caller acting for a user must pass that user's principal as `actor`, or it can grant roles above its own.
 - A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. Call `revokeUserSessions` and `revokeUserTokens` again to finish.
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.

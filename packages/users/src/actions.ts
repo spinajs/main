@@ -18,7 +18,7 @@ import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
 import { PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
-import { EMAIL_CODE_PURPOSE } from '@spinajs/authn-local';
+import { EMAIL_CODE_PURPOSE, LocalPasswordService } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
 import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
@@ -521,7 +521,9 @@ export interface ICreateUserResult {
 export interface ICreateUserOptions {
   /**
    * Answer the invitation as a link (`PasswordService.inviteLink`) instead of having it mailed, for an application without
-   * mail. Refused together with a password, and with an `InvalidOption` when the PasswordService hands out no links.
+   * mail. Refused before anything is written: together with a password, with an `InvalidOption` when the PasswordService hands
+   * out no links, and with authn-local's `InvalidOperation` when `authn.local.reset.url` is no absolute URL. Whoever passes the
+   * link on vouches for the address: redeeming it marks the address verified.
    */
   inviteLink?: boolean;
 }
@@ -677,6 +679,10 @@ function inviteLinkOf(passwords: PasswordService, password: string | undefined):
   }
   if (!passwords.inviteLink) {
     throw new InvalidOption('users: an invite link needs a PasswordService with inviteLink (register @spinajs/authn-local)');
+  }
+  // Checked here as well: once the account exists, the caller learns only the class of the error, not the key that is missing.
+  if (passwords instanceof LocalPasswordService) {
+    passwords.assertInviteLinkUrl();
   }
   return passwords.inviteLink.bind(passwords);
 }

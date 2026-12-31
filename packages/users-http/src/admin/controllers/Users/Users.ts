@@ -16,6 +16,7 @@ import type { AuthzCommand, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
+import '../../../dto/invite-link-schema.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { AccountGuard } from '../../../services/AccountGuard.js';
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
