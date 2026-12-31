@@ -147,8 +147,8 @@ describe('RedisCacheStore (ioredis-mock)', () => {
   it('refuses to work on a Redis Cluster node, so the cache reads a miss for every call', async () => {
     sinon.stub(connection.client, 'info').resolves('# Cluster\r\ncluster_enabled:1\r\n');
     const onCluster = await openStore(app);
-    const refused = await Promise.allSettled([onCluster.get('k'), onCluster.versions(['a']), onCluster.bump(bump('a'))]);
-    expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true]);
+    const refused = await Promise.allSettled([onCluster.get('k'), onCluster.set('k', await entry([])), onCluster.delete('k'), onCluster.versions(['a']), onCluster.bump(bump('a'))]);
+    expect(refused.map((result) => result.status === 'rejected' && result.reason instanceof CacheConfigError)).to.deep.eq([true, true, true, true, true]);
   });
 
   // Fails for a check that keeps an INFO failure (the second call rejects) and for one that asks on every call (3).

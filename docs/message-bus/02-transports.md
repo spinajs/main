@@ -14,6 +14,8 @@ The check runs when the bus is created. `MessageBusBootstrapper` creates it with
 
 [`DbMessageTransport`](../cache-orm/03-tag-log.md#messages-of-the-message-bus) of `@spinajs/cache-orm` sends the messages through the database.
 
+[`RedisMessageTransport`](../cache-redis/02-message-transport.md) of `@spinajs/cache-redis` sends the messages over Redis pub/sub.
+
 ```ts
 export default {
   messageBus: { transport: 'WorkerTransport' },

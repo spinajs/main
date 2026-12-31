@@ -2,10 +2,20 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { cache } from '@spinajs/cache';
+import { AsyncService, Injectable, Singleton } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
 import { RedisCacheConnection } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
 import { mockApp, openStore, settle } from './support.js';
+
+@Singleton()
+@Injectable()
+class InvalidatesAtTheEnd extends AsyncService {
+  public override async dispose(): Promise<void> {
+    await cache('shared').invalidate(['any:t']);
+    await super.dispose();
+  }
+}
 
 describe('RedisCacheStore in a cache', () => {
   let app: TestApp;
@@ -67,5 +77,18 @@ describe('RedisCacheStore in a cache', () => {
     refuse.restore();
     expect(await cache('shared').get('k')).to.eq(undefined);
     expect(await connection.client.get(tagKey)).to.not.eq(before);
+  });
+
+  it('a service resolved after the connection can still invalidate in its dispose()', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    const { client, keyPrefix } = await app.resolve(RedisCacheConnection);
+    const tagKey = versionKey(keyPrefix, 'any:t');
+    await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
+    const before = await client.get(tagKey);
+    const other = client.duplicate();
+    await app.resolve(InvalidatesAtTheEnd);
+    await app.dispose();
+    expect(await other.get(tagKey)).to.be.a('string').and.not.eq(before);
+    other.disconnect();
   });
 });

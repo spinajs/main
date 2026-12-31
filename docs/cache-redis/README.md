@@ -103,4 +103,6 @@ const server = await DI.resolve(HttpServer);
   `cache.maxTtl` after its versions were read). Delete the `<keyPrefix>*` keys after a restore, and keep
   `cache.maxTtl` short for data where a failover must not show old values.
 
-See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite.
+See [Tag bus over Redis pub/sub](01-tag-bus.md) for `RedisTagBus` and the server suite, and
+[Messages of the message bus](02-message-transport.md) for `RedisMessageTransport`, which carries the messages of
+[`@spinajs/message-bus`](../message-bus/README.md).
