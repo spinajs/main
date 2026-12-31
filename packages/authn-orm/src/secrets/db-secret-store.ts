@@ -6,7 +6,7 @@ import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { _check_arg, _finite, _gt, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
-import { sha256 } from '@spinajs/util/crypto';
+import { sha256, taggedHash } from '@spinajs/util/crypto';
 import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
@@ -20,8 +20,7 @@ const PURGE_BATCH = 500;
 /** Far above any secret this store issues; longer input is refused before hashing. */
 const RAW_MAX = 1024;
 
-/** The length before each part keeps two different triples from giving one text. */
-const valueHash = (identity: string, purpose: string, value: string): string => sha256(['authn-secret-value', identity, purpose, value].map((part) => `${part.length}:${part}`).join(''));
+const valueHash = (identity: string, purpose: string, value: string): string => taggedHash('authn-secret-value', JSON.stringify([identity, purpose, value]));
 
 /**
  * `authn_secret`: single-use secrets stored as a hex SHA-256 only (SR-09): of the secret itself for 32 random bytes as

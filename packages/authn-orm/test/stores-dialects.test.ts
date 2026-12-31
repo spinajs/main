@@ -93,7 +93,7 @@ for (const d of DIALECTS) {
       }
 
       expect(driver.executed.map(sql)).to.deep.eq([d.secretSelect, d.secretClaim]);
-      const asChosenValue = sha256hex(`18:authn-secret-value41:user:${ALICE.id}5:reset10:raw-secret`);
+      const asChosenValue = sha256hex(`authn-secret-value\0${JSON.stringify([`user:${ALICE.id}`, 'reset', 'raw-secret'])}`);
       expect(driver.executed[0].params).to.deep.eq([sha256hex('raw-secret'), asChosenValue, `user:${ALICE.id}`, 'reset']);
       expect(driver.executed[1].params).to.deep.eq([d.now, 'row-1', d.now]);
     });

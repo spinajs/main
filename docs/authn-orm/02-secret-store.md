@@ -30,7 +30,7 @@ Callers resolve the `SecretStore` port of `@spinajs/authn`; this package registe
 | Secret | `secret_hash` |
 | --- | --- |
 | Random (no `value`) | Hex SHA-256 of the raw secret. |
-| Chosen (`value`) | Hex SHA-256 of a fixed label, the `identity` column value, the purpose and the value, each preceded by its length. |
+| Chosen (`value`) | Hex SHA-256 of a fixed label, the `identity` column value, the purpose and the value. |
 
 `secret_hash` has a unique index. Random secrets never repeat, but chosen values do: two users can hold the same 6-digit code at the same time. With the identity and the purpose in the hash, each of them has a row of its own.
 
