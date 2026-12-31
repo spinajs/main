@@ -101,6 +101,7 @@ See [What is stored](../README.md#what-is-stored) for the full rules.
 
 - **The cache `default` in Redis.** `default` takes a store like any other name: `"caches": { "default": { "store": "RedisCacheStore" } }`. `maxEntries` and `maxBytes` do not apply to `RedisCacheStore`; the Redis `maxmemory` setting bounds it.
 - **Keep the password out of the file.** Write a reference in `cache.redis.url` or `cache.redis.password` and resolve it with a config var protocol, see [Keep secrets out of config files](../../configuration/recipes/03-keep-secrets-out-of-files.md).
+- **No messages when every cache is in Redis.** Importing the package also turns on its message transport, and each replica that hears an invalidation gives the tag a new version again: a value cached in between is computed once more. When every cache of the application uses `RedisCacheStore`, set `messageBus.transport` to `InProcessTransport`; that also saves the second connection. Not with a cache in memory, and not with `@spinajs/authn-cache`, `@spinajs/authz-cache` or `@spinajs/tenancy-cache`: they need the messages.
 - **Tests without a Redis server.** `RedisCacheConnection` builds its clients in the protected `createClient(url, options)`. A subclass registered over it in a test app can return an `ioredis-mock` client. `ioredis-mock` shares one keyspace per host and port, so give each test app a port of its own:
 
 ```ts sample

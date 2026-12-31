@@ -1,13 +1,16 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, Injectable } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { AbsoluteExpiration, DefaultSessionIssuer, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration } from '@spinajs/authn-session';
-import { DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
-import type { DynamoDBClientConfig, AttributeValue } from '@aws-sdk/client-dynamodb';
+import { ScanCommand } from '@aws-sdk/client-dynamodb';
+import type { AttributeValue, DynamoDBClient, DynamoDBClientConfig } from '@aws-sdk/client-dynamodb';
 import _ from 'lodash';
+import { FakeDynamo } from '@spinajs/dynamodb/testing';
 import { DynamoDbSessionProvider } from '../src/index.js';
-import { FakeDynamo } from './fake-dynamo.js';
+
+// A store that gets a real client by mistake must fail here, not reach the developer's own AWS project.
+Object.assign(process.env, { AWS_ACCESS_KEY_ID: 'test', AWS_SECRET_ACCESS_KEY: 'test', AWS_PROFILE: '', AWS_REGION: 'us-east-1', AWS_ENDPOINT_URL: 'http://127.0.0.1:9' });
 
 let sessionOverrides: Record<string, unknown> = {};
 
@@ -17,7 +20,6 @@ export class DynamoSessionTestConfiguration extends FrameworkConfiguration {
       {
         authn: {
           session: {
-            service: 'DynamoDbSessionProvider',
             expiration: { service: 'SlidingExpiration', ttl: 60 },
             aws: { table: 'rbac_sessions' },
           },
@@ -27,24 +29,25 @@ export class DynamoSessionTestConfiguration extends FrameworkConfiguration {
           rules: [{ name: '*', level: 'trace', target: 'Empty' }],
         },
       },
-      { authn: { session: sessionOverrides } },
+      // `service` last: the kit's harness names the plain store, which would open a real client.
+      { authn: { session: { ...sessionOverrides, service: 'FakeDynamoSessionProvider' } } },
     );
   }
 }
 
 /** One table shared by every boot, as a real table outlives the process. */
-export const fake = new FakeDynamo();
+export const fake = new FakeDynamo('SessionId');
 
-type ClientFactory = (this: DynamoDbSessionProvider, cfg: DynamoDBClientConfig) => DynamoDBClient;
-const proto = DynamoDbSessionProvider.prototype as unknown as { createClient: ClientFactory };
-const realClient = proto.createClient;
-// A config with an endpoint (the opt-in integration run) gets a real client.
-proto.createClient = function (cfg: DynamoDBClientConfig) {
-  return cfg.endpoint ? realClient.call(this, cfg) : (fake as unknown as DynamoDBClient);
-};
+@Injectable(SessionProvider)
+class FakeDynamoSessionProvider extends DynamoDbSessionProvider {
+  // A config with an endpoint (the opt-in integration run) gets a real client.
+  protected override createClient(cfg: DynamoDBClientConfig): DynamoDBClient {
+    return cfg.endpoint ? super.createClient(cfg) : fake;
+  }
+}
 
 /** Types these tests resolve; uncached between boots instead of a blanket DI.clearCache(). */
-const OWNED_TYPES: unknown[] = [Configuration, DynamoSessionTestConfiguration, SessionProvider, DynamoDbSessionProvider, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration, DefaultSessionIssuer, SessionIssuer];
+const OWNED_TYPES: unknown[] = [Configuration, DynamoSessionTestConfiguration, SessionProvider, FakeDynamoSessionProvider, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration, DefaultSessionIssuer, SessionIssuer];
 
 let registered = false;
 let current: DynamoDbSessionProvider | undefined;
@@ -62,9 +65,13 @@ async function shutdown(): Promise<void> {
   fake.sent.length = 0;
 }
 
-/** The store over the shared fake table (or a real endpoint given in `aws.config`); `session` is merged over `authn.session`. */
-export async function bootStore(session: Record<string, unknown> = {}): Promise<DynamoDbSessionProvider> {
+/**
+ * The store over the shared fake table (or a real endpoint given in `aws.config`); `session` is merged over
+ * `authn.session`, `prepare` sets the fake up before the boot.
+ */
+export async function bootStore(session: Record<string, unknown> = {}, prepare?: () => void): Promise<DynamoDbSessionProvider> {
   await shutdown();
+  prepare?.();
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
     DI.register(DynamoSessionTestConfiguration).as(Configuration);
@@ -73,7 +80,7 @@ export async function bootStore(session: Record<string, unknown> = {}): Promise<
 
   sessionOverrides = session;
   await DI.resolve(Configuration);
-  current = await DI.resolve(DynamoDbSessionProvider);
+  current = await DI.resolve(FakeDynamoSessionProvider);
   return current;
 }
 

@@ -47,13 +47,7 @@ export class InProcessTagBus extends TagBus {
   @Logger('cache')
   protected Log: Log;
 
-  private readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => {
-    try {
-      this.Log.warn({ error }, 'cache: a tag bus subscriber failed');
-    } catch {
-      // A logger that cannot write must not keep the bumps from the next subscriber.
-    }
-  });
+  private readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => this.Log.warn({ error }, 'cache: a tag bus subscriber failed'));
 
   public async publish(bumps: readonly TagBump[]): Promise<void> {
     this.subscribers.emit(bumps);

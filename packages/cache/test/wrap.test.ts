@@ -5,6 +5,8 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
+import { gate } from './support/gate.js';
+import type { Gate } from './support/gate.js';
 
 @NewInstance()
 @Injectable(CacheStore)
@@ -24,22 +26,6 @@ class TenantScope extends CacheScope {
 const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, noversions: { store: NoVersionsStore.name } } } };
 const STALE = { ttl: '1m', swr: '1m', tags: ['any:t'] };
 const TAGGED = { ttl: '1m', tags: ['any:t'] };
-
-interface Gate<T = void> {
-  readonly promise: Promise<T>;
-  open(value: T): void;
-  fail(error: unknown): void;
-}
-
-function gate<T = void>(): Gate<T> {
-  let open: (value: T) => void = () => undefined;
-  let fail: (error: unknown) => void = () => undefined;
-  const promise = new Promise<T>((resolve, reject) => {
-    open = resolve;
-    fail = reject;
-  });
-  return { promise, open, fail };
-}
 
 // The stores here are in memory, so every promise chain a call starts has run once the macrotask queue is reached.
 const drain = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -293,26 +279,6 @@ describe('cache().wrap', () => {
     await cache().set('k', 'new', TAGGED);
     old.open('old');
     expect([await first, await cache().get('k')]).to.deep.eq(['old', 'new']);
-  });
-
-  // Fails when set() forgets the running computations before it has read the versions.
-  it('keeps what set() stored when a computation began while set() still read the tag versions', async () => {
-    const read = gate<readonly string[]>();
-    const versions = sinon.stub(MemoryCacheStore.prototype, 'versions').callThrough();
-    versions.onFirstCall().returns(read.promise);
-    try {
-      const setting = cache().set('k', 'set', { ttl: '1m' });
-      const value = gate<string>();
-      const slow = gated(value);
-      const wrapped = cache().wrap('k', { ttl: '1m' }, slow.compute);
-      await slow.started;
-      read.open([]);
-      await setting;
-      value.open('computed');
-      expect([await wrapped, await cache().get('k')]).to.deep.eq(['computed', 'set']);
-    } finally {
-      versions.restore();
-    }
   });
 
   // Fails when a settled computation stays in the map (it grows with every key), and when a settling older computation

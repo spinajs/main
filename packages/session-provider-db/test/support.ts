@@ -2,6 +2,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
 import { Bootstrapper, DI } from '@spinajs/di';
 import { Orm, OrmDriver, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
+import type { IDriverOptions } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { SessionIssuer } from '@spinajs/authn/contracts';
@@ -11,6 +12,7 @@ import { DbSessionStore } from '../src/index.js';
 import { DbSession } from '../src/models/DbSession.js';
 
 let sessionOverrides: Record<string, unknown> = {};
+let replicas: Partial<IDriverOptions>[] = [];
 
 export class DbSessionTestConfiguration extends FrameworkConfiguration {
   protected onLoad(): IConfigLike {
@@ -26,7 +28,7 @@ export class DbSessionTestConfiguration extends FrameworkConfiguration {
         db: {
           DefaultConnection: 'sqlite',
           Connections: [
-            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection' },
+            { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'session-provider-connection', Replicas: replicas },
             { Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' },
           ],
         },
@@ -57,8 +59,8 @@ async function shutdown(): Promise<void> {
   }
 }
 
-/** A fresh in-memory database with every migration applied, and the store over it. */
-export async function bootStore(session: Record<string, unknown> = {}): Promise<DbSessionStore> {
+/** A fresh in-memory database with every migration applied, and the store over it. A replica starts without tables. */
+export async function bootStore(session: Record<string, unknown> = {}, sessionReplicas: Partial<IDriverOptions>[] = []): Promise<DbSessionStore> {
   await shutdown();
   if (!registered) {
     // The configuration loader reads every @spinajs package's config; without this it tries their CommonJS builds.
@@ -71,6 +73,7 @@ export async function bootStore(session: Record<string, unknown> = {}): Promise<
   }
 
   sessionOverrides = session;
+  replicas = sessionReplicas;
   await DI.resolve(Configuration);
   const { orm } = await migrateTestDatabase();
   const store = await DI.resolve(DbSessionStore);
