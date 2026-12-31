@@ -1,8 +1,45 @@
-import { ModelBase, Primary, Column, Connection, Model, CreatedAt, DateTime as DT } from '@spinajs/orm';
+import { ModelBase, Primary, Column, Connection, Model, CreatedAt, DateTime as DT, IWhereBuilder, QueryScope } from '@spinajs/orm';
 import { DateTime } from 'luxon';
+
+/** Conditions on sessions, on every query of `DbSession`: `DbSession.query().ofSubject(key).live(DateTime.now())`. */
+export class DbSessionScopes implements QueryScope {
+  /** Sessions the principal key owns, and with `impersonations` those it opened as somebody else. */
+  public ofSubject<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B, key: string, impersonations = false): B {
+    return this.where(function () {
+      this.where('Subject', key);
+      if (impersonations) {
+        this.orWhere('ImpersonatorId', key);
+      }
+    });
+  }
+
+  /** The opposite of `passed()` and `pendingForever()`, as `SessionProvider.isExpired()` decides. */
+  public live<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B, now: DateTime): B {
+    return this.where(function () {
+      this.where('Expiration', '>', now).orWhere(function () {
+        this.whereNull('Expiration').where('State', 'active');
+      });
+    });
+  }
+
+  /** Sessions whose expiration has passed. */
+  public passed<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B, now: DateTime): B {
+    return this.where('Expiration', '<=', now);
+  }
+
+  /** Pending sessions without an expiration, which count as expired. The store reads a NULL or unknown State as pending. */
+  public pendingForever<B extends IWhereBuilder<DbSession> & DbSessionScopes>(this: B): B {
+    return this.whereNull('Expiration').where(function () {
+      this.whereNull('State').orWhere('State', '!=', 'active');
+    });
+  }
+}
+
 @Connection('session-provider-connection')
 @Model('user_sessions')
 export class DbSession extends ModelBase {
+  public static readonly _queryScopes: DbSessionScopes = new DbSessionScopes();
+
   @Primary()
   public SessionId: string;
 

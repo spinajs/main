@@ -5,9 +5,10 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
+import type { DbSessionScopes } from './models/DbSession.js';
 import { InsertBehaviour, Orm, rowsAffected } from '@spinajs/orm';
 import { _check_arg, _is_string, sameInstant } from '@spinajs/util';
-import type { WhereFunction } from '@spinajs/orm';
+import type { DeleteQueryBuilder, IWhereBuilder, Scoped } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { DateTime } from 'luxon';
@@ -16,6 +17,8 @@ import { sessionDataFromColumn } from './session-row.js';
 export * from './models/DbSession.js';
 export * from './schemas/session-db.configuration.js';
 export * from './migrations/index.js';
+
+type SessionCondition = <B extends IWhereBuilder<DbSession> & DbSessionScopes>(query: B, now: DateTime) => B;
 
 /** A row read through `rows()`: whether its Expiration column holds a value. */
 type SessionRow = DbSession & { ExpirationSet?: boolean };
@@ -40,18 +43,6 @@ function unreadableRevocationColumn(row: DbSession): 'Impersonator' | 'ExternalK
   }
   return tenant != null && typeof tenant !== 'string' ? 'Tenant' : undefined;
 }
-
-const passedAt = (now: DateTime): WhereFunction<DbSession> =>
-  function () {
-    this.where('Expiration', '<=', now);
-  };
-
-/** isExpired counts a pending row without an Expiration as expired; toSession reads a NULL or unknown State as pending. */
-const pendingWithoutExpiration: WhereFunction<DbSession> = function () {
-  this.whereNull('Expiration').where(function () {
-    this.whereNull('State').orWhere('State', '!=', 'active');
-  });
-};
 
 /**
  * Relational-db backed session store. Subject, Impersonator and State live in
@@ -105,23 +96,23 @@ export class DbSessionStore extends SessionProvider {
   public async cleanupExpired(): Promise<number> {
     const batch = this.CleanupBatch;
     // Two passes, so each reads its rows through the Expiration index: one OR of both conditions scans the whole index.
-    const passed = await this.sweep(batch, passedAt);
-    return passed + (await this.sweep(batch, () => pendingWithoutExpiration));
+    const passed = await this.sweep(batch, (query, now) => query.passed(now));
+    return passed + (await this.sweep(batch, (query) => query.pendingForever()));
   }
 
-  private async sweep(batch: number, expired: (now: DateTime) => WhereFunction<DbSession>): Promise<number> {
+  private async sweep(batch: number, expired: SessionCondition): Promise<number> {
     let removed = 0;
 
     // spinajs-orm-ignore ORM102: deliberate batching, each pass deletes one cleanupBatch page until none is left
     for (;;) {
       const now = DateTime.now();
       // Ordered by the indexed column; MSSQL pages with OFFSET ... FETCH, which needs an ORDER BY.
-      const ids = (await DbSession.query().onPrimary().columns(['SessionId']).where(expired(now)).orderBy('Expiration').take(batch)).map((r) => r.SessionId);
+      const ids = (await expired(DbSession.query().onPrimary().columns(['SessionId']), now).orderBy('Expiration').take(batch)).map((r) => r.SessionId);
       if (ids.length === 0) {
         break;
       }
 
-      const deleted = rowsAffected(await DbSession.destroy().whereIn('SessionId', ids).where(expired(now)));
+      const deleted = rowsAffected(await expired(DbSession.destroy().whereIn('SessionId', ids), now));
       removed += deleted;
       if (ids.length < batch || deleted === 0) {
         break;
@@ -215,57 +206,32 @@ export class DbSessionStore extends SessionProvider {
     return rowsAffected(await DbSession.destroy(sessionId)) === 1;
   }
 
-  /**
-   * Live rows are deleted by key so the count is exact; a second DELETE by
-   * Subject / ImpersonatorId then also ends 3.0 rows saved since the read
-   * (a rotation racing a ban).
-   */
   public async deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number> {
-    const targets = (await this.matching(subject, opts?.includeImpersonations)).filter((s) => s.SessionId !== opts?.except);
-    const live = targets.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
-    const dead = targets.filter((s) => this.isExpired(s)).map((s) => s.SessionId);
-
-    const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
-    if (dead.length > 0) {
-      await DbSession.destroy(dead);
-    }
-
     const key = principalKey(subject);
-    const query = DbSession.destroy().where(function () {
-      this.where('Subject', key);
-      if (opts?.includeImpersonations === true) {
-        this.orWhere('ImpersonatorId', key);
-      }
+    return this.revoke(() => {
+      const query = DbSession.destroy().ofSubject(key, opts?.includeImpersonations);
+      return opts?.except === undefined ? query : query.where('SessionId', '!=', opts.except);
     });
-    if (opts?.except !== undefined) {
-      query.where('SessionId', '!=', opts.except);
-    }
-    await query;
-
-    return count;
   }
 
   public async listBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean }): Promise<ISession[]> {
     return (await this.matching(subject, opts?.includeImpersonations)).filter((s) => !this.isExpired(s));
   }
 
-  /** As deleteBySubject: live rows by key for an exact count, then a DELETE by ExternalKey for rows saved since the read. */
   public async deleteByExternalKey(externalKey: string): Promise<number> {
-    const rows = (await this.rows().where('ExternalKey', externalKey)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
-    const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
-    const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
-    await DbSession.destroy().where('ExternalKey', externalKey);
-    return count;
+    return this.revoke(() => DbSession.destroy().where('ExternalKey', externalKey));
   }
 
-  /** As deleteByExternalKey, by the Tenant column. */
   public override async deleteByTenant(tenant: string): Promise<number> {
     // where('Tenant', null) would select every row bound to no tenant.
     _check_arg(_is_string())(tenant, 'tenant');
-    const rows = (await this.rows().where('Tenant', tenant)).map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s);
-    const live = rows.filter((s) => !this.isExpired(s)).map((s) => s.SessionId);
-    const count = live.length > 0 ? rowsAffected(await DbSession.destroy(live)) : 0;
-    await DbSession.destroy().where('Tenant', tenant);
+    return this.revoke(() => DbSession.destroy().where('Tenant', tenant));
+  }
+
+  /** Counts the live rows while it deletes them; the second DELETE ends the expired ones and any row saved since the first. */
+  private async revoke(selected: () => DeleteQueryBuilder<DbSession> & Scoped<DbSessionScopes>): Promise<number> {
+    const count = rowsAffected(await selected().live(DateTime.now()));
+    await selected();
     return count;
   }
 
@@ -289,21 +255,16 @@ export class DbSessionStore extends SessionProvider {
   /** Rows of the subject, expired ones included. */
   protected async matching(subject: IdentityRef, includeImpersonations?: boolean): Promise<ISession[]> {
     const key = principalKey(subject);
-    const rows = await this.rows().where(function () {
-      this.where('Subject', key);
-      if (includeImpersonations === true) {
-        this.orWhere('ImpersonatorId', key);
-      }
-    });
+    const rows = await this.rows().ofSubject(key, includeImpersonations);
 
     return rows.map((r) => this.toSession(r, true)).filter((s): s is ISession => !!s && belongsTo(s, subject, includeImpersonations));
   }
 
   /**
    * The session of a row; null for a row without a readable Subject. `lenient`
-   * (revocation and listing): a row whose Data does not decode keeps the owner
-   * its columns give and an empty Data, so one bad row cannot make a
-   * revokeAll throw.
+   * (listing): a row whose Data does not decode keeps the owner
+   * its columns give and an empty Data, so one bad row cannot hide
+   * the other sessions of its owner.
    */
   protected toSession(row: SessionRow, lenient = false): ISession | null {
     const subject = refFromKey(row.Subject);
