@@ -20,7 +20,7 @@ describe('emailVerification schema', () => {
     expect(cfg.get('emailVerification.dns.ttl.negative')).to.eq(3600);
     expect(cfg.get('emailVerification.rdap.ttl.positive')).to.eq(2592000);
     expect(cfg.get('emailVerification.lists.sources')).to.have.length(1);
-    expect(cfg.get('emailVerification.orm.connection')).to.eq('email-verification-connection');
+    expect(cfg.get('emailVerification.orm')).to.deep.eq({ cleanupIntervalMs: 600000 });
   });
 
   it('fills defaults inside a list source', async () => {
@@ -31,6 +31,10 @@ describe('emailVerification schema', () => {
 
   it('refuses an unknown onError', async () => {
     await expect(config({ onError: 'maybe' })).to.be.rejectedWith(/emailVerification\.onError must be equal to one of the allowed values/);
+  });
+
+  it('refuses a connection of the ORM store', async () => {
+    await expect(config({ orm: { connection: 'main' } })).to.be.rejectedWith(/emailVerification\.orm\.connection must NOT be valid/);
   });
 
   it('refuses a list source over http', async () => {
