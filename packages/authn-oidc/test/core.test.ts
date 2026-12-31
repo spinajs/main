@@ -6,6 +6,7 @@ import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer, StrategyRegistry } from '@spinajs/authn';
 import type { AuthenticationResult, AuthnLoginIdentifiedInput, Credentials, ExternalSubject, IdentityRef } from '@spinajs/authn';
+import { UnexpectedServerError } from '@spinajs/exceptions';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
@@ -140,6 +141,17 @@ describe('authn-oidc under the core service', function () {
     expect(statusOf(ok), JSON.stringify(c.events.all())).to.eq('success');
     expect(ok.status === 'success' && ok.identity).to.deep.eq(alice);
     expect(statusOf(await c.service.authenticate(await c.credentials('kc-2'), ctx()))).to.eq('failure:not_linked');
+  });
+
+  it('the audit tells an unreachable provider from a refused login; the caller gets one reason', async () => {
+    const c = await open({ jit: false, byVerifiedEmail: false });
+    const credentials = await c.credentials('kc-1');
+    c.idp.fail(c.idp.tokenUrl, new UnexpectedServerError('the provider is down'));
+    expect(statusOf(await c.service.authenticate(credentials, ctx()))).to.eq('failure:invalid_credentials');
+    expect(c.events.all().at(-1)).to.deep.include({ type: 'login', outcome: 'failure', reason: 'strategy_error', strategy: 'oidc:corp', data: { error: 'UnexpectedServerError' } });
+    c.idp.restore(c.idp.tokenUrl);
+    await c.service.authenticate(credentials, ctx());
+    expect(c.events.all().at(-1)).to.deep.include({ type: 'login', outcome: 'failure', reason: 'invalid_credentials' });
   });
 
   for (const [label, global, own, expected] of [

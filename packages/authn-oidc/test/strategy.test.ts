@@ -210,6 +210,54 @@ describe('authn-oidc login', () => {
       return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims }) } };
     };
 
+    it('throws what broke outside the login itself: the provider, its keys, or a store', async () => {
+      const down = await world();
+      const c = await credentialsFor(down, { sub: 'kc-1' });
+      down.idp.fail(down.idp.tokenUrl);
+      await rejects(down.strategy.verify(c, down.ctx()), 'connection refused');
+
+      const secret = await world();
+      const late = await credentialsFor(secret, { sub: 'kc-1' });
+      secret.idp.fail(secret.idp.tokenUrl, { status: 401, json: { error: 'invalid_client' } });
+      await rejects(secret.strategy.verify(late, secret.ctx()), 'HTTP 401');
+
+      const keys = await world();
+      const unread = await credentialsFor(keys, { sub: 'kc-1' });
+      keys.idp.fail(keys.idp.jwksUri);
+      await rejects(keys.strategy.verify(unread, keys.ctx()), 'connection refused');
+
+      const links = await world();
+      const linked = await credentialsFor(links, { sub: 'kc-1' });
+      links.links.find = () => Promise.reject(new Error('links are gone'));
+      await rejects(links.strategy.verify(linked, links.ctx()), 'links are gone');
+    });
+
+    it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
+      const failed = { ok: false, reason: 'invalid_credentials' };
+      for (const answer of [
+        { status: 400, json: { error: 'invalid_grant' } },
+        { status: 200, json: { error: 'bad_verification_code' } },
+      ]) {
+        const w = await world();
+        const c = await credentialsFor(w, { sub: 'kc-1' });
+        w.idp.fail(w.idp.tokenUrl, answer);
+        expect(await w.strategy.verify(c, w.ctx()), answer.json.error).to.deep.eq(failed);
+      }
+      const tokens = {
+        'a changed payload': (t: string) => t.replace(/\.[^.]+\./, `.${Buffer.from('{"sub":"kc-2"}').toString('base64url')}.`),
+        'an unreadable header': (t: string) => t.replace(/^[^.]+/, 'AAAA'),
+        'a cut signature': (t: string) => t.slice(0, -8),
+        'no token at all': () => 'not-a-jwt',
+      };
+      for (const [what, change] of Object.entries(tokens)) {
+        const w = await world();
+        const c = await credentialsFor(w, { sub: 'kc-1' });
+        const mint = w.idp.idToken.bind(w.idp);
+        w.idp.idToken = async (...a) => change(await mint(...a));
+        expect(await w.strategy.verify(c, w.ctx()), what).to.deep.eq(failed);
+      }
+    });
+
     it('answers not_linked for an unlinked subject while the provider switches are off', async () => {
       const w = await world({ linking: { jit: true, byVerifiedEmail: true } });
       w.identities.add({ login: 'a@example.test', email: 'a@example.test' });

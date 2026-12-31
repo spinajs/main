@@ -81,7 +81,8 @@ export class OidcStrategy extends AuthenticationStrategy {
 
   /**
    * A login callback, or with purpose 'reauth' the callback of a reauth flow started by `ctx.session`. A re-authentication
-   * passes no linking switch: the core accepts only a subject already linked to the session's identity.
+   * passes no linking switch: the core accepts only a subject already linked to the session's identity. A failed check is an
+   * outcome; an error of the provider or of a store is thrown, and the core audits it as `strategy_error` with its class.
    */
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     const input = this.callbackOf(c);
@@ -92,16 +93,12 @@ export class OidcStrategy extends AuthenticationStrategy {
     let external: OidcExternalSubject;
     try {
       external = await this.deps.provider.complete(input.flow, input.query, ctx.now, input.capture);
-    } catch {
-      return FAILED;
+    } catch (err) {
+      if (err instanceof AuthenticationFailed) return FAILED;
+      throw err;
     }
     if (reauth) return { ok: true, external, method: 'oidc' };
-    let gated: OidcExternalSubject | null;
-    try {
-      gated = await this.gate(external);
-    } catch {
-      return FAILED;
-    }
+    const gated = await this.gate(external);
     if (gated === null) return NOT_LINKED;
     return { ok: true, external: gated, method: 'oidc' };
   }
