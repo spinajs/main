@@ -1,7 +1,7 @@
 import { AuthzConfigError, GLOBAL } from '@spinajs/authz';
 import type { RuleDef } from '../../src/contracts.js';
 import { bootConfiguration, violationPaths } from '@spinajs/authz-testing';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import * as chai from 'chai';
@@ -212,6 +212,54 @@ describe('authz-rbac authz.rbac.rules schema', () => {
     expect(await refused([cap(), cap()])).to.include('authz.rbac.rules');
     expect(await refused([cap({ scope: { type: 'file' } })])).to.include('authz.rbac.rules.0.scope.type');
     expect(await refused([cap({ scope: { type: '$global', id: 'x' } })])).to.include('authz.rbac.rules.0.scope.type');
+  });
+
+  // Each of these would apply to fewer requests than it says, or to none, which reads as broader access.
+  it('refuses every rule that would apply to fewer requests than it says', async () => {
+    const t = (extra: Record<string, unknown>) => ({ id: 't1', kind: 'threshold', scope: GLOBAL, permissions: ['x:y'], minRole: 'viewer', ...extra });
+    const rank = (bound: Record<string, unknown>) => cap({ subjects: { rank: { ladder: 'org', at: 'org', ...bound } } });
+    const of = (path: string, ...values: unknown[]): [unknown, string][] => values.map((v) => [v, path]);
+    const rules: [unknown, string][] = [
+      ...of('', null, 'c1', []),
+      ...of('.id', cap({ id: undefined }), cap({ id: '' }), cap({ id: null })),
+      ...of('.kind', cap({ kind: undefined }), cap({ kind: null }), cap({ kind: 'Cap' })),
+      [t({ permission: ['x:y'] }), '.permission'],
+      [cap({ maxrole: 'editor' }), '.maxrole'],
+      [{ id: 's1', kind: 'cap', scope: GLOBAL, striptags: true }, '.striptags'],
+      [cap({ allow: [] }), '.allow'],
+      ...of('.scope', cap({ scope: 'org' }), cap({ scope: null }), cap({ scope: [] })),
+      [cap({ scope: { type: 'org', idd: 'o1' } }), '.scope.idd'],
+      ...of('.scope.type', cap({ scope: { id: 'o1' } }), cap({ scope: { type: '', id: 'o1' } }), cap({ scope: { type: 'org' } })),
+      ...of('.permissions', t({ permissions: undefined }), t({ permissions: [] }), t({ permissions: 'x:y' }), t({ permissions: null })),
+      [t({ permissions: [''] }), '.permissions.0'],
+      ...of('.resourceTypes', cap({ resourceTypes: [] }), cap({ resourceTypes: 'file' }), cap({ resourceTypes: null })),
+      ...of('.subjects', cap({ subjects: null }), cap({ subjects: 'user' }), cap({ subjects: [] })),
+      [cap({ subjects: { principalType: ['user'] } }), '.subjects.principalType'],
+      ...of('.subjects.principalTypes', cap({ subjects: { principalTypes: [] } }), cap({ subjects: { principalTypes: 'user' } })),
+      [cap({ subjects: { actorTypes: [null] } }), '.subjects.actorTypes.0'],
+      ...of('.subjects.refs', cap({ subjects: { refs: [] } }), cap({ subjects: { refs: { type: 'user', id: 'u1' } } })),
+      ...of('.subjects.refs.0.type', cap({ subjects: { refs: [{ type: '', id: 'u1' }] } }), cap({ subjects: { refs: [{ id: 'u1' }] } })),
+      [cap({ subjects: { refs: [{ type: 'user' }] } }), '.subjects.refs.0.id'],
+      ...of('.subjects.rank', rank({}), rank({ lt: 'org.guest', gte: 'org.member' })),
+      [rank({ lte: 'org.guest' }), '.subjects.rank.lte'],
+      [cap({ assignments: null }), '.assignments'],
+      [cap({ assignments: { scopeTypes: [] } }), '.assignments.scopeTypes'],
+      [cap({ assignments: { subjectTypes: 'user' } }), '.assignments.subjectTypes'],
+      ...of('.stripTags', { id: 'c1', kind: 'cap', stripTags: false }, { id: 'c1', kind: 'cap', stripTags: 'yes' }),
+      [{ id: 'c1', kind: 'cap', ladder: 'project' }, '.maxRole'],
+      ...of('.expiresAt', cap({ expiresAt: '2027-01-01T00:00:00' }), cap({ expiresAt: '2027-01-01' }), cap({ expiresAt: 'Jan 1 2027' }), cap({ expiresAt: '' }), cap({ expiresAt: 5 })),
+    ];
+    // set() runs the check of the boot; one Configuration serves every case.
+    const configuration = await boot([]);
+    const set = async (list: unknown): Promise<void> => configuration.set('authz.rbac.rules', list);
+    for (const [rule, path] of rules) expect(await violationPaths(set([rule])), JSON.stringify(rule)).to.include(`authz.rbac.rules.0${path}`);
+    for (const list of [null, {}, 'r1']) expect(await violationPaths(set(list)), JSON.stringify(list)).to.include('authz.rbac.rules');
+  });
+
+  it('Configuration.set refuses a malformed rule and keeps the ones before it', async () => {
+    const configuration = await boot([cap()]);
+    expect(() => configuration.set('authz.rbac.rules', [cap({ maxrole: 'viewer' })])).to.throw(InvalidConfiguration);
+    expect(configuration.get<RuleDef[]>('authz.rbac.rules').map((r) => r.id)).to.deep.equal(['c1']);
   });
 
   // coerceTypes turns a null id into '', which would scope the rule to no node or select no principal.
