@@ -51,7 +51,7 @@ The same name covers less in a list of allowed holders than in `never`:
 | `never` | Every member of the relation: named members, public members, and members behind a subject set at any depth. |
 | `onlyVia` holders, `except` of `isolated` | Named members, directly or behind a subject set that can hold no public member. Public grants on the relation need `public` or `public:tenant#member` in the list. |
 
-A `never` that the bounded engine decides can report a member who reaches the permission another way. You recognise it by its counterexample: no tuple sits on the holder's relation, or on a set behind it. Check that counterexample by hand.
+A `never` that the bounded engine decides can report a member who reaches the permission another way. You recognise it by its counterexample: no tuple sits on the holder's relation, the member's tuple sits only on a set which that relation can hold. Check that counterexample by hand.
 
 ## What `isolated` leaves out
 

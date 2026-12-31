@@ -50,7 +50,7 @@ await admin.list(actor, { kind: 'tuples.subjects', scope, relation: 'view', subj
 - `scope` is one object, and `relation` is a relation or a permission of its namespace. `env` is optional.
 - A malformed field fails with `invalid_query`. A name no `RebacModel` of the domain knows fails with `not_found`.
 - `tuples.subjects` fails with `limit_exceeded` when `maxDepth` cuts the walk. Past `maxCalls` both queries throw `RebacLimitExceeded`.
-- Neither query pages: the answer is complete.
+- Neither query pages. A `tuples.expand` tree marks what `maxDepth` or a cycle cut off with a `truncated` node.
 
 See [See who has access and why](recipes/05-see-who-has-access-and-why.md).
 

@@ -51,7 +51,7 @@ A caveat reads only the request, so a list plan decides each distinct `(caveat, 
 
 `rebac.rls` has no request to evaluate a caveat with: its SQL matches only `caveat_key IS NULL`, and `RebacRlsPlanSource` refuses a permission that reaches a conditional relation by any route (direct, subject set, arrow, union, intersection). The generator reports `AUTHZ020`, or writes a `TRUE` policy under `rls: 'partial'` (`AUTHZ021`). A conditional membership gives no session key.
 
-A policy refuses an insert under a granted parent. The tuple that links the new row to its parent is written after the insert, so the policy finds no grant. Check the permission on the parent, then insert with `runAs(SYSTEM)` on the bypass role (`authz.orm.rls.bypassRole`).
+The generated INSERT policy checks nothing: check the permission on the parent in the application. An insert whose key the database generates reads the new row back, and the SELECT policy refuses that, because the tuple that links the row to its parent is written after the insert. Run such an insert with `runAs(SYSTEM)` on the bypass role (`authz.orm.rls.bypassRole`).
 
 After you narrow the subject types of a relation, delete the tuples it no longer admits. Checks and lists ignore them; generated row level security policies do not.
 

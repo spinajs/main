@@ -103,7 +103,7 @@ A policy then calls it: `when: { not: { fn: 'time.businessDay', args: { tz: 'Eur
 
 ## Important behaviour
 
-- **UNKNOWN fails closed.** A missing attribute makes its comparison UNKNOWN. The engine reads UNKNOWN as "no" in a permit and "yes" in a deny, so a deny on `principal.attributes.dept eq 'ops'` also denies a principal without `dept`. Such a deny reports `no_access`, not the policy's `reason`.
+- **UNKNOWN fails closed.** A missing attribute makes its comparison UNKNOWN. The engine reads UNKNOWN as "no" in a permit and "yes" in a deny, so a deny on `principal.attributes.dept eq 'ops'` also denies a principal without `dept`. In a check without the record such a deny reports `no_access`; with the record it reports the policy's `reason`.
 - **An empty list is decided.** `nin` with an empty list is true and `in` with one is false for every value, also a missing one. A permit with `nin: { ref: 'principal.attributes.blocked' }` holds for everyone while that list is empty.
 - **`eq: null` and `ne: null` are refused** at load: they never match. Write `{ attr, null: true }` or `{ attr, null: false }`.
 - **Wrong kinds.** A literal of the wrong kind fails the load. A `{ ref }` whose value has the wrong kind (a list for `eq`, a scalar for `in`) is UNKNOWN, and so is an attribute of the wrong kind, such as a list compared with `eq`.

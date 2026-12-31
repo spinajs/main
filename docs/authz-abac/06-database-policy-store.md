@@ -19,7 +19,7 @@
 3. `requirePolicyTransaction(tx, where)` accepts only the `AuthzTx` driver of an open transaction on the connection of `authz_policy`.
 4. `put` deletes the row with that id, then inserts the new one (`policyToRecord`). A `UniqueViolation` from a concurrent write becomes `AuthzAdminFailure('conflict')`.
 5. `delete(id, tx)` reads the row, deletes it and answers `affected: 0` for an unknown id. A row it cannot read (JSON that does not parse, an unreadable `expires_at`) is deleted too.
-6. Both append the change, with the row as it was, to the change log `authz_change_log` in the same transaction; [decision replay](../authz-orm/10-decision-replay.md) reads it.
+6. Both append the change, with the row as it was (left out when the store cannot read it), to the change log `authz_change_log` in the same transaction; [decision replay](../authz-orm/10-decision-replay.md) reads it.
 7. Both return the change tags `['policy', 'policy:<id>']`, on which `AbacModel` reloads.
 
 ```mermaid
