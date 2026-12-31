@@ -45,9 +45,9 @@ import '@spinajs/authn-http';
 import { Authenticated, ClientContext, FreshAuth, Identity, NoImpersonationPolicy, NoTokenAuthPolicy } from '@spinajs/authn-http';
 import type { AuthnClientContext, AuthnIdentity } from '@spinajs/authn-http';
 import { PasskeyService } from '@spinajs/authn/contracts';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { WebAuthnMfaStep } from '@spinajs/authn-webauthn';
 import { Autoinject } from '@spinajs/di';
-import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import { BadRequestResponse, BaseController, BasePath, Body, ForbiddenResponse, Ok, Policy, Post } from '@spinajs/http';
 import { Schema } from '@spinajs/validation';
 
@@ -98,8 +98,9 @@ export class SecurityKeysController extends BaseController {
       if (!result.ok) return new BadRequestResponse({ error: result.code });
     } catch (err) {
       // A hook of authn.passkey.register refused, or failed.
-      if (err instanceof ActionRefused || err instanceof ActionHookFailed) return new ForbiddenResponse({ error: 'action_refused' });
-      throw err;
+      const refusal = hookRefusalOf(err, 'authn.passkey.register');
+      if (!refusal) throw err;
+      return new ForbiddenResponse({ error: 'action_refused', code: refusal.code });
     }
     return new Ok({ recoveryCodes: await this.Step.regenerateRecoveryCodes(who.identity) });
   }
@@ -175,7 +176,7 @@ See [Second factor](../04-second-factor.md) and [MFA policy and steps](../../aut
 
 - **Leaving `PasskeyStrategy` out.** Without a strategy for `webauthn` credentials, `POST /auth/passkeys/challenge` answers 404, and no browser can pass the step. Listing the strategy also lets a user with a discoverable passkey sign in with it directly.
 - **Step-up over HTTP.** `POST /auth/passkeys/challenge` gives an active session an anonymous login challenge, which `verify` refuses. `POST /auth/mfa/step-up` with `webauthn` needs a challenge from `WebAuthnMfaStep.challenge(identity)`, served by a route of your own.
-- **Enrolling a second key.** This route issues a new set of recovery codes for each key and voids the old one, and so does confirming TOTP. Tell users to keep the latest set.
+- **Enrolling a second key.** This route issues a new set of recovery codes for each key and voids the old one, and so does confirming TOTP. Tell users to keep the latest set. With `authn.webauthn.recoveryCodes: 0` do not call `regenerateRecoveryCodes`: it stores an empty set, and the codes from TOTP are gone too.
 - **Forcing a step nobody can enrol in.** `force` and `forceForRoles` force the first listed step, and a pending session cannot reach `/user/passkeys` or a route behind `Authenticated`. Do not force `webauthn` until your enrolment route accepts pending sessions, or list `totp` first.
 - **`disable` removes passkeys too.** `WebAuthnMfaStep.disable(identity)` removes every credential of the identity, its sign-in passkeys included, and the recovery codes.
 
