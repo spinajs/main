@@ -15,7 +15,7 @@ export class JobsController extends BaseController {
 
   @Get(":jobId/status")
   @Access("job:read")
-  public async getStatus(@Param() jobId: string, @Req() req: Request): Promise<Ok> {
+  public async getStatus(@Param() jobId: string, @Req() req: Request): Promise<Ok<IJobStatusResponse>> {
     const authz = await this.authzOf(req);
     const found = await authz.runAs(SYSTEM, "job-status:load", () => JobModel.select().where("JobId", jobId).first());
     // The job resource id is the integer Id, not the uuid JobId (RFC L6-2).
@@ -26,7 +26,6 @@ export class JobsController extends BaseController {
       throw new ResourceNotFound(`Job ${jobId} not found`);
     }
 
-    const failed = row.Status === "dead" || row.Status === "error";
     const response: IJobStatusResponse = {
       jobId: row.JobId,
       result: row.Result ?? undefined,
@@ -34,10 +33,7 @@ export class JobsController extends BaseController {
       status: row.Status,
       phase: row.Phase ?? undefined,
       message: row.Message ?? undefined,
-      error:
-        failed || row.Status === "retrying"
-          ? row.LastError ?? undefined
-          : undefined,
+      error: ["dead", "error", "retrying"].includes(row.Status) ? row.LastError ?? undefined : undefined,
       attempt: row.Attempt,
       maxAttempts: row.MaxAttempts,
       createdAt: row.CreatedAt,
