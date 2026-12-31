@@ -31,28 +31,29 @@
 3. `Subject`, `Impersonator` and `State` come from their fields. A value without a readable `Subject` returns `null`. `Data` is decoded with `decodeSessionData()`; `Data` that does not decode **throws**.
 4. An expired session (`Expiration <= now`) is deleted with `delete()` and returns `null`. An `Expiration` that is present but [unreadable](#session-key) counts as passed, and the store logs a warning naming the subject (never the session id). So does an [unreadable](#session-key) `Impersonator`, `ExternalKey` or `Tenant`: a revocation that looks the session up by that field could not find it, so it must not stay live. The warning then names the subject and the field.
 
-### Touch, `touch(session)`
+### Touch, `touch(session, only?)`
 
-`touch` renews the STORED row: the caller's `session` supplies only `Data` (and the `SessionId` and `State` the row is matched on). Its `Expiration` and `Creation` are never read, so a view with a later or earlier `Expiration`, or a moved `Creation`, cannot change when the session ends. To set an expiration on purpose, `save` the session; to end it, revoke it (`SessionIssuer.revoke`).
+`touch` renews the STORED row: the caller's `session` supplies only `Data`, or with `only` the one entry of `Data` it names (and the `SessionId` and `State` the row is matched on). Its `Expiration` and `Creation` are never read, so a view with a later or earlier `Expiration`, or a moved `Creation`, cannot change when the session ends. To set an expiration on purpose, `save` the session; to end it, revoke it (`SessionIssuer.revoke`).
 
-1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row is unreadable, its stored `Creation` is not a valid instant, its stored `State` differs from `session.State`, or it is expired.
-2. `SessionProvider.applyRenewedExpiration()` computes the new expiration from the row read in step 1, with `Data` from `session`. A `pending` row keeps its stored expiration.
+1. `GET session:<SessionId>` reads the row. The touch stops and returns `false` when the key is gone, the row has no readable `Subject`, its stored `Creation` is not a valid instant, its stored `State` differs from `session.State`, or it is expired. A value that is not a JSON object, or `Data` that does not decode, throws as in `restore`.
+2. `SessionProvider.applyRenewedExpiration()` computes the new expiration from the row read in step 1, with `Data` from `session`. With `only`, `Data` is the stored one plus that entry of `session`, so an entry another request stored meanwhile stays. The issuer always passes `only`. A `pending` row keeps its stored expiration.
 3. The store builds the next value from the stored JSON, replacing only `Expiration` and `Data`. A `pending` row replaces only `Data`: it keeps the stored `Expiration` whatever `session.Expiration` holds (absent, later or earlier), so a pending session is never extended and never loses its expiry. To end a pending session early, delete it (`SessionIssuer.revoke`).
 4. A Lua script (`EVAL`) compares the key with the value read in step 1 and, only when it is unchanged, writes the next value and its `PEXPIREAT` (or `PERSIST`). For a `pending` row the `PEXPIREAT` is the stored instant read in step 1, so the key keeps its expiry.
-5. A lost race (the key changed in between, for example by a concurrent `save`) goes back to step 1 and renews from the new row, 10 attempts in all. The tenth lost race throws `Error('Session touch lost 10 races in a row')`.
-6. It returns `true` when the written expiration differs from the stored one, `false` when it is the same (always `false` for a `pending` row). After an active write `session.Expiration` holds the written instant; every `false` and the throw leave `session.Expiration` as it was passed in.
+5. A lost write (the key changed in between, for example by a concurrent `save`) goes back to step 1 and renews from the new row, 10 rounds in all. With `only`, the touch stops and returns `false` when that entry is no longer the one the first round read: the other write of it counts as the later one. The tenth lost write throws `SessionWriteConflict` of `@spinajs/authn-session`, and nothing is stored. The loop is `renewStored()` of `SessionProvider`, the same for every store.
+6. It returns `true` when the written expiration differs from the stored one, `false` when it is the same (always `false` for a `pending` row). After an active write `session.Expiration` holds the written instant, also when `touch` returns `false`. A `pending` write, and a touch that writes nothing, leave it as it was passed in, except that after a lost write an active session takes the stored `Expiration`.
 
 ```mermaid
 sequenceDiagram
   participant I as DefaultSessionIssuer
   participant S as RedisSessionStore
   participant R as Redis
-  I->>S: touch(session)
-  loop up to 10 attempts
+  I->>S: touch(session, only)
+  loop up to 10 rounds
     S->>R: GET session:<id>
     R-->>S: raw row
     S->>S: gone, unreadable, other State or expired? return false
-    S->>S: applyRenewedExpiration(stored row + session.Data)
+    S->>S: the entry (argument only) changed since the first round? return false
+    S->>S: applyRenewedExpiration(stored row + that entry)
     S->>R: EVAL compare-and-set(raw, next, PEXPIREAT)
     R-->>S: 1 written, or 0 changed meanwhile
   end
@@ -169,13 +170,14 @@ Every key is written under `authn.session.redis.keyPrefix`; ioredis adds the pre
 
 - **Liveness is judged in Node.** `restore`, `touch`, `listBySubject` and `deleteBySubject` compare `Expiration` with `DateTime.now()`. The Redis TTL frees memory, and Redis applies it by its own clock: a Redis clock ahead of the app ends sessions early by the difference, one behind only keeps dead keys longer.
 - **`touch` renews the stored row, never the caller's view.** An `AbsoluteExpiration` session ends at its stored instant and the `SlidingCappedExpiration` cap counts from the stored `Creation`, whatever `Expiration` or `Creation` the session passed to `touch` carries.
+- **Requests that write different entries at the same time all keep their value.** `SessionIssuer.set` and the renewal in `restore` name the one entry they write. More than ten writes of one session at the same moment can end in the `SessionWriteConflict` of step 5: `set` passes it on, so its caller knows that the value is not stored, and `restore` skips the renewal.
 - **`touch` never re-creates a row.** The compare-and-set writes only over the exact value it read, so a session deleted (logout, ban) between the read and the write stays deleted.
 - **`touch` never extends a pending row,** nor a row that turned `pending` after the caller read it: the stored `State` must equal `session.State`. A pending touch writes `Data` only and keeps the stored expiration and the key's TTL, even when the view carries no `Expiration`, a later one or an earlier one.
 - **`save` is an upsert without a compare.** It overwrites whatever the key holds. Only `touch` is guarded.
 - **Revocation catches races.** `deleteBySubject` repeats until a pass finds nothing new, so a rotation that saves a new id during a ban is ended too.
 - **Index sets heal themselves.** A member whose row is gone, unreadable or owned by another subject is removed the next time a listing or a revocation reads that set. A `save` also removes ids whose row is gone, out of 10 random members of each set it writes to. So a set in use holds little more than its live sessions, and one that grew large under an older version shrinks with every login. Nothing scans the sets in the background: a set that gets no new session keeps its dead ids until it is read. That is the rule for `session:external:<key>`: no later login writes to it, so its last ids stay until a back-channel logout reads it.
-- **One bad row does not break revocation.** In lookups, `save`, `delete` and `touch`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. No warning names the session id: it is the storage key of a bearer credential.
-- **`restore` is strict.** A value that is not JSON, or `Data` that does not decode, throws out of `restore`, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
+- **One bad row does not break revocation.** In lookups, `save` and `delete`, an unparseable value is skipped with a warning, and undecodable `Data` reads as an empty map with the row's own `Subject` kept and a warning that names the subject. No warning names the session id: it is the storage key of a bearer credential.
+- **`restore` and `touch` are strict.** A value that is not JSON, or `Data` that does not decode, throws out of them, and so out of the issuer's restore. The error keeps its class (`SyntaxError`, `TypeError`, or the decoder's `InvalidArgument`) but carries a fixed message: the parser's own would quote the stored value.
 - **A Redis outage fails requests, not the boot.** The boot sends no command. While Redis is unreachable, each store call fails once ioredis gives up the command (`maxRetriesPerRequest`).
 - **Connection errors are logged, once per outage.** The line goes to the `redis-session-store` logger. Errors that leave the store and the logged one keep ioredis's class and message, without the command arguments ioredis attaches (`err.command`): session keys, stored values, the Redis password after a refused `AUTH`. The same holds for the queued errors in an `EXECABORT` error's `previousErrors`, and for the arguments Redis quotes in its reply to a command it does not know.
 - **No Cluster.** `MULTI` spans keys in different hash slots, and `SCAN` reads one node.

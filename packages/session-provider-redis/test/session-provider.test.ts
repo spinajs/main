@@ -1,14 +1,14 @@
 import { createHash, randomBytes } from 'crypto';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
+import { DefaultSessionIssuer, UserSession as Session, SessionExpirationProvider, decodeSessionData, encodeSessionData, storageKeyOf } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import type { AuthnFacts } from '@spinajs/authn/contracts';
 import { DateTime, Settings } from 'luxon';
 import { DI, Injectable } from '@spinajs/di';
 import { RedisSessionStore } from '../src/index.js';
 import type { Redis } from 'ioredis';
-import { runSessionProviderConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
+import { runSessionProviderConformance, runSingleEntryTouchConformance, IConformanceExpiration, SessionProviderFactory } from '../../authn-session/test/conformance/session-provider-conformance.js';
 import { bootStore, disposeStore, leaks, printed, rawClient, recorded } from './support.js';
 
 chai.use(chaiAsPromised);
@@ -45,15 +45,13 @@ class NeverExpiration extends SessionExpirationProvider {
   }
 }
 
-/** Runs `between` once, after touch has read the row and before its compare-and-set reaches Redis. */
-function raceTouch(store: RedisSessionStore, between: () => Promise<unknown>): () => number {
+/** Runs the next of `between` in each round of touch, after it has read the row and before its compare-and-set reaches Redis. */
+function raceTouch(store: RedisSessionStore, ...between: (() => Promise<unknown>)[]): () => number {
   const client = (store as unknown as { Client: { eval: (...args: unknown[]) => Promise<unknown> } }).Client;
   const original = client.eval.bind(client);
   let calls = 0;
   client.eval = async (...args: unknown[]) => {
-    if (calls++ === 0) {
-      await between();
-    }
+    await between[calls++]?.();
     return original(...args);
   };
   return () => calls;
@@ -67,6 +65,7 @@ describe('redis session provider', function () {
   });
 
   runSessionProviderConformance(conformanceFactory);
+  runSingleEntryTouchConformance(conformanceFactory);
 
   describe('RedisSessionStore regressions', () => {
     it("deleteBySubject removes only the target subject's sessions across multiple subjects", async () => {
@@ -836,6 +835,55 @@ describe('redis session provider', function () {
     });
   });
 
+  describe('touch of one entry (the stored row supplies the others)', () => {
+    const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
+
+    /** An issued session, `raw` id for the issuer and `id` for the store, with `theme` in its Data. */
+    async function issued() {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      const issuer = await DI.resolve(DefaultSessionIssuer);
+      const handle = await issuer.issue(user('u-entry'), facts());
+      await issuer.set(handle, 'theme', 'light');
+      const id = storageKeyOf(handle.id);
+      const view = (await store.restore(id))!;
+      view.Data.set('language', 'pl');
+      return { store, issuer, handle, id, view };
+    }
+
+    /** Another request stores one entry, past the client that raceTouch watches. */
+    async function storeEntry(id: string, key: string, value: unknown): Promise<void> {
+      const row = await stored(`session:${id}`);
+      row.Data = encodeSessionData(decodeSessionData(row.Data).set(key, value));
+      await rawClient().set(`session:${id}`, JSON.stringify(row));
+    }
+
+    it('an entry stored between the read and the write stays, and the entry of the view is written in a second round', async () => {
+      const { store, id, view } = await issued();
+      const calls = raceTouch(store, () => storeEntry(id, 'theme', 'dark'));
+
+      await store.touch(view, 'language');
+
+      expect(calls()).to.equal(2);
+      const after = (await store.restore(id))!;
+      expect(after.Data.get('theme')).to.equal('dark');
+      expect(after.Data.get('language')).to.equal('pl');
+    });
+
+    it('30 parallel restores that renew a session and one set() all succeed, and the value stays', async () => {
+      const { store, issuer, handle, id } = await issued();
+      await storeEntry(id, 'authn:lastSeenAt', Date.now() - 60 * MINUTE);
+
+      const restores = Array.from({ length: 30 }, () => issuer.restore(handle.id));
+      const [restored] = await Promise.all([Promise.all(restores), issuer.set(handle, 'theme', 'dark')]);
+
+      expect(restored.every((s) => s !== null)).to.be.true;
+      const after = (await store.restore(id))!;
+      expect(after.Data.get('theme')).to.equal('dark');
+      expect(after.Data.get('authn:lastSeenAt'), 'the session was renewed').to.be.closeTo(Date.now(), MINUTE);
+    });
+  });
+
   describe('undecodable rows', () => {
     it('a row whose Data does not decode keeps the owner its own fields give', async () => {
       const store = await makeProvider(SLIDING);
@@ -850,6 +898,7 @@ describe('redis session provider', function () {
       expect(listed[0].Data.size).to.equal(0);
       expect(await store.deleteBySubject(user('u-bad'))).to.equal(1);
     });
+
   });
 
   describe('a value stored without Expiration', () => {
