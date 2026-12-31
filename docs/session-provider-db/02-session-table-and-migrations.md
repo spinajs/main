@@ -77,7 +77,7 @@ this.Config = _.merge(this.Config, {
 | `SessionId` | `string` | `SessionId` |
 | `CreatedAt` | `DateTime` | `CreatedAt` |
 | `Expiration` | `DateTime \| null` | `Expiration` (`null` when the column is `NULL` or holds no readable datetime) |
-| `Data` | `string` | `Data`. A MySQL `json` column reads back as a parsed object, SQLite as text. |
+| `Data` | `string` | `Data`. MySQL and PostgreSQL give it back as a parsed object, SQLite as text. |
 | `Subject` | `string \| null` | `Subject` |
 | `ImpersonatorId` | `string \| null` | `ImpersonatorId` |
 | `State` | `string \| null` | `State` |
