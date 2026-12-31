@@ -15,7 +15,7 @@ The `Users` controller is the administrative API for accounts at `/users`: list 
 | `DELETE` | `/users/:uuid` | `users:delete` on that row | fresh auth; the `authn.admin.credentials` action (`sessions`); `AccountDisableHook` on `users.delete` | `200` |
 | `PATCH` | `/users/:uuid/restore` | `users:delete` on every user | | `200` |
 
-`GET /users`, `GET /users/:uuid` and `GET /users/byLogin/:login` take the `include` query argument (`@Include(User, ['Metadata'])`: `?include=Metadata`, repeated, or a JSON array; any other name `400`) to populate the metadata relation, and answer only the fields the `users:read` grant reads.
+`GET /users`, `GET /users/:uuid` and `GET /users/byLogin/:login` take the `include` query argument (`@Include(User, ['Metadata'])`: `?include=Metadata`, repeated, or a JSON array; any other name `400`) to populate the metadata relation, and answer only the fields the `users:read` grant reads. A look-up by login needs the field `Login` in that grant: without it `GET /users/byLogin/:login` answers `404` for every login, whether an account has it or not.
 
 ## List: filtering, sorting, paging
 
