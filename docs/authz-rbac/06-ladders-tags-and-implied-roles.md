@@ -40,7 +40,7 @@ authz: {
 viewer: { ladder: 'project', grants: ['project:read', { permission: 'code:view', requiresTag: 'code' }] }
 ```
 
-- The grant counts only when a live assignment that reaches it carries the tag: `assign(actor, { ..., role: 'viewer', tags: ['code'] })`.
+- The grant counts only when a live permit assignment of the principal on the resource's path carries the tag, the one that gives the grant or another: `assign(actor, { ..., role: 'viewer', tags: ['code'] })`.
 - Missing tag: reason `tag_missing` with the tag.
 - Tags change with `assignment.setTags`, `addTags` and `removeTags`. A `cap` rule with `stripTags: true` empties them.
 
@@ -54,6 +54,7 @@ editor: { ladder: 'project', grants: ['file:edit', { permission: 'branch:create'
 
 - The grant counts only for assignments made at scopes of those types. `editor` at `project:3` may create branches; `editor` given at `file:9` may not.
 - For a ladder role's grant, the best rank among the ladder's assignments made at those types must reach the declaring role.
+- Do not let a role outside a ladder `extend` a ladder role with a `grantedAt` grant. The check refuses it, a list shows the rows. Use `implies`.
 - No assignment at those types: reason `provenance` with the types as `needed`. One too low: `role_too_low`.
 
 ## Implied roles

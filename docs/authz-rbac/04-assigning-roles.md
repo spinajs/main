@@ -113,11 +113,11 @@ Without a membership store, sets are one level deep: only the principal's own as
 | --- | --- | --- | --- | --- |
 | `authz.rbac.anonymousRoles` | `string[]` | `[]` | role names assignable at `$global` | Roles every `anonymous` principal holds at `$global`. |
 | `authz.rbac.serviceRoles` | `Record<string, string[]>` | `{}` | key `<type>:<id>` of a principal; roles assignable at `$global` | Roles a fixed principal holds at `$global`, such as `{ 'service:telemetry': ['telemetry'] }`. |
-| `authz.rbac.defaultRoles` | `string[]` | none | role names | Read by `@spinajs/users` when it creates a user; checked at boot by its `DefaultRolesBootCheck`. |
+| `authz.rbac.defaultRoles` | `string[]` | `[]` | role names | Read by `@spinajs/users` when it creates a user; checked at boot by its `DefaultRolesBootCheck`. |
 | `authz.rbac.groupPrincipal` | `{ role?, scopeType? } \| null` | `{ role: 'group.member', scopeType: 'group' }` | a role name and a type, or `null` | The set a `group` principal speaks for; `null` turns it off. |
 | `authz.rbac.maxSetDepth` | integer | `8` | `1` to `64` | Levels a set may lie above a member. |
 | `authz.rbac.principalTypes` | `string[]` | `['user']` | a non-empty list of distinct principal types, without `:`, `#` or `*` | The subject types the policy IR lists on role relations, for principals and their companions alike; a type left out is invisible to `authz:verify` and decision replay on role relations. |
-| `authz.rbac.setsWithin` | `string[]` | none | resource types | A set under an object of one of these types is granted roles only at that object or below it ([item 6 above](#teams-groups-and-other-subject-sets)). |
+| `authz.rbac.setsWithin` | `string[]` | `[]` | resource types | A set under an object of one of these types is granted roles only at that object or below it ([item 6 above](#teams-groups-and-other-subject-sets)). |
 | `authz.rbac.stores.membership` | `string[]` | `['DbMembershipStore']` next to `DbAssignmentStore`, else `[]` | registered store class names | The closure store. |
 | `authz.admin.permissions` | object | none | see [AuthzAdmin](../authz/10-authz-admin.md) | Maps a command kind to your own permission instead of `authz:assignments.manage`. |
 

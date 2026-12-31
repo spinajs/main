@@ -6,7 +6,7 @@ It lives in the entry point `@spinajs/authz-orm/audit`. Importing it does **not*
 
 ## How it works
 
-1. Importing `@spinajs/authz-orm/audit` registers the `AuthzAuditEntry` model and the migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00_00_00`, all on the connection named `authz-audit` (`AUDIT_CONNECTION`).
+1. Importing `@spinajs/authz-orm/audit` registers the models `AuthzAuditEntry` and `AuthzDecisionLogEntry`, their five migrations and `DbDecisionLogReader`, all on the connection named `authz-audit` (`AUDIT_CONNECTION`).
 2. The app registers `DbDecisionAudit` as a `DecisionAudit` and names it in `authz.audit.service`. The authz host then hands it every audit record of the domain.
 3. `DbDecisionAudit` injects the `Orm`, so the domain boot that picks it boots the ORM and binds `AuthzAuditEntry`, also in a CLI process. `record(entry)` builds an `AuthzAuditEntry` and inserts it as `SYSTEM`, so app scoping and the runtime guard never touch the audit's own write.
 4. Each value is cut to its column width before the insert. `trace` holds the record's trace as JSON; for an `admin` record without a trace it holds the command (secrets already removed by `AuthzAdmin`).
@@ -37,7 +37,7 @@ export default {
 };
 ```
 
-<!-- TODO(docs-hook): verify what the ORM does with the AuthzAudit migration when no connection answers to authz-audit (the package README says it is skipped with a warning) -->
+When no connection answers to `authz-audit`, the ORM logs `Connection authz-audit not exists for migration <name> - migration is skipped` for each audit migration, and the tables do not exist: every audit write then fails and is dropped. A log line is all you see, so map the alias before you select `DbDecisionAudit`.
 
 ## Schema
 
@@ -87,11 +87,16 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 - **Privileged.** The reads run as SYSTEM, as the log's write does, so an app that scopes `AuthzDecisionLogEntry` cannot narrow them. Serve them only behind an access check.
 - **Invalid arguments** (`from` or `to` not a valid `Date`, a `limit` outside 1 to 1000) throw `InvalidArgument` before the read.
 
+## Find the queries that ran without a principal
+
+`npx spinajs authz:audit-unattended` reads `authz_audit` and counts the entries with the reason `unattended` per resource type, the most frequent first. It takes no options. It exits with code 1 when no connection answers to `authz-audit` or the table does not exist.
+
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `DbDecisionAudit` | `@Singleton()`; not registered. Register it under `DecisionAudit` in the root container or a domain's container. | | The log audit of `@spinajs/authz` | `DI.register(DbDecisionAudit).as(DecisionAudit)` plus `authz.audit.service: 'DbDecisionAudit'`. Subclass `DecisionAudit` for another sink. |
+| `DbDecisionLog` | `@Singleton()`; not registered. Register it under `DecisionLog`. | | none in this package | `DI.register(DbDecisionLog).as(DecisionLog)`; `authz.decisionLog.mode` decides which decisions it gets. |
 | `DbDecisionLogReader` | `@Injectable(DecisionLogReader)`: registered by importing `@spinajs/authz-orm/audit`. | | | Resolve `DecisionLogReader`. Register another class `as(DecisionLogReader)` to read another store. |
 | `AuthzAuditEntry`, `AUDIT_TABLE`, `AUDIT_CONNECTION` | ORM model and constants from `@spinajs/authz-orm/audit` | | | Query the audit trail. |
 
@@ -99,6 +104,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 - **Importing is not selecting.** Without `authz.audit.service`, the host takes the last `DecisionAudit` registered; registering `DbDecisionAudit` without naming it can silently replace the log audit. Name it.
 - **A lost row never fails a check.** Write errors are logged and dropped; monitor the `authz-audit` log.
+- **A log database that hangs.** Set a statement timeout for the connection of the decision log. While it hangs, records wait in memory without a limit.
 - **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row.
 - **A trace that is not JSON is dropped.** The row is written without `trace`, and a warning is logged.
 - **The audit has its own connection name.** `authz-audit` is separate from `authz`, so the audit trail can live in another database.

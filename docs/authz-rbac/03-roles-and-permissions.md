@@ -79,6 +79,7 @@ export default {
 
 - `relation: 'owner'` turns the grant into "rows whose `@Owner()` column holds the principal's id". `@spinajs/authz-orm` supplies `owner` for every `@AccessResource` model with an `@Owner()` column.
 - `relation: 'self'` means "the principal's own account". `@spinajs/users` supplies it on `user` ([Authz resources and relations](../users/11-authz-resources-and-relations.md)).
+- `@Relation(name)` of `@spinajs/authz-orm` names another column that holds a principal id, such as `assignee`; checks and lists both read it ([Column relations](../authz/12-column-relations.md)).
 - Any other relation works for single checks through your own `RelationResolver`, but its permission cannot be `list: true` (boot rule 12). Assign a role on the resource instead.
 
 ### Resource patterns
@@ -132,7 +133,7 @@ Exported helpers: `compileRoles(roles, ladders, opts)` returns a `RoleGraph`; `a
 - **Boot fails closed.** Every malformed role, grant, pattern or field set throws `AuthzConfigError` (or `UnknownPermission`) at boot and names the role and its source.
 - **Role arrays concatenate.** Package fragments add roles and grants; an app cannot drop a fragment's grant by redefining the role, so use `revoke`.
 - **Union of roles (H1).** Effective permissions are the union of all live assignments' grants. No role shadows another, except a deny role.
-- **Assignments of unknown roles are ignored** and logged once per role. Assignments that break `assignable` or `scopeTypes` (rows written before the role changed) are ignored and logged once per row.
+- **Assignments of unknown roles are ignored** and logged once per role. Assignments that break `assignable` or `scopeTypes` (rows written before the role changed) are ignored and logged once per row. Run `authz:rls` again after you retire a role: the policy still lists a role with `assignable: false`.
 - **Reload fails closed.** When reloaded roles do not compile, RBAC votes fail until a reload succeeds; the model does not keep the last good graph.
 
 ## Best practices
@@ -144,8 +145,8 @@ Exported helpers: `compileRoles(roles, ladders, opts)` returns a `RoleGraph`; `a
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a custom relation makes the permission unlistable and needs a RelationResolver per type
-roles: { editor: { grants: [{ permission: 'task:update', relation: 'assignee' }] } }
+// Don't: a relation that is no column of the row makes the permission unlistable and needs a RelationResolver per type
+roles: { editor: { grants: [{ permission: 'task:update', relation: 'teammate' }] } }
 
 // Do: grant the role on the resource; the assignment is the relation
 roles: { 'task.editor': { scopeTypes: ['task'], grants: ['task:update'] } }

@@ -121,13 +121,13 @@ A permission declared `consistency: 'fresh'`, or a check with `fresh: true`, ski
 
 ### Synchronous votes
 
-`evaluate` returns a `Vote` without a promise when the roles are fresh, every subject's rows are cached (after a preload) and the request is type-level (B22). Otherwise it returns a promise.
+`evaluate` returns a `Vote` without a promise when the roles are fresh, every subject's rows are cached (after a preload), the request is type-level (B22) and no `MembershipStore` is set. With one, which is the default next to `DbAssignmentStore`, it returns a promise and `filterNow` answers `undefined`.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.rbac.cache.assignmentsTtlSeconds` | number | `60` | `>= 0` | How long a subject's rows serve later requests. `0` keeps nothing across requests. |
+| `authz.rbac.cache.assignmentsTtlSeconds` | number | `60` | `>= 0`; `null` is refused | How long a subject's rows serve later requests. `0` keeps nothing across requests. |
 | `authz.rbac.cache.maxSubjects` | integer | `10000` | `>= 0` | Subjects held across requests. `0` keeps nothing. |
 | `authz.rbac.cache.rolesCheckSeconds` | number | `60` | `>= 0`; `null` is refused | How often a preload re-reads the role store version. `0` never checks; roles then reload only on an invalidate. |
 
@@ -151,8 +151,7 @@ authz: { rbac: { cache: { assignmentsTtlSeconds: 30, maxSubjects: 50000, rolesCh
 | Method | Returns |
 | --- | --- |
 | `rolesOf(principal, at = GLOBAL, { ceiling?, ctx? })` | The roles held at `at` (`RoleHolding[]`: role, scope, assignment id, source, expiry, effective role). `ceiling: false` gives the assigned roles before `ceiling.roles`, as a role switch needs. |
-| `covers(holder, wanted, at?, ctx?)` | Whether `holder` (role names, or a preloaded principal) holds every grant of the `wanted` roles with no wider conditions. Synchronous; throws `AuthzConfigError` when it would need IO. |
-| `coversAt(principal, wanted, at, ctx)` | `covers` over the whole path of `at`, the principal's ceiling and deny roles included. |
+| `subjectKeysOf(principal, at?)` | The subject keys the principal acts as: itself, its companions, their type wildcards, a `group` principal's member set and the sets it is a member of, nested ones included. Under `ceiling.roles` a direct set needs a membership whose role passes it, and nested sets are left out. |
 | `grantsOf(role)` | The compiled grants of the role's closure. |
 | `linkPrincipal(id, companion?)`, `principalForToken(token, companion?)` | The `link` principal of a share link ([Share links](08-share-links.md)). |
 
@@ -182,7 +181,7 @@ The wiring in `RbacModel.init` is an imperative step, and it runs only in a doma
 
 ## Best practices
 
-- Outside HTTP (a job, a socket handler), call `authz().preload(principal)` before a burst of checks, so type-level checks and `filterNow` answer without IO.
+- Outside HTTP (a job, a socket handler), call `authz().preload(principal)` before a burst of checks, so the rows are read once.
 - Keep `assignmentsTtlSeconds` short on a multi-node app without `QueueChangeBus`; it bounds how long another node honours a revoked row.
 - Use `authz:explain <principal> <permission> [resource]` to see the roles, the reason and the trace of one decision ([CLI commands](13-cli-commands.md)).
 

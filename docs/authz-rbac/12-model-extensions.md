@@ -69,7 +69,7 @@ Wiring by hand passes the same option: `new RbacModel(await rbacStoreOptions(DI.
 ## Important behaviour
 
 - **Order matters.** A gather sees what earlier gathers added. Put an extension that adds assignments before `setsExtension` when those assignments should make the principal a set member.
-- **Tables only through `tables`.** A gather that sets `ladders` or `implies` throws, because `RbacService.covers` reads the tables without gathering.
+- **Tables only through `tables`.** A gather that sets `ladders` or `implies` throws, because list support (`listSupport`) and summaries read the tables without a gather.
 - **Per model state.** Factories build one instance per model; an extension object shared between models shares its state.
 - **Token roles stay last.** The model always runs `tokenRoleExtension` after yours, so an extension cannot add roles past a token's narrowing.
 

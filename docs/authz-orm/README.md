@@ -2,7 +2,7 @@
 
 The ORM adapter of SpinaJS authorization. It turns ORM models into authz resources, keeps their ancestors in a closure table, checks single rows, filters lists through the query builders, and ships database stores for the audit trail and scope attributes.
 
-It does **not** rewrite queries on its own: a single row is checked before access, and a list asks for filtering with `.accessible()`. It does **not** filter `populate()`, joins or sub-queries, authorize a create or a move, or track writes made outside the ORM.
+It does **not** rewrite queries on its own: a single row is checked before access, and a list asks for filtering with `.accessible()`. It does **not** filter `populate()`, joins or sub-queries that carry no mark of their own ([Sub-queries](01-access-lists.md#sub-queries)), authorize a create or a move, or track writes made outside the ORM.
 
 ## Install
 
@@ -14,14 +14,17 @@ npm install @spinajs/authz-orm
 import '@spinajs/authz-orm';
 ```
 
-The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write observers (`AncestorObserver`, `ColumnChangeObserver`, `ResourceHistoryGuard`, each registered for the writes of `@AccessResource` models only), the query middlewares (`AccessGuardMiddleware`, `AccessListMiddleware`, `PastModelResourceWriteGuard`), the `owner` and `self` plan term compilers, the `AssertionWriteGuard` policy-write guard, the `authz.orm` config schema and the `authz.verify` config schema. Its package config maps `db.Aliases.authz` to `default` and adds the `authz:ancestors-*` commands to `system.dirs.cli`.
+The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write observers (`AncestorObserver`, `ColumnChangeObserver`, `ResourceHistoryGuard`, each registered for the writes of `@AccessResource` models only), the query middlewares (`AccessGuardMiddleware`, `AccessListMiddleware`, `PastModelResourceWriteGuard`), the compilers of `relation.owner`, `relation.self` and `relation.column`, the `.accessible()` family on the query builders, `DbChangeLog` as the `ChangeLog`, `IRPolicyHashSource` as the `PolicyHashSource`, `AuthzRlsSessionSettings`, the `AssertionWriteGuard` policy-write guard and the config schemas `authz.orm`, `authz.changelog` and `authz.verify`. Its package config maps `db.Aliases.authz` to `default` and adds its commands to `system.dirs.cli`: `authz:ancestors-verify`, `authz:ancestors-rebuild`, `authz:audit-unattended`, `authz:compile` and `authz:rls`.
 
 | Entry point | Holds |
 | --- | --- |
 | `@spinajs/authz-orm` | The decorators, the adapter, the list helpers, the ancestor functions, the plan contract and the scope attribute store. |
 | `@spinajs/authz-orm/plan` | `PlanTermCompiler`, `PlanRow` and the relation ops; loads nothing else of the adapter. |
-| `@spinajs/authz-orm/audit` | `DbDecisionAudit`, `AuthzAuditEntry` and the `authz_audit` migration. |
+| `@spinajs/authz-orm/audit` | `DbDecisionAudit`, `DbDecisionLog`, `DbDecisionLogReader`, their models and the `authz_audit` and `authz_decision_log` migrations. |
 | `@spinajs/authz-orm/scope-attributes` | `DbScopeAttributeStore`, its records and migration. |
+| `@spinajs/authz-orm/changelog` | `DbChangeLog`, its records, the coverage functions, `pruneChangeLog()` and the policy version functions. |
+| `@spinajs/authz-orm/scheduler` | `ChangeLogRetentionTask`, the daily job that prunes `authz_change_log` ([Retention](09-policy-versions.md#retention-of-the-changelog)). Import it to schedule the job. |
+| `@spinajs/authz-orm/entries` | `entryOf`, `classesOf`, `registeredTypes` and `typesAbove`, without what the main entry registers. |
 | `@spinajs/authz-orm/records` | `recordDriver`, `requireTransaction`, `requireConnection` and `selectFrom`: the record helpers that turn the ORM's connection errors into `AuthzConfigError` naming `db.Aliases.authz`; loads only `@spinajs/authz` and `@spinajs/orm`. |
 
 ## Features
@@ -31,8 +34,8 @@ The import registers `OrmResourceAdapter`, `AuthzOrmContributor`, the write obse
 | [Access lists](01-access-lists.md) | `.accessible()`, `.within()` and `.withAccess()` turn an access plan into where conditions of the query builder. |
 | [Plan term compilers](02-plan-term-compilers.md) | `PlanTermCompiler` in `@spinajs/authz-orm/plan`: the extension point that compiles each plan term onto a where group. |
 | [The `authz` connection and records](03-authz-connection-and-records.md) | The ancestor and scope attribute tables on the alias `db.Aliases.authz`, and `DbScopeAttributeStore`. |
-| [Declaring access resources](04-access-resources.md) | `@AccessResource`, `@Parent`, `@Owner`, `@Self` and `registerAccessResource()`: which models are resources and how they relate, and the `authz:rls` row level security migration. |
-| [Single-object checks](05-single-object-checks.md) | `OrmResourceAdapter`: refs, ancestors, row loads and the `owner` / `self` relations for `assert()` and `@Access`. |
+| [Declaring access resources](04-access-resources.md) | `@AccessResource`, `@Parent`, `@Owner`, `@Self`, `@Relation` and `registerAccessResource()`: which models are resources and how they relate, and the `authz:rls` row level security migration. |
+| [Single-object checks](05-single-object-checks.md) | `OrmResourceAdapter`: refs, ancestors, row loads and the `owner`, `self` and `@Relation` relations for `assert()` and `@Access`. |
 | [The ancestor table](06-ancestor-table.md) | `AncestorObserver`, `reparent()` and the `authz:ancestors-verify` / `authz:ancestors-rebuild` commands keep the closure table right. |
 | [The runtime guard](07-runtime-guard.md) | `AccessGuardMiddleware` flags a multi-row select of a resource without `.accessible()`, `.unscoped()` or `SYSTEM`. |
 | [Database audit](08-database-audit.md) | `DbDecisionAudit` writes the audit trail to `authz_audit`. |
@@ -149,4 +152,4 @@ The full checklist is in [Declaring access resources](04-access-resources.md#pro
 - [`@spinajs/authz-abac`](../authz-abac/README.md): the ABAC model; its policies vote on the same rows and pass `env` facts from `.accessible(perm, { env })`.
 - [`@spinajs/eslint-plugin-authz`](../eslint-plugin-authz/README.md): `@spinajs/authz/require-accessible` flags at edit time what the runtime guard flags at run time.
 - [`@spinajs/orm`](../orm/README.md): the query builders, query middlewares, `db.Aliases` and transactions this package builds on.
-- [`@spinajs/cli`](../cli/README.md): runs the `authz:ancestors-verify`, `authz:ancestors-rebuild` and `authz:rls` commands.
+- [`@spinajs/cli`](../cli/README.md): runs the `authz:ancestors-*`, `authz:audit-unattended`, `authz:compile` and `authz:rls` commands.
