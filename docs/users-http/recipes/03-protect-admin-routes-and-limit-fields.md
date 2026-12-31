@@ -120,7 +120,7 @@ export async function adminCapabilities(api: Api): Promise<AdminCapabilities> {
 
 ## Variations
 
-- **Hide one field and keep the rest.** `{ permission: 'users:read', hide: ['Email'] }` gives every field except `Email`; it equals `fields: { read: ['*', '!Email'], write: ['*', '!Email'] }`.
+- **Hide one field and keep the rest.** `{ permission: 'users:read', fields: { hide: ['Email'] } }` gives every field except `Email` on every read route of `/users`, `GET /users/profile/:login` included; it equals `fields: { read: ['*', '!Email'], write: ['*', '!Email'] }`.
 - **Ask about one row.** `{ object: { type: 'users', id: uuid }, permission: 'users:update' }` answers for that user, for a "self" or other conditional grant.
 - **Protect a break-glass account.** Register your own credential admin rule that refuses it: [`CredentialAdminRule`: protect a break-glass account](../11-host-services.md#credentialadminrule-protect-a-break-glass-account).
 - **Change the guard's rules.** Extend or replace `AccountGuard` and `AccountStanding`: [Account guard](../08-account-guard.md).
