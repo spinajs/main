@@ -131,3 +131,23 @@ describe('PostgresDatetimeValueConverter and an invalid instant', () => {
     expect(c.toDB(null, undefined, expiresAt('timestamptz'), { unit: 'seconds' })).to.eq(null);
   });
 });
+
+describe('PostgresDatetimeValueConverter and a stored value that is no valid datetime', () => {
+  const c = new PostgresDatetimeValueConverter();
+  const TIMESTAMP = 1114;
+  const TIMESTAMPTZ = 1184;
+
+  for (const text of ['infinity', '-infinity', '294276-12-31 00:00:00']) {
+    it(`${text} reads as null, and as an invalid DateTime under unreadable: 'invalid'`, () => {
+      for (const oid of [TIMESTAMP, TIMESTAMPTZ]) {
+        const value = utcTypeParser(oid)(text);
+        expect(c.fromDB(value)).to.equal(null);
+        expect(c.fromDB(value, undefined, { unreadable: 'invalid' })!.isValid).to.equal(false);
+      }
+    });
+  }
+
+  it("NULL stays null under unreadable: 'invalid'", () => {
+    expect(c.fromDB(null, undefined, { unreadable: 'invalid' })).to.equal(null);
+  });
+});
