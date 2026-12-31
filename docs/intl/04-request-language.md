@@ -36,7 +36,7 @@ sequenceDiagram
 | `__translateNumber` | `(lang: string) => (text: string \| IPhraseWithOptions, count: number) => string` | A `__n()` bound to `lang` |
 | `__translateL` | `(text: string) => string[]` | `Intl.__l(text)` |
 | `__translateH` | `(text: string) => any[]` | `Intl.__h(text)` |
-| `IIntlAsyncStorage` | `{ language?: string; noTranslate?: boolean }` | The store shape: `language` is read by `guessLanguage()`, `noTranslate` by `@spinajs/intl-orm` |
+| `IIntlAsyncStorage` | `{ language?: string; noTranslate?: boolean }` | The store shape: `language` is read by `guessLanguage()` and `@spinajs/intl-orm`, `noTranslate` by `@spinajs/intl-orm` |
 
 `noTranslate` is not read by this package. `IntlQueryMiddleware` in `@spinajs/intl-orm` reads it from the store: with `noTranslate: true` it leaves model queries untranslated. Phrases are still translated.
 
@@ -146,5 +146,5 @@ main();
 - [Plural forms](02-plural-forms.md): what `__translateNumber` calls.
 - [Lifetimes](../di/04-lifetimes.md): why the `AsyncLocalStorage` instance is shared.
 - [`@spinajs/intl-http`](../intl-http/README.md): `IntlHttpMiddleware` and `@Lang()` set and read the request language.
-- [`@spinajs/intl-orm`](../intl-orm/README.md): `IntlQueryMiddleware` translates model queries to `guessLanguage()`.
+- [`@spinajs/intl-orm`](../intl-orm/README.md): `IntlQueryMiddleware` translates model queries to the language of the store.
 - [`@spinajs/templates`](../templates/07-compiled-template-renderer.md): `CompiledTemplateRenderer` renders with `guessLanguage()` when no language is given.

@@ -7,7 +7,6 @@ import { Orm } from '@spinajs/orm';
 import { InternalLogger } from '@spinajs/internal-logger';
 
 import { CONFIGURATION_DB_CHANGED_EVENT, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter, DbConfigWatcher } from '../src/index.js';
-import { isWatchDisposed, startWatch } from '../src/watcher.js';
 
 /** The private members these tests drive. */
 interface Internals {
@@ -406,7 +405,7 @@ describe('ending the watch timer through dispose', function () {
     await clock.tickAsync(interval);
 
     expect(watcher()).to.not.equal(disposed);
-    expect(isWatchDisposed(watcher())).to.equal(false);
+    expect(watcher().Disposed).to.equal(false);
     expect(polls.callCount).to.equal(1);
   });
 
@@ -500,9 +499,38 @@ describe('ending the watch timer through dispose', function () {
     await fresh.dispose();
 
     const poll = sinon.stub().resolves();
-    startWatch(fresh, poll, interval);
+    fresh.start(poll, interval);
     await clock.tickAsync(interval * 2);
 
+    expect(fresh.Disposed).to.equal(true);
     expect(poll.called).to.equal(false);
+  });
+
+  it('logs a poll that throws and polls again', async () => {
+    const poll = sinon.stub().onFirstCall().throws(new Error('sync')).onSecondCall().rejects(new Error('async')).resolves();
+    const error = sinon.stub(InternalLogger, 'error');
+    try {
+      child.resolve(DbConfigWatcher).start(poll, interval);
+      await clock.tickAsync(interval * 3);
+
+      expect(poll.callCount).to.equal(3);
+      expect(error.callCount).to.equal(2);
+      expect(error.alwaysCalledWithMatch(sinon.match.any, 'Failed to refresh watched config values from db', 'configuration-db-source')).to.equal(true);
+    } finally {
+      error.restore();
+    }
+  });
+
+  it('untilDisposed() ends with the next dispose(), also when it was taken after an earlier one', async () => {
+    const fresh = child.resolve(DbConfigWatcher);
+    const before = fresh.untilDisposed();
+    expect(before()).to.equal(true);
+
+    await fresh.dispose();
+    const after = fresh.untilDisposed();
+    expect([before(), after()]).to.deep.equal([false, true]);
+
+    await fresh.dispose();
+    expect([before(), after()]).to.deep.equal([false, false]);
   });
 });

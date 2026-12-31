@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { EmailVerificationStore } from '../src/contracts.js';
+import { DomainLists } from '../src/lists.js';
 import { MemoryEmailVerificationStore } from '../src/stores/memory.js';
 import { DnsVerifier } from '../src/verifiers/dns.js';
 import type { MxResolver } from '../src/verifiers/dns.js';
-import { ListVerifier } from '../src/verifiers/list.js';
 import { boot, shutdown } from './support.js';
 
 type Answer = unknown[] | string | { reject: unknown };
@@ -25,7 +25,7 @@ const fake: MxResolver = {
 const proto = DnsVerifier.prototype as unknown as { createResolver: () => MxResolver };
 const realCreateResolver = proto.createResolver;
 
-const TYPES = [ListVerifier, EmailVerificationStore, MemoryEmailVerificationStore];
+const TYPES = [DomainLists, EmailVerificationStore, MemoryEmailVerificationStore];
 const verifier = () => boot(DnsVerifier, { lists: { sources: [] } }, TYPES);
 
 describe('DnsVerifier', () => {
@@ -67,7 +67,7 @@ describe('DnsVerifier', () => {
     zone['fresh-trash.com'] = { mx: [{ exchange: 'mx1.MX.trash.io.', priority: 10 }] };
     const v = await verifier();
     await (await DI.resolve(MemoryEmailVerificationStore)).upsertEntries([{ domain: 'mx.trash.io', kind: 'block-mx', source: 'admin' }]);
-    await (await DI.resolve(ListVerifier)).reload();
+    await (await DI.resolve(DomainLists)).reload();
     const got = await v.verify('fresh-trash.com');
     expect(got).to.deep.eq({ result: 'refuse', reason: 'disposable_mx' });
     expect(v.ttlFor(got)).to.eq(3600);
@@ -97,7 +97,7 @@ describe('DnsVerifier', () => {
     };
     const v = await verifier();
     await (await DI.resolve(MemoryEmailVerificationStore)).upsertEntries([{ domain: 'trash.io', kind: 'block-mx', source: 'admin' }]);
-    await (await DI.resolve(ListVerifier)).reload();
+    await (await DI.resolve(DomainLists)).reload();
     expect(await v.verify('multi.com')).to.deep.eq({ result: 'refuse', reason: 'disposable_mx' });
   });
 
