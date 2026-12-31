@@ -1,10 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { GLOBAL } from '@spinajs/authz';
+import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
 import type { ResourceRef } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { TENANT_MODEL } from '@spinajs/tenancy-orm';
+import { TenantMembership } from '@spinajs/tenancy-orm/authz';
 import '@spinajs/tenancy-http/admin';
 
 import { as, grantAt, send, uniq } from '../support/client.js';
@@ -93,6 +94,26 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await as(owner).get('/tenants/acme')).status).to.eq(200);
   });
 
+  it('answers a member change an action hook refuses with 403, and one whose hook crashes with 500', async () => {
+    const membership = await DI.resolve(TenantMembership);
+    const change = async (code: string) => {
+      const fail = () => Promise.reject(new AuthzAdminFailure(code, 'no changes today'));
+      Object.assign(membership, { add: fail, remove: fail });
+      try {
+        return [await as(acmeAdmin).post('/tenants/acme/members', { type: 'user', id: 'x' }), await as(acmeAdmin).del('/tenants/acme/members/user/x')];
+      } finally {
+        Reflect.deleteProperty(membership, 'add');
+        Reflect.deleteProperty(membership, 'remove');
+      }
+    };
+    for (const [code, status] of Object.entries({ 'hook:frozen': 403, hook_error: 500 })) {
+      for (const res of await change(code)) {
+        expect(res.status, JSON.stringify(res.body)).to.eq(status);
+        expect(res.body).to.deep.eq({ error: { code, message: 'no changes today' } });
+      }
+    }
+  });
+
   it('answers a deletion or resumption of an active tenant with 409, and an unknown tenant with 404', async () => {
     const op = as(operator);
     expect((await op.post('/tenants/acme/delete', { reason: 'x', confirm: 'acme' })).status).to.eq(409);
@@ -150,10 +171,16 @@ describe('the tenant admin routes of tenancy-http', function () {
       const created = await op.post('/tenants', { id: `${prefix}-${String(i).padStart(3, '0')}` });
       expect(created.status, JSON.stringify(created.body)).to.eq(201);
     }
-    const page = await op.get(`/tenants?after=${prefix}&limit=500`);
+    const page = await op.get(`/tenants?after=${prefix}&limit=100`);
     expect(page.status).to.eq(200);
     expect(ids(page.body)).to.have.length(100);
     expect(ids(page.body)[0]).to.eq(`${prefix}-000`);
+    expect(ids((await op.get(`/tenants?after=${prefix}`)).body)).to.have.length(50);
     expect(ids((await op.get(`/tenants?after=${prefix}-098&limit=1`)).body)).to.deep.eq([`${prefix}-099`]);
+  });
+
+  it('refuses a limit of the tenant list that is not a whole number from 1 to 100', async () => {
+    const answers = await Promise.all(['101', '500', '0', '-5', '1.5', 'all'].map(async (limit) => [limit, (await as(operator).get(`/tenants?limit=${limit}`)).status]));
+    expect(answers).to.deep.eq([['101', 400], ['500', 400], ['0', 400], ['-5', 400], ['1.5', 400], ['all', 400]]);
   });
 });

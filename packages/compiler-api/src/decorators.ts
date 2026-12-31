@@ -90,15 +90,22 @@ export function initializerOf(symbol: ts.Symbol | undefined, ctx: LiteralContext
   return decl && ts.isVariableDeclaration(decl) && ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const ? decl.initializer : undefined;
 }
 
+/** The string a constant without an initializer to read (declared in a `.d.ts`, or a member of an object) holds by its type. */
+function declaredString(expr: ts.Expression, symbol: ts.Symbol, decl: ts.Declaration, ctx: LiteralContext): { value: string } | undefined {
+  const variable = ts.isIdentifier(expr) || ts.isVariableDeclaration(decl);
+  if (variable && !(ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) return undefined;
+  const type = ctx.checker.getTypeOfSymbol(symbol);
+  return type.isStringLiteral() ? { value: type.value } : undefined;
+}
+
 function boundValue(expr: ts.Identifier | ts.PropertyAccessExpression, ctx: LiteralContext): { value: unknown } | undefined {
-  const symbol = ts.isIdentifier(expr) ? valueSymbolAt(ctx.checker, expr) : ctx.checker.getSymbolAtLocation(expr.name);
-  const decl = resolveAlias(ctx.checker, symbol)?.valueDeclaration;
-  if (!decl) return undefined;
+  const symbol = resolveAlias(ctx.checker, ts.isIdentifier(expr) ? valueSymbolAt(ctx.checker, expr) : ctx.checker.getSymbolAtLocation(expr.name));
+  const decl = symbol?.valueDeclaration;
+  if (!symbol || !decl) return undefined;
   if (ts.isClassDeclaration(decl)) return { value: decl.name?.text };
   if (ts.isEnumMember(decl)) return { value: ctx.checker.getConstantValue(decl) };
   const initializer = initializerOf(symbol, ctx);
-  if (initializer) return { value: literalValue(initializer, ctx) };
-  return undefined;
+  return initializer ? { value: literalValue(initializer, ctx) } : declaredString(expr, symbol, decl, ctx);
 }
 
 function arrayLiteralValue(expr: ts.ArrayLiteralExpression, ctx: LiteralContext): unknown[] {

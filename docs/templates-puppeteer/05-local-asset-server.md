@@ -5,7 +5,7 @@ Headless Chromium refuses `file://` resources for a page loaded with `setContent
 ## How it works
 
 1. `PuppeteerRenderer.assetServer` builds `new LocalAssetServer(this.Log, () => this.Options.static.portRange)` on first access.
-2. `renderContentToFile()` calls `assetServer.serve(basePath)` at the start of each render. `basePath` is the template's directory for `renderToFile()`, and `assetBasePath` for `renderHtmlToFile()` and custom callers of `renderContentToFile()`. Without `assetBasePath` the server answers 404 to every request.
+2. `renderContentToFile()` calls `assetServer.serve(basePath)` at the start of each render. `basePath` is the template's directory for `renderToFile()`, unset for an `fs://` template, and `assetBasePath` for `renderHtmlToFile()` and custom callers of `renderContentToFile()`. Without it the server answers 404 to every request.
 3. `serve()` reads the port range:
    - No range, or `[]`: one attempt on port `0`, which the OS assigns.
    - A range `[min, max]`: a random port in it, with up to 10 attempts. Only `EADDRINUSE` triggers a retry; any other error is thrown at once.

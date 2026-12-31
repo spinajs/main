@@ -93,7 +93,7 @@ const CONFIGURATION_SCHEMA = {
           // null: a lazy value whose variable is not set. Without it Ajv coerces the null to 0, which the minimum refuses.
           port: { type: ['integer', 'null'], minimum: 1, maximum: 65535 },
           user: { type: 'string' },
-          password: { type: 'string' },
+          password: { type: 'string', not: { pattern: '^[a-zA-Z0-9-]+://' } },
           name: { type: 'string' },
           service: { type: 'string' },
           options: {

@@ -191,7 +191,8 @@ describe('amqp transport - the broker url in logs and errors', function () {
     await client.resolve();
     expect(client.IsConnected).to.be.true;
 
-    const failures = () => calls.filter((call) => call.level === 'error' && String(call.template).startsWith('AMQP reconnect'));
+    // the first warning is for the drop itself, each further one for a reconnect that failed
+    const failures = () => calls.filter((call) => call.level === 'warn' && String(call.template).startsWith('AMQP connection ${connection} is down')).slice(1);
     for (const deadline = Date.now() + 20000; failures().length < 3 && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 50));
     await client.dispose();
 

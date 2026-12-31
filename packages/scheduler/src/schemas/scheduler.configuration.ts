@@ -1,6 +1,7 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { DURATION_PATTERN } from '@spinajs/util';
 
-// The string branch has parseDuration's grammar (durable/src/duration.ts) and comes first. Ajv coerces in place and anyOf
+// The string branch has parseDuration's grammar and comes first. Ajv coerces in place and anyOf
 // stops at the first valid branch: a bare { type: 'string' } stored a number as a unit-less string, which parseDuration
 // refuses. A number now fails the pattern and the integer branch coerces it back. Integer first would take null as 0.
 // The integer branch also coerces a blank string to 0 (retention 0 purges everything), so allOf refuses one first; what
@@ -8,7 +9,7 @@ import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 const duration = {
   allOf: [
     { not: { type: 'string', pattern: '^\\s*$' } },
-    { anyOf: [{ type: 'string', pattern: '^\\s*\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' }, { type: 'integer', minimum: 0 }] },
+    { anyOf: [{ type: 'string', pattern: DURATION_PATTERN }, { type: 'integer', minimum: 0 }] },
   ],
 };
 

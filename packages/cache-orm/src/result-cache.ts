@@ -1,13 +1,11 @@
-import { isDeepStrictEqual } from 'node:util';
-import { CacheConfigError, CacheKeys, CacheService, DEFAULT_CACHE } from '@spinajs/cache';
+import { CacheConfigError, CacheService, DEFAULT_CACHE } from '@spinajs/cache';
 import type { Cache, CacheMiss, CacheOptions } from '@spinajs/cache';
 import { Config } from '@spinajs/configuration';
-import { Autoinject, Injectable, LazyInject } from '@spinajs/di';
+import { Injectable, LazyInject } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { QueryResultCache, extractModelDescriptor, populatedFrom } from '@spinajs/orm';
+import { QueryResultCache, populatedFrom } from '@spinajs/orm';
 import type { ICompilerOutput, ResultCacheMiss, SelectQueryBuilder } from '@spinajs/orm';
 import { CacheableModels } from './cacheable-models.js';
-import type { CacheableEntry } from './cacheable-models.js';
 import { cacheOrmSettings } from './config.js';
 import { CacheOpaqueStatement, CacheUnlistedModel, CacheUntrackedTable } from './errors.js';
 import { cacheFailed, cacheSkipped } from './log.js';
@@ -25,17 +23,9 @@ export interface StatementPlan {
   readonly tables: readonly string[];
 }
 
-// Tags hold the values of the entry's model. A select without a model, or through another model of the table, may
-// compare a converted column with another spelling, so such a column names no partition.
-function partitionsOf(entry: CacheableEntry | undefined, query: SelectQueryBuilder): readonly string[] {
-  if (entry === undefined) return [];
-  const own = extractModelDescriptor(query.Model)?.Converters;
-  return entry.partitionBy.filter((column) => isDeepStrictEqual(own?.get(column), entry.descriptor.Converters.get(column)));
-}
-
 /** The read set with the declared partitions, never undefined, so an undeclared column never becomes a `part` read. */
 export function describeReads(models: CacheableModels, query: SelectQueryBuilder): ReadSet {
-  return readSet(query, { partitions: (table) => partitionsOf(models.ofTable(table), query) });
+  return readSet(query, { partitions: (table) => models.ofTable(table)?.partitionBy ?? [] });
 }
 
 const quoted = (tables: readonly string[]): string => tables.map((table) => `'${table}'`).join(', ');
@@ -50,7 +40,7 @@ function opaqueMessage(site: string, tables: readonly string[]): string {
 }
 
 function principalMessage(site: string, sources: readonly string[]): string {
-  return `.cache() at ${site}: the statement is filtered for the current user by ${sources.join(', ')}. Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
+  return `.cache() at ${site}: the result depends on the current user (${sources.join(', ')}). Such a statement cannot be cached, also not with tags. Remove .cache() from it`;
 }
 
 /** What the statement's own `.cache()` asked for. */
@@ -145,9 +135,6 @@ class MissedEntry implements ResultCacheMiss {
  */
 @Injectable(QueryResultCache)
 export class OrmQueryResultCache extends QueryResultCache {
-  @Autoinject(CacheKeys)
-  protected Keys: CacheKeys;
-
   @LazyInject(CacheService)
   protected Cache: CacheService | Promise<CacheService>;
 
@@ -179,7 +166,7 @@ export class OrmQueryResultCache extends QueryResultCache {
 
   protected async read(query: SelectQueryBuilder, compiled: ICompilerOutput, plan: StatementPlan): Promise<unknown[] | ResultCacheMiss | undefined> {
     const cache = (await this.Cache).cache(plan.cache);
-    const key = statementKey(this.Keys, String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
+    const key = statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
     const found = await cache.lookup<unknown[]>(key, plan.options);
     if (found.hit) {
       // A copy taken now: the refresh starts after the caller has the rows and may have changed the builder.

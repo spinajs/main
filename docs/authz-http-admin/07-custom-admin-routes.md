@@ -12,7 +12,7 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 4. Build commands from the inputs. `decodeCommand` turns ISO 8601 expiry strings into `Date`s at the paths `AuthzAdmin` expects.
 5. Turn the query DTO into options with `readWriteOptions(options)`, or into a list query with `readAssignmentsQuery`, `readHoldersQuery` or `readPageQuery`.
 6. Call `admin.execute(principal, commands, options)` or `admin.list(principal, query)`.
-7. Answer a write with `respond(resultsStatus(results), { results })`, a list with `respond(200, page)`, and catch `AuthzAdminFailure` to answer `refused(e)`.
+7. Answer a write with `respond(resultsStatus(results), { results })`, a list with `respond(200, page)`, and catch `AuthzAdminFailure` to answer `refused(e)`. `respond` and `refused` come from `@spinajs/authz-http`, see [Refused admin commands](../authz-http/01-protecting-routes.md#refused-admin-commands).
 
 ## Helpers
 
@@ -33,10 +33,7 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 | `readWriteOptions` | `(q: AuthzWriteOptionsQuery) => AuthzAdminOptions` | `reason`, `idempotencyKey`, `dryRun`, only the ones given. |
 | `adminInputAnswer` | `(err: Error) => Response \| undefined` | The `@OnError` handler of the arguments stage, as in step 2. |
 | `inputFailure` | `(code, errors, prefix?, fallbackField?) => AuthzAdminFailure` | Validation errors as one failure naming the first offending field; the message never quotes the input. |
-| `refused` | `(e: AuthzAdminFailure) => Response` | The status of `e.code` with `{ error: { code, message, field? } }`. |
-| `respond` | `(status: number, body: unknown) => Response` | `Ok`, `ForbiddenResponse`, `NotFound`, `Conflict`, else `BadRequestResponse`. |
-| `adminErrorStatus` | `(code: string) => number` | `403` for `forbidden`, `escalation`, `last_holder`, `self_lockout`, `protected_role`; `404` for `not_found`; `409` for `conflict`; `400` for any other code. |
-| `resultsStatus` | `(results: readonly AuthzCommandResult[]) => number` | `200` when every result is ok, else the status of the failed one. |
+| `resultsStatus` | `(results: readonly AuthzCommandResult[]) => number` | `200` when every result is ok, else the status of the failed one, as `adminErrorStatus` of `@spinajs/authz-http` gives it. |
 | `NoStore` | `RouteMiddleware` | Re-exported from `@spinajs/http`. Sets `Cache-Control: no-store` and `Pragma: no-cache` before the route runs and again on every framework reply, error replies included, so a reply the route writes to `res` itself has them too; use it with `@Middleware(NoStore)` on a route whose answer can hold a link token. See [Built-in route middlewares](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore). |
 
 The DTOs check the types and caps (see [Input validation](01-admin-routes.md#input-validation)). The parsers throw `AuthzAdminFailure('invalid_query', message, field)` only for what a schema cannot say: a malformed `scope` or `subject`, `after` together with `offset`, and a holders query without `scope`.
@@ -98,8 +95,8 @@ import { AuthzAdminFailure, AuthzDomains, fieldSchema, idField } from '@spinajs/
 import type { AuthzCommand, Principal } from '@spinajs/authz';
 // authz-rbac adds `set.addMember` to AuthzCommand.
 import type {} from '@spinajs/authz-rbac';
-import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain } from '@spinajs/authz-http';
-import { AdminDomain, AdminQuery, AuthzWriteOptionsQuery, adminInputAnswer, readWriteOptions, refused, respond, resultsStatus } from '@spinajs/authz-http-admin';
+import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain, refused, respond } from '@spinajs/authz-http';
+import { AdminDomain, AdminQuery, AuthzWriteOptionsQuery, adminInputAnswer, readWriteOptions, resultsStatus } from '@spinajs/authz-http-admin';
 import { Autoinject } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BaseController, BasePath, OnError, Param, Policy, Post } from '@spinajs/http';
