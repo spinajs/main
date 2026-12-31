@@ -282,7 +282,7 @@ nav + .dp-page-title h1 {
   background-color: var(--docs-danger-bg);
 }
 
-/* Code: the copy button is a word in the bar. Without a bar it shows on hover, on focus and on touch screens. */
+/* Code: the copy button is a word in the bar. A sample on a card has no bar: there it shows on hover, on focus and on touch screens. */
 .sl-markdown-content {
   /* As high as the title bar, which gets its height from the paddings in theme/code-theme.ts. */
   --dp-code-bar: 2.5rem;
@@ -290,6 +290,36 @@ nav + .dp-page-title h1 {
 
 .sl-markdown-content .expressive-code .has-title:not(.is-terminal) {
   --button-spacing: 0rem;
+}
+
+/* The bar of a block without a title, with the look of a titled one; the name comes from markdown/code-bar.ts. */
+.sl-markdown-content .frame:not(.has-title, .dp-code-tabs *, .dp-card__code *) {
+  --button-spacing: 0rem;
+
+  > .header {
+    display: flex;
+    align-items: center;
+    height: var(--dp-code-bar);
+    padding-inline: 1.25rem;
+    background-color: var(--docs-code-bar);
+    box-shadow: inset 0 -1px var(--docs-code-line);
+    color: var(--docs-code-text);
+    font: var(--docs-type-chip);
+  }
+
+  > .header::before {
+    content: attr(data-label);
+  }
+
+  > pre {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+}
+
+.sl-markdown-content .dp-command .code::before {
+  content: '$ ' / '';
+  color: var(--docs-code-soft);
 }
 
 .sl-markdown-content .expressive-code .copy {
@@ -322,7 +352,7 @@ nav + .dp-page-title h1 {
 }
 
 /* The button covers the end of the first line and the top of the second one. */
-.sl-markdown-content .frame:not(.has-title) .ec-line:nth-child(-n + 2) .code {
+.sl-markdown-content .dp-card__code .ec-line:nth-child(-n + 2) .code {
   padding-inline-end: 4.5rem;
 }
 
@@ -338,7 +368,7 @@ nav + .dp-page-title h1 {
   }
 }
 
-.sl-markdown-content :is(.has-title, .dp-code-tabs) .copy button {
+.sl-markdown-content .frame:not(.dp-card__code *) .copy button {
   background: none;
   opacity: 1;
 }

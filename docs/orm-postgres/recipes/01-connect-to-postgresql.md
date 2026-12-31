@@ -58,7 +58,7 @@ export class ShopDatabaseConfiguration extends FrameworkConfiguration {
 
 3. Set TLS and session settings in the environment of the process. The driver does not pass `Options` keys such as `ssl` to `pg`; `pg` reads these variables itself when it opens a connection:
 
-```sh
+```dotenv
 # TLS, verified against the CA list of Node.js (add one with NODE_EXTRA_CA_CERTS)
 PGSSLMODE=require
 # bound every statement on the server; the driver appends -c TimeZone=UTC

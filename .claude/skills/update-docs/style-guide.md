@@ -179,7 +179,9 @@ The label of the box is the marker's word.
 
 - The title is a relative path: `/` separators, no `..`, no leading `/` or drive letter. Double or single quotes.
 - On a ` ```ts sample ` the title also names a `.ts` file, has no spaces and no `./` segment, and is unique on the page.
-- GitHub hides it; the site shows it in a bar above the code. A block without a title has no bar. The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
+- GitHub hides it; the site shows it in a bar above the code. The bar of a block without a title names its language, or `terminal` for ` ```sh ` and ` ```bash `.
+- ` ```sh ` holds commands only: the site draws a `$` in front of each one, so do not write it. Environment files are ` ```dotenv `, output and crontab lines ` ```text `.
+- The sample checker writes titled samples of one page into one project folder, so they import each other (`../models/invoice.js`).
 - A page that shows two versions of one file uses untitled fences with a first-line comment (`// src/index.ts`): two equal titles clash.
 
 ### Tabs

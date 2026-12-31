@@ -36,7 +36,7 @@ export const codeBlocks = {
   ],
   // The default of 5.5 changes the comment colour without a warning.
   minSyntaxHighlightingColorContrast: 4.5,
-  // The design has no terminal window: a block shows a bar only when it has a title.
+  // The design has no terminal window. markdown/code-bar.ts names the block that has no title.
   defaultProps: { frame: 'code' },
   shiki: { langAlias: { promql: 'text' } },
   styleOverrides: {
