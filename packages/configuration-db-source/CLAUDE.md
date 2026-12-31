@@ -23,8 +23,9 @@ From `packages/configuration-db-source`, one file or one test:
 - **`source.ts` reads raw rows through a driver**, never through `DbConfig`: the Orm needs the configuration first. A
   driver it opened itself (`OwnsConnection`) must be closed on every path; no test covers that.
 - **A failed connect, table check or select gives `{}`, never a throw**, so an application starts without its database.
-- **A stored row must not stop the boot because a schema refuses it.** `violationsAdded` drops the shared row and logs
-  it (`boot-refused-row.test.ts`). `Configuration` checks branch rows itself, so they skip that step.
+- **A stored row must not stop the boot because it cannot be read or a schema refuses it.** Both
+  are dropped and logged (`boot-refused-row.test.ts`). `violationsAdded` checks shared rows only: `Configuration` checks
+  the branch rows itself.
 - **The source and the sweep must look at the same table**: `source.ts` `CheckTable` and `bootstrap.ts` `tableExists` do
   the same check. A change to one without the other reads one table and writes another.
 - **Compare `Scope` in memory too**, with `wellScoped` for a list and `=== SHARED_SCOPE` for one row. MySQL compares

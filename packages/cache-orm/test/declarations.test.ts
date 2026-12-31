@@ -5,8 +5,7 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { TestApp } from '@spinajs/testing';
-import { CacheUnlistedModel, CacheableModels, registerCacheable } from '../src/index.js';
-import { CacheInvalidationMiddleware } from '../src/middleware.js';
+import { CacheInvalidationMiddleware, CacheUnlistedModel, CacheableModels, registerCacheable } from '../src/index.js';
 import { bootCacheApp } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 

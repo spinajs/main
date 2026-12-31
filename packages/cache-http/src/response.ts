@@ -2,7 +2,7 @@ import { ReplayedResponse } from '@spinajs/http';
 import type { CapturedJsonReply, IRouteOutcome } from '@spinajs/http';
 import { isPlainObject } from '@spinajs/util';
 import type { ResponseCacheScope } from './options.js';
-import { cacheDirectives, isHeaderValue, namesIn } from './route-support.js';
+import { cacheDirectives, namesIn } from './route-support.js';
 
 // a reply whose route varies it on these was made for one caller
 const PER_CALLER_VARY: ReadonlySet<string> = new Set(['cookie', 'authorization']);
@@ -12,6 +12,9 @@ const PER_CALLER_VARY: ReadonlySet<string> = new Set(['cookie', 'authorization']
 const KEPT_HEADERS: ReadonlySet<string> = new Set(['content-type', 'content-language', 'content-disposition', 'etag', 'last-modified', 'location', 'link', 'cache-control', 'expires', 'vary']);
 
 const JSON_TYPE = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
+
+// what node's setHeader refuses in a value
+const INVALID_VALUE = /[^\t\x20-\x7e\x80-\xff]/;
 
 /** The response headers `CachedResponse.toStore` reads; an express response is one. */
 export interface StoredResponseHeaders {
@@ -68,7 +71,7 @@ export class CachedResponse extends ReplayedResponse {
     for (const [given, text] of Object.entries(value)) {
       const name = given.toLowerCase();
       if (!KEPT_HEADERS.has(name)) continue;
-      if (!isHeaderValue(name, text)) return undefined;
+      if (typeof text !== 'string' || INVALID_VALUE.test(text)) return undefined;
       kept.push([name, text]);
     }
     const headers = Object.fromEntries(kept);

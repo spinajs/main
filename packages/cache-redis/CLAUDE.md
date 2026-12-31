@@ -37,7 +37,8 @@ From `packages/cache-redis`, one file or one test:
 
 ## Where a change reaches further
 
-- Connecting, closing, the outage line and the cleaning of errors are in `@spinajs/redis`: change them there.
+- Connecting, closing and the cleaning of errors are in `@spinajs/redis`: change them there. The level and the text of
+  the outage line are here, in `reportOutage()`.
 - **Old and new processes share entries and bump messages during a deployment.** Each deletes entries it cannot read,
   so a new entry format takes a new key letter instead of `e:`. An old process ignores a bump it cannot read, and its
   memory caches stay stale.

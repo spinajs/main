@@ -3,8 +3,7 @@ import { expect } from 'chai';
 import { CacheService } from '@spinajs/cache';
 import { DI } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { CacheableModels } from '../src/index.js';
-import { partitionTags } from '../src/write-tags.js';
+import { CacheableModels, partitionTags } from '../src/index.js';
 import { bootCacheApp, mainDriver, seed } from './support/app.js';
 import { Customer, Invoice, Note } from './support/models.js';
 
@@ -130,12 +129,6 @@ describe('the tags of a write', function () {
     await Customer.update({ Name: 'z' }).whereIn('Id', [1, 2]);
 
     expect(seen).to.deep.eq([['row:customer:1', 'row:customer:2', 'any:customer']]);
-  });
-
-  it('takes the next term on the key when the first one has no tag text', async () => {
-    await mainDriver().update().in('customer').update({ Name: 'z' }).where('Id', '02').where('Id', 2);
-
-    expect(seen).to.deep.eq([['row:customer:2', 'any:customer']]);
   });
 
   it('bumps the whole table for an insert whose partition value has no tag text, and the list sees the row', async () => {

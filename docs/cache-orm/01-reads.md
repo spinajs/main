@@ -92,7 +92,6 @@ costs nothing):
   relation brought in restrict the joined table, not the main one. Every joined table is `any`; a table read twice is
   `any`. A to-many or many-to-many populate is not part of the parent's reads: its own select reaches the result cache port.
 - `options.partitions(table)` limits the columns a `part` read may name; without it the first qualifying term wins.
-- `options.ignore` leaves top-level statements out of the read set: the filters a principal-scoped source described on `query.Context.principalReads` (an `.accessible()` filter of `@spinajs/authz-orm`), whose rows the source's own tags and key cover.
 - `opaque`: the select holds something whose reads cannot be described: a raw fragment (in a where, a value, a join,
   a column or a group by; the ORM's own `1 = 1` and `1 = 0` excepted), a lazy statement, a sub-select (`whereExist`,
   `whereIn` with a query), a CTE, a populated `@Query` or `@Virtual` relation, or a statement or relation class
@@ -122,11 +121,12 @@ whole table.
 
 On a column with a converter the text is that of the model's value, not of the stored one: with a status stored as `1`
 and read as `'open'`, `where('Status', 'open')` and an insert of `'open'` both name `Status=open`, and a `@Uuid()`
-column is named by its uuid text. Write the value in a `where()` as the model holds it: an insert does not drop a list
-that the model reads by the stored spelling (`where('Status', 1)`), it lives until its TTL. A list that a select without
-a model, or a model of the same table with another converter, reads by such a column is tagged `any:<table>`, because
-that select compares stored values. Models of one table declare the same converter for the key. A stored value the
-converter cannot read counts as one without a text.
+column is named by its uuid text. A stored value the converter cannot read counts as one without a text.
+
+When the stored value has a text of its own, as the `1` above, read the column through the model and write the value in a
+`where()` as the model holds it. An insert does not drop a list read by the stored value (`where('Status', 1)`), whether
+through the model, a select without a model or another model of the table without that converter: it lives until its TTL.
+An update or delete without a model that names a row by such a stored key does not drop a cached lookup of that row.
 
 The fold is there because databases compare strings more loosely than byte for byte. MySQL and SQL Server ignore case
 under their default collations; SQL Server, MySQL's `PAD SPACE` collations and Postgres `CHAR(n)` columns ignore
@@ -180,7 +180,7 @@ adds the author's own tags.
 |---|---|
 | reads a table no model declares cacheable, also only joined | `CacheUntrackedTable` |
 | holds a raw fragment, a sub-select, a CTE or a relation callback, and names no `tags` | `CacheOpaqueStatement`; with `cache.orm.onOpaque: 'skip'` it runs uncached and `cache.skip` is counted |
-| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`: a statement filtered for the current user cannot be cached |
+| is scoped to the principal (`query.Context.principalScopes` is set: authz's `.accessible()`, `.withAccess()`, `.withFields()`, `.within()`, any other package that adds its name there, or a sub-query that is scoped) | `CacheOpaqueStatement` naming the sources, also with `tags`: a result that depends on the current user cannot be cached |
 | is written in the populate callback of a belongsTo or many-to-many relation, or in a join callback | `InvalidOperation` when the statement is built: that query is merged into another statement and never runs on its own. Call `.cache()` on the statement it is merged into |
 
 Each message names the line that called `.cache()`. A populate select that only inherited `.cache()` never throws: it
@@ -199,8 +199,7 @@ read the database never sees and may be newer or older than the transaction's sn
 what may come from the cache.
 
 A statement that may not be cached throws inside a transaction as it does outside. The ORM skips the cache there by
-itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`. They also
-hold for a statement issued while the transaction commits.
+itself; the count and the refusals come from a query middleware that looks at every statement with `.cache()`.
 
 - a populate select that only inherited `.cache()` and a lookup by key of a model with a `ttl` are not counted;
 - a principal scope that a statement takes over from a scoped sub-query is set after the query middlewares ran, so
