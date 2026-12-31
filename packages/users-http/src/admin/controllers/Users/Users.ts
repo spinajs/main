@@ -25,7 +25,7 @@ import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
 import { freshAuthRefusal } from '../../../services/fresh-auth.js';
 import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
-import { answeredFields, everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
+import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
 /**
  * Upper bound on `pagination.limit`. An admin list endpoint with no ceiling is

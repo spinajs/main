@@ -69,7 +69,7 @@ Then set `users.user.profile` to `'OrdersProfileProvider'`.
 - The provider's result is answered as is; `fields: 'filter'` applies to the response. Do not put fields in `AdditionalData` that `users:read` holders must not see.
 - The user is under `User`. A field that the grant hides by its plain name (`hide: ['Email']`, or `'!Email'` beside `'*'` in `read`) is hidden there too, as on the other `/users` routes. A grant that lists the fields it reads names them for this route as the answer holds them: `User.Login`. See [Field filters](../authz-http/06-field-filters.md#configuration).
 - The lookup tries `Uuid`, `Login`, `Email` in that order: when one account's login equals another's email address, the login match wins.
-- A `users:read` grant with a field set finds a user by login only when it reads `Login` or `User.Login`, and by email only when it reads `Email` or `User.Email` (`User` covers both). Otherwise the answer is the one for a missing user, whether an account has the value or not. A uuid always works.
+- A `users:read` grant with a field set finds a user by login only when it reads `User.Login`, and by email only when it reads `User.Email` (`User` covers both). Otherwise the answer is the one for a missing user, whether an account has the value or not. A uuid always works.
 
 ## Best practices
 

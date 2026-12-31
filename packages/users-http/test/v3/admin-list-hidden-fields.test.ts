@@ -5,7 +5,6 @@ import sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import type { User } from '@spinajs/users';
 
-import { Profile } from '../../src/admin/controllers/Users/Profile.js';
 import { Users } from '../../src/admin/controllers/Users/Users.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { HttpClient, Res, RoleDefs, UsersHttpApp } from '../support/http-app.js';
@@ -23,7 +22,7 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
   before(async () => {
     sinon.stub(DefaultQueueService.prototype, 'emit').resolves(undefined);
     app = await startUsersHttpApp({
-      controllers: [Users, Profile],
+      controllers: [Users],
       roles: (shipped: RoleDefs): RoleDefs => ({
         ...shipped,
         'login-reader': reader('Login', 'Uuid'),
@@ -45,7 +44,7 @@ describe('users-http v3: filter and sort of the user list on fields the caller m
   });
 
   const list = (role: string, query: { filter?: unknown; order?: unknown } = {}): Promise<Res> =>
-    clients[role].get(`/users?${new URLSearchParams(Object.entries({ pagination: { limit: 50 }, ...query }).map(([k, v]) => [k, JSON.stringify(v)])).toString()}`);
+    clients[role].get(`/users?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, JSON.stringify(v)])).toString()}`);
   const where = (Column: string, Operator: string, Value: unknown) => ({ Column, Operator, Value });
   const all = (...filters: unknown[]) => ({ op: 'and', filters });
   const logins = (res: Res) => (res.body as Array<{ Login: string }>).map((u) => u.Login);

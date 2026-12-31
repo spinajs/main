@@ -1,6 +1,5 @@
-import { AuthzService, authzStorage, compileFieldGlobs } from '@spinajs/authz';
-import type { AuthzDomains, Decision, FieldMatcher, Permission, Principal, ResourceRef } from '@spinajs/authz';
-import { decisionFields } from '@spinajs/authz-http';
+import { AuthzService } from '@spinajs/authz';
+import type { Decision, Permission, Principal, ResourceRef } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { runAsSystem } from '@spinajs/users';
@@ -14,11 +13,6 @@ async function check(principal: Principal, permission: Permission, resource: Res
 }
 
 const isTrue = (d: Decision) => d.allowed === true && d.residual.op === 'true';
-
-/** The fields `fields: 'filter'` leaves in the answer to this request; `authz` is the section its caller reads through `@Config`. */
-export function answeredFields(authz: unknown, domains: AuthzDomains): FieldMatcher {
-  return compileFieldGlobs(decisionFields(authz, domains, authzStorage().getStore()?.AuthzDecision).read);
-}
 
 /**
  * Refuses unless the caller holds `permission` on every user. For the routes that cannot be decided on one existing row

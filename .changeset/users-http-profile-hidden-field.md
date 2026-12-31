@@ -2,4 +2,4 @@
 "@spinajs/users-http": major
 ---
 
-`GET /users/profile/:login` finds a user by login or email only when the caller's `users:read` grant reads that field: `Login` or `User.Login`, `Email` or `User.Email`. Otherwise it answers as for a missing user. A look-up by uuid, and a grant without a field set, work as before. Breaking: when a role with a field set opens profiles by login or email, add that field to its read fields, or use the uuid.
+`GET /users/profile/:login` finds a user by login only when the caller's `users:read` grant reads `User.Login`, and by email address only when it reads `User.Email`; the profile answers the user's fields under `User`. Otherwise it answers as for a missing user. Before, the answer told a role that may not read addresses whether an account has one. A look-up by uuid, and a grant without a field set, work as before. Breaking: when a role with a field set opens profiles by login or email, add `User.Login` or `User.Email` to its read fields, or use the uuid.
