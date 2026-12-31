@@ -62,6 +62,24 @@ describe('error description helpers', () => {
     it('does not throw on an error whose getters throw', () => {
       expect(errorMessage(throwing)).to.eq('unprintable error');
     });
+
+    it('gives the messages of the errors in an AggregateError that has none', () => {
+      const refused = [new Error('connect ECONNREFUSED ::1:61614'), new Error('connect ECONNREFUSED 127.0.0.1:61614')];
+      expect(errorMessage(new AggregateError(refused))).to.eq('connect ECONNREFUSED ::1:61614; connect ECONNREFUSED 127.0.0.1:61614');
+      expect(errorMessage(new AggregateError(refused, 'no address answered'))).to.eq('no address answered');
+      expect(errorMessage(new AggregateError([]))).to.eq('');
+    });
+
+    it('leaves out the errors of an AggregateError that have no message', () => {
+      expect(errorMessage(new AggregateError([new Error(''), new Error('')]))).to.eq('');
+      expect(errorMessage(new AggregateError([new AggregateError([new Error('a')]), new Error('b')]))).to.eq('b');
+    });
+
+    it('does not follow an AggregateError that holds itself', () => {
+      const own = new AggregateError([]);
+      own.errors.push(own, throwing);
+      expect(errorMessage(own)).to.eq('unprintable error');
+    });
   });
 
   describe('describeError', () => {

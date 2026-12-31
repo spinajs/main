@@ -9,7 +9,7 @@ import { QueueClient, QueueService } from '@spinajs/queue';
 import { onShutdown } from '@spinajs/util';
 
 import { StompQueueClient } from '../../src/connection.js';
-import '../../src/connection-factory.js';
+import { connectionOptions } from '../support/connection.js';
 
 const [bootBy, port, stop] = process.argv.slice(2);
 
@@ -48,7 +48,7 @@ process.on('exit', () => {
 });
 
 const booting: Promise<unknown> = Promise.resolve(
-  bootBy === 'service' ? DI.resolve(QueueService) : bootBy === 'holder' ? DI.resolve(ConnectionHolder) : DI.resolve(StompQueueClient, [connection]),
+  bootBy === 'service' ? DI.resolve(QueueService) : bootBy === 'holder' ? DI.resolve(ConnectionHolder) : DI.resolve(StompQueueClient, [connectionOptions(connection)]),
 );
 booting.then(
   () => {
