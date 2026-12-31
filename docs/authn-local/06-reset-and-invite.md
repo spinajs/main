@@ -125,7 +125,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 
 - Set `authn.local.reset.url`. With `''`, `EmailPasswordMailer` builds no link, and its template shows the bare code.
 - Keep the invite lifetime short unless your users need days to accept; the secret is a password-setting credential.
-- Call `LocalPasswordService.drain()` in tests and on shutdown, so the deferred reset work and the dispatched mails finish.
+- Call `LocalPasswordService.drain()` in tests and at the end of a command, so the deferred reset work and the dispatched mails finish. At a shutdown `DI.dispose()` waits for them.
 
 ## Patterns and antipatterns
 
