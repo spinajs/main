@@ -1,6 +1,6 @@
 # Typed contracts
 
-A contract is one TypeScript type that lists every command (payload and result), every server event, every client event and every question the server asks a client. The server and the client import the same contract module, so a renamed command or a changed payload fails to compile on both sides.
+A contract is one TypeScript type that lists every command (payload and result), every server event, every client event and every question the server asks a client. The server and the client import the same contract module, so a renamed command or a changed payload fails to compile on both sides. A question is checked on the client only.
 
 ## How it works
 
@@ -98,6 +98,7 @@ export class NotesController {
 - The check needs the application manifest (`spinajs build` reads the contract from `defineContract<C>()`, derives the payload schemas from `C`, and writes them to `manifest.socketContracts`) and a `system.manifest.mode` other than `off`. With `off` the `contract` option does nothing.
 - In `require` mode a handler that is missing or incompatible, or a manifest that does not hold the contract, fails the boot; `prefer` logs a warning and does not enforce what it could not verify. The mode table is in [Server-enforced contracts](../http-socket/02-controllers.md#server-enforced-contracts).
 - An incoming command or client-event payload is validated against the contract schema before the handler runs and answers `invalid_argument` on failure. A schema derived with `--no-schemas` is absent, which fails a `require` boot.
+- `hub.request()` takes any name and payload, so a request renamed in the contract still compiles on the server and ends as `unimplemented`. Bind the call to the contract yourself, as [Ask a client and wait](../http-socket/07-rooms-and-push.md#ask-a-client-and-wait) shows.
 - `requests` exist only as types. `spinajs build` does not write them to the manifest, so the server does not check a client's answer against the contract (validate it where you call `hub.request()`), and the [generated client](../client/sockets.md) and the AsyncAPI document do not contain them.
 - `spinajs build` reports a contract it cannot resolve (`SOCK004`). `spinajs doctor` checks the binding ahead of time: `SOCK001` (a name the contract declares has no handler, or the contract is not in the manifest), `SOCK002` (a handler payload accepts less than a client may send), `SOCK003` (a handler result breaks what the contract promises), `SOCK005` (two contracts share an id) and `SOCK006` (a `$data` pointer names no required property). See [spinajs doctor](../compiler/doctor.md#rules).
 - A contract with no explicit `id` takes `<package>:<VARIABLE>` from the compiler. An explicit id must be unique across the app and its packages.

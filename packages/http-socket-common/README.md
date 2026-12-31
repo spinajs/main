@@ -22,7 +22,7 @@ The wire protocol shared by `@spinajs/http-socket` (server) and `@spinajs/http-s
   - `ErrorCode`, `ERROR_CODES`, `DEFAULT_RETRYABLE`, `isErrorCode`
   - the wire shape `SocketError` and its guard `isSocketError`
   - `SocketException`, a throwable `SocketError` with `toWire()` / `fromWire()`
-- Typed contracts: `defineContract<C>()`, `ContractShape`, `SocketContract` and the helper types `CommandName`, `CommandPayload`, `CommandResult`, `EventName`, `EventPayload`, `ClientEventName`, `ClientEventPayload`, `ContractOf`.
+- Typed contracts: `defineContract<C>()`, `ContractShape`, `SocketContract` and the helper types `CommandName`, `CommandPayload`, `CommandResult`, `EventName`, `EventPayload`, `ClientEventName`, `ClientEventPayload`, `RequestName`, `RequestPayload`, `RequestResult`, `ContractOf`.
 
 Full documentation: [`docs/http-socket-common`](../../docs/http-socket-common/README.md), covering the [wire protocol](../../docs/http-socket-common/01-wire-protocol.md), the [handshake](../../docs/http-socket-common/02-handshake.md), [frame guards](../../docs/http-socket-common/03-frame-guards.md), [error codes](../../docs/http-socket-common/04-error-codes.md), [custom socket exceptions](../../docs/http-socket-common/05-custom-socket-exceptions.md), [typed contracts](../../docs/http-socket-common/06-typed-contracts.md) and the [contract helper types](../../docs/http-socket-common/07-contract-helper-types.md).
 

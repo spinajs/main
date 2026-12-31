@@ -99,7 +99,6 @@ It rejects with a `SocketException`:
 A payload that cannot be serialized, such as one with a `BigInt`, rejects with a `TypeError` before anything is sent.
 
 - **The answer is untrusted.** The server checks its size and its outer shape. Validate the result against a schema, as in the sample.
-- `hub.request<R>()` does not check `R`. With a [contract](../http-socket-common/06-typed-contracts.md) that has `requests`, take the types from it: `RequestPayload<C, 'pool.status'>` and `RequestResult<C, 'pool.status'>`.
 - The message of the error is the server's. The client's own error, with its `message` and `details`, is in `error.cause`, which never goes over the wire. It is client text of up to `maxPayloadBytes`: a caller that logs the error writes that text to the server log. An HTTP route that lets the error through answers 500 and logs it too, so catch it there.
 - The code is the client's choice. Map the error before you answer another client with it.
 - There is one attempt and nothing is stored. A question that must survive a disconnect belongs in a table or a queue.
@@ -117,6 +116,25 @@ import { SocketHub, principalRoom } from '@spinajs/http-socket';
 export async function askPrincipal(hub: SocketHub, principal: Principal): Promise<unknown> {
   const [connectionId] = await hub.connectionsIn(principalRoom(principalKey(principal)));
   return connectionId === undefined ? undefined : hub.request(connectionId, 'pool.status', {}, { timeoutMs: 5_000 });
+}
+```
+
+`request()` does not check its name, payload or result type against a [contract](../http-socket-common/06-typed-contracts.md). When the contract lists `requests`, bind the call to it, so that a rename fails to compile here too:
+
+```ts sample
+import type { RequestName, RequestPayload, SocketHub } from '@spinajs/http-socket';
+
+export type WorkerContract = {
+  commands: {};
+  events: {};
+  requests: { 'pool.status': [{ poolId: string }, { free: number }] };
+};
+
+/** Validate the answer, then use it as `RequestResult<WorkerContract, 'pool.status'>`. */
+export async function askStatus(hub: SocketHub, connectionId: string, poolId: string): Promise<unknown> {
+  const name = 'pool.status' satisfies RequestName<WorkerContract>;
+  const payload: RequestPayload<WorkerContract, typeof name> = { poolId };
+  return hub.request(connectionId, name, payload, { timeoutMs: 5_000 });
 }
 ```
 
