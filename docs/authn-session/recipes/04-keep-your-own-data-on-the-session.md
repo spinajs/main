@@ -97,7 +97,7 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
 - **The current request does not see the write.** A restored `Session` is a snapshot. Use the value you just wrote; the next request reads it from the store.
 - **A session can outlive a deployment.** An entry written by an older version of your application, or a JS `Date` stored by an older version of this package (an ISO string), can have another shape. Decode defensively.
 - **Pending sessions.** `@AuthnSession()` and `@FromSession()` also see a session that still waits for its second factor. Guard the route with `Authenticated`.
-- **`rotate` before `set`, not after.** A `set` on the old id while another request moves the session can be lost: the new id gets the data read before.
+- **`rotate` before `set`, not after.** When `rotate` fails, nothing was stored yet, so the old id never carries the privilege.
 - **`set` counts as activity.** Its `touch` renews the deadline of an active session like a request does.
 - **Account data in the session.** A value that must follow the user to every device belongs on the user, not on one session. See [Store your own data on a user](../../users/recipes/03-store-your-own-data-on-a-user.md).
 

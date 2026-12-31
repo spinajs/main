@@ -1,7 +1,7 @@
 import { Injectable, Singleton } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log-common';
 import { ListenerSet } from '@spinajs/util';
 import type { TagBump } from './contracts.js';
-import { cacheLog } from './log.js';
 
 /**
  * Carries tag bumps between processes. A delivery may repeat or reorder bumps; stores make both cost a miss at most.
@@ -44,7 +44,16 @@ export function preferredTagBus(registered: readonly string[]): string | undefin
 @Singleton()
 @Injectable(TagBus)
 export class InProcessTagBus extends TagBus {
-  private readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => cacheLog.warn({ error }, 'cache: a tag bus subscriber failed'));
+  @Logger('cache')
+  protected Log: Log;
+
+  private readonly subscribers = new ListenerSet<readonly TagBump[]>((error) => {
+    try {
+      this.Log.warn({ error }, 'cache: a tag bus subscriber failed');
+    } catch {
+      // A logger that cannot write must not keep the bumps from the next subscriber.
+    }
+  });
 
   public async publish(bumps: readonly TagBump[]): Promise<void> {
     this.subscribers.emit(bumps);

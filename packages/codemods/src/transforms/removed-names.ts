@@ -24,14 +24,11 @@ const REMOVED_NAMES: Record<string, string> = {
 
 const REMOVED = new Map(Object.entries(REMOVED_NAMES).map(([from, names]) => [from, new Set(names.split(' '))]));
 
-const OWN_TABLE = 'create the table yourself and set createTable to false';
-
 /** Hooks that nothing calls any more, by class: an old override still compiles. */
 const MOVED_HOOKS = new Map([
   ['RedisSessionStore', { hooks: ['createClient'], instead: 'move it to a subclass of RedisSessionConnection' }],
   ['RedisEmailVerificationStore', { hooks: ['createClient', 'clientOptions'], instead: 'move it to a subclass of RedisEmailVerificationConnection' }],
-  ['DynamoDbSessionProvider', { hooks: ['checkSessionTable', 'createSessionTable'], instead: OWN_TABLE }],
-  ['DynamoDbEmailVerificationStore', { hooks: ['createTable'], instead: OWN_TABLE }],
+  ['DynamoDbSessionProvider', { hooks: ['checkSessionTable', 'createSessionTable'], instead: 'create the table yourself and set createTable to false' }],
 ]);
 
 export const removedNames: Transform = {

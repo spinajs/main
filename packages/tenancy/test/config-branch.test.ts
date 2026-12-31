@@ -3,11 +3,12 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { Configuration, ConfigurationBranchProvider, InvalidConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
+import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import type { TenantRecord } from '../src/index.js';
-import { MemoryTenantRegistry, TENANT_STATES, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
+import { MemoryTenantRegistry, TENANT_STATES, TenancyServices, TenantRegistry, TenantSettings, TenantSettingsUnavailable, TenantUnavailable, admitTenant, checkTenantSettings, forEachTenant, loadTenantSettings, runAcrossTenants, runInTenant, tenantRegistry } from '../src/index.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -172,6 +173,67 @@ describe('tenant configuration overrides', () => {
 
       await loadTenantSettings('fresh');
       expect(await runInTenant('fresh', async () => config.get('mail.from'))).to.equal('x@fresh.test');
+    });
+
+    it('loadTenantSettings after a write loads the new settings, also while a read started before the write still runs', async () => {
+      const inner = await memory();
+      inner.add({ id: 'racing', settings: { mail: { from: 'old@racing.test' } } });
+      const { registry, settings } = await DI.resolve(TenancyServices);
+      const running = settings.load('racing');
+      inner.set('racing', { settings: { mail: { from: 'new@racing.test' } } });
+      registry.invalidate('racing');
+
+      await loadTenantSettings('racing');
+
+      expect(await runInTenant('racing', async () => config.get('mail.from'))).to.equal('new@racing.test');
+      expect(await running).to.deep.equal({ mail: { from: 'old@racing.test' } });
+    });
+
+    it('forEachTenant keeps settings loaded after its run started, also when the page was read before', async () => {
+      const inner = await memory();
+      inner.add({ id: 'aa', settings: { mail: { from: 'a@a.test' } } });
+      inner.add({ id: 'zz', settings: { mail: { from: 'old@zz.test' } } });
+      const page = [await inner.get('aa'), await inner.get('zz')] as TenantRecord[];
+      inner.list = async function* () {
+        yield* page;
+      };
+      let seen: unknown;
+      const report = await forEachTenant(async (tenant) => {
+        if (tenant.id === 'aa') {
+          inner.set('zz', { settings: { mail: { from: 'new@zz.test' } } });
+          (await tenantRegistry()).invalidate('zz');
+          await loadTenantSettings('zz');
+        } else seen = config.get('mail.from');
+      });
+      expect(report.failed).to.deep.equal([]);
+      expect(seen).to.equal('new@zz.test');
+    });
+
+    it('an admission that read the tenant before a write and ends after the reload keeps the new settings', async () => {
+      const inner = await memory();
+      inner.add({ id: 'slow', settings: { mail: { from: 'old@slow.test' } } });
+      const get = inner.get.bind(inner);
+      let finish!: () => void;
+      const held = new Promise<void>((resolve) => (finish = resolve));
+      const read = new Promise<void>((resolve) => {
+        inner.get = async (id) => {
+          inner.get = get;
+          const record = await get(id);
+          resolve();
+          await held;
+          return record;
+        };
+      });
+
+      const admission = admitTenant('slow');
+      await read;
+      inner.set('slow', { settings: { mail: { from: 'new@slow.test' } } });
+      (await tenantRegistry()).invalidate('slow');
+      await loadTenantSettings('slow');
+      finish();
+      await admission;
+
+      expect(await runInTenant('slow', async () => config.get('mail.from'))).to.equal('new@slow.test');
     });
 
     // plan h's lifecycle steps run inside tenants that admission refuses

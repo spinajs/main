@@ -39,6 +39,8 @@ export const CACHE_CONFIGURATION_SCHEMA = {
       type: 'object',
       description: 'Named caches; an entry is open for the keys of its store',
       default: {},
+      // A name is a part of the path cache.caches.<name>.store.
+      propertyNames: { pattern: '^[^.[\\]]+$' },
       // The cache `default` is always there, with the entry defaults, also when cache.caches names only others.
       properties: { default: { ...CACHE_ENTRY, default: {} } },
       additionalProperties: CACHE_ENTRY,

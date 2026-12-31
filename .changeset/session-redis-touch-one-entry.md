@@ -5,7 +5,7 @@
 Renewing a session no longer overwrites a value that another request stored meanwhile. `RedisSessionStore.touch(session, only?)` writes the one entry `only` names and keeps every other entry as it is stored; the session issuer passes it.
 
 - Parallel requests that renew one session no longer fail with `Session touch lost 10 races in a row`: a renewal ends when another one was faster.
-- More than ten writes to one session at the same moment can still fail with an error. A failed `set()` has stored nothing.
+- When other requests write a session first ten times in a row, `set()` throws `SessionWriteConflict` and has stored nothing; a renewal is skipped.
 - During a rolling update processes with the old version still write all data. The change is complete once every process runs the new version.
 
 Breaking for subclasses:

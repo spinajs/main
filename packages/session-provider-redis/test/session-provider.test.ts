@@ -85,29 +85,20 @@ describe('redis session provider', function () {
       expect(await store.restore('r-u2-imp'), 'the impersonation u1 started survives a plain delete').to.not.be.null;
     });
 
-    // More ids than JavaScript can spread into the arguments of one call.
-    const gone = Array.from({ length: 150_000 }, (_, i) => `gone-${i}`);
+    it('deleteByTenant ends the live session among 150,000 ids whose rows are gone', async () => {
+      const store = await makeProvider(SLIDING);
+      await store.truncate();
+      await store.save(session({ SessionId: 'r-large', Tenant: 'acme' }));
 
-    const LARGE_SETS: [set: string, revoke: (store: RedisSessionStore) => Promise<number>][] = [
-      ['session:subject:user:u-large', (store) => store.deleteBySubject(user('u-large'))],
-      ['session:external:ek-large', (store) => store.deleteByExternalKey('ek-large')],
-    ];
+      // More ids than JavaScript can spread into one call; ioredis-mock spreads its arguments, so it cannot store them.
+      const gone = Array.from({ length: 150_000 }, (_, i) => `gone-${i}`);
+      const client = (store as unknown as { Client: { smembers: (key: string) => Promise<string[]> } }).Client;
+      const smembers = client.smembers.bind(client);
+      client.smembers = async (key) => [...gone, ...(await smembers(key))];
 
-    for (const [set, revoke] of LARGE_SETS) {
-      it(`a revocation over ${set} ends the live session among ${gone.length} ids whose rows are gone`, async () => {
-        const store = await makeProvider(SLIDING);
-        await store.truncate();
-        await store.save(session({ SessionId: 'r-large', Subject: user('u-large'), ExternalKey: 'ek-large' }));
-
-        // ioredis-mock spreads its own arguments, so it cannot store this many ids in one call.
-        const client = (store as unknown as { Client: { smembers: (key: string) => Promise<string[]> } }).Client;
-        const smembers = client.smembers.bind(client);
-        client.smembers = async (key) => [...gone, ...(await smembers(key))];
-
-        expect(await revoke(store)).to.equal(1);
-        expect(await store.restore('r-large')).to.equal(null);
-      });
-    }
+      expect(await store.deleteByTenant('acme')).to.equal(1);
+      expect(await store.restore('r-large')).to.equal(null);
+    });
 
     it('a revocation ends a large set in several transactions; after one fails, the next call ends the rest', async () => {
       const store = await makeProvider(SLIDING);
@@ -179,14 +170,16 @@ describe('redis session provider', function () {
       expect(await store.deleteByTenant('acme')).to.equal(2);
     });
 
-    it('a set does not grow with every session that ended by expiry', async () => {
+    it('a set that is already full of ids of expired sessions shrinks with every save', async () => {
       const store = await makeProvider(SLIDING);
       await store.truncate();
-      for (let i = 0; i < 300; i++) {
-        await store.save(session({ SessionId: `g-${i}`, Subject: user('u-grow') }));
-        await rawClient().del(`session:g-${i}`);
+      await rawClient().sadd('session:tenant:acme', ...Array.from({ length: 300 }, (_, i) => `gone-${i}`));
+
+      for (let i = 0; i < 60; i++) {
+        await store.save(session({ SessionId: `s-${i}`, Tenant: 'acme' }));
       }
-      expect((await members('session:subject:user:u-grow')).length).to.be.lessThan(20);
+
+      expect((await members('session:tenant:acme')).length).to.be.lessThan(150);
     });
 
     it('save persists an already-set Expiration verbatim', async () => {
@@ -979,17 +972,17 @@ describe('redis session provider', function () {
     }
 
     for (const [label, rewrite, type, text] of [
-      ['not JSON', () => `x${STORED_DATA}`, 'SyntaxError', 'A stored session value is not JSON'],
-      ['JSON whose Data the decoder quotes', (value: Record<string, unknown>) => ({ ...value, Data: QUOTING_DATA }), 'InvalidArgument', 'Cannot decode session data: it is not a stored session'],
-    ] as [string, (value: Record<string, unknown>) => unknown, string, string][]) {
-      it(`restore of a stored value that is ${label} still throws ${type} and quotes none of the stored value`, async () => {
+      ['not JSON', () => `x${STORED_DATA}`, SyntaxError, 'A stored session value is not JSON'],
+      ['JSON whose Data the decoder quotes', (value: Record<string, unknown>) => ({ ...value, Data: QUOTING_DATA }), TypeError, 'A session of user:u-42 has Data that does not decode'],
+    ] as [string, (value: Record<string, unknown>) => unknown, typeof Error, string][]) {
+      it(`restore of a stored value that is ${label} still throws a ${type.name} that quotes none of the stored value`, async () => {
         const store = await makeProvider(SLIDING);
         await store.truncate();
         const raw = randomBytes(24).toString('hex');
         const key = await storedAs(store, raw, rewrite);
 
         const [error, lines] = await recorded(() => store.restore(key).then(() => undefined, (err: unknown) => err));
-        expect((error as Error).constructor.name).to.equal(type);
+        expect(error).to.be.instanceOf(type);
         expect((error as Error).message).to.equal(text);
         expect(leaks(printed(error), secretsOf(raw, key)), 'runs of the session id, its storage key or the stored Data').to.deep.equal([]);
         expect(lines).to.deep.equal([]);

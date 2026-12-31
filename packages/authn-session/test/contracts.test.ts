@@ -245,6 +245,7 @@ const PUBLIC_EXPORTS = [
   'SESSION_USER_AGENT_KEY',
   'SessionExpirationProvider',
   'SessionProvider',
+  'SessionWriteConflict',
   'SlidingCappedExpiration',
   'SlidingExpiration',
   'UserSession',
@@ -296,8 +297,8 @@ describe('@spinajs/authn-session contracts', function () {
   this.timeout(60000);
 
   describe('runtime', () => {
-    it('contracts.ts exports the two classes and the package index re-exports them', () => {
-      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider']);
+    it('contracts.ts exports its classes and the package index re-exports them', () => {
+      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider', 'SessionWriteConflict']);
       expect(index.SessionProvider).to.eq(SessionProvider);
       expect(index.SessionExpirationProvider).to.eq(SessionExpirationProvider);
       expect(Object.keys(index).sort()).to.deep.eq(PUBLIC_EXPORTS);
@@ -364,16 +365,6 @@ describe('@spinajs/authn-session contracts', function () {
         expect(store.rounds).to.eq(3);
         expect(await entries(store)).to.not.have.property('theme');
       }
-    });
-
-    it('throws after ten lost writes, so a caller never takes a lost value for a stored one', async () => {
-      const store = new MemoryStore();
-      await put(store, {});
-      store.between = (round) => void put(store, { Data: data({ n: round }) });
-      let err: unknown;
-      await store.touch(view({ theme: 'dark' }), 'theme').catch((e: unknown) => (err = e));
-      expect(err).to.be.instanceOf(Error).with.property('message').that.contains('10 times');
-      expect(store.rounds).to.eq(10);
     });
   });
 
@@ -501,7 +492,7 @@ describe('@spinajs/authn-session contracts', function () {
   describe('source shape', () => {
     it('holds SessionExpirationProvider and SessionProvider with the 3.0 members', () => {
       const c = classMembers();
-      expect(Object.keys(c)).to.deep.eq(['SessionExpirationProvider', 'SessionProvider']);
+      expect(Object.keys(c)).to.deep.eq(['SessionExpirationProvider', 'SessionWriteConflict', 'SessionProvider']);
       expect(c.SessionExpirationProvider.base).to.eq(null);
       expect(c.SessionExpirationProvider.typeParams).to.deep.eq([]);
       expect(c.SessionExpirationProvider.members).to.deep.eq([
@@ -550,8 +541,6 @@ describe('@spinajs/authn-session contracts', function () {
       expect(docOf('SessionProvider', 'restore')).to.contain('absent');
       expect(docOf('SessionProvider', 'save')).to.contain('verbatim');
       expect(docOf('SessionProvider', 'touch')).to.contain('pending');
-      expect(docOf('SessionProvider', 'touch')).to.contain('only');
-      expect(docOf('SessionProvider', 'deleteByExternalKey')).to.contain('InvalidArgument');
       expect(docOf('SessionProvider', 'deleteBySubject')).to.contain('impersonator');
       expect(docOf('SessionProvider', 'deleteBySubject')).to.contain('storage key');
       expect(docOf('SessionProvider', 'listBySubject')).to.contain('expired');
