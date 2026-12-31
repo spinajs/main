@@ -46,7 +46,7 @@ part is missing, add it to the file that owns it:
 | --- | --- | --- |
 | `Hero` | The top of a landing page. It holds the H1, which a `splash` page does not have | Package and guide pages |
 | `Section` | A band of a landing page, with an H2. `small` for a title without a headline, slot `aside` for a link or a filter right of it | A heading inside an article |
-| `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them | Text without a link or command, a card outside a grid |
+| `CardGrid` with `Card` | A list of places to go. Titles are H3, so an H2 stands before them. Several names in `title` become chips: packages that work together | Text without a link or command, a card outside a grid |
 | `Chip`, in `<ul class="dp-chips not-content" role="list">` | A kind, a package, a short link | A status (`dp-badge`), a button, a filter |
 | `Label` | The small line above a title. `Hero` and `Section` have it as `label` | A heading |
 | `Icon` | Every icon of a page. A new one goes into its list | Decoration |
@@ -72,7 +72,7 @@ each with its texts. The design is the page `Main page` of the Figma file.
 - The page is always light and has no theme switch. `data-theme="dark"` on an element gives it and all inside the dark values: `dark` on `Section`,
   `art="product"` on `Hero`. A new variable that is made from a colour variable has to be set in the block of `--docs-border` too.
 - `src/product/links.ts` has the links of the bar, its menus and the footer. A link goes only to a page that exists: `landing-pages.test.ts` checks each one against `docs/`.
-- `src/product/facts.ts` computes the numbers. `Digits` draws a number in the digits of the brand.
+- `src/product/facts.ts` computes the numbers. `Digits` draws a number in the digits of the brand, `Point` is an item with a marker, a heading and a sentence.
 - The bar changes to the phone menu below 64rem and not at a breakpoint of Starlight: from there on its links and buttons fit side by side.
 - `<main>` has no `data-pagefind-body`, so the search leaves the page out. Links and menus work without JavaScript; the script in `TopBar.astro` only closes the menus.
 

@@ -148,6 +148,9 @@ const page = '/http/10-responses/';
     <CardGrid large>
       <Card title="A card" href={page} action="Open">Its ground is the darker one.</Card>
     </CardGrid>
+    <CardGrid large>
+      <Card title={['authz', 'orm']} href={page}>Several names in <code>title</code>: packages that work together.</Card>
+    </CardGrid>
     <div class="row">
       <Button href={page} filled marker large>Read the documentation</Button>
       <Button href={page} marker large>View on GitHub</Button>

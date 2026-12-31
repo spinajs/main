@@ -3,7 +3,8 @@
 import Chip from './Chip.astro';
 
 interface Props {
-  title: string;
+  /** Several names, for packages that work together, stand as chips with a plus between them. They need `href`. */
+  title: string | readonly string[];
   id?: string;
   /** Makes the whole card one link. */
   href?: string;
@@ -32,7 +33,22 @@ const { title, id, href, label, chip, command, links, note, action, filter } = A
       </div>
     )
   }
-  <h3 class="dp-card__title">{href ? <a href={href}>{title}</a> : title}</h3>
+  <h3 class="dp-card__title">
+    {
+      typeof title === 'string' ? (
+        href ? <a href={href}>{title}</a> : title
+      ) : (
+        <a href={href} class="dp-card__names">
+          {title.map((name, index) => (
+            <>
+              {index > 0 && <span> + </span>}
+              <Chip accent={index === 0}>{name}</Chip>
+            </>
+          ))}
+        </a>
+      )
+    }
+  </h3>
   <p class="dp-card__text"><slot /></p>
   {Astro.slots.has('code') && <div class="dp-card__code"><slot name="code" /></div>}
   {command && <p class="dp-card__command"><code>{command}</code></p>}

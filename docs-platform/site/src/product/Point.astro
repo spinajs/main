@@ -1,0 +1,69 @@
+---
+/** An item of a `<ul>`: a marker, a heading and a sentence. `--point-gap` on the list sets the space between the two. */
+import Icon from '../components/ui/Icon.astro';
+import Marker from '../components/ui/Marker.astro';
+
+interface Props {
+  title: string;
+  /** One below the heading that the list stands under. */
+  level?: 3 | 4;
+  /** The weaker side of a comparison: a cross, in the soft tones. */
+  minus?: boolean;
+}
+
+const { title, level = 3, minus = false } = Astro.props;
+const Heading = `h${level}` as const;
+---
+
+<li class:list={{ minus }}>
+  <span class="sign">{minus ? <Icon name="close" /> : <Marker size={12} />}</span>
+  <div class="text">
+    <Heading class="title">{title}</Heading>
+    <p><slot /></p>
+  </div>
+</li>
+
+<style>
+  li {
+    display: grid;
+    grid-template-columns: 0.75rem minmax(0, 1fr);
+    gap: 0.875rem;
+  }
+
+  .sign {
+    display: flex;
+    align-items: center;
+    height: 1.625rem;
+    color: var(--docs-text-muted);
+  }
+
+  .sign > :global(svg[viewBox='0 0 16 16']) {
+    width: 0.5625rem;
+    height: 0.5625rem;
+    stroke-width: 2.25;
+  }
+
+  .text {
+    display: grid;
+    align-content: start;
+    gap: var(--point-gap, 0.5rem);
+  }
+
+  .title {
+    color: var(--docs-text);
+    font: var(--docs-type-title-sm);
+  }
+
+  p {
+    color: var(--docs-text-muted);
+    font: var(--docs-type-tab);
+  }
+
+  .minus .title {
+    color: var(--docs-text-muted);
+  }
+
+  .minus p {
+    color: var(--docs-text-soft);
+  }
+</style>
