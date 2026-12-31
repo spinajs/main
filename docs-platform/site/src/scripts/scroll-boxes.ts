@@ -1,4 +1,4 @@
-const BOXES = '.dp-table-scroll, .dp-file-tree, .mermaid-diagram > div, .expressive-code pre';
+const BOXES = '.dp-table-scroll, .dp-file-tree, .mermaid-diagram > div, .expressive-code pre, .dp-sample';
 
 export interface ScrollBox {
   readonly scrollLeft: number;

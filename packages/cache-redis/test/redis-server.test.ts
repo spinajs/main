@@ -5,9 +5,11 @@ import sinon from 'sinon';
 import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { MessageBus } from '@spinajs/message-bus';
 import type { Redis } from 'ioredis';
-import { RedisCacheConnection, RedisCacheStore, RedisTagBus } from '../src/index.js';
+import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
+import { BUMP_TAGS, runScript } from '../src/scripts.js';
 import { openStore, until } from './support.js';
 
 // Only a Redis provided for this suite: it runs SCRIPT FLUSH, which is server-wide.
@@ -81,7 +83,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
 
   before(async function () {
     if (URL === undefined || URL === '') {
-      process.stdout.write('  @spinajs/cache-redis server suite skipped: CACHE_REDIS_URL is not set (docs/cache-redis/01-tag-bus.md)\n');
+      process.stdout.write('  @spinajs/cache-redis server suite skipped: CACHE_REDIS_URL is not set (docs/cache-redis/README.md)\n');
       this.skip();
     }
     app = await createTestApp({ config: { cache: { ttlJitter: 0, redis: { url: URL, keyPrefix } } } });
@@ -103,7 +105,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     const read = await store.get('k');
     expect([read?.valid, [...(read?.entry.value ?? [])]]).to.deep.eq([true, bytes]);
     await connection.client.script('FLUSH');
-    await elsewhere.bump([{ tag: 'b,c', version: 'x' }]);
+    await elsewhere.bump(['b,c']);
     expect((await store.get('k'))?.valid).to.eq(false);
     expect(await store.get('k')).to.eq(undefined);
   });
@@ -113,11 +115,21 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     const store = await openStore(app!, MINUTE);
     const [first] = await store.versions(['t']);
     expect(await connection.client.pttl(versionKey(keyPrefix, 't'))).to.be.within(1, MINUTE);
-    await store.bump([{ tag: 't', version: '1' }]);
+    await store.bump(['t']);
     const [second] = await store.versions(['t']);
     await connection.client.del(versionKey(keyPrefix, 't'));
     const [third] = await store.versions(['t']);
     expect([second === first, third === first, third === second]).to.deep.eq([false, false, false]);
+  });
+
+  // After a reconnect ioredis sends an unanswered command again, with the same arguments.
+  it('writes another token when Redis runs the same bump twice', async () => {
+    const key = versionKey(keyPrefix, 'twice');
+    const args = [String(MINUTE), randomUUID()];
+    await runScript(connection.client, BUMP_TAGS, [key], args);
+    const first = await connection.client.get(key);
+    await runScript(connection.client, BUMP_TAGS, [key], args);
+    expect(await connection.client.get(key)).to.be.a('string').and.not.eq(first);
   });
 
   // Fails for a store that reads a missing version key as a fixed version.
@@ -125,7 +137,7 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     const store = await openStore(app!, MINUTE);
     const elsewhere = await openStore(app!, MINUTE);
     await store.set('gone', { value: new Uint8Array([1]), tags: ['g'], versions: await store.versions(['g']), storedAt: Date.now(), ttlMs: 10_000, swrMs: 0 });
-    await elsewhere.bump([{ tag: 'g', version: 'x' }]);
+    await elsewhere.bump(['g']);
     await connection.client.del(versionKey(keyPrefix, 'g'));
     expect((await store.get('gone'))?.valid).to.not.eq(true);
   });
@@ -148,27 +160,35 @@ describe('@spinajs/cache-redis against a Redis server (CACHE_REDIS_URL)', functi
     }
   });
 
-  it('delivers bumps between two subscriber connections and reports a gap after a real reconnect', async () => {
-    const created = sinon.spy(connection, 'duplicate');
-    const a = new RedisTagBus().useConnection(connection);
-    const b = new RedisTagBus().useConnection(connection);
-    let aGaps = 0;
-    let bGaps = 0;
-    a.onGap(() => (aGaps += 1));
-    b.onGap(() => (bGaps += 1));
-    const toA: string[] = [];
-    const toB: string[] = [];
-    a.subscribe((bumps) => toA.push(...bumps.map((bump) => bump.tag)));
-    b.subscribe((bumps) => toB.push(...bumps.map((bump) => bump.tag)));
-    // Both subscriptions must be live before the publish: pub/sub keeps nothing for a subscriber that is late.
-    await until(() => aGaps === 1 && bGaps === 1, 5000);
-    await a.publish([{ tag: 'any:t', version: 'v1' }]);
-    await until(() => toA.length === 1 && toB.length === 1, 5000);
-    created.returnValues[0].disconnect(true);
-    await until(() => aGaps === 2, 15_000);
-    // autoResubscribe is off, so only the SUBSCRIBE the bus sent after the reconnect can deliver this one to `a`.
-    await b.publish([{ tag: 'after', version: 'v2' }]);
-    await until(() => toA.includes('after') && toB.includes('after'), 5000);
-    expect(toA).to.deep.eq(['any:t', 'after']);
+  it('carries messages of the message bus between two applications, and reports a gap after the server cut the subscribers', async () => {
+    const heard: string[][] = [[], []];
+    const apps: TestApp[] = [];
+    try {
+      const buses: MessageBus[] = [];
+      for (const seen of heard) {
+        const one = await createTestApp({ scope: 'child', config: { cache: { redis: { url: URL, keyPrefix } } } });
+        apps.push(one);
+        const bus = await one.resolve(MessageBus);
+        await new Promise<void>((resolve) => {
+          bus.subscribe(
+            ({ tags }) => seen.push(...tags),
+            () => resolve(void seen.push('gap')),
+          );
+        });
+        buses.push(bus);
+      }
+      await buses[0].publish(['a']);
+      await until(() => heard[1].includes('a'), 5000);
+      await connection.client.client('KILL', 'TYPE', 'pubsub');
+      await until(() => heard.every((seen) => seen.filter((what) => what === 'gap').length === 2), 15_000);
+      await buses[1].publish(['b']);
+      await until(() => heard[0].includes('b'), 5000);
+      expect(heard).to.deep.eq([
+        ['gap', 'a', 'gap', 'b'],
+        ['gap', 'a', 'gap', 'b'],
+      ]);
+    } finally {
+      for (const one of apps) await one.dispose();
+    }
   });
 });

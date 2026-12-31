@@ -3,7 +3,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { LruTtlCache } from '@spinajs/util';
 import type { Clock } from '@spinajs/util';
 import { CacheStore } from './contracts.js';
-import type { CacheEntry, CacheSettings, CacheStoreRead, TagBump } from './contracts.js';
+import type { CacheEntry, CacheSettings, CacheStoreRead } from './contracts.js';
 
 export interface MemoryCacheStoreOptions {
   readonly maxEntries?: number;
@@ -70,8 +70,8 @@ export class MemoryCacheStore extends CacheStore {
     return this.versionsNow(tags);
   }
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    this.bumpNow(bumps);
+  public async bump(tags: readonly string[]): Promise<void> {
+    this.bumpNow(tags);
   }
 
   /** get() without a promise; an invalid entry is dropped as it is read. A tag without a version never matches, and an entry must hold exactly one version per tag. */
@@ -100,10 +100,10 @@ export class MemoryCacheStore extends CacheStore {
     return versions;
   }
 
-  public bumpNow(bumps: readonly TagBump[]): void {
-    if (bumps.length > 0) this.moves += 1;
+  public bumpNow(tags: readonly string[]): void {
+    if (tags.length > 0) this.moves += 1;
     // No new version yet: most bumped tags are in no entry, and versions for them would push out those that are.
-    for (const { tag } of bumps) this.tagVersions.delete(tag);
+    for (const tag of tags) this.tagVersions.delete(tag);
     this.forget(this.now());
   }
 

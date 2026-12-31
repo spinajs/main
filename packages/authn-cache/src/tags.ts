@@ -4,16 +4,21 @@ import { parsePrincipalKey } from '@spinajs/principal';
 
 export const AUTHN_TAG_PREFIX = 'authn:';
 
+const ALL_TAG = `${AUTHN_TAG_PREFIX}all`;
+
 /**
- * The tags one credential change puts on the cache tag bus: authn's own cache tags of the change, under `authn:`.
- * A value cached with `@spinajs/cache` that must not outlive the change carries them.
+ * The tags one credential change puts on the message bus: authn's own cache tags of the change under `authn:`, and
+ * `authn:all` for `all`. A value cached with `@spinajs/cache` that depends on a token or a key carries the tags of that
+ * credential, of its owner (and of the agent, for an agent token) and of `all`.
  */
 export function credentialBusTags(change: CredentialChange): string[] {
+  if (change.kind === 'all') return [ALL_TAG];
   return credentialChangeTags(change).map((tag) => AUTHN_TAG_PREFIX + tag);
 }
 
 /** The change a tag of credentialBusTags carries; undefined for any other tag. */
 export function readCredentialBusTag(tag: string): CredentialChange | undefined {
+  if (tag === ALL_TAG) return { kind: 'all' };
   if (!tag.startsWith(AUTHN_TAG_PREFIX)) return undefined;
   const body = tag.slice(AUTHN_TAG_PREFIX.length);
   const at = body.indexOf(':');

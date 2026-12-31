@@ -1,5 +1,7 @@
 # What is new in 4.0
 
+**SpinaJS 4.0. A build step that reads your types.**
+
 SpinaJS 4.0 adds a build step. `spinajs build` reads your TypeScript and writes a manifest, `app.manifest.json`: a list of what the app contains. Request validation, a typed client, API documents and checks of the wiring are all made from that file. To ship an app with it, see [From build to a running app](build-to-running-app.md).
 
 Do you have a 3.x app? Start with [Run the upgrade](codemods/01-run-the-upgrade.md).
@@ -273,6 +275,8 @@ export default {
 Read more: [Client id](queue-stomp-transport/05-client-id.md#upgrading-from-3x)
 
 ## Known limits in 4.0
+
+**What 4.0 does not do yet.**
 
 - **Derived validation reads types, not runtime code.** A model from a dependency package derives to an open object, which accepts undeclared fields. A nested class whose `@Schema` the compiler cannot evaluate accepts anything.
 - **`await import()` is not followed.** A class that only such a call loads gets a `CMP006` warning, although it still runs.

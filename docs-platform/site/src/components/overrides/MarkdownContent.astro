@@ -1,11 +1,17 @@
 ---
 import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+import { parseDiagnostic } from '@docs-platform/model/diagnostic-page';
+import { getEntry } from 'astro:content';
 import { readDocMeta } from '../../content/doc-meta.ts';
+import { splitHeadline } from '../../content/headline.ts';
 import { splitLead } from '../../content/lead.ts';
 import ContentsBox from '../ContentsBox.astro';
+import DiagnosticLead from '../DiagnosticLead.astro';
+import DiagnosticsPage from '../DiagnosticsPage.astro';
 import HomePage from '../HomePage.astro';
 import LandingPage from '../LandingPage.astro';
 import PackagePage from '../PackagePage.astro';
+import TextParts from '../TextParts.astro';
 import Chip from '../ui/Chip.astro';
 import WhatsNewPage from '../WhatsNewPage.astro';
 
@@ -13,8 +19,11 @@ const { entry } = Astro.locals.starlightRoute;
 const isLanding = entry.data.template === 'splash';
 const meta = readDocMeta(entry.data);
 // Only a page from docs/ is plain HTML; as a string an Astro page would lose the scripts of its components.
-const html = meta === undefined || isLanding ? undefined : splitLead(await Astro.slots.render('default'));
-const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ url }) => url === `/${meta.package}/`) : undefined;
+// PageTitle.astro shows the headline.
+const html = meta === undefined || isLanding ? undefined : splitLead(splitHeadline(await Astro.slots.render('default')).rest);
+const diagnostic = meta?.pageTemplate === 'diagnostic' ? parseDiagnostic((await getEntry('raw', meta.sourcePath))?.body ?? '') : undefined;
+const codes = meta?.pageTemplate === 'diagnostics' ? (html?.rest.match(/ data-filter="/g)?.length ?? 0) : 0;
+const owner = !diagnostic && meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ url }) => url === `/${meta.package}/`) : undefined;
 ---
 
 <Default>
@@ -35,19 +44,27 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
       <slot />
     ) : (
       <>
-        {html.lead && <div class="dp-lead"><Fragment set:html={html.lead} /></div>}
+        {diagnostic ? <DiagnosticLead {...diagnostic} /> : html.lead && <div class="dp-lead"><Fragment set:html={html.lead} /></div>}
         {owner && (
           <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
             <li>
               <Chip href={owner.url}>{owner.label}</Chip>
             </li>
+            {codes > 0 && (
+              <li>
+                <Chip>{codes} codes</Chip>
+              </li>
+            )}
           </ul>
         )}
         {meta?.pageTemplate === 'package' ? (
           <PackagePage html={html.rest} facts={meta.facts} />
+        ) : meta?.pageTemplate === 'diagnostics' ? (
+          <DiagnosticsPage html={html.rest} />
         ) : (
           <>
             <ContentsBox />
+            {diagnostic && diagnostic.text.length > 0 && <p><TextParts parts={diagnostic.text} /></p>}
             <Fragment set:html={html.rest} />
           </>
         )}
@@ -57,9 +74,11 @@ const owner = meta?.kind && entry.id !== meta.package ? meta.breadcrumb.find(({ 
 </Default>
 
 <script>
+  import { initChecklist } from '../../scripts/checklist.ts';
   import { initCodeTabs } from '../../scripts/code-tabs.ts';
   import { initScrollBoxes } from '../../scripts/scroll-boxes.ts';
 
+  initChecklist(document);
   initCodeTabs(document);
   initScrollBoxes(document);
 </script>

@@ -78,6 +78,19 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
       .evaluateAll((elements) => elements.map((element) => ({ text: element.textContent.trim(), height: element.getBoundingClientRect().height })));
     expect(sizes.length).toBeGreaterThan(8);
     expect(sizes.filter(({ height }) => height < 44)).toEqual([]);
+    const tops = await page.locator('.page > .sidebar .tools > *').evaluateAll((tools) => tools.map((tool) => tool.getBoundingClientRect().top));
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+    await page.close();
+  });
+
+  it('leads from Getting started to the docs home, in the breadcrumb and in the phone menu', async () => {
+    const page = await open('/getting-started/', { viewport: PHONE });
+    const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(await breadcrumb.getByRole('listitem').allTextContents()).toEqual(['Docs', 'Getting started']);
+    expect(await breadcrumb.getByRole('link', { name: 'Docs' }).getAttribute('href')).toBe('/docs/');
+    await page.click('.menu-button');
+    expect(await page.locator('#starlight__sidebar a[aria-current="true"]').getAttribute('href')).toBe('/docs/');
     await page.close();
   });
 
@@ -89,6 +102,8 @@ describe.runIf(process.env.DOCS_TEST_PLAYWRIGHT === '1')('header, phone menu, co
     await list.locator('[aria-current]', { hasText: 'Two' }).waitFor();
     await page.goBack();
     await list.locator('[aria-current]:visible').waitFor({ state: 'detached' });
+    const borders = await list.getByRole('link').evaluateAll((links) => links.map((link) => getComputedStyle(link).borderInlineStartColor));
+    expect(borders.map((color) => color === 'rgba(0, 0, 0, 0)')).toEqual([false, true]);
     await page.close();
   });
 

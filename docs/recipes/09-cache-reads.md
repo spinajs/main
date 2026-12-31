@@ -161,7 +161,7 @@ sequenceDiagram
 
 ## Variations
 
-- **Memory in front of Redis.** `{ "store": "TieredCacheStore", "lower": "RedisCacheStore", "consistency": "eventual" }` answers hot keys from process memory; the memory tier needs a tag bus to hear other instances' bumps. See [Bus and tiers](../cache/01-bus-and-tiers.md).
+- **Memory in front of Redis.** `{ "store": "TieredCacheStore", "lower": "RedisCacheStore", "consistency": "eventual" }` answers hot keys from process memory; the memory tier needs a [message transport](../message-bus/02-transports.md) to hear the invalidations of other instances. See [Bus and tiers](../cache/01-bus-and-tiers.md).
 - **Stale while revalidate.** `swr` serves the old value at once and refreshes it in the background; see [Serve stale values while one refresh runs](../cache/recipes/03-stale-while-revalidate.md).
 - **Per tenant.** `@spinajs/tenancy-cache` puts the tenant into every key; see [Cache per tenant](../cache/recipes/04-cache-per-tenant.md).
 - **Only the ETag.** `@ResponseCache({ store: 'validator', ... })` keeps the reply's `ETag` and answers `304` before the action runs; see [Tags and validators](../cache-http/01-tags-and-validators.md).

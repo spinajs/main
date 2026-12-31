@@ -13,6 +13,6 @@ export type CredentialChange = { readonly kind: 'token' | 'key'; readonly id: st
 export abstract class CredentialChangeBus {
   abstract publish(change: CredentialChange): Promise<void>;
 
-  /** Returns the unsubscribe function. */
+  /** Returns the unsubscribe function. `listener` may be called more than once for one change. */
   abstract subscribe(listener: (change: CredentialChange) => void): () => void;
 }

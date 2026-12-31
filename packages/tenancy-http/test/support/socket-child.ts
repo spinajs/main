@@ -5,7 +5,7 @@ import { TenantSocketSweep, storedTenant } from '../../src/socket-sweep.js';
 import { startSocketApp } from './sockets.js';
 import { IdleTenantSocketSweep, field } from './socket-tenants.js';
 
-// IPC stands in for a cross-process TenantChangeBus (tenancy-cache's TagBusTenantChangeBus): a message is what this process receives.
+// IPC stands in for a cross-process TenantChangeBus (tenancy-cache's MessageBusTenantChangeBus): a message is what this process receives.
 const sockets = await startSocketApp('loopback', { registry: 'FileTenantRegistry' }, undefined, { register: (c) => c.register(IdleTenantSocketSweep).as(TenantSocketSweep), revalidateMs: 0 });
 const hub = await sockets.app.resolve(SocketHub);
 
