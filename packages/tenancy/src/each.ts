@@ -32,6 +32,8 @@ export async function forEachTenant(fn: (tenant: TenantRecord) => Promise<void>,
 
   const states = options.states ?? ['active'];
   const services = await DI.RootContainer.resolve(TenancyServices);
+  // The registry may read a page ahead of the tenant it answers, so every record counts as read here.
+  const read = services.settings.startRead();
   const tenants = services.registry.list({ states })[Symbol.asyncIterator]();
   const failed: TenantRunFailure[] = [];
   let total = 0;
@@ -56,7 +58,7 @@ export async function forEachTenant(fn: (tenant: TenantRecord) => Promise<void>,
         if (!states.includes(tenant.state)) continue;
         total += 1;
         try {
-          services.settings.remember(tenant);
+          services.settings.remember(tenant, read);
           await runInTenant(tenant.id, () => fn(tenant));
         } catch (error) {
           failed.push({ tenant: tenant.id, error });

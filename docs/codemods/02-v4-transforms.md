@@ -151,7 +151,7 @@ import { groupBy, nextTick, sleep } from '@spinajs/util';
 The code stays as it is, because many replacements have other arguments. The page says what to write instead. Delete the TODO when the import is right.
 
 - It reads `import { ... } from '@spinajs/<package>'`. `import * as util`, `import()`, `require()` and a re-export (`export { groupBy } from '@spinajs/util'`) are not marked; the compiler finds those.
-- It also marks an override that can still compile but that 4.0 never calls, in a class that extends one of the four stores listed under [Members](04-removed-names.md#members), and says what to do instead. It goes by the name after `extends`. So it also marks a subclass of your own class of the same name, and it misses a renamed import, a subclass of a subclass, and a hook written as a property: search for those yourself.
+- It also marks an override that can still compile but that 4.0 never calls, in a class that extends one of the three stores listed under [Members](04-removed-names.md#members), and says what to do instead. It goes by the name after `extends`. So it also marks a subclass of your own class of the same name, and it misses a renamed import, a subclass of a subclass, and a hook written as a property: search for those yourself.
 - Another removed method or a name in a configuration file is not marked: see [Members](04-removed-names.md#members) and [Names in configuration files](04-removed-names.md#names-in-configuration-files).
 
 ## Related

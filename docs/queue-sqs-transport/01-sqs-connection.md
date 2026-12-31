@@ -52,6 +52,7 @@ The connection entry is the whole object in `queue.connections[]`. SQS settings 
 | `queue.connections[].options.retryMode` | `'redrive' \| 'transport'` | `'redrive'` | `'redrive'`, `'transport'` | Who retries and dead-letters a failed message: the queue's visibility timeout and redrive policy, or the transport by the delivery decision. See [Retry modes](03-consuming-messages.md#retry-modes). |
 | `queue.connections[].defaultQueueDeadLetterChannel` | `string` | none | SQS queue URL | `'transport'` mode only: where a message goes when its route has no `deadLetterChannel`. |
 | `queue.connections[].retryDelay` | `number` | `0` | whole ms, `>= 0` | `'transport'` mode only: the exponential backoff base of a route without `backoff`. |
+| `queue.connections[].shutdownTimeout` | `number` | `10000` | whole ms, `0`..`2147483647` | How long `dispose()` waits for running handlers; `0` does not wait. See [Consuming messages](03-consuming-messages.md#important-behaviour). |
 
 The numbers are whole numbers. `null`, which an unset environment variable reads as, means "not set" for every key.
 

@@ -1,8 +1,8 @@
 import type { SendMessageCommandInput } from '@aws-sdk/client-sqs';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
+import { DI, type Constructor } from '@spinajs/di';
 import type { IQueueMessage } from '@spinajs/queue';
-import { SqsQueueClient } from '../../src/index.js';
+import { SqsQueueClient, SqsSubscription } from '../../src/index.js';
 import { resolveSqsClient } from './client.js';
 
 export const STANDARD = 'https://sqs.eu-central-1.amazonaws.com/1/orders';
@@ -55,31 +55,31 @@ export class RecordingSqsClient extends SqsQueueClient {
 
   public deliver(url: string, body: string, receipt: Receipt = {}): Promise<void> {
     const MessageAttributes = Object.fromEntries(Object.entries(receipt.attributes ?? {}).map(([name, value]) => [name, { DataType: 'String', StringValue: value }]));
-    return this.handleMessage(
-      { url, callback: receipt.handler ?? (() => Promise.resolve()), handlers: new Map(), running: true, controller: new AbortController(), exited: false },
-      { Body: body, ReceiptHandle: 'rh-1', MessageId: 'sqs-1', MessageAttributes, Attributes: receipt.system },
-    );
+    const desc = new SqsSubscription(url, url, undefined, false);
+    desc.handlers.set(url, receipt.handler ?? (() => Promise.resolve()));
+    return this.handleMessage(desc, { Body: body, ReceiptHandle: 'rh-1', MessageId: 'sqs-1', MessageAttributes, Attributes: receipt.system });
   }
 
   public receive(url: string, message: IQueueMessage, receipt: Receipt = {}): Promise<void> {
     return this.deliver(url, JSON.stringify(message), receipt);
   }
 
-  /** Hands a message to the poll loop subscribe() registered for the URL, so its handlers run. */
-  public receiveSubscribed(url: string, message: IQueueMessage): Promise<void> {
-    const desc = this.Subscriptions.get(url);
+  /** Hands a message to the subscription of the URL, so its handlers run. `meanwhile` runs after the receive, before the handlers. */
+  public receiveSubscribed(url: string, message: IQueueMessage, meanwhile?: () => void): Promise<void> {
+    const desc = this.Subscriptions.all().find((s) => s.channel === url);
     if (!desc) {
       return Promise.reject(new Error(`no subscription for ${url}`));
     }
+    meanwhile?.();
     return this.handleMessage(desc, { Body: JSON.stringify(message), ReceiptHandle: 'rh-1', MessageId: 'sqs-1' });
   }
 
   public get subscribedUrls(): string[] {
-    return [...this.Subscriptions.keys()];
+    return this.Subscriptions.all().map((s) => s.channel);
   }
 }
 
-function conf(routing: Record<string, unknown>) {
+export function conf(routing: Record<string, unknown>): Constructor<Configuration> {
   return class extends FrameworkConfiguration {
     protected onLoad(): unknown {
       return { queue: { routing }, logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] } };

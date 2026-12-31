@@ -22,16 +22,27 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 - **Never nack without requeue.** Work queues have no dead-letter exchange, so RabbitMQ drops the message. A copy the
   broker refused is held and requeued through `requeueLater()`.
-- **A redelivery whose copy was refused replays the stored decision, not the handler** (`RefusedRetries`,
-  `PendingDeadLetters`). The attempt is already on the job row, so a second run would use up retries that never
-  happened (`refused-retry-job-row.test.ts`). The key holds the queue name: a topic hands one message id to every
-  subscriber.
+- **A redelivery whose copy was refused replays the stored decision, not the handler** (`RefusedCopies`).
+  The attempt is already on the job row, so a second run would use up retries that never happened
+  (`refused-retry-job-row.test.ts`). The key holds the queue name: a topic hands one message id to every subscriber.
 - **Settle on the channel that delivered**, passed along as `consumeChannel`. Delivery tags count per channel, so
   after a reconnect `this.ConsumeChannel` would settle another message.
+- **Work that settles a delivery is tracked in `Running`.** `dispose()` closes the channels when it is empty, so an ack or
+  a copy outside it is lost.
 - **A new channel goes through `watchChannel()`, a new connection gets an `error` listener**, also one that is closed
   at once. An unheard amqplib `error` event ends the process.
-- **Refuse a bad subscription before it is stored.** Every reconnect replays the stored ones, so one the broker
-  refuses turns into an endless reconnect loop.
+- **Refuse a bad subscription before it is stored, and drop one whose consumer did not start.** Every reconnect starts
+  the stored ones, so one the broker refuses turns into an endless reconnect loop.
+- **`replaySubscriptions()` begins every start in the tick that sets `Connected`.** `subscribe()` starts what has no
+  start yet, so a start that begins later runs twice and leaves a second consumer.
+- **`Loop.up()` comes last in `connect()`, after the replay.** Before it the loop ignores a drop, so `connect()` checks
+  that the connection is still open after its last `await` and calls `up()` in the same turn. An `await` between the two
+  can leave a dead connection marked as up, and nothing dials again.
+- **Only the current connection may report a drop.** A late `close` of the old one would start a second dial beside a live
+  connection.
+- **`redial()` waits before the first dial.** A delivery that breaks its channel each time would reconnect in a tight loop.
+- **An `emit()` waits in the publish pipeline, there is no buffer.** Hand `Loop.Signal` to every pipeline run, or a
+  disposed client goes on retrying.
 - **`buildEmitPipeline()` runs from a field initializer.** Read `this.Options` only; subclass fields are unset.
 - **A host is checked before it is dialled, and errors go through `loggableConnectError()` / `LoggableBroker`.** A URL
   that does not parse would reach the DNS resolver and the log with its password.
@@ -43,7 +54,5 @@ plus `--timeout 60000`: the first test pays for ts-node.
 
 ## Old patterns
 
-They break the rules of `using-di` and the main rule. Do not copy or extend them: the import-time factory in
-`connection-factory.ts`, which builds the client with `new` and looks the configuration up by hand; the loose functions
-about the broker address at the top of `connection.ts`; `PendingDeadLetters` and `RefusedRetries`, one mechanism
-written twice; the handler bookkeeping in `subscribe()` and `unsubscribe()`, a copy of the SQS and STOMP one.
+They break the rules of `using-di` and the main rule. Do not copy or extend them: the loose functions about the broker
+address at the top of `connection.ts`.
