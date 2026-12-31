@@ -262,17 +262,6 @@ describe('DynamoDbEmailVerificationStore writes', () => {
     expect(fake.sent.filter((s) => s.command === 'PutItemCommand' && pkOf(s.input) === 'S#index')).to.have.length(1);
   });
 
-  it('skips a source that stays unreadable and loads the others', async () => {
-    const store = await bootStore();
-    await store.replaceSource('a', 'block', ['a.com']);
-    await store.replaceSource('b', 'block', ['b.com']);
-    fake.items.delete(chunkKeys().find((k) => k.startsWith('C#block#a#'))!);
-    expect(keys(await store.loadLists())).to.deep.eq(['block|b|b.com']);
-    expect(logEntries()).to.have.length(1);
-    expect(logEntries()[0].Level).to.equal(LogLevel.Warn);
-    expect(inspect(logEntries()[0], { depth: null })).to.include('block#a').and.not.include('a.com');
-  });
-
   it('warns that a damaged source is skipped, without leaking its domains', async () => {
     const store = await bootStore();
     await store.replaceSource('a', 'block', ['secret-a.com']);
