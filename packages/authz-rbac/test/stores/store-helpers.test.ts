@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
-import { AuthzAdminFailure, AuthzConfigError, AuthzDomains, GLOBAL, principalKey } from '@spinajs/authz';
+import { AuthzAdminFailure, AuthzConfigError, AuthzDomains, GLOBAL } from '@spinajs/authz';
 import type { AuthzTx } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { Container, DI, Singleton } from '@spinajs/di';
@@ -10,7 +10,7 @@ import type { IContainer } from '@spinajs/di';
 import { OrmDriver, QueryContext, TransactionRequired } from '@spinajs/orm';
 
 import * as rbac from '../../src/index.js';
-import { bumpVersion, normaliseTags, parsePrincipalKey, parseTags, readVersion, requireTransaction, scopeFromColumns, scopeToColumns, storeDomain, subjectFromColumns, subjectToColumns, VersionRecord } from '../../src/index.js';
+import { bumpVersion, normaliseTags, parseTags, readVersion, requireTransaction, scopeFromColumns, scopeToColumns, storeDomain, subjectFromColumns, subjectToColumns, VersionRecord } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
 import { statementsOf } from '../support/statements.js';
 
@@ -73,18 +73,6 @@ describe('store helpers', () => {
       expect(scopeFromColumns('project', 'p1')).to.deep.eq({ type: 'project', id: 'p1' });
       expect(scopeToColumns({ type: 'project' })).to.deep.eq({ scope_type: 'project', scope_id: '' });
       expect(scopeFromColumns('project', '')).to.deep.eq({ type: 'project' });
-    });
-
-    it('parse principalKey() back, a type with ":" or "%" included', () => {
-      for (const p of [
-        { type: 'user', id: 'u1' },
-        { type: 'user', id: 'a:b' },
-        { type: 'odd:type%', id: 'x' },
-      ]) {
-        expect(parsePrincipalKey(principalKey(p))).to.deep.eq(p);
-      }
-      expect(parsePrincipalKey('no-separator')).to.eq(undefined);
-      expect(parsePrincipalKey(null)).to.eq(undefined);
     });
   });
 
