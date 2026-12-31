@@ -35,7 +35,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
 11. The core maps the subject to an identity, checks its status, runs the [`authn.login.identified` hooks](07-login-hooks.md), asks the `MfaPolicy` and issues the session.
 12. `OidcLogin` clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
 
-A failed check in steps 5 to 10 becomes the strategy outcome `invalid_credentials`, also a code the token endpoint refuses. Any other error (the provider is unreachable or answers an error, the client secret expired, a store fails) is audited as `strategy_error`, with the class of the error in `data.error`. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
+A failed check in steps 5 to 10 becomes the strategy outcome `invalid_credentials`, also a code the token endpoint refuses. Any other error (a request to the provider fails or is answered with an error, the client secret expired, a store fails) is audited as `strategy_error`, with the class of the error in `data.error`. Two cases of an outage stay `invalid_credentials`: an `error` that the provider puts into the callback, and a token signed with a new key while the provider cannot send its key set and an older one is cached. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
 
 ```mermaid
 sequenceDiagram
