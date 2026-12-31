@@ -188,15 +188,15 @@ describe("routing - BUG 2 negative ( distinct targets not over-collapsed )", () 
 // BUG 3: a rule referencing a non-existent target fails fast.
 // ---------------------------------------------------------------------------
 class MissingTargetConfiguration extends NoSourcesConfiguration {
-  // as in the browser, whose configuration checks no schema
-  protected validate(): void {}
-
   protected onLoad() {
     return {
       system: { dirs: { schemas: [dir("./../src/schemas")] } },
       logger: {
         targets: [{ name: "Rec", type: "RecTarget" }],
-        rules: [{ name: "*", level: "trace", target: "DoesNotExist" }],
+        rules: [
+          { name: "*", level: "trace", target: "Rec" },
+          { name: "audit.*", level: "trace", target: "DoesNotExist" },
+        ],
       },
     };
   }
@@ -213,7 +213,7 @@ describe("routing - BUG 3 missing-target validation", () => {
     await Log.clearLoggers();
   });
 
-  it("throws InvalidOption ( with a helpful message ) when a rule names a missing target", () => {
+  it("throws InvalidOption ( with a helpful message ) for the first logger, also when the rule is for others", () => {
     let err: any = null;
     try {
       DI.resolve(Log, ["missing-target-logger"]);

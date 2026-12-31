@@ -255,7 +255,6 @@ const CONFIGURATION_SCHEMA = {
             ],
           },
           target: {
-            $nameIn: "targets",
             oneOf: [
               {
                 type: "string",
