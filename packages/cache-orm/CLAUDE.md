@@ -24,9 +24,9 @@ test of them by name.
 - **A statement class that `isTransparent()` in `read-set.ts` does not know is opaque.** Add a new ORM statement there
   only when it reads nothing but columns of its own table.
 - **Reads and writes render a value through `tagValue()` only**, and a value in its database form (insert payload,
-  reported key, captured row, statement without a model) through `modelValue()` first: tags name the model's value. The
-  text is stored in `cache_tag_log` and in shared caches: a change makes old and new processes miss each other's writes
-  during a rolling deploy.
+  reported key, captured row) through `modelValue()` first: tags name the model's value. The text is stored in
+  `cache_tag_log` and in shared caches: a change makes old and new processes miss each other's writes during a rolling
+  deploy.
 - **The tag versions are read before the select runs** (`OrmQueryResultCache.read`). Read later, an entry with old rows
   counts as valid.
 - **Tags are appended in the writer's transaction and delivered after its commit.** An append that fails there fails the

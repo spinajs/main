@@ -1,4 +1,3 @@
-import { CacheKeys } from '@spinajs/cache';
 import { Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { SelectQueryBuilder, SelectQueryExtension } from '@spinajs/orm';
@@ -47,7 +46,7 @@ const methods: QueryExtension['methods'] = {
   async cacheKey(this: QueryBuilder): Promise<string> {
     const query = selectOf(this, 'cacheKey');
     const compiled = query.toDB();
-    return statementKey(query.Container.resolve(CacheKeys), String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
+    return statementKey(String(query.Driver.Options.Name), compiled, await query.Driver.Transactions.sessionSettings());
   },
 };
 

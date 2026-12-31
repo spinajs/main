@@ -38,7 +38,7 @@ export default {
 npx spinajs email-verification:sync
 ```
 
-3. With `@spinajs/users`, you are done. Its `EmailDomainHook` checks the address on `authn.registration` (`POST /auth/register`), `users.create` (invites, the registrar, OIDC provisioning) and `users.update` when the email changes. A refused sign-up answers `400 { "error": "action_refused", "code": "email_domain_refused" }`. Each path can be switched off:
+3. With `@spinajs/users`, you are done. Its `EmailDomainHook` checks the address on `authn.registration` (`POST /auth/register`), `users.create` (invites, the registrar, OIDC provisioning), `users.email.change` (a user asks for a new address) and `users.update` when the email changes. A refused sign-up answers `400 { "error": "action_refused", "code": "email_domain_refused" }`. Each path can be switched off:
 
 ```ts sample
 const config = {

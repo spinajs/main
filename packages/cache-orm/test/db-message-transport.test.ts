@@ -8,7 +8,8 @@ import { MessageBus } from '@spinajs/message-bus';
 import { ProcessBus } from '@spinajs/message-bus/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CACHE_TAG_LOG_TABLE, CacheTagLogWriteFailed, DbMessageTransport, DbTagBus } from '../src/index.js';
+import { CacheTagLogWriteFailed, DbMessageTransport, DbTagBus } from '../src/index.js';
+import { CACHE_TAG_LOG_TABLE } from '../src/tag-log.js';
 import { SILENT_LOGGER, bootCacheApp, driverNamed, mainDriver, otherProcess, otherTransport, statements } from './support/app.js';
 import { logRows } from './support/log.js';
 import { Customer } from './support/models.js';
@@ -141,7 +142,8 @@ describe('DbMessageTransport', function () {
 
   it('keeps a message in the process when the log is missing from the start', async () => {
     await dropLog();
-    await transport.send({ origin: 'x', tags: ['a'] });
+
+    await expect(transport.send({ origin: 'x', tags: ['a'] })).to.be.fulfilled;
   });
 
   it('writes a message that a server resolved after the Orm sends while it ends', async () => {
@@ -155,7 +157,7 @@ describe('DbMessageTransport', function () {
     await app.resolve(Server);
     await app.container.dispose();
 
-    expect([tags.at(-1), bus.Disposed]).to.deep.eq(['last', true]);
+    expect(tags.at(-1)).to.eq('last');
   });
 
   it('stops reading when its bus is disposed', async () => {

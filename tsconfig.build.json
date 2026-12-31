@@ -149,6 +149,9 @@
       "path": "packages/session-provider-db/tsconfig.build.json"
     },
     {
+      "path": "packages/dynamodb/tsconfig.build.json"
+    },
+    {
       "path": "packages/session-provider-dynamodb/tsconfig.build.json"
     },
     {

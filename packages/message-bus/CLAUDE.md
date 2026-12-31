@@ -17,8 +17,8 @@ mechanism comes with such a test, and one that no test needs is deleted.
   otherwise keep the message from the other processes.
 - **Inside a transaction the listeners hear a message twice.** At once, because the change may be committed on another
   connection and the transaction in scope may roll back; after the commit, because a value read in between is old.
-- **Whatever the bus starts runs in `DETACHED`.** The first publisher may be in a transaction or a request; a poll timer
-  or a socket that keeps its context would use an ended transaction.
+- **The transport and the listening start in `DETACHED`.** The first user may be in a transaction or a request; a poll
+  timer or a socket that keeps its context would use an ended transaction.
 - **A listener gets its own first gap.** It may join long after the bus listens, with values from before.
 - **The bus resolves synchronously.** An async injection would turn every service that injects it into a promise, so the
   transport is resolved on first use.

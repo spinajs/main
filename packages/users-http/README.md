@@ -150,8 +150,9 @@ Roles are GLOBAL assignments of `user:<Uuid>`. `POST /users`, `PATCH /users/:uui
 the account's GLOBAL roles) and `GET /users/roles` go through `AuthzAdmin` with the caller as actor, so
 authz-rbac's `AdminGuard` (`authz.admin.guard`) refuses escalation, non-assignable roles, self lockout
 and removing the last holder of `privilegedPermission`. A refusal answers `403` (`escalation`,
-`protected_role`, `forbidden`, `self_lockout`, `last_holder`) or `400` (`unknown_role`,
-`not_assignable`, `wrong_scope_type`). A request without a caller is refused, never run as SYSTEM.
+`protected_role`, `forbidden`, `self_lockout`, `last_holder`, or an action hook on `authz.admin.command`
+or `authz.admin.batch` that refuses) or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`); a
+hook that crashes answers `500`. A request without a caller is refused, never run as SYSTEM.
 The `Role` list filter matches the GLOBAL holders of the named roles; `Role` is not sortable.
 
 Delete, deactivate and ban are not AuthzAdmin commands. After fresh authentication and the credential admin guard

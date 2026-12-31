@@ -196,7 +196,8 @@ query.Context.principalReads?.authz;
 | `.withAccess()`, `.withFields()`, `{ env }`, `.within()` alone, a term without `cacheTags` | `kind: 'refused'`, naming the reason |
 
 A sub-query keeps its own record; a statement that embeds it is scoped to the principal by the ORM
-(`principalScopes`), and a result cache combines the two records itself.
+(`principalScopes`). A cache that keeps such rows per principal must combine the two records itself;
+`@spinajs/cache-orm` does not, it refuses the statement.
 
 ## Best practices
 
