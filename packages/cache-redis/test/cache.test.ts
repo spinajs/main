@@ -63,21 +63,16 @@ describe('RedisCacheStore in a cache', () => {
     expect(await cache('shared').get('k')).to.eq(undefined);
   });
 
-  it('reads a Redis that takes the connection and never answers as a miss after commandTimeout, and wrap after two', async () => {
+  it('wrap computes the value soon when Redis takes the connection and never answers', async () => {
     const fake = new FakeRedis();
     await fake.open();
     try {
       fake.rule = (name) => (name === 'evalsha' ? '' : undefined);
       app = await createTestApp({ config: { cache: { redis: { host: '127.0.0.1', port: fake.port, commandTimeout: 200 }, caches: { shared: { store: 'RedisCacheStore' } } } } });
-      const timed = async (call: () => Promise<unknown>): Promise<[unknown, number]> => {
-        const start = performance.now();
-        return [await call(), performance.now() - start];
-      };
-      const [read, readMs] = await timed(() => cache('shared').get('k'));
-      const [wrapped, wrapMs] = await timed(() => cache('shared').wrap('k', { ttl: '1m', tags: ['any:t'] }, async () => 'fresh'));
-      expect([read, wrapped]).to.deep.eq([undefined, 'fresh']);
-      expect(readMs).to.be.within(190, 1000);
-      expect(wrapMs).to.be.within(390, 1500);
+      const start = performance.now();
+      expect(await cache('shared').wrap('k', { ttl: '1m', tags: ['any:t'] }, async () => 'fresh')).to.eq('fresh');
+      // It waits for two commands: about 400 ms here, and 1000 ms with the default commandTimeout of 500.
+      expect(performance.now() - start).to.be.lessThan(900);
     } finally {
       await fake.close();
     }

@@ -180,6 +180,7 @@ describe('RedisCacheStore (ioredis-mock)', () => {
 
   it('deletes an entry, and reads a malformed one as absent and removes it', async () => {
     await store.set('k', await entry([]));
+    expect((await store.get('k'))?.valid).to.eq(true);
     await store.delete('k');
     await store.delete('missing');
     expect(await store.get('k')).to.eq(undefined);
