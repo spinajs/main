@@ -116,6 +116,7 @@ The compiler finds these, except an override in a subclass of one of these store
 | `createTable()` of `DynamoDbEmailVerificationStore` | The same with `emailVerification.dynamodb.createTable`. The compiler does not find an old override: nothing calls it any more |
 | `scanSessionKeys()` of `RedisSessionStore` | `scanStream()` of ioredis on `Client`; override `keyPatterns()` to change what `truncate()` deletes. The compiler misses an old override |
 | `expirationEquals()` of `RedisSessionStore` | `sameInstant()` of `@spinajs/util`. The compiler misses an old override; `touch()` compares in `SessionProvider` |
+| `instant()` of `RedisSessionStore`, the parameter `lenient` of its `toSession()` | [`StoredSessionReader`](../authn-session/05-writing-a-session-store.md#damaged-rows) of `@spinajs/authn-session`. The compiler misses an old override |
 | `SubjectSet.IsEmpty`, `SingleRelation.Orm` | The lists of the set; inject `Orm` |
 | An override of `matching()` of `DbSessionStore` that ends more sessions | Override [`deleteBySubject()`](../session-provider-db/03-extending-the-session-store.md#session-store-subclass-dbsessionstore). The compiler does not find this one: `matching()` still exists, but only `listBySubject()` calls it |
 

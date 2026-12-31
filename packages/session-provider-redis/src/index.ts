@@ -1,7 +1,7 @@
 import type { ChainableCommander, Redis } from 'ioredis';
-import { DateTime } from 'luxon';
+import type { DateTime } from 'luxon';
 
-import { SessionProvider, UserSession, encodeSessionData, decodeSessionData, refFromKey } from '@spinajs/authn-session';
+import { SessionProvider, StoredSessionReader, encodeSessionData } from '@spinajs/authn-session';
 import type { ISession } from '@spinajs/authn-session';
 import { principalKey } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -46,7 +46,7 @@ interface IFound {
    * changes the owner of an existing id (the session issuer never does); which of the two is the real owner cannot be told.
    */
   foreign: ISession[];
-  /** Set and SessionId of the memberships whose row is gone, unreadable or not the set's. */
+  /** Set and SessionId of the memberships whose row is gone or in `foreign`. */
   stale: [string, string][];
 }
 
@@ -63,24 +63,6 @@ redis.call('SET', KEYS[1], ARGV[2])
 if ARGV[3] == '' then redis.call('PERSIST', KEYS[1]) else redis.call('PEXPIREAT', KEYS[1], ARGV[3]) end
 return 1`;
 
-function unreadableRevocationField(stored: IStoredSession): 'Impersonator' | 'ExternalKey' | 'Tenant' | undefined {
-  if (stored.Impersonator !== undefined && !refFromKey(stored.Impersonator)?.id) {
-    return 'Impersonator';
-  }
-  if (stored.ExternalKey !== undefined && typeof stored.ExternalKey !== 'string') {
-    return 'ExternalKey';
-  }
-  return stored.Tenant !== undefined && typeof stored.Tenant !== 'string' ? 'Tenant' : undefined;
-}
-
-/** JSON.parse's SyntaxError and the Map reader's TypeError quote the stored value; decodeSessionData's InvalidArgument names only a type. */
-function withoutStoredText(err: unknown, message: string): unknown {
-  if (err instanceof SyntaxError) {
-    return new SyntaxError(message);
-  }
-  return err instanceof TypeError ? new TypeError(message) : err;
-}
-
 /**
  * Session store on Redis: one JSON row per session, and sets of session ids per subject, impersonator, external key
  * and tenant. Liveness is always judged with `isExpired` in Node; the Redis TTL only frees memory.
@@ -92,6 +74,9 @@ export class RedisSessionStore extends SessionProvider {
 
   @Autoinject(RedisSessionConnection)
   protected Connection: RedisSessionConnection;
+
+  @Autoinject()
+  protected Reader: StoredSessionReader;
 
   protected get Client(): Redis {
     return this.Connection.client;
@@ -105,16 +90,8 @@ export class RedisSessionStore extends SessionProvider {
       }
 
       const session = this.toSession(sessionId, raw);
-      if (!session) {
-        return null;
-      }
-
-      if (this.isExpired(session)) {
-        await this.delete(sessionId);
-        return null;
-      }
-
-      return session;
+      // The TTL frees the key.
+      return session && !this.isExpired(session) ? session : null;
     });
   }
 
@@ -126,7 +103,7 @@ export class RedisSessionStore extends SessionProvider {
 
       const key = this.sessionKey(session.SessionId);
       const previousRaw = await this.Client.get(key);
-      const previous = previousRaw ? this.toSession(session.SessionId, previousRaw, true) : null;
+      const previous = previousRaw ? this.toSession(session.SessionId, previousRaw) : null;
 
       const stored: IStoredSession = {
         Subject: principalKey(session.Subject),
@@ -169,7 +146,7 @@ export class RedisSessionStore extends SessionProvider {
         async () => {
           const raw = await this.Client.get(key);
           const row = raw ? this.toSession(session.SessionId, raw) : null;
-          return raw && row && this.hasReadableCreation(JSON.parse(raw) as IStoredSession) ? { raw, session: row } : null;
+          return raw && row ? { raw, session: row } : null;
         },
         async ({ raw }, next) => {
           const value = JSON.stringify({ ...(JSON.parse(raw) as IStoredSession), Expiration: next.Expiration?.toISO(), Data: encodeSessionData(next.Data) });
@@ -184,8 +161,7 @@ export class RedisSessionStore extends SessionProvider {
     return this.run(async () => {
       const key = this.sessionKey(sessionId);
       const raw = await this.Client.get(key);
-      // Quiet: this read only finds the index sets, and restore deletes through here a row it has just logged.
-      const row = raw ? this.toSession(sessionId, raw, true, true) : null;
+      const row = raw ? this.toSession(sessionId, raw) : null;
 
       const [deleted] = await this.Connection.transaction((multi) => {
         multi.del(key);
@@ -208,7 +184,7 @@ export class RedisSessionStore extends SessionProvider {
       for (const batch of chunk(await this.members(this.subjectSets(subject, opts?.includeImpersonations)), BATCH)) {
         const found = await this.lookup(batch);
         live.push(...found.rows.filter((row) => !this.isExpired(row)));
-        await this.drop({ ...found, rows: found.rows.filter((row) => this.isExpired(row)) });
+        await this.drop({ ...found, rows: [] });
       }
       return live;
     });
@@ -314,20 +290,27 @@ export class RedisSessionStore extends SessionProvider {
     return [...members.values()];
   }
 
-  /** The rows of `members`, read in one MGET. */
+  /**
+   * The rows of `members`, read in one MGET. A row this process cannot tie to its set stays there and is in no list:
+   * without the membership no revocation finds it, also not in a process that can read it.
+   */
   protected async lookup(members: IMember[]): Promise<IFound> {
     const found: IFound = { rows: [], foreign: [], stale: [] };
     const values = await this.Client.mget(members.map(({ id }) => this.sessionKey(id)));
     members.forEach(({ id, sets }, i) => {
       const raw = values[i];
-      const row = raw ? this.toSession(id, raw, true) : null;
+      const row = raw ? this.toSession(id, raw) : null;
       const own = row ? this.indexSetsOf(row) : [];
-      const others = sets.filter((set) => !own.some(({ key }) => key === set.key));
-      others.forEach((set) => found.stale.push([set.key, id]));
-      if (row && others.length < sets.length) {
+      if (row && sets.some((set) => own.some(({ key }) => key === set.key))) {
         found.rows.push(row);
-      } else if (row && others.some((set) => own.some(({ role }) => role === set.role))) {
+        return;
+      }
+      const foreign = row !== null && sets.some((set) => own.some(({ role }) => role === set.role));
+      if (foreign) {
         found.foreign.push(row);
+      }
+      if (foreign || !raw) {
+        sets.forEach((set) => found.stale.push([set.key, id]));
       }
     });
     return found;
@@ -375,92 +358,20 @@ export class RedisSessionStore extends SessionProvider {
     return [...new Set([this.sessionKey('*'), this.indexKey('subject', any), this.indexKey('impersonator', any), this.externalIndexKey('*'), this.tenantIndexKey('*')])];
   }
 
-  /**
-   * The session of a stored value; null for a value without a readable Subject.
-   * `lenient` (lookups): an unparseable value is absent, and a row whose
-   * Data does not decode keeps the owner its fields give with an empty Data, so
-   * one bad row cannot make a revokeAll throw. `quiet`: an unreadable
-   * Expiration is not logged.
-   */
-  protected toSession(sessionId: string, raw: string, lenient = false, quiet = false): ISession | null {
-    let stored: IStoredSession;
-    let data: Map<string, unknown>;
+  /** The session of a stored value, expired when a field cannot be read; null for a value that is no JSON object or has no readable Subject. */
+  protected toSession(sessionId: string, raw: string): ISession | null {
+    let stored: IStoredSession | null = null;
     try {
-      stored = JSON.parse(raw) as IStoredSession;
-      if (!stored || typeof stored !== 'object') {
-        // The session id is the storage key of a bearer credential, so neither line names it; the subject is not read yet.
-        throw new Error('A stored session value is not a JSON object');
-      }
-    } catch (err) {
-      if (!lenient) {
-        throw withoutStoredText(err, 'A stored session value is not JSON');
-      }
+      stored = JSON.parse(raw) as IStoredSession | null;
+    } catch {
+      // Not logged: the error quotes the stored value.
+    }
+    if (!stored || typeof stored !== 'object') {
       this.Log.warn('A stored session value is not a JSON object; it is skipped');
       return null;
     }
 
-    const subject = refFromKey(stored.Subject);
-    if (!subject) {
-      return null;
-    }
-
-    try {
-      data = decodeSessionData(stored.Data);
-    } catch (err) {
-      if (!lenient) {
-        throw withoutStoredText(err, `A session of ${stored.Subject} has Data that does not decode`);
-      }
-      this.Log.warn(`A session of ${stored.Subject} has Data that does not decode; it is read with an empty Data`);
-      data = new Map();
-    }
-
-    return new UserSession({
-      SessionId: sessionId,
-      Subject: subject,
-      Impersonator: refFromKey(stored.Impersonator),
-      State: stored.State === 'active' ? 'active' : 'pending',
-      Creation: this.creationOf(stored.Creation),
-      Expiration: this.expirationOf(stored, quiet),
-      Data: data,
-      ExternalKey: typeof stored.ExternalKey === 'string' ? stored.ExternalKey : undefined,
-      Tenant: typeof stored.Tenant === 'string' ? stored.Tenant : undefined,
-    });
-  }
-
-  /**
-   * Revocations find a row by its Impersonator, ExternalKey and Tenant: one present but
-   * unreadable would leave the session live after its revocation, so the row
-   * counts as expired. Only an absent field means none.
-   */
-  protected expirationOf(stored: IStoredSession, quiet: boolean): DateTime | undefined {
-    const field = unreadableRevocationField(stored);
-    if (field === undefined) {
-      return stored.Expiration === undefined ? undefined : this.instant(stored.Expiration, stored.Subject, quiet);
-    }
-    if (!quiet) {
-      this.Log.warn(`A session of ${stored.Subject} has an ${field} the store cannot read; it is treated as expired`);
-    }
-    return DateTime.fromMillis(0);
-  }
-
-  /** Only an absent Expiration means "never": a present value that is not ISO text naming a valid instant counts as already passed. */
-  protected instant(value: unknown, subject: string, quiet = false): DateTime {
-    // luxon reads the number 2099 as the ISO year 2099; the store only ever writes text.
-    const at = typeof value === 'string' ? DateTime.fromISO(value) : undefined;
-    if (at?.isValid) {
-      return at;
-    }
-    if (!quiet) {
-      // The session id is the storage key of a bearer credential: the warning names the subject only.
-      this.Log.warn(`A session of ${subject} has an Expiration that is not an ISO 8601 instant; it is treated as expired`);
-    }
-    return DateTime.fromMillis(0);
-  }
-
-  /** An unreadable Creation is past every lifetime cap; left invalid, SlidingCappedExpiration renews to an invalid instant that touch writes as "never". */
-  protected creationOf(value: unknown): DateTime {
-    const at = typeof value === 'string' ? DateTime.fromISO(value) : undefined;
-    return at?.isValid ? at : DateTime.fromMillis(0);
+    return this.Reader.read({ ...stored, SessionId: sessionId });
   }
 
   protected expireAt(multi: ChainableCommander, key: string, expiration: DateTime | undefined): void {
@@ -474,13 +385,5 @@ export class RedisSessionStore extends SessionProvider {
   /** Every public method that talks to Redis runs its body here: an error of ioredis holds session keys and stored values. */
   protected run<T>(fn: () => Promise<T>): Promise<T> {
     return this.Connection.run(fn);
-  }
-
-  /**
-   * Without it touch has nothing to renew from (a capped cap would be written as no expiration). Judged on the
-   * stored text, so it holds whatever instant a read maps an unreadable Creation to.
-   */
-  protected hasReadableCreation(stored: IStoredSession): boolean {
-    return typeof stored.Creation === 'string' && DateTime.fromISO(stored.Creation).isValid;
   }
 }
