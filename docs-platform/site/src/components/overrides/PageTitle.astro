@@ -4,7 +4,7 @@ import { statusLabel } from '@docs-platform/model/markdown-conventions';
 import { readDocMeta } from '../../content/doc-meta.ts';
 import { splitHeadline } from '../../content/headline.ts';
 import { currentSidebar } from '../../navigation/current-sidebar.ts';
-import { placesAbove, searchHit, siteTabs } from '../../navigation/shell.ts';
+import { placesAbove, searchHit } from '../../navigation/shell.ts';
 import { sectionOf } from '../../navigation/sidebar.ts';
 import Breadcrumb from '../Breadcrumb.astro';
 import Chip from '../ui/Chip.astro';
@@ -21,11 +21,9 @@ const sidebar = isCode ? currentSidebar(entry) : undefined;
 const prefix = meta && sidebar && sectionOf(sidebar, meta.sourcePath)?.label;
 // The hero of a landing page prints the H1.
 const isLanding = entry.data.template === 'splash';
-// Nothing is above the landing page of a tab and the home page, whose id is empty in Starlight.
-const hasBreadcrumb = !isLanding && entry.id !== '' && siteTabs.every(({ url }) => url !== `/${entry.id}/`);
 ---
 
-{meta && hasBreadcrumb && <Breadcrumb above={placesAbove(entry)} current={entry.data.title} />}
+{meta && !isLanding && <Breadcrumb above={placesAbove(entry)} current={entry.data.title} />}
 {
   !isLanding && (
     <div class="dp-page-title">

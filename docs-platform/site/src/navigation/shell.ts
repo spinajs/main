@@ -51,8 +51,10 @@ export function placesAbove(entry: { id: string; data: unknown }): Crumb[] {
   const tabId = currentTab(entry);
   if (meta === undefined || tabId === undefined) return [];
   const tab: Crumb = siteTabs.find(({ id }) => id === tabId) ?? { label: TAB_LABELS[tabId] };
+  // The page that opens a tab would link to itself.
+  const first: Crumb = tab.url === `/${entry.id}/` ? { label: tab.label } : tab;
   // The sidebar of a tool page does not show its package either; the chip below the lead links to it.
-  return underTab(tab, meta.breadcrumb, tabId === 'tooling' ? `/${meta.package}/` : tab.url);
+  return underTab(first, meta.breadcrumb, tabId === 'tooling' ? `/${meta.package}/` : tab.url);
 }
 
 /** What the search window shows of a page. */
