@@ -8,6 +8,7 @@ import { Orm, rowsAffected } from '@spinajs/orm';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { chunk, isDefined, isPlainObject } from '@spinajs/util';
 import { CacheableModels } from './cacheable-models.js';
+import { CacheTagLogWriteFailed } from './errors.js';
 import './config.js';
 
 export const CACHE_TAG_LOG_TABLE = 'cache_tag_log';
@@ -124,13 +125,25 @@ export class CacheTagLog {
     this.readiness = new WeakMap();
   }
 
-  /** One row per bump on `driver`; inside a transaction in scope it commits or rolls back with it. */
+  /**
+   * One row per bump on `driver`; nothing when its log is missing from the start. Inside a transaction the rows commit or
+   * roll back with it, and a failure is a CacheTagLogWriteFailed: a write never commits without its invalidation.
+   */
   public async append(driver: OrmDriver, bumps: readonly TagBump[], origin: string): Promise<void> {
     const at = Date.now();
-    await driver
-      .insert()
-      .into(CACHE_TAG_LOG_TABLE)
-      .values(bumps.map((bump) => ({ tag: bump.tag, stamp: bump.version, origin, created_at: at })));
+    try {
+      if (!(await this.ready(driver))) return;
+      await driver
+        .insert()
+        .into(CACHE_TAG_LOG_TABLE)
+        .values(bumps.map((bump) => ({ tag: bump.tag, stamp: bump.version, origin, created_at: at })));
+    } catch (error) {
+      if (driver.Transactions.Current === undefined) throw error;
+      throw new CacheTagLogWriteFailed(
+        `cache-orm: appending ${bumps.length} invalidations to cache_tag_log on connection ${String(driver.Options.Name)} failed inside the transaction that wrote them, so that transaction fails too`,
+        error,
+      );
+    }
   }
 
   public async readAfter(driver: OrmDriver, after: number, limit: number): Promise<TagLogRow[]> {
