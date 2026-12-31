@@ -7,7 +7,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject, Container, DI, Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CodedHttpException, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { HttpServer, LifecycleState, REDACTED, RouteMiddleware, RouteType, answeredAsServerError, redactFields, redactUrl, sensitiveKeyMatcher, stageOf } from '@spinajs/http';
+import { HttpServer, LifecycleState, REDACTED, RouteMiddleware, RouteType, answeredAsServerError, redactFields, redactUrl, routeChainName, sensitiveKeyMatcher, stageOf } from '@spinajs/http';
 import type { IFinishContext, IMiddlewareContext, IReplyContext, IRoute, MiddlewareStage } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log-common';
 import { isStringArray, omitUndefined } from '@spinajs/util';
@@ -297,7 +297,7 @@ export class Audit extends RouteMiddleware {
   protected targetOf(route: IRoute, path: string): Omit<IAuditTarget, 'rejecting'> {
     const cfg = this.Config;
     const options = this.Options ?? {};
-    const name = `http:${String(route.Type).toUpperCase()} ${path}`;
+    const name = routeChainName(route, path);
     // A route's own @Middleware(Audit, options) built this instance with the very object it declared.
     const own = (route.Middlewares ?? []).some((m) => m.Type === Audit && m.Options[0] === this.Options);
     const rule = ruleFor(cfg.rules, String(route.Type), path);

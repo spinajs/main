@@ -59,6 +59,10 @@ module.exports = {
       logUnderThreshold: ['orm.query'],
       underThresholdLevel: 'debug',
     },
+    targets: [
+      { name: 'Console', type: 'ConsoleTarget' },
+      { name: 'PerfFile', type: 'FileTarget', options: { path: 'logs/perf.log' } },
+    ],
     rules: [
       { name: 'perf', level: 'debug', target: 'PerfFile', final: true },
       { name: '*', level: 'info', target: 'Console' },
