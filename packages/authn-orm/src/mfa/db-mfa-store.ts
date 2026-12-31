@@ -156,16 +156,17 @@ export class DbMfaStore {
     return [...new Set(rows.filter(confirmed).map((r) => r.step))];
   }
 
-  /** Deletes the identity's codes, then stores the SHA-256 of each new one. Empty or repeated codes throw. */
+  /** Replaces the identity's codes with the SHA-256 of each new one, in one transaction. Empty or repeated codes throw. */
   public async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
     const identity = identityKey(id);
     _check_arg(_is_array())(rawCodes, 'rawCodes');
     const hashes = rawCodes.map((code) => sha256(checkedText(code, Number.MAX_SAFE_INTEGER, 'DbMfaStore: a recovery code')));
     if (new Set(hashes).size !== hashes.length) throw new InvalidArgument('DbMfaStore.replaceRecoveryCodes: the codes repeat');
 
-    await AuthnRecoveryCode.destroy().where('identity', identity);
-    if (hashes.length === 0) return;
-    await AuthnRecoveryCode.insert(hashes.map((code_hash) => columnValues<AuthnRecoveryCode>({ id: randomUUID(), identity, code_hash, used_at: null })));
+    await AuthnRecoveryCode.transaction(async () => {
+      await AuthnRecoveryCode.destroy().where('identity', identity);
+      if (hashes.length > 0) await AuthnRecoveryCode.insert(hashes.map((code_hash) => columnValues<AuthnRecoveryCode>({ id: randomUUID(), identity, code_hash, used_at: null })));
+    });
   }
 
   /** Spends the code in one conditional update; true for exactly one caller. */

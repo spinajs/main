@@ -144,7 +144,7 @@ Index `authn_recovery_code_owner`: `identity`.
 
 ## Important behaviour
 
-- The stores never open a transaction, because the SQLite driver shares one handle. Each decision is one conditional statement; the pages of each store name the races that remain.
+- Each decision of a store is one conditional statement, without a transaction; the pages of each store name the races that remain. Only `replaceRecoveryCodes` opens one, for its delete and insert.
 - A store call made inside your own `transaction()` on the `default` driver joins that transaction and rolls back with it, as every model statement does. See [`@spinajs/orm` Transactions](../orm/08-transactions.md).
 - Time comes from Node: `ctx.now`, or `Date` at call time. Every claim, expiry and compare-and-set compares in SQL against a bound value; SQL `now()` is never used.
 - Datetimes are written as UTC, as ISO-8601 text on SQLite. A `Date` outside the years 1000 to 9999 throws `InvalidArgument` before any statement, because SQLite compares those columns as text.

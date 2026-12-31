@@ -71,9 +71,9 @@ resolves one gets its own instance, and the throttle reads that container's conf
     purpose, provider and subject for exact equality in Node. Writes keyed by identity
     still rely on the collation, so on these drivers the identity columns need a binary
     collation.
-- **Races:** two parallel `issue` calls, or two `replaceRecoveryCodes` calls, for the same
-  identity and purpose can leave two live rows. This is because the stores use no
-  transactions, since the sqlite driver shares one handle.
+- **Races:** two parallel `issue` calls for the same identity and purpose, or two
+  `replaceRecoveryCodes` calls for the same identity, can leave the rows of both: neither
+  call sees what the other is about to store.
 
 ## Throttle store
 
