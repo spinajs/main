@@ -40,13 +40,8 @@ From `packages/cache`, one file or one test; none needs a live service:
 
 - **`CacheKeys` and `hashKey`**: every stored key changes and shared stores miss once. `hash-key.test.ts` locks the
   format of `hashKey`; `docs/tenancy-cache/README.md` prints a key.
-- **A member of `CacheStore` or `CacheEntry`**: `cache-redis` (`entry.ts` is a stored format), and stores of applications.
-  Give a new member a default.
+- **A member of `CacheStore` or `CacheEntry`**: `cache-redis` (`entry.ts` is a stored format), and stores of applications,
+  which follow `docs/cache/03-write-a-store.md`. Give a new member a default.
 - **Methods of `NamedCache` and `CacheService`**: `cache-orm/test/faults` and `test/races` override them by name. The
   container makes a `NamedCache` (`resolve(NamedCache, [name, host])`); one made with `new` has no configuration.
 - **A metric, label or `op`**: `docs/cache/02-metrics-and-traces.md`, and `cache-orm`, which counts under these names.
-
-## Old patterns
-
-They break the rules of `using-log`, `using-configuration` and `using-di`. Do not copy or extend them:
-the counter in `bumps.ts`.

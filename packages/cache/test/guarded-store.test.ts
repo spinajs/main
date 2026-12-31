@@ -3,10 +3,9 @@ import 'mocha';
 import sinon from 'sinon';
 import { GuardedStore } from '../src/guarded-store.js';
 import { MemoryCacheStore } from '../src/index.js';
-import type { CacheStore, TagBump } from '../src/index.js';
+import type { CacheStore } from '../src/index.js';
 
 const LABELS = { cache: 'c' };
-const bumps = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
 
 describe('GuardedStore', () => {
   let store: MemoryCacheStore;
@@ -41,7 +40,7 @@ describe('GuardedStore', () => {
 
   it('sends a refused bump before the next call, and counts a second refusal as a failure of the store', async () => {
     const bump = sinon.stub(store, 'bump').rejects(new Error('down'));
-    await guarded.bump(bumps('any:t'), LABELS);
+    await guarded.bump(['any:t'], LABELS);
     for (let i = 0; i < 3; i += 1) expect(await ask(up)).to.eq(undefined);
     // Once when it was given, twice before a call; then the breaker is open.
     expect([calls, bump.callCount]).to.deep.eq([0, 3]);
@@ -54,11 +53,11 @@ describe('GuardedStore', () => {
   it('opens the store once for all calls, again after an opening that failed, and then first sends the bump it missed', async () => {
     const open = sinon.stub<[], Promise<CacheStore>>().rejects(new Error('unreachable'));
     guarded = new GuardedStore(open, { name: 'c', maxTtlMs: 60_000, breakerFailures: 2, breakerResetMs: 1000 }, 'cache c');
-    await guarded.bump(bumps('any:t'), LABELS);
+    await guarded.bump(['any:t'], LABELS);
     expect([await ask(up), calls, open.callCount]).to.deep.eq([undefined, 0, 2]);
     open.resolves(store);
     const bump = sinon.spy(store, 'bump');
     expect([await Promise.all([ask(up), ask(up)]), open.callCount]).to.deep.eq([[7, 7], 3]);
-    expect(bump.firstCall.args[0]).to.deep.eq(bumps('any:t'));
+    expect(bump.firstCall.args[0]).to.deep.eq(['any:t']);
   });
 });

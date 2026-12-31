@@ -1,6 +1,5 @@
 import * as fc from 'fast-check';
 import { CacheKeys, CacheScope, CacheStore, DEFAULT_CACHE, MemoryCacheStore } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { Constructor, IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -66,9 +65,9 @@ export const TRANSPARENCY_DECLARATIONS: ReadonlyArray<readonly [Constructor<Mode
 @NewInstance()
 @Injectable(CacheStore)
 export class SlowBumpStore extends MemoryCacheStore {
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 }
 

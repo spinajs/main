@@ -2,7 +2,7 @@ import { resolveNamedService } from '@spinajs/configuration';
 import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CacheStore } from './contracts.js';
-import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions, TagBump } from './contracts.js';
+import type { CacheEntry, CacheSettings, CacheStoreRead, CacheStoreReadOptions } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { GuardedStore } from './guarded-store.js';
 import type { GuardSettings } from './guarded-store.js';
@@ -73,11 +73,11 @@ export class TieredCacheStore extends CacheStore {
   }
 
   /** The lower tier is bumped whatever its breaker says; what it refuses is sent before it is used again. */
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    this.upper.bumpNow(bumps);
-    await this.lower.bump(bumps, this.labels);
+  public async bump(tags: readonly string[]): Promise<void> {
+    this.upper.bumpNow(tags);
+    await this.lower.bump(tags, this.labels);
     // A read during the lower bump may have copied an entry from before it up under the first bump's versions.
-    this.upper.bumpNow(bumps);
+    this.upper.bumpNow(tags);
   }
 
   /** The upper tier only: the lower tier is shared, and every process bumps it directly. */

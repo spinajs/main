@@ -6,7 +6,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheConfigError, CacheScope, CacheService, CacheStore, CacheValueNotSerializable, MemoryCacheStore, cache } from '../src/index.js';
-import type { CacheEntry, CacheStoreRead, TagBump } from '../src/index.js';
+import type { CacheEntry, CacheStoreRead } from '../src/index.js';
 import { gate } from './support/gate.js';
 
 @NewInstance()
@@ -22,9 +22,9 @@ class BrokenStore extends MemoryCacheStore {
 class CountingStore extends MemoryCacheStore {
   public static bumped: string[] = [];
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    CountingStore.bumped.push(...bumps.map((bump) => bump.tag));
-    await super.bump(bumps);
+  public async bump(tags: readonly string[]): Promise<void> {
+    CountingStore.bumped.push(...tags);
+    await super.bump(tags);
   }
 }
 
@@ -39,9 +39,9 @@ class FlakyStore extends MemoryCacheStore {
     return super.get(key);
   }
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
+  public async bump(tags: readonly string[]): Promise<void> {
     if (FlakyStore.refuseBumps) throw new Error('store down');
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 }
 
@@ -72,8 +72,8 @@ class LateStore extends CacheStore {
     return LateStore.backing.versions(tags);
   }
 
-  public async bump(bumps: readonly TagBump[]): Promise<void> {
-    await LateStore.backing.bump(bumps);
+  public async bump(tags: readonly string[]): Promise<void> {
+    await LateStore.backing.bump(tags);
   }
 }
 

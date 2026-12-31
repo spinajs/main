@@ -5,7 +5,7 @@ import { Perf } from '@spinajs/log-common';
 import { once, parseDuration } from '@spinajs/util';
 import { decodeValue, encodeValue } from './codec.js';
 import { Cache } from './contracts.js';
-import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore, TagBump } from './contracts.js';
+import type { CacheEntry, CacheHit, CacheLayer, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, CacheStore } from './contracts.js';
 import { GuardedStore } from './guarded-store.js';
 import { CacheKeys } from './keys.js';
 import { CACHE_METRICS } from './metrics.js';
@@ -127,8 +127,8 @@ export class NamedCache extends Cache {
   }
 
   /** Bumps the tags in this cache's store, which it opens when this process has not used the cache yet; open breaker or not. Never throws. */
-  public async applyBumps(bumps: readonly TagBump[]): Promise<void> {
-    if (bumps.length > 0) await this.store().bump(bumps, this.labels({}));
+  public async applyBumps(tags: readonly string[]): Promise<void> {
+    if (tags.length > 0) await this.store().bump(tags, this.labels({}));
   }
 
   /** Drops what this cache's store holds in this process's memory, once the store is open. Never throws. */

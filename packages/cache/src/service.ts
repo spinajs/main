@@ -5,9 +5,8 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { BusMember, MessageBus } from '@spinajs/message-bus';
 import { parseDuration } from '@spinajs/util';
-import { stampBumps } from './bumps.js';
 import { Cache, CacheStore, DEFAULT_CACHE } from './contracts.js';
-import type { CacheConsistency, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings, TagBump } from './contracts.js';
+import type { CacheConsistency, CacheLookup, CacheOptions, CacheReadOptions, CacheSettings } from './contracts.js';
 import { CacheConfigError } from './errors.js';
 import { NamedCache } from './named-cache.js';
 import type { CacheHost } from './named-cache.js';
@@ -55,7 +54,7 @@ export class CacheService extends BusMember implements CacheHost {
     this.maxTtlMs = parseDuration(this.MaxTtl, 'cache.maxTtl');
     // Never left: a request that is finished during the shutdown must still drop its tags in a shared store.
     this.Messages.subscribe(
-      ({ tags }) => this.apply(stampBumps(tags)),
+      ({ tags }) => this.apply(tags),
       () => void this.clearLocal(),
     );
     await super.resolve();
@@ -109,10 +108,12 @@ export class CacheService extends BusMember implements CacheHost {
   }
 
   /** Applies bumps to the store of every configured cache, also one this process never used. Never throws. */
-  public async apply(bumps: readonly TagBump[]): Promise<void> {
-    if (bumps.length === 0) return;
+  public async apply(tags: readonly string[]): Promise<void> {
+    if (tags.length === 0) return;
+    // A transport may join messages, so one tag can come many times.
+    const distinct = [...new Set(tags)];
     // A shared store must hear a process that only writes, so the caches it opened are not enough.
-    await Promise.all(Object.keys(this.Configured).map((name) => this.named(name).applyBumps(bumps)));
+    await Promise.all(Object.keys(this.Configured).map((name) => this.named(name).applyBumps(distinct)));
   }
 
   /** Drops what every cache holds in this process's memory: messages of the bus may have been lost. */

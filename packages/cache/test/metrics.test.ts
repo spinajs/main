@@ -9,7 +9,7 @@ import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
-import type { CacheReadOptions, CacheStoreRead, TagBump } from '../src/index.js';
+import type { CacheReadOptions, CacheStoreRead } from '../src/index.js';
 
 const seen: IPerfMetric[] = [];
 
@@ -32,9 +32,9 @@ class DownStore extends MemoryCacheStore {
     throw new Error('store down');
   }
 
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     DownStore.bumps += 1;
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 }
 
