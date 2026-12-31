@@ -1,6 +1,6 @@
 # Map an exception to an HTTP status of its own
 
-When no shipped class has the status you need (429, 503, 402), map your exception to a response class with `@HandleException` from `@spinajs/http`. The same call changes the status of a class you did not write.
+When no shipped exception has the status you need (429, 503, 402), map your own to a response class with `@HandleException` from `@spinajs/http`. The same call changes the status of a class you did not write.
 
 ## When to use
 
@@ -16,13 +16,13 @@ When no shipped class has the status you need (429, 503, 402), map your exceptio
 ## Steps
 
 1. Declare the exception. List the fields the response needs in `static problemFields`, so they reach the problem body.
-2. Pick a response class with the status: a shipped one (`TooManyRequests`, `Conflict`, `NotFound`, ...) or your own subclass of `Response` or `BadRequestResponse` with `_errorCode` and `_template`.
+2. Pick a response class with the status: a shipped one (`TooManyRequests`, `ServiceUnavailable`, `Conflict`, ...) or your own subclass of `Response` or `BadRequestResponse` with `_errorCode` and `_template`.
 3. Decorate the response class with `@HandleException(YourException)`, or call `HandleException(YourException)(ResponseClass)` for a response class you do not own.
 4. Import the module from your app entry.
 
 ```ts sample
 import { Exception } from '@spinajs/exceptions';
-import { BadRequestResponse, HandleException, HTTP_STATUS_CODE, ProblemDetails, TooManyRequests } from '@spinajs/http';
+import { HandleException, ProblemDetails, ServiceUnavailable, TooManyRequests } from '@spinajs/http';
 
 export class ExportQuotaExceeded extends Exception {
   static readonly problemFields = ['retryAfterSeconds'];
@@ -43,11 +43,7 @@ export class ExportQuotaResponse extends TooManyRequests<ProblemDetails> {
 export class SearchIndexUnavailable extends Exception {}
 export class MailRelayUnavailable extends Exception {}
 
-@HandleException([SearchIndexUnavailable, MailRelayUnavailable])
-export class ServiceUnavailableResponse extends BadRequestResponse {
-  protected _errorCode = HTTP_STATUS_CODE.SERVICE_UNAVAILABLE;
-  protected _template = 'serverError.pug';
-}
+HandleException([SearchIndexUnavailable, MailRelayUnavailable])(ServiceUnavailable);
 
 const exportsToday = new Map<number, number>();
 
@@ -67,6 +63,7 @@ export function startExport(userId: number): void {
 - On an error, the handler walks from the exception's class up its chain and takes the first mapped name. An exact entry beats an inherited one.
 - It builds the problem body, then runs `new ResponseClass(problem)`. The response gets no options, so headers come from the body (as above) or from the response class itself.
 - `TooManyRequests` turns its `retryAfterSeconds` option into `Retry-After`, rounded up; a value that is not a finite number adds no header.
+- The OpenAPI document does not see a mapping made with the call form, so it lists the 503 of an action only when the action's JSDoc has `@response 503`.
 
 See [HTTP error mapping](../03-http-error-mapping.md) and [Error handling](../../http/11-error-handling.md).
 
@@ -93,7 +90,7 @@ See [HTTP error mapping](../03-http-error-mapping.md) and [Error handling](../..
 - **A module that is never imported registers nothing.** The exception then answers 500 and logs that its type has no assigned response.
 - **Prefer a subclass over a mapping.** When a shipped class already has the right status, `class InvoiceLocked extends Forbidden {}` needs no mapping at all; see [Name your failures with domain exceptions](02-domain-exceptions.md).
 - **Two classes with one name share one entry.** Mapping your `Timeout` also maps every other package's `Timeout`.
-- **A subclass of `ServerError` counts as a server error.** In production its body has a generic `detail` and no `code`. Extend `BadRequestResponse` or `Response` for a 5xx that should keep its message, as `ServiceUnavailableResponse` does above.
+- **A subclass of `ServerError` counts as a server error.** In production its body has a generic `detail` and no `code`. Extend `BadRequestResponse` or `Response` for a 5xx that should keep its message, or use `ServiceUnavailable`, which keeps it.
 
 ## See also
 

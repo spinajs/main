@@ -28,9 +28,6 @@
     },
     {
       "path": "../email-verification/tsconfig.build.json"
-    },
-    {
-      "path": "../util/tsconfig.build.json"
     }
   ]
 }

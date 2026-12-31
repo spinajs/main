@@ -1,6 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
+import * as sinon from 'sinon';
 import { DI, IContainer } from '@spinajs/di';
+import { InternalLogger } from '@spinajs/internal-logger';
 import { Configuration, ConfigurationSource, ConfigVarProtocol } from '@spinajs/configuration-common';
 
 import { InvalidConfiguration } from '../src/exception.js';
@@ -97,6 +99,20 @@ describe('protocol values of a configuration', () => {
       expect(refusal.message).to.include('app1.b').and.include('app1.list.0.d').and.include('store://');
       expect(refusal.message).to.not.include('b-ref').and.not.include('d-ref');
       expect(asked, 'the walk goes on after the first failure').to.include('c');
+    });
+
+    it('are logged with the error and the reference up to its options', async () => {
+      const error = sinon.stub(InternalLogger, 'error');
+      try {
+        await refusalOf(load({ app1: { a: 'store://prod/mail?stage=now&optional=false' } }));
+
+        expect(error.calledOnce).to.equal(true);
+        const entry = error.args[0][0] as unknown as { error: Error };
+        expect(entry).to.include({ key: 'app1.a', protocol: 'store://', value: 'store://prod/mail' });
+        expect(entry.error.message).to.equal('the store is not available');
+      } finally {
+        error.restore();
+      }
     });
 
     it('refuse a reload, which keeps the values it had', async () => {
