@@ -64,7 +64,7 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 `DefaultKeyRegistry` wraps its `KeyStore` in a `CachedKeyStore` unless `authn.keys.cache.ttlSeconds` is `0`:
 
 1. `get` (behind `byId`) keeps a found key in memory for `ttlSeconds` (10 s). An unknown kid is not cached, so a key registered right after a miss is found at once.
-2. `insert`, `revoke` and `touch` through the store evict that kid.
+2. `insert`, `revoke` and `touch` through the store evict that kid. Do not read a key with `byId` inside the transaction that registers it: the read caches it, and after a rollback this process accepts it for up to `ttlSeconds`.
 3. `revoke` also publishes `{ kind: 'key', id: kid }` on the `CredentialChangeBus`, also when the key was already revoked. Inside your own transaction on the key table's connection, the publish, and a second eviction of the kid, happen after that transaction commits; a revoke that rolls back publishes nothing. If the publish fails after the commit (it is logged), or the process stops between the commit and the publish, other processes accept the key until their cache entry expires: at most `authn.keys.cache.ttlSeconds`. The revocation itself stays committed, and `revoke` still answers `true`. Every change the bus delivers evicts: `{ kind: 'key' }` that kid, `{ kind: 'identity' }` every key of that owner, `{ kind: 'all' }` every key.
 4. A read that an eviction overtook stores nothing.
 
