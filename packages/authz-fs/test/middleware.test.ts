@@ -114,6 +114,22 @@ describe('authz-fs AuthzFsMiddleware: checks', function () {
     expect(s.authz.keys()).to.deep.equal(['fs:read file:mw-up:docs/a.txt', 'fs:delete file:mw-up:docs/a.txt', 'fs:write file:mw-up:moved.txt']);
   });
 
+  it('asks for a folder as a dir ref when rm, copy, move, rename or zip names one', async () => {
+    const up = s.local('mw-up', { ...FILES, 'into/c.txt': 'C' });
+    const asked = async (action: () => Promise<unknown>): Promise<string[]> => {
+      s.authz.calls.length = 0;
+      await action();
+      return s.authz.keys();
+    };
+    expect(await asked(() => up.copy('docs', 'copied'))).to.deep.equal(['fs:read dir:mw-up:docs', 'fs:write file:mw-up:copied']);
+    expect(await asked(() => up.copy('docs', 'into'))).to.deep.equal(['fs:read dir:mw-up:docs', 'fs:write dir:mw-up:into']);
+    expect(await asked(() => up.zip(['docs', 'docs/a.txt'], up, 'docs.zip'))).to.deep.equal(['fs:read dir:mw-up:docs', 'fs:read file:mw-up:docs/a.txt', 'fs:write file:mw-up:docs.zip']);
+    expect(await asked(() => up.move('docs', 'moved'))).to.deep.equal(['fs:read dir:mw-up:docs', 'fs:delete dir:mw-up:docs', 'fs:write file:mw-up:moved']);
+    expect(await asked(() => up.rename('moved', 'renamed'))).to.deep.equal(['fs:read dir:mw-up:moved', 'fs:delete dir:mw-up:moved', 'fs:write file:mw-up:renamed']);
+    expect(await asked(() => up.rm('renamed'))).to.deep.equal(['fs:delete dir:mw-up:renamed']);
+    expect(s.authz.calls[0].subject).to.deep.equal({ id: 'mw-up:renamed', type: 'dir', fs: 'mw-up', path: 'renamed' });
+  });
+
   it('each target is checked with the config of its own filesystem: off is not checked, audit warns', async () => {
     const up = s.local('mw-up', FILES);
     s.authz.allow = (permission) => permission !== 'fs:write';
