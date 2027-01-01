@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import { ALL_CREDENTIALS_TAG } from '@spinajs/authn/contracts';
 import type { KeyRecord } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
+import { Log, LogTarget } from '@spinajs/log';
+import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { CachedKeyStore } from '../src/registry/cache.js';
 import { MemoryKeyStore } from '../src/registry/index.js';
+import { bootSqlite } from './db.js';
 import { keysApp } from './support/keys-app.js';
 
 const KEY: KeyRecord = {
@@ -31,6 +35,16 @@ class HeldKeyStore extends MemoryKeyStore {
       await this.hold;
     }
     return super.get(kid);
+  }
+}
+
+@NewInstance()
+@Injectable('KeyBusRecorder')
+class Recorder extends LogTarget<ICommonTargetOptions> {
+  public readonly entries: ILogEntry[] = [];
+
+  public write(entry: ILogEntry): void {
+    this.entries.push(entry);
   }
 }
 
@@ -62,15 +76,20 @@ describe('the key cache on the message bus', () => {
   });
 
   it('a revoke that the transport refuses holds here, and is logged', async () => {
+    await bootSqlite();
     const p = await processes();
     p.wire.down = true;
-    const logged: unknown[] = [];
-    Object.defineProperty(p.here, 'Log', { value: { error: (fields: { kid: unknown }) => logged.push(fields.kid) } });
+    const log = DI.resolve(Log, ['authn-keys']);
+    const recorder = log.addTarget({ name: 'KeyBus', type: 'KeyBusRecorder' }, { level: 'error' }) as Recorder;
 
     assert.strictEqual(await p.revoke(), true);
+    await log.removeTarget('KeyBus');
 
     assert.deepStrictEqual(await p.revoked(), [true, false]);
-    assert.deepStrictEqual(logged, [KEY.kid]);
+    assert.deepStrictEqual(
+      recorder.entries.map(({ Variables }) => Variables.kid),
+      [KEY.kid],
+    );
   });
 
   it('a revoke after the bus is disposed holds here', async () => {
@@ -90,6 +109,22 @@ describe('the key cache on the message bus', () => {
     p.wire.gaps.emit();
 
     assert.deepStrictEqual(await p.revoked(), [true, true]);
+  });
+
+  it('drops what it cached before the process could listen', async () => {
+    const store = new MemoryKeyStore();
+    await store.insert(KEY);
+    const late = new ProcessBus(new FakeTransport(new FakeWire(), 1));
+    const cache = new CachedKeyStore(store, { ttlSeconds: 10, maxEntries: 100 }, late);
+    await cache.get(KEY.kid);
+    await store.revoke(KEY.owner, KEY.kid, new Date(1000));
+    assert.strictEqual((await cache.get(KEY.kid))?.revokedAt, undefined, 'served from the cache');
+
+    await late.live();
+
+    assert.deepStrictEqual((await cache.get(KEY.kid))?.revokedAt, new Date(1000));
+    await cache.dispose();
+    await late.dispose();
   });
 
   it('authn:all empties it, and a read that started before stores nothing; a tag of another package does neither', async () => {

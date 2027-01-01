@@ -2,6 +2,7 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnEventListener, KeyRegistry } from '@spinajs/authn/contracts';
+import { MessageBus } from '@spinajs/message-bus';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import type { JwsVerifier, NonceStore, AuthnContext, KeyChallenge, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
@@ -291,8 +292,18 @@ describe('DefaultKeyRegistry', () => {
     const app = await keysApp({ keys: { assertion: { audience: AUD } } }, { nonces, listeners: [events] });
     const registry = await app.container.resolve(KeyRegistry);
     assert.strictEqual(registry, app.registry);
-    assert.ok((await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx())).ok);
+    const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx());
+    assert.ok(r.ok);
     assert.strictEqual(events.all().length, 1, 'the registered sink got the event');
+
+    const heard: string[] = [];
+    const leave = (await app.resolve(MessageBus)).subscribe(
+      ({ tags }) => heard.push(...tags),
+      () => undefined,
+    );
+    assert.strictEqual(await registry.revoke(SVC, r.key.kid, new FakeClock().ctx()), true);
+    leave();
+    assert.deepStrictEqual(heard, [`authn:key:${r.key.kid}`], 'the injected bus got the revoke');
 
     type Wired = { Registry: KeyRegistry; Nonces: NonceStore; Verifier?: JwsVerifier };
     const httpsig = (await app.resolve(HttpSignatureStrategy)) as unknown as Wired;
