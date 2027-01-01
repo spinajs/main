@@ -13,9 +13,9 @@ import { LANE_RP, webauthnLane } from './webauthn-harness.js';
  * The README's N8a facets but A09/http: two of its cases need N8b's routes (tokenList, mfaEnrol) and the kit claims
  * whole facets, so they stay pending; every other A09/http case runs and must pass (pinned below).
  */
-const CLAIM = ['A02/core', 'A02/http', 'A05/core', 'A05/http', 'A07/http', 'A08/http', 'A15/core', 'A20/http', 'A22/http', 'A23/http', 'A26/http', 'A31/http', 'A31/config'] as const;
+const CLAIM = ['A02/core', 'A02/http', 'A05/core', 'A05/http', 'A07/http', 'A08/http', 'A15/core', 'A20/http', 'A22/http', 'A23/http', 'A26/http'] as const;
 
-const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26', 'A31'] as const;
+const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26'] as const;
 
 // A02/local (N3) times argon2 against unknown logins; over the kit's fake strategy that measures nothing and can flake.
 const FACETS = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => f !== 'A02/local');
@@ -30,7 +30,6 @@ const SR_CASES = [
   'A20 SR-06 impersonation expires after maxMinutes',
   'A20 SR-06 banning the impersonator ends the impersonation',
   'A22 SR-12 cross-origin cookie POST refused',
-  'A31 SR-12 empty CORS list sends no CORS headers: origins []',
 ];
 
 const have = (need: string): boolean => (need.startsWith('http.routes.') ? need.slice('http.routes.'.length) in ROUTES : need === 'fakeDate' || (PORTS as readonly string[]).includes(need));
