@@ -55,7 +55,7 @@ function refreshPage(target: string, cookies: ICookie[] = []): Response {
   return new BufferResponse(Buffer.from(html), 'text/html; charset=utf-8', answering(cookies));
 }
 
-/** Says nothing about why: an unknown provider, no IdentityStore or no such link. */
+/** Says nothing about why: an unknown provider or no such link. */
 const notFound = (): Response => new NotFound(null, answering());
 const refusedLink = (): Response => new ForbiddenResponse({ error: { code: 'E_LINK_REFUSED' } }, answering());
 /** No redirect URI without an origin: the client's Host (or its trusted proxy's X-Forwarded-Host) is malformed. */
