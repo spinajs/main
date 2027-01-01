@@ -615,7 +615,7 @@
   },
   "packages/authn-token/test/v3/cli.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/authn-token/test/v3/config-schema.test.ts": {
