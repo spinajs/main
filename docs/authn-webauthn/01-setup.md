@@ -26,8 +26,8 @@ Registered strategies and steps never run until the configuration lists them.
 | `userVerification` | `'preferred'` | Asked of the authenticator. Only `'required'` refuses an assertion without user verification. |
 | `challengeTtlSeconds` | `300` | How long a challenge stays usable (1 to 3600). |
 | `recoveryCodes` | `10` | Recovery codes issued when the second factor is confirmed (0 to 100). |
-| `challenges.maxRows` | `100000` | Challenges kept for anonymous passkey logins (1 to 16000000). Past it `WebAuthnPasskeyService.challenge` throws `PasskeyChallengesFull` and the route answers 503. Registration and MFA challenges are not capped. |
+| `challenges.maxRows` | `100000` | Stored challenges past which `POST /auth/passkeys/challenge` answers 503, for a login and for a second factor (1 to 16000000). `WebAuthnPasskeyService.challenge` throws `PasskeyChallengesFull` then. Registration options and `WebAuthnMfaStep.challenge` are not capped. |
 
 ## Assurance (D7)
 
-A passkey proves possession of the authenticator, and with user verification (PIN or biometrics) also something the user knows or is. So a passkey login with user verification yields `assurance: 'aal2'`, and one without it `aal1`. `PasskeyStrategy` reports the value in `StrategyOutcome.assurance`; `DefaultAuthnService` writes it into the session facts. The default MFA policy asks no further step for a passkey login (its method is `webauthn`, not `password`).
+A passkey proves possession of the authenticator, and with user verification (PIN or biometrics) also something the user knows or is. So a passkey login with user verification yields `assurance: 'aal2'`, and one without it `aal1`. `PasskeyStrategy` reports the value in `StrategyOutcome.assurance`, and with user verification the time in `mfaAt`; `DefaultAuthnService` writes both into the session facts. So a verified passkey login also passes the [`FreshMfa` policy](../authn-http/05-policies.md#a-recent-second-factor) while it is recent. The default MFA policy asks no further step for a passkey login (its method is `webauthn`, not `password`).

@@ -8,6 +8,7 @@ const CONFIGURATION_SCHEMA = {
   properties: {
     connection: { type: 'string', default: 'default' },
     table: { type: 'string', default: 'configuration' },
+    fileWins: { type: 'array', items: { type: 'string', minLength: 1 }, default: [] },
   },
 };
 

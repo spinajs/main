@@ -111,14 +111,15 @@ if (row && (row.lastStep === null || row.lastStep < timeStep)) {
 ### Unit-test an enrolment against the memory store
 
 ```ts sample
-import { MemoryMfaSecretStore, TotpMfaStep, mfaKeyRingFrom } from '@spinajs/authn-totp';
+import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { randomBytes } from 'node:crypto';
 
 export async function enrolTestUser(): Promise<{ store: MemoryMfaSecretStore; provisioning: string }> {
   const store = new MemoryMfaSecretStore();
   const step = new TotpMfaStep({
     store,
-    keys: mfaKeyRingFrom({ secret: randomBytes(32).toString('hex') }),
+    keys: cipherKeyRingFrom({ secret: randomBytes(32).toString('hex') }, 'authn.mfa.encryptionKey'),
     options: { issuer: 'Acme Test', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 },
     identities: null,
   });
