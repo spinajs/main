@@ -13,7 +13,7 @@ runAuthnBehaviour(['A02', 'A03', 'A04', 'A11', 'A30'], localHarness, {
 ```
 
 Call it at the top level of a mocha spec file (`mocha` is a peer dependency;
-the kit uses the `describe`, `it` and `after` globals).
+the kit uses the `describe` and `it` globals).
 
 ### Harness factory
 
@@ -43,17 +43,11 @@ the kit uses the `describe`, `it` and `after` globals).
   (ports, `fakeDate`, `mfa.recovery`, `http.routes.<name>`).
 - A case whose needs your harness lacks (or whose config throws
   `UnsupportedConfig`) is **pending**: its title gets
-  ` [pending: missing <needs>]`, and one line per pending case is printed
-  after the suite (`authn-testing pending: <case> → <needs>`;
-  `AUTHN_TESTING_SUMMARY=off` silences it). Never a silent pass.
+  ` [pending: missing <needs>]`. Never a silent pass.
 - `claim`: facets (or whole rule ids) your lane owns. A claimed case with a
   missing need or an unsupported config **fails**, naming what is missing.
 - `facets`: register only these facets. Unknown ids, A28/A29, duplicates
   and claims/facets outside the given ids throw at registration.
-- A requested rule whose cases are not written yet (listed in
-  `PENDING_TRANSCRIPTION`) shows one case `<id> [pending: not transcribed
-  yet (PENDING_TRANSCRIPTION)]`; when you claim the rule or one of its
-  facets, that case fails instead. Nothing is silent.
 - `timeoutMs` raises every case to at least that value (timing cases set
   600 s themselves; lanes with slow hashing raise them here, see
   `timingTimeoutMs`).

@@ -102,7 +102,7 @@ function badgeSubject(): StrategySubject {
 runStrategyConformance(badgeSubject, { title: 'BadgeStrategy conformance' });
 ```
 
-The run prints nine cases titled `conformance: <case>`. One of them, the account and account-ip key check, applies to per-request strategies only: for this interactive one it shows as pending in its title and in the summary after the suite, never as a silent pass.
+The run prints nine cases titled `conformance: <case>`. One of them, the account and account-ip key check, applies to per-request strategies only: for this interactive one it shows as pending in its title, never as a silent pass.
 
 ## How it works
 

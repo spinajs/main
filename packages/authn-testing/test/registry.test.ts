@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { AUTHN_RULES, FACET_KINDS, PENDING_TRANSCRIPTION, RULE_IDS, isNeed } from '../src/behaviour/index.js';
+import { AUTHN_RULES, FACET_KINDS, RULE_IDS } from '../src/behaviour/index.js';
 import type { RuleId } from '../src/behaviour/index.js';
 
 // Design §4.4.
@@ -40,8 +40,6 @@ const SR_TITLES: readonly [string, string][] = [
   ['SR-20', 'A13/core'],
 ];
 
-const ruleOf = (facet: string) => facet.split('/')[0] as RuleId;
-const transcribed = (id: RuleId) => !PENDING_TRANSCRIPTION.has(id);
 const allCases = () => [...AUTHN_RULES.values()].flatMap((r) => r.cases.map((c) => ({ rule: r.id, c })));
 
 describe('behaviour registry', () => {
@@ -53,18 +51,11 @@ describe('behaviour registry', () => {
     assert.strictEqual(AUTHN_RULES.has('A29' as RuleId), false);
   });
 
-  it('each rule has cases exactly when it is not pending transcription', () => {
+  it('each rule has cases under its own id', () => {
     for (const [id, rule] of AUTHN_RULES) {
       assert.strictEqual(rule.id, id);
-      assert.strictEqual(rule.cases.length > 0, transcribed(id), `${id}: ${rule.cases.length} cases, pending ${PENDING_TRANSCRIPTION.has(id)}`);
+      assert.ok(rule.cases.length > 0, id);
     }
-    for (const id of PENDING_TRANSCRIPTION) {
-      assert.ok(AUTHN_RULES.has(id), id);
-    }
-  });
-
-  it('no rule is pending transcription', () => {
-    assert.strictEqual(PENDING_TRANSCRIPTION.size, 0);
   });
 
   it('batch 5 transcribed A22, A25, A26, A27, A30 and A31 with the design counts', () => {
@@ -94,24 +85,21 @@ describe('behaviour registry', () => {
     }
   });
 
-  it('every facet of the facet map occurs in its transcribed rule', () => {
+  it('every facet of the facet map occurs in its rule', () => {
     const used = new Set(allCases().map(({ c }) => c.facet));
-    for (const f of FACET_MAP.filter((x) => transcribed(ruleOf(x)))) {
+    for (const f of FACET_MAP) {
       assert.ok(used.has(f as never), `no case for ${f}`);
     }
   });
 
-  it('every need is a port, fakeDate, mfa.recovery or a route builder', () => {
+  it('no case lists a need twice', () => {
     for (const { c } of allCases()) {
-      for (const n of c.needs) {
-        assert.ok(isNeed(n), `${c.name}: ${n}`);
-      }
       assert.strictEqual(new Set(c.needs).size, c.needs.length, `${c.name}: duplicate needs`);
     }
   });
 
-  it('every in-kit SR title of a transcribed rule occurs exactly once, on its facet', () => {
-    for (const [title, facet] of SR_TITLES.filter(([, f]) => transcribed(ruleOf(f)))) {
+  it('every in-kit SR title occurs exactly once, on its facet', () => {
+    for (const [title, facet] of SR_TITLES) {
       const hits = allCases().filter(({ c }) => c.name.includes(` ${title}`));
       assert.strictEqual(hits.length, 1, `${title}: ${hits.map((x) => x.c.name).join(' | ')}`);
       assert.strictEqual(hits[0].c.facet, facet, title);

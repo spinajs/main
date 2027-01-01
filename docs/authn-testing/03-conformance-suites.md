@@ -19,11 +19,11 @@ The last four rows are the [direct store runners](#direct-store-and-service-runn
 
 ## How it works
 
-1. Call the suite at the top level of a spec file, or inside a `describe`. It registers mocha tests through the `describe`, `it` and `after` globals.
+1. Call the suite at the top level of a spec file, or inside a `describe`. It registers mocha tests through the `describe` and `it` globals.
 2. For each case the suite starts a fresh `FakeClock`, installed on `Date` unless you pass `fakeDate: false`.
 3. It calls your factory with `{ clock }` (strategy, identity) or a `HarnessContext` (store wrappers), and runs the case against what it returns.
 4. It calls `dispose()` on the subject or harness once, on every exit path, bounded to 5 s, then uninstalls the clock. A dispose error fails the case; it never hides the case's own error.
-5. A case that does not apply to your subject is marked pending in its title and in a summary printed after the suite. It never passes silently.
+5. A case that does not apply to your subject is marked pending in its title. It never passes silently.
 
 The store wrappers run the [behaviour rules](05-behaviour-rules.md) of their facets with every facet claimed: a port your harness lacks, or config it throws `UnsupportedConfig` for, **fails** the case instead of leaving it pending.
 
@@ -144,7 +144,7 @@ describe('OrmKeyStore conformance', function () {
 | Strategy subject | none; your factory | none | none | Implement `StrategySubject` per strategy |
 | Identity subject | none; your factory | none | none | Implement `IdentitySubject` over your stores |
 | Store harness | none; your factory | none | none | Return the `Harness` ports listed above |
-| Test API | the mocha globals | `describe`, `it`, `after` | none | Pass `bdd` to collect the cases without mocha; the kit's own tests do that |
+| Test API | the mocha globals | `describe`, `it` | none | Pass `bdd` to collect the cases without mocha; the kit's own tests do that |
 
 ## Important behaviour
 

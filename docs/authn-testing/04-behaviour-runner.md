@@ -13,7 +13,6 @@
 7. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
 8. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `prepared`, `jar()`).
 9. On every exit path it calls `harness.dispose()` and the prepared resource's `close()`, each bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
-10. After the suite it prints one line per pending case: `authn-testing pending: <case> → <reason>`.
 
 ```mermaid
 sequenceDiagram
@@ -167,7 +166,7 @@ Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.
-- Unclaimed cases you cannot serve go pending, visible in the title and in the summary.
+- Unclaimed cases you cannot serve go pending, visible in the title.
 
 ## Configuration
 
@@ -219,7 +218,6 @@ The defaults of `authn.throttle` are those of `@spinajs/authn`: see [Throttling]
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `AUTHN_TESTING_SUMMARY` | string | unset | `off` | `off` silences the pending summary printed after a suite |
 | `AUTHN_TESTING_TIMING_FLOOR_MS` | number | `2` under CI, else `0.5` | non-negative number | Noise floor of the timing comparison |
 | `AUTHN_TESTING_TIMING_RETRIES` | integer | `4` under CI, else `2` | non-negative integer | Extra attempts of a timing comparison |
 | `CI` | string | unset | any; `0` and `false` count as off | Switches the timing defaults above |
@@ -313,7 +311,7 @@ runAuthnBehaviour(['A02', 'A05', 'A06', 'A09'], harness, {
 });
 ```
 
-Cases needing ports it lacks (`attributed`, `http`, `external`) or config it does not apply go pending here and are listed after the suite.
+Cases needing ports it lacks (`attributed`, `http`, `external`) or config it does not apply go pending here.
 
 ### Run one case yourself
 
@@ -328,9 +326,8 @@ assert.equal((await settleCase(planned, brokenHarness)).status, 'failed');
 ## Important behaviour
 
 - Validation errors throw while mocha loads the spec file, not inside a test.
-- A pending case is never a pass: its title carries the reason and the summary repeats it. Claim the facets you own so a missing port fails instead.
-- `PENDING_TRANSCRIPTION` lists rules registered without cases; it is empty, so every rule A01 to A38 (no A28 or A29) has its cases. A requested rule in that set shows one pending case, or one failing case when claimed.
-- `runAuthnBehaviour` uses the mocha globals `describe`, `it` and `after`. Call it at the top level of a spec file, or inside a `describe`, never inside an `it`.
+- A pending case is never a pass: its title carries the reason. Claim the facets you own so a missing port fails instead.
+- `runAuthnBehaviour` uses the mocha globals `describe` and `it`. Call it at the top level of a spec file, or inside a `describe`, never inside an `it`.
 - The case clock fakes `Date` for the whole process while the case runs, not only for the code behind the harness.
 
 ## Best practices

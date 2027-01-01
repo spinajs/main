@@ -4,7 +4,6 @@ import type { FakeClock } from '../fakes/clock.js';
 import type { EventsPort } from '../harness/ports.js';
 import { assertSameTiming } from '../helpers/timing.js';
 import type { TimedSource, TimingOptions } from '../helpers/timing.js';
-import { PendingLog } from '../behaviour/runner.js';
 import type { BddApi, TestThis } from '../behaviour/types.js';
 import { bddOf, caseTimeout, pending, withSubject } from './run.js';
 
@@ -50,7 +49,6 @@ async function credentialsOf(s: StrategySubject): Promise<Credentials[]> {
 
 export function runStrategyConformance(factory: StrategySubjectFactory, opts: StrategyConformanceOptions = {}): void {
   const bdd = bddOf(opts.bdd);
-  const log = new PendingLog();
   const kase = (title: string, body: (s: StrategySubject, ctx: AuthnContext, t: TestThis) => Promise<void>, timeoutMs?: number) =>
     bdd.it(`conformance: ${title}`, async function (this: TestThis) {
       const deadline = caseTimeout(this, timeoutMs);
@@ -118,7 +116,7 @@ export function runStrategyConformance(factory: StrategySubjectFactory, opts: St
 
     kase('a non-interactive strategy returns account and account-ip keys from a stable id', async (s, ctx, t) => {
       if (s.strategy.interactive) {
-        pending(t, 'n/a for interactive strategies', log);
+        pending(t, 'n/a for interactive strategies');
       }
       const keys = s.strategy.throttleKeys(await s.valid(), ctx);
       const kinds = keys.map((k) => k.kind);
@@ -133,10 +131,10 @@ export function runStrategyConformance(factory: StrategySubjectFactory, opts: St
       async (s, ctx, t) => {
         const unknown = s.unknown?.bind(s);
         if (!unknown) {
-          pending(t, 'n/a without unknown()', log);
+          pending(t, 'n/a without unknown()');
         }
         if (opts.timing === false) {
-          pending(t, 'timing off', log);
+          pending(t, 'timing off');
         }
         const source = (gen: () => Promise<Credentials>): TimedSource => ({
           prepare: async (count) => {
@@ -155,6 +153,5 @@ export function runStrategyConformance(factory: StrategySubjectFactory, opts: St
       },
       opts.timeoutMs ?? TIMING_CASE_TIMEOUT_MS,
     );
-    log.register(bdd);
   });
 }
