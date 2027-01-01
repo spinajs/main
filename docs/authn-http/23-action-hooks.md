@@ -23,7 +23,7 @@ In the tables below, 403 `{ code }` stands for that `action_refused` body.
 | `authn.code.request` | `POST /auth/code/request` | `login`, `ctx` | none | `CodeRequestResult` | the same 202 `{ Ok: true }`; no mail | `code.request` failure, `data: { via: 'login' }` |
 | `authn.request` | every request, in `AuthnMiddleware`, when `authn.http.hooks.request` is `true` | `principal` (`null` for anonymous), `method`, `path` (without the query string), `ip?` | none | `void` | 403 `{ code }` | `request.refuse` failure |
 
-The input types are exported from `@spinajs/authn-http`: `LogoutInput`, `SessionsRevokeInput`, `RoleSwitchInput`, `CredentialAdminInput`, `RegistrationInput`, `CodeRequestInput`, `RequestInput`, and the output type `RegistrationOutput`. `authn.admin.credentials` and `CredentialAdminInput` are declared by `@spinajs/authn/hooks`; authn-http re-exports the type.
+The input types are exported from `@spinajs/authn-http`: `LogoutInput`, `SessionsRevokeInput`, `CredentialAdminInput`, `RegistrationInput`, `CodeRequestInput`, `RequestInput`, and the output type `RegistrationOutput`. `authn.admin.credentials` and `CredentialAdminInput` are declared by `@spinajs/authn/hooks`; authn-http re-exports the type. `authn.role.switch` and `RoleSwitchInput` are declared by `@spinajs/authn/hooks` too.
 
 ## Hooks authn-http ships
 

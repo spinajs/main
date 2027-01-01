@@ -35,12 +35,6 @@ export interface SessionsRevokeInput {
   readonly ctx: AuthnContext;
 }
 
-export interface RoleSwitchInput {
-  readonly session: Session;
-  readonly role: string;
-  readonly ctx: AuthnContext;
-}
-
 /** Opt-in (`authn.http.hooks.request`): runs on every request once the principal is resolved. */
 export interface RequestInput {
   readonly principal: Principal | null;
@@ -56,7 +50,6 @@ declare module '@spinajs/hooks' {
     'authn.logout': { input: LogoutInput; output: void };
     /** The number of sessions ended. */
     'authn.sessions.revoke': { input: SessionsRevokeInput; output: number };
-    'authn.role.switch': { input: RoleSwitchInput; output: Principal };
     'authn.request': { input: RequestInput; output: void };
   }
 }
