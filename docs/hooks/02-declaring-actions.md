@@ -54,7 +54,7 @@ Hooks.run(action, input, impl, { mutable, refusable, output, onRefused })
 | Error | Meaning | Fields |
 | --- | --- | --- |
 | `ActionRefused` | A `before` hook called `ctx.refuse`. | `action`, `code`, `message` |
-| `ActionHookFailed` | A `before` hook threw something else, timed out, or the run passed `hooks.maxDepth`. | `action`, `hook` (class name; for `'depth'`, the first matching hook), `reason`: `'error'`, `'timeout'` or `'depth'` |
+| `ActionHookFailed` | A `before` hook threw something else, timed out, or the run passed `hooks.maxDepth`. | `action`, `code` (always `hook_error`), `hook` (class name; for `'depth'`, the first matching hook), `reason`: `'error'`, `'timeout'` or `'depth'` |
 
 Pass `onRefused` to handle both in one place: record the refusal, then return your answer or throw the error on.
 
@@ -70,7 +70,7 @@ await this.Hooks.run('orders.create', input, (merged) => this.insert(merged), {
 
 - `onRefused` is called only for this action's own `before` hooks. An error of `impl`, the refusal of an action that `impl` runs included, passes it by. It is never called with `refusable: false`.
 - With a `catch` around `run()` instead, compare `e.action` with your own action's name when `impl` runs other actions: a refusal of a nested action passes through the same `catch`.
-- Unmapped, both answer 500 when they reach `@spinajs/http`, which has no response for either class.
+- Unmapped, both answer 500 when they reach `@spinajs/http`, which has no response for either class; outside production the problem body holds the `code`.
 - Map a refusal to a failure the caller already handles.
 - Where the action answers the same for every account (a reset request, say), answer the same when refused. Only the audit tells.
 - Audit the real reason: `hook:<code>` for a refusal, `hook_error` for `ActionHookFailed`.
@@ -144,7 +144,7 @@ Only `note` is mutable, so the `total` check before the hooks still holds afterw
 
 ## Important behaviour
 
-- Hooks get deep copies of plain data, frozen except under a mutable key, so a write in place never reaches the action or its caller. Freeze the value of a mutable key that hooks may only replace: it is passed as it is, and a write in place throws. A class instance inside the input or output is passed as it is and can be changed by reference: pass plain data where that matters.
+- Hooks get deep copies of plain data, frozen except under a mutable key, so a write in place never reaches the action or its caller. Freeze the value of a mutable key all the way down when hooks may only replace it: it is passed as it is, and a write in place throws. Frozen at the top only, it is passed as it is too, and a write into its nested data reaches the action. A class instance inside the input or output is passed as it is and can be changed by reference: pass plain data where that matters.
 - `impl` gets the value a hook left under a mutable key. Copy it when `impl` reads it again after an `await`: a hook that kept a reference can still write to it.
 - A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action). `hooks.maxDepth` limits only runs started from inside a hook.
 - Hook types are read when `Hooks` is first resolved and instances resolve on the first matching run, bounded by `hooks.timeoutMs`. A hook whose `actions` or `order` is invalid makes that resolve reject.

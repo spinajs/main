@@ -259,6 +259,7 @@ describe('DefaultHooks.run', function () {
         expect((e as ActionHookFailed).reason).to.eq('error');
         expect((e as ActionHookFailed).hook).to.eq(failing.constructor.name);
         expect((e as ActionHookFailed).action).to.eq('run.account');
+        expect((e as ActionHookFailed).code).to.eq('hook_error');
         expect(impl.called).to.be.false;
         expect(seen).to.deep.eq([]);
       }

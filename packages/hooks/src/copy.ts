@@ -4,7 +4,8 @@ import { defineOwn, isObjectLike, isValidDate } from '@spinajs/util';
  * What a hook gets of `value`: plain objects, arrays, Dates, Maps and Sets are copied all the way down, so a write in
  * place reaches neither the action nor its caller; with `freeze` the write throws. A class instance (a model, a Buffer)
  * and a function are passed as they are, as a copy would lose the prototype. So is data that is frozen all the way down,
- * and without `freeze` any frozen object: its owner lets a hook replace it, not change it in place.
+ * and without `freeze` any frozen object, whose children are not looked at: freeze the value of a mutable key all the
+ * way down to let a hook replace it only.
  *
  * Not util's frozenCopy, which makes plain objects of class instances and Maps and cuts what is nested deeper than 16
  * levels, nor structuredClone, which loses prototypes and refuses a value that holds a function.
@@ -27,11 +28,14 @@ function copiedPlain(value: object, proto: object | null, freeze: boolean, seen:
   const copy = (Array.isArray(value) ? [] : Object.create(proto)) as object;
   seen.set(value, copy);
   let same = freeze && Object.isFrozen(value);
-  for (const [key, own] of Object.entries(value)) {
+  const copyOf = (own: unknown): unknown => {
     const theirs = copied(own, freeze, seen);
     same &&= theirs === own;
-    defineOwn(copy, key, theirs);
-  }
+    return theirs;
+  };
+  // defineOwn is for a `__proto__` key; on the elements of a long list it is slow
+  if (Array.isArray(copy)) for (const own of value as unknown[]) copy.push(copyOf(own));
+  else for (const [key, own] of Object.entries(value)) defineOwn(copy, key, copyOf(own));
   if (!same) return freeze ? Object.freeze(copy) : copy;
   seen.set(value, value);
   return value;
