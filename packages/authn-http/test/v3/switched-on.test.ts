@@ -14,12 +14,13 @@ interface Snapshot {
   AuthnPrincipalResolver: string[];
   ServerMiddleware: string[];
   RouteArgs: string[];
-  Controllers: string[];
   /** Every registry key of the root container with the names registered under it. */
   registry: [string, string[]][];
 }
 
 interface Run {
+  /** The files of this repository that importing the package root loads. */
+  files: string[];
   loaded: Snapshot;
   afterExplicitCall: Snapshot;
   orders: { AuthnMiddleware: number };
@@ -41,20 +42,29 @@ const BODY = `
     AuthnPrincipalResolver: names(di, pkg.AuthnPrincipalResolver),
     ServerMiddleware: names(di, http.ServerMiddleware),
     RouteArgs: ROUTE_ARGS.filter((n) => di.DI.RootContainer.hasRegistered(n)),
-    Controllers: names(di, http.BaseController),
     registry: [...di.DI.RootContainer.Registry.registry].map(([k, v]) => [k, v.map((x) => x.name)]),
   });
   const loaded = snap(di, http, contracts, pkg);
   const orders = { AuthnMiddleware: new pkg.AuthnMiddleware().Order };
   await pkg.registerAuthnHttpV3();
-  console.log(JSON.stringify({ loaded, afterExplicitCall: snap(di, http, contracts, pkg), orders, cliFiles }));
+  console.log(JSON.stringify({ loaded, afterExplicitCall: snap(di, http, contracts, pkg), orders, cliFiles, files }));
 `;
 
 const ESM = `
+  const { registerHooks } = await import('node:module');
+  const resolved = new Set();
+  registerHooks({
+    resolve(specifier, context, next) {
+      const found = next(specifier, context);
+      resolved.add(found.url);
+      return found;
+    },
+  });
   const di = await import('@spinajs/di');
   const http = await import('@spinajs/http');
   const contracts = await import('@spinajs/authn/contracts');
   const pkg = await import('@spinajs/authn-http');
+  const files = [...resolved].filter((url) => url.includes('/packages/'));
   const { readdirSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
@@ -134,9 +144,9 @@ describe('the authn layer is switched on when the package loads', function () {
       expect(r.orders).to.deep.eq({ AuthnMiddleware: 5 });
     });
 
-    it('no controller is registered by the import: the app scans src/v3/controllers', () => {
-      expect(r.loaded.Controllers.filter((name) => name.startsWith('Authn'))).to.deep.eq([]);
-      expect(r.afterExplicitCall.Controllers.filter((name) => name.startsWith('Authn'))).to.deep.eq([]);
+    it('the import loads no controller, which the app scans, no @spinajs/users and not the root of @spinajs/authn-totp', () => {
+      expect(r.files.some((url) => url.endsWith('/authn-http/lib/v3/register.js')), 'the files are collected').to.eq(true);
+      expect(r.files.filter((url) => /\/authn-http\/lib\/v3\/controllers\/|\/users\/lib\/|\/authn-totp\/lib\/index\.js$/.test(url))).to.deep.eq([]);
     });
   });
 
