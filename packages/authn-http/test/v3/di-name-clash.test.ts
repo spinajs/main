@@ -28,7 +28,7 @@ const body = ({ store, strategy }: Names) => `
   const STRATEGY = ${JSON.stringify(strategy)};
   class TestConfiguration extends cfgMod.Configuration {
     Config = {
-      authn: { session: { service: STORE, expiration: { service: STRATEGY, ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 } },
+      authn: { session: { allowMemoryStore: true, service: STORE, expiration: { service: STRATEGY, ttl: 30, maxLifetime: 480 }, pendingTtlSeconds: 300 } },
     };
     get RootConfig() { return this.Config; }
     get(path, defaultValue) {
