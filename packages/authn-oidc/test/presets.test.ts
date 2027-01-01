@@ -56,7 +56,7 @@ describe('authn-oidc presets', () => {
         const external = w.hook.calls[0][1];
         expect(external.subject).to.eq('sub-1');
         const preset = OIDC_PRESETS[id as keyof typeof OIDC_PRESETS];
-        expect(external.emailVerified).to.eq(false, 'the provider linking switch is off, so no email counts as verified');
+        expect(external.emailVerified).to.eq(preset.claims.emailVerified !== null);
         expect(Boolean((external.claims as { groups?: unknown }).groups)).to.eq(preset.claims.groups !== null);
       });
     });

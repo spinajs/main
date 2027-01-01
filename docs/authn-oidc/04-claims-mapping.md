@@ -75,7 +75,7 @@ corp: {
 ## Important behaviour
 
 - **The email and its flag come from the same document.** An ID token's `email_verified: true` never vouches for a different email in userinfo.
-- **The provider's switch gates the flag.** Without `linking.byVerifiedEmail` on the provider, `OidcStrategy` sets `emailVerified: false` before the core and the hooks see the subject. See [Identity linking](05-identity-linking.md).
+- **The flag is what the provider said.** The core and the hooks see it whatever the linking switches are; it links an account only with both `byVerifiedEmail` switches on. See [Identity linking](05-identity-linking.md).
 - **`groups` absent is not `[]`.** An unmapped or missing groups claim leaves `claims.groups` out. A hook must then leave memberships alone, not remove them all.
 - **`raw` holds claims, never tokens.** The access token and the ID token itself are not in the subject.
 - **Mutable subjects are refused at boot** (nOAuth): an email, UPN or username can be changed or reassigned at the IdP, so it never identifies an account.

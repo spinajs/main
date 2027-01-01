@@ -214,7 +214,7 @@ describe('authn-oidc login', () => {
       return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: w.idp.authorize(location, { claims }) } };
     };
 
-    it('throws what broke outside the login itself: the provider, its keys, or a store', async () => {
+    it('throws what broke outside the login itself: the provider or its keys', async () => {
       const down = await world();
       const c = await credentialsFor(down, { sub: 'kc-1' });
       down.idp.fail(down.idp.tokenUrl);
@@ -229,11 +229,6 @@ describe('authn-oidc login', () => {
       const unread = await credentialsFor(keys, { sub: 'kc-1' });
       keys.idp.fail(keys.idp.jwksUri);
       await rejects(keys.strategy.verify(unread, keys.ctx()), 'connection refused');
-
-      const links = await world();
-      const linked = await credentialsFor(links, { sub: 'kc-1' });
-      links.links.find = () => Promise.reject(new Error('links are gone'));
-      await rejects(links.strategy.verify(linked, links.ctx()), 'links are gone');
     });
 
     it('answers invalid_credentials for a code the provider refuses and for a token that fails a check', async () => {
@@ -262,40 +257,19 @@ describe('authn-oidc login', () => {
       }
     });
 
-    it('answers not_linked for an unlinked subject while the provider switches are off', async () => {
-      const w = await world({ linking: { jit: true, byVerifiedEmail: true } });
-      w.identities.add({ login: 'a@example.test', email: 'a@example.test' });
-      expect(await w.strategy.verify(await credentialsFor(w, { sub: 'new', email: 'a@example.test', email_verified: true }), w.ctx())).to.deep.eq({ ok: false, reason: 'not_linked' });
+    it("answers the subject with the provider's own verified flag and leaves the link to the core, whatever the switches", async () => {
+      for (const linking of [{}, { jit: true, byVerifiedEmail: true }]) {
+        const w = await world({ provider: { linking } });
+        const out = await w.strategy.verify(await credentialsFor(w, { sub: 'new', email: 'a@example.test', email_verified: true }), w.ctx());
+        expect(out).to.deep.include({ ok: true, method: 'oidc' });
+        expect(out.ok && out.external).to.deep.include({ subject: 'new', email: 'a@example.test', emailVerified: true });
+      }
     });
 
-    it('passes a linked subject, and the verified email only with the provider switch on', async () => {
-      const w = await world();
-      await w.links.link({ type: 'user', id: 'u-1' }, { provider: 'oidc:corp', subject: 'kc-1' });
-      const c = await credentialsFor(w, { sub: 'kc-1', email: 'a@example.test', email_verified: true });
-      const out = await w.strategy.verify(c, w.ctx());
-      expect(out).to.deep.include({ ok: true, method: 'oidc' });
-      expect(out.ok && out.external).to.deep.include({ subject: 'kc-1', emailVerified: false });
-    });
-
-    it("gives the core this provider's own linking switches, and none for another provider (K6)", async () => {
+    it("gives the core this provider's own linking switches, and none for another provider", async () => {
       const w = await world({ provider: { linking: { jit: true } }, linking: { jit: true, byVerifiedEmail: true } });
       expect(w.strategy.linkingFor({ provider: 'oidc:corp', subject: 's' })).to.deep.eq({ jit: true, byVerifiedEmail: false });
       expect(w.strategy.linkingFor({ provider: 'oidc:other', subject: 's' })).to.deep.eq({ jit: false, byVerifiedEmail: false });
-    });
-
-    it('passes an unlinked subject with the provider jit switch', async () => {
-      const w = await world({ provider: { linking: { jit: true } }, linking: { jit: true, byVerifiedEmail: false } });
-      const out = await w.strategy.verify(await credentialsFor(w, { sub: 'new' }), w.ctx());
-      expect(out.ok).to.eq(true);
-    });
-
-    it('with byVerifiedEmail and no jit, passes only a verified email that names an identity', async () => {
-      const w = await world({ provider: { linking: { byVerifiedEmail: true } }, linking: { jit: false, byVerifiedEmail: true } });
-      w.identities.add({ login: 'a@example.test', email: 'a@example.test' });
-      const ok = await w.strategy.verify(await credentialsFor(w, { sub: 'n1', email: 'a@example.test', email_verified: true }), w.ctx());
-      expect(ok.ok && ok.external?.emailVerified).to.eq(true);
-      expect(await w.strategy.verify(await credentialsFor(w, { sub: 'n2', email: 'b@example.test', email_verified: true }), w.ctx())).to.deep.eq({ ok: false, reason: 'not_linked' });
-      expect(await w.strategy.verify(await credentialsFor(w, { sub: 'n3', email: 'a@example.test', email_verified: 'true' }), w.ctx())).to.deep.eq({ ok: false, reason: 'not_linked' });
     });
 
     it('never runs a link flow as a login', async () => {

@@ -32,8 +32,8 @@ From `packages/authn-oidc`, one file or one test:
   shape tells an attacker which check failed. Test: "fails alike for an unknown provider". Two answers differ: 400
   `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
-- **`gate()` repeats the linking decision of the core on purpose**: the core applies the global switches, `gate()` adds
-  the provider's own. Test: "per-provider linking switches against the core (D5)".
+- **The core alone decides about a link**: it needs the global switch and the provider's own, which `linkingFor()`
+  answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core (D5)".
 - **An error message names the check or the config key, never a token, a code or a secret.** Messages of
   `options/options.ts` carry no configured value either.
 - **The env comes from `appEnvOf(config)`, not from `Configuration.Env`**, which falls back to development when none is

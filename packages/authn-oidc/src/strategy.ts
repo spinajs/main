@@ -1,6 +1,5 @@
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
-import { asciiLower } from '@spinajs/util';
-import type { AuthnContext, Credentials, ExternalSubject, IdentityLinkStore, IdentityStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, ExternalLinkingSwitches, ExternalSubject, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 
 import type { OidcExternalSubject, OidcStrategyName } from './contracts.js';
@@ -16,15 +15,6 @@ export interface OidcCallbackPayload {
   readonly query: OidcCallbackQuery;
   /** Filled by the strategy with the ID token to keep for logout; the callback route reads it after a successful login. */
   readonly capture?: OidcTokenCapture;
-}
-
-export interface OidcStrategyDeps {
-  readonly provider: OidcProvider;
-  readonly links: IdentityLinkStore;
-  /** Needed only for a provider that links by verified email without JIT. */
-  readonly identities?: IdentityStore | null;
-  /** The global authn.linking switches the core applies (default off). */
-  readonly linking?: { readonly jit: boolean; readonly byVerifiedEmail: boolean };
 }
 
 const QUERY_KEYS = ['code', 'state', 'iss', 'error'] as const;
@@ -43,26 +33,20 @@ function queryOf(v: unknown): OidcCallbackQuery | null {
 }
 
 const FAILED: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
-const NOT_LINKED: StrategyOutcome = { ok: false, reason: 'not_linked' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
 
 /**
  * `oidc:<name>` (design §22.15, A27): verifies an OIDC callback (state, code, ID token, userinfo) and answers the mapped
- * external subject; AuthnService links, provisions and issues the session. The provider's own linking switches are
- * enforced here (D5), since the core applies only the global ones. The core runs the `authn.login.identified` hooks.
+ * external subject. AuthnService links, provisions and issues the session, and runs the `authn.login.identified` hooks.
  */
 export class OidcStrategy extends AuthenticationStrategy {
   public readonly name: OidcStrategyName;
   public readonly kinds: readonly string[] = Object.freeze(['external']);
   public readonly interactive = true;
 
-  constructor(protected readonly deps: OidcStrategyDeps) {
+  constructor(public readonly provider: OidcProvider) {
     super();
-    this.name = deps.provider.options.strategy;
-  }
-
-  public get provider(): OidcProvider {
-    return this.deps.provider;
+    this.name = provider.options.strategy;
   }
 
   /** Only this provider's external credentials. */
@@ -81,8 +65,8 @@ export class OidcStrategy extends AuthenticationStrategy {
 
   /**
    * A login callback, or with purpose 'reauth' the callback of a reauth flow started by `ctx.session`. A re-authentication
-   * passes no linking switch: the core accepts only a subject already linked to the session's identity. A failed check is an
-   * outcome; an error of the provider or of a store is thrown, and the core audits it as `strategy_error` with its class.
+   * uses no linking switch: the core accepts only a subject already linked to the session's identity. A failed check is an
+   * outcome; an error of the provider or of the nonce store is thrown, and the core audits it as `strategy_error` with its class.
    */
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     const input = this.callbackOf(c);
@@ -92,20 +76,17 @@ export class OidcStrategy extends AuthenticationStrategy {
     if (reauth && (ctx.session === undefined || input.flow.h !== sessionBindingOf(ctx.session.id))) return FAILED;
     let external: OidcExternalSubject;
     try {
-      external = await this.deps.provider.complete(input.flow, input.query, ctx.now, input.capture);
+      external = await this.provider.complete(input.flow, input.query, ctx.now, input.capture);
     } catch (err) {
       if (err instanceof AuthenticationFailed) return FAILED;
       throw err;
     }
-    if (reauth) return { ok: true, external, method: 'oidc' };
-    const gated = await this.gate(external);
-    if (gated === null) return NOT_LINKED;
-    return { ok: true, external: gated, method: 'oidc' };
+    return { ok: true, external, method: 'oidc' };
   }
 
-  /** The provider's own linking switches, which the core needs next to authn.linking (D5, K6); off for another provider. */
-  public linkingFor(external: ExternalSubject): { jit: boolean; byVerifiedEmail: boolean } {
-    const own = this.deps.provider.options.linking;
+  /** The provider's own linking switches: the core links or provisions only with these and authn.linking both on. Off for another provider. */
+  public linkingFor(external: ExternalSubject): ExternalLinkingSwitches {
+    const own = this.provider.options.linking;
     return external?.provider === this.name ? { jit: own.jit === true, byVerifiedEmail: own.byVerifiedEmail === true } : { jit: false, byVerifiedEmail: false };
   }
 
@@ -118,7 +99,7 @@ export class OidcStrategy extends AuthenticationStrategy {
     if (input === null || input.flow === null || input.flow.m !== 'link' || input.flow.h !== sessionHash) {
       throw new AuthenticationFailed('authn-oidc: not a link callback of this session');
     }
-    return this.deps.provider.complete(input.flow, input.query, ctx.now);
+    return this.provider.complete(input.flow, input.query, ctx.now);
   }
 
   protected callbackOf(c: Credentials): { flow: OidcFlow | null; query: OidcCallbackQuery; capture?: OidcTokenCapture } | null {
@@ -133,31 +114,4 @@ export class OidcStrategy extends AuthenticationStrategy {
       return null;
     }
   }
-
-  /**
-   * D5: null when the provider's own switches forbid this unlinked subject; else the subject the core may use. The core
-   * (N1) links an unlinked subject by verified email only with the global switch, and only to the identity whose stored
-   * email equals it, else provisions with the global jit switch. This repeats that decision so neither path runs without
-   * the provider's switch too.
-   */
-  protected async gate(external: OidcExternalSubject): Promise<OidcExternalSubject | null> {
-    const own = this.deps.provider.options.linking;
-    const global = this.deps.linking ?? { jit: false, byVerifiedEmail: false };
-    // The global switch alone must never link by email, so the core sees a verified email only with the provider's switch on.
-    const subject: OidcExternalSubject = external.email !== undefined && external.emailVerified === true && !own.byVerifiedEmail ? Object.freeze({ ...external, emailVerified: false }) : external;
-    if (await this.deps.links.find(subject.provider, subject.subject)) return subject;
-    if (own.byVerifiedEmail && global.byVerifiedEmail && subject.emailVerified === true && subject.email !== undefined && (await this.matchesStoredEmail(subject.email))) {
-      return subject;
-    }
-    return own.jit && global.jit ? subject : null;
-  }
-
-  protected async matchesStoredEmail(email: string): Promise<boolean> {
-    const identities = this.deps.identities;
-    if (!identities) return false;
-    const id = await identities.findByLogin(email);
-    const stored = id ? (await identities.display(id))?.email : undefined;
-    return typeof stored === 'string' && stored.length > 0 && asciiLower(stored) === asciiLower(email);
-  }
-
 }
