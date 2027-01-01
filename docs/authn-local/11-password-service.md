@@ -62,17 +62,18 @@ Protected methods meant for a subclass:
 
 | Method | Default |
 | --- | --- |
-| `mail(id, purpose, ttlSeconds)` | Issues the secret and calls the `PasswordMailer`; answers whether it sent. |
+| `dispatchMail(id, purpose, ttlSeconds)` | Hands a mail request to the dispatcher; answers `false` without a `PasswordMailer`. |
 | `mailResetAfterExpiry(id)` | Mails a reset to an eligible identity after an expiry; logs failures. |
 | `sendReset(login, ctx)` | The deferred part of `requestReset()`. |
 | `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow`, `requestVerificationNow`, `redeemVerificationNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
-| `runHooked(action, input, impl, opts)` | [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) on the injected `Hooks` (`deps.hooks` for a service built with `deps`): hooks get copies, `impl` the merged input. With no runner (`deps` without `hooks`) it calls `impl` alone. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
 | `assertRevocable()` | Runs before a password is stored; throws when the sessions or tokens [cannot be ended](#sessions-and-tokens-that-cannot-be-ended). |
 | `revokeTokensOf(id, ctx, actor?)` | Revokes tokens unless `revokeTokens` is `false`. |
-| `audit(ctx, body)` | Publishes through `auditor().publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
-| `identities()`, `passwords()`, `hasher()`, `secrets()`, `mailer()`, `tokens()`, `auditor()`, `sessions()`, `throttle()`, `policyComponent()` | Collaborator lookups: the `deps` field, else the injected property. |
+| `audit(ctx, body)` | Publishes through `Audit.publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
+| `sessions()`, `secrets()`, `tokens()` | The injected service. Each throws `InvalidOperation` and names what is missing; `tokens()` only while `@spinajs/authn-token` is installed. |
+
+A subclass reads the other collaborators from the injected properties in the table above.
 
 ### Password service: reacting to a flow
 

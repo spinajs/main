@@ -557,11 +557,17 @@ describe('LocalPasswordService', function () {
         this.booted = true;
       }
     }
+    const seen: boolean[] = [];
     class SlowIdentityStore extends FakeIdentityStore {
       @Autoinject(SlowBackend)
       public backend: SlowBackend;
+      public async display(id: IdentityRef) {
+        seen.push(this.backend.booted);
+        return super.display(id);
+      }
     }
-    const { app } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), throttle: new CountingThrottle(DEFAULT_THROTTLE), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
-    expect(((await app.resolve<IdentityStore>(IdentityStore)) as SlowIdentityStore).backend.booted).to.equal(true);
+    const { service } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), sessions: new MemorySessionIssuer(), throttle: new CountingThrottle(DEFAULT_THROTTLE), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
+    await service.set({ type: 'user', id: 'u-1' }, NEW, ctx());
+    expect(seen).to.deep.equal([true]);
   });
 });
