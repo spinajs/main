@@ -29,7 +29,19 @@ without being its member. Neither does a grant that holds only on a condition (a
 condition on the tenant): at the global scope only an unconditional grant passes. The host names of a tenant are the platform's to hand out: `PUT /tenants/:tenant/domains` needs `tenant:settings.manage` at the global scope.
 
 `GET /tenants` answers the tenants in the order of their ids, 50 of them unless `limit` says otherwise. `limit` is a
-whole number from 1 to 100; any other value answers 400. For the next page, send the last id you got as `after`.
+whole number from 1 to 100; any other value answers 400. A full page links the next one, which starts after its last id;
+a page with fewer rows is the last and has no `Link` ([list replies](../http/10-responses.md#list-replies)). The list has
+no total, so a last page that is exactly full links one empty page. The link is a path without a host: resolve it against
+the address you called (`new URL(link, res.url)`). Behind a proxy that strips a path prefix, it lacks that prefix.
+
+```http
+GET /tenants?after=acme&limit=2
+
+HTTP/1.1 200 OK
+Link: </tenants?after=initech&limit=2>; rel="next"
+
+[{ "id": "globex", ... }, { "id": "initech", ... }]
+```
 
 `GET /tenants/:tenant` returns `settings` only to a caller who holds `tenant:settings.manage` at that tenant or
 `tenant:read` at the global scope; any other caller gets the record without them. The routes expect tenancy-orm's
