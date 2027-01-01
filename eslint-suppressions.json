@@ -691,7 +691,7 @@
   },
   "packages/authn/test/audit/authn-audit.test.ts": {
     "promise/param-names": {
-      "count": 4
+      "count": 1
     }
   },
   "packages/authn/test/audit/test-log.ts": {
