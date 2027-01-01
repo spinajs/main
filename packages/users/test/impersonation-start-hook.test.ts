@@ -37,7 +37,6 @@ const contextOf = (): BeforeContext<'authn.impersonation.start'> => ({
   input: { session: { id: 's', state: 'active' }, target: TARGET, actor: ADMIN, ctx: { now: new Date(), purpose: 'login' } },
   bag: new Map(),
   depth: 1,
-  refusable: true,
   refuse(code: string, message?: string): never {
     throw new ActionRefused('authn.impersonation.start', code, message);
   },

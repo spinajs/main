@@ -13,11 +13,9 @@ const SERVICE_OWNER: KeyOwner & { type: 'service' } = { type: 'service', id: 'ki
 const DAY = 86_400_000;
 const MAX_TTL_DAYS = 90;
 
-const callsOf = (hooks: FlowHooksPort, action: string): FlowHooksPort['calls'] => hooks.calls.filter((c) => c.action === action);
+const phases = (hooks: FlowHooksPort, action: string): string[] => hooks.callsOf(action).map((c) => c.phase);
 
-const phases = (hooks: FlowHooksPort, action: string): string[] => callsOf(hooks, action).map((c) => c.phase);
-
-const afterOutput = (hooks: FlowHooksPort, action: string): unknown => callsOf(hooks, action).find((c) => c.phase === 'after')?.output;
+const afterOutput = (hooks: FlowHooksPort, action: string): unknown => hooks.callsOf(action).find((c) => c.phase === 'after')?.output;
 
 /** Every value a call carries, as text; a secret in an input or an output shows up here. */
 function textOf(calls: FlowHooksPort['calls']): string {
@@ -63,7 +61,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.strictEqual((await change()).status, 'changed');
       assert.deepStrictEqual(phases(h.flowHooks, 'authn.password.change'), ['before', 'after']);
       assert.deepStrictEqual(afterOutput(h.flowHooks, 'authn.password.change'), { status: 'changed' }, 'the after hook sees the status, not the rotated session');
-      const calls = callsOf(h.flowHooks, 'authn.password.change');
+      const calls = h.flowHooks.callsOf('authn.password.change');
       assert.deepStrictEqual(Object.keys(calls[0].input as object).sort(), ['ctx', 'id', 'session']);
       assert.ok(!textOf(calls).includes(ALICE.password) && !textOf(calls).includes(NEW_PW), 'no password reaches a hook');
     },
@@ -123,7 +121,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx({ purpose: 'login' }))) }, { status: 'accepted' }, 'the same answer as for any login');
       assert.strictEqual(await h.outbox.sent(a, 'reset'), 0, 'no mail');
       assert.ok(audited(h, 'password.reset.request', `hook:${CODE}`));
-      assert.deepStrictEqual(Object.keys(callsOf(h.flowHooks, 'authn.password.reset.request')[0].input as object).sort(), ['ctx', 'login'], 'the input names no identity');
+      assert.deepStrictEqual(Object.keys(h.flowHooks.callsOf('authn.password.reset.request')[0].input as object).sort(), ['ctx', 'login'], 'the input names no identity');
     },
   }),
   defineCase({
@@ -205,7 +203,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       assert.deepStrictEqual({ ...(await p.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'invalid' });
       h.flowHooks.reset();
       assert.deepStrictEqual({ ...(await p.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'verified' }, 'the secret was not spent');
-      assert.deepStrictEqual(Object.keys(callsOf(h.flowHooks, 'authn.address.verify')[0].input as object), ['ctx'], 'the input names no identity');
+      assert.deepStrictEqual(Object.keys(h.flowHooks.callsOf('authn.address.verify')[0].input as object), ['ctx'], 'the input names no identity');
     },
   }),
 

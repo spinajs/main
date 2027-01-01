@@ -159,11 +159,11 @@ Per lane, today:
 | N3 | A02/local, A03, A04, A11/local, A30/local (service from the fakes above) | A13/local not in its list |
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |
 | N5 | A10/step, A10/totp | none |
-| N6 | A14/token, A15/token, A16/jwt (service from the fakes above), strategy conformance | two `bearer` strategies; JWT JIT switch |
+| N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |
 | N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
 | N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26, A31 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
-| N10 | A02/external (service from the fakes above), A19/oidc, A27 | none |
+| N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
 | SEC1 | A12/api | the "red on the 2.x code" run stays in the lane; prefix list to confirm |
 
 All lanes: follow the time rules above; never `DI.clearCache()`; list

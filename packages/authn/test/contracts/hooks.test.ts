@@ -55,7 +55,6 @@ const startCtx = (input: AuthnSessionStartInput): BeforeContext<'authn.session.s
   input: { ...input },
   bag: new Map(),
   depth: 1,
-  refusable: true,
   refuse: () => {
     throw new Error('refused');
   },
@@ -76,7 +75,6 @@ const identifiedCtx = (input: AuthnLoginIdentifiedInput): BeforeContext<'authn.l
   input,
   bag: new Map(),
   depth: 1,
-  refusable: true,
   refuse: (code: string) => {
     throw new Error(code);
   },

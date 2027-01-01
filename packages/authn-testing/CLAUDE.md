@@ -56,7 +56,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 
 They break the rules of the root guide and its skills. Do not copy or extend them: `FakeAuthnService`,
 `EnrolledMfaPolicy`, the own backoff of `FakeBackoffThrottle` (copies of classes that run in
-memory; use `createTestAuthn` of `/core` in a new test and add nothing to them); the local `keyOf` and
+memory; use `createTestAuthn` of `/core` in a new test and add nothing to them); `kitHooks()` for a service
+that DI builds (it is for one built with `new`; otherwise `docs/hooks/recipes/04-test-hooks.md`); the local `keyOf` and
 `samePair` (`principalKey` and `sameRef` of `@spinajs/authn/contracts`); `skips` in `conformance/run.ts`, `activeClock` in `runner.ts`; the cast in `routes()`;
 `Harness & Required<Pick<...>>` instead of `HarnessWith<...>`; a set-up helper copied from another rule file; a
 conformance case that returns early.

@@ -7,9 +7,9 @@ An `ActionHook` runs code around a named action: before it (change inputs or ref
 1. You register a class that extends `ActionHook` and lists the actions it wants in `actions`.
 2. When `Hooks` is first resolved, `DefaultHooks.resolve()` reads the registered hook types and their `actions` patterns. That happens during boot, as soon as a service that runs actions is resolved. A hook registered as a factory (`() => instance`) is called then, so its instance exists from that moment. A class registration gets a probe instance built with `new` and a DI instance on the first matching run.
 3. An action calls `Hooks.run(action, input, impl, opts)`. The runner looks up the hooks that match the action, cached per action name. With none, it returns `impl(input)` and builds no context.
-4. The runner copies the input into `ctx.input` and calls each `before` hook in ascending `order`, each bounded by `hooks.timeoutMs`. A hook with a `before` is resolved from DI right before its call, and that resolution is bounded by `hooks.timeoutMs` too. After each `before` hook the runner puts the keys that are not mutable back to their original values and removes the non-mutable keys the hook added, so the next hook sees what the action will see.
-5. The runner calls `impl` with `{ ...original, ...pick(ctx.input, opts.mutable) }`. Assignments to other keys are dropped.
-6. When `impl` returns, the `after` hooks run in descending `order`. A hook not resolved yet (no `before`) is resolved here. A plain-data output reaches them as a frozen copy, so a hook cannot change it; see Important behaviour for the outputs that pass as is. The output is returned to the caller as `impl` returned it.
+4. The runner gives the hooks their own copy of the input, nested plain data included, and calls each `before` hook in ascending `order`, each bounded by `hooks.timeoutMs`. A hook with a `before` is resolved from DI right before its call, and that resolution is bounded by `hooks.timeoutMs` too. After each `before` hook the runner puts the keys that are not mutable back to their original values and removes the non-mutable keys the hook added, so the next hook sees what the action will see.
+5. The runner calls `impl` with the caller's own input and, for the mutable keys only, what the hooks left in `ctx.input`. Assignments to other keys are dropped.
+6. When `impl` returns, the `after` hooks run in descending `order`. A hook not resolved yet (no `before`) is resolved here. Each gets a frozen copy of the output, so a hook cannot change it; see [Important behaviour](#important-behaviour) for what passes as it is. The output is returned to the caller as `impl` returned it.
 7. When `impl` throws, the `failed` hooks run in descending `order`, one at a time, resolved the same way, and the original error is rethrown.
 
 A hook implements any of `before`, `after` and `failed`; a phase it does not implement is skipped.
@@ -21,10 +21,10 @@ A hook implements any of `before`, `after` and `failed`; a phase it does not imp
 | `actions` | `readonly ActionPattern[]` | Required. The actions the hook handles. |
 | `order` | `number`, default `0` | Position among matching hooks. |
 | `before(ctx)` | `BeforeContext<A>` | Change `ctx.input`, call `ctx.refuse(code)`, or return. |
-| `after(ctx)` | `AfterContext<A>` | Read `ctx.input` and `ctx.output` (a frozen copy when the output is plain data). |
+| `after(ctx)` | `AfterContext<A>` | Read `ctx.input` and `ctx.output` (a frozen copy). |
 | `failed(ctx)` | `FailedContext<A>` | Read `ctx.input` and `ctx.error`. |
 
-Every context carries `action`, `bag` and `depth`; the one of `before` also carries `refusable`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
+Every context carries `action`, `bag` and `depth`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
 
 Each `before` call gets a context of its own. What the hook leaves in `ctx.input` when it returns is what the runner takes; a write through the context after that, or a replaced `ctx.refuse`, reaches no other hook and not the action. Do not keep a context past the call. The `bag` is the one channel shared by all hooks of a run, on purpose: a guard that reads it trusts the hooks that ran before it.
 
@@ -50,7 +50,7 @@ Each `before` call gets a context of its own. What the hook leaves in `ctx.input
 
 An action declares which input keys a `before` hook can change (`mutable` in `RunOptions`). The action receives the original input with only those keys taken from `ctx.input`. An assignment to any other key is dropped, and logged as a warning once per hook class. Deleting a mutable key keeps its original value. The action's own documentation lists its mutable keys.
 
-After each `before` hook the next one gets a new plain object the runner built: the caller's input with the mutable keys the hook changed. So a later hook (a guard that refuses, say, an admin) decides on what the action will see, whatever the hook did to its object (froze it, defined a getter or a non-writable property, handed over a `Proxy`). A reference a hook keeps to its own object no longer reaches the action. Fixed keys are restored one level deep: an action whose input holds objects under fixed keys passes frozen copies (as `authz.check` and `authn.login.identified` do), or a hook can change them in place.
+After each `before` hook the next one gets a new plain object the runner built: the caller's input with the mutable keys the hook changed. So a later hook (a guard that refuses, say, an admin) decides on what the action will see, whatever the hook did to its object (froze it, defined a getter or a non-writable property, handed over a `Proxy`). A reference a hook keeps to its own object no longer reaches the action. Nested data under a fixed key is a frozen copy: a write into it throws a `TypeError`, which fails the hook. Nested data under a mutable key is a copy the hook may write, unless the action passed it frozen all the way down: then assign a new value.
 
 The action also checks again the invariants that guard the changed values, so a hook can narrow an action but never widen it. See [Declaring actions](02-declaring-actions.md#security-invariants).
 
@@ -61,7 +61,7 @@ The action also checks again the invariants that guard the changed values, so a 
 - `code` must match `/^[a-z0-9][a-z0-9_.-]{0,58}$/`, so the audit reason `hook:<code>` fits the 64-character reason columns.
 - A code outside that format is an error in the hook: the run throws `ActionHookFailed` with reason `'error'`.
 - What the caller sees is the action's decision. Each action maps `ActionRefused` to its own answer; see the action's documentation.
-- An action that cannot be refused (`refusable: false`) logs the refusal and runs anyway. `ctx.refusable` tells a `before` hook which kind it is. Past the depth limit (`hooks.maxDepth`) such an action is logged and runs without its hooks.
+- An action that cannot be refused (`refusable: false`) logs the refusal and runs anyway. Past the depth limit (`hooks.maxDepth`) such an action is logged and runs without its hooks.
 
 ## Errors and timeouts
 
@@ -146,9 +146,9 @@ export default {
 
 ## Important behaviour
 
-- Every hook of a run, and the action itself, share the `input` of `after` and `failed`: its `Readonly` type is not enforced at run time. Do not write to it.
-- The `before` hook gets a **shallow** copy of the input. Only top-level keys are protected: a hook can still change nested data inside a non-mutable key (`ctx.input.user.Email = ...`) by reference. Do not mutate nested non-mutable data.
-- `after` hooks get a deep-frozen copy of an output that is plain data (plain objects, arrays, `Date`s, primitives); a write throws a `TypeError`, which is logged like any `after` hook error. The hooks share one copy; when the output holds a `Date` each hook gets its own, because a `Date` setter still works on a frozen `Date` and changes only that hook's copy. An output passes as is when a copy would not keep it whole: a class instance (it would lose its prototype), an object without a prototype, a `Map` or `Set` (a frozen one stays writable), a getter, a symbol or non-enumerable key, a `Date` with own properties, or a value that cannot be cloned (a `Proxy`). An output frozen all the way down passes as is too, unless it holds a `Date`. A hook can still change an output that passes as is by reference, so do not.
+- The `after` and `failed` hooks of a run share one `input`: the copy the `before` hooks got, with the mutable values the action received. Do not write to it.
+- Input and output reach hooks as copies all the way down: plain objects, arrays, `Date`s, `Map`s and `Set`s, frozen except under a mutable key. A `Date`, `Map` or `Set` stays writable when frozen: such a write reaches later hooks that share the copy, never the action or its caller.
+- A class instance (an ORM model, a `Buffer`) and a function inside an input or output are passed as they are, since a copy would lose the prototype: a hook can change them by reference, so do not. Data that is frozen all the way down is passed as it is too. A copy holds enumerable string keys only, and the value of a getter. An output that cannot be read is logged as the failure of each `after` hook.
 - `depth` and `hooks.maxDepth` count runs started from inside a hook. A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action).
 - Factory registrations (`register(() => hook).as(ActionHook)`) are called when `Hooks` boots, so a factory must not resolve services that inject `Hooks`. Class registrations are resolved lazily.
 - With `refusable: false`, a `before` hook that times out is abandoned: what it writes to its context or its input afterwards reaches no other hook and not the action. Keep `before` hooks fast and cancel their own work.
@@ -169,8 +169,8 @@ export default {
 ## Patterns and antipatterns
 
 ```ts
-// Don't: user is not mutable, and the shallow copy still shares it with the caller
-ctx.input.user.Email = ctx.input.user.Email.toLowerCase();
+// Don't: customer is not mutable, so this write throws and the hook fails
+ctx.input.customer.email = ctx.input.customer.email.toLowerCase();
 
 // Do: change a mutable key, by assigning a new value
 ctx.input.data = { ...ctx.input.data, Email: ctx.input.data.Email.toLowerCase() };
@@ -186,13 +186,14 @@ ctx.refuse('password_rejected');
 
 ## Testing kit
 
-`@spinajs/hooks/testing` holds three helpers, so tests need no hand-written hook.
+`@spinajs/hooks/testing` holds these helpers, so tests need no hand-written hook.
 
 | Export | Effect |
 | --- | --- |
-| `RecordingActionHook` | Records every call in `calls`: `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input`, and `output` or `error`. |
+| `RecordingActionHook` | Records every call in `calls`: `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input`, and `output` or `error`. `callsOf(action)` gives those of one action. |
 | `refusingHook(pattern, code, opts?)` | A hook that refuses matching actions with `code`. `opts.order` sets `order`. |
 | `mutatingHook(pattern, patch, opts?)` | A hook that assigns `patch` to `ctx.input` in `before`. Only the mutable keys of the action reach it. |
+| `matches(pattern, action)` | `true` when the runner calls a hook with this pattern for the action. For a test hook that holds patterns of its own. |
 
 ```ts
 import { RecordingActionHook, refusingHook, mutatingHook } from '@spinajs/hooks/testing';

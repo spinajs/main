@@ -7,7 +7,7 @@ import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError 
 import { Log, Logger } from '@spinajs/log';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
@@ -861,9 +861,9 @@ export class DbTokenService extends TokenService {
   }
 
   /** Hooks get copies of `input` and of the result. */
-  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> }): Promise<R> {
+  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A, R>): Promise<R> {
     // Built with `new` (a test seam), nothing injects Hooks.
-    return this.Hooks ? runHookedAction(this.Hooks, action, input, impl, opts) : impl(input);
+    return this.Hooks ? this.Hooks.run(action, input, impl, opts) : impl(input);
   }
 
   /** Audits a refusal by `action`'s hooks; any other error is left to the caller. */
