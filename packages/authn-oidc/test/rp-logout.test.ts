@@ -8,7 +8,7 @@ import { parseTrustProxy } from '@spinajs/http';
 import type { RealIp, Request } from '@spinajs/http';
 
 import { OidcDiscovery } from '../src/discovery.js';
-import { OIDC_ID_TOKEN_KEY, OidcLogoutExtension, OidcRpLogout } from '../src/logout-extension.js';
+import { OIDC_ID_TOKEN_KEY, OidcLogoutExtension } from '../src/logout-extension.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { FAKE_CLIENT_ID, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
@@ -41,7 +41,18 @@ async function loggedIn(w: World, claims: Record<string, unknown> = CLAIMS): Pro
   return (await w.sessions.restore(id!))!;
 }
 
-const rp = (w: World): OidcRpLogout => new OidcRpLogout(new Map([[w.name, w.strategy]]));
+const extensionFor = (w: World, trust: { own?: unknown; shared?: unknown; publicOrigin?: string } = {}): OidcLogoutExtension => {
+  const ext = bindConfigurationContainer(new OidcLogoutExtension(), fakeContainer({ 'authn.http.trustProxy': trust.own ?? null, 'http.trustProxy': trust.shared ?? null, 'authn.http.publicOrigin': trust.publicOrigin ?? null }));
+  Object.defineProperty(ext, 'Providers', { value: { strategies: () => new Map([[w.name, w.strategy]]) } });
+  return ext;
+};
+const requestOf = (headers: Record<string, string> = {}, peer = '203.0.113.9'): Request =>
+  ({ get: (name: string) => ({ host: 'app.example.test', ...headers })[name.toLowerCase()], socket: { encrypted: true, remoteAddress: peer } }) as unknown as Request;
+/** Where the logout of `session` sends the browser, asked from the app's own origin unless `headers` say otherwise. */
+const endSessionUrl = async (w: World, session: Session, headers?: Record<string, string>): Promise<string | undefined> => {
+  const answer = await extensionFor(w).afterLogout(session, requestOf(headers));
+  return answer ? answer.redirect : undefined;
+};
 const payloadOf = (jwt: string): Record<string, unknown> => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) as Record<string, unknown>;
 
 describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
@@ -78,7 +89,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
   describe('the end_session_endpoint URL', () => {
     it('carries client_id, post_logout_redirect_uri on the request origin and the sid as logout_hint, and no id_token_hint by default', async () => {
       const w = await worldWith();
-      const url = await rp(w).endSessionUrl(await loggedIn(w), ORIGIN);
+      const url = await endSessionUrl(w, await loggedIn(w));
       const u = new URL(url!);
       expect(`${u.origin}${u.pathname}`).to.eq(END);
       expect(u.searchParams.get('client_id')).to.eq(FAKE_CLIENT_ID);
@@ -89,35 +100,35 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
 
     it('keeps the query the endpoint already has', async () => {
       const w = await worldWith(`${END}?tenant=corp`);
-      const u = new URL((await rp(w).endSessionUrl(await loggedIn(w), ORIGIN))!);
+      const u = new URL((await endSessionUrl(w, await loggedIn(w)))!);
       expect(u.searchParams.get('tenant')).to.eq('corp');
       expect(u.searchParams.get('client_id')).to.eq(FAKE_CLIENT_ID);
     });
 
     it('sends logout.postLogoutRedirectUri when it is configured', async () => {
       const w = await worldWith(END, { provider: { logout: { postLogoutRedirectUri: 'https://app.example.test/signed-out' } } });
-      const u = new URL((await rp(w).endSessionUrl(await loggedIn(w), ORIGIN))!);
+      const u = new URL((await endSessionUrl(w, await loggedIn(w)))!);
       expect(u.searchParams.get('post_logout_redirect_uri')).to.eq('https://app.example.test/signed-out');
     });
 
     it('takes the default post_logout_redirect_uri from the origin of the provider redirectUri, never from the request', async () => {
       const w = await worldWith(END, { provider: { redirectUri: 'https://login.example.test/auth/oidc/corp/callback' } });
       const session = await loggedIn(w);
-      for (const origin of [ORIGIN, 'https://evil.example', undefined]) {
-        const u = new URL((await rp(w).endSessionUrl(session, origin))!);
-        expect(u.searchParams.get('post_logout_redirect_uri'), String(origin)).to.eq('https://login.example.test/');
+      for (const host of ['app.example.test', 'evil.example', '']) {
+        const u = new URL((await endSessionUrl(w, session, { host }))!);
+        expect(u.searchParams.get('post_logout_redirect_uri'), host).to.eq('https://login.example.test/');
       }
     });
 
     it('a configured logout.postLogoutRedirectUri still wins over the redirectUri origin', async () => {
       const w = await worldWith(END, { provider: { redirectUri: 'https://login.example.test/cb', logout: { postLogoutRedirectUri: 'https://app.example.test/signed-out' } } });
-      const u = new URL((await rp(w).endSessionUrl(await loggedIn(w), ORIGIN))!);
+      const u = new URL((await endSessionUrl(w, await loggedIn(w)))!);
       expect(u.searchParams.get('post_logout_redirect_uri')).to.eq('https://app.example.test/signed-out');
     });
 
     it('leaves out logout_hint for a login whose ID token had no sid', async () => {
       const w = await worldWith();
-      const u = new URL((await rp(w).endSessionUrl(await loggedIn(w, { sub: 'kc-1' }), ORIGIN))!);
+      const u = new URL((await endSessionUrl(w, await loggedIn(w, { sub: 'kc-1' })))!);
       expect(u.searchParams.has('logout_hint')).to.eq(false);
       expect(u.searchParams.get('client_id')).to.eq(FAKE_CLIENT_ID);
     });
@@ -135,7 +146,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
       const token = session.get(OIDC_ID_TOKEN_KEY);
       expect(token).to.be.a('string');
       expect(payloadOf(token!)).to.deep.include({ sub: 'kc-1', sid: 'idp-1', iss: FAKE_ISSUER, aud: FAKE_CLIENT_ID });
-      const u = new URL((await rp(w).endSessionUrl(session, ORIGIN))!);
+      const u = new URL((await endSessionUrl(w, session))!);
       expect(u.searchParams.get('id_token_hint')).to.eq(token);
     });
 
@@ -148,7 +159,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
 
     it('answers nothing for a provider without an end_session_endpoint', async () => {
       const w = await worldWith(null);
-      expect(await rp(w).endSessionUrl(await loggedIn(w), ORIGIN)).to.eq(undefined);
+      expect(await endSessionUrl(w, await loggedIn(w))).to.eq(undefined);
     });
 
     it('answers nothing for a password session, an external login of another kind and a provider that is gone', async () => {
@@ -156,20 +167,13 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
       const alice = w.identities.add({ login: 'alice' });
       const facts = { method: 'password', strategy: 'local', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date() };
       const sessionOf = async (extra: object): Promise<Session> => (await w.sessions.restore((await w.sessions.issue(alice, { ...facts, ...extra })).id))!;
-      expect(await rp(w).endSessionUrl(await sessionOf({}), ORIGIN), 'password').to.eq(undefined);
-      expect(await rp(w).endSessionUrl(await sessionOf({ external: { provider: 'saml:corp', sid: 'x' } }), ORIGIN), 'another kind').to.eq(undefined);
-      expect(await rp(w).endSessionUrl(await sessionOf({ external: { provider: 'oidc:gone', sid: 'x' } }), ORIGIN), 'unknown provider').to.eq(undefined);
+      expect(await endSessionUrl(w, await sessionOf({})), 'password').to.eq(undefined);
+      expect(await endSessionUrl(w, await sessionOf({ external: { provider: 'saml:corp', sid: 'x' } })), 'another kind').to.eq(undefined);
+      expect(await endSessionUrl(w, await sessionOf({ external: { provider: 'oidc:gone', sid: 'x' } })), 'unknown provider').to.eq(undefined);
     });
   });
 
   describe('OidcLogoutExtension', () => {
-    const extensionFor = (w: World, trust: { own?: unknown; shared?: unknown; publicOrigin?: string } = {}): OidcLogoutExtension => {
-      const ext = bindConfigurationContainer(new OidcLogoutExtension(), fakeContainer({ 'authn.http.trustProxy': trust.own ?? null, 'http.trustProxy': trust.shared ?? null, 'authn.http.publicOrigin': trust.publicOrigin ?? null }));
-      Object.defineProperty(ext, 'Providers', { value: { strategies: () => new Map([[w.name, w.strategy]]) } });
-      return ext;
-    };
-    const requestOf = (headers: Record<string, string> = {}, peer = '203.0.113.9'): Request =>
-      ({ get: (name: string) => ({ host: 'app.example.test', ...headers })[name.toLowerCase()], socket: { encrypted: true, remoteAddress: peer } }) as unknown as Request;
     /** `requestOf` after `realIp` ran on it, as the server runs RealIp before any route. */
     const throughRealIp = (realIp: RealIp, headers: Record<string, string> = {}, peer?: string): Request => {
       const req = Object.assign(requestOf(headers, peer), { headers: { host: 'app.example.test', ...headers }, storage: {} });

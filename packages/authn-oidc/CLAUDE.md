@@ -59,7 +59,6 @@ From `packages/authn-oidc`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-log`, `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them:
-objects that wrap `this.Log`, classes that take a deps object or a log (`OidcBackchannelLogout`, `OidcRpLogout`),
-functions that take `http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has
-`RefreshingCache`), `DI.get` in `rate-limits.ts`, the re-exports in `support.ts`.
+They break the rules of `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them: functions that take
+`http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in
+`rate-limits.ts`, the re-exports in `support.ts`.
