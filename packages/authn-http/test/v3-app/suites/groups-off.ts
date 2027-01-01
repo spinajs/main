@@ -2,8 +2,9 @@ import { expect } from 'chai';
 import { request } from 'node:http';
 import { DI } from '@spinajs/di';
 import { RouteIndex } from '@spinajs/http';
+import { IdentityRegistrar } from '@spinajs/authn/contracts';
 
-import { Client, appOrigin, appPort, clearLog, cookieName, logLines, loggedIn, seedUser } from '../app.js';
+import { Client, appOrigin, appPort, bind, clearLog, cookieName, logLines, loggedIn, rebuildServer, seedUser } from '../app.js';
 
 interface RawAnswer {
   status: number;
@@ -121,6 +122,26 @@ export function groupsOnSuite(): void {
     for (const path of SWITCHED_ON_LATER) {
       const get = await raw('GET', path, null);
       expect([get.status, (JSON.parse(get.body) as { error?: unknown }).error], `GET ${path}`).to.deep.eq([401, 'unauthenticated']);
+    }
+  });
+}
+
+/** Run last: the registrar stays registered. Its factory gives none, as that of users does while registration is off. */
+export function registrationOffSuite(): void {
+  it('/auth/register answers the 404 of a path no route serves, but for the route in `instance`, and another method 405, also to a session', async () => {
+    bind(IdentityRegistrar, 'V3AppIdentityRegistrar', () => null);
+    await rebuildServer();
+    const path = '/auth/register';
+    const session = await loggedIn(await seedUser());
+    for (const cookie of [null, session.cookie]) {
+      const off = await raw('POST', path, cookie);
+      const none = await raw('POST', unknownLike(path), cookie);
+      const { instance, ...problem } = JSON.parse(off.body) as Record<string, unknown>;
+      expect([off.status, instance]).to.deep.eq([404, path]);
+      expect({ status: none.status, problem: JSON.parse(none.body) as unknown }).to.deep.eq({ status: 404, problem });
+
+      const wrongMethod = await raw('GET', path, cookie);
+      expect([wrongMethod.status, wrongMethod.headers.allow]).to.deep.eq([405, 'POST']);
     }
   });
 }
