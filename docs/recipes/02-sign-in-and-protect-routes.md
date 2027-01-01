@@ -47,7 +47,7 @@ async function main() {
 void main();
 ```
 
-2. Configure the login method, the stores, the cookie and the roles. Keep the secrets out of the file. `AUTHN_HASH_KEY` has 32 characters or more and keys the rows of `DbAuthnThrottle`; the app does not boot without it.
+2. Configure the login method, the stores, the cookie and the roles. Keep the secrets out of the file. `AUTHN_HASH_KEY` has 32 characters or more and keys the rows of `DbAuthnThrottle`; outside development and test the app does not boot without it.
 
 ```ts
 // src/config/auth.ts
