@@ -46,7 +46,7 @@ Each one is an error, so `spinajs build` fails, and the mark gets no entry:
 - A mark on a method of a class without a name, or on a property that holds an arrow function, is **not** recorded and **not** reported.
 - `export` of a function tool is recorded only for `export const <name> = defineAiTool(...)`. A tool exported by an `export { name }` list or as the default has no `export` in its entry.
 - A tool that a dependency marks in its own source is in the fragment the dependency was built with.
-- A duplicate name and a missing `access` are **not** judged at build time.
+- A duplicate name and a missing `access` are **not** judged at build time: see [Doctor rules](07-doctor-rules.md).
 
 ## Examples
 

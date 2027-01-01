@@ -89,7 +89,7 @@ export class TeamsController extends BaseController {
   }
 }
 
-aiToolForRoute(TeamsController, 'list', { name: 'teams.list', description: 'Lists the teams the caller may see', effect: 'read' });
+aiToolForRoute(TeamsController, 'list', { name: 'teams.list', description: 'Lists the teams the caller may see', effect: 'read', access: { permission: 'teams:read' } });
 ```
 
 ### Mark a method of a service
@@ -107,6 +107,7 @@ export class InvoiceNotes {
     description: 'Adds an internal note to one invoice',
     access: { permission: 'invoices:update', resource: fromArg('id', 'invoice') },
     input: { type: 'object', properties: { id: { type: 'number' }, text: { type: 'string' } }, required: ['id', 'text'] },
+    output: { type: 'object', properties: { id: { type: 'number' }, added: { type: 'boolean' } }, required: ['id', 'added'] },
   })
   public add(args: { id: number; text: string }): { id: number; added: boolean } {
     return { id: args.id, added: args.text.length > 0 };

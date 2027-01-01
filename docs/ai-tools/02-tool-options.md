@@ -15,7 +15,7 @@
 | `effect` | `'read' \| 'write'` | `'write'`; for an HTTP route, from its verb | Whether a call changes data |
 | `access` | `AiToolPermissionAccess \| AiToolPublicAccess` | none | Who may call the tool |
 | `input` | `ToolSchemaSource` | none | The schema of the arguments |
-| `output` | `ToolSchemaSource` | none | The schema of the result |
+| `output` | `ToolSchemaSource` | none | The schema of the result. `spinajs doctor` asks for one on a tool that is not a route, see [Doctor rules](07-doctor-rules.md) |
 | `origin` | `'trusted' \| 'untrusted'` | `'untrusted'` | Where the result comes from |
 
 `access` has two forms:

@@ -40,6 +40,7 @@ Each code has a page with an example, the fix and the printed line. [Diagnostic 
 | Tenancy, see [Tenancy rules](11-tenancy-rules.md) | [TEN002](diagnostics/TEN002.md), [TEN003](diagnostics/TEN003.md), [TEN004](diagnostics/TEN004.md), [TEN005](diagnostics/TEN005.md), [TEN006](diagnostics/TEN006.md), [TEN007](diagnostics/TEN007.md), [TEN008](diagnostics/TEN008.md), [TEN009](diagnostics/TEN009.md), [TEN010](diagnostics/TEN010.md), [TEN011](diagnostics/TEN011.md), [TEN013](diagnostics/TEN013.md), [TEN014](diagnostics/TEN014.md) |
 | Caching, see [Cache rules](12-cache-rules.md) | [CACHE001](diagnostics/CACHE001.md), [CACHE002](diagnostics/CACHE002.md), [CACHE003](diagnostics/CACHE003.md), [CACHE004](diagnostics/CACHE004.md), [CACHE005](diagnostics/CACHE005.md), [CACHE010](diagnostics/CACHE010.md) |
 | Compiler plugins of the app | [PLG002](diagnostics/PLG002.md), [PLG003](diagnostics/PLG003.md), [PLG004](diagnostics/PLG004.md), [PLG006](diagnostics/PLG006.md) |
+| AI tools, shipped by `@spinajs/ai-tools`, see [Doctor rules](../ai-tools/07-doctor-rules.md) | [AIT001](diagnostics/AIT001.md), [AIT002](diagnostics/AIT002.md), [AIT006](diagnostics/AIT006.md), [AIT007](diagnostics/AIT007.md) |
 
 `HTTP007`, `CACHE005`, `CACHE010`, `AUTHZ001`, `AUTHZ002` and `AUTHZ006` rest on findings `spinajs build` recorded in the manifest. The other codes the build prints, such as [SOCK004](diagnostics/SOCK004.md), are not repeated here.
 
@@ -164,7 +165,7 @@ To make every package's warnings count, list every package as the app's own:
 A rule is an object `{ code, describe, run(manifest, ctx) }` that returns diagnostics. Two ways to run your own:
 
 - from a script, next to the built-in rules: [Add your own rule to the doctor](recipes/05-add-a-doctor-rule.md), with the functions in [Doctor API](09-doctor-api.md);
-- from a package, in every app that allows it: `doctorRules` of a [compiler plugin](06-compiler-plugins.md#doctor-rules).
+- from a package, in every app that allows it: `doctorRules` of a [compiler plugin](06-compiler-plugins.md#doctor-rules). The `AIT` rules of `@spinajs/ai-tools` are shipped this way: [Doctor rules](../ai-tools/07-doctor-rules.md).
 
 ## Related
 

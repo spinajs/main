@@ -39,7 +39,12 @@ A `method` mark is a route tool when its member is a mounted route, and a servic
 import { AI_TOOL_DEFAULTS, AiTool, aiToolMarksOf } from '@spinajs/ai-tools';
 
 export class InvoiceArchive {
-  @AiTool({ name: 'invoices.archive', description: 'Moves one paid invoice to the archive', access: { permission: 'invoices:archive' } })
+  @AiTool({
+    name: 'invoices.archive',
+    description: 'Moves one paid invoice to the archive',
+    access: { permission: 'invoices:archive' },
+    output: { type: 'object', properties: { archived: { type: 'number' } }, required: ['archived'] },
+  })
   public archive(args: { id: number }): { archived: number } {
     return { archived: args.id };
   }

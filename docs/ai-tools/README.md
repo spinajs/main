@@ -18,6 +18,7 @@ npm install @spinajs/ai-tools
 | [Reading the marks](04-reading-the-marks.md) | Read the marks of one class, or of every marked class of the process |
 | [Function tools](05-function-tools.md) | Declare a plain function as a tool with `defineAiTool` |
 | [The compiler plugin](06-compiler-plugin.md) | Records the marks in the manifest section `aiTools`; needs `spinajs build` |
+| [Doctor rules](07-doctor-rules.md) | See what `spinajs doctor` reports about the AI tools of an app; needs `spinajs build` |
 
 ## Quick start
 
@@ -32,6 +33,7 @@ export class InvoiceReminders {
     description: 'Sends a payment reminder for one overdue invoice',
     access: { permission: 'invoices:remind', resource: fromArg('id', 'invoice') },
     input: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] },
+    output: { type: 'object', properties: { reminded: { type: 'number' } }, required: ['reminded'] },
   })
   public remind(args: { id: number }): { reminded: number } {
     return { reminded: args.id };
