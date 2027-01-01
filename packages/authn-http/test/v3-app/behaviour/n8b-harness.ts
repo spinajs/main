@@ -407,7 +407,6 @@ export const keysPart: LanePart = {
   register(c) {
     c.register(N8bKeyLoginMfaPolicy).as(MfaPolicy);
   },
-  // A leaf, not the block: Configuration.set skips the defaults that authn-keys' range floor checks.
   config: { 'authn.keys.assertion.audience': KEYS_AUDIENCE },
   strategies: [
     { name: 'keys-challenge', service: 'KeyChallengeStrategy' },

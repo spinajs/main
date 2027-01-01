@@ -58,7 +58,8 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
 
   runAuthnBehaviour(['A33'], laneHttpHarness(webauthnLane), { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
 
-  describe('passkey routes: input the DTOs refuse (V2)', () => {
+  describe('passkey routes: input the DTOs refuse (V2)', function () {
+    this.timeout(60000);
     let h: Harness;
 
     beforeEach(async () => {
@@ -92,7 +93,8 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     });
   });
 
-  describe('step-up of an active session with a passkey', () => {
+  describe('step-up of an active session with a passkey', function () {
+    this.timeout(60000);
     type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
 

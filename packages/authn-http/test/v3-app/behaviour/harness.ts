@@ -319,7 +319,7 @@ export interface HarnessLane {
   open?(ctx: HarnessContext, fakes: AppFakes): Promise<void>;
   /** The lane's ports over the N8a ones; a port set to undefined is removed. */
   ports(base: Harness, fakes: AppFakes): Promise<Partial<Harness>>;
-  /** Per case, first on dispose, after a successful open. */
+  /** Per case, first on dispose, also when the app did not start. */
   close?(): Promise<void>;
 }
 
@@ -340,10 +340,9 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
   // The hooks runner reads its hooks once, so a case adds its own through this one.
   const kitHooks = new KitActionHooks();
   const savedAppEnv = process.env.APP_ENV;
-  let opened = false;
   const release = async () => {
     try {
-      if (opened) await lane?.close?.();
+      await lane?.close?.();
     } finally {
       await stopApp();
       if (savedAppEnv === undefined) delete process.env.APP_ENV;
@@ -371,10 +370,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
       process.env.APP_ENV = ctx.config.env;
     }
     resetAuthnProbeHits();
-    if (lane) {
-      await lane.open?.(ctx, fakes);
-      opened = true;
-    }
+    await lane?.open?.(ctx, fakes);
     await startServer();
 
     const service = await DI.resolve(AuthnService);
