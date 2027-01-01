@@ -40,7 +40,7 @@ export class DbRecoveryCodeStore extends RecoveryCodeStore {
   }
 }
 
-// A store that the application registered before this import stays: the codes of its users are in that store.
+// A store that the application registered before this import stays in use.
 if (!DI.hasImplementation(RecoveryCodeStore)) {
   DI.register(DbRecoveryCodeStore).as(RecoveryCodeStore);
 }
