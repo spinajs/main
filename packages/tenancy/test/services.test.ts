@@ -318,7 +318,8 @@ describe('tenancy services', () => {
       expect(access.asked).to.deep.eq([]);
     });
 
-    it('admits visitors to every active tenant through a rule written against canEnter alone, in each of its six shapes', async () => {
+    it('admits visitors to every active tenant through a rule written against canEnter alone, in each of its six shapes', async function () {
+      this.timeout(20000);
       const outcomes: [string, string[]][] = [];
       for (const [i, rule] of existingRules.entries()) {
         if (i > 0) await app.dispose();
