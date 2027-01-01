@@ -57,9 +57,9 @@ async function setup(hasherOptions: Argon2PasswordHasherOptions = {}) {
   const hasher = new Argon2PasswordHasher(hasherOptions);
   const log = new RecordingLog();
   const strategy = new LocalPasswordStrategy({ identities, passwords, hasher, log });
-  const runsBeforeResolve = hasher.limiter.runs;
+  const runsBeforeResolve = hasher.stats.runs;
   await strategy.resolve();
-  const dummyRuns = hasher.limiter.runs - runsBeforeResolve;
+  const dummyRuns = hasher.stats.runs - runsBeforeResolve;
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(PASSWORD));
   passwords.writes.length = 0;
@@ -69,9 +69,9 @@ async function setup(hasherOptions: Argon2PasswordHasherOptions = {}) {
 }
 
 async function runs(hasher: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
-  const before = hasher.limiter.runs;
+  const before = hasher.stats.runs;
   await f();
-  return hasher.limiter.runs - before;
+  return hasher.stats.runs - before;
 }
 
 async function elapsedMs(f: () => Promise<unknown>): Promise<number> {
@@ -535,8 +535,9 @@ describe('LocalPasswordStrategy DI wiring', function () {
   it('resolves the hasher at boot and takes the stores from the container', async () => {
     const strategy = await DI.resolve(LocalPasswordStrategy);
     const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-    expect(hasher.limiter.max).to.equal(2);
-    expect(hasher.limiter.runs, 'dummy hash made at boot (D4)').to.be.at.least(1);
+    expect(hasher.stats.runs, 'dummy hash made at boot (D4)').to.be.at.least(1);
+    await Promise.all(Array.from({ length: 3 }, () => hasher.hash(PASSWORD)));
+    expect(hasher.stats.peak).to.equal(2);
 
     const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
     const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;

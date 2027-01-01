@@ -11,7 +11,7 @@ A user who forgot their password asks for a reset link, then redeems the secret 
 1. `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
 
    The `authn.password.reset.request` [action hooks](16-action-hooks.md) run around step 2. A refusal answers the same `{ status: 'accepted' }` and schedules nothing.
-2. The rest is scheduled as deferred work (`DeferredWork`), after `setImmediate`.
+2. The rest is scheduled as deferred work (`TaskTracker` of `@spinajs/util`), after `setImmediate`.
 3. It answers `{ status: 'accepted' }` at once, for a known and an unknown login alike.
 4. Deferred: `IdentityStore.findByLogin(login)`. Unknown: audit `unknown_login`, stop.
 5. Deferred: `IdentityStore.status(id)`. The identity must exist, not be deleted or banned, and be active or invite-pending. Otherwise: audit `status`, stop.

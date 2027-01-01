@@ -450,7 +450,7 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     hasher: {
       hash: (password) => p.hasher.hash(password),
       hashWith: (password, opts) => p.hasher.hashWith(password, opts),
-      peakConcurrent: () => p.hasher.limiter.peak,
+      peakConcurrent: () => p.hasher.stats.peak,
     },
     registrar: new FakeIdentityRegistrar(p.identities, p.passwords, (password) => p.hasher.hash(password)),
     outbox: {

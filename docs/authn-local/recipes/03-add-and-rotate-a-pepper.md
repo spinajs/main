@@ -92,7 +92,7 @@ See [Password hashing](../02-password-hashing.md) and [Rotate the pepper](../02-
 ## Variations
 
 - **Stop peppering.** Set `pepper.secret` to `null` and keep the last pepper in `previous`; hashes are rehashed without one on the next login.
-- **Size the hasher while you are there.** Each argon2 operation takes 64 MiB; `authn.local.hasher.maxConcurrent` caps how many run at once and `maxQueue` how many wait. Read `Argon2PasswordHasher.limiter` (`active`, `queued`, `peak`) for a health endpoint, as in [Report argon2 pressure](../02-password-hashing.md#report-argon2-pressure-on-a-health-endpoint).
+- **Size the hasher while you are there.** Each argon2 operation takes 64 MiB; `authn.local.hasher.maxConcurrent` caps how many run at once and `maxQueue` how many wait. Read `Argon2PasswordHasher.stats` (`active`, `queued`, `peak`) for a health endpoint, as in [Report argon2 pressure](../02-password-hashing.md#report-argon2-pressure-on-a-health-endpoint).
 - **Hash under a given pepper in a migration script.** `Argon2PasswordHasher.hashWith(password, { pepper })` takes another pepper, or `null` for none.
 
 ## Pitfalls
