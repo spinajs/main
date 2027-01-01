@@ -1,4 +1,4 @@
-/** Compiles the claim, compare-and-set and purge queries of the task 3 stores for MySQL and MSSQL: no server needed. */
+/** Compiles the claim, compare-and-set and purge queries of the secret, nonce, MFA and link stores for MySQL and MSSQL: no server needed. */
 import { FakeClock } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
@@ -63,7 +63,7 @@ const DIALECTS = [
 ] as const;
 
 for (const d of DIALECTS) {
-  describe(`task 3 store SQL on ${d.name} (compiled, no server)`, function () {
+  describe(`store SQL on ${d.name} (compiled, no server)`, function () {
     this.timeout(30000);
 
     let orm: FakeOrm;
