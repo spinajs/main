@@ -1,4 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
+import '../register-schema.js';
 import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, KeyAlgorithm, SignedRequest, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { verifySignature } from '../jwk/signature.js';
@@ -38,6 +40,9 @@ export class HttpSignatureStrategy extends KeyStrategy {
   readonly name = 'keys-httpsig';
   readonly kinds = ['http-signature'];
   readonly interactive = false;
+
+  @Config('authn.keys.httpSignature')
+  protected Options: { readonly maxAgeSeconds: number; readonly skewSeconds: number; readonly requiredComponents: readonly string[] };
 
   @Autoinject(NonceStore, { optional: true })
   protected Nonces: NonceStore | undefined;
@@ -84,7 +89,7 @@ export class HttpSignatureStrategy extends KeyStrategy {
 
     const covered = new Set(input.components);
     const hasBody = req.body !== undefined;
-    const required = this.options.httpSignature.requiredComponents.filter((c) => c !== 'content-digest' || hasBody);
+    const required = this.Options.requiredComponents.filter((c) => c !== 'content-digest' || hasBody);
     if (!covered.has('@method') || !covered.has('@target-uri') || (hasBody && !covered.has('content-digest')) || required.some((c) => !covered.has(c))) {
       return null;
     }
@@ -92,7 +97,7 @@ export class HttpSignatureStrategy extends KeyStrategy {
       return null;
     }
 
-    const h = this.options.httpSignature;
+    const h = this.Options;
     const nowS = Math.floor((ctx.acceptedAt ?? ctx.now).getTime() / 1000);
     if (created > nowS + h.skewSeconds || expires <= created || expires - created > h.maxAgeSeconds || nowS >= expires) {
       return null;
@@ -123,7 +128,7 @@ export class HttpSignatureStrategy extends KeyStrategy {
     if ((checked.alg !== undefined && checked.alg !== key.alg) || !verifySignature(key, data, checked.signature)) {
       return failure('invalid_credentials');
     }
-    const expiresAt = new Date((checked.expires + this.options.httpSignature.skewSeconds) * 1000);
+    const expiresAt = new Date((checked.expires + this.Options.skewSeconds) * 1000);
     if (!ctx.acceptedAt && !(await this.nonces.claim(nonceKey('sig', key.kid, checked.nonce), expiresAt, ctx.now))) {
       return failure('invalid_credentials');
     }

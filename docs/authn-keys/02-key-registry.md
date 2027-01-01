@@ -116,7 +116,6 @@ Override points of `DefaultKeyRegistry`:
 | `register`, `revoke`, `challenge` | Add a policy before or after the default, then call `super` |
 | `proofHolds(owner, key, proof)` | Change how a user's proof of possession is checked |
 | `publish(ctx, body)` | Change how `key.register` and `key.revoke` events reach the listeners; the default calls `AuthnAudit.publishIn(ctx, body)` |
-| `options` | Read the options from somewhere other than `authn.keys` |
 
 The constructor takes no argument. A test registers its doubles in the container (`KeyStore`, `SecretStore`, `AuthnThrottle`, `MessageBus`) and resolves `KeyRegistry` from it; `createTestApp({ scope: 'child' })` of `@spinajs/testing` gives each test its own. The protected `maxStamped` (10,000) caps how many kids `touch` remembers.
 

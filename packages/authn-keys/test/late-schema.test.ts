@@ -23,9 +23,18 @@ const CLI_PROCESS = `
   await DI.resolve(Configuration);
   await import('./lib/cli/AddKey.js');
   const { DefaultKeyRegistry } = await import('./lib/registry/registry.js');
+  const { KeyChallengeService } = await import('./lib/challenge/service.js');
+  const { HttpSignatureStrategy, JwsAssertionStrategy } = await import('./lib/strategies/index.js');
   const registry = new DefaultKeyRegistry();
   try {
-    console.log(JSON.stringify({ options: registry.options }));
+    const options = {
+      algorithms: registry.Algorithms,
+      challenge: new KeyChallengeService().Options,
+      assertion: new JwsAssertionStrategy().Options,
+      httpSignature: new HttpSignatureStrategy().Options,
+      cache: registry.CacheOptions,
+    };
+    console.log(JSON.stringify({ options }));
   } catch (e) {
     console.log(JSON.stringify({ error: e.constructor.name, message: e.message, paths: (e.violations ?? []).map((v) => v.path) }));
   }

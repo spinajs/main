@@ -59,5 +59,5 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
-`keysOptionsOf`, `usableKey`, `registerJwsSigner`, `encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in
-`registry.ts`, `createHash('sha256')` by hand.
+`usableKey`, `registerJwsSigner`, `encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in `registry.ts`,
+`createHash('sha256')` by hand.
