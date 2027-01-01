@@ -159,9 +159,18 @@ The answer for a request in Polish:
 
 Give a role `custom-fields.definition:read` or `custom-fields.definition:write`, or both with `custom-fields.definition:*`. Every form and table that shows custom fields needs `read`.
 
-Both permissions must be held globally, by everybody who uses the routes. They are checked at `$global`, so a role that is held at one [tenant](../tenancy-orm/10-authz.md) gets 403, in its own tenant too, and so does a [conditional grant](../authz-http/01-protecting-routes.md#conditional-allows). A role also cannot be limited to the fields of one model. An app that needs more writes a controller of its own on `CustomFieldDefinitions`.
+Both permissions are checked where the definitions belong:
 
-With tenants the routes also need the tenant of the request. List [`TenantMiddleware`](../tenancy-http/02-tenant-middleware.md) in `http.routes.middlewares`, because an app cannot decorate this controller. Without it they fail with `TenantRequired`.
+| The definitions | The request | Checked at | A role that is held at one tenant |
+| --- | --- | --- | --- |
+| One set for the whole app, also in an app with tenants | Any | `$global` | Gets 403, in its own tenant too: it would change the fields of every tenant |
+| [Per tenant](../tenancy-orm/12-custom-fields.md) | Inside a tenant | The tenant | Passes in that tenant, gets 403 in every other |
+| Per tenant | Without a tenant | `$global` | Gets 403 |
+
+- A role that is held globally passes every check. With definitions per tenant, its request then still needs a tenant: without one it fails with `TenantRequired`.
+- With definitions per tenant, list [`TenantMiddleware`](../tenancy-http/02-tenant-middleware.md) in `http.routes.middlewares`, because an app cannot decorate this controller. [The roles of a tenant](../tenancy-orm/12-custom-fields.md#who-manages-the-fields-of-a-tenant) shows the configuration of the roles.
+- A [conditional grant](../authz-http/01-protecting-routes.md#conditional-allows) gets 403 at `$global`. At a tenant it gets 403 too, unless a resource adapter of the app serves the type `tenant`: the condition is then checked on the row of that tenant.
+- A role cannot be limited to the fields of one model. An app that needs more writes a controller of its own on `CustomFieldDefinitions`. `definitionsScope()` of `CustomFieldModels` answers the scope to check at; when it is undefined, check at `$global`.
 
 ## Important behaviour
 

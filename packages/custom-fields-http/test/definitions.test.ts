@@ -1,45 +1,23 @@
 import 'mocha';
-import type { AddressInfo } from 'node:net';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { AuthorizationModel, AuthzService } from '@spinajs/authz';
-import type { Principal } from '@spinajs/authz';
 import { PrincipalSource } from '@spinajs/authz-http';
 import { FakeRbacModel, testHost, userPrincipal } from '@spinajs/authz-testing';
-import { CHOICE_VALUE, CUSTOM_FIELD_KEY, CUSTOM_FIELD_TYPES, CustomFieldDefinitions } from '@spinajs/custom-fields';
+import { CHOICE_VALUE, CUSTOM_FIELD_KEY, CUSTOM_FIELD_TYPES } from '@spinajs/custom-fields';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { fsService } from '@spinajs/fs';
-import { Controllers, HttpServer } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { Controllers } from '@spinajs/http';
 import '@spinajs/intl-http';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/tenancy-http';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CHOICE_PATTERN, KEY_PATTERN, TYPE_NAMES } from '../src/dto.js';
 import { Customer, serverConfig } from './fixture.js';
+import { COLOR, HeaderPrincipalSource, IN_ORDER, ROUTES, WRITES, useServer } from './server.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
-
-const COLOR = {
-  key: 'color',
-  type: 'enum',
-  labels: { en: 'Color', pl: 'Kolor' },
-  options: { choices: [{ value: 'red', labels: { en: 'Red', pl: 'Czerwony' } }, { value: 'blue', labels: { en: 'Blue' } }] },
-  filterable: true,
-};
-
-/** `x-user: <id>` signs the request in, as a member of both tenants. */
-class HeaderPrincipalSource extends PrincipalSource {
-  public readonly name = 'test-header';
-  public readonly order = 0;
-
-  public authenticate(req: Request): Promise<Principal | null> {
-    const id = req.headers['x-user'];
-    return Promise.resolve(typeof id === 'string' ? userPrincipal(id, { attributes: { tenants: ['acme', 'globex'] } }) : null);
-  }
-}
 
 const roles = { admin: ['custom-fields.definition:*'], reader: ['custom-fields.definition:read'] };
 const ACME = { type: 'tenant', id: 'acme' };
@@ -61,47 +39,10 @@ function boot({ permissions, ...more }: { permissions?: object; [section: string
   });
 }
 
-const ROUTES: [string, string, unknown?][] = [
-  ['GET', 'cfx_customers'],
-  ['POST', 'cfx_customers', COLOR],
-  ['PATCH', 'cfx_customers/color', { required: true }],
-  ['DELETE', 'cfx_customers/color'],
-];
-const WRITES = ROUTES.slice(1);
-
-/** Serves a new app for each test of the describe. */
-function useServer(config?: Record<string, unknown>) {
-  let app: TestApp;
-  let server: HttpServer;
-  beforeEach(async () => {
-    app = await boot(config);
-    await migrateTestDatabase(app.container);
-    await app.resolve(fsService);
-    await app.resolve(Controllers);
-    server = await app.resolve(HttpServer);
-    await server.start();
-  });
-  afterEach(async () => {
-    await server.stop();
-    await app.dispose();
-  });
-
-  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = { 'x-user': 'admin' }) => {
-    const response = await fetch(`http://127.0.0.1:${(server.Server.address() as AddressInfo).port}/custom-fields/${path}`, {
-      method,
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await response.text();
-    return { status: response.status, body: (text === '' ? undefined : JSON.parse(text)) as unknown };
-  };
-  return { call, service: () => app.resolve(CustomFieldDefinitions) };
-}
-
 describe('custom field definitions over HTTP', function () {
   this.timeout(60000);
 
-  const { call, service } = useServer();
+  const { call, service } = useServer(() => boot());
 
   it('defines a field and answers what a form and a list need, in the language of the request', async () => {
     const english = {
@@ -211,13 +152,15 @@ describe('custom field definitions over HTTP', function () {
   });
 });
 
-describe('custom field definitions in an app with tenants', function () {
+describe('custom field definitions that the tenants of an app share', function () {
   this.timeout(60000);
 
-  const { call } = useServer({
-    http: { port: 0, routes: { middlewares: ['TenantMiddleware'] } },
-    tenancy: { tenants: [ACME.id, 'globex'].map((id) => ({ id, state: 'active' })), http: { resolvers: ['header'] } },
-  });
+  const { call } = useServer(() =>
+    boot({
+      http: { port: 0, routes: { middlewares: ['TenantMiddleware'] } },
+      tenancy: { tenants: [ACME.id, 'globex'].map((id) => ({ id, state: 'active' })), http: { resolvers: ['header'] } },
+    }),
+  );
 
   for (const tenant of ['globex', 'acme']) {
     for (const [method, path, body] of ROUTES) {
@@ -234,7 +177,7 @@ describe('custom field definitions in an app with tenants', function () {
     }
 
     it(`lets a role that is held globally use every route in ${tenant}`, async () => {
-      for (const [method, path, body] of [WRITES[0], ROUTES[0], ...WRITES.slice(1)]) {
+      for (const [method, path, body] of IN_ORDER) {
         expect(await call(method, path, body, { 'x-user': 'admin', 'x-tenant': tenant }), method).to.have.property('status', 200);
       }
     });

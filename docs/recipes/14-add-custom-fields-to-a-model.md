@@ -369,7 +369,7 @@ A customer of Globex with `"meta":{"fleet_size":12}` is refused with 400. Globex
 The caller must be let in to the tenant, or each route answers 404. See [Tenant admission and access](../tenancy/04-admission-and-access.md). With [`@spinajs/tenancy-orm/authz`](../tenancy-orm/10-authz.md) the role `tenant.member` lets a caller in.
 
 > [!NOTE]
-> The routes of `/custom-fields` ask for a role that is held globally, to read definitions as well as to change them. A caller who holds `crm.user` or `crm.admin` only at the tenant `acme` can work with the customers of Acme, but gets 403 from `/custom-fields`, also at `acme.app.example.com`.
+> The routes of `/custom-fields` check at the tenant of the request too, as soon as the entry of step 1 is imported. A caller who holds `crm.admin` only at the tenant `acme` manages the fields of Acme, and gets 403 at `globex.app.example.com`. While the tenants share one set of fields, without that entry, only a role that is held globally passes.
 
 ## How it works
 

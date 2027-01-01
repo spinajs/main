@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { CustomFieldDefinition, CustomFieldDefinitions } from '@spinajs/custom-fields';
+import { CustomFieldDefinition, CustomFieldDefinitions, CustomFieldModels } from '@spinajs/custom-fields';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Orm } from '@spinajs/orm';
 import { TenantRequired } from '@spinajs/tenancy';
@@ -93,6 +93,14 @@ describe('custom fields inside tenants', function () {
 
   it('needs a tenant scope', async () => {
     await expect(definitions.of('tc_customers')).to.be.rejectedWith(TenantRequired);
+  });
+
+  it('belong to the tenant of the scope, and to nobody without one', async () => {
+    const scope = () => Promise.resolve(app.container.resolve(CustomFieldModels).definitionsScope());
+
+    expect(await inTenant('t1', scope)).to.deep.eq({ type: 'tenant', id: 't1' });
+    expect(await everywhere(scope)).to.eq(undefined);
+    expect(await scope()).to.eq(undefined);
   });
 
   it('no statement in one tenant reads or changes a definition of another', async () => {
