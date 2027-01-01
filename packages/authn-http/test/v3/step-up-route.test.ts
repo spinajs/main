@@ -12,6 +12,7 @@ import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { AuthnMfaController } from '../../src/v3/controllers/AuthnMfaController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { ActiveSessionOnly } from '../../src/policies/v3/session-state.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -165,15 +166,15 @@ describe('POST /auth/mfa/step-up (FLOW-1)', function () {
 
   it('without a session answers 401 unauthenticated', async () => {
     const w = await world();
-    const e = await thrown(callRoute(w.controller, 'stepUp', w.request(null, { step: 'totp', code: GOOD_CODE })));
+    const e = await thrown(new ActiveSessionOnly().execute(w.request(null, {}), null as never, null as never));
     expect(e).to.be.instanceOf(AuthenticationFailed);
     expect((e as { error?: unknown }).error).to.eq('unauthenticated');
     expect(w.authn.calls).to.deep.eq([]);
   });
 
-  it('a pending session is refused by the controller, as the verify route refuses a wrong state', async () => {
+  it('a pending session is refused with mfa_pending, before the body is read', async () => {
     const w = await world();
-    const e = await thrown(callRoute(w.controller, 'stepUp', w.request(PENDING, { step: 'totp', code: GOOD_CODE })));
+    const e = await thrown(new ActiveSessionOnly().execute(w.request(PENDING, {}), null as never, null as never));
     expect(e).to.be.instanceOf(Forbidden);
     expect((e as { error?: unknown }).error).to.eq('mfa_pending');
     expect(w.authn.calls).to.deep.eq([]);

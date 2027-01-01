@@ -6,10 +6,11 @@ import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
+import type { Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
-import { ClientContext } from '../../args/authn.js';
+import { ClientContext, CurrentSession } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
 import { OnInvalidInput } from '../../validation/answers.js';
@@ -92,6 +93,7 @@ export class AuthnLoginController extends BaseController {
   @Post('logout')
   @Public('answers 401 itself when the request has no session')
   public async logout(
+    @CurrentSession() session: Session,
     @ClientContext() client: AuthnClientContext,
     // Typed plain string, not string | undefined: a union reaches the route args as Object, and Object values are parsed as JSON.
     @Header('sec-fetch-mode', FETCH_MODE_HEADER) fetchMode: string,
@@ -99,8 +101,6 @@ export class AuthnLoginController extends BaseController {
     // eslint-disable-next-line @spinajs/authz/no-raw-request -- AuthnLogoutExtension takes the request (authn-oidc reads the origin from it): the one handler with @Req (D12).
     @Req() req: Request,
   ) {
-    const session = client.session;
-    if (!session) throw unauthenticated('there is no session to end');
     const ctx = contextOf(client, 'request', session.handle);
     try {
       await runHookedAction(

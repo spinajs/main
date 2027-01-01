@@ -4,7 +4,36 @@ import type { Session } from '@spinajs/authn/contracts';
 
 import { refused, unauthenticated } from './errors.js';
 
-// Policies, not checks in the handler: they answer before the body is validated, as the handlers did before they took DTOs.
+// Each check serves a policy and the route argument that gives the same session, so the rule is written once.
+
+/** `session`, pending or active, or 401 without one. */
+export function currentSession(session: Session | null | undefined): Session {
+  if (!session) throw unauthenticated('this route needs a session');
+  return session;
+}
+
+/** `session` while it waits for its second factor, or 401 without one and 403 `mfa_not_pending` for an active one. */
+export function pendingSession(session: Session | null | undefined): Session {
+  if (!session) throw unauthenticated('this route needs a pending session');
+  if (session.handle.state !== 'pending') throw refused('mfa_not_pending', 'this session needs no second factor');
+  return session;
+}
+
+/** `session` when it is active, and of a user with `identity: 'user'`, or 403 `session_required`. */
+export function activeSession(session: Session | null | undefined, identity?: 'user'): Session {
+  if (session?.handle.state !== 'active') throw refused('session_required', 'this route needs a session');
+  if (identity !== undefined && session.identity.type !== identity) throw refused('session_required', `this route needs the session of a ${identity}`);
+  return session;
+}
+
+/** `session`, or 401 without one and 403 `impersonating` for an impersonation, which must not challenge its target. */
+export function ownSession(session: Session | null | undefined): Session {
+  const own = currentSession(session);
+  if (own.impersonator) throw refused('impersonating', 'the second factor belongs to the impersonated user');
+  return own;
+}
+
+// Policies, and not only the arguments: they answer before the rate limit and before the body is validated.
 
 /** 401 without a session, 403 `mfa_not_pending` for an active one: the routes that complete a pending login. */
 export class PendingSessionOnly extends BasePolicy {
@@ -13,17 +42,8 @@ export class PendingSessionOnly extends BasePolicy {
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    const session = req.storage.AuthnSession;
-    if (!session) throw unauthenticated('this route needs a pending session');
-    if (session.handle.state !== 'pending') throw refused('mfa_not_pending', 'this session needs no second factor');
+    pendingSession(req.storage.AuthnSession);
   }
-}
-
-/** `session`, or 401 without one and 403 `impersonating` for an impersonation, which must not challenge its target. */
-export function ownSession(session: Session | null | undefined): Session {
-  if (!session) throw unauthenticated('this route needs a session');
-  if (session.impersonator) throw refused('impersonating', 'the second factor belongs to the impersonated user');
-  return session;
 }
 
 /** 401 without a session, 403 `impersonating` for an impersonation: the routes that challenge the caller's own second factor. */
@@ -44,8 +64,6 @@ export class ActiveSessionOnly extends BasePolicy {
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    const session = req.storage.AuthnSession;
-    if (!session) throw unauthenticated('this route needs a session');
-    if (session.handle.state !== 'active') throw refused('mfa_pending', 'complete the pending second factor instead');
+    if (currentSession(req.storage.AuthnSession).handle.state !== 'active') throw refused('mfa_pending', 'complete the pending second factor instead');
   }
 }

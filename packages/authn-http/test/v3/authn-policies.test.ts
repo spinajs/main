@@ -25,7 +25,7 @@ import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaSt
 import * as barrel from '../../src/index.js';
 import * as v3 from '../../src/v3/index.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
-import { AuthnIdentityArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnIdentityArg, AuthnPrincipalArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
@@ -705,13 +705,52 @@ describe('3.0 authn policies and route args', function () {
       expect(await extract(new AuthnSessionDataArg(), await requestOf('none'), { key: 'cart' })).to.eq(undefined);
     });
 
+    it('@CurrentSession(), @PendingSession() and @ActiveSession(): the session in that state, or the refusal', async () => {
+      const refusals: Record<string, string> = {};
+      for (const kind of ['none', 'pending', 'session', 'token'] as const) {
+        const req = await requestOf(kind);
+        for (const state of ['any', 'pending', 'active'] as const) {
+          const run = extract(new AuthnRequiredSessionArg(), req, { state }).then((given) => expect(given, `${state} of ${kind}`).to.eq(req.storage.AuthnSession));
+          refusals[`${state} of ${kind}`] = await outcome(run as Promise<unknown> as Promise<void>);
+        }
+      }
+      expect(refusals).to.deep.eq({
+        'any of none': '401 unauthenticated',
+        'pending of none': '401 unauthenticated',
+        'active of none': '403 session_required',
+        'any of pending': 'pass',
+        'pending of pending': 'pass',
+        'active of pending': '403 session_required',
+        'any of session': 'pass',
+        'pending of session': '403 mfa_not_pending',
+        'active of session': 'pass',
+        'any of token': '401 unauthenticated',
+        'pending of token': '401 unauthenticated',
+        'active of token': '403 session_required',
+      });
+    });
+
+    it("@ActiveSession({ identity: 'user' }): refuses the session of anything but a user", async () => {
+      const req = await requestOf('session');
+      const ofUser = extract(new AuthnRequiredSessionArg(), req, { state: 'active', identity: 'user' });
+      expect(await ofUser).to.eq(req.storage.AuthnSession);
+      const agent = { ...req, storage: { AuthnSession: { ...req.storage.AuthnSession, identity: { type: 'agent', id: 'agent-1' } } } } as unknown as Request;
+      expect(await outcome(extract(new AuthnRequiredSessionArg(), agent, { state: 'active', identity: 'user' }) as Promise<void>)).to.eq('403 session_required');
+    });
+
+    it('@AuthnPrincipal(): the authenticated principal, or 401', async () => {
+      const req = await requestOf('token');
+      expect(await extract(new AuthnPrincipalArg(), req)).to.eq(req.storage.AuthnPrincipal);
+      for (const kind of ['none', 'pending'] as const) expect(await outcome(extract(new AuthnPrincipalArg(), await requestOf(kind)) as Promise<void>), kind).to.eq('401 unauthenticated');
+    });
+
     it('FromSession needs a non-empty key', () => {
       expect(() => v3.FromSession('')).to.throw(/key/);
       expect(() => v3.FromSession(42 as unknown as string)).to.throw(/key/);
     });
 
     it('registerAuthnHttpV3 registers the route args in the root container, where @spinajs/http resolves them by name', () => {
-      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg]) {
+      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnRequiredSessionArg, AuthnPrincipalArg]) {
         expect(DI.RootContainer.hasRegistered(c.name), c.name).to.eq(true);
         expect(s.child.hasRegistered(c.name, false), c.name).to.eq(false);
       }

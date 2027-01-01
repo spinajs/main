@@ -30,7 +30,7 @@ interface Run {
 }
 
 // Plain JS for the child: the built package, loaded as an app loads it.
-const ROUTE_ARG_NAMES = ['AuthnIdentityArg', 'AuthnSessionArg', 'AuthnSessionIdArg', 'AuthnSessionDataArg'];
+const ROUTE_ARG_NAMES = ['AuthnIdentityArg', 'AuthnSessionArg', 'AuthnSessionIdArg', 'AuthnSessionDataArg', 'AuthnRequiredSessionArg', 'AuthnPrincipalArg'];
 
 const V3_CONTROLLERS = ['AuthnLoginController', 'AuthnMfaController', 'AuthnReauthController', 'AuthnSessionsController', 'AuthnActiveRoleController', 'AuthnImpersonationController'];
 

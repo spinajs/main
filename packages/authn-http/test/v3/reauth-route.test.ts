@@ -16,9 +16,8 @@ import { PASSWORD_HARD_CAP } from '../../src/v3/index.js';
 import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { bindContainer } from '../support/bind-container.js';
-import { AuthnReauthBody } from '../../src/dto/reauth.js';
+import { callRoute } from '../support/route-call.js';
 import { ActiveSessionOnly } from '../../src/policies/v3/session-state.js';
-import { clientOf } from '../../src/v3/client.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -103,7 +102,7 @@ async function world(): Promise<World> {
     const stored = handle ? await sessions.restore(handle.id) : null;
     return { body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: '192.0.2.10', ...(stored ? { AuthnSession: stored } : {}) } } as unknown as Request;
   };
-  const reauth = async (handle: SessionHandle | null, password: string) => controller.reauth(new AuthnReauthBody({ password }), clientOf(await request(handle, { password })));
+  const reauth = async (handle: SessionHandle | null, password: string) => callRoute(controller, 'reauth', await request(handle, { password }));
   return { controller, authn, sessions, events, session, request, reauth };
 }
 
@@ -200,7 +199,7 @@ describe('POST /auth/reauth (FLOW-4)', function () {
 
   it('without a session answers 401 unauthenticated', async () => {
     const w = await world();
-    const e = await thrown(w.reauth(null, GOOD));
+    const e = await thrown(new ActiveSessionOnly().execute(await w.request(null, { password: GOOD }), null as never, null as never));
     expect(e).to.be.instanceOf(AuthenticationFailed);
     expect((e as { error?: unknown }).error).to.eq('unauthenticated');
     expect(w.authn.calls).to.deep.eq([]);

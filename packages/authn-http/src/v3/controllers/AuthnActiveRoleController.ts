@@ -6,7 +6,7 @@ import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
@@ -18,7 +18,6 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import '../../hooks.js';
@@ -65,8 +64,7 @@ export class AuthnActiveRoleController extends BaseController {
    */
   @Get('active-role')
   @Policy([Authenticated, NoTokenAuthPolicy])
-  public async state(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async state(@ActiveSession() session: Session) {
     return new Ok({ ActiveRole: session.activeRole ?? null, Roles: await this.held(session) }, { Headers: [NO_STORE] });
   }
 
@@ -83,9 +81,8 @@ export class AuthnActiveRoleController extends BaseController {
   @AuthnSessionRateLimit('activeRole')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ role: invalidRole, password: uniformFailure }, unknownField))
-  public async switch(@Body({ required: true, sensitive: ['password'] }) body: AuthnActiveRoleBody, @ClientContext() client: AuthnClientContext) {
+  public async switch(@Body({ required: true, sensitive: ['password'] }) body: AuthnActiveRoleBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const { role } = body;
-    const session = activeSessionOf(client);
     const entry = (await this.held(session)).find((r) => r.role === role);
     if (!entry) throw refused('role_not_held', 'the caller does not hold this role');
     // Anything but an explicit false asks for the password.
