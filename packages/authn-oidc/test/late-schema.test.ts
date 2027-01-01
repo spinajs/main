@@ -27,7 +27,7 @@ const APP_PROCESS = `
   DI.register(() => ({})).as(AccountLinkService);
   DI.register(() => ({})).as(AuthnService);
   DI.register(() => ({})).as(SessionIssuer);
-  const request = { origin: 'http://127.0.0.1', cookies: {}, query: {}, navigation: false, ctx: { now: new Date(), purpose: 'login' }, session: null };
+  const request = { origin: 'http://127.0.0.1', cookies: {}, navigation: false, ctx: { now: new Date(), purpose: 'login' }, session: null };
   try {
     const controller = await DI.resolve(OidcController);
     const response = await controller.begin('corp', {}, request);

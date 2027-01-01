@@ -93,14 +93,14 @@ export async function world(o: WorldOptions = {}) {
   const logged: string[] = [];
   Object.defineProperty(login, 'Log', { value: recordingLog(logged) });
   const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'login', ip: '192.0.2.10' });
-  const request = (query: OidcRequest['query'] = {}, cookies: Record<string, string> = {}, navigation = false): OidcRequest => ({ origin: ORIGIN, cookies, query, navigation, ctx: ctx() });
+  const request = (cookies: Record<string, string> = {}, navigation = false): OidcRequest => ({ origin: ORIGIN, cookies, navigation, ctx: ctx() });
   const flowOf = (a: OidcAnswer): string => a.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value;
 
   /** begin, play the IdP, callback; returns both answers. */
   async function roundTrip(l: FakeLogin, opts: { withIss?: boolean; returnTo?: string; navigation?: boolean; authorizationEndpoint?: string } = {}) {
-    const begun = await login.begin(name, request(opts.returnTo ? { returnTo: opts.returnTo } : {}));
+    const begun = await login.begin(name, opts.returnTo ? { returnTo: opts.returnTo } : {}, request());
     const query = idp.authorize(begun.location!, l, { withIss: opts.withIss, authorizationEndpoint: opts.authorizationEndpoint });
-    const done = await login.callback(name, request(query, { [flowCookieName(ENV)]: flowOf(begun) }, opts.navigation));
+    const done = await login.callback(name, query, request({ [flowCookieName(ENV)]: flowOf(begun) }, opts.navigation));
     return { begun, query, done, flow: flowOf(begun) };
   }
 

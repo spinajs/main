@@ -80,7 +80,7 @@ The controller reads its input through route arguments (no `@Req()`), each check
 | `GET /:provider/callback` query | `code`, `state`, `iss`, `error`, `bounce`: strings of up to 4096 characters. **Other keys are allowed**: an IdP appends parameters of its own (`session_state`, `scope`, `authuser`), and refusing them would break the login. A repeated key is refused. |
 | `DELETE /:provider/link` query | `subject` of 1 to 255 characters (an empty `?subject=` is refused); any other key is refused |
 | `POST /:provider/backchannel-logout` | form only; `logout_token` required, 1 to 16384 characters; other form fields are ignored, because the sender is the IdP |
-| Headers | `user-agent`, `accept`, `sec-fetch-*`, `cookie`: at most 16384 characters; `host`, `x-forwarded-proto`, `x-forwarded-host`: at most 2048; `content-type` of the back-channel route: at most 256 |
+| Headers | `user-agent`, `accept`, `sec-fetch-*`, `cookie`: at most 16384 characters; `host`, `x-forwarded-proto`, `x-forwarded-host`: at most 2048. The back-channel route reads only `content-type` and `user-agent`, without a limit of their own |
 
 A `host` or trusted `x-forwarded-host` within those bounds that gives no valid origin answers `400 { error: { code: 'E_OIDC_ORIGIN' } }` on the routes that start a flow, unless `authn.http.publicOrigin` or the provider's `redirectUri` is set (see [Login flow](01-login-flow.md#important-behaviour)).
 

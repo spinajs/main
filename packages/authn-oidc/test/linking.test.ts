@@ -22,7 +22,7 @@ async function linkRound(w: World, session: SessionHandle | null, sub: string, b
   const begun = await w.login.beginLink('corp', { ...w.request(), session });
   if (begun.status !== 302) return { begun, done: begun };
   const query = w.idp.authorize(begun.location!, { claims: { sub } });
-  const done = await w.login.callback('corp', { ...w.request(query, { [FLOW]: w.flowOf(begun) }, navigation), session: back });
+  const done = await w.login.callback('corp', query, { ...w.request({ [FLOW]: w.flowOf(begun) }, navigation), session: back });
   return { begun, query, done };
 }
 
@@ -93,7 +93,7 @@ describe('authn-oidc linking (A19)', () => {
   });
 
   describe('unlink', () => {
-    const unlink = (w: World, session: SessionHandle | null) => w.login.unlink('corp', { ...w.request(), session });
+    const unlink = (w: World, session: SessionHandle | null) => w.login.unlink('corp', {}, { ...w.request(), session });
 
     it('refuses to remove the last usable credential', async () => {
       const w = await world();
@@ -135,7 +135,7 @@ describe('authn-oidc linking (A19)', () => {
       const again = Object.fromEntries(new URLSearchParams(target.split('?')[1]));
       expect(again).to.deep.eq({ ...query, bounce: '1' });
 
-      const second = await w.login.callback('corp', { ...w.request(again, { [FLOW]: w.flowOf(begun) }, true), session });
+      const second = await w.login.callback('corp', again, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session });
       expect(second.status).to.eq(200);
       expect(second.html).to.contain('url=/home');
       expect((await w.links.find('oidc:corp', 'kc-9'))?.identity).to.deep.eq(alice);
@@ -145,7 +145,7 @@ describe('authn-oidc linking (A19)', () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
       const { begun, query } = await linkRound(w, await sessionOf(w, alice), 'kc-9', null, true);
-      const second = await w.login.callback('corp', { ...w.request({ ...query, bounce: '1' }, { [FLOW]: w.flowOf(begun) }, true), session: null });
+      const second = await w.login.callback('corp', { ...query, bounce: '1' }, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session: null });
       expect(second).to.deep.include({ status: 303, location: '/login' });
     });
 

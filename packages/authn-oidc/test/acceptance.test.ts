@@ -441,6 +441,9 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
         const json = await post('/auth/oidc/corp/backchannel-logout', JSON.stringify({ logout_token: 'a.b.c' }), 'application/json');
         expect(json.status).to.eq(400);
         expect(await json.json()).to.deep.eq({ error: 'invalid_request' });
+        const none = await fetch(`${base}/auth/oidc/corp/backchannel-logout`, { method: 'POST' });
+        expect(none.status).to.eq(400);
+        expect(await none.json()).to.deep.eq({ error: 'invalid_request' });
         const odd = await post('/auth/oidc/co%24rp/backchannel-logout', 'logout_token=a.b.c', FORM);
         expect(odd.status).to.eq(400);
         expect(await odd.json()).to.deep.eq({ error: 'invalid_request' });

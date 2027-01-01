@@ -85,7 +85,7 @@ describe('authn-oidc login hardening', () => {
     const alice = w.identities.add({ login: 'alice' });
     const begun = await w.login.beginLink('corp', { ...w.request(), session: await sessionOf(w, alice) });
     const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-9' } });
-    const forged = await w.login.callback('corp', { ...w.request({ ...query, state: 'forged' }, { [FLOW]: w.flowOf(begun) }, true), session: null });
+    const forged = await w.login.callback('corp', { ...query, state: 'forged' }, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session: null });
     expect(forged).to.deep.include({ status: 303, location: '/login' });
   });
 
@@ -96,8 +96,8 @@ describe('authn-oidc login hardening', () => {
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'a' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'b' });
     const session = await sessionOf(w, alice);
-    expect((await w.login.unlink('corp', { ...w.request(), session })).status).to.eq(409);
-    expect((await w.login.unlink('corp', { ...w.request({ subject: 'b' }), session })).status).to.eq(204);
+    expect((await w.login.unlink('corp', {}, { ...w.request(), session })).status).to.eq(409);
+    expect((await w.login.unlink('corp', { subject: 'b' }, { ...w.request(), session })).status).to.eq(204);
     expect(await w.links.find('oidc:corp', 'b')).to.eq(null);
     expect(await w.links.find('oidc:corp', 'a')).to.not.eq(null);
   });
@@ -107,14 +107,14 @@ describe('authn-oidc login hardening', () => {
     w.provider.begin = async () => {
       throw new TypeError(`discovery failed for ${FAKE_CLIENT_SECRET}`);
     };
-    expect((await w.login.begin('corp', w.request())).status).to.eq(401);
+    expect((await w.login.begin('corp', {}, w.request())).status).to.eq(401);
     expect(w.logged).to.have.length(1);
     expect(w.logged[0]).to.contain('could not start a login with provider corp').and.contain('"errorName":"TypeError"');
     expect(w.logged[0]).to.not.contain('discovery failed').and.not.contain(FAKE_CLIENT_SECRET);
   });
 
   describe('a flow started on another host than authn.http.publicOrigin', () => {
-    const startOn = (w: World, ownOrigin: string | undefined) => w.login.begin('corp', { ...w.request(), ownOrigin });
+    const startOn = (w: World, ownOrigin: string | undefined) => w.login.begin('corp', {}, { ...w.request(), ownOrigin });
 
     it('warns once: the host-only flow cookie misses the callback', async () => {
       const w = await world();

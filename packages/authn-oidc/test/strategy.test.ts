@@ -310,7 +310,7 @@ describe('authn-oidc login', () => {
   describe('login routes', () => {
     it('begin redirects to the provider and sets the flow cookie', async () => {
       const w = await world();
-      const a = await w.login.begin('corp', w.request({ returnTo: '/after' }));
+      const a = await w.login.begin('corp', { returnTo: '/after' }, w.request());
       expect(a.status).to.eq(302);
       expect(a.location).to.match(/^https:\/\/idp\.example\.test\//);
       expect(a.cookies.map((c) => c.Name)).to.deep.eq([flowCookieName(ENV)]);
@@ -380,9 +380,9 @@ describe('authn-oidc login', () => {
     const loginFrom = async (w: Awaited<ReturnType<typeof world>>) => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-      const begun = await w.login.begin('corp', w.request());
-      const request = w.request(w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } }), { [flowCookieName(ENV)]: w.flowOf(begun) });
-      const done = await w.login.callback('corp', { ...request, ctx: { ...request.ctx, userAgent: 'Firefox' } });
+      const begun = await w.login.begin('corp', {}, w.request());
+      const request = w.request({ [flowCookieName(ENV)]: w.flowOf(begun) });
+      const done = await w.login.callback('corp', w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } }), { ...request, ctx: { ...request.ctx, userAgent: 'Firefox' } });
       expect(done.status).to.eq(303);
       return (await w.sessions.restore(done.cookies.find((c) => c.Name === SESSION_COOKIE)!.Value))!;
     };
@@ -433,10 +433,10 @@ describe('authn-oidc login', () => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const answers = [
-        await w.login.begin('nope', w.request()),
-        await w.login.callback('nope', w.request()),
-        await w.login.callback('corp', w.request({ code: 'c', state: 's' })),
-        await w.login.callback('corp', w.request({ code: 'c', state: 's' }, { [flowCookieName(ENV)]: 'x' })),
+        await w.login.begin('nope', {}, w.request()),
+        await w.login.callback('nope', {}, w.request()),
+        await w.login.callback('corp', { code: 'c', state: 's' }, w.request()),
+        await w.login.callback('corp', { code: 'c', state: 's' }, w.request({ [flowCookieName(ENV)]: 'x' })),
         (await w.roundTrip({ claims: { sub: 'kc-1' }, tamper: 'wrong-nonce' })).done,
         (await w.roundTrip({ claims: { sub: 'kc-1' }, tamper: 'alg-none' })).done,
       ];
@@ -451,7 +451,7 @@ describe('authn-oidc login', () => {
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       const { query, flow, done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
       expect(done.status).to.eq(303);
-      const again = await w.login.callback('corp', w.request(query, { [flowCookieName(ENV)]: flow }));
+      const again = await w.login.callback('corp', query, w.request({ [flowCookieName(ENV)]: flow }));
       expect(again.status).to.eq(401);
     });
   });

@@ -31,11 +31,11 @@ interface RoundOptions {
 
 /** beginReauth as `session`, play the IdP for `sub`, then call back. */
 async function reauthRound(w: World, session: SessionHandle | null, sub: string, o: RoundOptions = {}) {
-  const begun = await w.login.beginReauth('corp', { ...w.request(o.returnTo !== undefined ? { returnTo: o.returnTo } : {}), session });
+  const begun = await w.login.beginReauth('corp', o.returnTo !== undefined ? { returnTo: o.returnTo } : {}, { ...w.request(), session });
   if (begun.status !== 302) return { begun, done: begun, flow: null };
   const flow = decodeFlow(w.flowOf(begun))!;
   const query = w.idp.authorize(begun.location!, { claims: { sub }, ...(o.override ? { override: o.override } : {}) });
-  const done = await w.login.callback('corp', { ...w.request(query, { [FLOW]: w.flowOf(begun) }, o.navigation ?? false), session: o.back === undefined ? session : o.back });
+  const done = await w.login.callback('corp', query, { ...w.request({ [FLOW]: w.flowOf(begun) }, o.navigation ?? false), session: o.back === undefined ? session : o.back });
   return { begun, query, done, flow };
 }
 
@@ -55,7 +55,7 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
     it('asks the provider for a new login with prompt=login and max_age=0, over a configured prompt', async () => {
       const { w, alice } = await aliceWorld({ provider: { authorizationParams: { prompt: 'select_account' } } });
       const session = await sessionOf(w, alice);
-      const begun = await w.login.beginReauth('corp', { ...w.request(), session });
+      const begun = await w.login.beginReauth('corp', {}, { ...w.request(), session });
       expect(begun.status).to.eq(302);
       const u = new URL(begun.location!);
       expect(u.searchParams.get('prompt')).to.eq('login');
@@ -68,7 +68,7 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
 
     it('a login still sends no max_age and keeps the configured prompt', async () => {
       const { w } = await aliceWorld({ provider: { authorizationParams: { prompt: 'select_account' } } });
-      const u = new URL((await w.login.begin('corp', w.request())).location!);
+      const u = new URL((await w.login.begin('corp', {}, w.request())).location!);
       expect(u.searchParams.has('max_age')).to.eq(false);
       expect(u.searchParams.get('prompt')).to.eq('select_account');
     });
@@ -76,17 +76,17 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
     it('refuses to start without an active session and sets no flow cookie', async () => {
       const { w, alice } = await aliceWorld();
       for (const session of [null, await sessionOf(w, alice, { pending: true })]) {
-        const a = await w.login.beginReauth('corp', { ...w.request(), session });
+        const a = await w.login.beginReauth('corp', {}, { ...w.request(), session });
         expect(a).to.deep.include({ status: 401, body: AUTHN_FAILURE_BODY });
         expect(a.cookies.every((c) => c.Value === '')).to.eq(true);
       }
-      const browser = await w.login.beginReauth('corp', { ...w.request({}, {}, true), session: null });
+      const browser = await w.login.beginReauth('corp', {}, { ...w.request({}, true), session: null });
       expect(browser).to.deep.include({ status: 303, location: '/login' });
     });
 
     it('answers the failure for an unknown provider', async () => {
       const { w, alice } = await aliceWorld();
-      expect((await w.login.beginReauth('nope', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(401);
+      expect((await w.login.beginReauth('nope', {}, { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(401);
     });
   });
 
@@ -161,10 +161,10 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
       const session = await sessionOf(w, alice);
       const before = await w.sessions.restore(session.id);
       const skew = w.options.clockSkewSeconds;
-      const begun = await w.login.beginReauth('corp', { ...w.request(), session });
+      const begun = await w.login.beginReauth('corp', {}, { ...w.request(), session });
       const flow = decodeFlow(w.flowOf(begun))!;
       const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' }, override: { auth_time: flow.t - skew - 1 } });
-      const done = await w.login.callback('corp', { ...w.request(query, { [FLOW]: w.flowOf(begun) }), session });
+      const done = await w.login.callback('corp', query, { ...w.request({ [FLOW]: w.flowOf(begun) }), session });
       expect(done).to.deep.include({ status: 401, body: AUTHN_FAILURE_BODY });
       expect(sessionCookieOf(done.cookies)).to.eq(undefined);
       expect((await w.sessions.restore(session.id))?.facts).to.deep.eq(before?.facts);
@@ -173,10 +173,10 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
     it('takes an auth_time at the flow start minus the clock skew', async () => {
       const { w, alice } = await aliceWorld();
       const session = await sessionOf(w, alice);
-      const begun = await w.login.beginReauth('corp', { ...w.request(), session });
+      const begun = await w.login.beginReauth('corp', {}, { ...w.request(), session });
       const flow = decodeFlow(w.flowOf(begun))!;
       const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' }, override: { auth_time: flow.t - w.options.clockSkewSeconds } });
-      expect((await w.login.callback('corp', { ...w.request(query, { [FLOW]: w.flowOf(begun) }), session })).status).to.eq(303);
+      expect((await w.login.callback('corp', query, { ...w.request({ [FLOW]: w.flowOf(begun) }), session })).status).to.eq(303);
     });
 
     it('refuses an ID token without auth_time', async () => {
@@ -240,9 +240,9 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
     it('a navigation without the session cookie hops once same-site, then re-authenticates', async () => {
       const { w, alice } = await aliceWorld();
       const session = await sessionOf(w, alice);
-      const begun = await w.login.beginReauth('corp', { ...w.request({ returnTo: '/after' }), session });
+      const begun = await w.login.beginReauth('corp', { returnTo: '/after' }, { ...w.request(), session });
       const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } });
-      const hop = await w.login.callback('corp', { ...w.request(query, { [FLOW]: w.flowOf(begun) }, true), session: null });
+      const hop = await w.login.callback('corp', query, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session: null });
       expect(hop.status).to.eq(200);
       expect(hop.cookies).to.deep.eq([]);
       const target = /url=([^"]+)"/.exec(hop.html!)![1].replace(/&#38;/g, '&');
@@ -250,7 +250,7 @@ describe('authn-oidc re-authentication (FLOW-4)', () => {
       const again = Object.fromEntries(new URLSearchParams(target.split('?')[1]));
       expect(again).to.deep.eq({ ...query, bounce: '1' });
 
-      const done = await w.login.callback('corp', { ...w.request(again, { [FLOW]: w.flowOf(begun) }, true), session });
+      const done = await w.login.callback('corp', again, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session });
       expect(done.status).to.eq(200);
       expect(done.html).to.contain('url=/after');
       expect(await w.sessions.restore(session.id)).to.eq(null);
