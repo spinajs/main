@@ -7,7 +7,7 @@ import '@spinajs/tenancy-orm';
 import '@spinajs/tenancy-orm/custom-fields';
 ```
 
-Import it before the application boots, and also in a file of your `system.dirs.cli` folder. The `spinajs` command does not load the imports of the application: without that file `migrate-up` does not see the migration, and `tenant:export` and `tenant:delete` leave the definitions out.
+Import it before the application boots. The `spinajs` command does not load the imports of the application: also list the module that holds these imports in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). Without it `migrate-up` does not see the migration, and `tenant:export` and `tenant:delete` leave the definitions out.
 
 ## Steps
 
