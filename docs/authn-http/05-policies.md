@@ -78,7 +78,7 @@ The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.
 | `Authenticated`, `NoSession`, `MfaSatisfied`, `NotLoggedPolicy`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` | resolved by class from `@Policy`, default lifetime | the exported classes | | Subclass and `DI.register(Mine).as(Authenticated)` before `Controllers` resolves. |
 | `FreshAuth`, `FreshMfa` | `@NewInstance()`: one instance per route | the exported classes | | As above. |
 | `MfaPolicy` | named registration read from `authn.mfa.policy.service` | `DefaultMfaPolicy` from `@spinajs/authn` | your own | See [`@spinajs/authn`: MFA](../authn/04-mfa-policy-and-steps.md). |
-| `FreshAuthCheck`, `AuthnService`, `IdentityStore` | resolved per call by `assertFreshAuth` | from `@spinajs/authn` and `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
+| `FreshAuthCheck` | resolved per call by `assertFreshAuth` | from `@spinajs/authn`; needs the `IdentityStore` of `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
 
 ## Important behaviour
 

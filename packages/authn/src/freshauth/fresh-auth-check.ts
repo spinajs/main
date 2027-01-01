@@ -1,14 +1,24 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
+import { isNonEmptyString } from '@spinajs/util';
 
+import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthnContext, Credentials, IdentityRef } from '../contracts/credentials.js';
 import { isFresh, isMfaFresh } from '../contracts/fresh.js';
+import { IdentityStore } from '../contracts/identity.js';
 import { MfaPolicy } from '../contracts/mfa.js';
+import { PASSWORD_HARD_CAP } from '../contracts/password.js';
 import type { AuthnFacts } from '../contracts/principal.js';
 import { AuthnService } from '../contracts/service.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
+import type { Session } from '../contracts/session-state.js';
 import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
+
+export type FreshAuthCode = 'session_required' | 'fresh_mfa_required' | 'fresh_auth_required' | 'reauth_failed';
+
+/** `credentials` are the ones it verified; absent when the login was recent. */
+export type FreshAuthAnswer = { readonly ok: true; readonly credentials?: Credentials } | { readonly ok: false; readonly code: FreshAuthCode };
 
 /**
  * Fresh authentication for sensitive actions (A13): the active session authenticated within
@@ -33,6 +43,12 @@ export class FreshAuthCheck extends AsyncService {
   @Autoinject(AuthnService)
   protected Authn: AuthnService;
 
+  @Autoinject(IdentityStore, { check: true })
+  protected Identities: IdentityStore;
+
+  @Autoinject(AuthnAudit)
+  protected Auditor: AuthnAudit;
+
   public get maxAgeSeconds(): number {
     return this.MaxAgeSeconds;
   }
@@ -51,6 +67,40 @@ export class FreshAuthCheck extends AsyncService {
   /** `lacksRecentMfa` under `authn.freshAuth.requireMfa`, else false. */
   public async needsMfa(id: IdentityRef, facts: AuthnFacts, now: Date, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<boolean> {
     return this.RequireMfa && (await this.lacksRecentMfa(id, facts, now, maxAgeSeconds));
+  }
+
+  /**
+   * `check` for a caller that holds the restored session and the password its user sent, and tells what is missing.
+   * `password` is looked at only when the login is not recent; a failed or throttled one answers `reauth_failed`.
+   */
+  public async confirm(stored: Session, password: unknown, ctx: AuthnContext, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<FreshAuthAnswer> {
+    if (stored.handle.state !== 'active' || stored.facts.impersonator !== undefined) return { ok: false, code: 'session_required' };
+    if (await this.needsMfa(stored.identity, stored.facts, ctx.now, maxAgeSeconds)) return { ok: false, code: 'fresh_mfa_required' };
+    if (isFresh(stored.facts, ctx.now, maxAgeSeconds)) return { ok: true };
+    if (!isNonEmptyString(password)) return { ok: false, code: 'fresh_auth_required' };
+    const reauth: AuthnContext = { ...ctx, session: stored.handle, purpose: 'reauth' };
+    const credentials = await this.passwordOf(stored, password, reauth);
+    if (!credentials || !(await this.Authn.reauthenticate(stored.handle, credentials, reauth))) return { ok: false, code: 'reauth_failed' };
+    return { ok: true, credentials };
+  }
+
+  /**
+   * The password credentials of the session's identity, or null after auditing why there are none: a password over
+   * PASSWORD_HARD_CAP, or an identity without a login (a store defect that looks like a wrong password). `reauthenticate`
+   * never sees these attempts, so it cannot audit them.
+   */
+  public async passwordOf(stored: Session, password: string, ctx: AuthnContext): Promise<Credentials | null> {
+    let reason = 'password_too_long';
+    if (password.length <= PASSWORD_HARD_CAP) {
+      // A session carries no login. IdentityStore.findByLogin takes an email, so display's email is one; reauthenticate
+      // still refuses a password whose identity is not the session's.
+      const { email } = await this.Identities.display(stored.identity);
+      if (isNonEmptyString(email)) return { kind: 'password', login: email, password };
+      reason = 'no_login';
+    }
+    const { sessionHandle } = stored.facts;
+    await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, identity: { type: stored.identity.type, id: stored.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+    return null;
   }
 
   /** `reauth` is verified only when the session is not fresh. */
