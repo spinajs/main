@@ -110,7 +110,7 @@ See [Passkey management](../03-passkey-management.md) for every answer and [Setu
 
 ## Pitfalls
 
-- **No origin listed.** The default `origins` is `[]`, and with it every ceremony fails: a registration answers 400 `invalid_response`, a login the login failure.
+- **No origin listed.** The default `origins` is `[]`, and with it no ceremony starts: `POST /user/passkeys/options` and `POST /auth/passkeys/challenge` answer 500, and the error in the log names `authn.webauthn.origins`.
 - **A trailing slash or a path in an origin.** `https://example.com/` fails configuration validation: an origin is scheme, host and optional port only. Native Android origins (`android:apk-key-hash:...`) are refused too.
 - **Changing `rpId` later.** Every registered passkey is scoped to the old `rpId` and stops working. Pick the parent domain from the start.
 - **The routes answer 404.** They are off until a `PasskeyService` is registered and `authn.strategies` lists a strategy for `webauthn` credentials. Check the `passkey` entry.

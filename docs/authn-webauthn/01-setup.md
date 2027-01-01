@@ -22,7 +22,7 @@ Registered strategies and steps never run until the configuration lists them.
 | --- | --- | --- |
 | `rpId` | `'localhost'` | The registrable domain credentials are scoped to, e.g. `example.com`. Changing it orphans every registered credential. |
 | `rpName` | `'SpinaJS'` | Shown by the authenticator. |
-| `origins` | `[]` | Exact origins (scheme, host, port) a ceremony may come from. With none, every ceremony fails. |
+| `origins` | `[]` | Exact origins (scheme, host, port) a ceremony may come from. With none, asking for options throws `InvalidOption` that names the key: the routes answer 500 and the log has the message. |
 | `userVerification` | `'preferred'` | Asked of the authenticator. Only `'required'` refuses an assertion without user verification. |
 | `challengeTtlSeconds` | `300` | How long a challenge stays usable (1 to 3600). |
 | `recoveryCodes` | `10` | Recovery codes issued when the second factor is confirmed (0 to 100). |
