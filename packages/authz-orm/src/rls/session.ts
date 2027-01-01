@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { AuthzConfigError, SYSTEM, authz, currentPrincipal, requestScope, resolveDelegation } from '@spinajs/authz';
+import { AuthzConfigError, SYSTEM, authz, coversNothing, currentPrincipal, requestScope, resolveDelegation } from '@spinajs/authz';
 import type { AuthorizationModel, Delegation, Principal } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
@@ -29,16 +29,17 @@ type Party = Pick<Delegation, 'principal' | 'actor'>;
 /**
  * Whose rights the policies apply: first the party whose permits and denies count (under `inherit` the delegate, with
  * the agent as its actor), then every `intersect` delegate, whose denies count. None where the engine refuses the
- * delegation; a chain too deep is not thrown, since that would fail every statement on the connection.
+ * delegation or a ceiling covers nothing; a chain too deep is not thrown, since that would fail every statement on the
+ * connection.
  */
 function partiesOf(principal: Principal): readonly Party[] {
-  if (!isDefined(principal.onBehalfOf)) return [{ principal }];
+  if (!isDefined(principal.onBehalfOf) && !isDefined(principal.ceiling)) return [{ principal }];
   const parties: Party[] = [];
   let hops = domainConfig(ormDomain()).engine.maxDelegation;
   try {
     for (let next: Principal | undefined = principal; next !== undefined; ) {
       const d = resolveDelegation(next, undefined, hops);
-      if (d.denial !== undefined) return [];
+      if (d.denial !== undefined || d.ceilings.some((c) => coversNothing(c, new Date()))) return [];
       parties.push(d);
       hops -= d.hopsUsed;
       next = d.intersect;
@@ -56,7 +57,7 @@ const denyKeysOf = async (source: RlsSubjectKeys, model: AuthorizationModel, { p
  * The settings the generated row level security reads, per transaction: the principal's subject keys over
  * the domain's models, those whose denies reach it when they differ, its role ceiling if it has one, the principal
  * and its companions, and `spina.bypass = 'on'` under SYSTEM (which only the bypass role's policy honours). For an agent
- * acting for a user they are those of `partiesOf`, and empty lists where the engine refuses the delegation. Computed
+ * acting for a user they are those of `partiesOf`, and empty lists where `partiesOf` gives none. Computed
  * once per request; the queries that compute them run without. A connection whose driver does not report
  * `sessionSettings` gets none.
  */

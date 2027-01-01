@@ -197,6 +197,23 @@ describe('RLS conformance: an agent acting for a user (postgres)', function () {
     });
   });
 
+  const nothing: [string, NonNullable<Principal['ceiling']>][] = [
+    ['an expired ceiling', { expiresAt: new Date(Date.now() - 60_000) }],
+    ['a ceiling of no permission', { permissions: [] }],
+    ['a ceiling of no resource', { resources: [] }],
+  ];
+  for (const [name, ceiling] of nothing) {
+    it(`reaches no row under ${name}, of the agent, of the user or of a user alone`, async () => {
+      await load([given(BOT, 'writer', GLOBAL), given(USER, 'writer', GLOBAL)]);
+      for (const delegation of ['inherit', 'intersect'] as const) {
+        await same(agentOf(u1, delegation, ceiling), []);
+        await same(agentOf(withCeiling(u1, ceiling), delegation), []);
+      }
+      await same(withCeiling(u1, ceiling), []);
+      await same(withCeiling(u1, { expiresAt: new Date(Date.now() + 60_000), permissions: ['doc:*'], resources: [P1, P2] }), ALL);
+    });
+  }
+
   it('reaches no row under a delegation the engine refuses, and the statement does not fail', async () => {
     await load([given(BOT, 'writer', GLOBAL), given(USER, 'writer', GLOBAL)]);
     for (const delegation of ['inherit', 'intersect'] as const) {

@@ -1,7 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { NO_CEILING, ceilingOutcome, mergeCeilings, readCeiling, scopeCovers } from '../../src/engine/ceiling.js';
+import { NO_CEILING, ceilingOutcome, coversNothing, mergeCeilings, readCeiling, scopeCovers } from '../../src/engine/ceiling.js';
 import type { CeilingOutcome } from '../../src/engine/ceiling.js';
 import { FALSE, GLOBAL, TRUE } from '../../src/index.js';
 import type { ResourceRef } from '../../src/index.js';
@@ -418,6 +418,17 @@ describe('engine/ceiling', () => {
         },
       } as ResourceRef;
       expect(scopeCovers(throwing, { type: 'org' })).to.equal(false);
+    });
+  });
+
+  describe('coversNothing', () => {
+    it('holds for a ceiling that denies every request, and for a malformed one', () => {
+      for (const c of [{ permissions: [] }, { resources: [] }, { expiresAt: NOW }, { expiresAt: new Date(NaN) }, { permissions: 'doc:read' }, 7]) expect(coversNothing(c, NOW), JSON.stringify(c)).to.equal(true);
+      expect(coversNothing({ expiresAt: NOW }, new Date(NaN))).to.equal(true);
+    });
+
+    it('does not hold for an absent ceiling or one that leaves something', () => {
+      for (const c of [undefined, null, {}, { roles: [] }, { permissions: ['doc:read'], resources: [DOC], expiresAt: new Date(NOW.getTime() + 1) }]) expect(coversNothing(c, NOW), JSON.stringify(c)).to.equal(false);
     });
   });
 
