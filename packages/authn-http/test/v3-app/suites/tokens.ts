@@ -447,8 +447,19 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(rotated.Plaintext))?.id).to.eq(u.ref.id);
       expect(body<Entry[]>(await list(c)).map((e) => e.Uuid)).to.deep.eq([Token.Uuid]);
       expect(tokenEvents('token.rotate').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
-      expect(tokenEvents('token.rotate')[0].ip, 'the client address is audited').to.be.a('string');
       expect(JSON.stringify(c.answers.filter((a) => a !== res).map((a) => a.body))).to.not.include(rotated.Plaintext);
+    });
+
+    // http.trustProxy stays off, so req.ip is the address of the proxy here.
+    it('behind a proxy only authn trusts, a rotation is audited with the address of the client', async () => {
+      await h.dispose!();
+      await open({ authn: { http: { trustProxy: 1 } } });
+      const u = await user();
+      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      expect((await rotate(c, Token.Uuid)).status).to.eq(200);
+      expect(tokenEvents('token.rotate').map((e) => e.ip)).to.deep.eq(['203.0.113.7']);
     });
 
     it('a rotation without a body and one with graceSeconds 0 give no grace', async () => {
