@@ -15,7 +15,7 @@
 
 1. Takes `http.swagger`, with the defaults of its schema filled in.
 2. Puts `http.swagger.basePath`, without its outer `/`, before `http.controllers.route.prefix`.
-3. With the effective `system.manifest.mode` (decided by the configuration source, see [One switch](../manifest/04-runtime-modes.md#one-switch)) set to `prefer` or `require` and a valid manifest, returns `manifestToOpenApi()` from `@spinajs/openapi` (OpenAPI 3.1) and stops here; `http.swagger.security` replaces the default requirement (the first security scheme). A missing or stale manifest falls back to the next step in `prefer` mode and throws in `require` mode.
+3. With the effective `system.manifest.mode` (decided by the configuration source, see [One switch](../manifest/04-runtime-modes.md#one-switch)) set to `prefer` or `require` and a valid manifest, returns `manifestToOpenApi()` from `@spinajs/openapi` (OpenAPI 3.1) and stops here; `http.swagger.security` replaces the default requirement (the first security scheme), and the `MediaType` of every registered `TabularRenderer` goes in as the export types. A missing or stale manifest falls back to the next step in `prefer` mode and throws in `require` mode.
 4. Resolves a new `OpenApiBuilder` with that config: `DI.resolve(OpenApiBuilder, [config])`.
 5. Reads `Controllers.Controllers` from `@spinajs/http`.
 6. For each controller, calls `SwaggerDocCache.getCache(controller)` and `OpenApiBuilder.addController()`. An error is recorded with the controller name, and the loop goes on.
@@ -60,7 +60,7 @@ sequenceDiagram
 | `OpenApiBuilder` | class `OpenApiBuilder`, `@NewInstance()` | `OpenApiBuilder` | none | See [OpenAPI builder](07-openapi-builder.md) |
 | `SwaggerDocCache` | class `SwaggerDocCache`, `@Singleton()` | `SwaggerDocCache` | none | See [Documentation cache](08-documentation-cache.md) |
 
-Members a subclass can use: `Log` (`http-swagger` logger), `ControllersService` (`Controllers`, lazy), `DocCache` (`SwaggerDocCache`), `SwaggerConfig` (`http.swagger`), `RoutePrefix` (`http.controllers.route.prefix`).
+Members a subclass can use: `Log` (`http-swagger` logger), `ControllersService` (`Controllers`, lazy), `DocCache` (`SwaggerDocCache`), `Renderers` (the registered `TabularRenderer`s), `SwaggerConfig` (`http.swagger`), `RoutePrefix` (`http.controllers.route.prefix`).
 
 ### `SwaggerService`: custom implementation
 

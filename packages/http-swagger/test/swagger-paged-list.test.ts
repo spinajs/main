@@ -1,9 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
+import { resolve } from 'node:path';
+import { analyzePackage } from '@spinajs/compiler';
+import { MANIFEST, MANIFEST_SETTINGS } from '@spinajs/configuration';
 import { fsService } from '@spinajs/fs';
 import { Controllers } from '@spinajs/http';
 import { TabularRenderer } from '@spinajs/templates';
 import { createTestApp, testManifest, withManifest } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import { SwaggerService } from '../src/index.js';
 import type { IOpenApiDocument } from '../src/index.js';
 import { TestConfiguration, dir } from './common.js';
@@ -40,8 +44,8 @@ class PagedListConfiguration extends TestConfiguration {
   }
 }
 
-async function documentWith(...renderers: (typeof CsvRenderer)[]): Promise<IOpenApiDocument> {
-  const app = await createTestApp({
+function appWith(...renderers: (typeof CsvRenderer)[]): Promise<TestApp> {
+  return createTestApp({
     configuration: PagedListConfiguration,
     register: (container) => {
       // without a manifest of its own this app would get the controller listing of an earlier suite
@@ -50,21 +54,31 @@ async function documentWith(...renderers: (typeof CsvRenderer)[]): Promise<IOpen
     },
     resolve: [fsService, Controllers],
   });
-  try {
-    return await (await app.resolve(SwaggerService)).buildSpec();
-  } finally {
-    await app.dispose();
-  }
+}
+
+const documentOf = async (app: TestApp): Promise<IOpenApiDocument> => (await app.resolve(SwaggerService)).buildSpec();
+
+/** The document of the same app built from the manifest the compiler writes for its controller. */
+async function manifestDocumentOf(app: TestApp): Promise<IOpenApiDocument> {
+  const fragment = await analyzePackage({ tsconfig: resolve(process.cwd(), 'tsconfig.json'), packageRoot: process.cwd(), schemaDerivation: false });
+  app.container.uncache(MANIFEST.key);
+  app.container.uncache(MANIFEST_SETTINGS.key);
+  withManifest(testManifest({ controllers: fragment.controllers.filter((c) => c.className === 'PagedListController'), schemas: fragment.schemas }))(app.container);
+  return documentOf(app);
 }
 
 describe('Swagger: paged lists and exports', function () {
-  this.timeout(30000);
+  this.timeout(120000);
 
   let doc: IOpenApiDocument;
+  let fromManifest: IOpenApiDocument;
   const get = (route: string, from = doc) => from.paths[`/paged/${route}`].get;
 
   before(async () => {
-    doc = await documentWith(CsvRenderer, OdsRenderer);
+    const app = await appWith(CsvRenderer, OdsRenderer);
+    doc = await documentOf(app);
+    fromManifest = await manifestDocumentOf(app);
+    await app.dispose();
   });
 
   it('documents the offset paging headers on a @Paged route', () => {
@@ -107,7 +121,22 @@ describe('Swagger: paged lists and exports', function () {
   });
 
   it('documents the plain reply alone in an app without a renderer, which never exports', async () => {
-    const totals = get('totals', await documentWith());
-    expect(totals.responses).to.deep.equal({ '200': { description: 'Successful response' } });
+    const app = await appWith();
+    const plain = await documentOf(app);
+    await app.dispose();
+    expect(get('totals', plain).responses).to.deep.equal({ '200': { description: 'Successful response' } });
   });
+
+  for (const route of ['orders', 'feed', 'totals', 'described']) {
+    it(`documents ${route} the same from the manifest`, () => {
+      const answers = (from: IOpenApiDocument) => {
+        const { responses, parameters = [] } = get(route, from);
+        const { headers, content = {} } = responses['200'];
+        const schemas = Object.entries(content).map(([type, body]) => [type, type === 'application/json' ? 'rows' : body.schema]);
+        return { statuses: Object.keys(responses), headers, schemas: Object.fromEntries(schemas), notAcceptable: responses['406'], parameters: parameters.map((p) => p.name) };
+      };
+      expect(fromManifest.openapi).to.equal('3.1.0');
+      expect(answers(fromManifest)).to.deep.equal(answers(doc));
+    });
+  }
 });

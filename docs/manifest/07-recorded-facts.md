@@ -127,7 +127,7 @@ The reply schema is unchanged by the field: `returnType` still names the derived
 
 A route a controller inherits records its pagination as the subclass sees it, as `returnType` does: a generic `BaseCrud<T>` whose `list` returns `Page<T>` records `item: ArticleDto` on `ArticlesController extends BaseCrud<ArticleDto>`. A subclass that redeclares the route with its own verb decorator takes the pagination of its own return type, or none; one that adds `@Paged()` without a verb decorator gets the headers at run time, but no `pagination`.
 
-`generate:openapi` ignores the field; `generate:client` writes [infinite hooks](../client/hooks.md#infinite-queries) from it. `manifest:diff` reports a route that loses it, changes `kind`, loses `param` or moves `firstPage` as breaking (see [Pagination](diff-and-ci.md#pagination)).
+`generate:openapi` documents the [paging headers](../openapi/02-how-the-manifest-maps.md#paged-lists-and-exports) of a `wire: 'headers'` route and ignores the rest; `generate:client` writes [infinite hooks](../client/hooks.md#infinite-queries) from it. `manifest:diff` reports a route that loses it, changes `kind`, loses `param` or moves `firstPage` as breaking (see [Pagination](diff-and-ci.md#pagination)).
 
 ## Middlewares and idempotency
 
