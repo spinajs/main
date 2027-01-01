@@ -2,7 +2,7 @@ import { expect } from 'chai';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, config, loggedIn, loggedInAal2, resetRecorders, seedUser, step, throttle } from '../app.js';
+import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, resetRecorders, seedUser, step, throttle } from '../app.js';
 import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
@@ -199,12 +199,46 @@ export function mfaSuite(): void {
       }
     });
 
-    it('takes only a pending session: none 401, active 403 mfa_not_pending', async () => {
+    it('needs a session: none 401', async () => {
       expect((await new Client().post('/auth/mfa/challenge', {})).status).to.eq(401);
-      const active = await loggedIn(await seedUser());
-      const res = await active.post('/auth/mfa/challenge', {});
-      expect(res.status).to.eq(403);
-      expect((res.body as { error?: string }).error).to.eq('mfa_not_pending');
+    });
+
+    it('an active session: an enrolled step sends its code to the session identity, and the code steps the session up', async () => {
+      const u = await seedUser();
+      const c = await loggedIn(u);
+      step.enrol(u.ref);
+      step.challenges.length = 0;
+      for (const body of [{}, { step: 'totp' }, { step: 'no-such-step' }]) {
+        const res = await c.post('/auth/mfa/challenge', body);
+        expect([res.status, res.body], JSON.stringify(body)).to.deep.eq([202, ACK]);
+      }
+      expect(step.challenges.map((x) => [x.id, x.ctx.session?.state])).to.deep.eq(Array.from({ length: 3 }, () => [u.ref, 'active']));
+
+      const before = Date.now();
+      expect((await c.post('/auth/mfa/step-up', { code: step.nextCode(u.ref) })).status).to.eq(200);
+      const { authn } = ((await probe(c)) as { principal: { authn: { assurance: string; mfaAt: string } } }).principal;
+      expect(authn.assurance).to.eq('aal2');
+      expect(Date.parse(authn.mfaAt)).to.be.within(before, Date.now());
+    });
+
+    it('an active session of an identity enrolled in no step: 202, and nothing is sent', async () => {
+      const c = await loggedIn(await seedUser());
+      step.challenges.length = 0;
+      const res = await c.post('/auth/mfa/challenge', { step: 'totp' });
+      expect([res.status, res.body]).to.deep.eq([202, ACK]);
+      expect(step.challenges).to.have.length(0);
+    });
+
+    it('an impersonation: 403 impersonating, and the target gets no code', async () => {
+      await guard.allowAll();
+      const target = await seedUser();
+      const c = await loggedInAal2(await seedUser());
+      expect((await c.post('/auth/impersonate', { target: target.ref.id })).status).to.eq(200);
+      step.enrol(target.ref);
+      step.challenges.length = 0;
+      const res = await c.post('/auth/mfa/challenge', {});
+      expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([403, 'impersonating']);
+      expect(step.challenges).to.have.length(0);
     });
   });
 

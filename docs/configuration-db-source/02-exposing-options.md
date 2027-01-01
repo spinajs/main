@@ -20,7 +20,7 @@ Use it for settings an operator changes at runtime: sender addresses, limits, fe
 4. **After the sweep**, every new `__configuration_property__` registration (a lazily imported service, a plugin) runs `syncConfigOption()`:
    1. `normalizeFileEntryOptions()` runs synchronously, so a misdeclared file entry throws out of the `@Config` decorator or `DI.register()` call.
    2. The row is inserted and its metadata synced as in step 3.
-   3. The stored row is read back and `Configuration.set(path, row.Value ?? defaultValue)` updates the live configuration. A row whose `Exposed` flag an admin cleared is left out, as the source does.
+   3. The stored row is read back and `Configuration.set(path, row.Value ?? defaultValue)` updates the live configuration. A row whose `Exposed` flag an admin cleared is left out, as the source does, and so is an option a config file [keeps](01-database-source.md#paths-a-config-file-keeps).
    4. Errors are logged as `Failed to sync exposed config option ... with db`, not thrown.
 5. Registrations made before the sweep are skipped by the step 4 handler and handled in step 3.
 

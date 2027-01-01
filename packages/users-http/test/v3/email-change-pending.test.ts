@@ -4,9 +4,9 @@ import { DateTime } from 'luxon';
 import sinon from 'sinon';
 
 import { DI } from '@spinajs/di';
-import { ScriptedActionHook } from '@spinajs/authn-testing';
+import { FakeMfaStep, ScriptedActionHook } from '@spinajs/authn-testing';
 import { DefaultQueueService } from '@spinajs/queue';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { MfaStep, PasswordService } from '@spinajs/authn/contracts';
 import { User, UserAddressChange } from '@spinajs/users';
 
 import { Users } from '../../src/admin/controllers/Users/Users.js';
@@ -14,10 +14,13 @@ import { withHook } from '../support/hooks.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { Res, RoleDefs, UsersHttpApp } from '../support/http-app.js';
 import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
-import { REAUTH_STRATEGIES } from '../support/reauth-strategy.js';
+import { ACCOUNT_PASSWORD, REAUTH_STRATEGIES } from '../support/reauth-strategy.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const REFUSED = 'not-today';
+
+const step = new FakeMfaStep();
+const EmailChangeMfaStep = () => step;
 
 interface Mail {
   readonly to: string[];
@@ -35,6 +38,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
 
   before(async () => {
     emit = sinon.stub(DefaultQueueService.prototype, 'emit').resolves(undefined);
+    DI.register(EmailChangeMfaStep).as(MfaStep);
     app = await startUsersHttpApp({
       controllers: [Users],
       roles: (shipped: RoleDefs): RoleDefs => ({
@@ -45,6 +49,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
       }),
       config: {
         'authn.strategies': [...REAUTH_STRATEGIES],
+        'authn.mfa.steps': [{ name: 'fake', service: 'EmailChangeMfaStep' }],
         // The black hole sender renders nothing, and the app registers no template filesystem.
         'email.templateFs': '',
         'users.email.emailChangeRequested.enabled': true,
@@ -56,6 +61,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
 
   after(async () => {
     await stopUsersHttpApp();
+    DI.unregister(MfaStep, EmailChangeMfaStep);
     sinon.restore();
   });
 
@@ -181,6 +187,67 @@ describe('users-http v3: the email change of the own account waits for confirmat
     expect(res.body).to.include({ error: 'fresh_auth_required' });
     expect(await pending(me)).to.eq(null);
     expect(called('requestAddressChange')).to.deep.eq([]);
+  });
+
+  describe('a caller enrolled in a second factor', () => {
+    const enrolled = async (role = 'member') => {
+      const u = await account(role);
+      step.enrol({ type: 'user', id: u.Uuid });
+      return u;
+    };
+
+    it('needs a recent one, which the password does not replace', async () => {
+      const me = await enrolled();
+      const body = { Email: 'enrolled@spinajs.test', Login: 'enrolled-new' };
+
+      for (const sent of [body, { ...body, reauthPassword: ACCOUNT_PASSWORD }]) {
+        const res = await patchOwn(me, sent);
+
+        expect(res.status, res.text).to.eq(403);
+        expect(res.body).to.include({ error: 'fresh_mfa_required' });
+      }
+      expect(await pending(me)).to.eq(null);
+      expect((await stored(me.Uuid)).Login).to.eq(me.Login);
+      expect(called('requestAddressChange')).to.deep.eq([]);
+
+      const res = await (await app.signIn(me.Uuid, { assurance: 'aal2', mfa: ['fake'], mfaAt: new Date() })).patch(`/users/${me.Uuid}`, body);
+
+      expect(res.status, res.text).to.eq(200);
+      expect(res.body).to.deep.eq({ EmailPending: body.Email });
+    });
+
+    it('with an old login hears about the second factor before a wrong password', async () => {
+      const me = await enrolled();
+      const client = await app.signIn(me.Uuid, { authenticatedAt: new Date(Date.now() - HOUR_MS) });
+
+      const res = await client.patch(`/users/${me.Uuid}`, { Email: 'two-stale@spinajs.test', reauthPassword: 'wrong' });
+
+      expect(res.status, res.text).to.eq(403);
+      expect(res.body).to.include({ error: 'fresh_mfa_required' });
+    });
+
+    it('an impersonation still hears impersonating', async () => {
+      const me = await enrolled();
+      const admin = await account('admin');
+      const client = await app.signIn(me.Uuid, { impersonator: { type: 'user', id: admin.Uuid } });
+
+      const res = await client.patch(`/users/${me.Uuid}`, { Email: 'impersonated@spinajs.test' });
+
+      expect(res.status, res.text).to.eq(403);
+      expect(res.body).to.include({ error: 'impersonating' });
+    });
+
+    it('is not asked for a new Login alone, nor for the Email of another account', async () => {
+      const me = await enrolled();
+      const admin = await enrolled('user-admin');
+      const target = await account('plain');
+
+      const own = await patchOwn(me, { Login: 'login-alone' });
+      const other = await (await app.signIn(admin.Uuid)).patch(`/users/${target.Uuid}`, { Email: 'by-enrolled-admin@spinajs.test' });
+
+      expect(own.status, own.text).to.eq(200);
+      expect(other.status, other.text).to.eq(200);
+    });
   });
 
   describe("an administrator's change of another account", () => {

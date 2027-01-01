@@ -23,7 +23,7 @@ import '../../../services/account-disable-hook.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
-import { freshAuthRefusal } from '../../../services/fresh-auth.js';
+import { assertRecentMfa, freshAuthRefusal } from '../../../services/fresh-auth.js';
 import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
@@ -512,7 +512,8 @@ export class Users extends BaseController {
    * role leaves the login and email untouched too. An empty list is refused rather than applied.
    * Changing an `Email` or `Login` also needs fresh authentication, the caller's own account
    * included (a login within authn.freshAuth.maxAgeSeconds, or the caller's password in the body
-   * field `reauthPassword`): the password reset goes to that address. On another account the update
+   * field `reauthPassword`): the password reset goes to that address. A caller enrolled in an MFA step also needs a second
+   * factor verified within the same age to change their own `Email` (`fresh_mfa_required`). On another account the update
    * runs as authn's `authn.admin.credentials` action (action `password-reset`; users'
    * AuthzCredentialAdminRule: `users:credentials`, the target covered, no protected role).
    * Changing the caller's own `Email` does not write it: the address is kept pending and mailed a confirmation link
@@ -525,7 +526,7 @@ export class Users extends BaseController {
    * @response 200 User updated successfully; `{ EmailPending }` when the caller's own new email waits for confirmation
    * @response 400 Validation error — invalid field format, a reserved login, an empty role list or an unknown or non-assignable role
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
+   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
    * @response 409 Login, or another account's new email, already in use, naming the clashing field in `parameter`
    * @response 404 User not found
    * @response 429 Too many email change requests for this account (Retry-After)
@@ -554,8 +555,10 @@ export class Users extends BaseController {
     // check and any write.
     const changesEmail = (data.Email ?? target.Email) !== target.Email;
     const changesIdentity = changesEmail || (data.Login ?? target.Login) !== target.Login;
+    const own = target.Uuid === by.id;
+    const ownEmail = own && changesEmail;
     if (changesIdentity) {
-      const stale = await freshAuthRefusal(req, this);
+      const stale = await this.identityChangeRefusal(req, by, ownEmail);
       if (stale) {
         return stale;
       }
@@ -563,14 +566,19 @@ export class Users extends BaseController {
     // FreshAuth took it out of req.body only; the DTO keeps its own copy.
     delete (data as { reauthPassword?: unknown }).reauthPassword;
 
-    const own = target.Uuid === by.id;
-    // Proves the new mailbox and tells the old one first. It does not stop the holder of a fresh session: they can confirm a mailbox of their own.
-    const pendingEmail = own && changesEmail ? data.Email : undefined;
+    // Proves the new mailbox and tells the old one first.
+    const pendingEmail = ownEmail ? data.Email : undefined;
     const update = () => this.applyUpdate(by, target, data, next, renamed, pendingEmail);
     // users' rule refuses the caller's own account.
     const requested = await (changesIdentity && !own ? withCredentialAdmin(by, target.Uuid, 'password-reset', update) : update());
 
     return updateAnswer(requested);
+  }
+
+  private async identityChangeRefusal(req: Request, by: Principal, ownEmail: boolean) {
+    // A step may mail its codes to the caller's own address.
+    if (ownEmail) await assertRecentMfa(req, by, this);
+    return await freshAuthRefusal(req, this);
   }
 
   /**
@@ -651,7 +659,7 @@ export class Users extends BaseController {
    * @param user User UUID path parameter
    * @response 200 User deleted
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:delete` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.delete` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.delete` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Del(':user')

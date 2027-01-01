@@ -22,7 +22,7 @@ export class AuthnMfaStepUpBody extends AuthnInput {
   public readonly step?: string;
 }
 
-@Schema(bodyOf([], { step: stepField }, 'authn.MfaChallengeBody'))
+@Schema(bodyOf([], { step: { ...mfaStepField, description: 'a pending step, or an enrolled one of an active session; default the first' } }, 'authn.MfaChallengeBody'))
 export class AuthnMfaChallengeBody extends AuthnInput {
   public readonly step?: string;
 }

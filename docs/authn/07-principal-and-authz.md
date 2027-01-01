@@ -59,6 +59,7 @@ sequenceDiagram
 | `assurance` | `aal2` after a passed MFA step, else `aal1` |
 | `mfa` | The steps passed: `['totp']` |
 | `authenticatedAt` | The login time for a session; the time of the call for a per-request credential |
+| `mfaAt` | When a second factor was last verified: an MFA step at the login or at a step-up, or a passkey login that verified the user. Absent when none was, also at `aal2`: a login through an external provider, a session stored by a release without this field |
 | `impersonator` | The actor, while impersonating |
 | `sessionHandle` | The hashed session handle, never the raw id |
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
+import type { ConfigOverrides } from '@spinajs/authn-testing';
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
@@ -59,8 +60,8 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     throttle = undefined;
   });
 
-  async function boot(): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)) });
+  async function boot(config: ConfigOverrides = {}): Promise<CoreParts> {
+    parts = await buildCore(config, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)) });
     return parts;
   }
 
@@ -157,20 +158,79 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal1');
   });
 
-  it('an aal2 session succeeds as it is, without a reissue', async () => {
-    const p = await boot();
-    const { a, session } = await aal1Alice(p);
-    const up = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
-    p.events.clear();
-    const calls = p.step.verifyCalls.length;
+  describe('mfaAt', () => {
+    const mfaAtOf = async (p: CoreParts, h: SessionHandle | undefined) => (await p.sessions.restore(h!.id))?.facts.mfaAt?.getTime();
 
-    const again = success(await p.service.stepUp(up.session!, p.step.name, 'any-code', ctx()));
+    it('is the time of the step at a login completion and moves with each step-up', async () => {
+      const p = await boot();
+      const { a } = await aal1Alice(p);
+      const login = await p.service.authenticate({ kind: 'password', login: ALICE.login, password: ALICE.password }, ctx({ now: NOW }));
+      assert.strictEqual(login.status, 'mfa_required');
+      assert.strictEqual(await mfaAtOf(p, login.pending), undefined, 'a pending session answered no step yet');
 
-    assert.strictEqual(again.session?.id, up.session!.id, 'the same id');
-    assert.strictEqual(again.facts.assurance, 'aal2');
-    assert.strictEqual(p.step.verifyCalls.length, calls, 'nothing verified');
-    assert.ok((await p.sessions.restore(up.session!.id)) !== null, 'the session lives on');
-    assert.deepStrictEqual(p.events.ofType('session.rotate'), []);
+      const answeredAt = new Date(NOW.getTime() + 20_000);
+      const done = success(await p.service.completeMfa(login.pending, p.step.name, p.step.nextCode(a), ctx({ now: answeredAt })));
+      assert.strictEqual(await mfaAtOf(p, done.session), answeredAt.getTime());
+      assert.strictEqual(done.facts.mfaAt?.getTime(), answeredAt.getTime());
+
+      const later = new Date(NOW.getTime() + 3_600_000);
+      const up = success(await p.service.stepUp(done.session!, p.step.name, p.step.nextCode(a), ctx({ now: later })));
+      assert.strictEqual(await mfaAtOf(p, up.session), later.getTime());
+      assert.strictEqual((await p.sessions.restore(up.session!.id))?.facts.authenticatedAt.getTime(), NOW.getTime(), 'a step-up is no login');
+    });
+
+    it('is absent from a login without a step and stays as it was after a wrong code', async () => {
+      const p = await boot();
+      const { a, session } = await aal1Alice(p);
+      assert.strictEqual(await mfaAtOf(p, session), undefined);
+
+      const up = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx({ now: NOW })));
+      failure(await p.service.stepUp(up.session!, p.step.name, 'wrong-code-123', ctx({ now: new Date(NOW.getTime() + 60_000) })), 'invalid_credentials');
+      assert.strictEqual(await mfaAtOf(p, up.session), NOW.getTime());
+    });
+  });
+
+  describe('at aal2', () => {
+    async function aal2Alice(p: CoreParts): Promise<{ a: IdentityRef; session: SessionHandle }> {
+      const { a, session } = await aal1Alice(p);
+      const up = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
+      p.events.clear();
+      return { a, session: up.session! };
+    }
+
+    it('a wrong code is refused, audited and counted until the throttle blocks; the session stays', async () => {
+      const p = await boot();
+      const { a, session } = await aal2Alice(p);
+      const before = throttle!.attempts.length;
+
+      failure(await p.service.stepUp(session, p.step.name, 'wrong-code-123', ctx({ now: NOW })), 'invalid_credentials');
+
+      assert.deepStrictEqual(throttle!.attempts.slice(before), [{ keys: identityKeys(a), flow: 'mfa' }]);
+      assert.deepStrictEqual(
+        p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}`),
+        ['mfa.verify:failure:invalid_code'],
+      );
+      assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal2');
+
+      let last: AuthenticationResult | undefined;
+      for (let i = 0; i < 20 && !(last?.status === 'failure' && last.reason === 'throttled'); i++) last = await p.service.stepUp(session, p.step.name, 'wrong-code-123', ctx({ now: NOW }));
+      failure(last!, 'throttled');
+    });
+
+    it('the right code reissues the session under a new id', async () => {
+      const p = await boot();
+      const { a, session } = await aal2Alice(p);
+
+      const again = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
+
+      assert.ok(again.session && again.session.id !== session.id, 'a new id');
+      assert.strictEqual(again.facts.assurance, 'aal2');
+      assert.strictEqual(await p.sessions.restore(session.id), null, 'the old id is dead');
+      assert.deepStrictEqual(
+        p.events.all().map((e) => `${e.type}:${e.outcome}`),
+        ['mfa.verify:success', 'session.rotate:success'],
+      );
+    });
   });
 
   it("a recovery code via step 'recovery' works once", async () => {
@@ -182,9 +242,40 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     const r = success(await p.service.stepUp(session, 'recovery', code, ctx()));
     assert.strictEqual(r.facts.assurance, 'aal2');
     assert.deepStrictEqual([...r.facts.mfa], ['recovery']);
+    assert.ok(r.facts.mfaAt, 'a recovery code is a verified second factor');
 
     failure(await p.service.stepUp(other, 'recovery', code, ctx()), 'invalid_credentials');
     assert.strictEqual((await p.sessions.restore(other.id))?.facts.assurance, 'aal1', 'a used code raises no other session');
+  });
+
+  describe('the factor the session signed in with is not its second factor', () => {
+    /** A session of alice, enrolled in the kit step, signed in with the kit step's own factor. */
+    async function signedInWithStep(p: CoreParts, pending: boolean): Promise<{ a: IdentityRef; session: SessionHandle }> {
+      const a = p.identities.add({ login: ALICE.login, email: ALICE.login });
+      p.step.enrol(a);
+      const facts = { method: p.step.name, strategy: 'kit-codes', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date() };
+      return { a, session: await p.sessions.issue(a, facts, pending ? { pending: { steps: [p.step.name] } } : undefined) };
+    }
+
+    for (const pending of [false, true]) {
+      it(`${pending ? 'completeMfa' : 'stepUp'} refuses that step, verifying nothing, and takes a recovery code`, async () => {
+        const p = await boot({ authn: { mfa: { policy: { methods: ['password', 'fake'] } } } });
+        assert.strictEqual(p.step.name, 'fake');
+        const { a, session } = await signedInWithStep(p, pending);
+        const answer = (step: string, code: string) => (pending ? p.service.completeMfa(session, step, code, ctx()) : p.service.stepUp(session, step, code, ctx()));
+
+        failure(await answer(p.step.name, p.step.nextCode(a)), 'invalid_credentials');
+        assert.strictEqual(p.step.verifyCalls.length, 0, 'nothing verified');
+        assert.deepStrictEqual(
+          p.events.ofType('mfa.verify').map((e) => `${e.outcome}:${e.reason}`),
+          ['failure:same_factor'],
+        );
+        assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal1');
+
+        const [code] = await p.step.regenerateRecoveryCodes!(a);
+        assert.strictEqual(success(await answer('recovery', code)).facts.assurance, 'aal2');
+      });
+    }
   });
 
   it('refuses a pending session', async () => {

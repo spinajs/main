@@ -52,7 +52,7 @@ describe('authn configuration defaults', () => {
         maxRows: 1000000,
         memory: { sweepBatch: 8, fullRetrySeconds: 60, holdOffMs: 1000 },
       },
-      freshAuth: { maxAgeSeconds: 300 },
+      freshAuth: { maxAgeSeconds: 300, requireMfa: false },
       linking: { jit: false, byVerifiedEmail: false },
       login: { requireVerifiedAddress: false },
       impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 },

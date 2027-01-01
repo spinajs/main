@@ -13,6 +13,7 @@ connection `db.Aliases.workflow` names (default `default`).
 | [Versioning](04-versioning.md) | `@Workflow({ version })`, running old instances, doctor `WF001`–`WF007` |
 | [Operations](05-operations.md) | Guarantees, the worker, configuration, `ctx.emit` and the outbox, tracing, health, errors, HTTP |
 | [Lifecycle listeners](06-lifecycle-listeners.md) | `WorkflowLifecycleListener`: instance and step events, told after the commit, at most once |
+| [Options and types](07-options-and-types.md) | Every field of the options of `@Workflow`, `ctx` and `WorkflowService`, and of the instance and step views |
 | [Recipes](recipes/README.md) | Step-by-step guides: restart-proof processes, approvals with deadlines, sagas, fan-outs, exactly-once writes and events, repairs and new versions, tests with a fake clock |
 
 ## A first workflow

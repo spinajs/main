@@ -71,6 +71,7 @@ export const A09: AuthnRule = defineRule('A09', 'a session before MFA is pending
       assert.ok(s.session.id !== r.pending.id, 'the id rotates');
       assert.strictEqual(s.facts.assurance, 'aal2');
       assert.deepStrictEqual([...s.facts.mfa], [h.mfa.step.name]);
+      assert.strictEqual((await h.sessions.restore(s.session.id))?.facts.mfaAt?.getTime(), k.clock.now().getTime(), 'the time of the step is stored');
       assert.strictEqual(await h.sessions.restore(r.pending.id), null, 'the pending id is dead');
     },
   }),

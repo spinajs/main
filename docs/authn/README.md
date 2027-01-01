@@ -22,7 +22,7 @@ npm install @spinajs/authn
 | [Audit events](06-audit-events.md) | `AuthnEvent`, `AuthnEventListener`, `AuthnAudit`, recording with `@spinajs/audit-authn` and `authn.audit.*` |
 | [Principal and authorization](07-principal-and-authz.md) | `Principal`, `AuthnFacts`, `PrincipalFactory`, and how the principal reaches authz |
 | [Session contract](08-session-contract.md) | `SessionIssuer`, the `Session` class, `SessionKeys` and a custom session class |
-| [Fresh authentication](09-fresh-authentication.md) | `FreshAuthCheck`, `isFresh` and `authn.freshAuth.maxAgeSeconds` |
+| [Fresh authentication](09-fresh-authentication.md) | `FreshAuthCheck`, `isFresh`, `isMfaFresh` and `authn.freshAuth` |
 | [Account linking](10-account-linking.md) | Linking at login, `AccountLinkService`, `IdentityLinkStore` and `authn.linking.*` |
 | [Impersonation and the active role](11-impersonation-and-active-role.md) | `AuthnImpersonationService`, `ImpersonationGuard`, the role switch and `authn.impersonation.*` |
 | [Integration hooks](12-integration-hooks.md) | `AuthnResponseExtension`, `RoleSource`, `CredentialExtractor` |

@@ -68,6 +68,13 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
   $configurationModule: 'authn',
   description: 'Authentication configuration (authn.*, design §22.5)',
   type: 'object',
+  allOf: [
+    // As for mfa.policy.force below.
+    {
+      if: { type: 'object', required: ['freshAuth'], properties: { freshAuth: { type: 'object', required: ['requireMfa'], properties: { requireMfa: { enum: [true, 'true', 1, '1'] } } } } },
+      then: { required: ['mfa'], properties: { mfa: { type: 'object', required: ['steps'], properties: { steps: { type: 'array', minItems: 1 } } } } },
+    },
+  ],
   properties: {
     strategies: { ...named, description: 'Strategy services by name, each name once. Packages ship no entry; the app lists each strategy in one file.' },
     mfa: {
@@ -139,6 +146,7 @@ export const AUTHN_CONFIGURATION_SCHEMA = {
       default: {},
       properties: {
         maxAgeSeconds: { type: 'integer', minimum: 1, default: 300, description: 'A session authenticated this many seconds ago or less counts as fresh (A13).' },
+        requireMfa: { type: 'boolean', default: false, description: 'Fresh authentication also needs a second factor verified within the same age, for an identity enrolled in a step of authn.mfa.steps, which must list one.' },
       },
     },
     // The impersonation service reads maxLifetime; authn-session owns the rest of authn.session.

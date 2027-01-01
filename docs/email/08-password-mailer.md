@@ -10,7 +10,7 @@ It is **not** registered by this package. `@spinajs/users` registers it as authn
 
 1. `@spinajs/authn-local` issues a single-use secret when it delivers the mail and calls `PasswordMailer.send(mail)` with an `IPasswordMail`.
 2. `EmailPasswordMailer.send(mail)` throws when `mail.to.email` is missing.
-3. With a non-empty `mail.url` (never for purpose `code`, which is typed, not followed), it builds the link: `mail.url` with the query parameters `token=<secret>` and `email=<address>`, which the redemption page reads.
+3. It takes the link from `mail.link`: `@spinajs/authn-local` builds it from the redemption page, with the query parameters `token=<secret>` and `email=<address>`. It is `''` without a page and for purpose `code`, which is typed, not followed. A mail with a `url` and no `link` is refused: the URL of the page is not absolute.
 4. `compose()` builds the `IEmail`:
    - `connection`: `email.password.connection`, else `email.defaultConnection`; neither set throws `InvalidOperation`;
    - `subject`: `email.password.<purpose>.subject`, else the default of the purpose (see [Templates](#templates));
@@ -34,7 +34,8 @@ The fields of authn-local's `PasswordMail`, declared here so this package never 
 | `to` | `{ email?: string; name?: string }` | Recipient address and display name. |
 | `secret` | `string` | The raw single-use secret. For purpose `code`, the code itself. |
 | `code` | `string`, optional | The 6-digit code of purpose `code`. |
-| `url` | `string` | Page that redeems the secret, or `''`. |
+| `url` | `string` | Page that redeems the secret, or `''`. This mailer only checks that a mail with a page has a `link`. |
+| `link` | `string` | The link to send: `url` with the secret and the address in it, or `''`. |
 | `ttlSeconds` | `number` | Secret lifetime; shown rounded to minutes. |
 | `lang` | `string`, optional | Template language; overrides `email.password.lang`. |
 
@@ -187,6 +188,7 @@ DI.register(SupportedPasswordMailer).as(PasswordMailer);
 import { EmailPasswordMailer, EmailService } from '@spinajs/email';
 
 export async function sendReset(emails: EmailService, address: string, secret: string): Promise<void> {
+  const url = 'https://app.acme.com/password-reset';
   const mailer = new EmailPasswordMailer({
     email: emails,
     options: { connection: 'main', appName: 'Acme', reset: { subject: 'Reset your Acme password' } },
@@ -197,7 +199,8 @@ export async function sendReset(emails: EmailService, address: string, secret: s
     purpose: 'reset',
     to: { email: address, name: 'Anna' },
     secret,
-    url: 'https://app.acme.com/password-reset',
+    url,
+    link: `${url}?${new URLSearchParams({ token: secret, email: address })}`,
     ttlSeconds: 3600,
   });
 }
@@ -206,7 +209,7 @@ export async function sendReset(emails: EmailService, address: string, secret: s
 ## Important behaviour
 
 - **Never queued.** It calls `send()`, not `sendDeferred()`, so there is no queue retry: a send that fails after the transport's own retries fails the request.
-- **The link format is fixed**: `token` and `email` query parameters; build the redemption page to read those two.
+- **The link format is fixed** by `@spinajs/authn-local`: `token` and `email` query parameters; build the redemption page to read those two.
 - **HTML only.** There is no plain-text body: every mail is the rendered MJML template. The built-in texts are English; override the templates for any other language.
 - **The transport renders.** `EmailSenderSmtp` loads the file from its filesystem and calls `Templates.render()`; importing `@spinajs/email` registers `MjmlRenderer`. A transport that renders nothing (`BlackHoleEmailSender`) sends no body.
 - **Errors never carry the secret**, and have no `cause`.

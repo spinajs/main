@@ -61,7 +61,8 @@ export async function beginEnrolment(reauthPassword?: string): Promise<{ provisi
   });
   const body = (await res.json().catch(() => null)) as { provisioning?: string; error?: unknown } | null;
   if (res.ok && body?.provisioning) return { provisioning: body.provisioning };
-  // 403 fresh_auth_required: ask for the password and call again; 409 mfa_enrolled: already done.
+  // 403 fresh_auth_required: ask for the password and call again; 403 fresh_mfa_required: the user has another factor, so
+  // step up with it first; 409 mfa_enrolled: already done.
   return { error: body?.error ?? res.status };
 }
 
@@ -137,7 +138,7 @@ Details: [MFA enrolment routes](../13-mfa-enrolment-routes.md), [Login, logout a
 
 ## Variations
 
-- **Turn it off or renew the codes.** `POST /user/mfa/disable` with `{ code, reauthPassword? }` (a TOTP or recovery code) removes the factor; `POST /user/mfa/recovery-codes` with `{ reauthPassword? }` issues new codes and voids the old ones.
+- **Turn it off or renew the codes.** `POST /user/mfa/disable` with `{ code, reauthPassword? }` (a TOTP or recovery code) removes the factor; `POST /user/mfa/recovery-codes` with `{ reauthPassword? }` issues new codes and voids the old ones. The user confirms with a code first: without one in the last `authn.freshAuth.maxAgeSeconds` the answer is 403 `fresh_mfa_required`, and the client calls `POST /auth/mfa/step-up` and retries.
 - **A user locked out.** An administrator resets the factor through `POST /authn/admin/users/:uuid/mfa-reset` ([Credential admin routes](../16-credential-admin-routes.md)).
 - **Mailed codes instead of an app.** `EmailCodeMfaStep` of `@spinajs/authn-local` delivers its code by mail: the client calls `POST /auth/mfa/challenge` after login to send it ([Email codes](../../authn-local/15-email-codes.md)).
 - **Who must pass, by rule.** Method lists, forced roles and a policy of your own: [Decide who must pass a second factor](../../authn/recipes/03-require-a-second-factor.md).
