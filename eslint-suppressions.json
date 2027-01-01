@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/src/v3/responses.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/authn-http/test/authn-api-contract.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
