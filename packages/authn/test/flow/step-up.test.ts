@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
+import type { ConfigOverrides } from '@spinajs/authn-testing';
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
@@ -59,8 +60,8 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     throttle = undefined;
   });
 
-  async function boot(): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)) });
+  async function boot(config: ConfigOverrides = {}): Promise<CoreParts> {
+    parts = await buildCore(config, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)) });
     return parts;
   }
 
@@ -245,6 +246,36 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
 
     failure(await p.service.stepUp(other, 'recovery', code, ctx()), 'invalid_credentials');
     assert.strictEqual((await p.sessions.restore(other.id))?.facts.assurance, 'aal1', 'a used code raises no other session');
+  });
+
+  describe('the factor the session signed in with is not its second factor', () => {
+    /** A session of alice, enrolled in the kit step, signed in with the kit step's own factor. */
+    async function signedInWithStep(p: CoreParts, pending: boolean): Promise<{ a: IdentityRef; session: SessionHandle }> {
+      const a = p.identities.add({ login: ALICE.login, email: ALICE.login });
+      p.step.enrol(a);
+      const facts = { method: p.step.name, strategy: 'kit-codes', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date() };
+      return { a, session: await p.sessions.issue(a, facts, pending ? { pending: { steps: [p.step.name] } } : undefined) };
+    }
+
+    for (const pending of [false, true]) {
+      it(`${pending ? 'completeMfa' : 'stepUp'} refuses that step, verifying nothing, and takes a recovery code`, async () => {
+        const p = await boot({ authn: { mfa: { policy: { methods: ['password', 'fake'] } } } });
+        assert.strictEqual(p.step.name, 'fake');
+        const { a, session } = await signedInWithStep(p, pending);
+        const answer = (step: string, code: string) => (pending ? p.service.completeMfa(session, step, code, ctx()) : p.service.stepUp(session, step, code, ctx()));
+
+        failure(await answer(p.step.name, p.step.nextCode(a)), 'invalid_credentials');
+        assert.strictEqual(p.step.verifyCalls.length, 0, 'nothing verified');
+        assert.deepStrictEqual(
+          p.events.ofType('mfa.verify').map((e) => `${e.outcome}:${e.reason}`),
+          ['failure:same_factor'],
+        );
+        assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal1');
+
+        const [code] = await p.step.regenerateRecoveryCodes!(a);
+        assert.strictEqual(success(await answer('recovery', code)).facts.assurance, 'aal2');
+      });
+    }
   });
 
   it('refuses a pending session', async () => {

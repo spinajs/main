@@ -15,7 +15,7 @@ import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { AcceptedResponse, NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf, pendingSteps, startedPrincipal } from '../routes.js';
+import { answerFor, contextOf, pendingSteps, secondSteps, startedPrincipal } from '../routes.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
@@ -80,7 +80,8 @@ export class AuthnMfaController extends BaseController {
 
   /**
    * Step up the active session
-   * Body `{ step?, code }`: `step` is an MFA step the identity is enrolled in, or `recovery` for a recovery code.
+   * Body `{ step?, code }`: `step` is an MFA step the identity is enrolled in, or `recovery` for a recovery code. The
+   * factor the session signed in with is refused as a wrong code: a step-up needs another one.
    * @returns {AuthnPrincipalAnswer} The principal summary of the session at aal2
    * @response 401 {AuthnUnauthorized} No session, or a wrong, malformed or throttled code
    * @response 403 {AuthnError} mfa_pending: the session is pending
@@ -159,11 +160,12 @@ export class AuthnMfaController extends BaseController {
     return this.answer(authn, await authn.completeMfa(session.handle, step, code, contextOf(client, 'login', session.handle)), true);
   }
 
+  /** The steps an active session can step up with. */
   protected async enrolledSteps(session: Session): Promise<string[]> {
     const policy = await mfaPolicyOf(this.Container, this.MfaPolicyService);
     const names: string[] = [];
     for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) names.push(s.name);
-    return names;
+    return secondSteps(session, names);
   }
 
   // A step-up reissues a session that already started: its ActiveRole, maybe switched since, stays.

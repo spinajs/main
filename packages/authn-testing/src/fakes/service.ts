@@ -49,8 +49,8 @@ type Peek = (keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext
  * route by credential kind, count the attempt (strategy keys + ip) before verify (a per-request strategy over a throttle
  * with `peek`: peek before verify and count failures only, K5), audit every failure with its real reason, answer
  * status refusals as invalid_credentials, link or provision external subjects, run `authn.login.identified` before
- * any session, issue a pending session when MFA is required, elevate on completeMfa, reissue on stepUp, and re-authenticate without
- * touching the session. A fake, not N1's implementation: unlike the core it links before the status check.
+ * any session, issue a pending session when MFA is required, elevate on completeMfa, reissue on stepUp (both refuse the step
+ * named as the login's method), and re-authenticate without touching the session. A fake, not N1's implementation: unlike the core it links before the status check.
  */
 export class FakeAuthnService extends AuthnService {
   /** Subclasses may turn this off to claim the slot only after verification (the A05 mutation check). */
@@ -284,6 +284,10 @@ export class FakeAuthnService extends AuthnService {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled' });
       return throttled(t.retryAfterSeconds);
     }
+    if (step === restored.facts.method) {
+      await this.audit(ctx, { type: 'mfa.verify', outcome: 'failure', identity: id, reason: 'same_factor' });
+      return failure('invalid_credentials');
+    }
     let ok = false;
     if (mfaStep) {
       ok = await mfaStep.verify(id, response);
@@ -347,6 +351,10 @@ export class FakeAuthnService extends AuthnService {
     if (!t.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled' });
       return throttled(t.retryAfterSeconds);
+    }
+    if (step === restored.facts.method) {
+      await this.audit(ctx, { type: 'mfa.verify', outcome: 'failure', identity: id, reason: 'same_factor' });
+      return failure('invalid_credentials');
     }
     let ok = false;
     for (const s of this.d.steps) {

@@ -663,7 +663,8 @@ export class DefaultAuthnService extends AuthnService {
 
   /**
    * True: passed; false: a wrong code; a string: why the step cannot be taken (audit reason). The steps the policy
-   * requires now are alternatives; `recovery` goes to the first enrolled step that takes recovery codes (D6).
+   * requires now are alternatives; `recovery` goes to the first enrolled step that takes recovery codes (D6). The step
+   * named as the login's method is the login's own factor, so it is never the second one.
    * `anyEnrolled` (step-up) takes every configured step the identity is enrolled in instead: the login that issued an
    * aal1 session needed no step, so the policy may require none for its method.
    */
@@ -677,6 +678,7 @@ export class DefaultAuthnService extends AuthnService {
       }
       return 'no_recovery_step';
     }
+    if (step === facts.method) return 'same_factor';
     const s = required.includes(step) ? steps.get(step) : undefined;
     if (!s) return 'unknown_step';
     // Under force the required step may be one the identity has not enrolled; the MfaStep contract does not oblige verify to refuse that.
