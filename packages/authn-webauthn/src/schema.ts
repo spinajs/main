@@ -16,6 +16,8 @@ export const AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       additionalProperties: false,
+      // An unknown key would only be ignored; a typo must fail the boot.
+      propertyNames: { enum: ['maxRows'] },
       properties: {
         maxRows: { type: 'integer', minimum: 1, maximum: 16000000, default: 100000, description: 'Challenges kept for passkey logins and for the WebAuthn MFA step; past it POST /auth/passkeys/challenge answers 503.' },
       },
