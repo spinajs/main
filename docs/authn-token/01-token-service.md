@@ -144,7 +144,7 @@ tenant.
 4. A validation that a revoke overtook while it was reading stores nothing.
 5. `touch` updates the cached `lastUsedAt`, so `TokenStrategy` does not stamp a cached token on every request.
 
-Without a transport package the message bus reaches this process only (decision D9): another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the delay of the transport; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
+Without a transport package the message bus reaches this process only: another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the delay of the transport; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
 
 A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged with the tag, this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
 
