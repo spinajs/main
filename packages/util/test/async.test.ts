@@ -120,6 +120,21 @@ describe('async helpers', () => {
       expect(tracker.size).to.eq(0);
     });
 
+    it('starts the work only after setImmediate, not in a microtask', async () => {
+      const tracker = new TaskTracker();
+      let started = false;
+      tracker.defer(async () => {
+        started = true;
+      });
+      for (let i = 0; i < 20; i++) {
+        await Promise.resolve();
+      }
+      expect(started).to.be.false;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await tracker.drain();
+      expect(started).to.be.true;
+    });
+
     it('reports a failure to onError and never to the caller', async () => {
       const errors: unknown[] = [];
       const tracker = new TaskTracker((err) => errors.push(err));
