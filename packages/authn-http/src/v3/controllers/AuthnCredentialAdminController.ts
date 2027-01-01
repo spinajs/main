@@ -66,8 +66,8 @@ export class AuthnCredentialAdminController extends BaseController {
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
 
-  @Autoinject(SessionIssuer, { optional: true })
-  protected Sessions: SessionIssuer | undefined;
+  @Autoinject(SessionIssuer)
+  protected Sessions!: SessionIssuer;
 
   @Autoinject(MfaEnrolmentService, { optional: true })
   protected MfaEnrolment: MfaEnrolmentService | undefined;
@@ -136,7 +136,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
     return this.effect(client, admitted, 'sessions', async () => {
-      const revoked = await this.Sessions!.revokeAll(admitted.target, { includeImpersonations: true });
+      const revoked = await this.Sessions.revokeAll(admitted.target, { includeImpersonations: true });
       // SessionIssuer audits nothing.
       await publishAuthnEvent(this.Container, client, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: admitted.target, actor: admitted.actor, data: { count: revoked } });
       return { revoked };
