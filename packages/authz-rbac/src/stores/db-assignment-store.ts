@@ -15,7 +15,7 @@ import { DELETE_CHUNK } from './capture-limit.js';
 import { ASSIGNMENT_COLUMN_WIDTHS, SUBJECT_KEY_MAX_LENGTH, scopeToColumns, subjectKeyOf, subjectToColumns } from './columns.js';
 import { recordDriver, requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive } from './queries.js';
+import { readList, requireScopeNode, whereLive } from './queries.js';
 import { AssignmentRecord, VersionRecord, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { AssignmentFields } from './records.js';
 import { normaliseTags } from './tags.js';
@@ -169,13 +169,8 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
    * guard reads that as the full set (escalation, self-lockout). With one, at most
    * {@link ASSIGNMENT_LIST_MAX_LIMIT} rows and the `total` of the unpaged result; a negative or fractional
    * `limit` or `offset` is `invalid_page`.
-   * `page.after` (the `next` of an earlier page) continues behind that row instead of skipping `offset`
-   * rows; a cursor this list did not issue, or one with an `offset`, is `invalid_page`. `next` is set
-   * when more rows follow and the page has no `offset`.
    */
   async find(q: AssignmentQuery, page?: Page): Promise<ListResult<Assignment>> {
-    const window = page ? pageWindow(page, this.maxListLimit, `${this.name}.find`) : undefined;
-
     const filtered = () => {
       const query = AssignmentRecord.query();
       if (q.scope) query.where(scopeToColumns(q.scope));
@@ -185,17 +180,8 @@ export class DbAssignmentStore extends withDbRbacStore(AdminAssignmentStore) {
       return query;
     };
 
-    if (!window) {
-      const items = (await withExpirySet(filtered()).orderBy('created_at').orderBy('id')).map(rowToAssignment);
-      return { items, total: items.length };
-    }
-
-    const total = await filtered().selectCount();
-    if (window.limit === 0) return { items: [], total };
-
-    const { rows, next } = trimWindow(await applyWindow(withExpirySet(filtered()).orderBy('created_at').orderBy('id'), window), window);
-
-    return { items: rows.map(rowToAssignment), total, ...(next === undefined ? {} : { next }) };
+    const { rows, ...rest } = await readList(filtered, [['created_at', 'asc'], ['id', 'asc']], page, this.maxListLimit, `${this.name}.find`);
+    return { items: rows.map(rowToAssignment), ...rest };
   }
 
   /** Rows of these subject keys; `at` undefined keeps expired rows. */
