@@ -1,4 +1,4 @@
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Autoinject, PerChildInstance } from '@spinajs/di';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { IdentityStatusCheck } from '@spinajs/authn';
@@ -72,7 +72,7 @@ function validationOf(token: TokenRecord, owner: IdentityRef): ValidatedToken {
  * Tells whether a secret is a token that may act now. An accepted one is answered from memory for
  * `authn.token.cache.ttlSeconds`, until {@link forget} or a message on the {@link MessageBus} drops it.
  */
-@Injectable()
+@PerChildInstance()
 export class TokenValidator {
   @Config('authn.token.cache')
   protected CacheConfig: TokenCacheConfig;

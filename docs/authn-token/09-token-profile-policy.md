@@ -15,7 +15,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Profile policy | `TokenProfilePolicy`; singleton; `@Injectable(TokenProfilePolicy)` when the package loads; injected into `DbTokenService`'s `Profiles` property | `NoTokenProfilesPolicy` (answers `[]`) | none | Subclass `TokenProfilePolicy`, implement `allowedProfiles(owner)`, and register it with `@Injectable(TokenProfilePolicy)` before `TokenService` is first resolved. |
+| Profile policy | `TokenProfilePolicy`; singleton; `@Injectable(TokenProfilePolicy)` when the package loads; injected into the `Profiles` property of `DbTokenService` and `TokenValidator` | `NoTokenProfilesPolicy` (answers `[]`) | none | Subclass `TokenProfilePolicy`, implement `allowedProfiles(owner)`, and register it with `@Injectable(TokenProfilePolicy)` before `TokenService` is first resolved. |
 
 ### Profile policy: custom implementation
 

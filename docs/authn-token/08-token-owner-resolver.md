@@ -21,7 +21,7 @@ The default reads the `users` table directly, so this package does not import `@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Owner resolver | `TokenOwnerResolver`; singleton; `@Injectable(TokenOwnerResolver)` when the package loads; injected into `DbTokenService`'s `Owners` property | `UsersTableTokenOwnerResolver` | none | Subclass `UsersTableTokenOwnerResolver` (override `rowIdOf`, `refOf`, `tokenByHash` or the protected `connection()`) or `TokenOwnerResolver`, and register it with `@Injectable(TokenOwnerResolver)` before `TokenService` is first resolved. |
+| Owner resolver | `TokenOwnerResolver`; singleton; `@Injectable(TokenOwnerResolver)` when the package loads; injected into the `Owners` property of `DbTokenService` and `TokenValidator` | `UsersTableTokenOwnerResolver` | none | Subclass `UsersTableTokenOwnerResolver` (override `rowIdOf`, `refOf`, `tokenByHash` or the protected `connection()`) or `TokenOwnerResolver`, and register it with `@Injectable(TokenOwnerResolver)` before `TokenService` is first resolved. |
 
 ### Owner resolver: custom implementation
 

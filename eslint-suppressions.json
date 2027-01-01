@@ -608,11 +608,6 @@
       "count": 2
     }
   },
-  "packages/authn-token/src/service/token-service.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-token/test/v3/cli.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 8
