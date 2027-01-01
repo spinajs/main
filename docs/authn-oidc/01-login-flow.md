@@ -35,7 +35,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
 11. The core maps the subject to an identity, checks its status, runs the [`authn.login.identified` hooks](07-login-hooks.md), asks the `MfaPolicy` and issues the session.
 12. `OidcLogin` clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
 
-Any exception in steps 5 to 10 becomes the strategy outcome `invalid_credentials`. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
+A failed check in steps 5 to 10 becomes the strategy outcome `invalid_credentials`, also a code the token endpoint refuses. Any other error (a request to the provider fails or is answered with an error, the client secret expired, a store fails) is audited as `strategy_error`, with the class of the error in `data.error`. Two cases of an outage stay `invalid_credentials`: an `error` that the provider puts into the callback, and a token signed with a new key while the provider cannot send its key set and an older one is cached. The client sees one [failure answer](#answers) for every reason; the reason goes to the audit only.
 
 ```mermaid
 sequenceDiagram
@@ -166,7 +166,7 @@ authn: {
 ## Important behaviour
 
 - **Single use.** The state is claimed in `NonceStore` before the code exchange. A replayed callback fails even when the first attempt failed later.
-- **One answer.** Every failure, from an unknown provider to a bad signature, gets the same answer. Read the audit (`AuthnService` events) for the reason.
+- **One answer.** Every failure, from an unknown provider to a bad signature, gets the same answer. Read the audit (`AuthnService` events) for the reason: `invalid_credentials` is a refused login, `strategy_error` a fault of the provider, the client settings or a store.
 - **Throttle.** The core throttles the callback like any interactive login. `OidcStrategy.throttleKeys()` returns no key: no account is known before verification, and a per-provider key would let one client slow every login. The core adds the `ip` key when `authn-http` set `ClientIp`.
 - **Redirect URI.** The flow keeps the redirect URI it sent and sends it unchanged to the token endpoint. Default: `<origin>/auth/oidc/<name>/callback`. The origin is `authn.http.publicOrigin` when set. Otherwise it comes from `Host`, with `X-Forwarded-Proto` and `X-Forwarded-Host` (first value) only from a proxy `RealIp` trusted for the request (`requestProxyTrust(req)`), and must pass `parseOrigin()`. The default `post_logout_redirect_uri` takes its origin the same way. The first request with an `http` origin outside development and test logs a warning.
 - **The flow cookie stays on the host the flow started on.** It is host-only, so with `authn.http.publicOrigin` set, a login started on another host (`Host`, or a trusted `X-Forwarded-Host`) than publicOrigin's sends the browser to a callback that does not get the cookie, and the login fails. The first such flow start logs a warning naming both origins. Serve the app on publicOrigin only, have a trusted proxy send `X-Forwarded-Host`, or set the provider's `redirectUri`: a provider with its own `redirectUri` takes neither origin. Scheme and port do not count, as for cookies.
