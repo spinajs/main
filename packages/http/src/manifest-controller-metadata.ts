@@ -103,6 +103,7 @@ export class ManifestControllerMetadata extends ControllerMetadataProvider {
       responses: Object.keys(responses).length > 0 ? responses : undefined,
       tags: route.doc?.tags,
       deprecated: route.doc?.deprecated,
+      security: route.doc?.security,
     };
   }
 }

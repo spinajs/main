@@ -703,6 +703,12 @@ export const manifestSchema: Record<string, any> = {
             "deprecated": {
               "type": "boolean"
             },
+            "security": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Record%3Cstring%2Cstring%5B%5D%3E"
+              }
+            },
             "responses": {
               "type": "array",
               "items": {
@@ -886,6 +892,15 @@ export const manifestSchema: Record<string, any> = {
         "arg",
         "path"
       ]
+    },
+    "Record<string,string[]>": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
     },
     "MountedBy": {
       "type": "string",

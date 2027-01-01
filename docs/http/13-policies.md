@@ -55,7 +55,8 @@ class LoginController extends BaseController {
 
 - The reason is required: an empty or blank string throws when the decorator is applied.
 - The manifest records it as `public` (the reason) on the controller or the route, and `spinajs generate:openapi` gives
-  such an operation `security: []`, as it does for `@AllowAnonymous`.
+  such an operation `security: []`, as it does for `@AllowAnonymous`. A public route that checks the session itself names
+  its scheme in JSDoc (`@security cookieAuth`), which wins over the mark in the document.
 - `@Public` next to `@Access` or `@Policy` on the same route, or on its class, contradicts the guard: the guard still
   runs, doctor warns (HTTP006) and the OpenAPI operation keeps its security. A class-level `@Public` with a guard on one
   of its routes is not reported; the route's guard wins.

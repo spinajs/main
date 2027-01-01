@@ -68,7 +68,7 @@ A route records its method, path, arguments, return type, guards and middlewares
   | `@spinajs/cache-http` | `@ResponseCache` |
   | `@spinajs/tenancy-http` | `@TenantRoute`, `@NoTenant`, `@AllTenants` |
 
-- **Documentation.** The JSDoc tags `@summary`, `@description`, `@tags`, `@deprecated` and `@response` fill `doc`.
+- **Documentation.** The JSDoc tags `@summary`, `@description`, `@tags`, `@deprecated`, `@security` and `@response` fill `doc`.
 - **Return type.** `Promise` and the response classes are unwrapped, see [Schema derivation](05-schema-derivation.md#promise-and-response-wrappers).
 
 ### Filtered replies

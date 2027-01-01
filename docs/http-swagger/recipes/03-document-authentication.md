@@ -132,14 +132,14 @@ Details: [Security](../02-documenting-routes.md#security) and [Policies and acce
 - **Keep the token across page reloads.** Replace the page template and pass `persistAuthorization: true` to `SwaggerUIBundle` ([UI template: custom page](../01-spec-and-ui-endpoints.md#ui-template-custom-page)).
 - **A shorter tag of your own.** Add a JSDoc extractor so `@public` sets `security: []`, to `DefaultControllerCache.tagExtractors` ([JSDoc tags: custom extractor](../08-documentation-cache.md#jsdoc-tags-custom-extractor)).
 - **Session cookies.** Describe them as `{ type: 'apiKey', in: 'cookie', name: '<cookie name>' }`.
-- **Manifest document.** With `system.manifest.mode` `prefer` or `require`, `/docs/swagger.json` comes from `@spinajs/openapi`: there, the first scheme is the default when `security` is unset, and `@AllowAnonymous` and `@Public` routes get `security: []` by themselves ([Access](../../openapi/02-how-the-manifest-maps.md#access-access-allowanonymous-and-public)).
+- **Manifest document.** With `system.manifest.mode` `prefer` or `require`, `/docs/swagger.json` comes from `@spinajs/openapi`: there, the first scheme is the default when `security` is unset, `@AllowAnonymous` routes get `security: []` by themselves, and so do `@Public` routes without a `@security` tag ([Access](../../openapi/02-how-the-manifest-maps.md#access-access-allowanonymous-and-public)).
 
 ## Pitfalls
 
 - The document guards nothing. A route is protected by its policy or `@Access`, not by `@security`; keep both in step.
 - In the JSDoc document, `@Public` and `@AllowAnonymous` do not change `security`. Without `@security []` an open route still shows the lock.
 - A `@Policy` route gets no `401` or `403` answer by itself. Write `@response 401` and `@response 403` for what the policy refuses.
-- Scheme names in `@security` are not checked against `securitySchemes`; a typo publishes a requirement that names no scheme.
+- In the JSDoc document, scheme names in `@security` are not checked against `securitySchemes`; a typo publishes a requirement that names no scheme. The manifest document leaves such a scheme out and logs a warning.
 - Scopes cannot be written in `@security`. For OAuth 2 scopes, edit the operations in a `SwaggerService.buildSpec()` override ([Publish a trimmed API document](04-publish-a-trimmed-document.md)).
 
 ## See also

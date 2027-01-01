@@ -205,7 +205,7 @@ function errorMapOf(manifest: Manifest, controller: ControllerEntry): Record<str
   return map;
 }
 
-function buildOperation(scope: RequestScope, options: { errorSchemaId: string; etag: boolean }): OpenAPIV3_1.OperationObject {
+function buildOperation(scope: RequestScope, options: { errorSchemaId: string; etag: boolean; securitySchemes: ReadonlySet<string> }): OpenAPIV3_1.OperationObject {
   const { controller, route, manifest, registry } = scope;
   const { parameters, requestBody } = buildRequest(scope);
   const operation = {
@@ -218,11 +218,11 @@ function buildOperation(scope: RequestScope, options: { errorSchemaId: string; e
     ...(requestBody ? { requestBody } : {}),
     responses: buildResponses(route, controller, errorMapOf(manifest, controller), registry, options.errorSchemaId, options.etag),
   } as unknown as OpenAPIV3_1.OperationObject;
-  applyAccess(operation, route, controller);
+  applyAccess(operation, route, controller, options.securitySchemes);
   return operation;
 }
 
-export function buildPaths(manifest: Manifest, registry: ComponentRegistry, options: { errorSchemaId: string; basePath: string; routePrefix?: string; etag: boolean }): OpenAPIV3_1.PathsObject {
+export function buildPaths(manifest: Manifest, registry: ComponentRegistry, options: { errorSchemaId: string; basePath: string; routePrefix?: string; etag: boolean; securitySchemes: ReadonlySet<string> }): OpenAPIV3_1.PathsObject {
   const paths: Record<string, Record<string, unknown>> = {};
   const entries = manifest.controllers.flatMap((controller) => controller.routes.map((route) => ({ controller, route })));
   entries.sort((a, b) => (a.route.fullPath < b.route.fullPath ? -1 : a.route.fullPath > b.route.fullPath ? 1 : a.route.method < b.route.method ? -1 : a.route.method > b.route.method ? 1 : 0));

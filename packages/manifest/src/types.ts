@@ -146,7 +146,11 @@ export interface RouteEntry {
   allowAnonymous?: boolean;
   public?: string;                   // @Public reason (http)
   idempotency?: { required: boolean }; // @Idempotent (http)
-  doc?: { summary?: string; description?: string; tags?: string[]; deprecated?: boolean; responses?: { status: number; description?: string; type?: TypeRef }[] };
+  /**
+   * `security`: the `@security` tag, one requirement per named scheme, any of which is enough; `[]` only for `@security []`.
+   * Absent in fragments older than the field.
+   */
+  doc?: { summary?: string; description?: string; tags?: string[]; deprecated?: boolean; security?: Record<string, string[]>[]; responses?: { status: number; description?: string; type?: TypeRef }[] };
   /** Id of the controller entry that declared the route, when the controller inherits it. */
   inheritedFrom?: string;
   source: SourceRef;
