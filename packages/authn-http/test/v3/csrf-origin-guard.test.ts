@@ -3,9 +3,10 @@ import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import { readdirSync } from 'node:fs';
 import { MemoryTarget } from '@spinajs/log';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, HttpServer, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, HttpServer, ServerMiddleware, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
 import type { IControllerDescriptor } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
@@ -145,9 +146,16 @@ describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', f
     }
 
     it('enabled: false as the one setting of an app: its http server does not start, whether http.csrf is on or off', async () => {
+      // The middlewares are singletons of the root container: one that another app built would be taken again.
+      const forget = () => {
+        DI.uncache(HttpServer);
+        DI.uncache(ServerMiddleware);
+        DI.uncache(CsrfOriginGuard);
+      };
       const start = async (settings: Settings) => {
         const app = await appWith(settings, 'root');
-        await app.resolve(HttpServer);
+        forget();
+        await app.resolve(HttpServer).finally(forget);
         await disposeTestApps();
       };
       await start({});
