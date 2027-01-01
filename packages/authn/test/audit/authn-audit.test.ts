@@ -150,7 +150,7 @@ describe('AuthnAudit', function () {
   });
 
   it('moves on from a listener that does not answer in time, and ignores its late failure', async () => {
-    const late = new Listening(() => new Promise((_, reject) => setTimeout(() => reject(new Error('late')), TIMEOUT_MS + 100)));
+    const late = new Listening(() => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('late')), TIMEOUT_MS + 100)));
     const { audit, events } = await start([late]);
     const unhandled = sinon.spy();
     process.on('unhandledRejection', unhandled);
