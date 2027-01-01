@@ -66,6 +66,7 @@ const OFF_PATHS = [
   '/authn/admin/users/00000000-0000-4000-8000-000000000000/password-reset',
 ];
 
+// Has to run before behaviour/, whose packages register on import for the whole process and switch these groups on.
 export function groupsOffSuite(): void {
   before(() => startApp({ roleRoutes: false }));
   after(stopApp);
