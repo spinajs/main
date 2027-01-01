@@ -1,7 +1,10 @@
+import { FreshAuthCheck } from '@spinajs/authn';
+import type { Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import { AUTHN_FAILURE_BODY, FreshAuth, authnFailureResponse } from '@spinajs/authn-http';
+import { AUTHN_FAILURE_BODY, FreshAuth, FreshMfa, authnFailureResponse } from '@spinajs/authn-http';
+import { userRef } from '@spinajs/users';
 
 /**
  * authn-http's fresh auth (a recent login, or the caller's password in `reauthPassword`), run in the handler: http runs
@@ -19,5 +22,16 @@ export async function freshAuthRefusal(req: Request, controller: IController): P
       return authnFailureResponse();
     }
     throw err;
+  }
+}
+
+/**
+ * 403 `fresh_mfa_required` when the caller is enrolled in an MFA step and answered none within
+ * `authn.freshAuth.maxAgeSeconds`, whatever `authn.freshAuth.requireMfa` says. A caller enrolled in no step passes.
+ */
+export async function assertRecentMfa(req: Request, caller: Principal, controller: IController): Promise<void> {
+  const check = await DI.resolve<FreshAuthCheck>(FreshAuthCheck);
+  if (caller.authn && (await check.lacksRecentMfa(userRef(caller.id), caller.authn, new Date()))) {
+    await (await DI.resolve<FreshMfa>(FreshMfa)).execute(req, null as unknown as IRoute, controller);
   }
 }
