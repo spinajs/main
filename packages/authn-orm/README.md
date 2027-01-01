@@ -21,6 +21,7 @@ Each one is registered under its class name, so configuration can name it:
 | `IdentityLinkStore` | `DbIdentityLinkStore` | — |
 | — | `DbNonceStore` (`NonceStore`, `MemoryNonceStore`) | — |
 | `MfaSecretStore` | `DbMfaStore` | for MFA steps (authn-totp) |
+| `RecoveryCodeStore` | `DbRecoveryCodeStore` | for MFA steps (authn-webauthn) |
 
 Once this package is imported, the core uses `DbAuthnThrottle` when `authn.throttle.service` is unset:
 it takes the only registered throttle besides `MemoryAuthnThrottle`. An app that wants the memory
@@ -71,7 +72,7 @@ resolves one gets its own instance, and the throttle reads that container's conf
     still rely on the collation, so on these drivers the identity columns need a binary
     collation.
 - **Races:** two parallel `issue` calls for the same identity and purpose, or two
-  `replaceRecoveryCodes` calls for the same identity, can leave the rows of both: neither
+  calls that replace the recovery codes of the same identity, can leave the rows of both: neither
   call sees what the other is about to store.
 
 ## Throttle store

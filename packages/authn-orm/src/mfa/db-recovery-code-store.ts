@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 
 import { identityKey } from '../identity.js';
@@ -12,7 +12,7 @@ import { columnValues } from '../support/values.js';
 
 /** `RecoveryCodeStore` on `authn_recovery_code`. Two parallel `issue` calls for one identity may leave both sets. */
 @PerChildInstance()
-@Injectable(RecoveryCodeStore)
+@Injectable()
 export class DbRecoveryCodeStore extends RecoveryCodeStore {
   /** Never read: injecting it resolves the Orm, which binds the models, before the first query. */
   @Autoinject(Orm)
@@ -38,4 +38,9 @@ export class DbRecoveryCodeStore extends RecoveryCodeStore {
       .whereNull('used_at');
     return r.RowsAffected > 0;
   }
+}
+
+// A store that the application registered before this import stays: the codes of its users are in that store.
+if (!DI.hasImplementation(RecoveryCodeStore)) {
+  DI.register(DbRecoveryCodeStore).as(RecoveryCodeStore);
 }

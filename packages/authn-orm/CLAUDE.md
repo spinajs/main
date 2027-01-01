@@ -33,7 +33,8 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **Refuse, never cut.** `checkedText` and `identityKey` throw on a value longer than its column: a cut key would belong
   to someone else.
 - **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle row key. Existing rows
-  stop matching when one changes. Pinned by `recovery-codes` and, for the throttle row key, `throttle-config`.
+  stop matching when one changes. Pinned by `recovery-codes`, `recovery-code-store` and, for the throttle row key,
+  `throttle-config`.
 - **A secret with a `value` of the caller is hashed with its identity and purpose** (`valueHash`): `secret_hash` is
   unique, and several identities may hold the same short code.
 - **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
@@ -45,9 +46,9 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 ## Where a change reaches further
 
 - A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
-- `DbMfaStore`: it is the `MfaSecretStore` of `TotpMfaStep` (authn-totp) unless the application registered its own
-  (`mfa-store-registration.test.ts`), and `DbWebAuthnRecoveryCodeStore`
-  (authn-webauthn) wraps it. TOTP and WebAuthn share one set of recovery codes per identity.
+- `DbMfaStore` is the `MfaSecretStore` of `TotpMfaStep` (authn-totp), `DbRecoveryCodeStore` the `RecoveryCodeStore` of
+  `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own (`mfa-store-registration.test.ts`).
+  Both write one set of recovery codes per identity, so their code format must stay the same.
 - `identityKey`: authn-totp and authn-webauthn import it. `readInstant` and `parseIdentityKey`: authn-webauthn.
 - Throttle and nonce behaviour: the conformance suites in `authn-testing` run against the memory stores as well.
 - A new subpath: `exports` and `typesVersions` in `package.json`.

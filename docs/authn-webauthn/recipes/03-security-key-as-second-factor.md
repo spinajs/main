@@ -172,7 +172,7 @@ sequenceDiagram
 - The step counts **every** credential of the identity, passkeys included. A user who registered a passkey through `/user/passkeys` is enrolled in `webauthn`, and from then on a password login asks for it.
 - `verify` takes the challenge for this identity only, checks that the key belongs to the identity, and moves the signature counter by compare-and-set. Any other response answers `false` rather than an error, and `completeMfa` counts each attempt in the `mfa` throttle.
 - `beginEnrolment` only prefers a discoverable credential, so a key without passkey storage enrols too. `/user/passkeys` requires one.
-- Recovery codes are stored as SHA-256 and work once. With the ORM store they share `authn_recovery_code` with TOTP.
+- Recovery codes are stored as SHA-256 and work once. TOTP shares them: an identity has one set, in `authn_recovery_code`.
 
 See [Second factor](../04-second-factor.md) and [MFA policy and steps](../../authn/04-mfa-policy-and-steps.md).
 
