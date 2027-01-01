@@ -37,7 +37,8 @@ No live service is needed.
   no error, which fails every request, and never `null`, which a revocation cannot find.
 - **A pending session is never extended, and no write activates it** (SR-07): only `elevate` does, under a new id.
 - **Only an absent `Expiration` of an active session means "never".** Anything unreadable, `Creation` included, has
-  passed. Hand a store the epoch, not an invalid `DateTime`, which it may write as "none". Judge with `isExpired()`.
+  passed. `applyInitialExpiration()` and `applyRenewedExpiration()` hand a store the epoch for it, never an invalid
+  `DateTime`, which the store may write as "none". Judge with `isExpired()`.
 - **`SlidingCappedExpiration.initial()` is capped as `renew()` is**, because `elevate` keeps the old `Creation`.
   `renew()` has no side effects: `renewalMoves()` calls it only to see whether the expiry would move.
 - **Data keys under `authn:` belong to the issuer.** `set` refuses them, and `Subject`, `State`, `Impersonator` too.
@@ -50,7 +51,7 @@ No live service is needed.
 ## Where a change reaches further
 
 - **`SessionProvider`, `ISession` or an export**: the db, redis and dynamodb stores, `etc/authn-session.api.md`, the
-  lists in `contracts.test.ts`, docs pages 04 and 05. A new member is optional or concrete, as `deleteByTenant` is.
+  lists in `contracts.test.ts`, docs pages 04 and 05.
 - **A rule for stores** needs a case in `src/testing/session-provider-conformance.ts`, which all stores run and which is
   public as `@spinajs/authn-session/testing`: import no test library but mocha and chai there. A case with a write
   between read and write uses its option `interleave`.

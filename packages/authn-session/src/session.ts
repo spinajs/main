@@ -6,7 +6,6 @@ import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
-import { _check_arg, _is_string } from '@spinajs/util';
 import { belongsTo } from './match.js';
 
 /**
@@ -130,8 +129,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
     return this.end((s) => s.ExternalKey === externalKey);
   }
 
-  public override async deleteByTenant(tenant: string): Promise<number> {
-    _check_arg(_is_string())(tenant, 'tenant');
+  public async deleteByTenant(tenant: string): Promise<number> {
     return this.end((s) => s.Tenant === tenant);
   }
 

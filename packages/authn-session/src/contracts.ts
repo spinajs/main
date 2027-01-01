@@ -1,10 +1,11 @@
 import { AsyncService } from '@spinajs/di';
 import { AutoinjectService } from '@spinajs/configuration';
-import { Exception, InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { Exception, InvalidOperation } from '@spinajs/exceptions';
 import './register-schema.js';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { jsonStringify, sameInstant } from '@spinajs/util';
 import { DateTime } from 'luxon';
+import { PASSED, isReadable } from './instant.js';
 
 export interface ISession {
   /** Storage key: sha256(raw id) as hex. Raw ids never reach a store. */
@@ -48,19 +49,7 @@ export abstract class SessionExpirationProvider {
   public abstract renew(session: ISession): DateTime | undefined;
 }
 
-const readable = (at: unknown): at is DateTime => DateTime.isDateTime(at) && at.isValid;
-
-// Stores write an invalid DateTime as their "no expiry" (SQL NULL, an absent field), so what they get must be a real
-// instant; the epoch has passed and every store reads it back as expired.
-const PASSED = DateTime.fromMillis(0, { zone: 'utc' });
-
-function storable(s: ISession, strategy: (s: ISession) => DateTime | undefined): DateTime | undefined {
-  if (!readable(s.Creation)) {
-    return PASSED;
-  }
-  const at = strategy(s);
-  return at === undefined || readable(at) ? at : PASSED;
-}
+const storable = (at: DateTime | undefined): DateTime | undefined => (at === undefined || isReadable(at) ? at : PASSED);
 
 const RENEWAL_ROUNDS = 10;
 
@@ -76,7 +65,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   /** Takes a storage key. Missing or expired ⇒ null: an expired row is absent. */
   public abstract restore(sessionId: string): Promise<T | null>;
 
-  /** Upsert. Persists `Expiration` verbatim; only a session without one gets the initial expiration. */
+  /** Upsert. Calls applyInitialExpiration, then persists `Expiration` verbatim; only a session without one gets the initial expiration. */
   public abstract save(session: ISession): Promise<void>;
 
   /**
@@ -105,34 +94,31 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
   /** `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only. */
   public abstract deleteByExternalKey(externalKey: string): Promise<number>;
 
-  /**
-   * Deletes the sessions bound to `tenant` and returns how many live ones it removed; a store rejects a `tenant` that is not
-   * text with InvalidArgument. Concrete so a store of another package keeps compiling; it rejects.
-   */
-  public deleteByTenant(_tenant: string): Promise<number> {
-    return Promise.reject(new NotSupported(`${this.constructor.name} cannot delete the sessions of a tenant; the deletion of a tenant stops until its store can`));
-  }
+  /** Deletes the sessions bound to `tenant`, a tenant id the caller checked, and returns how many live ones it removed. */
+  public abstract deleteByTenant(tenant: string): Promise<number>;
 
   public abstract truncate(): Promise<void>;
 
   /** Optional; the issuer calls it when the authn service boots, so a store that must not run in this deployment fails the boot. */
   public checkConfiguration?(booting: { get<T>(path: string | string[]): T }): Promise<void>;
 
+  /** An `Expiration` that is present but no readable instant becomes the epoch, so a store never writes it as "never". */
   protected applyInitialExpiration(s: ISession): void {
     if (s.Expiration !== undefined) {
+      s.Expiration = storable(s.Expiration);
       return;
     }
     if (s.State === 'pending') {
       throw new InvalidOperation('A pending session must carry its own expiration (authn.session.pendingTtlSeconds)');
     }
-    s.Expiration = storable(s, (x) => this.Expiration.initial(x));
+    s.Expiration = isReadable(s.Creation) ? storable(this.Expiration.initial(s)) : PASSED;
   }
 
   protected applyRenewedExpiration(s: ISession): void {
     if (s.State === 'pending') {
       return;
     }
-    s.Expiration = storable(s, (x) => this.Expiration.renew(x) ?? this.Expiration.initial(x));
+    s.Expiration = isReadable(s.Creation) ? storable(this.Expiration.renew(s) ?? this.Expiration.initial(s)) : PASSED;
   }
 
   /** What touch writes for the row `stored`; null when that row may not be renewed for this view. */
@@ -195,13 +181,13 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
    * an aal2 session and the issuer never stores one without its TTL.
    */
   public isExpired(s: ISession): boolean {
-    if (!readable(s.Creation)) {
+    if (!isReadable(s.Creation)) {
       return true;
     }
     if (!s.Expiration) {
       return s.State !== 'active';
     }
-    return !readable(s.Expiration) || s.Expiration <= DateTime.now();
+    return !isReadable(s.Expiration) || s.Expiration <= DateTime.now();
   }
 
   /** Whether `touch` would move the expiry of `s` by `thresholdMs` or more, or back at all; it writes nothing. */

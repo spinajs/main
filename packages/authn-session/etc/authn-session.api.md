@@ -52,7 +52,7 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     protected Expiration: SessionExpirationProvider;
     /** Takes a storage key. Missing or expired ⇒ null: an expired row is absent. */
     abstract restore(sessionId: string): Promise<T | null>;
-    /** Upsert. Persists `Expiration` verbatim; only a session without one gets the initial expiration. */
+    /** Upsert. Calls applyInitialExpiration, then persists `Expiration` verbatim; only a session without one gets the initial expiration. */
     abstract save(session: ISession): Promise<void>;
     /**
      * Renews the STORED row through applyRenewedExpiration: the caller's view supplies only `Data` (and the key and
@@ -80,16 +80,14 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     }): Promise<T[]>;
     /** `externalKey` is sha256(provider + '\0' + sid), written by save when facts.external.sid is set. Counts live rows only. */
     abstract deleteByExternalKey(externalKey: string): Promise<number>;
-    /**
-     * Deletes the sessions bound to `tenant` and returns how many live ones it removed; a store rejects a `tenant` that is not
-     * text with InvalidArgument. Concrete so a store of another package keeps compiling; it rejects.
-     */
-    deleteByTenant(_tenant: string): Promise<number>;
+    /** Deletes the sessions bound to `tenant`, a tenant id the caller checked, and returns how many live ones it removed. */
+    abstract deleteByTenant(tenant: string): Promise<number>;
     abstract truncate(): Promise<void>;
     /** Optional; the issuer calls it when the authn service boots, so a store that must not run in this deployment fails the boot. */
     checkConfiguration?(booting: {
         get<T>(path: string | string[]): T;
     }): Promise<void>;
+    /** An `Expiration` that is present but no readable instant becomes the epoch, so a store never writes it as "never". */
     protected applyInitialExpiration(s: ISession): void;
     protected applyRenewedExpiration(s: ISession): void;
     /** What touch writes for the row `stored`; null when that row may not be renewed for this view. */
@@ -116,10 +114,20 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
 }
 
 // values
+const RENEWAL_ROUNDS = 10;
+```
+
+## src/instant.ts
+
+```ts
+import { DateTime } from "luxon";
+export declare const isReadable: (at: unknown) => at is DateTime;
+export declare const PASSED: DateTime<true> | DateTime<false>;
+
+// values
 const PASSED = DateTime.fromMillis(0, {
     zone: "utc"
 });
-const RENEWAL_ROUNDS = 10;
 ```
 
 ## src/register-schema.ts

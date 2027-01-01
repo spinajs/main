@@ -31,9 +31,6 @@
     },
     {
       "path": "../authn-session/tsconfig.json"
-    },
-    {
-      "path": "../util/tsconfig.json"
     }
   ]
 }

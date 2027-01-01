@@ -437,7 +437,7 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'deleteBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'listBySubject', modifiers: ['public', 'abstract'], params: ['subject', 'opts'], decorators: [] },
         { name: 'deleteByExternalKey', modifiers: ['public', 'abstract'], params: ['externalKey'], decorators: [] },
-        { name: 'deleteByTenant', modifiers: ['public'], params: ['_tenant'], decorators: [] },
+        { name: 'deleteByTenant', modifiers: ['public', 'abstract'], params: ['tenant'], decorators: [] },
         { name: 'truncate', modifiers: ['public', 'abstract'], params: [], decorators: [] },
         { name: 'checkConfiguration', modifiers: ['public'], params: ['booting'], decorators: [] },
         { name: 'applyInitialExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
@@ -457,7 +457,7 @@ describe('@spinajs/authn-session contracts', function () {
 
     it('imports only what the package may depend on', () => {
       const specs = ts.preProcessFile(readFileSync(SRC_FILE, 'utf8'), true, true).importedFiles.map((f) => f.fileName);
-      expect([...specs].sort()).to.deep.eq(['./register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', '@spinajs/util', 'luxon']);
+      expect([...specs].sort()).to.deep.eq(['./instant.js', './register-schema.js', '@spinajs/authn/contracts', '@spinajs/configuration', '@spinajs/di', '@spinajs/exceptions', '@spinajs/util', 'luxon']);
     });
 
     it('docs carry the rules a reader needs', () => {
@@ -534,6 +534,9 @@ describe('@spinajs/authn-session contracts', function () {
           return [];
         }
         async deleteByExternalKey(): Promise<number> {
+          return 0;
+        }
+        async deleteByTenant(): Promise<number> {
           return 0;
         }
         async truncate(): Promise<void> {}

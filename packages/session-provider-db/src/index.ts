@@ -7,7 +7,6 @@ import { Logger, Log } from '@spinajs/log';
 import { DbSession } from './models/DbSession.js';
 import type { DbSessionScopes } from './models/DbSession.js';
 import { IdentifierQuoter, InsertBehaviour, Orm, RawQuery, SqlExpressions, modelDriver, rowsAffected, sql, toRawQuery } from '@spinajs/orm';
-import { _check_arg, _is_string } from '@spinajs/util';
 import type { DeleteQueryBuilder, IWhereBuilder, Scoped } from '@spinajs/orm';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
@@ -130,7 +129,7 @@ export class DbSessionStore extends SessionProvider {
       {
         SessionId: session.SessionId,
         CreatedAt: session.Creation,
-        Expiration: this.persistable(session.Expiration),
+        Expiration: session.Expiration ?? null,
         Subject: principalKey(session.Subject),
         ImpersonatorId: session.Impersonator ? principalKey(session.Impersonator) : null,
         State: session.State,
@@ -170,7 +169,7 @@ export class DbSessionStore extends SessionProvider {
         const values: Partial<DbSession> = { Data: encodeSessionData(next.Data) };
         // A pending row keeps the expiration it was issued with (SR-07).
         if (next.State !== 'pending') {
-          values.Expiration = this.persistable(next.Expiration);
+          values.Expiration = next.Expiration ?? null;
         }
         // The read is not locked: this WHERE makes a delete, a State change, an expiry or another write of Data since the read write nothing.
         const unchanged = toRawQuery(expressions.equalsExactly(text, sql`${stored.text}`));
@@ -199,9 +198,7 @@ export class DbSessionStore extends SessionProvider {
     return this.revoke(() => DbSession.destroy().where('ExternalKey', externalKey));
   }
 
-  public override async deleteByTenant(tenant: string): Promise<number> {
-    // where('Tenant', null) would select every row bound to no tenant.
-    _check_arg(_is_string())(tenant, 'tenant');
+  public async deleteByTenant(tenant: string): Promise<number> {
     return this.revoke(() => DbSession.destroy().where('Tenant', tenant));
   }
 
@@ -251,13 +248,5 @@ export class DbSessionStore extends SessionProvider {
       ExternalKey: row.ExternalKey,
       Tenant: row.Tenant,
     });
-  }
-
-  /** NULL is "never expires" in this table: only an absent Expiration may become NULL, any other value that is not a valid DateTime ends the session. */
-  protected persistable(expiration: unknown): DateTime | null {
-    if (expiration === undefined) {
-      return null;
-    }
-    return DateTime.isDateTime(expiration) && expiration.isValid ? expiration : DateTime.fromMillis(0, { zone: 'utc' });
   }
 }

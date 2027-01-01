@@ -85,7 +85,7 @@ Protected helpers for stores: `applyInitialExpiration(s)`, `applyRenewedExpirati
 - **The store never sees raw ids.** Use only the `SessionId` you get; never hash it again, never look up anything by a cookie value.
 - **Expired means absent.** Every read answers `null` for an expired row, whether or not the store has swept it yet.
 - **`touch` never resurrects.** A row deleted by a logout or ban between the issuer's read and its write stays deleted. This is what makes revocation win over a concurrent request.
-- **`save` is an upsert** and stores `Expiration` verbatim, so a rotation copies the deadline instead of resetting it.
+- **`save` is an upsert** and stores a valid `Expiration` verbatim, so a rotation copies the deadline instead of resetting it.
 - **One strategy for all.** `Expiration` is injected in the `SessionProvider` base, so every store applies the same timeouts.
 
 ## Best practices

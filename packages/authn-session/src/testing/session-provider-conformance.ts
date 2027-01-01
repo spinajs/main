@@ -1,7 +1,6 @@
 import { expect } from 'chai';
 import { randomBytes } from 'node:crypto';
 import { DateTime, Settings } from 'luxon';
-import { InvalidArgument } from '@spinajs/exceptions';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ISession, SessionProvider } from '../contracts.js';
 
@@ -162,6 +161,14 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
 
         expect(restored).to.not.equal(null);
         expect(restored!.Expiration!.toMillis()).to.equal(fixed.toMillis());
+      });
+
+      it('save of an Expiration that is no readable instant ends the session, it never means "never expires"', async () => {
+        for (const Expiration of [DateTime.invalid('test'), null as unknown as DateTime]) {
+          const { provider, id } = await saved({ Expiration });
+          expect(await provider.restore(id)).to.equal(null);
+          expect(await provider.listBySubject(userRef('u-1'))).to.have.length(0);
+        }
       });
 
       it('save refuses a pending session without its own expiration', async () => {
@@ -347,22 +354,6 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         for (const s of siblings) expect(await provider.restore(s.SessionId), s.Tenant).to.not.equal(null);
         expect(await provider.restore(none.SessionId)).to.not.equal(null);
         expect(await provider.deleteByTenant('acme')).to.equal(0);
-      });
-
-      it('deleteByTenant refuses a tenant that is not text, and deletes nothing', async () => {
-        const provider = await makeProvider(SLIDING);
-        await provider.truncate();
-        const none = makeSession();
-        await provider.save(none);
-
-        for (const value of [null, undefined] as unknown as string[]) {
-          const refused: unknown = await provider.deleteByTenant(value).then(
-            () => undefined,
-            (err: unknown) => err,
-          );
-          expect(refused, String(value)).to.be.instanceOf(InvalidArgument);
-        }
-        expect(await provider.restore(none.SessionId)).to.not.equal(null);
       });
 
       const REVOCATIONS: [string, Partial<ISession>, (provider: SessionProvider) => Promise<number>][] = [
