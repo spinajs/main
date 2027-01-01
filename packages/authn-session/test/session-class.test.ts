@@ -87,6 +87,24 @@ describe('the session class the issuer builds', () => {
     }
   });
 
+  it('refuses a shared instance that another issuer of the process handed out', async () => {
+    @Singleton()
+    class SharedSession extends Session {}
+    DI.register(SharedSession).as(Session);
+    try {
+      const rootIssuer = await DI.resolve(DefaultSessionIssuer);
+      const childIssuer = await child.resolve(DefaultSessionIssuer);
+      expect(childIssuer).to.not.eq(rootIssuer);
+      const first = await rootIssuer.issue(alice, facts());
+      const second = await childIssuer.issue({ type: 'user', id: 'bob' }, facts());
+      expect(await rootIssuer.restore(first.id)).to.be.instanceOf(SharedSession);
+      expect(await failureOf(childIssuer.restore(second.id))).to.be.instanceOf(Error).with.property('message').that.matches(/@NewInstance\(\) on SharedSession/);
+    } finally {
+      DI.unregister(SharedSession);
+      DI.uncache(SharedSession);
+    }
+  });
+
   it('refuses a registration that is no Session, naming what it resolved to', async () => {
     class NotASession {}
     const { issuer, id } = await signedIn(NotASession);
