@@ -2,16 +2,15 @@ import { DI } from '@spinajs/di';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordExpirationJob, PasswordMailer } from '@spinajs/authn-local';
-import type { PasswordMail } from '@spinajs/authn-local';
+import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordExpirationJob } from '@spinajs/authn-local';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Hooks } from '@spinajs/hooks';
-import { QueueAuthnEventListener, UserActivated, UserIdentityStore, UserPasswordAgeSource, UserPasswordChanged, UserPasswordStore } from '../src/index.js';
+import { UserActivated, UserPasswordAgeSource, UserPasswordChanged } from '../src/index.js';
 import { create } from '../src/actions.js';
 import { UserPasswordExpired } from '../src/events/UserPasswordExpired.js';
+import { startAuthnLocal } from './support/authn-local.js';
 import { bootUsersDb, registerUsersTestHost, seedUser, storedUser } from './support/users-db.js';
 import { User } from '../src/models/User.js';
 import { TestPasswordService } from './support/password-service.js';
@@ -22,13 +21,6 @@ const NEW = 'New-Password-2';
 const T0 = new Date('2026-06-01T10:00:00.000Z');
 const ctx = (now: Date, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ip: '198.51.100.4', ...over });
 const later = (days: number) => new Date(T0.getTime() + days * 86_400_000);
-
-class RecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
 
 /** authn-local's password flows over the users stores and sinks; only sessions, throttle and secrets are kit fakes. */
 describe('authn-local password flows over the users stores', function () {
@@ -45,28 +37,18 @@ describe('authn-local password flows over the users stores', function () {
     emit = sinon.stub(DefaultQueueService.prototype, 'emit').resolves(undefined);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await disposeTestApps();
     sinon.restore();
     DI.clearCache();
   });
 
-  async function setup({ resetUrl = 'https://app.test/reset' } = {}) {
-    const identities = new UserIdentityStore();
-    const passwords = new UserPasswordStore();
-    const hasher = new Argon2PasswordHasher({});
-    await hasher.resolve();
-    const events = new RecordingEventListener();
-    const mailer = new RecordingMailer();
-    const listeners = [await DI.resolve(QueueAuthnEventListener), events];
-    const sessions = new MemorySessionIssuer();
-    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), resetUrl, hooks: await DI.resolve<Hooks>(Hooks) });
-    const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
-    await strategy.resolve();
-
-    const login = (name: string, password: string) => strategy.verify({ kind: 'password', login: name, password }, ctx(T0, { purpose: 'login' }));
+  async function setup(local: Record<string, unknown> = {}) {
+    const x = await startAuthnLocal({ local });
+    const login = (name: string, password: string) => x.strategy.verify({ kind: 'password', login: name, password }, ctx(T0, { purpose: 'login' }));
     const setAt = async (ref: IdentityRef) => (await storedUser(ref.id)).PasswordSetAt?.toMillis() ?? null;
 
-    return { identities, passwords, hasher, events, mailer, sessions, service, strategy, login, setAt };
+    return { ...x, hasher: x.hasher as Argon2PasswordHasher, login, setAt };
   }
 
   it('an admin set stores the hash, records PasswordSetAt and lets the user log in', async () => {
@@ -151,7 +133,7 @@ describe('authn-local password flows over the users stores', function () {
   });
 
   it('create() refuses an invite link before it writes anything while authn.local.reset.url is not set', async () => {
-    const x = await setup({ resetUrl: '' });
+    const x = await setup({ reset: { url: '' } });
     const local = () => x.service;
     DI.register(local).as(PasswordService);
     try {
@@ -180,7 +162,7 @@ describe('authn-local password flows over the users stores', function () {
   });
 
   it('the expiry job expires exactly the passwords UserPasswordAgeSource lists as too old', async () => {
-    const x = await setup();
+    const x = await setup({ expiration: { enabled: true, maxAgeDays: 31 } });
     const { ref: old } = await seedUser({ login: 'flow-age-old' });
     const { ref: fresh } = await seedUser({ login: 'flow-age-fresh' });
     await x.service.set(old, OLD, ctx(T0));
@@ -188,7 +170,7 @@ describe('authn-local password flows over the users stores', function () {
     // The fixture accounts hold a password without PasswordSetAt, an unknown age that counts as old, so date them.
     await User.query().Driver.update().in('users').update({ PasswordSetAt: later(20) }).whereNull('PasswordSetAt');
 
-    const job = new PasswordExpirationJob({ ages: new UserPasswordAgeSource(), passwords: x.passwords, service: x.service, enabled: true, maxAgeDays: 31 });
+    const job = await x.app.resolve(PasswordExpirationJob);
     const result = await job.run(later(40));
 
     expect(result).to.deep.include({ expired: 1, failed: 0 });
