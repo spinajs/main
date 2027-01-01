@@ -154,8 +154,6 @@ export class AuthnImpersonationService extends AsyncService {
       const refused = await this.startRefusal(stored, target, ctx, reauth);
       if (refused) return await this.refuseStart(ctx, refused.reason, about, refused.data);
       const targetRef = refOf(target);
-      const denied = await this.denial(actor, actingFacts(stored.facts), targetRef, actorCeiling);
-      if (denied) return await this.refuseStart(ctx, denied.reason, about, denied.data);
 
       const swap = async (): Promise<ImpersonationStart> => {
         issued = await this.Sessions.issue(targetRef, { ...ownFacts(stored.facts), impersonator: actor });
@@ -240,7 +238,7 @@ export class AuthnImpersonationService extends AsyncService {
     }
     const targetRefused = await this.Status.refusal(target);
     if (targetRefused) return { reason: `target_${targetRefused}` };
-    return null;
+    return this.denial(refOf(stored.identity), actingFacts(stored.facts), refOf(target), activeRoleCeiling(stored));
   }
 
   private async restore(s: Session | SessionHandle): Promise<Session | null> {
