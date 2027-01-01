@@ -33,6 +33,7 @@ export class InvoiceReminders {
     description: 'Sends a payment reminder for one overdue invoice',
     access: { permission: 'invoices:remind', resource: fromArg('id', 'invoice') },
     input: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] },
+    output: { type: 'object', properties: { reminded: { type: 'number' } }, required: ['reminded'] },
   })
   public remind(args: { id: number }): { reminded: number } {
     return { reminded: args.id };

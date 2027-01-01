@@ -189,7 +189,7 @@ Reported by the [compiler plugin](../../ai-tools/06-compiler-plugin.md) of `@spi
 | [AIT001](AIT001.md) | error | `spinajs doctor` | An AI tool that does not state who may call it. |
 | [AIT002](AIT002.md) | error | `spinajs doctor` | Two AI tools with one name. |
 | [AIT006](AIT006.md) | warning | `spinajs doctor` | A service or function tool without a description. |
-| [AIT007](AIT007.md) | error | `spinajs doctor` | A service or function tool without an output schema. |
+| [AIT007](AIT007.md) | warning | `spinajs doctor` | A service or function tool without an output schema. |
 | [AIT100](AIT100.md) | error | `spinajs build` | An AI tool mark with an option the build cannot read. |
 | [AIT101](AIT101.md) | error | `spinajs build` | `aiToolForRoute` that names no route the build knows. |
 | [AIT102](AIT102.md) | error | `spinajs build` | An AI tool marked `effect: 'read'` on a `PUT`, `PATCH` or `DELETE` route. |

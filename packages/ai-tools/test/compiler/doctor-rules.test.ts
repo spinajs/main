@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
 import type { DoctorContext } from '@spinajs/compiler-api';
-import type { AiToolEntry, AuthzSection, Diagnostic, Manifest, PolicyRef, SourceRef } from '@spinajs/manifest';
+import type { AiToolEntry, ControllerEntry, Diagnostic, Manifest, RouteEntry, SourceRef } from '@spinajs/manifest';
 import { sourceRef, testManifest } from '@spinajs/testing';
 import { AI_TOOL_RULES } from '../../src/compiler/doctor-rules.js';
 import plugin from '../../src/compiler/index.js';
@@ -17,26 +17,22 @@ const bare = (name: string, over: Partial<AiToolEntry> = {}): AiToolEntry => ({ 
 const complete = (name: string): AiToolEntry =>
   bare(name, { access: { permissions: ['invoice:update'] }, description: 'Archives one closed invoice.', outputSchema: 'spinajs/test-app/InvoiceView' });
 
-const access = (...permissions: string[]): PolicyRef => ({ type: 'AccessPolicy', options: permissions });
-
 const withTools = (...aiTools: AiToolEntry[]): Manifest => testManifest({ aiTools });
 
-/** A manifest whose route `GET /invoices/:id` has the given guards, next to a route that has `@Access`. */
-const withRoute = (guards: PolicyRef[][], ...aiTools: AiToolEntry[]): Manifest => {
-  const source = sourceRef('src/controllers.ts');
-  const authz: AuthzSection = {
-    resources: [],
-    permissions: [],
-    entryPoints: [
-      { kind: 'route', id: 'GET /invoices/:id', access: guards, source },
-      { kind: 'route', id: 'GET /invoices', access: [[access('invoice:list')]], source },
-    ],
-    findings: [],
-    ignores: [],
-    flow: { entryPoints: 2, unresolvedRoots: 0, opaqueCalls: 0, externalCalls: 0, foreignModelQueries: 0 },
-  };
-  return testManifest({ authz, aiTools });
-};
+const source = sourceRef('src/controllers.ts');
+const route = (fullPath: string, guards: Partial<RouteEntry>): RouteEntry => ({ method: 'get', path: fullPath, handler: 'get', fullPath, params: [], returnType: { text: 'Ok' }, policies: [], middlewares: [], source, ...guards });
+
+/** A controller whose route `GET /invoices/:id` has the given guards, next to a route that has `@Access`. */
+const controller = (guards: Partial<RouteEntry>, onClass: Partial<ControllerEntry> = {}): ControllerEntry => ({
+  id: 'test-app:InvoicesController',
+  className: 'InvoicesController',
+  basePath: 'invoices',
+  policies: [],
+  middlewares: [],
+  routes: [route('/invoices/:id', guards), route('/invoices', { access: ['invoice:list'] })],
+  source,
+  ...onClass,
+});
 
 const ctx: DoctorContext = { cwd: '.', fileExists: () => true, fragmentMtime: () => undefined, libMtime: () => undefined };
 
@@ -57,7 +53,7 @@ describe('the doctor rules of @spinajs/ai-tools', () => {
 
   it('report nothing for a complete service tool, a route tool under @Access and a manifest without tools', () => {
     expect(all(withTools(complete('billing.invoice.archive')))).to.deep.equal([]);
-    expect(all(withRoute([[access('invoice:read')]], bare('billing.invoice.get', { target: ROUTE, effect: 'read' })))).to.deep.equal([]);
+    expect(all(testManifest({ controllers: [controller({ access: ['invoice:read'] })], aiTools: [bare('billing.invoice.get', { target: ROUTE, effect: 'read' })] }))).to.deep.equal([]);
     expect(all(testManifest())).to.deep.equal([]);
   });
 
@@ -76,12 +72,20 @@ describe('the doctor rules of @spinajs/ai-tools', () => {
     const reported = [
       { code: 'AIT001', severity: 'error', message: 'AI tool billing.invoice.get has no access, and its route GET /invoices/:id has no @Access: add @Access to the route, or access to the mark', source: at(4) },
     ];
-    expect(run('AIT001', withRoute([], tool))).to.deep.equal(reported);
-    expect(run('AIT001', withRoute([[{ type: 'Public', options: ['a price list'] }]], tool))).to.deep.equal(reported);
-    expect(run('AIT001', withRoute([[{ type: 'Authenticated' }]], tool))).to.deep.equal(reported);
-    expect(run('AIT001', withTools(tool))).to.deep.equal(reported);
-    expect(run('AIT001', withRoute([[{ type: 'Authenticated' }, access('invoice:read')]], tool))).to.deep.equal([]);
-    expect(run('AIT001', withRoute([], { ...tool, access: { permissions: ['invoice:read'] } }))).to.deep.equal([]);
+    const policies = [[{ type: 'Authenticated' }]];
+    const found = (entry: ControllerEntry, marked = tool): Diagnostic[] => run('AIT001', testManifest({ controllers: [entry], aiTools: [marked] }));
+    expect(found(controller({}))).to.deep.equal(reported);
+    expect(found(controller({ public: 'a price list' }))).to.deep.equal(reported);
+    expect(found(controller({ policies }))).to.deep.equal(reported);
+    expect(found(controller({ policies, access: ['invoice:read'] }))).to.deep.equal([]);
+    expect(found(controller({}, { access: ['invoice:read'] }))).to.deep.equal([]);
+    expect(found(controller({ access: [] }))).to.deep.equal([]);
+    expect(found(controller({}), { ...tool, access: { permissions: ['invoice:read'] } })).to.deep.equal([]);
+  });
+
+  it('AIT001: finds @Access on a route of controllerBases, which has no entry point in authz', () => {
+    const aiTools = [bare('billing.invoice.get', { target: ROUTE, effect: 'read' })];
+    expect(run('AIT001', testManifest({ controllerBases: [controller({ access: ['invoice:read'] })], aiTools }))).to.deep.equal([]);
   });
 
   it('AIT002: every later tool of one name, with the place of the first, wherever they are declared', () => {
@@ -110,7 +114,7 @@ describe('the doctor rules of @spinajs/ai-tools', () => {
     ]);
   });
 
-  it('AIT007: a service or function tool without an output schema', () => {
+  it('AIT007: a service or function tool without an output schema, as a warning', () => {
     const found = run(
       'AIT007',
       withTools(
@@ -121,8 +125,8 @@ describe('the doctor rules of @spinajs/ai-tools', () => {
       ),
     );
     expect(found).to.deep.equal([
-      { code: 'AIT007', severity: 'error', message: 'AI tool billing.invoice.archive has no output schema: a service tool states what it returns with output on its mark', source: at(1) },
-      { code: 'AIT007', severity: 'error', message: 'AI tool ops.ping has no output schema: a function tool states what it returns with output on its mark', source: at(5) },
+      { code: 'AIT007', severity: 'warning', message: 'AI tool billing.invoice.archive has no output schema: a service tool states what it returns with output on its mark', source: at(1) },
+      { code: 'AIT007', severity: 'warning', message: 'AI tool ops.ping has no output schema: a function tool states what it returns with output on its mark', source: at(5) },
     ]);
   });
 

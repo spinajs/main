@@ -15,42 +15,17 @@
 | [AIT001](../compiler/diagnostics/AIT001.md) | error | A service or function tool without `access`. A route tool without `access` whose route has no `@Access`, on the route or on its controller | Add `access: { permission }` or `access: { public: reason }` to the mark, or `@Access` to the route |
 | [AIT002](../compiler/diagnostics/AIT002.md) | error | A tool with the name of another tool. The message names the place of the first one | Rename one of the two |
 | [AIT006](../compiler/diagnostics/AIT006.md) | warning | A service or function tool without `description`, or with an empty one | Add `description` to the mark |
-| [AIT007](../compiler/diagnostics/AIT007.md) | error | A service or function tool without an output schema | Add `output` to the mark |
+| [AIT007](../compiler/diagnostics/AIT007.md) | warning | A service or function tool without an output schema | Add `output` to the mark |
 
 ## Important behaviour
 
-- The rules judge the tools of every package in the manifest. `spinajs doctor` marks a finding of a package that is not the app's own. Its errors fail the run, its warnings do not count for `--fail-on warning`, see [Exit code](../compiler/doctor.md#exit-code).
-- `AIT001` reads the guards of a route from `authz.entryPoints` of the manifest. A route with `@Policy` or `@Public` and no `@Access` needs `access` on the mark.
-- `AIT002` compares the names of the whole app. Each package is built alone, so the app's manifest is the first place where the names of two packages meet. The first tool is the first one in `aiTools`, where the tools of the dependencies come before the app's.
+- The rules judge the tools of every package in the manifest, see [Exit code](../compiler/doctor.md#exit-code).
+- `AIT001` reads `@Access` from the route and its controller in the manifest. A route with only `@Policy`, `@Public` or `@AllowAnonymous` needs `access` on the mark.
+- For `AIT002` the first tool is the first one in `aiTools`: the tools of the dependencies come before the app's.
 - `AIT006` and `AIT007` do **not** judge a route tool: the manifest describes the route itself (`doc` and `returnType` of the route).
-- An option that a spread or a shorthand member adds is not in the manifest, so the rules report it as missing. Write `name: value`.
-- A build with `--no-schemas` derives no schema of a class. `AIT007` then reports a tool whose `output` is a class.
-- `@AiTool` on a route of an abstract base controller is judged as a service tool, and `@Access` on that route does not count: see [what the build records for it](06-compiler-plugin.md#important-behaviour).
+- A mark the build cannot read is [AIT100](../compiler/diagnostics/AIT100.md) and has no entry, so no rule judges it.
+- `@AiTool` on a route is judged as a service tool when its controller is an abstract base, or a package's own controller outside its declared dirs: see [what the build records](06-compiler-plugin.md#important-behaviour). `@Access` on the route does not count then. Without `access` and `output` on the mark, such a tool of a package gives `AIT001` and `AIT007` in every app that installs it.
 - The rules do **not** check that a permission exists, that a tool has an input schema, or what the code of a tool does.
-- A name that breaks the [name rule](01-tool-names.md) is not a doctor finding: the mark throws `InvalidArgument` when its file is imported.
-- No comment silences these rules: fix the mark or the route.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: nothing says who may call the tool, what it is for or what it returns (AIT001, AIT006, AIT007)
-@AiTool({ name: 'billing.invoice.archive' })
-public async archive(input: ArchiveInvoice): Promise<InvoiceView> {
-  return this.Invoices.archive(input.id);
-}
-
-// Do
-@AiTool({
-  name: 'billing.invoice.archive',
-  description: 'Archives one closed invoice.',
-  access: { permission: 'invoice:update' },
-  input: ArchiveInvoice,
-  output: InvoiceView,
-})
-public async archive(input: ArchiveInvoice): Promise<InvoiceView> {
-  return this.Invoices.archive(input.id);
-}
-```
 
 ## Related
 

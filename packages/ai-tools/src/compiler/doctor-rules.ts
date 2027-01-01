@@ -1,8 +1,6 @@
 import { diagnostic, type DoctorRule } from '@spinajs/compiler-api';
+import { routeKey } from '@spinajs/manifest';
 import type { AiToolEntry, Diagnostic, Manifest } from '@spinajs/manifest';
-
-// The type of the ref `@Access` leaves in `authz.entryPoints` (`AuthzSection` of @spinajs/manifest).
-const ACCESS_POLICY = 'AccessPolicy';
 
 const finding = (code: string, severity: Diagnostic['severity'], tool: AiToolEntry, message: string): Diagnostic => diagnostic(code, severity, `AI tool ${tool.name} ${message}`, tool.source);
 
@@ -13,8 +11,9 @@ const toolWithoutAccess: DoctorRule = {
   code: 'AIT001',
   describe: 'Every AI tool states who may call it: access on its mark, or @Access on the route of a route tool',
   run(manifest) {
-    const routes = (manifest.authz?.entryPoints ?? []).filter((entry) => entry.kind === 'route');
-    const guarded = new Set(routes.filter((entry) => entry.access.flat().some((ref) => ref.type === ACCESS_POLICY)).map((entry) => entry.id));
+    const controllers = [...manifest.controllers, ...(manifest.controllerBases ?? [])];
+    // `access` is `[]` when the build could not read the permission: the route is guarded all the same.
+    const guarded = new Set(controllers.flatMap((c) => c.routes.filter((r) => (r.access ?? c.access) !== undefined).map(routeKey)));
     return (manifest.aiTools ?? []).flatMap((tool) => {
       const { target } = tool;
       if (tool.access !== undefined) return [];
@@ -55,7 +54,7 @@ const toolWithoutOutput: DoctorRule = {
   run: (manifest) =>
     offRoute(manifest)
       .filter((tool) => tool.outputSchema === undefined)
-      .map((tool) => finding('AIT007', 'error', tool, `has no output schema: a ${tool.target.kind} tool states what it returns with output on its mark`)),
+      .map((tool) => finding('AIT007', 'warning', tool, `has no output schema: a ${tool.target.kind} tool states what it returns with output on its mark`)),
 };
 
 /** The rules `spinajs doctor` gets from the plugin, in code order. */
