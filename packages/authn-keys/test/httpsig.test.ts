@@ -1,5 +1,6 @@
 import 'mocha';
 import assert from 'node:assert/strict';
+import sinon from 'sinon';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SignedRequest } from '@spinajs/authn/contracts';
 import { contentDigest, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
@@ -136,14 +137,9 @@ describe('HttpSignatureStrategy', () => {
     assert.deepStrictEqual(await w.strategy.verify(w.cred(covering(8192)), w.ctx()), { ok: true, identity: SVC, method: 'http-signature' });
     assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(covering(8192)), w.ctx()).map((k) => k.value)[0], `key:${kid}`);
 
-    const byId = w.p.registry.byId.bind(w.p.registry);
-    let lookups = 0;
-    w.p.registry.byId = async (id: string) => {
-      lookups += 1;
-      return byId(id);
-    };
+    const byId = sinon.spy(w.p.registry, 'byId');
     assert.deepStrictEqual(await w.strategy.verify(w.cred(covering(8193)), w.ctx()), { ok: false, reason: 'invalid_credentials' });
-    assert.strictEqual(lookups, 0);
+    assert.strictEqual(byId.callCount, 0);
     assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(covering(8193)), w.ctx()).map((k) => k.value)[0], 'key:?');
   });
 
