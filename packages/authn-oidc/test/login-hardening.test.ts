@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 
 import { flowCookieName } from '../src/flow/cookie.js';
@@ -14,6 +15,8 @@ async function sessionOf(w: World, id: IdentityRef): Promise<SessionHandle> {
 }
 
 describe('authn-oidc login hardening', () => {
+  afterEach(disposeTestApps);
+
   describe('per-provider linking switches against the core (D5)', () => {
     it('never provisions with the provider jit off, even when email matching finds nobody', async () => {
       const w = await world({ linking: { jit: true, byVerifiedEmail: false }, provider: { linking: { jit: false, byVerifiedEmail: true } } });

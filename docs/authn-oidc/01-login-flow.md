@@ -16,7 +16,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
 
 ### Callback, `GET /auth/oidc/:provider/callback`
 
-1. `OidcLogin.callback()` reads the flow cookie and the query members `code`, `state`, `iss` and `error`. Each must be one string of at most 4096 characters; a repeated parameter fails the callback.
+1. `OidcLogin.callback()` reads the flow cookie and the query members `code`, `state`, `iss` and `error`. The query schema of the route has checked them: each is one string of at most 4096 characters, and a repeated parameter fails the callback.
 2. A flow in `link` mode goes to the [account linking](06-account-linking.md) callback. A `login` flow continues here.
 3. `OidcLogin` calls `AuthnService.authenticate()` with the credential `{ kind: 'external', provider: 'oidc:<name>', payload: { flow, query } }` and `purpose: 'login'`.
 4. The core counts the attempt in the throttle, then calls `OidcStrategy.verify()`. See [How a login runs](../authn/01-authentication-flow.md).

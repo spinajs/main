@@ -1,10 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 
 import { flowCookieName } from '../src/flow/cookie.js';
-import { OidcLogin } from '../src/login.js';
 import { ENV, world } from './support/world.js';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -26,6 +26,8 @@ async function linkRound(w: World, session: SessionHandle | null, sub: string, b
 }
 
 describe('authn-oidc linking (A19)', () => {
+  afterEach(disposeTestApps);
+
   it('a first login of an unlinked subject fails with not_linked while JIT is off', async () => {
     const w = await world();
     w.identities.add({ login: 'alice@example.test', email: 'alice@example.test' });
@@ -120,11 +122,10 @@ describe('authn-oidc linking (A19)', () => {
   });
 
   it('answers 404 on the link routes when no OidcAccountLinks is registered', async () => {
-    const w = await world();
-    const bare = new OidcLogin({ ...(w.login as unknown as { d: ConstructorParameters<typeof OidcLogin>[0] }).d, linker: null });
+    const w = await world({ linker: false });
     const alice = w.identities.add({ login: 'alice@example.test' });
-    expect((await bare.beginLink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
-    expect((await bare.unlink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
+    expect((await w.login.beginLink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
+    expect((await w.login.unlink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
   });
 
   describe('browser navigation (SameSite=Strict session cookie)', () => {

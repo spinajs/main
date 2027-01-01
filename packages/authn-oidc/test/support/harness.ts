@@ -1,16 +1,17 @@
 import { AUTHN_FAILURE_BODY, MemoryNonceStore } from '@spinajs/authn';
-import type { Credentials, ExternalSubject, Principal, SessionHandle } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
+import type { Credentials, ExternalSubject, Principal } from '@spinajs/authn/contracts';
 import { FakeStrategy, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
-import { readOidcOptions } from './oidc-config.js';
-import { OidcProvider } from '../../src/provider.js';
-import { OidcStrategy } from '../../src/strategy.js';
+import { OidcHttpClient } from '../../src/http/client.js';
+import { OidcProviders } from '../../src/providers.js';
 import { OidcLogin } from '../../src/login.js';
 import type { OidcAnswer } from '../../src/login.js';
 import { encodeFlow } from '../../src/flow/cookie.js';
 import type { FlowCookie } from '../../src/flow/cookie.js';
+import { oidcApp, provide } from './oidc-app.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
 
@@ -50,13 +51,18 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
   const linking = { jit: config.authn?.linking?.jit ?? false, byVerifiedEmail: config.authn?.linking?.byVerifiedEmail ?? false };
 
   const idp = await FakeIdp.create();
-  const options = readOidcOptions({ providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking } } }, ENV).providers.get(KIT_PROVIDER)!;
-  const provider = new OidcProvider(options, idp, new MemoryNonceStore(), true);
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const passwords = new MemoryPasswordCredentialStore();
   const links = new MemoryLinkStore();
-  const strategy = new OidcStrategy({ provider, links, identities, linking });
   const sessions = new MemorySessionIssuer();
+  const app = await oidcApp(ENV, { linking, session: { cookie: { name: SESSION_COOKIE } }, oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking } } } }, [
+    [OidcHttpClient, idp],
+    [NonceStore, new MemoryNonceStore()],
+    [IdentityStore, identities],
+    [IdentityLinkStore, links],
+    [SessionIssuer, sessions],
+  ]);
+  const strategy = (await app.resolve(OidcProviders)).strategy(KIT_PROVIDER);
   const events = new RecordingEventListener();
   const principals = new RecordingPrincipalFactory();
   const service = new FakeAuthnService({
@@ -71,15 +77,8 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     listeners: [events],
     principals,
   });
-  const login = new OidcLogin({
-    strategies: new Map([[KIT_PROVIDER, strategy]]),
-    service,
-    sessions,
-    redirects: { success: '/', failure: '/' },
-    env: ENV,
-    sessionCookie: (h: SessionHandle) => ({ Name: SESSION_COOKIE, Value: h.id, Options: { httpOnly: true, sameSite: 'strict', path: '/' } }),
-    callbackPath: (p) => `/auth/oidc/${p}/callback`,
-  });
+  provide(app.container, AuthnService, service);
+  const login = await app.resolve(OidcLogin);
 
   let hits = 0;
   const answer = (a: OidcAnswer): HttpResponse => ({
@@ -127,7 +126,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
   }
 
   async function credentialsFor(subject: ExternalSubject, tamper?: IdTokenTamper): Promise<Credentials> {
-    const { flow, location } = await provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/${KIT_PROVIDER}/callback`, mode: 'login', now: new Date() });
+    const { flow, location } = await strategy.provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/${KIT_PROVIDER}/callback`, mode: 'login', now: new Date() });
     return { kind: 'external', provider: KIT_STRATEGY, payload: { flow: encodeFlow(flow), query: idp.authorize(location, loginOf(subject, tamper)) } };
   }
 

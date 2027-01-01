@@ -43,7 +43,8 @@ From `packages/authn-oidc`, one file or one test:
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
   the logout extension and the strategies are not registered. Test: `test/controller-scan-hooks.test.ts`.
-- **`AuthnService` is resolved on the first request, not injected**: an app may lack its stores.
+- **`AuthnService` is taken by the callback (`@LazyInject`), not at boot**: an app may lack its stores. Test: "the
+  controller boots and a login starts where the AuthnService cannot be built".
 
 ## Where a change reaches further
 
@@ -58,6 +59,6 @@ From `packages/authn-oidc`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-log`, `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them:
-objects that wrap `this.Log`, classes that take a deps object or a log (`OidcLogin`, `OidcBackchannelLogout`,
-`OidcRpLogout`), functions that take `http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has
+objects that wrap `this.Log`, classes that take a deps object or a log (`OidcBackchannelLogout`, `OidcRpLogout`),
+functions that take `http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has
 `RefreshingCache`), `DI.get` in `rate-limits.ts`, `OidcAnswer`, `OidcResponse`, the re-exports in `support.ts`.

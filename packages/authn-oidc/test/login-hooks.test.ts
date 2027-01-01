@@ -8,6 +8,7 @@ import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { ACTIVE_ROLE_KEY, AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import type { AuthnLoginIdentifiedInput, IdentityRef, SessionHandle } from '@spinajs/authn';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
@@ -98,7 +99,7 @@ async function world(hooks: (sessions: MemorySessionIssuer) => readonly ActionHo
   const sessions = new MemorySessionIssuer();
   const step = new FakeMfaStep();
   const child = DI.RootContainer.child();
-  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
+  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
   child.register(
     configurationOf({
       authn: {
@@ -175,16 +176,7 @@ describe('authn-oidc action hooks', function () {
     const w = await open((sessions) => [(sync = new GroupSync(sessions))]);
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
-    const providers = await w.child.resolve(OidcProviders);
-    const login = new OidcLogin({
-      strategies: providers.strategies(),
-      service: w.service,
-      sessions: w.sessions,
-      redirects: { success: '/', failure: '/' },
-      env: 'test',
-      sessionCookie: (h) => ({ Name: 'ssid', Value: h.id, Options: {} }),
-      callbackPath: (p) => `/auth/oidc/${p}/callback`,
-    });
+    const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
     const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
     const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
@@ -195,16 +187,7 @@ describe('authn-oidc action hooks', function () {
 
   /** An OIDC login of `sub` through OidcLogin.callback, as the callback route runs it. */
   async function callback(w: World, sub: string): Promise<OidcAnswer> {
-    const providers = await w.child.resolve(OidcProviders);
-    const login = new OidcLogin({
-      strategies: providers.strategies(),
-      service: w.service,
-      sessions: w.sessions,
-      redirects: { success: '/ok', failure: '/failed' },
-      env: 'test',
-      sessionCookie: (h) => ({ Name: 'ssid', Value: h.id, Options: {} }),
-      callbackPath: (p) => `/auth/oidc/${p}/callback`,
-    });
+    const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
     const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
     const query = w.idp.authorize(begun.location!, { claims: { sub } });

@@ -1,6 +1,9 @@
 import { Schema } from '@spinajs/validation';
 import { bodyOf, fieldSchema, oidcSubjectField } from '@spinajs/authn';
 
+/** Base path of the OIDC routes; the default redirect URI of a provider is built from it. */
+export const OIDC_ROUTE_PREFIX = 'auth/oidc';
+
 /** Longest value any OIDC query parameter may carry. */
 export const OIDC_QUERY_VALUE_MAX = 4096;
 export const OIDC_RETURN_TO_MAX = 1024;
