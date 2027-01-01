@@ -9,14 +9,13 @@ import { Migration, Orm, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { IdentityStatusCheck } from '@spinajs/authn';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore } from '@spinajs/authn-testing';
 
 import { V3DbConfiguration, insertUserRow, shutdownV3Db, uncacheOwn } from './db.js';
 import { registerAuthnSchema } from '../db-common.js';
-import { DbTokenService, TokenOwnerResolver, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
+import { uncacheTokenServices } from './services.js';
 
 const SEED_TIMEOUT_MS = 10_000;
 const DAY_MS = 86_400_000;
@@ -30,16 +29,6 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
     timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms} ms`)), ms);
   });
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
-}
-
-function uncacheTokenServices(): void {
-  DI.uncache(IdentityStore);
-  DI.uncache(IdentityStatusCheck);
-  DI.uncache(BootSeedIdentityStore);
-  DI.uncache(DbTokenService);
-  DI.uncache(TokenService);
-  DI.uncache(UsersTableTokenOwnerResolver);
-  DI.uncache(TokenOwnerResolver);
 }
 
 // What a users seed does through PasswordService: the TokenService is resolved and used in a migration seed. The
@@ -86,6 +75,7 @@ describe('the TokenService in a migration seed', function () {
   after(async () => {
     DI.unregister(seed);
     DI.unregister(BootSeedIdentityStore);
+    DI.uncache(BootSeedIdentityStore);
     uncacheTokenServices();
     await shutdownV3Db();
     // Drops a resolve left pending by a deadlocked seed too, which uncaching would keep.
@@ -102,6 +92,7 @@ describe('the TokenService in a migration seed', function () {
   it('an application boot afterwards runs no seed, and the seeded token validates', async () => {
     await DI.get(Orm)?.dispose();
     uncacheOwn();
+    DI.uncache(BootSeedIdentityStore);
     uncacheTokenServices();
     await DI.resolve(Configuration);
 

@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -22,7 +21,7 @@ import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, NoTokenProfilesPolicy, TokenOwnerResolver, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import type { TokenWithOwner } from '../../src/service/index.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
-import { tokenServiceOver } from './services.js';
+import { tokenServiceOver, uncacheTokenServices } from './services.js';
 import { setPastSchema } from '@spinajs/testing';
 
 const TABLE = 'rbac_access_tokens';
@@ -1449,12 +1448,7 @@ describe('DbTokenService', function () {
     afterEach(() => {
       DI.unregister(TokenTestIdentityStore);
       DI.uncache(TokenTestIdentityStore);
-      DI.uncache(IdentityStore);
-      DI.uncache(IdentityStatusCheck);
-      DI.uncache(DbTokenService);
-      DI.uncache(TokenService);
-      DI.uncache(TokenOwnerResolver);
-      DI.uncache(TokenProfilePolicy);
+      uncacheTokenServices();
     });
 
     it('refuses to start when DI has no IdentityStore to inject', async () => {

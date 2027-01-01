@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
@@ -7,7 +8,7 @@ import { Hooks } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
-import { DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy } from '../../src/service/index.js';
+import { DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy, TokenValidator, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 
 export interface TokenServiceDoubles<T extends DbTokenService> {
@@ -47,8 +48,17 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   child.register(() => hooks).as(Hooks);
   // Registered in the child too: DI builds a type in the container that registered it.
   child.register(TokenLimits).as(TokenLimits);
+  child.register(TokenValidator).as(TokenValidator);
   child.register(type).as(type);
   return (await child.resolve(type)) as T;
+}
+
+/** Drops what the root container built for a TokenService, with the identity store it was built over. */
+export function uncacheTokenServices(): void {
+  const types: Class<unknown>[] = [IdentityStore, IdentityStatusCheck, TokenService, DbTokenService, TokenLimits, TokenValidator, TokenOwnerResolver, UsersTableTokenOwnerResolver, TokenProfilePolicy];
+  for (const type of types) {
+    DI.uncache(type);
+  }
 }
 
 /** A TokenStrategy built with `new` over this TokenService; its `resolve()` is left to the caller. */

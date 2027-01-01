@@ -1,7 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -13,21 +12,19 @@ import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _finite, _gte, _integer, _is_number, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { ALL_CREDENTIALS_TAG, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
-import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
 
 import { AccessTokenGenerationProvider } from '../generation.js';
 import '../hooks.js';
 import { MAX_TOKEN_LENGTH } from '../generator.js';
-import { AccessToken, TOKEN_KINDS } from '../models/AccessToken.js';
-import { storedScope } from '../scope.js';
-import { TokenValidationCache } from './cache.js';
-import type { TokenCacheConfig, ValidatedToken } from './cache.js';
+import { AccessToken } from '../models/AccessToken.js';
 import { INVALID_SCOPE, TokenLimits } from './limits.js';
 import type { AskedChange, AskedToken } from './limits.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
 import { ambientTenant, isTokenTenant } from './tenant.js';
+import { TokenValidator } from './validator.js';
 
 /** Width of the `LastUsedIp` column. */
 const MAX_IP_LENGTH = 64;
@@ -35,13 +32,7 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
 /** The longest grace a rotation may leave the old secret: seven days. */
 const MAX_GRACE_SECONDS = 604_800;
 
-type Failure = Extract<TokenValidation, { ok: false }>;
-
 const NOT_FOUND = Object.freeze({ ok: false, reason: 'not_found' } as const);
-const fail = (reason: AuthnFailure): Failure => ({ ok: false, reason });
-
-/** NaN for anything but a valid Date. */
-const instant = (v: unknown): number => toEpochMs(v) ?? Number.NaN;
 
 /** The columns an update writes and the names of the fields it changes. */
 function updateValues({ name, roles, expiresAt }: AskedChange): { values: Partial<AccessToken>; fields: string[] } {
@@ -55,9 +46,9 @@ function updateValues({ name, roles, expiresAt }: AskedChange): { values: Partia
 }
 
 /**
- * `TokenService` over `rbac_access_tokens`. Owners map to `user_id` through {@link TokenOwnerResolver};
- * owner status comes from {@link IdentityStatusCheck}. A successful validate is served from memory for
- * `authn.token.cache.ttlSeconds`; revocations, rotations and updates evict it and go out on the {@link MessageBus}.
+ * `TokenService` over `rbac_access_tokens`: creates, lists, changes and ends tokens. Owners map to `user_id` through
+ * {@link TokenOwnerResolver}, {@link TokenLimits} says what a token may be given, and {@link TokenValidator} which secret
+ * counts. Revocations, rotations and updates drop the remembered validations here and go out on the {@link MessageBus}.
  */
 @Injectable(TokenService)
 export class DbTokenService extends TokenService {
@@ -71,9 +62,6 @@ export class DbTokenService extends TokenService {
   @Config('authn.token.length')
   protected Length: number;
 
-  @Config('authn.token.cache')
-  protected CacheConfig: TokenCacheConfig;
-
   @Logger('authn-token')
   protected Log: Log;
 
@@ -86,8 +74,8 @@ export class DbTokenService extends TokenService {
   @Autoinject(TokenProfilePolicy, { check: true })
   protected Profiles: TokenProfilePolicy;
 
-  @Autoinject(IdentityStatusCheck)
-  protected Status: IdentityStatusCheck;
+  @Autoinject(TokenValidator)
+  protected Validator: TokenValidator;
 
   @Autoinject(TokenLimits)
   protected Limits: TokenLimits;
@@ -95,23 +83,16 @@ export class DbTokenService extends TokenService {
   @Autoinject(MessageBus)
   protected Bus: MessageBus;
 
-  private validations: TokenValidationCache | undefined;
-
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
   @AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)
   protected Generator: AccessTokenGenerationProvider;
 
-  /** Built on first use, once the configuration and the bus are injected. */
-  protected get cache(): TokenValidationCache {
-    return (this.validations ??= new TokenValidationCache(this.CacheConfig, this.Bus));
-  }
-
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
     const now = this.nowOf(ctx);
     const profile: unknown = isPlainObject(opts) ? opts.profile : undefined;
-    if (profile !== undefined && !(isNonEmptyString(profile) && (await this.profileAllowed(owner, profile)))) {
+    if (profile !== undefined && !(isNonEmptyString(profile) && (await this.Profiles.allowedProfiles(owner)).includes(profile))) {
       return INVALID_SCOPE;
     }
     // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
@@ -327,8 +308,8 @@ export class DbTokenService extends TokenService {
 
   /** A row without an expiry never validates, so it goes too. */
   public async deleteExpired(now: Date): Promise<number> {
-    const at = instant(now);
-    if (!Number.isFinite(at)) {
+    const at = toEpochMs(now);
+    if (at === undefined) {
       throw new InvalidOperation('now must be a valid Date');
     }
     return this.affected(await AccessToken.destroy().dueForDeletion(new Date(at)));
@@ -391,91 +372,8 @@ export class DbTokenService extends TokenService {
     return true;
   }
 
-  public async validate(raw: string, ctx: AuthnContext): Promise<TokenValidation> {
-    // Without a valid now no token could ever count as expired.
-    const now = instant(ctx?.now);
-    if (!Number.isFinite(now) || !isValidField(tokenSecretField, raw)) {
-      return fail('invalid_credentials');
-    }
-
-    const hash = this.Generator.hash(raw);
-    const cached = this.cache.get(hash, now);
-    if (cached) {
-      return cached;
-    }
-    const since = this.cache.mark();
-
-    const found = await this.Owners.tokenByHash(hash);
-    if (!found) {
-      return fail('invalid_credentials');
-    }
-    const { token, owner } = found;
-    const secretEnd = token.secretEndsAt(hash, now);
-    if (secretEnd === null) {
-      return fail('invalid_credentials');
-    }
-    if (token.RevokedAt) {
-      return fail('revoked');
-    }
-
-    const expiresAt = token.expiry();
-    if (expiresAt <= now) {
-      return fail('expired');
-    }
-    if (!TOKEN_KINDS.includes(token.Kind)) {
-      return fail('invalid_credentials');
-    }
-    const agent = token.Kind === 'agent';
-    const scope = storedScope(token.Scope, agent);
-    // An agent acts with its owner's roles narrowed by its scope; a row that also pins roles or a profile was edited.
-    if (scope === null || (agent && ((token.Roles ?? []).some(isNonEmptyString) || !!token.Profile))) {
-      return fail('invalid_credentials');
-    }
-    // Read as no binding, a hand-written value would let the token act in every tenant.
-    const bound: unknown = token.Tenant;
-    if (bound !== undefined && bound !== null && !isTokenTenant(bound)) {
-      return fail('invalid_credentials');
-    }
-
-    if (owner === null || (await this.Status.ownerRefusal(owner)) !== null) {
-      return fail('invalid_credentials');
-    }
-    if (token.Profile && !(await this.profileAllowed(owner, token.Profile))) {
-      return fail('invalid_credentials');
-    }
-
-    const record = token.toRecord(owner);
-    const limits: Pick<Ceiling, 'permissions' | 'resources'> = {
-      ...(scope?.permissions !== undefined ? { permissions: scope.permissions } : {}),
-      ...(scope?.resources !== undefined ? { resources: scope.resources } : {}),
-    };
-
-    const validation = agent ? this.agentValidation(record, owner, limits) : this.ownerValidation(record, owner, limits);
-    this.cache.set(hash, validation, Math.min(expiresAt, secretEnd), since);
-    return validation;
-  }
-
-  private agentValidation(record: TokenRecord, owner: IdentityRef, limits: Pick<Ceiling, 'permissions' | 'resources'>): ValidatedToken {
-    return {
-      ok: true,
-      identity: { type: 'agent', id: record.id },
-      method: 'token',
-      ceiling: { ...limits, reason: 'out_of_scope' },
-      delegation: { onBehalfOf: owner, mode: 'inherit' },
-      token: record,
-    };
-  }
-
-  private ownerValidation(record: TokenRecord, owner: IdentityRef, limits: Pick<Ceiling, 'permissions' | 'resources'>): ValidatedToken {
-    const ceiling: Ceiling = { ...(record.roles !== undefined ? { roles: record.roles } : {}), ...limits };
-    return {
-      ok: true,
-      identity: owner,
-      method: 'token',
-      ...(Object.keys(ceiling).length > 0 ? { ceiling } : {}),
-      ...(record.profile !== undefined ? { profile: record.profile } : {}),
-      token: record,
-    };
+  public validate(raw: string, ctx: AuthnContext): Promise<TokenValidation> {
+    return this.Validator.validate(raw, ctx);
   }
 
   public async touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean> {
@@ -501,12 +399,8 @@ export class DbTokenService extends TokenService {
       });
     const wrote = this.affected(result) > 0;
     // Also when another request wrote first: the stored stamp is then younger than the interval either way.
-    this.cache.stamp(id, new Date(now), ip);
+    this.Validator.stamp(id, new Date(now), ip);
     return wrote;
-  }
-
-  private async profileAllowed(owner: IdentityRef, profile: string): Promise<boolean> {
-    return (await this.Profiles.allowedProfiles(owner)).includes(profile);
   }
 
   /** What follows a write to one token: {@link changed}, then the event of the write. */
@@ -524,7 +418,7 @@ export class DbTokenService extends TokenService {
 
   /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */
   protected async changed(tag: string): Promise<void> {
-    this.cache.evict([tag]);
+    this.Validator.forget(tag);
     // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
     // elsewhere: the eviction is repeated, and the tag published, once the row is committed.
     await modelDriver(AccessToken).Transactions.afterCommit(() => this.announce(tag));
@@ -532,7 +426,7 @@ export class DbTokenService extends TokenService {
 
   private async announce(tag: string): Promise<void> {
     // Not left to the bus: it waits for its members first, and rejects once it is disposed.
-    this.cache.evict([tag]);
+    this.Validator.forget(tag);
     try {
       await this.Bus.publish([tag]);
     } catch (err) {
@@ -583,8 +477,8 @@ export class DbTokenService extends TokenService {
   }
 
   private nowOf(ctx: AuthnContext): number {
-    const now = instant(ctx?.now);
-    if (!Number.isFinite(now)) {
+    const now = toEpochMs(ctx?.now);
+    if (now === undefined) {
       throw new InvalidOperation('ctx.now must be a valid Date');
     }
     return now;
