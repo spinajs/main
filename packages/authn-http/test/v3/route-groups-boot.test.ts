@@ -86,16 +86,16 @@ const N8B_ROUTES: Record<Group, string[]> = {
   admin: ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'],
 };
 
-/** The controllers that are mounted whatever is registered; those of registration and credential admin ask on each request. */
-const ALWAYS = ['AuthnCredentialAdminController', 'AuthnRegistrationController', 'AuthnLoginController', 'AuthnMfaController', 'AuthnReauthController', 'AuthnSessionsController'];
-const CONTROLLERS_OF: Record<Exclude<Group, 'admin'>, string[]> = {
+/** The controllers that no service switches. */
+const ALWAYS = ['AuthnLoginController', 'AuthnMfaController', 'AuthnReauthController', 'AuthnSessionsController'];
+const CONTROLLERS_OF: Record<Group, string[]> = {
   // authn-local's PasswordService also sends codes and verifies addresses.
   password: ['AuthnPasswordController', 'AuthnCodeLoginController', 'AuthnVerificationController'],
   mfa: ['AuthnMfaEnrolmentController'],
   tokens: ['AuthnTokensController', 'AuthnTokenRevocationController'],
   keys: ['AuthnKeysController'],
+  admin: ['AuthnCredentialAdminController'],
 };
-const MOUNTED_GROUPS = Object.keys(CONTROLLERS_OF) as (keyof typeof CONTROLLERS_OF)[];
 
 interface Case {
   packages: Package[];
@@ -172,7 +172,7 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
         const b = boots.get(c)!;
         expect(b.bootstrappers).to.not.include('RbacBootstrapper');
         expect(b.sessionProviders).to.deep.eq(['MemorySessionStore']);
-        expect([...b.controllers].sort()).to.deep.eq([...ALWAYS, ...MOUNTED_GROUPS.filter((g) => isOn(c, g)).flatMap((g) => CONTROLLERS_OF[g])].sort());
+        expect([...b.controllers].sort()).to.deep.eq([...ALWAYS, ...GROUPS.filter((g) => isOn(c, g)).flatMap((g) => CONTROLLERS_OF[g])].sort());
         expect(readdirSync(cacheDirs.get(c)!), 'the controller cache of this child alone').to.not.be.empty;
         expect(b.registered).to.deep.eq({ PasswordService: isOn(c, 'password'), TotpService: isOn(c, 'mfa'), TokenService: isOn(c, 'tokens'), KeyRegistry: isOn(c, 'keys'), CredentialAdminRule: isOn(c, 'admin') });
       });
@@ -229,7 +229,7 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
     });
 
     it('the routes of a group are in the route table only with its package', () => {
-      for (const c of CASES) for (const g of MOUNTED_GROUPS) for (const route of N8B_ROUTES[g]) expect(boots.get(c)!.routes.includes(route), `${label(c)}: ${route}`).to.eq(isOn(c, g));
+      for (const c of CASES) for (const g of GROUPS) for (const route of N8B_ROUTES[g]) expect(boots.get(c)!.routes.includes(route), `${label(c)}: ${route}`).to.eq(isOn(c, g));
     });
   });
 });

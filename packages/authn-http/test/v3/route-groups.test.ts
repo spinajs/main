@@ -3,26 +3,32 @@ import { expect } from 'chai';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AuthnService, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { MfaStep } from '@spinajs/authn/contracts';
+import { CredentialAdminRule } from '@spinajs/authn/hooks';
+import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 // The schemas entry, not the package root, which registers a KeyRegistry.
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '@spinajs/authn-keys/schemas';
 import { Configuration } from '@spinajs/configuration';
 import { Container } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
+import { ActionHook } from '@spinajs/hooks';
 import { CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
-import type { BaseController, IControllerDescriptor } from '@spinajs/http';
+import type { BaseController, IController, IControllerDescriptor, IRoute, Request } from '@spinajs/http';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
+import { RouteOn } from '../../src/route-groups.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
+import { AuthnCredentialAdminController } from '../../src/v3/controllers/AuthnCredentialAdminController.js';
 import { AuthnImpersonationController } from '../../src/v3/controllers/AuthnImpersonationController.js';
 import { AuthnJwksController } from '../../src/v3/controllers/AuthnJwksController.js';
 import { AuthnKeysController } from '../../src/v3/controllers/AuthnKeysController.js';
 import { AuthnMfaEnrolmentController } from '../../src/v3/controllers/AuthnMfaEnrolmentController.js';
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordController.js';
+import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
@@ -63,6 +69,7 @@ describe('which route groups mount', function () {
     [AuthnActiveRoleController, [RoleSource, PrincipalFactory]],
     [AuthnImpersonationController, [ImpersonationGuard]],
     [AuthnPasswordController, [PasswordService]],
+    [AuthnRegistrationController, [IdentityRegistrar]],
     [AuthnTokensController, [TokenService]],
     [AuthnTokenRevocationController, [TokenService]],
     [AuthnJwksController, [JwsSigner]],
@@ -148,6 +155,73 @@ describe('which route groups mount', function () {
     expect(await mounted(['webauthn'], false), 'no PasskeyService').to.eq(false);
     expect(await mounted(['bearer']), 'no webauthn strategy').to.eq(false);
     expect(await mounted(['webauthn'])).to.eq(true);
+  });
+
+  it('the credential admin routes mount with a CredentialAdminRule class registered as an ActionHook', async () => {
+    class SpecRule extends CredentialAdminRule {
+      async allowed(): Promise<CredentialAdminVerdict> {
+        return { ok: false, code: 'forbidden' };
+      }
+    }
+    class OtherHook extends ActionHook {
+      readonly actions = ['authn.admin.credentials'] as const;
+    }
+    const container = await containerWith();
+    expect(await mounts(AuthnCredentialAdminController, container), 'no rule').to.eq(false);
+    container.register(OtherHook).as(ActionHook);
+    container.register(() => new SpecRule()).as(ActionHook);
+    expect(await mounts(AuthnCredentialAdminController, container), 'another hook, and a rule only a factory names').to.eq(false);
+    container.register(SpecRule).as(ActionHook);
+    expect(await mounts(AuthnCredentialAdminController, container)).to.eq(true);
+  });
+});
+
+describe('the routes of a mounted controller that are asked per request', function () {
+  this.timeout(20000);
+
+  afterEach(disposeTestApps);
+
+  /** Runs the RouteOn of the first group of `policies` as http builds it: `null` when it passes, else its error. */
+  async function refusal(policies: IControllerDescriptor['Policies'], container: IContainer): Promise<{ name: string; message: string } | null> {
+    const [{ Type, Options }] = policies[0];
+    expect(Type, 'the first policy of the group').to.eq(RouteOn);
+    const policy = await container.resolve(RouteOn, Options);
+    return policy.execute({} as Request, {} as IRoute, {} as IController).then(
+      () => null,
+      (err: Error) => ({ name: err.constructor.name, message: err.message }),
+    );
+  }
+
+  const NO_ROUTE = { name: 'ResourceNotFound', message: 'Route not found' };
+
+  it('registration follows its registrar factory on every request: users.registration.enabled can change while the app runs', async () => {
+    const container = await containerWith();
+    let registrar: object | null = null;
+    container.register({ SpecRegistrar: () => registrar }.SpecRegistrar).as(IdentityRegistrar);
+    const { Policies } = descriptorOf(AuthnRegistrationController);
+    expect(Policies, 'a second group would be ORed with it').to.have.length(1);
+
+    expect(await refusal(Policies, container)).to.deep.eq(NO_ROUTE);
+    registrar = {};
+    expect(await refusal(Policies, container)).to.eq(null);
+    registrar = null;
+    expect(await refusal(Policies, container)).to.deep.eq(NO_ROUTE);
+  });
+
+  it('each credential admin route needs its own service, before the session policies of its group', async () => {
+    const container = await containerWith();
+    const routes = descriptorOf(AuthnCredentialAdminController).Routes;
+    const policiesOf = (name: string) => routes.get(name)!.Policies;
+    for (const name of ['passwordReset', 'mfaReset', 'tokens']) {
+      expect(policiesOf(name), name).to.have.length(1);
+      expect(await refusal(policiesOf(name), container), name).to.deep.eq(NO_ROUTE);
+    }
+
+    provide(container, PasswordService);
+    expect(await refusal(policiesOf('passwordReset'), container)).to.eq(null);
+    expect(await refusal(policiesOf('tokens'), container), 'the condition of one route is not asked for another').to.deep.eq(NO_ROUTE);
+    provide(container, TokenService);
+    expect(await refusal(policiesOf('tokens'), container)).to.eq(null);
   });
 });
 

@@ -1,22 +1,19 @@
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Ok, Param, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, MountWhen, Ok, Param, Policy, Post } from '@spinajs/http';
 import { Hooks } from '@spinajs/hooks';
-import { CREDENTIAL_ADMIN_REFUSALS, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
+import { CREDENTIAL_ADMIN_REFUSALS, credentialAdminRuleRegistered, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { MfaEnrolmentService, PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEventType, CredentialAdminAction, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
 import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/fields.js';
-import { AdminMfaResetOn, CredentialAdminRuleRegistered, SessionIssuerRegistered } from '../../admin/gate.js';
 import { ClientContext } from '../../args/authn.js';
 import { AuthnAdminPasswordResetBody, USER_ID_PARAM } from '../../dto/credential-admin.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { PasswordServiceRegistered } from '../../password/gate.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf, authenticatedPrincipal } from '../../policies/v3/principal.js';
-import { TokenServiceRegistered } from '../../token/gate.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
@@ -26,6 +23,7 @@ import { NO_STORE, hookRefusedAnswer } from '../responses.js';
 import { contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
 
 /** authn-local declares it, and is no dependency of this package. */
 const PASSWORD_EXPIRE: string = 'authn.password.expire';
@@ -59,7 +57,8 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
  * @tags Authentication
  */
 @BasePath({ config: 'authn.http.admin.basePath', default: 'authn/admin/users' })
-@Policy(CredentialAdminRuleRegistered)
+// Without a rule nobody can tell who may administer whom.
+@MountWhen(credentialAdminRuleRegistered)
 export class AuthnCredentialAdminController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -90,7 +89,7 @@ export class AuthnCredentialAdminController extends BaseController {
    */
   @Post(':uuid/password-reset')
   @AuthnSessionRateLimit('adminPasswordReset')
-  @Policy([PasswordServiceRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], registered(PasswordService))
   @OnInvalidInput(refusedInput({ sendReset: invalidSendReset }))
   public async passwordReset(@Body({ sensitive: ['reauthPassword'] }) body: AuthnAdminPasswordResetBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
     const input = body as AuthnAdminPasswordResetBody | null;
@@ -112,7 +111,7 @@ export class AuthnCredentialAdminController extends BaseController {
    */
   @Post(':uuid/mfa-reset')
   @AuthnSessionRateLimit('adminCredentials')
-  @Policy([AdminMfaResetOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], mfaEnrolmentOn)
   @OnInvalidInput(refusedInput({}))
   public async mfaReset(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
@@ -131,7 +130,7 @@ export class AuthnCredentialAdminController extends BaseController {
    */
   @Del(':uuid/sessions')
   @AuthnSessionRateLimit('adminCredentials')
-  @Policy([SessionIssuerRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(refusedInput({}))
   public async sessions(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
@@ -152,7 +151,7 @@ export class AuthnCredentialAdminController extends BaseController {
    */
   @Del(':uuid/tokens')
   @AuthnSessionRateLimit('adminCredentials')
-  @Policy([TokenServiceRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
+  @Policy([RouteOn, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy], registered(TokenService))
   @OnInvalidInput(refusedInput({}))
   public async tokens(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext, @Param(USER_ID_PARAM) uuid: string) {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);

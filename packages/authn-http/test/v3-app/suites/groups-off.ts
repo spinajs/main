@@ -31,10 +31,10 @@ function raw(method: string, path: string, cookie: string | null): Promise<RawAn
 // Values that differ between any two requests, whatever they ask for.
 const PER_REQUEST = ['date', 'x-request-id', 'x-response-time', 'server-timing', 'traceparent'];
 
-/** The answer with the request's own path replaced and `without` headers left out, as one comparable string. */
-function shape(a: RawAnswer, path: string, without: readonly string[] = []): string {
+/** The answer with the request's own path replaced, as one comparable string. */
+function shape(a: RawAnswer, path: string): string {
   const headers = Object.entries(a.headers)
-    .filter(([k]) => !PER_REQUEST.includes(k) && !without.includes(k))
+    .filter(([k]) => !PER_REQUEST.includes(k))
     .map(([k, v]) => [k, k === 'etag' ? '<etag>' : v])
     .sort(([x], [y]) => String(x).localeCompare(String(y)));
   return JSON.stringify({ status: a.status, headers: Object.fromEntries(headers), body: a.body.split(path).join('<path>') });
@@ -46,29 +46,10 @@ const unknownLike = (path: string): string => path.replace(/[a-z]/g, 'q');
 /** Every method a client may send. */
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
 
-// Sorted, as http sorts the Allow list of a 405.
-const ROUTE_METHODS = ['DELETE', 'GET', 'HEAD', 'PATCH', 'POST', 'PUT'];
-
-/** The methods the routes of `path` serve (GET routes serve HEAD), and the route pattern they are mounted at. */
-function routesOf(path: string): { methods: string[]; pattern: string } {
-  const index = DI.get(RouteIndex)!;
-  const methods = ROUTE_METHODS.filter((m) => index.match(m, path) !== undefined);
-  const name = index.match(methods[0], path)!.path;
-  return { methods, pattern: name.slice(name.indexOf(' ') + 1) };
-}
-
-const who = (cookie: string | null): string => (cookie === null ? 'anonymous' : 'with a session');
-
-/** The `instance` member a problem body carries for the route pattern, as http writes it. */
-const instanceMember = (pattern: string): string => `,"instance":${JSON.stringify(pattern)}`;
-
 /** The groups that this app switches on later. */
 const SWITCHED_ON_LATER = ['/auth/active-role', '/auth/impersonate'];
 
-/** The groups that are mounted whatever is registered: their gates are asked on each request. */
-const GATED_PATHS = ['/auth/register', '/authn/admin/users/00000000-0000-4000-8000-000000000000/password-reset'];
-
-/** A path of each other group switched off in this app. */
+/** A path of each group switched off in this app. */
 const OFF_PATHS = [
   '/auth/active-role',
   '/auth/impersonate',
@@ -76,10 +57,12 @@ const OFF_PATHS = [
   '/user/tokens',
   '/user/keys',
   '/auth/password/policy',
+  '/auth/register',
   '/auth/code/request',
   '/auth/verify',
   '/user/mfa',
   '/auth/passkeys/login',
+  '/authn/admin/users/00000000-0000-4000-8000-000000000000/password-reset',
 ];
 
 export function groupsOffSuite(): void {
@@ -120,61 +103,8 @@ export function groupsOffSuite(): void {
     expect(differences.join('\n')).to.eq('');
   });
 
-  it("a gated route answers its own methods as a path no route serves, but for the route pattern in `instance`, also to a session", async () => {
-    const index = DI.get(RouteIndex)!;
-    const session = await loggedIn(await seedUser());
-    const differences: string[] = [];
-    for (const path of GATED_PATHS) {
-      const { methods, pattern } = routesOf(path);
-      const unknown = unknownLike(path);
-      expect(
-        METHODS.map((m) => index.match(m, unknown)),
-        `${unknown} is served by no route`,
-      ).to.deep.eq(METHODS.map(() => undefined));
-      for (const cookie of [null, session.cookie]) {
-        for (const method of methods) {
-          const offAnswer = await raw(method, path, cookie);
-          const noneAnswer = await raw(method, unknown, cookie);
-          // The ETag and the length follow the body, which differs by the instance member alone.
-          const off = shape({ ...offAnswer, body: offAnswer.body.replace(instanceMember(pattern), '') }, path, ['content-length', 'etag']);
-          const none = shape(noneAnswer, unknown, ['content-length', 'etag']);
-          const longer = Number(offAnswer.headers['content-length']) - Number(noneAnswer.headers['content-length']);
-          if (off !== none || longer !== Buffer.byteLength(instanceMember(pattern)) || (method !== 'HEAD' && !offAnswer.body.includes(instanceMember(pattern)))) {
-            differences.push(`${method} ${path} ${who(cookie)}\n  off:  ${shape(offAnswer, path)}\n  none: ${shape(noneAnswer, unknown)}`);
-          }
-        }
-      }
-    }
-    expect(differences.join('\n')).to.eq('');
-  });
-
-  it("a gated route answers the methods its routes do not serve with the 405 and Allow of its route, and OPTIONS with Express's 200 and Allow", async () => {
-    const session = await loggedIn(await seedUser());
-    const differences: string[] = [];
-    for (const path of GATED_PATHS) {
-      const { methods, pattern } = routesOf(path);
-      for (const cookie of [null, session.cookie]) {
-        for (const method of METHODS.filter((m) => !methods.includes(m))) {
-          const off = await raw(method, path, cookie);
-          if (method === 'OPTIONS') {
-            const got = { status: off.status, allow: off.headers.allow, body: off.body };
-            const want = { status: 200, allow: methods.join(', '), body: methods.join(', ') };
-            if (JSON.stringify(got) !== JSON.stringify(want)) differences.push(`${method} ${path} ${who(cookie)}: ${JSON.stringify(got)}`);
-            continue;
-          }
-          // A HEAD answer has no body to read the title and instance from.
-          const body = method === 'HEAD' ? {} : (JSON.parse(off.body) as Record<string, unknown>);
-          const got = { status: off.status, allow: off.headers.allow, title: body.title, instance: body.instance };
-          const want = { status: 405, allow: methods.join(', '), ...(method === 'HEAD' ? {} : { title: 'Method Not Allowed', instance: pattern }) };
-          if (JSON.stringify(got) !== JSON.stringify(want)) differences.push(`${method} ${path} ${who(cookie)}: ${JSON.stringify(got)}`);
-        }
-      }
-    }
-    expect(differences.join('\n')).to.eq('');
-  });
-
   it('the answer of a switched-off group names neither the group nor its service, in the reply or in the log', async () => {
-    for (const path of [...OFF_PATHS, ...GATED_PATHS]) {
+    for (const path of OFF_PATHS) {
       for (const method of METHODS) {
         clearLog();
         const off = await raw(method, path, null);
