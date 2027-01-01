@@ -1,5 +1,5 @@
 import { Config } from '@spinajs/configuration';
-import '../register-schema.js';
+import '../schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';

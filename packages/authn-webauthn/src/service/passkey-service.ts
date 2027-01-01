@@ -1,5 +1,5 @@
 import { Config } from '@spinajs/configuration';
-import '../register-schema.js';
+import '../schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
@@ -73,7 +73,7 @@ export class WebAuthnPasskeyService extends PasskeyService {
     const { credentials, challenges, options } = this.deps();
     const challenge = newChallenge(identity ? 'mfa' : 'login', ctx.now, options.challengeTtlSeconds, identity);
     const request = await assertionOptions(options, challenge, identity ? await credentials.listFor(identity) : []);
-    await challenges.put(challenge, options.challenges?.maxRows);
+    await challenges.put(challenge, options.challenges.maxRows);
     return { challengeId: challenge.id, options: request as unknown as Readonly<Record<string, unknown>> };
   }
 

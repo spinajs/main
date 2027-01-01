@@ -50,7 +50,7 @@ import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore, PasskeyStr
 import type { WebAuthnOptions } from '@spinajs/authn-webauthn';
 
 const ORIGIN = 'https://app.example.test';
-const OPTIONS: WebAuthnOptions = { rpId: 'app.example.test', rpName: 'Example', origins: [ORIGIN], userVerification: 'preferred', challengeTtlSeconds: 300, recoveryCodes: 10 };
+const OPTIONS: WebAuthnOptions = { rpId: 'app.example.test', rpName: 'Example', origins: [ORIGIN], userVerification: 'preferred', challengeTtlSeconds: 300, recoveryCodes: 10, challenges: { maxRows: 1000 } };
 const ALICE: IdentityRef = { type: 'user', id: '6c1e0f7a-3b52-4d1e-9a2f-0c8b7d4e5f61' };
 
 const ctx = (purpose: AuthnContext['purpose']): AuthnContext => ({ now: new Date(), purpose });
