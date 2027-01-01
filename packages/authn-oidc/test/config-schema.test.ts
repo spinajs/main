@@ -8,10 +8,8 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
 import { OidcBootstrapper } from '../src/bootstrap.js';
 import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
-import { buildOidcOptions } from '../src/options/options.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
-import { withSchemaDefaults } from './support/oidc-config.js';
-import { recordingLog } from './support/recording-log.js';
+import { optionsOf, withSchemaDefaults } from './support/oidc-config.js';
 import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA];
@@ -209,40 +207,40 @@ describe('authn.oidc through its own schema', function () {
     });
   });
 
-  describe('what buildOidcOptions still checks', () => {
+  describe('what OidcProviders still checks', () => {
     const configOf = async (providers: Record<string, unknown>) => (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: oidc(providers) })).config.get<never>('authn.oidc');
 
     it('refuses http endpoints outside development and test, naming the key', async () => {
       const cfg = await configOf({ corp: generic({ issuer: 'http://idp.example.test/realms/corp' }) });
       for (const env of ['production', 'staging', undefined]) {
-        expect(() => buildOidcOptions(cfg, env), String(env)).to.throw(InvalidOption, 'authn.oidc.providers.corp.issuer');
+        expect(() => optionsOf(cfg, env), String(env)).to.throw(InvalidOption, 'authn.oidc.providers.corp.issuer');
       }
-      for (const env of ['development', 'test']) expect(buildOidcOptions(cfg, env).providers.get('corp')!.issuer).to.eq('http://idp.example.test/realms/corp');
+      for (const env of ['development', 'test']) expect(optionsOf(cfg, env).get('corp')!.issuer).to.eq('http://idp.example.test/realms/corp');
     });
 
     it('refuses a redirectUri with a fragment', async () => {
       const cfg = await configOf({ corp: generic({ redirectUri: 'https://app.example.test/cb#x' }) });
-      expect(() => buildOidcOptions(cfg, 'production')).to.throw(InvalidOption, 'authn.oidc.providers.corp.redirectUri');
+      expect(() => optionsOf(cfg, 'production')).to.throw(InvalidOption, 'authn.oidc.providers.corp.redirectUri');
     });
 
     it('refuses a mutable subject claim, preset or not', async () => {
       for (const subject of ['email', 'upn', ['profile', 'preferred_username']]) {
         const cfg = await configOf({ corp: generic({ claims: { subject } }) });
-        expect(() => buildOidcOptions(cfg, 'production'), JSON.stringify(subject)).to.throw(InvalidOption, 'immutable subject');
+        expect(() => optionsOf(cfg, 'production'), JSON.stringify(subject)).to.throw(InvalidOption, 'immutable subject');
       }
     });
 
     it('turns a provider linking switch on for what the schema coerces to true', async () => {
       const cfg = await configOf({ corp: generic({ linking: { jit: 'true', byVerifiedEmail: 1 } }) });
-      expect(buildOidcOptions(cfg, 'production').providers.get('corp')!.linking).to.deep.eq({ jit: true, byVerifiedEmail: true });
+      expect(optionsOf(cfg, 'production').get('corp')!.linking).to.deep.eq({ jit: true, byVerifiedEmail: true });
     });
 
     it('warns when a provider switch has no global switch behind it, and redacts the secret', async () => {
       const cfg = await configOf({ corp: generic({ linking: { jit: true } }) });
       const warnings: string[] = [];
-      const options = buildOidcOptions(cfg, 'production', { linking: { jit: false, byVerifiedEmail: false }, log: recordingLog(warnings) });
+      const options = optionsOf(cfg, 'production', { linking: { jit: false, byVerifiedEmail: false }, warnings });
       expect(warnings.join('\n')).to.contain('authn.oidc.providers.corp.linking.jit').and.to.contain('authn.linking.jit').and.to.not.contain(SECRET);
-      const provider = options.providers.get('corp')!;
+      const provider = options.get('corp')!;
       expect(provider.clientSecret.secret).to.eq(SECRET);
       expect(JSON.stringify(provider)).to.not.contain(SECRET);
       expect(Object.isFrozen(provider)).to.eq(true);
@@ -258,9 +256,9 @@ describe('authn.oidc through its own schema', function () {
     // JSON has no NaN or Infinity, but a JS config file does, and the schema's typeof cannot refuse them.
     it('refuses a required claim that is not a finite number, naming the claim', () => {
       for (const n of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-        expect(() => buildOidcOptions(unchecked({ requiredClaims: { tier: n } }), 'production'), String(n)).to.throw(InvalidOption, 'authn.oidc.providers.corp.requiredClaims.tier');
+        expect(() => optionsOf(unchecked({ requiredClaims: { tier: n } }), 'production'), String(n)).to.throw(InvalidOption, 'authn.oidc.providers.corp.requiredClaims.tier');
       }
-      expect(buildOidcOptions(unchecked({ requiredClaims: { tier: 2 } }), 'production').providers.get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
+      expect(optionsOf(unchecked({ requiredClaims: { tier: 2 } }), 'production').get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
     });
   });
 

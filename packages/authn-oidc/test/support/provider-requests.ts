@@ -23,6 +23,6 @@ export class ProviderRequests extends OidcProvider {
 /** A provider configured with `config` over `http`. Close its app with `disposeTestApps`. */
 export async function providerRequests(http: OidcHttpClient, config: Record<string, unknown>): Promise<ProviderRequests> {
   const app = await oidcApp('production', {}, [[OidcHttpClient, http], [NonceStore, new MemoryNonceStore()]]);
-  const options = readOidcOptions({ providers: { corp: { clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...config } } }, 'production').providers.get('corp')!;
+  const options = readOidcOptions({ providers: { corp: { clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...config } } }, 'production').get('corp')!;
   return app.container.resolve(ProviderRequests, [options, false]);
 }

@@ -8,8 +8,8 @@ You configure each IdP under `authn.oidc.providers.<name>`. Each provider become
 2. `OidcBootstrapper.bootstrap()` resolves `Configuration` (which validates `authn.oidc` and fills its defaults), then calls `registerOidcStrategies(providerNamesOf(config))`.
 3. `registerOidcStrategies()` registers one factory per provider name as an `AuthenticationStrategy`, named `oidc:<name>`. A name already registered in the container is left as it is.
 4. The core's `StrategyRegistry` reads `authn.strategies` and resolves the service `oidc:<name>`. The factory resolves `OidcProviders` and returns its strategy for that name.
-5. `OidcProviders.resolve()` reads the app env, the global `authn.linking` switches and `authn.oidc`, and calls `buildOidcOptions()`. It then builds one `OidcProvider` (one discovery cache, one JWKS cache) and one `OidcStrategy` per provider.
-6. `buildOidcOptions()` checks what the schema cannot: the https rule, the subject mapping, the clock skew and finite `requiredClaims` numbers. It merges the preset and the defaults, and deep-freezes the result. A failure throws `InvalidOption` naming the provider and the key, never a value.
+5. `OidcProviders.resolve()` reads the app env, the global `authn.linking` switches and `authn.oidc`. It then builds one `OidcProvider` (one discovery cache, one JWKS cache) and one `OidcStrategy` per provider.
+6. For each provider it checks what the schema cannot: the https rule, the subject mapping and finite `requiredClaims` numbers. It merges the preset and the defaults, and deep-freezes the result. A failure throws `InvalidOption` naming the provider and the key, never a value.
 
 `OidcProviders` resolves the first time something needs it: the strategy registry resolving `oidc:<name>`, or `OidcController` being built. A bad provider fails at that point.
 
@@ -110,15 +110,15 @@ The schema refuses, when the configuration validates:
 - a provider name outside `^[a-z0-9_-]{1,59}$`;
 - a provider with neither `issuer` nor `preset`, a missing required preset key, or a source key of another preset;
 - an `entra` `tenant` that is not a GUID, a `realm` or `authorizationServer` that is not one path segment, a `domain` or `host` that is not a host name;
+- a `clockSkewSeconds` that is not an integer from 0 to 300;
 - an `authorizationParams` key from `OIDC_RESERVED_PARAMS`, a `scopes` entry that is not a scope token, an `algorithms` entry outside the list;
 - a `redirects` path that is not app-relative.
 
-`buildOidcOptions()` refuses, when `OidcProviders` resolves:
+`OidcProviders` refuses, when it resolves:
 
 - an `issuer` or `baseUrl` that is not an https URL without credentials, query or fragment;
 - a `redirectUri` or `logout.postLogoutRedirectUri` that is not an absolute https URL without credentials or fragment;
 - a `claims.subject` whose last path segment is `email`, `upn`, `preferred_username`, `login` or `name` (any case);
-- a `clockSkewSeconds` that is not an integer from 0 to 300;
 - a `requiredClaims` number that is `NaN` or infinite.
 
 In development and test, `http` URLs pass both checks. An unset env counts as production.
@@ -132,7 +132,6 @@ It only warns when a provider's `linking.<key>` is on and `authn.linking.<key>` 
 | Strategy per provider | `AuthenticationStrategy`, a factory named `oidc:<name>`, registered by `OidcBootstrapper` | `OidcStrategy` from `OidcProviders` | none | Not meant to be replaced. `registerOidcStrategies()` skips a name already registered in the container, so a second call is harmless. |
 | Provider registry | `OidcProviders`, `@PerChildInstance()` | `OidcProviders` | none | One per container, so a child container reads its own `authn.oidc`. `strategies()` and `strategy(name)` give the built strategies. |
 | Bootstrapper | `Bootstrapper`, registered with `@Injectable(Bootstrapper)` on import | `OidcBootstrapper` | none | Not meant to be replaced. Call `registerOidcStrategies(names, container)` yourself for a container the bootstrapper does not cover. |
-| Options | none | `buildOidcOptions(config, env, extra)` | none | Exported for tests and tools that check an `authn.oidc` value without booting. |
 
 ## Important behaviour
 
@@ -172,32 +171,35 @@ clientSecret: { secret: 'env://OIDC_CORP_SECRET' },
 ### Check a provider config in a unit test without booting the app
 
 ```ts sample
-import { buildOidcOptions } from '@spinajs/authn-oidc';
-import type { ConfiguredOidc } from '@spinajs/authn-oidc';
+import { AUTHN_CONFIGURATION_SCHEMA, MemoryNonceStore, NonceStore } from '@spinajs/authn';
+import { AUTHN_OIDC_CONFIGURATION_SCHEMA, OidcProviders } from '@spinajs/authn-oidc';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
-const config: ConfiguredOidc = {
-  providers: {
-    corp: {
-      issuer: 'https://sso.example.com/realms/corp',
-      clientId: 'reports-app',
-      clientSecret: { secret: 'resolved-secret' },
-      clockSkewSeconds: 30,
-      algorithms: ['RS256'],
-      requiredClaims: {},
-      authorizationParams: {},
-      linking: { jit: false, byVerifiedEmail: false },
-      logout: { storeIdToken: false },
+export async function checkCorp(): Promise<void> {
+  const app = await createTestApp({
+    scope: 'child',
+    bootstrap: false,
+    env: 'production',
+    schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA],
+    config: {
+      authn: {
+        oidc: {
+          providers: {
+            corp: { issuer: 'https://sso.example.com/realms/corp', clientId: 'reports-app', clientSecret: { secret: 'resolved-secret' } },
+          },
+        },
+      },
     },
-  },
-  redirects: { success: '/app', failure: '/login' },
-};
+    register: (c) => c.register(MemoryNonceStore).as(NonceStore),
+  });
 
-const options = buildOidcOptions(config, 'production');
-const corp = options.providers.get('corp')!;
-console.log(corp.strategy, corp.scopes, corp.tokenEndpointAuth); // oidc:corp [ 'openid', 'email', 'profile' ] client_secret_basic
+  const corp = (await app.resolve(OidcProviders)).strategy('corp').provider.options;
+  console.log(corp.strategy, corp.scopes, corp.tokenEndpointAuth); // oidc:corp [ 'openid', 'email', 'profile' ] client_secret_basic
+  await disposeTestApps();
+}
 ```
 
-`ConfiguredOidc` is the shape after the schema filled its defaults, so the sample sets `clockSkewSeconds`, `algorithms`, `requiredClaims`, `authorizationParams`, `linking` and `logout` itself.
+A config the schema or `OidcProviders` refuses rejects, with the provider and the key in the message.
 
 ## Related
 

@@ -92,8 +92,7 @@ export class OidcStrategy extends AuthenticationStrategy {
 
   /** The provider's own linking switches: the core links or provisions only with these and authn.linking both on. Off for another provider. */
   public linkingFor(external: ExternalSubject): ExternalLinkingSwitches {
-    const own = this.provider.options.linking;
-    return external?.provider === this.name ? { jit: own.jit === true, byVerifiedEmail: own.byVerifiedEmail === true } : { jit: false, byVerifiedEmail: false };
+    return external.provider === this.name ? this.provider.options.linking : { jit: false, byVerifiedEmail: false };
   }
 
   /**

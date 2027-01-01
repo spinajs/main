@@ -1,5 +1,7 @@
 import { _custom, _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 
+import type { OidcSecretRef } from './contracts.js';
+
 export { deepFreeze, isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 export interface UrlRules {
@@ -29,4 +31,13 @@ export function checkedUrl(value: unknown, rules: UrlRules): URL | null {
     return null;
   }
   return url;
+}
+
+/** The secret stays readable, but JSON and util.inspect show it redacted, so a dump of the options never leaks it. */
+export function redacted(secret: string): OidcSecretRef {
+  const ref = { secret };
+  const hidden = { secret: '[redacted]' };
+  Object.defineProperty(ref, 'toJSON', { value: () => hidden, enumerable: false });
+  Object.defineProperty(ref, Symbol.for('nodejs.util.inspect.custom'), { value: () => hidden, enumerable: false });
+  return ref;
 }

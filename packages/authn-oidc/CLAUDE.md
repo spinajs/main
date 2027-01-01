@@ -35,7 +35,7 @@ From `packages/authn-oidc`, one file or one test:
 - **The core alone decides about a link**: it needs the global switch and the provider's own, which `linkingFor()`
   answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core (D5)".
 - **An error message names the check or the config key, never a token, a code or a secret.** Messages of
-  `options/options.ts` carry no configured value either.
+  `OidcProviders` carry no configured value either.
 - **The env comes from `appEnvOf(config)`, not from `Configuration.Env`**, which falls back to development when none is
   set and would allow `http` in production. Test: `test/sr16-env.test.ts`.
 - **Back-channel logout has no rate limit and its hook cannot refuse**: a refused logout token leaves a session alive
@@ -51,7 +51,7 @@ From `packages/authn-oidc`, one file or one test:
 - `oidc:<name>` and the mapped subject are stored in `authn_identity`: another form signs nobody in until the links are
   migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
-- A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `buildProvider` in `options/options.ts`,
+- A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `optionsOf()` in `providers.ts`,
   which copies each member by name, `test/support/oidc-config.ts`, docs page 02. A preset: also `presets.ts`, the schema
   branches, `test/fixtures/discovery`, docs page 03.
 - `src/contracts.ts` is in the API snapshot (`etc/authn-oidc.api.md`) and imports only `@spinajs/authn/contracts`.
