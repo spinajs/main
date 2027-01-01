@@ -43,8 +43,16 @@ describe('@spinajs/principal', () => {
           { type: 'a:b', id: 'c' },
         ],
         [
+          { type: 'a%25', id: 'c' },
+          { type: 'a%', id: 'c' },
+        ],
+        [
           { type: 'user', id: '' },
           { type: 'user:', id: '' },
+        ],
+        [
+          { type: '', id: 'user:1' },
+          { type: 'user', id: '1' },
         ],
       ];
       for (const [a, b] of pairs) expect(principalKey(a), `${JSON.stringify(a)} vs ${JSON.stringify(b)}`).to.not.eq(principalKey(b));
@@ -82,11 +90,44 @@ describe('@spinajs/principal', () => {
     });
 
     it('ignores order and duplicates, and tells absent from empty', () => {
-      const a: Ceiling = { roles: ['admin', 'editor'], resources: [{ type: 'file', id: '1' }, { type: 'project' }] };
-      const b: Ceiling = { roles: ['editor', 'admin', 'admin'], resources: [{ type: 'project' }, { type: 'file', id: '1' }] };
+      const a: Ceiling = { roles: ['admin', 'editor'], permissions: ['x:read'], resources: [{ type: 'file', id: '1' }, { type: 'project' }] };
+      const b: Ceiling = { roles: ['editor', 'admin', 'admin'], permissions: ['x:read', 'x:read'], resources: [{ type: 'project' }, { type: 'file', id: '1' }, { type: 'project' }] };
       expect(ceilingHash(a)).to.eq(ceilingHash(b));
       expect(ceilingHash({ roles: [] })).to.not.eq(ceilingHash({}));
       expect(ceilingHash({ roles: undefined, reason: undefined })).to.eq(ceilingHash({}));
+    });
+
+    it('changes when any field changes', () => {
+      const base: Ceiling = { roles: ['a'], permissions: ['x:read'], resources: [{ type: 'f', id: '1' }], expiresAt: new Date(1000), reason: 'ceiling' };
+      const variants: Ceiling[] = [
+        { ...base, roles: ['b'] },
+        { ...base, roles: ['a', 'b'] },
+        { ...base, roles: undefined },
+        { ...base, permissions: ['x:write'] },
+        { ...base, permissions: undefined },
+        { ...base, resources: [{ type: 'f', id: '2' }] },
+        { ...base, resources: [{ type: 'g', id: '1' }] },
+        { ...base, resources: [{ type: 'f' }] },
+        { ...base, resources: undefined },
+        { ...base, expiresAt: new Date(1001) },
+        { ...base, expiresAt: undefined },
+        { ...base, reason: 'link_invalid' },
+        { ...base, reason: undefined },
+      ];
+      expect(new Set([base, ...variants].map((c) => ceilingHash(c))).size).to.eq(variants.length + 1);
+    });
+
+    it('does not mix fields, separators, or an empty and an invalid value with an absent one', () => {
+      const pairs: Array<[Ceiling, Ceiling]> = [
+        [{ roles: ['x'] }, { permissions: ['x'] }],
+        [{ roles: ['a,b'] }, { roles: ['a', 'b'] }],
+        [{ reason: 'null' }, {}],
+        [{ expiresAt: new Date(NaN) }, {}],
+        [{ expiresAt: new Date(NaN) }, { expiresAt: new Date(0) }],
+        [{ resources: [{ type: 'a' }] }, { resources: [{ type: 'a', id: '' }] }],
+        [{ resources: [{ type: 'a:b', id: 'c' }] }, { resources: [{ type: 'a', id: 'b:c' }] }],
+      ];
+      for (const [a, b] of pairs) expect(ceilingHash(a), `${JSON.stringify(a)} vs ${JSON.stringify(b)}`).to.not.eq(ceilingHash(b));
     });
   });
 
