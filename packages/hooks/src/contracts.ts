@@ -19,8 +19,6 @@ export interface BeforeContext<A extends ActionName> {
   readonly bag: Map<string, unknown>;
   /** 1 for a top-level run; a hook that runs another action raises it. */
   readonly depth: number;
-  /** false: the action runs whatever this hook does; a refusal or an error is only logged. */
-  readonly refusable: boolean;
   /** `code` matches `/^[a-z0-9][a-z0-9_.-]{0,58}$/`, so the audit reason `hook:<code>` fits the 64-character reason columns. */
   refuse(code: string, message?: string): never;
 }

@@ -1,6 +1,6 @@
-import { DefaultHooks, matches } from '@spinajs/hooks';
+import { DefaultHooks } from '@spinajs/hooks';
 import type { ActionHook, ActionName, AfterContext, BeforeContext, Hooks } from '@spinajs/hooks';
-import { RecordingActionHook } from '@spinajs/hooks/testing';
+import { RecordingActionHook, matches } from '@spinajs/hooks/testing';
 import type { FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
 
 /** Writes into what a hook is handed, in place, as a careless hook might. */

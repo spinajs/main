@@ -121,7 +121,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 | Member | Effect |
 | --- | --- |
-| `calls` | Every phase seen so far, in order; inherited from `RecordingActionHook` |
+| `calls`, `callsOf(action)` | Every phase seen so far, in order; those of one action. Inherited from `RecordingActionHook` |
 | `refuse(pattern, code)` | Later `before` calls of matching actions call `ctx.refuse(code)` |
 | `fail(pattern)` | Later `before` calls throw a `ScriptedHookFailure`, which the runner turns into `ActionHookFailed` |
 | `mutate(pattern, patch)` | Later `before` calls assign `patch` onto the input; a function patch gets a shallow copy of the input and returns the keys to assign |

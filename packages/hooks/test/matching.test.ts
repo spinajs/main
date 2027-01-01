@@ -1,8 +1,9 @@
 import * as chai from 'chai';
 import 'mocha';
 
-import { ActionHook, matches } from '../src/index.js';
+import { ActionHook } from '../src/index.js';
 import type { ActionName, ActionPattern } from '../src/index.js';
+import { matches } from '../src/testing/index.js';
 import { addHook, boot, disposeChildren, useTestLog } from './support.js';
 
 const expect = chai.expect;

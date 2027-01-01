@@ -51,7 +51,7 @@ describe('DefaultKeyRegistry action hooks', () => {
     const { result } = w.register();
     assert.strictEqual((await result).ok, true);
     assert.deepStrictEqual(
-      w.hook.calls.filter((c) => c.action === 'authn.key.register').map((c) => c.phase),
+      w.hook.callsOf('authn.key.register').map((c) => c.phase),
       ['before', 'after'],
     );
   });

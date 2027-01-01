@@ -24,7 +24,7 @@ A hook implements any of `before`, `after` and `failed`; a phase it does not imp
 | `after(ctx)` | `AfterContext<A>` | Read `ctx.input` and `ctx.output` (a frozen copy when the output is plain data). |
 | `failed(ctx)` | `FailedContext<A>` | Read `ctx.input` and `ctx.error`. |
 
-Every context carries `action`, `bag` and `depth`; the one of `before` also carries `refusable`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
+Every context carries `action`, `bag` and `depth`. `input` is writable only in `before`; in `after` and `failed` it is `Readonly`.
 
 Each `before` call gets a context of its own. What the hook leaves in `ctx.input` when it returns is what the runner takes; a write through the context after that, or a replaced `ctx.refuse`, reaches no other hook and not the action. Do not keep a context past the call. The `bag` is the one channel shared by all hooks of a run, on purpose: a guard that reads it trusts the hooks that ran before it.
 
@@ -61,7 +61,7 @@ The action also checks again the invariants that guard the changed values, so a 
 - `code` must match `/^[a-z0-9][a-z0-9_.-]{0,58}$/`, so the audit reason `hook:<code>` fits the 64-character reason columns.
 - A code outside that format is an error in the hook: the run throws `ActionHookFailed` with reason `'error'`.
 - What the caller sees is the action's decision. Each action maps `ActionRefused` to its own answer; see the action's documentation.
-- An action that cannot be refused (`refusable: false`) logs the refusal and runs anyway. `ctx.refusable` tells a `before` hook which kind it is. Past the depth limit (`hooks.maxDepth`) such an action is logged and runs without its hooks.
+- An action that cannot be refused (`refusable: false`) logs the refusal and runs anyway. Past the depth limit (`hooks.maxDepth`) such an action is logged and runs without its hooks.
 
 ## Errors and timeouts
 
@@ -186,13 +186,14 @@ ctx.refuse('password_rejected');
 
 ## Testing kit
 
-`@spinajs/hooks/testing` holds three helpers, so tests need no hand-written hook.
+`@spinajs/hooks/testing` holds these helpers, so tests need no hand-written hook.
 
 | Export | Effect |
 | --- | --- |
-| `RecordingActionHook` | Records every call in `calls`: `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input`, and `output` or `error`. |
+| `RecordingActionHook` | Records every call in `calls`: `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input`, and `output` or `error`. `callsOf(action)` gives those of one action. |
 | `refusingHook(pattern, code, opts?)` | A hook that refuses matching actions with `code`. `opts.order` sets `order`. |
 | `mutatingHook(pattern, patch, opts?)` | A hook that assigns `patch` to `ctx.input` in `before`. Only the mutable keys of the action reach it. |
+| `matches(pattern, action)` | `true` when the runner calls a hook with this pattern for the action. For a test hook that holds patterns of its own. |
 
 ```ts
 import { RecordingActionHook, refusingHook, mutatingHook } from '@spinajs/hooks/testing';
