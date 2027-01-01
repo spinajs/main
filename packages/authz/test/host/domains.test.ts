@@ -182,9 +182,25 @@ describe('DefaultAuthzDomains', function () {
       expect(await d.service('fake')).to.equal(fake);
     });
 
-    it('rejects an unknown domain', async () => {
+    it('boots root first for a domain only the configuration names', async () => {
+      setConfig(['authz', 'domains', 'ops'], { models: [] });
       const d = await domains();
-      expect(await rejection(d.service('nope'))).to.be.instanceOf(AuthzConfigError);
+      expect((await d.service('ops')).domain).to.equal('ops');
+    });
+
+    it('rejects an unknown domain, listing the live ones', async () => {
+      setConfig(['authz', 'domains', 'ops'], { models: [] });
+      const err = await rejection((await domains()).service('nope'));
+      expect(err).to.be.instanceOf(AuthzConfigError);
+      expect(err.message).to.equal('Authz domain "nope" does not exist (live domains: root, ops)');
+    });
+
+    it('does not create a configured domain again once it was disposed', async () => {
+      setConfig(['authz', 'domains', 'ops'], { models: [] });
+      const d = await domains();
+      await d.service('ops');
+      await d.container('ops').dispose();
+      expect((await rejection(d.service('ops'))).message).to.contain('"ops" does not exist');
     });
   });
 

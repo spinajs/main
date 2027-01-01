@@ -5,8 +5,9 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { AuthorizationModel, ModelListPlan, PermissionDef } from '@spinajs/authz';
-import { testHost } from '@spinajs/authz-testing';
+import { AuthorizationModel } from '@spinajs/authz';
+import type { ModelListPlan, PermissionDef } from '@spinajs/authz';
+import { StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 
 import { RlsCommand } from '../../src/cli/commands/rls.js';
@@ -61,7 +62,9 @@ describe('authz:rls', function () {
   });
 
   const run = async (opts: Record<string, string>) => {
-    const cmd = Object.assign(new RlsCommand(), { Orm: db.orm, Container: DI.RootContainer });
+    await execute(Object.assign(new RlsCommand(), { Orm: db.orm, Container: DI.RootContainer }), opts);
+  };
+  const execute = async (cmd: RlsCommand, opts: Record<string, string>) => {
     sinon.stub(cmd as unknown as { out(l: string): void }, 'out').callsFake((l: string) => void out.push(l));
     sinon.stub(cmd as unknown as { fail(l: string): void }, 'fail').callsFake((l: string) => void out.push(`FAIL ${l}`));
     await cmd.execute({ out: dir, ...opts });
@@ -96,5 +99,16 @@ describe('authz:rls', function () {
     await run({});
     expect(out.at(-1)).to.match(/^FAIL .*row level security/);
     expect(readdirSync(dir)).to.deep.equal([]);
+  });
+
+  it('--domain plans with the models of a domain authz.domains configures', async () => {
+    await testHost.resetRoot();
+    undo.push(testHost.registerInRoot(AuthorizationModel, testHost.named('fake', testHost.instance(new StaticModel({ name: 'fake', votes: {} })))));
+    testHost.config().set(['authz', 'domains', 'ops', 'models'], ['fake']);
+    undo.push(() => testHost.config().unset(['authz', 'domains']));
+    await execute(await DI.resolve(RlsCommand), { out: dir, domain: 'ops' });
+    await testHost.disposeDomains();
+    expect(out.filter((l) => l.startsWith('FAIL'))).to.deep.equal([]);
+    expect(readFileSync(join(dir, readdirSync(dir)[0]), 'utf8')).to.include('spina_memo_read');
   });
 });
