@@ -3,6 +3,7 @@ import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DbNonceStore } from '@spinajs/authn-orm';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, KitKeyPair } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { signChallenge } from '../src/challenge/index.js';
 import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
 import type { PrivateJwk } from '../src/jws/index.js';
@@ -11,7 +12,7 @@ import type { KeysApp } from './support/keys-app.js';
 import { MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
 import type { DefaultKeyRegistry, KeyStore } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy, assertionIssuer } from '../src/strategies/index.js';
-import { bootSqlite, clearKeys } from './db.js';
+import { bootSqlite } from './db.js';
 
 export type StoreKind = 'memory' | 'sqlite';
 
@@ -66,7 +67,6 @@ export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks 
   let nonces: NonceStore;
   if (kind === 'sqlite') {
     await bootSqlite();
-    await clearKeys();
     store = new OrmKeyStore();
     nonces = new DbNonceStore();
   } else {
@@ -115,6 +115,6 @@ export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory
     assertion: { audience: KIT_AUDIENCE, issuerOf: assertionIssuer },
     jws: { verifier: p.verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) },
     ...(p.hook ? { flowHooks: p.hook } : {}),
-    dispose: () => p.app.dispose(),
+    dispose: disposeTestApps,
   };
 }

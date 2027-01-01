@@ -13,7 +13,7 @@ import { AuthnKey } from '../src/models/AuthnKey.js';
 import { OrmKeyStore } from '../src/registry/index.js';
 import { isUsableKey } from '../src/registry/registry.js';
 import { HttpSignatureStrategy } from '../src/strategies/index.js';
-import { bootSqlite, clearKeys } from './db.js';
+import { bootSqlite } from './db.js';
 import { keysApp } from './support/keys-app.js';
 
 function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
@@ -30,10 +30,7 @@ function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
 
 describe('OrmKeyStore', () => {
   afterEach(disposeTestApps);
-  beforeEach(async () => {
-    await bootSqlite();
-    await clearKeys();
-  });
+  beforeEach(bootSqlite);
 
   it('round-trips a key and keeps its instants whatever the process time zone', async () => {
     const store = new OrmKeyStore();
@@ -44,7 +41,7 @@ describe('OrmKeyStore', () => {
     const read = await withZone('Asia/Tokyo', () => store.get('k-1'));
     assert.deepStrictEqual(read, key);
     // rows of earlier releases hold this text
-    const [row] = await DI.get(Orm)!.Connections.get('sqlite')!.select<Record<string, unknown>[]>().from('authn_key').columns(['jwk', 'scope', 'created_by']).where('kid', 'k-1');
+    const [row] = await DI.get(Orm)!.Connections.get('default')!.select<Record<string, unknown>[]>().from('authn_key').columns(['jwk', 'scope', 'created_by']).where('kid', 'k-1');
     assert.deepStrictEqual({ ...row }, { jwk: JSON.stringify(key.jwk), scope: '{"roles":["r"],"expiresAt":"2030-01-01T00:00:00.000Z"}', created_by: 'user:admin' });
     assert.strictEqual(await withZone('Europe/Warsaw', () => store.revoke({ type: 'service', id: 's' }, 'k-1', at)), 'revoked');
     assert.strictEqual((await withZone('Asia/Tokyo', () => store.get('k-1')))?.revokedAt?.getTime(), at.getTime());
@@ -94,7 +91,7 @@ describe('OrmKeyStore', () => {
 
     /** Writes past the model's converter, as an operator's SQL would, and checks the value the table now holds. */
     const write = async (kid: string, column: 'expires_at' | 'revoked_at' | 'created_at' | 'scope' | 'jwk', value: string): Promise<void> => {
-      const connection = DI.get(Orm)!.Connections.get('sqlite')!;
+      const connection = DI.get(Orm)!.Connections.get('default')!;
       await connection.update().in('authn_key').update({ [column]: value }).where('kid', kid);
       const [stored] = await connection.select<Record<string, unknown>[]>().from('authn_key').columns([column]).where('kid', kid);
       assert.deepStrictEqual(Object.values(stored), [value], 'the value the test meant to store');
