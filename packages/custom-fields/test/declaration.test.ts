@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { Connection, HasMany, MetadataModel, MetadataRelation, Migration, Model, ModelBase, OneToManyRelationList, OrmMigration, Primary } from '@spinajs/orm';
+import { Connection, HasMany, MetadataModel, MetadataRelation, Migration, Model, ModelBase, OneToManyRelationList, OrmMigration, Primary, updateModelDescriptor } from '@spinajs/orm';
 import type { ModelBaseClass, OrmDriver } from '@spinajs/orm';
 import { CustomFieldModels } from '../src/custom-field-models.js';
 import { registerCustomFields } from '../src/declaration.js';
@@ -139,6 +139,26 @@ describe('@CustomFields()', () => {
         expect(() => new ProbedModels(relation).createIndex([model])).to.throw(InvalidOperation, message);
       });
     }
+
+    describe('columns of the metadata table', () => {
+      const setMissing = (missing: boolean | undefined) =>
+        updateModelDescriptor(BareMetadata, (descriptor) => {
+          descriptor.TableMissing = missing;
+        });
+      const index = () => new ProbedModels('Bare').createIndex([Misfit]);
+
+      afterEach(() => setMissing(false));
+
+      it('are not required while nobody has read the table', () => {
+        setMissing(undefined);
+        expect(index().byEntity.get('cfx_misfits')?.metadata).to.eq(BareMetadata);
+      });
+
+      it('are required when the table is missing', () => {
+        setMissing(true);
+        expect(index).to.throw(InvalidOperation, /BareMetadata lacks the columns Type, Value/);
+      });
+    });
 
     it('refuses a mark once the application booted', () => {
       expect(() => registerCustomFields(Unmarked)).to.throw(InvalidOperation, /before the application boots/);

@@ -90,8 +90,9 @@ export class CustomFieldModels extends DeclaredModels<CustomFieldsDeclaration, C
     if ([...descriptor.Relations.values()].filter((r) => r.Type === RelationType.Many && r.TargetModel === metadata).length > 1) {
       throw refuse(`two relations lead to ${metadata.name}, so a join cannot tell them apart`);
     }
-    const columns = metadata.getModelDescriptor().Columns.map((c) => c.Name);
-    const missing = ['Key', 'Type', 'Value'].filter((c) => !columns.includes(c));
+    const { Columns, TableMissing } = metadata.getModelDescriptor();
+    // Undefined: not read yet. The ORM does not read a table that its router keeps off the shared connection.
+    const missing = TableMissing === undefined ? [] : ['Key', 'Type', 'Value'].filter((name) => !Columns.some((c) => c.Name === name));
     if (missing.length > 0) {
       throw refuse(`the table of ${metadata.name} lacks the columns ${missing.join(', ')}`);
     }
