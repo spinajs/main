@@ -8,7 +8,6 @@ import { TenantUnavailable, allTenantsScope, applyTenantScope, tenantScopeOf } f
 import type { TenantRecord, TenantResolver, TenantScope } from '@spinajs/tenancy';
 import type { Principal } from '@spinajs/principal';
 import { proposeTenant, resolveTenant } from './admission.js';
-import { OptionalControllers } from './optional-controllers.js';
 import { TenantRefused } from './refusal.js';
 import { tenantResolvers } from './resolvers.js';
 import { assertCredentialTenant } from './credential.js';
@@ -74,8 +73,8 @@ export class TenantMiddleware extends RouteMiddleware {
   @Config('tenancy.http.unknownTenant')
   protected UnknownTenant: number;
 
-  @Autoinject(OptionalControllers)
-  protected OptionalControllers: OptionalControllers;
+  @Config('tenancy.http.optionalControllers')
+  protected OptionalControllers: readonly string[];
 
   protected Resolvers: TenantResolver[] = [];
 
@@ -102,7 +101,7 @@ export class TenantMiddleware extends RouteMiddleware {
 
   // Only a route that nothing declares: @TenantRoute() keeps requiring a tenant on a listed controller too.
   public override onRegister(route: IRoute, _path: string, controller: IController): void {
-    this.Optional = declared(route, controller) === undefined && this.OptionalControllers.lists(controller);
+    this.Optional = declared(route, controller) === undefined && this.OptionalControllers.includes(controller.constructor.name);
   }
 
   // The action, onAfter and onFinish run with req.storage as their store, and authz's AccessPolicy enters it too:
@@ -119,18 +118,8 @@ export class TenantMiddleware extends RouteMiddleware {
       if (refusal) throw new TenantRefused(refusalStatus(this.UnknownTenant), refusal);
       return allTenantsScope(declaration.reason);
     }
-    if (this.Optional && this.namesNoTenant(ctx)) return undefined;
+    if (this.Optional && proposeTenant(this.Resolvers, httpSource(ctx)) === undefined) return undefined;
     return tenantScopeOf(await this.admit(ctx));
-  }
-
-  private namesNoTenant(ctx: IMiddlewareContext): boolean {
-    try {
-      return proposeTenant(this.Resolvers, httpSource(ctx)) === undefined;
-    } catch (err) {
-      // A resolver that refuses the request: admit() meets the refusal again and answers it.
-      if (err instanceof TenantUnavailable) return false;
-      throw err;
-    }
   }
 
   protected async admit(ctx: IMiddlewareContext): Promise<TenantRecord> {
