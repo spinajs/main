@@ -41,10 +41,6 @@ export class RouteOn extends BasePolicy {
     super();
   }
 
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(_req: Request, _action: IRoute, _instance: IController): Promise<void> {
     // The error NotFoundMiddleware gives for an unknown path.
     if (!(await this.condition(this.Container, this.Config))) throw new ResourceNotFound('Route not found');
