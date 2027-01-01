@@ -1,7 +1,7 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, Ok, Policy, Post } from '@spinajs/http';
-import { AuthnImpersonationService } from '@spinajs/authn';
+import { AuthnImpersonationService, SessionPrincipals } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
@@ -16,7 +16,6 @@ import { Authenticated, ImpersonationGuardRegistered, MfaSatisfied } from '../in
 import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { isSessionPrincipal } from '../../policies/v3/principal.js';
-import { narrowedBySwitch } from '../../resolvers/session.js';
 import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
 import { answerFor, contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -93,7 +92,7 @@ export class AuthnImpersonationController extends BaseController {
     const started = await service.start(session.handle, target, ctx, reauth ?? undefined);
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
     await stampClient(this.Sessions, started.session, client);
-    const principal = await service.principalOf(started.session, ctx);
+    const principal = await (await this.Container.resolve(SessionPrincipals)).principalOf(started.session, ctx);
     if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
     return new Ok(await answerFor(this.Container, 'impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
   }
@@ -117,16 +116,13 @@ export class AuthnImpersonationController extends BaseController {
     const ctx = contextOf(client, 'request', session.handle);
     const back = await service.stop(session.handle, ctx);
     const sessions = this.Sessions;
-    const own = back ? await service.principalOf(back, ctx) : null;
-    const restored = back && own ? await sessions.restore(back.id) : null;
-    if (!back || !own || !restored) {
-      // principalOf revokes only past the lifetime; a status refused since stop would leave this session live.
+    // The principal the next request resolves to: stop gave the actor its role switch back.
+    const own = back ? await (await this.Container.resolve(SessionPrincipals)).principalOf(back, ctx) : null;
+    if (!back || !own) {
       if (back) await sessions.revoke(back);
       return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
     }
     await stampClient(sessions, back, client);
-    // stop gave the actor its role switch back; answer with the principal the next request resolves to.
-    const narrowed = await narrowedBySwitch(this.Container, restored, own);
-    return new Ok(await answerFor(this.Container, 'impersonation', narrowed), { Coockies: [authnSessionCookie(this._cfg, back)], Headers: [NO_STORE] });
+    return new Ok(await answerFor(this.Container, 'impersonation', own), { Coockies: [authnSessionCookie(this._cfg, back)], Headers: [NO_STORE] });
   }
 }

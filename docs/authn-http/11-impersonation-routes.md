@@ -75,7 +75,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `authn.impersonation.requirePassword` | `boolean` | `true` | | The service checks freshness again; a stale session that passed with the password needs it here too. |
 | `authn.impersonation.requireMfa` | `boolean` | `true` | | Enforced by the service. |
-| `authn.impersonation.maxMinutes` | `integer` | `60` | | Lifetime of an impersonation; `AuthnImpersonationService.principalOf()`, which `SessionPrincipalResolver` calls on every request, enforces it. |
+| `authn.impersonation.maxMinutes` | `integer` | `60` | | Lifetime of an impersonation; enforced on every request, through `SessionPrincipals`. |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Freshness for starting an impersonation. |
 
 These keys belong to [`@spinajs/authn`](../authn/11-impersonation-and-active-role.md).
@@ -85,7 +85,7 @@ These keys belong to [`@spinajs/authn`](../authn/11-impersonation-and-active-rol
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `ImpersonationGuard` | its registration switches the group on | `AuthzImpersonationGuard` (`@spinajs/users`) | your own | See [`@spinajs/users`: impersonation guard and credential admin rule](../users/13-impersonation-and-credential-admin-guards.md). |
-| `AuthnImpersonationService` | resolved per call | from `@spinajs/authn` | | See [`@spinajs/authn`: impersonation](../authn/11-impersonation-and-active-role.md). |
+| `AuthnImpersonationService`, `SessionPrincipals` | resolved per call | from `@spinajs/authn` | | See [`@spinajs/authn`: impersonation](../authn/11-impersonation-and-active-role.md). |
 
 ## Important behaviour
 

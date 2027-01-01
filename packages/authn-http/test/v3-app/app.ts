@@ -202,8 +202,9 @@ export async function switchHooksOn(): Promise<void> {
   bind(RoleSource, 'V3AppRoleSource', () => current.roles);
   bind(ImpersonationGuard, 'V3AppImpersonationGuard', () => current.guard);
   // It reads the guard when it resolves, which a request with a session may have done already.
-  const { AuthnImpersonationService } = await import('@spinajs/authn');
+  const { AuthnImpersonationService, SessionPrincipals } = await import('@spinajs/authn');
   DI.uncache(AuthnImpersonationService);
+  DI.uncache(SessionPrincipals);
   await rebuildServer();
 }
 

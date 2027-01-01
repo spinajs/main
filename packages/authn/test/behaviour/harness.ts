@@ -6,7 +6,7 @@ import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, K
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
 
-import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '../../src/index.js';
+import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionPrincipals } from '../../src/index.js';
 import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
 import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
 import { useTestLog } from '../audit/test-log.js';
@@ -351,7 +351,7 @@ export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness
     impersonation: {
       start: async (session, target, ctx, reauth) => (await parts.child.resolve(AuthnImpersonationService)).start(session, target, ctx, reauth),
       stop: async (session, ctx) => (await parts.child.resolve(AuthnImpersonationService)).stop(session, ctx),
-      principalOf: async (session, ctx) => (await parts.child.resolve(AuthnImpersonationService)).principalOf(session, ctx),
+      principalOf: async (session, ctx) => (await parts.child.resolve(SessionPrincipals)).principalOf(session, ctx),
     },
     guard: parts.guard,
     external: {

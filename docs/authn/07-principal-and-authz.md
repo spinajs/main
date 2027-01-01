@@ -4,8 +4,8 @@ Authentication ends in a `Principal`: who is calling, how they signed in, and wh
 
 ## How it works
 
-1. **Build.** `AuthnService.principalOf(result)` (tokens, keys, a fresh login) and `AuthnImpersonationService.principalOf(session, ctx)` (every request on a session) call `PrincipalFactory.principalOf(identity, facts, extra)`. `@spinajs/users` registers `UserPrincipalFactory`, which loads the user and refuses deleted, inactive or banned users.
-2. **Narrow.** `extra.ceiling` carries a token's roles or scope. After a role switch, `@spinajs/authn-http` rebuilds the session principal with `ceiling.roles = [ActiveRole]` (`session.roleCeiling`). A delegation (an agent token) sets `onBehalfOf` and `delegation`.
+1. **Build.** `AuthnService.principalOf(result)` (tokens, keys, a fresh login) and `SessionPrincipals.principalOf(session, ctx)` (every request on a session) call `PrincipalFactory.principalOf(identity, facts, extra)`. `@spinajs/users` registers `UserPrincipalFactory`, which loads the user and refuses deleted, inactive or banned users.
+2. **Narrow.** `extra.ceiling` carries a token's roles or scope. After a role switch, `SessionPrincipals` builds the principal of the session with `ceiling.roles = [ActiveRole]` (`session.roleCeiling`). A delegation (an agent token) sets `onBehalfOf` and `delegation`.
 3. **Hand over.** `AuthnMiddleware` in [`@spinajs/authn-http`](../authn-http/README.md) writes the principal to `req.storage.AuthnPrincipal` (`IAuthnPrincipalStorage`). A pending pre-MFA session, a missing credential or a refused one leaves `null`.
 4. **Pick up.** `AuthnPrincipalSource` in `@spinajs/authz-http` (a `PrincipalSource` named `authn`, order 50) returns `req.storage.AuthnPrincipal`. `PrincipalMiddleware` runs after `AuthnMiddleware` and stores the chosen principal in `req.storage.Principal`.
 5. **Decide.** The authz engine decides with this principal. Its `ceiling` and its delegation can only narrow the answer: a delegate gets at most what the principal it acts for has. Conditions can read `principal.authn.*`, for example the assurance level or the strategy. See [`@spinajs/authz`](../authz/README.md).
@@ -14,7 +14,7 @@ Authentication ends in a `Principal`: who is calling, how they signed in, and wh
 sequenceDiagram
   participant Req as Request
   participant AM as AuthnMiddleware (authn-http)
-  participant IS as AuthnImpersonationService
+  participant SP as SessionPrincipals
   participant AS as AuthnService
   participant PF as PrincipalFactory (users)
   participant PS as AuthnPrincipalSource (authz-http)
@@ -22,8 +22,8 @@ sequenceDiagram
   participant Z as AuthzService (authz)
   Req->>AM: cookie or Authorization header
   alt session cookie
-    AM->>IS: principalOf(session, ctx)
-    IS->>PF: principalOf(identity, facts, {})
+    AM->>SP: principalOf(session, ctx)
+    SP->>PF: principalOf(identity, facts, {ceiling})
   else token or key
     AM->>AS: authenticate(credentials, purpose 'request')
     AM->>AS: principalOf(result)
@@ -35,6 +35,20 @@ sequenceDiagram
   PM->>PM: req.storage.Principal = principal
   Z->>Z: decide with the principal, its ceiling and principal.authn
 ```
+
+## The principal of a session
+
+`SessionPrincipals.principalOf(session, ctx)` answers whom a request of the session acts as, or `null`.
+
+`session` is either the `Session` the request already restored or a bare `SessionHandle`. A `Session` is used as it is, and every check below still runs on it. Only a handle is restored through `SessionIssuer.restore`. `AuthnMiddleware` passes its restored `Session`, so a request restores its session once.
+
+1. A pending, ended or unknown session: `null`.
+2. An impersonation: [`AuthnImpersonationService.principalOf`](11-impersonation-and-active-role.md#every-request-principalofsession-ctx) checks it again and answers the target, or `null`.
+3. Past `authn.session.expiration.maxLifetime` from the login: the session is revoked, `session.expire` (reason `session_lifetime`) is audited, `null`.
+4. The identity may no longer log in: `null`.
+5. Otherwise `PrincipalFactory.principalOf(identity, facts, { ceiling })`, the ceiling being `session.roleCeiling` after a role switch.
+
+When the answer is `null` because the identity or its impersonator is missing, deleted, banned or inactive, every session of that one ends, the impersonations it runs included. `service` and `agent` identities are not asked.
 
 ## The `Principal`
 
@@ -76,7 +90,8 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `PrincipalFactory` | `PrincipalFactory`; required by `DefaultAuthnService` and `AuthnImpersonationService` | None in the core | `UserPrincipalFactory` ([`@spinajs/users`](../users/README.md)) | `@Injectable(PrincipalFactory)` on your class |
+| `SessionPrincipals` | Class token, per child container | `SessionPrincipals` | None | Not meant to be replaced. Needs `SessionIssuer`, `IdentityStore` and `PrincipalFactory` |
+| `PrincipalFactory` | `PrincipalFactory`; required by `DefaultAuthnService`, `SessionPrincipals` and `AuthnImpersonationService` | None in the core | `UserPrincipalFactory` ([`@spinajs/users`](../users/README.md)) | `@Injectable(PrincipalFactory)` on your class |
 
 ### PrincipalFactory: custom implementation
 

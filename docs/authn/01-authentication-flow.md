@@ -144,7 +144,7 @@ A success changes no session fact and does not rotate the session id. It counts 
 
 ### Requests after the login
 
-The HTTP layer is in [`@spinajs/authn-http`](../authn-http/README.md): its `AuthnMiddleware` restores the session cookie, or extracts token and key credentials and calls `authenticate` with purpose `request`. It writes the principal to `req.storage.AuthnPrincipal`. Session principals go through `AuthnImpersonationService.principalOf`, see [Impersonation](11-impersonation-and-active-role.md).
+The HTTP layer is in [`@spinajs/authn-http`](../authn-http/README.md): its `AuthnMiddleware` restores the session cookie, or extracts token and key credentials and calls `authenticate` with purpose `request`. It writes the principal to `req.storage.AuthnPrincipal`. The principal of a session comes from `SessionPrincipals.principalOf`, see [Principal and authorization](07-principal-and-authz.md#the-principal-of-a-session).
 
 ## Results and failure reasons
 

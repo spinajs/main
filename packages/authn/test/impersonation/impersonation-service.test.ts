@@ -3,9 +3,8 @@ import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
 import { RecordingActionHook } from '@spinajs/hooks/testing';
 
-import { FreshAuthCheck, AuthnImpersonationService, SessionKeys, isFresh, isMfaFresh } from '../../src/index.js';
+import { FreshAuthCheck, AuthnImpersonationService, SessionKeys, SessionPrincipals, isFresh, isMfaFresh } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, AuthnEventType, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
-import { Session } from '../../src/contracts/session-state.js';
 import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
@@ -56,6 +55,9 @@ describe('AuthnImpersonationService', function () {
   const events = (p: CoreParts, type: AuthnEventType): readonly AuthnEvent[] => p.events.ofType(type);
 
   const reasons = (p: CoreParts, type: AuthnEventType): (string | undefined)[] => events(p, type).map((e) => e.reason);
+
+  /** As a request asks: it reaches the service through SessionPrincipals. */
+  const principalOf = async (session: SessionHandle, c: AuthnContext) => (await parts!.child.resolve(SessionPrincipals)).principalOf(session, c);
 
   async function started(b: Booted, now: Date = T0): Promise<{ admin: SessionHandle; imp: SessionHandle }> {
     const admin = await issue(b.p, b.a);
@@ -322,12 +324,12 @@ describe('AuthnImpersonationService', function () {
       assert.ok(await p.sessions.restore(late.id));
     });
 
-    it('does not escape an endFor of the actor that runs while it starts (R2)', async () => {
+    it('does not escape a revocation of all sessions of the actor that runs while it starts (R2)', async () => {
       const { p, svc, a, b } = await boot();
       const admin = await issue(p, a);
       const issueNow = p.sessions.issue.bind(p.sessions);
       p.sessions.issue = async (id, facts, opts) => {
-        await svc.endFor(a);
+        await p.sessions.revokeAll(a, { includeImpersonations: true });
         return issueNow(id, facts, opts);
       };
       assert.deepStrictEqual(await svc.start(admin, b, ctx()), { ok: false });
@@ -439,13 +441,13 @@ describe('AuthnImpersonationService', function () {
       assert.strictEqual(events(p, 'impersonation.end').at(-1)?.reason, 'revoked');
     });
 
-    it('does not escape an endFor of the impersonator that runs while it stops (R2)', async () => {
+    it('does not escape a revocation of all sessions of the impersonator that runs while it stops (R2)', async () => {
       const booted = await boot();
       const { p, svc, a } = booted;
       const { imp } = await started(booted);
       const issueNow = p.sessions.issue.bind(p.sessions);
       p.sessions.issue = async (id, facts, opts) => {
-        await svc.endFor(a);
+        await p.sessions.revokeAll(a, { includeImpersonations: true });
         return issueNow(id, facts, opts);
       };
       assert.strictEqual(await svc.stop(imp, ctx()), null);
@@ -457,46 +459,20 @@ describe('AuthnImpersonationService', function () {
   });
 
   describe('principalOf', () => {
-    it('ends the session stop handed back once the original login is maxLifetime old (R1)', async () => {
-      const { p, svc, a, b } = await boot({ requirePassword: false }, {}, { session: { expiration: { maxLifetime: 120 } } });
-      const admin = await issue(p, a);
-      const r = await svc.start(admin, b, ctx(at(100 * MINUTE)));
-      assert.ok(r.ok);
-      const back = await svc.stop(r.session, ctx(at(119 * MINUTE)));
-      assert.ok(back);
-      assert.strictEqual((await svc.principalOf(back, ctx(at(120 * MINUTE - 1))))?.id, a.id);
-      assert.strictEqual(await svc.principalOf(back, ctx(at(120 * MINUTE))), null);
-      assert.strictEqual(await p.sessions.restore(back.id), null, 'the session is revoked');
-      const [e] = events(p, 'session.expire');
-      assert.strictEqual(e.reason, 'session_lifetime');
-      assert.deepStrictEqual(e.identity, a);
-      assert.ok(nonEmptyString(e.session));
-    });
-
-    it('answers null for a pending, unknown or malformed session', async () => {
+    it('answers null for a session that impersonates nobody', async () => {
       const { p, svc, a } = await boot();
-      const pending = await issue(p, a, {}, true);
-      for (const s of [pending, { id: 'nope', state: 'active' } as SessionHandle, { id: '' } as SessionHandle]) {
-        assert.strictEqual(await svc.principalOf(s, ctx()), null);
-      }
-    });
-
-    it('resolves an ordinary session to its identity, with the status checked', async () => {
-      const { p, svc, a } = await boot();
-      const own = await issue(p, a);
-      const pr = await svc.principalOf(own, ctx());
-      assert.strictEqual(pr?.id, a.id);
-      assert.strictEqual(pr?.authn?.impersonator, undefined);
-      p.identities.setStatus(a, { banned: true });
+      const own = await p.sessions.restore((await issue(p, a)).id);
+      assert.ok(own);
       assert.strictEqual(await svc.principalOf(own, ctx()), null);
+      assert.ok(await p.sessions.restore(own.handle.id));
     });
 
     it('resolves an impersonation session to the target with authn.impersonator, the guard asked again', async () => {
       const booted = await boot();
-      const { p, svc, a, b } = booted;
+      const { p, a, b } = booted;
       const { imp } = await started(booted);
       p.guard.calls.length = 0;
-      const pr = await svc.principalOf(imp, ctx(at(MINUTE)));
+      const pr = await principalOf(imp, ctx(at(MINUTE)));
       assert.strictEqual(pr?.id, b.id);
       assert.deepStrictEqual(pr?.authn?.impersonator, { type: 'user', id: a.id });
       assert.strictEqual(p.guard.calls.length, 1);
@@ -506,10 +482,10 @@ describe('AuthnImpersonationService', function () {
 
     it('ends the impersonation once maxMinutes have passed (SR-06)', async () => {
       const booted = await boot({ maxMinutes: 60 });
-      const { p, svc, a, b } = booted;
+      const { p, a, b } = booted;
       const { imp } = await started(booted);
-      assert.strictEqual((await svc.principalOf(imp, ctx(at(60 * MINUTE - 1))))?.id, b.id);
-      assert.strictEqual(await svc.principalOf(imp, ctx(at(60 * MINUTE))), null);
+      assert.strictEqual((await principalOf(imp, ctx(at(60 * MINUTE - 1))))?.id, b.id);
+      assert.strictEqual(await principalOf(imp, ctx(at(60 * MINUTE))), null);
       assert.strictEqual(await p.sessions.restore(imp.id), null, 'the session is revoked');
       const [e] = events(p, 'impersonation.expire');
       assert.deepStrictEqual(e.identity, b);
@@ -517,10 +493,10 @@ describe('AuthnImpersonationService', function () {
     });
 
     it('takes the session authentication time as the start when the impersonation block is missing', async () => {
-      const { p, svc, a, b } = await boot({ maxMinutes: 60 });
+      const { p, a, b } = await boot({ maxMinutes: 60 });
       const imp = await issue(p, b, { impersonator: { type: 'user', id: a.id } });
-      assert.strictEqual((await svc.principalOf(imp, ctx(at(59 * MINUTE))))?.id, b.id);
-      assert.strictEqual(await svc.principalOf(imp, ctx(at(60 * MINUTE))), null);
+      assert.strictEqual((await principalOf(imp, ctx(at(59 * MINUTE))))?.id, b.id);
+      assert.strictEqual(await principalOf(imp, ctx(at(60 * MINUTE))), null);
       assert.strictEqual(events(p, 'impersonation.expire').length, 1);
     });
 
@@ -531,10 +507,10 @@ describe('AuthnImpersonationService', function () {
     ] as const) {
       it(`ends the impersonation when the impersonator is ${reason.slice(13)} (SR-06)`, async () => {
         const booted = await boot();
-        const { p, svc, a } = booted;
+        const { p, a } = booted;
         const { imp } = await started(booted);
         p.identities.setStatus(a, flag);
-        assert.strictEqual(await svc.principalOf(imp, ctx()), null);
+        assert.strictEqual(await principalOf(imp, ctx()), null);
         assert.strictEqual(await p.sessions.restore(imp.id), null);
         assert.deepStrictEqual(reasons(p, 'impersonation.end'), [reason]);
       });
@@ -544,7 +520,7 @@ describe('AuthnImpersonationService', function () {
       let booted = await boot();
       let { imp } = await started(booted);
       await booted.p.guard.deny('forbidden');
-      assert.strictEqual(await booted.svc.principalOf(imp, ctx()), null);
+      assert.strictEqual(await principalOf(imp, ctx()), null);
       assert.strictEqual(await booted.p.sessions.restore(imp.id), null);
       assert.deepStrictEqual(reasons(booted.p, 'impersonation.end'), ['forbidden']);
       await booted.p.dispose();
@@ -553,37 +529,37 @@ describe('AuthnImpersonationService', function () {
       booted.p.guard.allowed = async () => {
         throw new RangeError('authz down');
       };
-      assert.strictEqual(await booted.svc.principalOf(imp, ctx()), null);
+      assert.strictEqual(await principalOf(imp, ctx()), null);
       assert.deepStrictEqual(reasons(booted.p, 'impersonation.end'), ['guard_error']);
     });
 
     it('ends the impersonation when the target may no longer log in', async () => {
       const booted = await boot();
-      const { p, svc, b } = booted;
+      const { p, b } = booted;
       const { imp } = await started(booted);
       p.identities.setStatus(b, { banned: true });
-      assert.strictEqual(await svc.principalOf(imp, ctx()), null);
+      assert.strictEqual(await principalOf(imp, ctx()), null);
       assert.strictEqual(await p.sessions.restore(imp.id), null);
       assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['target_banned']);
     });
 
     it('tolerates 30 s of clock skew between instances on the start time (m2)', async () => {
       const booted = await boot();
-      const { p, svc, b } = booted;
+      const { p, b } = booted;
       const { imp } = await started(booted, at(30 * SECOND));
-      assert.strictEqual((await svc.principalOf(imp, ctx(T0)))?.id, b.id, 'read on an instance 30 s behind');
+      assert.strictEqual((await principalOf(imp, ctx(T0)))?.id, b.id, 'read on an instance 30 s behind');
       await p.sessions.set(imp, SessionKeys.Impersonation.name, { startedAt: at(-30 * SECOND).toISOString() });
-      assert.strictEqual((await svc.principalOf(imp, ctx(T0)))?.id, b.id, 'a start 30 s before the login');
+      assert.strictEqual((await principalOf(imp, ctx(T0)))?.id, b.id, 'a start 30 s before the login');
       await p.sessions.set(imp, SessionKeys.Impersonation.name, { startedAt: at(30 * SECOND + 1).toISOString() });
-      assert.strictEqual(await svc.principalOf(imp, ctx(T0)), null, 'beyond the tolerance');
+      assert.strictEqual(await principalOf(imp, ctx(T0)), null, 'beyond the tolerance');
       assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['invalid_block']);
     });
 
     it('rejects a start 1 s in the future when clockSkewSeconds is 0', async () => {
       const booted = await boot({ clockSkewSeconds: 0 });
-      const { p, svc } = booted;
+      const { p } = booted;
       const { imp } = await started(booted, at(SECOND));
-      assert.strictEqual(await svc.principalOf(imp, ctx(T0)), null);
+      assert.strictEqual(await principalOf(imp, ctx(T0)), null);
       assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['invalid_block']);
     });
 
@@ -596,32 +572,32 @@ describe('AuthnImpersonationService', function () {
     ] as const) {
       it(`ends the impersonation on ${label} (M1)`, async () => {
         const booted = await boot();
-        const { p, svc } = booted;
+        const { p } = booted;
         const { imp } = await started(booted);
         await p.sessions.set(imp, SessionKeys.Impersonation.name, block);
-        assert.strictEqual(await svc.principalOf(imp, ctx(at(MINUTE))), null);
+        assert.strictEqual(await principalOf(imp, ctx(at(MINUTE))), null);
         assert.strictEqual(await p.sessions.restore(imp.id), null);
         assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['invalid_block']);
       });
     }
 
     it('ends the impersonation once the original login is maxLifetime old, 480 min by default (I1)', async () => {
-      const { p, svc, a, b } = await boot({ maxMinutes: 1000 });
+      const { p, a, b } = await boot({ maxMinutes: 1000 });
       const imp = await issue(p, b, { impersonator: { type: 'user', id: a.id } });
-      assert.strictEqual((await svc.principalOf(imp, ctx(at(480 * MINUTE - 1))))?.id, b.id);
-      assert.strictEqual(await svc.principalOf(imp, ctx(at(480 * MINUTE))), null);
+      assert.strictEqual((await principalOf(imp, ctx(at(480 * MINUTE - 1))))?.id, b.id);
+      assert.strictEqual(await principalOf(imp, ctx(at(480 * MINUTE))), null);
       assert.strictEqual(await p.sessions.restore(imp.id), null);
       assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['session_lifetime']);
     });
 
     it('rejects when a store fails, rather than answering for anyone (M3)', async () => {
       const booted = await boot();
-      const { p, svc } = booted;
+      const { p } = booted;
       const { imp } = await started(booted);
       p.identities.status = async () => {
         throw new RangeError('store down');
       };
-      await assert.rejects(svc.principalOf(imp, ctx()), RangeError);
+      await assert.rejects(principalOf(imp, ctx()), RangeError);
     });
   });
 
@@ -658,19 +634,6 @@ describe('AuthnImpersonationService', function () {
       assert.strictEqual(stored?.data.has(SessionKeys.ActiveRole.name), false, 'the switch would narrow the target');
     });
 
-    it('start: a plain-object restore result still narrows the actor', async () => {
-      const booted = await boot();
-      const { p, svc, b } = booted;
-      const { admin } = await switched(booted);
-      const restore = p.sessions.restore.bind(p.sessions);
-      p.sessions.restore = async (id) => {
-        const s = await restore(id);
-        return s ? ({ handle: s.handle, identity: s.identity, facts: s.facts, data: s.data } as unknown as Session) : null;
-      };
-      assert.ok((await svc.start(admin, b, ctx())).ok);
-      assert.deepStrictEqual(p.guard.calls[0].actor.ceiling, { roles: ['user'] });
-    });
-
     it('start: a guard that refuses the narrowed actor refuses the start; the same actor unswitched starts', async () => {
       const booted = await boot();
       const { p, svc, b } = booted;
@@ -691,7 +654,7 @@ describe('AuthnImpersonationService', function () {
       const handle = (await p.sessions.restore(r.session.id))!.facts.sessionHandle;
       p.guard.calls.length = 0;
       for (const m of [1, 2]) {
-        const pr = await svc.principalOf(r.session, ctx(at(m * MINUTE)));
+        const pr = await principalOf(r.session, ctx(at(m * MINUTE)));
         assert.strictEqual(pr?.id, b.id);
         assert.strictEqual(pr?.ceiling, undefined, 'the target is not narrowed');
       }
@@ -704,7 +667,7 @@ describe('AuthnImpersonationService', function () {
         assert.strictEqual(call.actor.authn?.impersonator, undefined);
       }
       refuseCeilinged(p);
-      assert.strictEqual(await svc.principalOf(r.session, ctx(at(3 * MINUTE))), null);
+      assert.strictEqual(await principalOf(r.session, ctx(at(3 * MINUTE))), null);
       assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['escalation']);
     });
 
@@ -735,7 +698,7 @@ describe('AuthnImpersonationService', function () {
       assert.strictEqual(p.guard.calls[0].actor.ceiling, undefined);
       assert.deepStrictEqual(p.principals.calls.at(-1)?.extra, {});
       assert.deepStrictEqual((await p.sessions.restore(r.session.id))?.data.get(SessionKeys.Impersonation.name), { startedAt: T0.toISOString() });
-      assert.strictEqual((await svc.principalOf(r.session, ctx()))?.id, b.id);
+      assert.strictEqual((await principalOf(r.session, ctx()))?.id, b.id);
       assert.strictEqual(p.guard.calls[1].actor.ceiling, undefined);
       const back = await svc.stop(r.session, ctx());
       assert.ok(back);
@@ -750,7 +713,7 @@ describe('AuthnImpersonationService', function () {
         const r = await svc.start(admin, b, ctx());
         assert.ok(r.ok);
         assert.deepStrictEqual(p.guard.calls[0].actor.ceiling, { roles: [] });
-        assert.ok(await svc.principalOf(r.session, ctx()));
+        assert.ok(await principalOf(r.session, ctx()));
         assert.deepStrictEqual(p.guard.calls[1].actor.ceiling, { roles: [] });
         const back = await svc.stop(r.session, ctx());
         assert.ok(back);
@@ -772,7 +735,7 @@ describe('AuthnImpersonationService', function () {
         const r = await svc.start(admin, booted.b, ctx());
         assert.ok(r.ok);
         await p.sessions.set(r.session, SessionKeys.Impersonation.name, { startedAt: T0.toISOString(), actorRoles });
-        assert.strictEqual(await svc.principalOf(r.session, ctx(at(MINUTE))), null);
+        assert.strictEqual(await principalOf(r.session, ctx(at(MINUTE))), null);
         assert.strictEqual(await p.sessions.restore(r.session.id), null);
         assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['invalid_block']);
       });
@@ -807,23 +770,6 @@ describe('AuthnImpersonationService', function () {
       const e = events(p, 'impersonation.end').at(-1);
       assert.strictEqual(e?.reason, 'session_error');
       assert.deepStrictEqual(e?.data, { error: 'TypeError' });
-    });
-  });
-
-  describe('endFor', () => {
-    it('revokes the impersonator sessions and the impersonations they started, not the target own sessions', async () => {
-      const booted = await boot();
-      const { p, svc, a, b } = booted;
-      const { imp } = await started(booted);
-      const second = await issue(p, a);
-      const kept = await issue(p, a);
-      const bobOwn = await issue(p, b);
-      assert.strictEqual(await svc.endFor(a, { except: kept }), 2);
-      assert.strictEqual(await p.sessions.restore(imp.id), null);
-      assert.strictEqual(await p.sessions.restore(second.id), null);
-      assert.ok(await p.sessions.restore(kept.id));
-      assert.ok(await p.sessions.restore(bobOwn.id));
-      assert.strictEqual(await svc.endFor(a), 1);
     });
   });
 
@@ -884,16 +830,16 @@ describe('AuthnImpersonationService', function () {
       const { imp } = await started(booted);
       await booted.p.sessions.set(imp, SessionKeys.Impersonation.name, { startedAt: at(10 * 60 * MINUTE).toISOString() });
       booted.p.configuration.set('authn.impersonation', { requirePassword: true, requireMfa: true, maxMinutes: 60 });
-      assert.strictEqual(await booted.svc.principalOf(imp, ctx(at(MINUTE))), null);
+      assert.strictEqual(await principalOf(imp, ctx(at(MINUTE))), null);
       assert.deepStrictEqual(reasons(booted.p, 'impersonation.end'), ['invalid_block']);
     });
 
     it('reads maxMinutes when it uses it, not at boot', async () => {
       const booted = await boot({ maxMinutes: 60 });
-      const { p, svc } = booted;
+      const { p } = booted;
       const { imp } = await started(booted);
       p.configuration.set('authn.impersonation.maxMinutes', 10);
-      assert.strictEqual(await svc.principalOf(imp, ctx(at(10 * MINUTE))), null);
+      assert.strictEqual(await principalOf(imp, ctx(at(10 * MINUTE))), null);
       assert.strictEqual(events(p, 'impersonation.expire').length, 1);
     });
 
