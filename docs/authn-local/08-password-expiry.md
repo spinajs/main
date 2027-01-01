@@ -33,7 +33,7 @@ The `authn.password.expire` [action hooks](16-action-hooks.md) run around every 
 5. Otherwise `PasswordService.expire(id, { cause: 'aged' }, { now, purpose: 'request' })` and counts `expired`. An error counts `failed`, is logged by error name, and the job goes on.
 6. It answers `{ expired, skipped, failed }`.
 
-The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`). Constructor `deps` are not checked.
+The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`).
 
 ```mermaid
 sequenceDiagram
