@@ -289,13 +289,13 @@ describe('DefaultKeyRegistry', () => {
     assert.ok((await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx())).ok);
     assert.strictEqual(events.all().length, 1, 'the registered sink got the event');
 
-    type Wired = { registry: KeyRegistry; nonces: NonceStore; verifier?: JwsVerifier };
+    type Wired = { Registry: KeyRegistry; Nonces: NonceStore; Verifier?: JwsVerifier };
     const httpsig = (await app.resolve(HttpSignatureStrategy)) as unknown as Wired;
     const assertion = (await app.resolve(JwsAssertionStrategy)) as unknown as Wired;
-    assert.strictEqual(httpsig.registry, registry);
-    assert.strictEqual(assertion.registry, registry);
-    assert.strictEqual(httpsig.nonces, nonces);
-    assert.strictEqual(assertion.nonces, nonces);
-    assert.ok(assertion.verifier instanceof StrictJwsVerifier);
+    assert.strictEqual(httpsig.Registry, registry);
+    assert.strictEqual(assertion.Registry, registry);
+    assert.strictEqual(httpsig.Nonces, nonces);
+    assert.strictEqual(assertion.Nonces, nonces);
+    assert.ok(assertion.Verifier instanceof StrictJwsVerifier);
   });
 });

@@ -10,7 +10,6 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   `authn` configuration; `keysParts()` (`test/harness.ts`) adds the strategies and a fake core. End the describe with
   `afterEach(disposeTestApps)`. `bootSqlite()` (`test/db.ts`) registers its configuration in the root container once per
   run: call it before the app is created, and `clearKeys()` before each test.
-- Strategies built with `new` and a deps object skip injection and configuration: add a test that resolves from DI too.
 - `late-schema`, `cli-orm-boot` and `signer-entry` start processes over the built `lib/`: build this package first.
 
 ## Invariants
@@ -61,5 +60,5 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
-`keysOptionsOf`, the `...Deps` objects of the strategies and their getters, `usableKey`, `registerJwsSigner`,
-`encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in `registry.ts`, `createHash('sha256')` by hand.
+`keysOptionsOf`, `usableKey`, `registerJwsSigner`, `encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in
+`registry.ts`, `createHash('sha256')` by hand.

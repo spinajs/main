@@ -6,7 +6,7 @@ import { StrategyRegistry } from '@spinajs/authn';
 import { AuthenticationStrategy, AuthnService, AuthnThrottle, CredentialExtractor, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyRegistration } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { HttpSignatureStrategy, JwsAssertionStrategy, KeyStore, MemoryKeyStore, StrictJwsVerifier, assertionIssuer, keysOptionsOf, signChallenge } from '@spinajs/authn-keys';
+import { HttpSignatureStrategy, JwsAssertionStrategy, KeyStore, MemoryKeyStore, assertionIssuer, signChallenge } from '@spinajs/authn-keys';
 import { MemorySecretStore, generateKeyPair, signCompactJws, signHttpRequest } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { SocketHub, SocketServer } from '@spinajs/http-socket';
@@ -32,7 +32,6 @@ let registry: KeyRegistry;
 
 /** The key services beside the HTTP application, which has no keys of its own. */
 async function startKeys(): Promise<void> {
-  const nonces = new MemoryNonceStore();
   keys = await createTestApp({
     scope: 'child',
     bootstrap: false,
@@ -41,13 +40,12 @@ async function startKeys(): Promise<void> {
       container.register(MemoryKeyStore).as(KeyStore);
       container.register(MemorySecretStore).as(SecretStore);
       container.register(() => throttle).as(AuthnThrottle);
-      container.register(() => nonces).as(NonceStore);
+      container.register(MemoryNonceStore).as(NonceStore);
     },
   });
   registry = await keys.container.resolve(KeyRegistry);
-  const deps = { registry, nonces, options: keysOptionsOf(keys.config.get('authn.keys')) };
-  const assertions = new JwsAssertionStrategy({ ...deps, verifier: new StrictJwsVerifier() });
-  const signatures = new HttpSignatureStrategy(deps);
+  const assertions = await keys.resolve(JwsAssertionStrategy);
+  const signatures = await keys.resolve(HttpSignatureStrategy);
   bind(AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
   bind(AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
 }

@@ -4,8 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { AuthnContext, Credentials, KeyAlgorithm, KeyOwner, KeyRegistry } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, runStrategyConformance, signCompactJws } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
-import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { keysOptionsFor } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 import { JwsAssertionStrategy, assertionIssuer } from '../src/strategies/index.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
@@ -137,12 +136,12 @@ describe('JwsAssertionStrategy', () => {
     const w = await world();
     const { kp, kid } = await w.add();
     const stamped: string[] = [];
-    const custom = { byId: (k: string) => w.p.registry.byId(k), touch: async (k: string) => void stamped.push(k) } as unknown as KeyRegistry;
-    const deps = { verifier: w.p.verifier, nonces: w.p.nonces, options: w.p.options };
-    assert.ok((await new JwsAssertionStrategy({ ...deps, registry: custom }).verify(w.assertion(kp, kid), w.ctx())).ok);
+    const registry: KeyRegistry = w.p.registry;
+    registry.touch = async (k) => void stamped.push(k);
+    assert.ok((await w.strategy.verify(w.assertion(kp, kid), w.ctx())).ok);
     assert.deepStrictEqual(stamped, [kid]);
-    const bare = { byId: (k: string) => w.p.registry.byId(k) } as unknown as KeyRegistry;
-    assert.ok((await new JwsAssertionStrategy({ ...deps, registry: bare }).verify(w.assertion(kp, kid), w.ctx())).ok);
+    registry.touch = undefined;
+    assert.ok((await w.strategy.verify(w.assertion(kp, kid), w.ctx())).ok);
   });
 
   it('a failed stamp is logged and never fails the verification', async () => {
@@ -184,7 +183,7 @@ describe('JwsAssertionStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const strategy = new Counting({ registry: p.registry, verifier: p.verifier, nonces: p.nonces, options: p.options });
+    const strategy = await p.app.resolve(Counting);
     const add = async (over: object = {}) => {
       const kp = generateKeyPair('EdDSA');
       const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, ...over }, clock.ctx());
@@ -217,8 +216,8 @@ describe('JwsAssertionStrategy', () => {
   });
 
   it('cannot be built without an audience', async () => {
-    const p = await keysParts({}, 'memory');
-    await assert.rejects(new JwsAssertionStrategy({ registry: p.registry, verifier: p.verifier, nonces: new MemoryNonceStore(), options: keysOptionsFor() }).resolve(), /audience/);
+    const app = await keysApp();
+    await assert.rejects(app.resolve(JwsAssertionStrategy), /audience/);
   });
 });
 
@@ -237,7 +236,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { jws?: unknown }).jws)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
-      dispose: w.p.dispose,
+      dispose: () => w.p.app.dispose(),
     };
   },
   { title: 'authn-keys: JwsAssertionStrategy conformance' },

@@ -3,25 +3,24 @@ import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { DI } from '@spinajs/di';
-import { MemorySecretStore } from '@spinajs/authn-testing';
 
 import { keysOptionsOf } from '../src/options/index.js';
 import type { KeysConfig } from '../src/options/index.js';
-import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy } from '../src/strategies/index.js';
-import { StrictJwsVerifier } from '../src/jws/index.js';
 import { keysApp } from './support/keys-app.js';
 import { TEST_KEYS_CONFIG } from './support/keys-options.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_KEYS_CONFIGURATION_SCHEMA];
 const bad = (keys: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn: { keys } } });
 const AUD = 'https://keys.example.test';
 
-async function parts(keys: Record<string, unknown>) {
-  const { container: child, registry } = await keysApp({ keys });
-  return { child, registry };
+async function rejectsNaming(promise: Promise<unknown>, key: string): Promise<void> {
+  const error: unknown = await promise.then(
+    () => undefined,
+    (err: unknown) => err,
+  );
+  expect(String(error)).to.contain(key);
 }
 
 describe('authn.keys through the schema', () => {
@@ -106,45 +105,26 @@ describe('authn.keys through the schema', () => {
   });
 
   describe('through @Config', () => {
+    const login = { purpose: 'login', kid: 'k' } as const;
+
     it('DefaultKeyRegistry reads authn.keys from its container and refuses a challenge without an audience', async () => {
-      const without = await parts({});
-      let error: unknown;
-      try {
-        await without.registry.challenge({ purpose: 'login', kid: 'k' }, { now: new Date(), purpose: 'login' });
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('authn.keys.challenge.audience');
-      const configured = await parts({ assertion: { audience: AUD } });
-      const challenge = await configured.registry.challenge({ purpose: 'login', kid: 'k' }, { now: new Date(), purpose: 'login' });
-      expect(challenge).to.be.an('object');
+      const without = await keysApp();
+      await rejectsNaming(without.registry.challenge(login, { now: new Date(), purpose: 'login' }), 'authn.keys.challenge.audience');
+      const configured = await keysApp({ keys: { assertion: { audience: AUD } } });
+      expect(await configured.registry.challenge(login, { now: new Date(), purpose: 'login' })).to.have.property('ok', true);
     });
 
     it('JwsAssertionStrategy and KeyChallengeStrategy fail their boot without an audience', async () => {
-      const { child, registry } = await parts({});
-      const assertion = bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child);
-      let error: unknown;
-      try {
-        await assertion.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('authn.keys.assertion.audience');
-      const challenge = bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child);
-      error = undefined;
-      try {
-        await challenge.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('authn.keys.challenge.audience');
+      const app = await keysApp();
+      await rejectsNaming(app.resolve(JwsAssertionStrategy), 'authn.keys.assertion.audience');
+      await rejectsNaming(app.resolve(KeyChallengeStrategy), 'authn.keys.challenge.audience');
     });
 
     it('the strategies boot with an audience, and HttpSignatureStrategy needs none', async () => {
-      const { child, registry } = await parts({ assertion: { audience: AUD } });
-      await bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child).resolve();
-      await bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child).resolve();
-      await bindConfigurationContainer(new HttpSignatureStrategy({ registry, nonces: new MemoryNonceStore() }), child).resolve();
+      const app = await keysApp({ keys: { assertion: { audience: AUD } } });
+      await app.resolve(JwsAssertionStrategy);
+      await app.resolve(KeyChallengeStrategy);
+      await (await keysApp()).resolve(HttpSignatureStrategy);
     });
   });
 });

@@ -6,11 +6,6 @@ import { challengeSecretPurpose, challengeSigningInput, parseChallengeId, verify
 import { decodeB64url } from '@spinajs/util/crypto';
 import { loginChallengeIdentity } from '../registry/registry.js';
 import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, usableKey } from './keys.js';
-import type { KeyStrategyDeps } from './keys.js';
-
-export interface KeyChallengeStrategyDeps extends KeyStrategyDeps {
-  readonly secrets?: SecretStore;
-}
 
 /**
  * Challenge-response login for CLIs that want a session (design §22.10): `POST /auth/keys/challenge` gives a
@@ -19,17 +14,13 @@ export interface KeyChallengeStrategyDeps extends KeyStrategyDeps {
  * burns nothing (the throttle counts it).
  */
 @Injectable(AuthenticationStrategy)
-export class KeyChallengeStrategy extends KeyStrategy<KeyChallengeStrategyDeps> {
+export class KeyChallengeStrategy extends KeyStrategy {
   readonly name = 'keys-challenge';
   readonly kinds = ['key-challenge'];
   readonly interactive = true;
 
   @Autoinject(SecretStore)
   protected Secrets: SecretStore;
-
-  protected get secrets(): SecretStore {
-    return this.Deps?.secrets ?? this.Secrets;
-  }
 
   protected get audience(): string {
     const audience = this.options.challenge.audience;
@@ -57,7 +48,7 @@ export class KeyChallengeStrategy extends KeyStrategy<KeyChallengeStrategyDeps> 
       return failure('invalid_credentials');
     }
     const parsed = parseChallengeId(challengeId);
-    const found = await usableKey(this.registry, keyId, ctx);
+    const found = await usableKey(this.Registry, keyId, ctx);
     if (!found.key || !parsed) {
       this.unknownKeyWork((found.key ? found.key.alg : found.alg) ?? 'EdDSA', challengeSigningInput({ nonce: parsed?.nonce ?? '' }, 'login', this.audience), decodeB64url(signature) ?? Buffer.alloc(0));
       return failure(found.key ? 'invalid_credentials' : found.reason);
@@ -65,7 +56,7 @@ export class KeyChallengeStrategy extends KeyStrategy<KeyChallengeStrategyDeps> 
     if (!verifyChallengeSignature(found.key, parsed.nonce, 'login', this.audience, signature)) {
       return failure('invalid_credentials');
     }
-    if (!(await this.secrets.redeem(loginChallengeIdentity(keyId), challengeSecretPurpose(parsed.rid), parsed.nonce))) {
+    if (!(await this.Secrets.redeem(loginChallengeIdentity(keyId), challengeSecretPurpose(parsed.rid), parsed.nonce))) {
       return failure('invalid_credentials');
     }
     return this.success(found.key, 'key-challenge', ctx);

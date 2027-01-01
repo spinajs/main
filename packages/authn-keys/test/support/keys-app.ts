@@ -7,12 +7,12 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DefaultKeyRegistry, KeyStore, MemoryKeyStore } from '../../src/registry/index.js';
 
-/** What the app uses in place of its own services; memory doubles stand in for a store, secrets, throttle or nonces left out. */
+/** What the app uses in place of its own services; memory doubles stand in for a store, secrets, throttle or nonces left out, and null registers no nonce store. */
 export interface KeysFakes {
   readonly store?: KeyStore;
   readonly secrets?: SecretStore;
   readonly throttle?: AuthnThrottle;
-  readonly nonces?: NonceStore;
+  readonly nonces?: NonceStore | null;
   readonly bus?: MessageBus;
   readonly listeners?: readonly AuthnEventListener[];
   readonly hooks?: readonly ActionHook[];
@@ -33,7 +33,7 @@ export async function keysApp(authn: Record<string, unknown> = {}, fakes: KeysFa
       container.register(() => store).as(KeyStore);
       container.register(() => secrets).as(SecretStore);
       container.register(() => throttle).as(AuthnThrottle);
-      container.register(() => nonces).as(NonceStore);
+      if (nonces) container.register(() => nonces).as(NonceStore);
       if (bus) container.register(() => bus).as(MessageBus);
       for (const listener of listeners) container.register(() => listener).as(AuthnEventListener);
       for (const hook of hooks) container.register(() => hook).as(ActionHook);

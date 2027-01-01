@@ -9,7 +9,6 @@ import { parseStrictJson } from '../jws/json.js';
 import { assertionIssuer } from './issuer.js';
 import { nonceKey } from './nonce-key.js';
 import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
-import type { KeyStrategyDeps } from './keys.js';
 
 const MAX_JTI = 128;
 
@@ -27,18 +26,13 @@ function headerOf(jws: unknown): { kid: string | null; alg: KeyAlgorithm } {
   return { kid: isPlainObject(h) && typeof h.kid === 'string' ? h.kid : null, alg };
 }
 
-export interface JwsAssertionStrategyDeps extends KeyStrategyDeps {
-  readonly verifier?: JwsVerifier;
-  readonly nonces?: NonceStore;
-}
-
 /**
  * Machine clients: `Authorization: Bearer <jws>` signed by a registered key (design §22.10, A17). Header typ
  * `authn.keys.assertion.typ`; claims iss = the key owner as `<type>:<id>`, aud = `authn.keys.assertion.audience`,
  * iat, exp (lifetime at most 300 s) and a jti accepted once within its lifetime.
  */
 @Injectable(AuthenticationStrategy)
-export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> {
+export class JwsAssertionStrategy extends KeyStrategy {
   readonly name = 'keys-jws';
   readonly kinds = ['jws-assertion'];
   readonly interactive = false;
@@ -49,12 +43,8 @@ export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> 
   @Autoinject(NonceStore, { optional: true })
   protected Nonces: NonceStore | undefined;
 
-  protected get verifier(): JwsVerifier {
-    return this.Deps?.verifier ?? this.Verifier;
-  }
-
   protected get nonces(): NonceStore {
-    return requireNonceStore(this.Deps?.nonces ?? this.Nonces, this.name);
+    return requireNonceStore(this.Nonces, this.name);
   }
 
   /** The audience the assertions name; which strategies are listed decides that one is required, so this is a boot check, not a schema rule. */
@@ -86,11 +76,11 @@ export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> 
     }
     const a = this.options.assertion;
     let unusable: AuthnFailure = 'invalid_credentials';
-    const r = await this.verifier.verify<AssertionClaims, KeyRecord>(jws, {
+    const r = await this.Verifier.verify<AssertionClaims, KeyRecord>(jws, {
       typ: a.typ,
       algorithms: this.options.algorithms,
       keys: async (kid) => {
-        const found = await usableKey(this.registry, kid, ctx);
+        const found = await usableKey(this.Registry, kid, ctx);
         if (!found.key) {
           unusable = found.reason;
           return null;

@@ -6,10 +6,11 @@ import { FakeClock, contentDigest, generateKeyPair, runStrategyConformance, sign
 import type { HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
 import { digestMatches, parseByteSequenceDictionary, parseSignatureInput } from '../src/httpsig/index.js';
 import { signRaw } from '../src/jwk/index.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 import { HttpSignatureStrategy } from '../src/strategies/index.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { keysParts } from './harness.js';
+import type { KeysParts } from './harness.js';
 
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc' };
 const ADMIN = { type: 'user', id: 'admin' };
@@ -62,6 +63,9 @@ async function world(clock = new FakeClock()) {
   const strategy = p.strategies.find((s) => s instanceof HttpSignatureStrategy) as HttpSignatureStrategy;
   return { p, clock, ctx, add, nowS, signed, cred, strategy };
 }
+
+/** The strategy over the same keys and nonces, with other required components. */
+const withRequired = async ({ store, nonces }: KeysParts, requiredComponents: readonly string[]): Promise<HttpSignatureStrategy> => (await keysApp({ keys: { httpSignature: { requiredComponents } } }, { store, nonces })).resolve(HttpSignatureStrategy);
 
 /** Re-signs a request whose Signature-Input text was edited, so only the edit can fail it. */
 function resign(req: SignedRequest, kp: KitKeyPair, input: string, components: readonly string[]): SignedRequest {
@@ -173,14 +177,14 @@ describe('HttpSignatureStrategy', () => {
     const lying = { ...covered, headers: { ...covered.headers, 'content-digest': contentDigest(BODY) } };
     assert.strictEqual((await w.strategy.verify(w.cred(lying), w.ctx())).ok, false);
 
-    const strict = new HttpSignatureStrategy({ registry: w.p.registry, nonces: w.p.nonces, options: keysOptionsFor({ httpSignature: { requiredComponents: ['@method', '@target-uri', 'content-digest', '@authority'] } }) });
+    const strict = await withRequired(w.p, ['@method', '@target-uri', 'content-digest', '@authority']);
     assert.strictEqual((await strict.verify(w.cred(w.signed(kp, kid)), w.ctx())).ok, false, '@authority not covered');
   });
 
   it('requires content-digest with a body even when the config does not list it; the method and window edges hold', async () => {
     const w = await world();
     const { kp, kid } = await w.add();
-    const lax = new HttpSignatureStrategy({ registry: w.p.registry, nonces: w.p.nonces, options: keysOptionsFor({ httpSignature: { requiredComponents: ['@method', '@target-uri'] } }) });
+    const lax = await withRequired(w.p, ['@method', '@target-uri']);
     assert.strictEqual((await lax.verify(w.cred(w.signed(kp, kid, { components: ['@method', '@target-uri'] })), w.ctx())).ok, false, 'a body without a covered digest');
     assert.ok((await lax.verify(w.cred(w.signed(kp, kid)), w.ctx())).ok);
     const post = w.signed(kp, kid);
@@ -226,7 +230,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { request?: SignedRequest }).request?.headers.signature)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
-      dispose: w.p.dispose,
+      dispose: () => w.p.app.dispose(),
     };
   },
   { title: 'authn-keys: HttpSignatureStrategy conformance' },
