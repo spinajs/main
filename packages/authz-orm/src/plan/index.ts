@@ -43,8 +43,8 @@ export interface PlanRow {
  * the term's args.
  */
 export interface RlsRow extends PlanRow {
-  /** `column` of `where`'s query holds one of the session's subject keys. */
-  subjectKeyIn(where: IWhereBuilder<unknown>, column: string): void;
+  /** `column` of `where`'s query holds one of the session's subject keys; with `deny`, one of those whose denies reach the principal. */
+  subjectKeyIn(where: IWhereBuilder<unknown>, column: string, deny?: boolean): void;
   /** The row's relation columns hold one of the session's principals; without a type column, a user. */
   principalIn(where: IWhereBuilder<unknown>, columns: { readonly column: string; readonly typeColumn?: string }): void;
 }
@@ -101,4 +101,6 @@ export abstract class RlsSubjectKeys {
   /** The `AuthorizationModel.name` it speaks for. */
   abstract readonly model: string;
   abstract keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]>;
+  /** The keys a deny term reads (`spina.deny_subject_keys`), when they are not `keys`: a ceiling takes permits only. */
+  denyKeys?(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> | undefined;
 }

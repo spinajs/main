@@ -88,7 +88,7 @@ function role(q: Where, r: RbacPlanRole, args: RbacAssignmentPlanArgs, row: RlsR
 /** Live assignments of the session's subject keys naming one of `roles` where it reaches the row. */
 function assignments(row: RlsRow, args: RbacAssignmentPlanArgs, roles: readonly RbacPlanRole[]): ISelectQueryBuilder<unknown> {
   const s = row.from(AUTHZ_ASSIGNMENT_TABLE, 'authz_s');
-  row.subjectKeyIn(s, 'subject_key');
+  row.subjectKeyIn(s, 'subject_key', args.deny === true);
   live(s, row, args.deny === true);
   s.where(function () {
     for (const r of roles) {

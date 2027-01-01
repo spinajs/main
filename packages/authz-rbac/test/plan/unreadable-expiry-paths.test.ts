@@ -176,7 +176,7 @@ for (const { kind, low, high } of DIALECTS) {
         }
       };
       const rows = await db.driver.transaction(async () => {
-        await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true)", [JSON.stringify(keys)]);
+        await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true), set_config('spina.deny_subject_keys', ?, true)", [JSON.stringify(keys), JSON.stringify(keys)]);
         return db.driver
           .select()
           .select('id')

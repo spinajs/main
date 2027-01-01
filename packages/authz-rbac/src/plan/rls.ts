@@ -92,4 +92,10 @@ export class RbacRlsSubjectKeys extends RlsSubjectKeys {
     if (!(model instanceof RbacModel)) return Promise.reject(new Error(`rbac: the domain's model 'rbac' is not an RbacModel`));
     return new RbacService(model).subjectKeysOf(principal);
   }
+
+  /** `ceiling.roles` narrows permits only: a deny reads the keys without it. */
+  override denyKeys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> | undefined {
+    if (principal.ceiling?.roles == null) return undefined;
+    return this.keys(model, { ...principal, ceiling: { ...principal.ceiling, roles: undefined } });
+  }
 }

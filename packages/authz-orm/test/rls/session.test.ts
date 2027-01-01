@@ -25,6 +25,9 @@ class Keys extends RlsSubjectKeys {
     Keys.calls++;
     return [`user:${p.id}`, 'team:t1#member'];
   }
+  denyKeys(_m: AuthorizationModel, p: Principal): Promise<readonly string[]> | undefined {
+    return p.ceiling ? Promise.resolve([`user:${p.id}`, 'team:t2#member']) : undefined;
+  }
 }
 
 class Source extends RlsPlanSource {
@@ -106,6 +109,11 @@ describe('RLS session settings on Postgres', function () {
     expect(await runWithPrincipal(alice, () => setting('spina.principal'))).to.equal('[{"type":"user","id":"alice"}]');
     testHost.config().set(['authz', 'orm', 'rls'], { session: false });
     expect(await setting('spina.subject_keys')).to.be.oneOf(['', null]);
+  });
+
+  it('sets the keys a deny term reads: those of the model, or else the subject keys', async () => {
+    expect(await runWithPrincipal(alice, () => setting('spina.deny_subject_keys'))).to.equal('["user:alice","team:t1#member"]');
+    expect(await runWithPrincipal({ ...alice, ceiling: { roles: [] } }, () => setting('spina.deny_subject_keys'))).to.equal('["user:alice","team:t2#member"]');
   });
 
   it('sets them once at the start of a transaction, and the generated policy reads them', async () => {

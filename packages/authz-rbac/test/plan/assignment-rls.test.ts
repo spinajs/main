@@ -99,7 +99,7 @@ describe('rbac.assignment in a row level security policy (postgres)', function (
   async function rls(keys: string[], a: RbacAssignmentPlanArgs, relations: Relations = { owner: { column: 'owner_id' } }): Promise<number[]> {
     const row = rlsRow(db.driver, { type: 'task', table: TASK, idColumn: 'id', relations: relationsOf(relations), ancestorTable: ANCESTOR });
     const rows = (await db.driver.transaction(async () => {
-      await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true)", [JSON.stringify(keys)]);
+      await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true), set_config('spina.deny_subject_keys', ?, true)", [JSON.stringify(keys), JSON.stringify(keys)]);
       await rawQuery(db.driver, `SELECT set_config('spina.principal', ?, true)`, [JSON.stringify(keys.filter((k) => !k.includes('#')).map((k) => ({ type: k.split(':')[0], id: k.split(':')[1] })))]);
       return db.driver
         .select()
