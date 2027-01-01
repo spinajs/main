@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { Configuration } from '@spinajs/configuration';
@@ -557,21 +556,13 @@ describe('DbTokenService', function () {
     });
 
     describe('roles against a registered RoleSource', () => {
-      let scope: IContainer | undefined;
-
-      // The RoleSource is injected when DI builds the service, so these tests resolve it instead of new-ing it.
+      // The RoleSource is injected when DI builds the service.
       async function resolveWithRoleSource(): Promise<void> {
         DI.register(ViewerRoleSource).as(RoleSource);
-        scope = DI.child();
-        scope.register(() => profiles).as(TokenProfilePolicy);
-        scope.register(() => identities).as(IdentityStore);
-        scope.register(DbTokenService).asSelf();
-        tokens = await scope.resolve(DbTokenService);
+        tokens = await build();
       }
 
-      afterEach(async () => {
-        await scope?.dispose();
-        scope = undefined;
+      afterEach(() => {
         DI.unregister(ViewerRoleSource);
         DI.uncache(ViewerRoleSource);
         DI.uncache(RoleSource);
@@ -1184,20 +1175,12 @@ describe('DbTokenService', function () {
     });
 
     describe('roles of a token without roles', () => {
-      let scope: IContainer | undefined;
-
       beforeEach(async () => {
         DI.register(ViewerRoleSource).as(RoleSource);
-        scope = DI.child();
-        scope.register(() => profiles).as(TokenProfilePolicy);
-        scope.register(() => identities).as(IdentityStore);
-        scope.register(DbTokenService).asSelf();
-        tokens = await scope.resolve(DbTokenService);
+        tokens = await build();
       });
 
-      afterEach(async () => {
-        await scope?.dispose();
-        scope = undefined;
+      afterEach(() => {
         DI.unregister(ViewerRoleSource);
         DI.uncache(ViewerRoleSource);
         DI.uncache(RoleSource);
