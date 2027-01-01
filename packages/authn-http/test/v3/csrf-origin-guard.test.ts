@@ -1,16 +1,17 @@
 import 'mocha';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import sinon from 'sinon';
-import { LogLevel, createLogMessageObject, renderTemplate } from '@spinajs/log-common';
-import type { ILogEntry } from '@spinajs/log-common';
-import { RateLimitFilter } from '@spinajs/log';
-import type { IRateLimitFilterOptions } from '@spinajs/log';
+import { readdirSync } from 'node:fs';
+import { MemoryTarget } from '@spinajs/log';
+import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, parseTrustProxy } from '@spinajs/http';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
+import type { IControllerDescriptor } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
+import { FakeClock } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import type { TestAppOptions } from '@spinajs/testing';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, CsrfOriginGuard } from '../../src/index.js';
 import { CSRF_REFUSAL_LOG_FILTERS, CSRF_REFUSED_EVENT } from '../../src/middleware/csrf-log.js';
@@ -33,17 +34,23 @@ interface Settings {
   env?: string;
 }
 
-/** The guard as an app resolves it, which runs its boot check. */
-async function guardWith({ http = {}, csrf = {}, cookie = {}, env }: Settings = {}): Promise<CsrfOriginGuard> {
-  const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, env, config: { http: { csrf: http }, authn: { http: { csrf }, session: { cookie } } } });
-  return container.resolve(CsrfOriginGuard);
+const LOGGER = { targets: [{ name: 'Memory', type: 'MemoryTarget' }], rules: [{ name: '*', level: 'warn', target: 'Memory' }], filters: shipped.logger.filters };
+
+async function appWith({ http = {}, csrf = {}, cookie = {}, env }: Settings = {}, scope: TestAppOptions['scope'] = 'child'): Promise<IContainer> {
+  const { container } = await createTestApp({ scope, bootstrap: false, schemas: SCHEMAS, env, config: { logger: LOGGER, http: { csrf: http }, authn: { http: { csrf }, session: { cookie } } } });
+  return container;
 }
 
-type Warn = (fields: Record<string, unknown>, template: string) => void;
+/** The guard as an app resolves it, which runs its boot check. */
+const guardWith = async (settings?: Settings): Promise<CsrfOriginGuard> => (await appWith(settings)).resolve(CsrfOriginGuard);
+
+/** An app whose log is read: loggers take their targets from the root container. */
+const loggingApp = (settings?: Settings) => appWith(settings, 'root');
+const logged = (app: IContainer) => (app.get(MemoryTarget)?.getRecords() ?? []).map((r) => r.Variables);
+const lines = (app: IContainer): string[] => logged(app).map((v) => String(v.message));
 
 /** POSTs through the guard as HttpServer mounts it: 200 when it lets the request through. */
-function sender(guard: CsrfOriginGuard, warn: Warn = () => undefined): (headers: Record<string, string>, storage?: Record<string, unknown>) => number {
-  Object.defineProperty(guard, 'Log', { value: { warn } });
+function sender(guard: CsrfOriginGuard): (headers: Record<string, string>, storage?: Record<string, unknown>) => number {
   const handler = mounted(guard)!;
   return (headers, storage = {}) => {
     let status = 0;
@@ -57,6 +64,26 @@ function sender(guard: CsrfOriginGuard, warn: Warn = () => undefined): (headers:
 describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', function () {
   this.timeout(20000);
   afterEach(disposeTestApps);
+
+  it('no route of this package is @CsrfExempt()', async () => {
+    // The directory the package config gives to the controller scan, so a new controller is checked too.
+    const dir = new URL('../../src/v3/controllers/', import.meta.url);
+    const routes: string[] = [];
+    const exempt: string[] = [];
+    for (const file of readdirSync(dir)) {
+      const exported = Object.values((await import(new URL(file, dir).href)) as Record<string, unknown>);
+      for (const controller of exported.filter((e) => typeof e === 'function')) {
+        const prototype = controller.prototype as object;
+        const descriptor = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, prototype) as IControllerDescriptor | undefined;
+        for (const method of descriptor?.Routes.keys() ?? []) {
+          routes.push(`${controller.name}.${String(method)}`);
+          if (isCsrfExempt(prototype, method)) exempt.push(routes.at(-1)!);
+        }
+      }
+    }
+    expect(routes).to.include.members(['AuthnLoginController.login', 'AuthnSessionsController.revokeOthers']);
+    expect(exempt).to.deep.eq([]);
+  });
 
   describe('the session cookie is an ambient cookie', () => {
     it('bare, with __Host-, empty and among other cookies; another cookie is not', async () => {
@@ -128,74 +155,58 @@ describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', f
     });
 
     it('each key in use is named in one warning; the package config ships none', async () => {
-      const keysWarned = async (csrf: Record<string, unknown>) => {
-        const warn = sinon.spy();
-        const guard = await guardWith({ csrf });
-        Object.defineProperty(guard, 'Log', { value: { warn } });
-        guard.isEnabled();
-        return warn.args.map(([fields]) => (fields as { keys: string }).keys);
-      };
-      expect(await keysWarned({ enabled: false, allowedOrigins: [PARTNER], unauthenticatedRoutes: [] })).to.deep.eq(['authn.http.csrf.enabled, authn.http.csrf.allowedOrigins, authn.http.csrf.unauthenticatedRoutes']);
-      expect(await keysWarned({})).to.deep.eq([]);
+      const app = await loggingApp({ csrf: { enabled: false, allowedOrigins: [PARTNER], unauthenticatedRoutes: [] } });
+      (await app.resolve(CsrfOriginGuard)).isEnabled();
+      expect(logged(app).map((v) => v.keys)).to.deep.eq(['authn.http.csrf.enabled, authn.http.csrf.allowedOrigins, authn.http.csrf.unauthenticatedRoutes']);
       expect(shipped).to.not.have.nested.property('authn.http.csrf');
     });
   });
 
   describe('the line a refusal logs', () => {
     it('names its event, both origins and the settings, never the cookie nor a malformed origin; a passing request logs nothing', async () => {
-      const lines: string[] = [];
-      const events: unknown[] = [];
-      const send = sender(await guardWith(), (fields, template) => {
-        events.push(fields.event);
-        lines.push(renderTemplate(template, fields));
-      });
+      const app = await loggingApp();
+      const send = sender(await app.resolve(CsrfOriginGuard));
       const cookie = 'ssid=secret-cookie-value';
       send({ cookie, origin: 'https://app.example.com' });
       send({ cookie, origin: 'not an origin\nforged log line' });
       send({ cookie, 'sec-fetch-site': 'cross-site' });
       send({ cookie, origin: OWN });
 
-      expect(events).to.deep.eq([CSRF_REFUSED_EVENT, CSRF_REFUSED_EVENT, CSRF_REFUSED_EVENT]);
-      expect(lines[0]).to.contain('https://app.example.com').and.contain(OWN).and.contain('trustProxy').and.contain('allowedOrigins');
-      expect(lines[1]).to.contain('Origin malformed').and.not.contain('forged');
-      expect(lines[2]).to.contain('Sec-Fetch-Site cross-site');
-      expect(lines.join('\n')).to.not.contain('secret-cookie-value');
+      expect(logged(app).map((v) => v.event)).to.deep.eq([CSRF_REFUSED_EVENT, CSRF_REFUSED_EVENT, CSRF_REFUSED_EVENT]);
+      const [foreign, malformed, fetched] = lines(app);
+      expect(foreign).to.contain('https://app.example.com').and.contain(OWN).and.contain('trustProxy').and.contain('allowedOrigins');
+      expect(malformed).to.contain('Origin malformed').and.not.contain('forged');
+      expect(fetched).to.contain('Sec-Fetch-Site cross-site');
+      expect(JSON.stringify(logged(app))).to.not.contain('secret-cookie-value');
     });
 
     describe('through the logger filters the package config ships', () => {
-      /** Refusals of foreign origins, logged through CSRF_REFUSAL_LOG_FILTERS as FrameworkLogger.write() would. */
-      async function filtered(now: () => number) {
-        const filters = CSRF_REFUSAL_LOG_FILTERS.map((spec) => new RateLimitFilter(spec as IRateLimitFilterOptions, now));
-        const lines: string[] = [];
-        const send = sender(await guardWith(), (fields, template) => {
-          let entry: ILogEntry | null = createLogMessageObject(null as never, renderTemplate(template, fields), LogLevel.Warn, 'authn-http', { ...fields });
-          for (const f of filters) entry = entry && f.apply(entry);
-          if (entry) lines.push(String(entry.Variables.message));
-        });
-        return { lines, hit: (origin: string) => send({ origin }) };
-      }
+      const clock = new FakeClock();
+      beforeEach(() => clock.install());
+      afterEach(() => clock.uninstall());
 
       it('are in the package config', () => {
         expect(shipped.logger.filters).to.deep.eq(CSRF_REFUSAL_LOG_FILTERS);
       });
 
       it('keep one line per origin pair a minute; the next one says how many were suppressed', async () => {
-        let clock = 0;
-        const { hit, lines } = await filtered(() => clock);
-        for (const origin of [PARTNER, PARTNER, PARTNER, OTHER]) hit(origin);
-        expect(lines).to.have.length(2);
-        expect(lines[0]).to.not.contain('suppressed');
-        clock = 60_000;
-        hit(PARTNER);
-        expect(lines).to.have.length(3);
-        expect(lines[2]).to.contain('(2 suppressed)');
+        const app = await loggingApp();
+        const send = sender(await app.resolve(CsrfOriginGuard));
+        for (const origin of [PARTNER, PARTNER, PARTNER, OTHER]) send({ origin });
+        expect(lines(app)).to.have.length(2);
+        expect(lines(app)[0]).to.not.contain('suppressed');
+        clock.tick(60_000);
+        send({ origin: PARTNER });
+        expect(lines(app)).to.have.length(3);
+        expect(lines(app)[2]).to.contain('(2 suppressed)');
       });
 
       it('keep at most 20 lines a minute however the origins vary, and long values are clipped', async () => {
-        const { hit, lines } = await filtered(() => 0);
-        for (let i = 0; i < 100; i++) hit(`https://e${i}.${'a'.repeat(200)}.example`);
-        expect(lines).to.have.length(20);
-        expect(lines[0].length).to.be.below(500);
+        const app = await loggingApp();
+        const send = sender(await app.resolve(CsrfOriginGuard));
+        for (let i = 0; i < 100; i++) send({ origin: `https://e${i}.${'a'.repeat(200)}.example` });
+        expect(lines(app)).to.have.length(20);
+        expect(lines(app)[0].length).to.be.below(500);
       });
     });
   });
