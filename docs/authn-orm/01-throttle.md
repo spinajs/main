@@ -25,7 +25,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 1. Importing `@spinajs/authn-orm` runs `@PerChildInstance()` and `@Injectable(AuthnThrottle)` on `DbAuthnThrottle`. It is registered under `AuthnThrottle` and as itself.
 2. `DefaultAuthnService` takes the throttle named in `authn.throttle.service`. When the key is unset it takes the only registered throttle besides `MemoryAuthnThrottle`, which is `DbAuthnThrottle` once this package is imported.
 3. When the authn service resolves, it calls `DbAuthnThrottle.checkConfiguration(configuration)`. Without a hash key (`options.hashKey`, else `authn.audit.hashKey.secret`) it throws `InvalidOption`, unless the app env is development or test.
-4. The first `attempt`, `peek` or `succeed`, and every `purge`, call `init()`. It resolves `Configuration` from the container that resolved the throttle (`@Autoinject(Container)`) and reads `authn.throttle` once: it drops `service`, `maxRows`, `memory` and `ipv6Prefix` and deep-freezes the rest, which the `@spinajs/authn` schema has already checked. It reads `authn.audit.hashKey.secret`; when that is unset it uses a random 32-byte key of the process and logs one warning to the `authn-orm` logger.
+4. `authn.throttle` and `authn.audit.hashKey.secret` are read through `@Config`, from the configuration of the container that resolved the throttle. The flow rules and `resetAfterSeconds` are taken once, on the first `attempt`, `peek`, `succeed` or `purge`; a later change of `authn.throttle` needs a restart. Without `authn.audit.hashKey.secret` the rows are keyed with a random key of the process, and the first use logs one warning to the `authn-orm` logger.
 5. `DbAuthnThrottle.createStore({ resetAfterMs })` builds one `DbThrottleStore`, with `resetAfterMs` = `authn.throttle.resetAfterSeconds` × 1000.
 
 ### Attempt, `attempt(keys, flow, ctx)`
@@ -55,7 +55,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 
 ### Purge, `purge(now?)`
 
-1. `DbAuthnThrottle.purge(now = new Date())` calls `init()` and `DbThrottleStore.purge(nowMs)`.
+1. `DbAuthnThrottle.purge(now = new Date())` calls `DbThrottleStore.purge(nowMs)`.
 2. It selects up to 500 keys that are idle for `resetAfterMs` and delay nobody, ordered by key.
 3. It deletes those keys under the same condition and resolves with the number deleted.
 
@@ -66,7 +66,7 @@ sequenceDiagram
   participant Store as DbThrottleStore
   participant Db as authn_throttle
   Service->>Throttle: attempt(keys, 'login', ctx)
-  Throttle->>Throttle: init(), rowKey() per key
+  Throttle->>Throttle: rowKey() per key
   Throttle->>Store: attempt(flow, gates, counted, nowMs)
   Store->>Db: SELECT delaying gate rows
   alt a gate delays
@@ -119,8 +119,8 @@ authn: {
 
 | Argument | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `params` | `ThrottleParams` | unset | Fixed backoff for every flow. Checked in the constructor. With `params`, nothing is read from the configuration. Without it, the throttle needs the container DI injects: one built with `new` throws `InvalidOperation` on first use. |
-| `options.hashKey` | `string \| null` | unset | Overrides `authn.audit.hashKey.secret`. `null` or unset without a configuration: the random key of the process. |
+| `params` | `ThrottleParams` | unset | Fixed backoff for every flow. Checked in the constructor. With `params`, nothing is read from the configuration. Without it, let DI build the throttle: one built with `new` reads the configuration of the root container. |
+| `options.hashKey` | `string \| null` | unset | Overrides `authn.audit.hashKey.secret`. `null`, or unset with `params`: the random key of the process. |
 
 `new DbThrottleStore(options)` takes `DbThrottleStoreOptions`:
 
@@ -152,10 +152,9 @@ The rows live in `authn_throttle`, through the `AuthnThrottle` model. See [Model
 | Member | Visibility | Meaning |
 | --- | --- | --- |
 | `attempt(keys, flow, ctx)`, `peek(keys, flow, ctx)`, `succeed(keys, flow)` | public | The `AuthnThrottle` contract and `peek`, from `StoreAuthnThrottle`. |
-| `params` | public getter | The `ThrottleParams` in use. Throws `InvalidOption` before `init()`, unless the constructor got `params`. |
-| `init()` | public | Reads the configuration once; a failed read is retried on the next call. |
+| `params` | public getter | The constructor's `params`, else the value of `authn.throttle`. |
 | `checkConfiguration(configuration)` | public | Boot check of the hash key; see step 3 of [Selection and setup](#selection-and-setup). |
-| `rowKey(flow, key)` | public | The row id of a key. Throws `InvalidOption` before `init()`, unless the constructor got `params`. |
+| `rowKey(flow, key)` | public | The row id of a key. |
 | `purge(now?)` | public | Deletes up to 500 stale rows; resolves with the count. |
 | `createStore(options)` | protected | Builds the `DbThrottleStore`. Override to wrap or replace it. |
 | `store()`, `keyId()`, `checkKeys()`, `nowMs()`, `throttleName` | protected | `StoreAuthnThrottle` seams; see [`packages/authn/src/throttle/README.md`](../../packages/authn/src/throttle/README.md). |
