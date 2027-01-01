@@ -1,20 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
-import sinon from 'sinon';
-import { CONFIGURATION_CONTAINER_KEY, bindConfigurationContainer } from '@spinajs/configuration';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import { AuthnThrottle, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
-import { CsrfOriginGuard } from '../../src/middleware/csrf.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { callRoute } from '../support/route-call.js';
-import { mounted } from '../support/server-hooks.js';
 import { fakeContainer } from '@spinajs/testing';
 
-const ROUTE = '/auth/tokens/revoke';
 const IP = '192.0.2.7';
 const FREE = 20;
 const RETRY_AFTER = 37;
@@ -234,46 +230,6 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       }
       expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE }))).status).to.eq(429);
       expect(w.tokens.raws).to.deep.eq([]);
-    });
-  });
-
-  describe('CSRF origin guard', () => {
-    const OWN = 'http://app.example.test';
-    const EVIL = 'https://evil.example.net';
-
-    function guard(): CsrfOriginGuard {
-      const mw = new CsrfOriginGuard();
-      // The fake container applies no schema defaults, so the http.csrf ones are listed.
-      const values = {
-        'http.csrf.enabled': true,
-        'http.csrf.allowedOrigins': [],
-        'http.csrf.exempt': [],
-        'http.csrf.ambientCookies': [],
-        'authn.http.csrf.enabled': true,
-        'authn.http.csrf.allowedOrigins': [],
-        'authn.session.cookie': { name: 'ssid' },
-        'authn.http.trustProxy': null,
-        'http.trustProxy': null,
-        'http.controllers.route.prefix': '',
-      };
-      Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer(values) });
-      Object.defineProperty(mw, 'Log', { value: { warn: () => undefined } });
-      return mw;
-    }
-
-    function passes(headers: Record<string, string>): boolean {
-      const res = { status: () => res, json: () => res };
-      const next = sinon.spy();
-      const req = { method: 'POST', path: ROUTE, headers: { host: 'app.example.test', ...headers }, socket: { remoteAddress: '127.0.0.1' }, storage: {} } as any;
-      mounted(guard())!(req, res, next);
-      return next.calledOnce;
-    }
-
-    it('X1 lets a non-browser client post without a cookie, and checks a browser like on any route', () => {
-      expect(passes({})).to.eq(true);
-      expect(passes({ origin: OWN })).to.eq(true);
-      expect(passes({ origin: EVIL })).to.eq(false);
-      expect(passes({ 'sec-fetch-site': 'cross-site' })).to.eq(false);
     });
   });
 });

@@ -169,6 +169,19 @@ export function mfaEnrolmentRoutesSuite(): void {
       });
     });
 
+    // http.trustProxy stays off, so req.ip is the address of the proxy here.
+    it('behind a proxy only authn trusts, a step-up is audited with the address of the client', async () => {
+      await h.dispose!();
+      await open({ authn: { http: { trustProxy: 1 } } });
+      const u = await user();
+      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const { recoveryCodes } = await enrolled(c);
+      h.events!.clear();
+      expect((await c.stepUp(recoveryCodes[0], 'recovery')).status).to.eq(200);
+      expect(h.events!.all().map((e) => [e.type, e.ip])).to.deep.eq([['mfa.verify', '203.0.113.7'], ['session.rotate', '203.0.113.7']]);
+    });
+
     it('disables TOTP with the code of that request alone', async () => {
       const c = await login(await user());
       const { code } = await enrolled(c);
