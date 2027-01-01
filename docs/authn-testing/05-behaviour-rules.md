@@ -1,6 +1,6 @@
 # Behaviour rules
 
-The kit ships 36 behaviour rules, A01 to A38 (there is no A28 or A29). Each rule is a security or correctness promise of SpinaJS authentication, written as test cases you run with [`runAuthnBehaviour`](04-behaviour-runner.md). Each case belongs to one facet, `<rule>/<kind>`, and lists the ports it needs.
+The kit ships the behaviour rules [listed below](#the-rules). Each rule is a security or correctness promise of SpinaJS authentication, written as test cases you run with [`runAuthnBehaviour`](04-behaviour-runner.md). Each case belongs to one facet, `<rule>/<kind>`, and lists the ports it needs.
 
 The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lists the ids, `FACET_KINDS` the kinds. Case titles start with the rule id. Cases that pin a numbered security requirement carry it in the title, for example `A05 SR-05 parallel burst verifies only free attempts`.
 
@@ -24,7 +24,6 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 | The local password strategy and `PasswordService` | `A02/local`, `A03/argon2`, `A04/local`, `A11/local`, `A13/local`, `A30/local` |
 | An `MfaStep` | `A10/step`; a TOTP step also `A10/totp` |
 | The email code step and strategy | `A36/step`, `A36/local` |
-| The authn action hooks (`@spinajs/hooks`) | `A37/core`; with `AccountLinkService` also `A37/flow` |
 | Action hooks in a `PasswordService`, a `TokenService` or a `KeyRegistry` | `A38/local`, `A38/token`, `A38/keys` |
 | A `TokenService` and token strategies | `A14/token`, `A15/token`, `A16/jwt` |
 | Key registration, JWS and HTTP signatures | `A17/keys`, `A17/jws`, `A17/core`, `A18/core` |
@@ -70,7 +69,6 @@ The repository's `packages/authn-testing/README.md` lists which SpinaJS package 
 | A30 a voluntary change keeps tokens and ends other sessions | A change keeps API and agent tokens, ends other sessions (impersonations included) and rotates the current one; an admin expiry revokes tokens | `local`, `http` | `password`, `sessions`, `tokens`, `seed`, `service`, `http`, routes `login`, `passwordChange` |
 | A36 an email code is a second factor and a way to log in | A code is accepted once; five wrong codes void it; it expires after `authn.local.emailCode.ttlSeconds`; enrolment needs a verified address; a password login, challenge and code reach `aal2`, and so do a challenge and code on an active session; a code login (request, mail, login) is `aal1` with method `email-code` and fails alike for a wrong code, another login and an unknown login; an unknown or unverified login is mailed nothing | `step`, `local` | `mfa`, `seed`, `service`, `password`, `outbox`, `fakeDate` |
 | A31 CORS allows only listed origins | An empty list sends no CORS headers; a listed origin is echoed with `Vary: Origin`; origins match exactly; the config check warns on an empty list | `http`, `config` | `http`, `boot` |
-| A37 action hooks run around authn actions, narrow them and never widen them | `before` and `after` (or `failed`) run once each, in order, around `authn.login`, `authn.login.identified`, `authn.mfa.verify`, `authn.reauth`, `authn.session.start`, `authn.session.stepUp`, `authn.impersonation.start`, `authn.impersonation.stop`, `authn.link` and `authn.unlink`; a refusal gives the documented answer and audit reason `hook:<code>`; a change to a key that is not mutable does not reach the action; `authn.login` input has no identity; `authn.session.start` runs once per active session a login or an MFA completion issues (none for a pending login), stores a hook's ceiling as the `ActiveRole` and ends the session when refused; `authn.impersonation.stop` completes when refused | `core`, `flow` | `service`, `seed`, `hooks`, `events`, `spy`, `sessions`, `mfa`, `impersonation`, `guard`, `accountLinks`, `links` |
 | A38 action hooks run around the password, token and key flows, and a refusal gives the answer the flow documents | `before` and `after` (or `failed`) run once each, in order, around the password, address verification, token and key actions; a refusal or a failing hook gives the answer listed [below](#a38-answers-per-action) and changes nothing; no password, secret or token plaintext reaches a hook; a change to a key that is not mutable does not reach the action; a hook that raises a token's expiry past `authn.token.maxTtlDays` or widens its scope is refused by the token service; `revokeAllFor` runs no hook | `local`, `token`, `keys` | `password`, `seed`, `flowHooks`, `sessions`, `passwordStore`, `events`, `service`, `outbox`, `tokens`, `keys` |
 | A34 step-up raises an active session to aal2 under a new id | `reissue` raises an active session, stores `mfaAt` and keeps its data under a new id, and refuses a pending one; a route behind `MfaSatisfied` refuses `aal1` and passes the same cookie jar after `POST /auth/mfa/step-up` | `store`, `http` | `sessions`, `seed`, `mfa`, `http`, routes `login`, `mfaStepUp`, `mfaGated` |
 
@@ -109,7 +107,7 @@ The cases also pin down what hooks see:
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Rule definitions | `defineRule`, `defineCase`, `table` | the A01 to A38 rules | none | Build `AuthnRule` and `AuthnCase` values; run them with `executeCase` or `settleCase`, since `runAuthnBehaviour` runs only `AUTHN_RULES` |
+| Rule definitions | `defineRule`, `defineCase`, `table` | the rules of `RULE_IDS` | none | Build `AuthnRule` and `AuthnCase` values; run them with `executeCase` or `settleCase`, since `runAuthnBehaviour` runs only `AUTHN_RULES` |
 | Case helpers | exported from `steps` | `ALICE`, `pw`, `expectFailure`, `send`, … | none | Reuse them in your own tests; see [Test helpers](07-test-helpers.md) |
 
 ## Important behaviour

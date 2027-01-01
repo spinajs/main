@@ -139,7 +139,7 @@ See [Conformance suites](../03-conformance-suites.md#strategy-conformance) for t
 
 - **Your own session issuer, secret store, link store or throttle.** `runSessionIssuerConformance`, `runSecretStoreConformance`, `runLinkStoreConformance` and `runThrottleConformance` run the behaviour rules of those stores against a harness you return. Build a throttle from `throttleParams(ctx.config)`, since the cases set their own backoff. See [Store conformance wrappers](../03-conformance-suites.md#store-conformance-wrappers).
 - **A nonce, key, MFA or token store.** `runNonceStoreConformance(name, make)` and its siblings take a plain factory that returns an empty store. See [Direct store and service runners](../03-conformance-suites.md#direct-store-and-service-runners).
-- **The whole stack.** `runAuthnBehaviour` runs the security rules A01 to A38 against your service, HTTP layer and boot. See [Behaviour runner](../04-behaviour-runner.md).
+- **The whole stack.** `runAuthnBehaviour` runs the security rules against your service, HTTP layer and boot. See [Behaviour runner](../04-behaviour-runner.md).
 
 ## Pitfalls
 

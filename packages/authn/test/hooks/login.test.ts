@@ -190,6 +190,21 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       assert.deepStrictEqual(input.attributes, {});
     });
 
+    it('failed hooks see an error of the action, which answers invalid_credentials', async () => {
+      const recorder = new RecordingActionHook(['authn.login', 'authn.login.identified']);
+      const p = await boot([recorder]);
+      await seed(p);
+      const down = new Error('kit session store down');
+      sinon.stub(p.sessions, 'issue').rejects(down);
+      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), { status: 'failure', reason: 'invalid_credentials' });
+      assert.deepStrictEqual(
+        recorder.calls.map((c) => `${c.phase} ${c.action}`),
+        ['before authn.login', 'before authn.login.identified', 'failed authn.login.identified', 'after authn.login'],
+        'the login answers a failure, an output',
+      );
+      assert.strictEqual(recorder.calls[2].error, down);
+    });
+
     it('runs for an OIDC subject with external set', async () => {
       const recorder = new RecordingActionHook(['authn.login.identified']);
       const p = await boot([recorder]);

@@ -30,5 +30,5 @@ From `packages/hooks`, one file or one test:
 - **`ActionRefused` and `ActionHookFailed`** are mapped to answers in `packages/authn/src/hooks.ts`,
   `packages/authz/src/host/service.ts`, `packages/upload/src/http/`,
   `packages/users-http/src/services/action-refusal.ts` and `AuthnRegistrationController` of `authn-http`.
-- **`matches` and `RecordingActionHook`** are what `KitActionHooks` and `ScriptedActionHook` of `authn-testing` run on.
+- **`matches` and `RecordingActionHook`** are what `ScriptedActionHook` of `authn-testing` runs on.
 - **The schema uses `propertyNames`, not `additionalProperties: false`**, which would drop a misspelled key silently.
