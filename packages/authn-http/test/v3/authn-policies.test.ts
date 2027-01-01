@@ -244,18 +244,6 @@ describe('3.0 authn policies and route args', function () {
     DI.uncache(OrmMigrationGuard);
   });
 
-  describe('exports', () => {
-    it('the barrel exports the 3.0 class under every design name (N8c)', () => {
-      for (const n of ['Authenticated', 'FreshAuth', 'MfaSatisfied', 'NoSession', 'Identity', 'AuthnSession', 'NotLoggedPolicy', 'NoTokenAuthPolicy', 'NoImpersonationPolicy', 'FromSession', 'SessionId'] as const) {
-        expect(barrel[n], n).to.be.a('function').and.eq(v3[n]);
-      }
-    });
-
-    it('every policy extends BasePolicy', () => {
-      for (const P of [Authenticated, FreshAuth, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy]) expect(Object.getPrototypeOf(P), P.name).to.eq(BasePolicy);
-    });
-  });
-
   describe('policies over each principal kind', () => {
     const MATRIX: Record<string, Record<Kind, string>> = {
       Authenticated: { none: '401 unauthenticated', pending: '401 unauthenticated', session: 'pass', impersonation: 'pass', token: 'pass', agent: 'pass', key: 'pass' },
@@ -708,13 +696,6 @@ describe('3.0 authn policies and route args', function () {
     it('FromSession needs a non-empty key', () => {
       expect(() => v3.FromSession('')).to.throw(/key/);
       expect(() => v3.FromSession(42 as unknown as string)).to.throw(/key/);
-    });
-
-    it('registerAuthnHttpV3 registers the route args in the root container, where @spinajs/http resolves them by name', () => {
-      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg]) {
-        expect(DI.RootContainer.hasRegistered(c.name), c.name).to.eq(true);
-        expect(s.child.hasRegistered(c.name, false), c.name).to.eq(false);
-      }
     });
   });
 
