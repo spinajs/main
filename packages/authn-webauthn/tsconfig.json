@@ -33,6 +33,9 @@
       "path": "../orm/tsconfig.json"
     },
     {
+      "path": "../principal/tsconfig.json"
+    },
+    {
       "path": "../util/tsconfig.json"
     },
     {

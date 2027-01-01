@@ -1,24 +1,28 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { verifyAuthenticationResponse } from '@simplewebauthn/server';
+
+import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import type { SoftAuthenticator } from '@spinajs/authn-testing';
+import type { TestApp } from '@spinajs/testing';
 
-import { MemoryWebAuthnChallengeStore } from '../src/challenge.js';
+import { WebAuthnChallengeStore } from '../src/challenge.js';
 import type { WebAuthnChallenge } from '../src/challenge.js';
-import { MemoryWebAuthnCredentialStore } from '../src/store/index.js';
-import { PasskeyStrategy } from '../src/strategy/index.js';
-import { ALICE, BOB, FIXED_CHALLENGE, ORIGIN, RP_ID, START, authenticator, webauthnOptions } from './support/fixtures.js';
-
+import { WebAuthnCredentialStore } from '../src/contracts.js';
+import { WebAuthnCeremonyService } from '../src/service/index.js';
+import '../src/strategy/index.js';
+import { webauthnApp } from './support/app.js';
+import { ALICE, BOB, FIXED_CHALLENGE, ORIGIN, RP_ID, START, authenticator } from './support/fixtures.js';
 
 describe('PasskeyStrategy', function () {
   this.timeout(30000);
+  let app: TestApp;
   let clock: FakeClock;
-  let credentials: MemoryWebAuthnCredentialStore;
-  let challenges: MemoryWebAuthnChallengeStore;
+  let credentials: WebAuthnCredentialStore;
+  let challenges: WebAuthnChallengeStore;
   let verifierCalls: number;
-  let strategy: PasskeyStrategy;
+  let strategy: AuthenticationStrategy;
   let alice: SoftAuthenticator;
   let serial: number;
 
@@ -42,27 +46,27 @@ describe('PasskeyStrategy', function () {
     return { kind: 'webauthn', challengeId: c.id, response: key.get({ challenge: c.challenge, rpId: RP_ID }, over.origin ?? ORIGIN, { uv: over.uv }) };
   }
 
-  beforeEach(() => {
-    clock = new FakeClock(START);
-    clock.install();
-    credentials = new MemoryWebAuthnCredentialStore();
-    challenges = new MemoryWebAuthnChallengeStore();
+  beforeEach(async () => {
     verifierCalls = 0;
     serial = 0;
-    strategy = new PasskeyStrategy({
-      credentials,
-      challenges,
-      options: webauthnOptions(),
-      verifier: async (o) => {
+    class CountingCeremonyService extends WebAuthnCeremonyService {
+      protected override checkAssertion(...args: Parameters<WebAuthnCeremonyService['checkAssertion']>) {
         verifierCalls++;
-        return verifyAuthenticationResponse(o);
-      },
-    });
+        return super.checkAssertion(...args);
+      }
+    }
+    app = await webauthnApp({}, (container) => container.register(CountingCeremonyService).as(WebAuthnCeremonyService));
+    credentials = await app.resolve(WebAuthnCredentialStore);
+    challenges = await app.resolve(WebAuthnChallengeStore);
+    strategy = await app.resolve(AuthenticationStrategy);
+    clock = new FakeClock(START);
+    clock.install();
     alice = authenticator('alice');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await app.dispose();
   });
 
   it('is the interactive passkey strategy for webauthn credentials', () => {
