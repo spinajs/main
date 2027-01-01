@@ -99,7 +99,7 @@ sequenceDiagram
 | `authn.throttle.reauth.account` | `BackoffParams` | `{ free: 3, baseDelayMs: 1000, maxDelayMs: 300000 }` | as above | `reauth` flow, account key. The flow has no IP key. |
 | `authn.throttle.resetAfterSeconds` | `number` | `86400` | integer ≥ 1 | A key with no counted attempt for this long, and no running delay, counts as zero and may be purged. |
 | `authn.throttle.global` | `BackoffParams \| null` | `null` | `null` or a backoff | One gate shared by every caller, per flow. Off by default. |
-| `authn.throttle.maxRows`, `authn.throttle.memory.*` | | | | Read by `MemoryAuthnThrottle` only; `DbAuthnThrottle` ignores them. |
+| `authn.throttle.maxRows` | | | | Read by `MemoryAuthnThrottle` only; `DbAuthnThrottle` ignores it. |
 | `authn.audit.hashKey.secret` | `string \| null` | unset | a secret reference, at least 32 characters | HMAC key of the row ids. Unset: a random key per process, refused at boot outside development and test. |
 
 ```ts

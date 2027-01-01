@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { AsyncService, Autoinject, DI, NewInstance, Singleton } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { ALICE, BOB, CAROL, DAVE, DEFAULT_THROTTLE, FakeClock, IP_A, IP_B, attackerIp, backoffSchedule, burst, expectAllowed, expectRefused, pwKeys, runThrottleConformance, throttleParams, walkBackoff } from '@spinajs/authn-testing';
 import type { ThrottleParams as KitParams } from '@spinajs/authn-testing';
 
-import type { KeyedBackoffOptions } from '@spinajs/util';
+import type { KeyedBackoff } from '@spinajs/util';
 
-import { AuthnThrottle, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS, FlowLimiter, MemoryAuthnThrottle, backoffDelayMs } from '../../src/index.js';
+import { AuthnThrottle, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, backoffDelayMs } from '../../src/index.js';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
 import { UncheckedConfiguration, configuredChild, pinConfiguration, violationPaths } from '../behaviour/harness.js';
 import { Lockout } from '../mutation/throttle-mutants.js';
@@ -34,10 +34,7 @@ class Probe extends MemoryAuthnThrottle {
     for (const f of FLOWS) this.limiter(f);
     return this;
   }
-  limiterOf(flow: ThrottleFlow): FlowLimiter {
-    return this.limiter(flow);
-  }
-  protected limiter(flow: ThrottleFlow): FlowLimiter {
+  protected limiter(flow: ThrottleFlow): KeyedBackoff {
     const l = super.limiter(flow);
     if (!this.sweeping) l.sweep = () => undefined;
     return l;
@@ -661,27 +658,6 @@ describe('MemoryAuthnThrottle', function () {
       assert.strictEqual((await bootWith({ maxRows: 5000 })).maxRows, 5000);
     });
 
-    it('refuses a full table with nothing to wait for during authn.throttle.memory.fullRetrySeconds', async () => {
-      const t = await bootWith({ maxRows: 4, memory: { fullRetrySeconds: 7 } });
-      const five: ThrottleKey[] = ['a', 'b', 'c', 'd', 'e'].map((value) => ({ kind: 'account', value }));
-      expectRefused(await t.attempt(five, 'login', ctx()), 7);
-    });
-
-    it('holds off a rescan of a nearly full table for authn.throttle.memory.holdOffMs', async () => {
-      const long = { free: 1, baseDelayMs: 600_000, maxDelayMs: 600_000 };
-      const t = await bootWith({ maxRows: 1000, login: { account: long }, memory: { holdOffMs: 5000 } });
-      const acct = (value: string): ThrottleKey[] => [{ kind: 'account', value }];
-      for (let i = 0; i < 995; i++) expectAllowed(await t.attempt(acct(`held${i}`), 'login', ctx()));
-      for (let i = 0; i < 5; i++) expectAllowed(await t.attempt([{ kind: 'ip', value: `idle${i}` }], 'login', ctx()));
-      for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(acct(`new${i}`), 'login', ctx()), `new ${i + 1}`);
-      expectRefused(await t.attempt(acct('new5'), 'login', ctx()), 5, 'refused without a rescan');
-    });
-
-    it('keeps authn.throttle.memory out of the limits', async () => {
-      const t = await bootWith({ memory: { sweepBatch: 2 } });
-      assert.deepStrictEqual(t.params, DEFAULT_THROTTLE_PARAMS);
-    });
-
     it('reads the configuration once, on first use: the tables assume fixed limits', async () => {
       const child = await configuredChild({ authn: { throttle: { maxRows: 5000 } } });
       kids.push(child);
@@ -766,10 +742,7 @@ describe('MemoryAuthnThrottle', function () {
       ['a maxRows below 4', { maxRows: 3 }, 'authn.throttle.maxRows'],
       ['a maxRows above 16,000,000', { maxRows: 16_000_001 }, 'authn.throttle.maxRows'],
       ['a fractional maxRows', { maxRows: 1.5 }, 'authn.throttle.maxRows'],
-      ['an unknown memory key', { memory: { sweep: 1 } }, 'authn.throttle.memory.sweep'],
-      ['a zero sweepBatch', { memory: { sweepBatch: 0 } }, 'authn.throttle.memory.sweepBatch'],
-      ['a zero fullRetrySeconds', { memory: { fullRetrySeconds: 0 } }, 'authn.throttle.memory.fullRetrySeconds'],
-      ['a negative holdOffMs', { memory: { holdOffMs: -1 } }, 'authn.throttle.memory.holdOffMs'],
+      ['the removed memory section', { memory: { sweepBatch: 8 } }, 'authn.throttle.memory'],
     ];
     for (const [what, bad, path] of refused) {
       it(`fails boot on ${what}, naming ${path}`, async () => {
@@ -788,158 +761,6 @@ describe('MemoryAuthnThrottle', function () {
         assert.deepStrictEqual(throttle.mfa.ip, { ...DEFAULT_THROTTLE_PARAMS.mfa.ip, maxDelayMs: 60000 });
       });
     }
-  });
-
-  describe('limiters', () => {
-    class Recording extends FlowLimiter {
-      static made: Recording[] = [];
-      readonly batches: (number | undefined)[] = [];
-      constructor(
-        flow: ThrottleFlow,
-        readonly options: KeyedBackoffOptions,
-      ) {
-        super(flow, options);
-        Recording.made.push(this);
-      }
-      sweep(nowMs: number, batch?: number): void {
-        this.batches.push(batch);
-        super.sweep(nowMs, batch);
-      }
-    }
-
-    const kids: IContainer[] = [];
-    const made = (flow: ThrottleFlow): Recording => Recording.made.find((l) => l.flow === flow)!;
-    const tuning = (o: KeyedBackoffOptions) => ({ maxRows: o.maxRows, resetAfterMs: o.resetAfterMs, sweepBatch: o.sweepBatch, fullRetryMs: o.fullRetryMs, holdOffMs: o.holdOffMs });
-
-    before(() => DI.register(Recording).as(FlowLimiter));
-    beforeEach(() => (Recording.made = []));
-    afterEach(async () => {
-      for (const c of kids.splice(0)) await c.dispose();
-    });
-    after(() => DI.unregister(Recording));
-
-    it('resolves the registered FlowLimiter once per flow, every flow on the first use of any', async () => {
-      const t = new Probe(DEFAULT_THROTTLE);
-      assert.strictEqual(Recording.made.length, 0, 'no limiter before the first attempt');
-      expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx()));
-      assert.deepStrictEqual(
-        Recording.made.map((l) => l.flow),
-        FLOWS,
-      );
-      for (const user of [ALICE, BOB]) for (const f of FLOWS) expectAllowed(await t.attempt(pwKeys(user.login, IP_A), f, ctx()));
-      assert.strictEqual(Recording.made.length, FLOWS.length);
-      for (const f of FLOWS) assert.strictEqual(t.limiterOf(f), made(f));
-      assert.strictEqual(made('login').size, 5, 'two accounts, one ip, two account-ip rows');
-    });
-
-    it('builds each limiter from authn.throttle and authn.throttle.memory', async () => {
-      const child = await configuredChild({ authn: { throttle: { maxRows: 500, resetAfterSeconds: 600, memory: { sweepBatch: 12, fullRetrySeconds: 7, holdOffMs: 250 } } } });
-      kids.push(child);
-      const t = pinConfiguration(new MemoryAuthnThrottle(), child);
-      await t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx());
-      assert.deepStrictEqual(tuning(made('mfa').options), { maxRows: 500, resetAfterMs: 600_000, sweepBatch: 12, fullRetryMs: 7000, holdOffMs: 250 });
-    });
-
-    it('builds the limiters of explicit params with the schema defaults of authn.throttle.memory', async () => {
-      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE, { maxRows: 50 });
-      await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx());
-      assert.deepStrictEqual(tuning(made('login').options), { maxRows: 50, resetAfterMs: DEFAULT_THROTTLE.resetAfterSeconds * 1000, sweepBatch: 8, fullRetryMs: 60_000, holdOffMs: 1000 });
-    });
-
-    it("sweeps the attempt's flow with a full batch and every other flow with a quarter", async () => {
-      const child = await configuredChild({ authn: { throttle: { memory: { sweepBatch: 12 } } } });
-      kids.push(child);
-      const t = pinConfiguration(new MemoryAuthnThrottle(), child);
-      for (const f of ['mfa', 'reset'] as const) await t.attempt(pwKeys(ALICE.login, IP_A), f, ctx());
-      for (const l of Recording.made) l.batches.length = 0;
-      await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx());
-      // undefined: the limiter's own sweepBatch.
-      assert.deepStrictEqual(made('login').batches, [undefined]);
-      assert.deepStrictEqual(made('mfa').batches, [3]);
-      assert.deepStrictEqual(made('reset').batches, [3]);
-    });
-  });
-
-  describe('limiter lifetime', () => {
-    class Dep {}
-    class AsyncDep extends AsyncService {}
-
-    @Singleton()
-    class SharedLimiter extends FlowLimiter {
-      @Autoinject(Dep)
-      dep: Dep;
-    }
-
-    class InheritingLimiter extends FlowLimiter {
-      @Autoinject(Dep)
-      dep: Dep;
-    }
-
-    @NewInstance()
-    class OwnLimiter extends FlowLimiter {
-      @Autoinject(Dep)
-      dep: Dep;
-    }
-
-    @NewInstance()
-    class AsyncLimiter extends FlowLimiter {
-      @Autoinject(AsyncDep)
-      dep: AsyncDep;
-    }
-
-    async function withLimiter<T>(type: typeof FlowLimiter, run: () => Promise<T>): Promise<T> {
-      DI.register(type).as(FlowLimiter);
-      try {
-        return await run();
-      } finally {
-        DI.unregister(type);
-        DI.uncache(type);
-        DI.uncache(FlowLimiter);
-      }
-    }
-
-    const refusesShared = (e: unknown) => e instanceof InvalidOperation && e.message.includes('SharedLimiter') && e.message.includes('@NewInstance()');
-
-    it('fails closed at the first attempt when DI hands every flow one instance of a subclass', () =>
-      withLimiter(SharedLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
-        await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()), refusesShared);
-        await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx()), refusesShared, 'and keeps failing');
-        await assert.rejects(t.peek(pwKeys(ALICE.login, IP_A), 'login', ctx()), refusesShared);
-        for (let i = 0; i < 3; i++) await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()), refusesShared, 'every retry of one flow');
-      }));
-
-    it('gives a subclass that only adds @Autoinject its own instance per flow: it inherits @NewInstance()', () =>
-      withLimiter(InheritingLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
-        expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()));
-        const limiters = FLOWS.map((f) => t.limiterOf(f));
-        assert.strictEqual(new Set(limiters).size, FLOWS.length);
-        for (const [i, f] of FLOWS.entries()) {
-          assert.ok(limiters[i] instanceof InheritingLimiter);
-          assert.strictEqual(limiters[i].flow, f);
-          assert.ok((limiters[i] as InheritingLimiter).dep instanceof Dep);
-        }
-      }));
-
-    it('gives a subclass that re-declares @NewInstance() its own instance per flow, dependencies injected', () =>
-      withLimiter(OwnLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
-        expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()));
-        const limiters = FLOWS.map((f) => t.limiterOf(f));
-        assert.strictEqual(new Set(limiters).size, FLOWS.length);
-        for (const [i, f] of FLOWS.entries()) {
-          assert.ok(limiters[i] instanceof OwnLimiter);
-          assert.strictEqual(limiters[i].flow, f);
-          assert.ok((limiters[i] as OwnLimiter).dep instanceof Dep);
-        }
-      }));
-
-    it('fails closed when DI resolves the limiter asynchronously', () =>
-      withLimiter(AsyncLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
-        await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()), (e: unknown) => e instanceof InvalidOperation && e.message.includes('not a FlowLimiter'));
-      }));
   });
 
   describe('DI', () => {

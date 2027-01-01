@@ -38,7 +38,7 @@ A Redis store maps cleanly onto the contract: one hash per row (`attempts`, `las
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `ThrottleStore` | Interface; not registered by util. Pass an instance as `ThrottleOptions.store`; share one per process, eg. as a DI value | `MemoryThrottleStore` | `DbThrottleStore` (`@spinajs/authn-orm`) | Implement `attempt`, `peek` and `succeed` per the contract |
-| `MemoryThrottleStore` table per flow | `MemoryThrottleStoreOptions.limiter(flow, options)`; called once per flow on the first call for any flow | `new KeyedBackoff(options)` | A `KeyedBackoff` subclass, eg. authn's `FlowLimiter` | Return a **new** `KeyedBackoff` (or subclass) per flow |
+| `MemoryThrottleStore` table per flow | `MemoryThrottleStoreOptions.limiter(flow, options)`; called once per flow on the first call for any flow | `new KeyedBackoff(options)` | A `KeyedBackoff` subclass | Return a **new** `KeyedBackoff` (or subclass) per flow |
 | `MemoryThrottleStore` | Class, built with `new` | | | Subclass and override `attempt`, `peek`, `succeed`, calling `super` |
 
 ### Custom store over a shared key-value service

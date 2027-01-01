@@ -66,9 +66,6 @@ A login to your own account cannot clear failures spent on other accounts.
 | `authn.throttle.global` | `BackoffParams \| null` | `null` | as above | One key for all logins. Off by default: one attacker could slow every login |
 | `authn.throttle.maxRows` | `integer` | `1000000` | 4 to 16000000 | Rows a `MemoryAuthnThrottle` keeps per flow; memory grows with 4 × `maxRows` |
 | `authn.throttle.ipv6Prefix` | `integer` | unset: `http.throttle.ipv6Prefix`, else `64` | 16 to 128 | Prefix length that IPv6 clients are grouped by in every throttle `ip` key. Set to another value than `http.throttle.ipv6Prefix`, the boot warns: authn and the http limiters would count different networks. |
-| `authn.throttle.memory.sweepBatch` | `integer` | `8` | 1 to 1000 | Expired rows `MemoryAuthnThrottle` checks per attempt |
-| `authn.throttle.memory.fullRetrySeconds` | `integer` | `60` | 1 to 3600 | `Retry-After` of a full table with no delay to wait for |
-| `authn.throttle.memory.holdOffMs` | `integer` | `1000` | 0 to 60000 | Pause before the next scan of a nearly full table |
 
 A field you leave out of a key keeps its default: `login: { ip: { free: 50 } }` changes `free` alone. `authn.throttle.global` and `authn.throttle.reauth.ip` have no defaults: set all three fields.
 
@@ -83,14 +80,13 @@ authn: {
 }
 ```
 
-An unknown key under `authn.throttle` or `authn.throttle.memory` fails the boot. So does a `baseDelayMs` of `0`, `null` or `false`, which would switch the delay off; to allow more attempts without a wait, raise `free`. `MemoryAuthnThrottle` reads the configuration once, at first use.
+An unknown key under `authn.throttle` fails the boot. So does a `baseDelayMs` of `0`, `null` or `false`, which would switch the delay off; to allow more attempts without a wait, raise `free`. `MemoryAuthnThrottle` reads the configuration once, at first use.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `AuthnThrottle` | `AuthnThrottle`, named by `authn.throttle.service` or picked | `MemoryAuthnThrottle` (root singleton) | `DbAuthnThrottle` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | Extend `StoreAuthnThrottle`, register with `@Injectable(AuthnThrottle)` and name it |
-| `FlowLimiter` | Class token, new instance per flow | `FlowLimiter` | Your subclass | Register a subclass as `FlowLimiter` to replace the table of every flow of `MemoryAuthnThrottle` |
 | `PeekableThrottle` | Interface | `StoreAuthnThrottle.peek` | | Implement `peek` on your own `AuthnThrottle`; answer `clean: false` when unsure, since a `clean: true` skips `succeed` |
 
 ### Choosing the throttle
@@ -145,7 +141,7 @@ export class RedisAuthnThrottle extends StoreAuthnThrottle {
   protected Stores: RedisThrottleStores;
 
   protected get params(): ThrottleParams {
-    const { service: _service, maxRows: _maxRows, memory: _memory, ...params } = this.Throttle;
+    const { service: _service, maxRows: _maxRows, ...params } = this.Throttle;
     return params;
   }
 
@@ -183,25 +179,6 @@ Register a throttle as a class, not a factory: a factory is called once per cont
 - Set `http.trustProxy` or `authn.http.trustProxy` behind a proxy, not both. Without it every client has the proxy's address and shares one `ip` key. With `@spinajs/authn-http`, `authn.http.trustProxy` also feeds http's `RealIp`, so the authn keys and `@RateLimit` see the same client ([Client IP](../http/17-client-ip-and-trust-proxy.md#one-client-address-with-authn)).
 - Set the IPv6 prefix once, in `http.throttle.ipv6Prefix`; authn falls back to it.
 - Leave `authn.throttle.global` off unless you accept that one attacker can slow every login.
-
-## Patterns and antipatterns
-
-```ts
-// Don't: a FlowLimiter subclass with @Autoinject and no @NewInstance becomes a singleton; one table serves every flow
-@Injectable(FlowLimiter)
-class MeteredLimiter extends FlowLimiter {
-  @Autoinject(Metrics) protected Metrics: Metrics;
-}
-
-// Do: declare @NewInstance() again on a subclass with any DI decorator
-@NewInstance()
-@Injectable(FlowLimiter)
-class MeteredLimiter extends FlowLimiter {
-  @Autoinject(Metrics) protected Metrics: Metrics;
-}
-```
-
-`MemoryAuthnThrottle` checks what DI returns for each flow and fails with `InvalidOperation` on a shared instance, an instance of another flow, or anything but a `FlowLimiter`.
 
 ## Related
 
