@@ -102,7 +102,7 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 
 | Lane | Facets it claims |
 |---|---|
-| N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core, A24/boot |
+| N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core |
 | N2 | A07/store, A08/store, A09/store |
 | N3 | A02/local, A03/argon2, A04/local, A11/local, A30/local (A13/local first runs in N8b) |
 | N4 | A05/store, A06/store, A11/store, A19/store |
@@ -138,7 +138,6 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 | A16 JIT | the kit sets only `authn.linking.jit` for JWT subjects; `authn.jwt.issuers` has no per-issuer switch | N6: confirm |
 | Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy, A16 only the JWT one | N1, N6: first-listed-wins or unique kinds |
 | `impersonation.requireMfa` | no defined meaning; every A20 case pins it true and uses an aal2 admin session | N1, N8a |
-| A24 secret-storing step | how boot learns that an MFA step stores secrets (A24 `mfaStep: 'secret-storing'`) | N1 |
 | A25 ports | needs `actors.admin`, `targetGuard`, `tokens` and `outbox` in the harness; who enforces the target rule is design §12 #5 | N8b |
 | B5 http paths | A27 and A30 http rows need route builders `passwordChange`, `passwordReset`, `login`, and an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
 | A27 JIT default | "unlinked subject fails with JIT off" sets no config (§22.5 default is off); a lane whose default is on fails it | N10 |
@@ -147,7 +146,7 @@ Per lane, today:
 
 | Lane | Runs today | Gaps |
 |---|---|---|
-| N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23, A24 | add A20; `BootPort` needs `start` and `checkConfig` |
+| N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23 | add A20 |
 | N2 | A07/A08/A09 store via `runSessionIssuerConformance` | none |
 | N3 | A02/local, A03, A04, A11/local, A30/local (service from the fakes above) | A13/local not in its list |
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |

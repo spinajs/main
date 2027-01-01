@@ -24,7 +24,7 @@ const attributed = (kind: string, interactive: boolean): FakeStrategy =>
 
 async function coreHarness(ctx: HarnessContext): Promise<Harness> {
   const unsupported = Object.keys(ctx.config.authn ?? {}).filter((k) => k !== 'throttle' && k !== 'session');
-  if (ctx.config.env || ctx.config.http || unsupported.length > 0) {
+  if (ctx.config.env || unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported.map((k) => `authn.${k}`));
   }
   const identities = new FakeIdentityStore();

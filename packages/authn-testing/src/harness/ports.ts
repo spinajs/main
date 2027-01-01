@@ -1,7 +1,6 @@
 import type { KeyObject } from 'node:crypto';
 import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
 import type { PrincipalOfCall } from '../fakes/principals.js';
-import type { ConfigOverrides, AppEnv } from './config.js';
 import type { HttpPort, HttpRoutes } from './http.js';
 
 export type StatusFlags = Partial<Omit<IdentityStatus, 'exists'>>;
@@ -228,31 +227,15 @@ export interface IdentityMetaPort {
   set(id: IdentityRef, key: string, value: unknown): Promise<{ ok: boolean }>;
 }
 
-/** 'public' exists only for the cookie secret: the shipped `http.cookie.secret` default. Pepper and MFA key ship null, so they have no public value. */
 export interface BootSpec {
-  readonly env?: AppEnv;
-  readonly config?: ConfigOverrides;
-  readonly strategies?: readonly { readonly name: string; readonly service: string; readonly instance?: AuthenticationStrategy; readonly listed: boolean }[];
-  readonly secrets?: { readonly cookie?: 'strong' | 'public' | 'missing'; readonly pepper?: 'strong' | 'off'; readonly mfaKey?: 'strong' | 'missing' };
-  /** 'secret-storing': one MFA step that stores secrets is configured (the lane's TOTP step, or a fake declaring it stores secrets); 'none': no such step. Default 'none'. */
-  readonly mfaStep?: 'secret-storing' | 'none';
-  /** 'memory': the app keeps its sessions in process memory (MemorySessionStore); 'durable': in a shared store. Default 'durable'. */
-  readonly sessionStore?: 'memory' | 'durable';
+  readonly strategies: readonly { readonly name: string; readonly service: string; readonly instance?: AuthenticationStrategy; readonly listed: boolean }[];
 }
 
 export type BootResult = { readonly ok: true; readonly service: AuthnService; dispose(): Promise<void> } | { readonly ok: false; readonly error: unknown };
 
-export interface CheckFinding {
-  readonly topic: 'strategies' | 'secrets' | 'proxy' | 'cors' | (string & {});
-  readonly level: 'error' | 'warning';
-  readonly message: string;
-}
-
 export interface BootPort {
-  /** A fresh app boot: registers `instance` under `service` when given (else the lane's own class of that name), lists `listed` ones in authn.strategies, applies env, secrets ('strong': a random 32-byte value; 'public': the shipped default; 'missing': unset; 'off': explicitly null) and mfaStep. */
+  /** A fresh app boot: registers `instance` under `service` when given (else the lane's own class of that name) and lists `listed` ones in authn.strategies. */
   start(spec: BootSpec): Promise<BootResult>;
-  /** authn:check-config against that configuration, mapped to topics. */
-  checkConfig(spec: BootSpec): Promise<readonly CheckFinding[]>;
 }
 
 export interface ActorsPort {
