@@ -2,6 +2,7 @@ import { companionHeader, manifestHashCheck } from './companion.js';
 import type { ClientModel } from './model.js';
 import type { GeneratorDiagnostic } from './zod/diagnostics.js';
 import { clientPath } from './path.js';
+import type { RouteModel } from './routes.js';
 import { literal, propertyKey } from './ts-type.js';
 
 export interface MswEmitResult {
@@ -71,6 +72,24 @@ function paramsType(expressPath: string): string {
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const member = (name: string, optional: boolean): string => `${optional ? '?' : ''}${IDENTIFIER.test(name) ? '.' + name : (optional ? '.' : '') + '[' + literal(name) + ']'}`;
 
+const PAGE_REPLY = [
+  '/** The reply of a `@Paged()` list: the rows as the body, the total or the next cursor in a header. `param` is the query parameter that takes the cursor. */',
+  "export function pageReply<T extends JsonBodyType>(page: { items: T; total?: number; next?: string | null }, param = 'after'): HttpResponse<T> {",
+  '  const headers = new Headers();',
+  "  if (page.total !== undefined) headers.set('X-Total-Count', String(page.total));",
+  "  if (typeof page.next === 'string') headers.set('Link', `<?${new URLSearchParams({ [param]: page.next })}>; rel=\"next\"`);",
+  '  return HttpResponse.json(page.items, { headers });',
+  '}',
+  '',
+];
+
+function mockReply({ returns, headerPage }: RouteModel, ids: string): string {
+  if (returns === 'void') return '() => new HttpResponse(null, { status: 204 })';
+  const data = `(await mocked(${ids})) as Reply<${ids}>`;
+  if (!headerPage) return `async () => HttpResponse.json(${data})`;
+  return `async () => pageReply(${data}${headerPage.kind === 'cursor' ? `, ${literal(headerPage.param)}` : ''})`;
+}
+
 /**
  * Prints `client.msw.ts`: one MSW handler per route, answering with the mock data of `client.mocks.ts`.
  * `msw` is imported here and nowhere else.
@@ -93,12 +112,12 @@ export function emitMsw(model: ClientModel, clientModule = './client.js', mocksM
         continue;
       }
       const params = paramsType(route.fullPath);
-      const resolver = `HttpResponseResolver<${params}, DefaultBodyType, Reply<${ids}>>`;
+      const body = `Reply<${ids}>${route.headerPage ? "['items']" : ''}`;
+      const resolver = `HttpResponseResolver<${params}, DefaultBodyType, ${body}>`;
       members.push(`    ${propertyKey(route.name)}?: ${resolver};`);
-      const fallback = route.returns === 'void' ? '() => new HttpResponse(null, { status: 204 })' : `async () => HttpResponse.json((await mocked(${ids})) as Reply<${ids}>)`;
-      const access = `overrides${member(controller.key, false)}${member(route.name, true)} ?? (${fallback})`;
+      const access = `overrides${member(controller.key, false)}${member(route.name, true)} ?? (${mockReply(route, ids)})`;
       for (const path of paths) {
-        handlers.push(`    http.${route.method}<${params}, DefaultBodyType, Reply<${ids}>>(base + ${literal(path)}, ${access}),`);
+        handlers.push(`    http.${route.method}<${params}, DefaultBodyType, ${body}>(base + ${literal(path)}, ${access}),`);
       }
     }
     if (members.length > 0) overrides.push(`  ${propertyKey(controller.key)}?: {\n${members.join('\n')}\n  };`);
@@ -128,6 +147,7 @@ export function emitMsw(model: ClientModel, clientModule = './client.js', mocksM
     '  return fake[controller][handler]();',
     '}',
     '',
+    ...(model.controllers.some((c) => c.routes.some((r) => r.headerPage)) ? PAGE_REPLY : []),
     'export function createAppHandlers(baseUrl: string, overrides: AppHandlerOverrides = {}): RequestHandler[] {',
     "  const base = baseUrl.replace(/\\/+$/, '');",
     handlers.length > 0 ? `  return [\n${handlers.join('\n')}\n  ];` : '  void overrides;\n  void base;\n  return [];',
