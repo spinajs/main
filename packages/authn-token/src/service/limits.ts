@@ -1,4 +1,4 @@
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -99,7 +99,7 @@ function parseRoles(roles: unknown): string[] | undefined | null {
  * What a token may be given: its name, kind, roles, scope and expiry. Callers and hooks can bypass the types, so every
  * field is checked as unknown.
  */
-@Injectable()
+@PerChildInstance()
 export class TokenLimits {
   @Config('authn.token.maxTtlDays')
   protected MaxTtlDays: number;

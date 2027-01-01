@@ -10,8 +10,7 @@ From this directory, no server needed (in-memory sqlite):
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/v3/<file>.test.ts --grep "<name>" --bail`
 
 - `bootV3Db()` (`test/v3/db.ts`) gives the migrated database, `tokenServiceOver()` (`test/v3/services.ts`) a service
-  built by DI over doubles. Register a new double in that child container, and a new service that injects one too: DI
-  builds a class in the container that registered it.
+  built by DI over doubles. Register a new double in that child container.
 - A test that bans or changes an owner publishes `identityTag(owner)` on the `MessageBus`; else `validate()` answers from
   cache.
 
@@ -23,16 +22,16 @@ From this directory, no server needed (in-memory sqlite):
   A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
   The own evictions stay although the bus delivers the tag here too: it waits for its members first, and rejects once
   it is disposed ("refuses the token here ...").
-- **`cache.mark()` comes before the rows are read** in `TokenValidator`, or a revocation that overtakes the read is lost ("keeps no result
-  of a validation that a revoke overtook").
+- **`cache.mark()` comes before the rows are read** in `TokenValidator`, or a revocation that overtakes the read is lost
+  ("keeps no result of a validation that a revoke overtook").
 - **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the
   `WHERE`, and a rotation also names the old hash, so of two at once one caller gets a secret that works ("of two
   rotations racing for one token").
 - **What a hook returns is checked like input.** Hooks work on copies, may only narrow, and get no plaintext
   (`test/hooks.test.ts`). `now` and the owner are never read from them.
 - **A stored row is not trusted.** An unknown key in `Scope`, an unknown `Kind` or `Tenant`, an empty `ExpiresAt`, or
-  roles on an agent token refuse the token. A new scope key goes into `SCOPE_KEYS`
-  (`src/scope.ts`) too, or its tokens are refused.
+  roles on an agent token refuse the token. A new scope key goes into `SCOPE_KEYS` (`src/scope.ts`) too, or its tokens
+  are refused.
 - **A role name holds no comma**: `Roles` is one comma-joined column, and a comma would add a second role.
 - **`list`, `rotate`, `update` and `revoke` filter by the tenant scope of the call**; `revokeAllFor`, `revokeById` and
   `revokeByPlaintext` never do, so a password reset ends the tokens of every tenant.
@@ -58,8 +57,8 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`, `fail` in `CreateToken`;
-the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
+`ambientTenant` in `tenant.ts`, `fail` in `CreateToken`; the counter and the eviction in `TokenValidationCache`, which
+`authn-keys` has too.
 
 `affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,
 and a revocation that worked would read as "not found" and leave the token in the cache.

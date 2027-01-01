@@ -46,9 +46,6 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   }
   const hooks = doubles.hooks ?? (await kitHooks([]));
   child.register(() => hooks).as(Hooks);
-  // Registered in the child too: DI builds a type in the container that registered it.
-  child.register(TokenLimits).as(TokenLimits);
-  child.register(TokenValidator).as(TokenValidator);
   child.register(type).as(type);
   return (await child.resolve(type)) as T;
 }
