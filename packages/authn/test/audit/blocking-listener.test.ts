@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import sinon from 'sinon';
 import { FakeStrategy, fakeHash } from '@spinajs/authn-testing';
+import { TimeoutRejectedException } from '@spinajs/util';
 
-import type { IContainer } from '@spinajs/di';
-
-import { AuthnAudit, AuthnEventListener, AuthnImpersonationService, AuthnListenerFailed } from '../../src/index.js';
+import { AuthnEventListener, AuthnImpersonationService, AuthnListenerFailed } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, Credentials, IdentityRef, SessionHandle, StrategyOutcome } from '../../src/index.js';
-import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 import { useRecordedLog } from '../support/recorded-log.js';
+import { useAudited } from './audited.js';
 
 const AT = new Date('2026-11-16T10:00:00Z');
 const OWNER: IdentityRef = { type: 'user', id: 'owner-blocking' };
@@ -18,11 +17,9 @@ const WRONG: Credentials = { kind: 'password', login: 'owner-blocking@example.te
 
 const event = (outcome: AuthnEvent['outcome']): AuthnEvent => ({ type: 'login', at: AT, outcome, identity: OWNER });
 const ctx = (): AuthnContext => ({ now: AT, ip: '192.0.2.46', purpose: 'login' });
-const failureOf = (work: Promise<unknown>): Promise<unknown> =>
-  work.then(
-    () => undefined,
-    (err: unknown) => err,
-  );
+
+/** What an operation rejects with when a blocking listener did not take its event. */
+const STOPPED = { status: 503, code: 'authn_listener_failed' };
 
 /** A listener that can be made to fail, blocking or not. */
 class Gate extends AuthnEventListener {
@@ -69,35 +66,20 @@ describe('blocking listeners', function () {
   this.timeout(30000);
 
   const logged = useRecordedLog();
+  const start = useAudited();
 
-  let parts: CoreParts | undefined;
-
-  afterEach(async () => {
-    sinon.restore();
-    await parts?.dispose();
-    parts = undefined;
-  });
-
-  /** The real service over one interactive strategy that accepts the password `right`, with `gate` registered. */
-  async function boot(gate: Gate, observer?: Gate): Promise<CoreParts> {
+  /** The real service over one interactive strategy that accepts the password `right`, with `listeners` registered. */
+  async function boot(...listeners: Gate[]): Promise<CoreParts> {
     const verify = (c: Credentials): StrategyOutcome => ((c as { password?: unknown }).password === 'right' ? { ok: true, identity: OWNER, method: 'password' } : { ok: false, reason: 'invalid_credentials' });
     const strategy = new FakeStrategy({ name: 'kit-form', kinds: ['password'], interactive: true, keys: () => [{ kind: 'account', value: 'acct-blocking' }], verify });
-    const register = (c: IContainer): void => {
-      bind(c, AuthnEventListener, 'Gate', gate);
-      if (observer) bind(c, AuthnEventListener, 'Observer', observer);
-    };
-    parts = await buildCore({}, { strategies: [{ name: 'kit-form', service: 'Svc_form', instance: strategy, listed: true }], register });
+    const parts = await start(listeners, { strategies: [{ name: 'kit-form', service: 'Svc_form', instance: strategy, listed: true }] });
     parts.identities.add({ id: OWNER.id, login: 'owner-blocking@example.test' });
     return parts;
   }
 
-  /** The kit's password login and MFA step, with an identity enrolled in the step and `gate` registered. */
-  async function bootMfa(gate: Gate, observer?: Gate): Promise<{ p: CoreParts; id: IdentityRef }> {
-    const register = (c: IContainer): void => {
-      bind(c, AuthnEventListener, 'Gate', gate);
-      if (observer) bind(c, AuthnEventListener, 'Observer', observer);
-    };
-    parts = await buildCore({}, { register });
+  /** The kit's password login and MFA step, with an identity enrolled in the step and `listeners` registered. */
+  async function bootMfa(...listeners: Gate[]): Promise<{ p: CoreParts; id: IdentityRef }> {
+    const parts = await start(listeners);
     const id = parts.identities.add({ login: 'mfa-blocking@example.test' });
     await parts.passwords.set(id, fakeHash('Mfa-Pass-1234'));
     parts.step.enrol(id);
@@ -115,21 +97,19 @@ describe('blocking listeners', function () {
     const gate = new Gate(true);
     gate.down = true;
     const other = new Gate(false);
+    const { audit } = await start([other, gate]);
 
-    const failure = await failureOf(AuthnAudit.over([other, gate]).publish(event('success')));
-
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.deepStrictEqual([failure.status, failure.code, failure.listener, failure.eventType], [503, 'authn_listener_failed', 'Gate', 'login']);
-    assert.ok(failure.inner instanceof TypeError);
+    await assert.rejects(audit.publish(event('success')), { ...STOPPED, listener: 'Gate', eventType: 'login', inner: new TypeError('store down') });
     assert.strictEqual(other.seen.length, 0);
   });
 
   it('a blocking listener that runs out of time stops the event too', async () => {
-    const gate = new Gate(true, () => new Promise(() => undefined));
+    const { audit } = await start([new Gate(true, () => new Promise(() => undefined))]);
+    const clock = sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    const failure = await failureOf(AuthnAudit.over([gate], { listenerTimeoutMs: 20 }).publish(event('success')));
-
-    assert.ok(failure instanceof AuthnListenerFailed);
+    const refused = assert.rejects(audit.publish(event('success')), (e: unknown) => e instanceof AuthnListenerFailed && e.inner instanceof TimeoutRejectedException);
+    await clock.tickAsync(2000);
+    await refused;
   });
 
   it('a listener that is not blocking never stops anything, and the others still get the event', async () => {
@@ -137,8 +117,9 @@ describe('blocking listeners', function () {
     gate.down = true;
     const blocking = new Gate(true);
     const other = new Gate(false);
+    const { audit } = await start([gate, other, blocking]);
 
-    await AuthnAudit.over([gate, other, blocking]).publish(event('success'));
+    await audit.publish(event('success'));
 
     assert.deepStrictEqual([blocking.seen.length, other.seen.length], [1, 1]);
   });
@@ -146,19 +127,18 @@ describe('blocking listeners', function () {
   it('a failure event is delivered to a blocking listener and never stopped by it', async () => {
     const gate = new Gate(true);
     gate.down = true;
-    const warnings: unknown[][] = [];
+    const { audit } = await start([gate]);
 
-    await AuthnAudit.over([gate], { log: { warn: (...args: unknown[]) => void warnings.push(args) } }).publish(event('failure'));
+    await audit.publish(event('failure'));
 
     assert.strictEqual(gate.seen.length, 1);
-    assert.strictEqual(warnings.length, 1);
+    assert.strictEqual(logged('authn-audit').length, 1);
   });
 
   it('a detached event is never stopped: the operation has already returned', async () => {
     const gate = new Gate(true);
     const observer = new Gate(false);
-    const { child } = await boot(gate, observer);
-    const audit = await child.resolve(AuthnAudit);
+    const { audit } = await start([gate, observer]);
     gate.down = true;
 
     audit.publishDetached(ctx(), { type: 'token.use', outcome: 'success', identity: OWNER });
@@ -177,11 +157,10 @@ describe('blocking listeners', function () {
       }
     })(true);
     const other = new Gate(false);
+    const { audit } = await start([other, broken]);
 
-    const failure = await failureOf(AuthnAudit.over([other, broken]).publish(event('success')));
+    await assert.rejects(audit.publish(event('success')), { ...STOPPED, listener: 'Broken', inner: new TypeError('no configuration') });
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.deepStrictEqual([failure.listener, failure.inner instanceof TypeError], ['Broken', true]);
     assert.deepStrictEqual([broken.seen.length, other.seen.length], [0, 0]);
   });
 
@@ -198,10 +177,8 @@ describe('blocking listeners', function () {
     const observer = new Gate(false);
     const p = await boot(gate, observer);
 
-    const failure = await failureOf(p.service.authenticate(RIGHT, ctx()));
+    await assert.rejects(p.service.authenticate(RIGHT, ctx()), { ...STOPPED, eventType: 'session.issue' });
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.strictEqual(failure.eventType, 'session.issue');
     assert.deepStrictEqual(
       observer.seen.map((e) => [e.type, e.outcome, e.reason]),
       [
@@ -234,8 +211,9 @@ describe('blocking listeners', function () {
   it('holdIn hands a success to the blocking listeners only; the others hear the same event when told', async () => {
     const gate = new Gate(true);
     const other = new Gate(false);
+    const { audit } = await start([other, gate]);
 
-    const tell = await AuthnAudit.over([other, gate]).holdIn(ctx(), { type: 'login', outcome: 'success', identity: OWNER });
+    const tell = await audit.holdIn(ctx(), { type: 'login', outcome: 'success', identity: OWNER });
 
     assert.deepStrictEqual([gate.seen.length, other.seen.length], [1, 0]);
     await tell();
@@ -248,10 +226,10 @@ describe('blocking listeners', function () {
     const gate = new Gate(true);
     gate.down = true;
     const other = new Gate(false);
+    const { audit } = await start([other, gate]);
 
-    const failure = await failureOf(AuthnAudit.over([other, gate]).holdIn(ctx(), { type: 'login', outcome: 'success', identity: OWNER }));
+    await assert.rejects(audit.holdIn(ctx(), { type: 'login', outcome: 'success', identity: OWNER }), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.strictEqual(other.seen.length, 0);
   });
 
@@ -259,8 +237,9 @@ describe('blocking listeners', function () {
     const gate = new Gate(true);
     gate.down = true;
     const other = new Gate(false);
+    const { audit } = await start([other, gate]);
 
-    const tell = await AuthnAudit.over([other, gate]).holdIn(ctx(), { type: 'login', outcome: 'failure', reason: 'invalid_credentials' });
+    const tell = await audit.holdIn(ctx(), { type: 'login', outcome: 'failure', reason: 'invalid_credentials' });
     await tell();
 
     assert.deepStrictEqual([gate.seen.length, other.seen.length], [1, 1]);
@@ -272,9 +251,8 @@ describe('blocking listeners', function () {
     sinon.stub(p.sessions, 'revoke').rejects(new RangeError('store gone'));
     gate.down = true;
 
-    const failure = await failureOf(p.service.authenticate(RIGHT, ctx()));
+    await assert.rejects(p.service.authenticate(RIGHT, ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.ok(logged('authn-audit').some((e) => e.Variables.message.includes('could not be revoked (RangeError)')));
   });
 
@@ -292,10 +270,8 @@ describe('blocking listeners', function () {
     const p = await boot(gate);
     gate.down = true;
 
-    const failure = await failureOf(p.service.authenticate(RIGHT, ctx()));
+    await assert.rejects(p.service.authenticate(RIGHT, ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.strictEqual(failure.status, 503);
     assert.strictEqual((await p.sessions.list(OWNER)).length, 0);
   });
 
@@ -316,10 +292,8 @@ describe('blocking listeners', function () {
     const issue = sinon.spy(p.sessions, 'issue');
     gate.down = true;
 
-    const failure = await failureOf(kitLogin(p));
+    await assert.rejects(kitLogin(p), { ...STOPPED, eventType: 'mfa.challenge' });
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.strictEqual(failure.eventType, 'mfa.challenge');
     const pending = await (issue.returnValues[0] as Promise<SessionHandle>);
     assert.strictEqual(await p.sessions.restore(pending.id), null);
   });
@@ -331,10 +305,8 @@ describe('blocking listeners', function () {
     assert.strictEqual(challenged.status, 'mfa_required', JSON.stringify(challenged));
     gate.down = true;
 
-    const failure = await failureOf(p.service.completeMfa(challenged.pending, p.step.name, p.step.nextCode(id), ctx()));
+    await assert.rejects(p.service.completeMfa(challenged.pending, p.step.name, p.step.nextCode(id), ctx()), { ...STOPPED, eventType: 'mfa.verify' });
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.strictEqual(failure.eventType, 'mfa.verify');
     assert.deepStrictEqual(await p.sessions.list(id), []);
   });
 
@@ -347,10 +319,8 @@ describe('blocking listeners', function () {
     observer.seen.length = 0;
     gate.failOn = 'login';
 
-    const failure = await failureOf(p.service.completeMfa(challenged.pending, p.step.name, p.step.nextCode(id), ctx()));
+    await assert.rejects(p.service.completeMfa(challenged.pending, p.step.name, p.step.nextCode(id), ctx()), { ...STOPPED, eventType: 'login' });
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.strictEqual(failure.eventType, 'login');
     assert.deepStrictEqual(
       observer.seen.map((e) => [e.type, e.outcome, e.reason]),
       [
@@ -368,10 +338,8 @@ describe('blocking listeners', function () {
     const { p, id } = await bootMfa(gate, observer);
     const session = await p.sessions.issue(id, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: AT });
 
-    const failure = await failureOf(p.service.stepUp(session, p.step.name, p.step.nextCode(id), ctx()));
+    await assert.rejects(p.service.stepUp(session, p.step.name, p.step.nextCode(id), ctx()), { ...STOPPED, eventType: 'session.rotate' });
 
-    assert.ok(failure instanceof AuthnListenerFailed);
-    assert.strictEqual(failure.eventType, 'session.rotate');
     assert.deepStrictEqual(
       observer.seen.map((e) => [e.type, e.outcome, e.reason]),
       [
@@ -388,15 +356,14 @@ describe('blocking listeners', function () {
     const session = await p.sessions.issue(id, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: AT });
     gate.down = true;
 
-    const failure = await failureOf(p.service.stepUp(session, p.step.name, p.step.nextCode(id), ctx()));
+    await assert.rejects(p.service.stepUp(session, p.step.name, p.step.nextCode(id), ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.deepStrictEqual(await p.sessions.list(id), []);
   });
 
   /** An admin and a target user, with `gate` registered next to the kit's impersonation guard and start hook. */
   async function bootImpersonation(gate: Gate): Promise<{ p: CoreParts; svc: AuthnImpersonationService; admin: SessionHandle; target: IdentityRef }> {
-    parts = await buildCore({}, { register: (c) => bind(c, AuthnEventListener, 'Gate', gate) });
+    const parts = await start([gate]);
     const adminId = parts.identities.add({ login: 'admin-blocking@example.test' });
     const target = parts.identities.add({ login: 'target-blocking@example.test' });
     const admin = await parts.sessions.issue(adminId, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: AT });
@@ -408,9 +375,8 @@ describe('blocking listeners', function () {
     gate.failOn = 'impersonation.start';
     const { p, svc, admin, target } = await bootImpersonation(gate);
 
-    const failure = await failureOf(svc.start(admin, target, ctx()));
+    await assert.rejects(svc.start(admin, target, ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.deepStrictEqual(await p.sessions.list(target), []);
     assert.deepStrictEqual(
       gate.seen.map((e) => [e.type, e.outcome, e.reason]),
@@ -428,9 +394,8 @@ describe('blocking listeners', function () {
     assert.ok(started.ok, 'impersonation starts');
     gate.failOn = 'impersonation.end';
 
-    const failure = await failureOf(svc.stop(started.session, ctx()));
+    await assert.rejects(svc.stop(started.session, ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.deepStrictEqual(
       gate.seen.filter((e) => e.type === 'impersonation.end').map((e) => [e.outcome, e.reason]),
       [
@@ -448,9 +413,8 @@ describe('blocking listeners', function () {
     // The first revoke ends the admin's own session; the second is the one of the stopped start.
     sinon.stub(p.sessions, 'revoke').callThrough().onSecondCall().rejects(new RangeError('store gone'));
 
-    const failure = await failureOf(svc.start(admin, target, ctx()));
+    await assert.rejects(svc.start(admin, target, ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.ok(logged('authn-audit').some((e) => e.Variables.message.includes('impersonation') && e.Variables.message.includes('could not be revoked (RangeError)')));
   });
 
@@ -462,9 +426,8 @@ describe('blocking listeners', function () {
     gate.failOn = 'impersonation.end';
     sinon.stub(p.sessions, 'revoke').callThrough().onSecondCall().rejects(new RangeError('store gone'));
 
-    const failure = await failureOf(svc.stop(started.session, ctx()));
+    await assert.rejects(svc.stop(started.session, ctx()), STOPPED);
 
-    assert.ok(failure instanceof AuthnListenerFailed);
     assert.ok(logged('authn-audit').some((e) => e.Variables.message.includes('impersonation') && e.Variables.message.includes('could not be revoked (RangeError)')));
   });
 });
