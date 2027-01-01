@@ -3,7 +3,7 @@ import { expect } from 'chai';
 
 import { as, grantAt, ownedTeam, send, subjectPath, teamRef, uniq } from './support/client.js';
 
-const roles = (items: any[]) => items.map((m) => ({ subject: m.subject, role: m.role }));
+const roles = (members: any[]) => members.map((m) => ({ subject: m.subject, role: m.role }));
 
 describe('team members routes', function () {
   this.timeout(30_000);
@@ -19,12 +19,14 @@ describe('team members routes', function () {
 
     const list = await as(alice).get(`/teams/${team.id}/members`);
     expect(list.status).to.eq(200);
-    expect(roles(list.body.items)).to.deep.include({ subject: `user:${alice}`, role: 'team.member' });
-    expect(roles(list.body.items)).to.deep.include({ subject: `user:${owner}`, role: 'team.owner' });
-    expect(list.body.items[0].assignmentId).to.be.a('string');
+    expect(roles(list.body)).to.deep.include({ subject: `user:${alice}`, role: 'team.member' });
+    expect(roles(list.body)).to.deep.include({ subject: `user:${owner}`, role: 'team.owner' });
+    expect(list.body[0].assignmentId).to.be.a('string');
     const page = await as(alice).get(`/teams/${team.id}/members?size=1&page=1`);
-    expect(page.body.items).to.have.length(1);
-    expect(page.body.total).to.eq(list.body.total);
+    expect(page.body).to.have.length(1);
+    expect(page.headers['x-total-count']).to.eq('2');
+    expect(page.headers['content-range']).to.eq('items 1-1/2');
+    expect(page.headers.link).to.contain(`</teams/${team.id}/members?size=1&page=0>; rel="prev"`);
     expect((await as(alice).get(`/teams/${team.id}/members?size=0`)).status).to.eq(400);
   });
 
@@ -43,7 +45,7 @@ describe('team members routes', function () {
     const res = await as(owner).patch(`/teams/${team.id}/members/${subjectPath(alice)}`, { role: 'team.admin' });
     expect(res.status).to.eq(200);
     expect((await as(alice).patch(`/teams/${team.id}`, { name: 'By admin' })).status).to.eq(200);
-    const list = roles((await as(owner).get(`/teams/${team.id}/members`)).body.items);
+    const list = roles((await as(owner).get(`/teams/${team.id}/members`)).body);
     expect(list).to.deep.include({ subject: `user:${alice}`, role: 'team.admin' });
     expect(list).to.not.deep.include({ subject: `user:${alice}`, role: 'team.member' });
   });
