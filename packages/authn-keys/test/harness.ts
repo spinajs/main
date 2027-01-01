@@ -59,8 +59,8 @@ export interface KeysParts {
 }
 
 /**
- * Everything one case needs, sharing one identity store, throttle and sink list (lane notes D13). With `hooks`, the
- * registry runs one ScriptedActionHook on every action (A38).
+ * Everything one case needs, sharing one identity store, throttle and sink list. With `hooks`, the
+ * registry runs one ScriptedActionHook on every action.
  */
 export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks = false): Promise<KeysParts> {
   checkConfig(config);
