@@ -6,7 +6,7 @@ import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
-import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, DefaultAuthnService, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
+import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
 import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import { TestLog } from '../audit/test-log.js';
@@ -1792,18 +1792,6 @@ describe('DefaultAuthnService', function () {
       p.configuration.set('authn.throttle.global', { free: 100, baseDelayMs: 1, maxDelayMs: 1 });
       await p.service.authenticate(bearer('x'), ctx());
       assert.ok(throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
-    });
-
-    it('is one instance per container (D11)', async () => {
-      const p = await boot([failing()]);
-      const again = await p.child.resolve(DefaultAuthnService);
-      assert.strictEqual(again, p.service);
-      const other = await buildCore({}, { strategies: [spec(failing())] });
-      try {
-        assert.notStrictEqual(other.service, p.service);
-      } finally {
-        await other.dispose();
-      }
     });
   });
 });

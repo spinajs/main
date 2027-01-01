@@ -715,14 +715,6 @@
       "count": 12
     }
   },
-  "packages/authn/test/contracts/boundary.test.ts": {
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    }
-  },
   "packages/authn/test/contracts/config-schema.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

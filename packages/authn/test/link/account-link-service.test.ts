@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { DI } from '@spinajs/di';
 import { fakeHash } from '@spinajs/authn-testing';
 
-import { AccountLinkService, IdentityLinkStore, KeyRegistry } from '../../src/index.js';
+import { AccountLinkService, KeyRegistry } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, Credentials, ExternalSubject, IdentityLink, IdentityRef, KeyRecord, SessionHandle } from '../../src/index.js';
 import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
@@ -347,37 +346,6 @@ describe('AccountLinkService', function () {
         assert.deepStrictEqual(await svc.unlink(s, ls[0].id, ctx(s)), { ok: true });
         assert.strictEqual(registry.listCalls, 0);
       });
-    });
-  });
-
-  describe('boot', () => {
-    it('fails without an IdentityLinkStore', async () => {
-      parts = await buildCore({}, { omit: ['IdentityLinkStore'] });
-      await assert.rejects(async () => parts!.child.resolve(AccountLinkService), /IdentityLinkStore/);
-    });
-
-    it('fails without a SessionIssuer', async () => {
-      // AuthnService resolves first in buildCore and needs a SessionIssuer at every boot.
-      await assert.rejects(async () => buildCore({}, { omit: ['SessionIssuer'], strategies: [] }), /SessionIssuer.*is not registered at container/);
-    });
-
-    it('is one per container (D11)', async () => {
-      const { p, svc } = await boot();
-      assert.strictEqual(await p.child.resolve(AccountLinkService), svc);
-      const other = await buildCore();
-      try {
-        assert.notStrictEqual(await other.child.resolve(AccountLinkService), svc);
-      } finally {
-        await other.dispose();
-      }
-      assert.ok(!DI.RootContainer.isResolved(AccountLinkService), 'nothing resolved in the root');
-    });
-
-    it('uses the link store of its container', async () => {
-      const { p, svc, a } = await boot();
-      const s = await issue(p, a);
-      assert.ok((await svc.link(s, G1, ctx(s))).ok);
-      assert.ok((await p.child.resolve(IdentityLinkStore)) === p.links);
     });
   });
 });

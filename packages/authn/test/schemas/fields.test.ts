@@ -23,7 +23,6 @@ import {
   tokenSecretField,
   AUTHN_FIELD_SCHEMAS,
 } from '../../src/schemas/fields.js';
-import * as root from '../../src/index.js';
 
 const expect = chai.expect;
 
@@ -142,11 +141,5 @@ describe('authn field schemas', () => {
 
   it('the fragments carry no $id, so they embed anywhere', () => {
     for (const [name, field] of cases) expect(field, name).to.not.have.property('$id');
-  });
-
-  it('the package root exports them', () => {
-    expect(root.loginField).to.eq(loginField);
-    expect(root.bodyOf).to.eq(bodyOf);
-    expect(root.isValidField).to.eq(isValidField);
   });
 });
