@@ -87,7 +87,7 @@ sequenceDiagram
 3. The policy is asked again with `MfaPolicy.required`: the session does not keep the steps it was issued with. The required steps are alternatives; passing any one is enough.
 4. The step must be one of the required steps, the identity must be enrolled in it, and it must not be [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login). Then `MfaStep.verify(identity, response)`. With step `recovery` (`RECOVERY_STEP`), the first enrolled step that has `verifyRecovery` checks the code.
 5. The identity status is read again. An identity banned, deactivated or deleted between the two steps gets no session, and the pending session is revoked.
-6. `SessionIssuer.elevate(pending, { assurance: 'aal2', mfa: [step] })` turns the session active and rotates its id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
+6. `SessionIssuer.elevate(pending, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now })` turns the session active and rotates its id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
 7. The `authn.session.start` [action hooks](14-action-hooks.md#authnsessionstart) run on the elevated session (`kind: 'mfa'`), as in step 12 of a login. A refusal revokes it and answers `invalid_credentials`, audited as a `login` failure.
 8. `mfa.verify` and `login` successes are audited. The result is a `success` with the new session.
 
@@ -108,7 +108,7 @@ sequenceDiagram
   S->>M: required(identity, facts)
   S->>St: enrolled(identity), verify(identity, code)
   S->>I: status(identity)
-  S->>SI: elevate(pending, {assurance:'aal2', mfa:[step]})
+  S->>SI: elevate(pending, {assurance:'aal2', mfa:[step], mfaAt:ctx.now})
   S->>T: succeed(identity keys, 'mfa')
   S-->>H: success {session}
   H-->>C: new session cookie
@@ -116,13 +116,13 @@ sequenceDiagram
 
 ### Step-up of an active session: `stepUp`
 
-An `aal1` session meets a route behind `MfaSatisfied`: its login method needed no second factor, or the identity enrolled after the login. `stepUp` raises the session without a new login. At `aal2` it asks for the second factor again: every step below runs in the same way, so a wrong code fails there too.
+An `aal1` session meets a route behind `MfaSatisfied`: its login method needed no second factor, or the identity enrolled after the login. `stepUp` raises the session without a new login. At `aal2` it asks for the second factor again, and every step below runs in the same way.
 
 1. `SessionIssuer.restore(session.id)` must return an `active` session that is not an impersonation: the target's factor must not raise the session an impersonator acts in. Otherwise the result is `invalid_credentials` (audit reason `not_active` or `impersonation`), and nothing is counted.
 2. `AuthnThrottle.attempt(keys, 'mfa', ctx)` counts the attempt with the identity keys, as in `completeMfa`. The `authn.session.stepUp` [action hooks](14-action-hooks.md) run around the steps below; a refusal answers as a wrong code does, with no reissue.
 3. The step must be one of `MfaPolicy.steps()` that the identity is enrolled in, other than [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login). With step `recovery`, the first enrolled step that has `verifyRecovery` checks the code, which works once.
 4. The identity status is read again. A banned, deactivated or deleted identity gets nothing, and its session is revoked.
-5. `SessionIssuer.reissue(session, { assurance: 'aal2', mfa: [step] })` moves the session and its data to a new id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
+5. `SessionIssuer.reissue(session, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now })` moves the session and its data to a new id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
 6. `mfa.verify` and `session.rotate` (reason `step_up`) successes are audited. The result is a `success` with the new session.
 
 ### Re-authentication: `reauthenticate`

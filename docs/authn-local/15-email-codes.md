@@ -40,7 +40,7 @@ List the strategy: `authn.strategies: [{ name: 'email-code', service: 'EmailCode
 
 1. `PasswordService.requestCode(login, ctx)` counts the attempt in the `reset` throttle flow under the keys `code:<normalised login>` and the client ip, answers `{ status: 'accepted' }` at once, and does the lookup and the mail as deferred work. An unknown login, a login that is not active, and a login whose address the store reports unverified (`addressVerified === false`) get no mail and the same answer. A store that does not track verification still gets the mail.
 2. `authenticate({ kind: 'email-code', login, code })` verifies the code once: `method: 'email-code'`, `assurance: 'aal1'`. A wrong, spent, expired or voided code, an unknown login and a malformed code all answer `invalid_credentials`.
-3. A code login is a single factor like a password. `authn.mfa.policy.methods` defaults to `['password']`, so it asks for no second step. Set the list to `['password', 'email-code']` to ask for another factor after a code login. A person whose only step is the mailed code then cannot finish a code login and signs in with the password instead. The list replaces the default, so keep `password` in it: without it, password logins no longer get a second step.
+3. A code login is a single factor like a password. `authn.mfa.policy.methods` defaults to `['password']`, so it asks for no second step. Set the list to `['password', 'email-code']` to ask for another factor after a code login. A person whose only step is the mailed code then cannot finish a code login and signs in with the password instead. The list replaces the default, so keep `password` in it if a password login asks for a second step.
 
 The strategy counts in the account key `code:<normalised login>` of the `login` flow, not in the password one, so wrong codes and a successful code login neither use up nor clear the password backoff. `authn.login.requireVerifiedAddress` applies to it like to any login method.
 
@@ -72,7 +72,7 @@ await step.confirmEnrolment(identity, codeFromTheMail);
 - Login codes are asked for in the `reset` throttle flow under `code:` keys: the first request is free and a repeat inside the backoff is refused, so the mail address cannot be flooded.
 - Second-factor codes (`challenge`, `beginEnrolment`) are asked for in the `mfa` throttle flow, on the keys wrong codes count on: three attempts are free, then the wait doubles from 1 second to 5 minutes, and a right code clears it. A refused `challenge` sends nothing and the route still answers 202.
 - A login code and a second-factor code are the same secret: the newest request voids the other code.
-- Where the password reset goes to the same mailbox, the mailed code adds nothing against somebody who reads the mail. Use TOTP or a security key where that matters.
+- A mailed code proves access to the mailbox, as the password reset does. Use TOTP or a security key where the second factor must not depend on the mailbox.
 - A mail address that was never verified cannot enrol, and a code login never mails an address the store marks unverified. Without that, someone who registered an account with another person's address could receive that person's login.
 - The `AuthnMailJob` payload names the identity and the purpose only. The retry of a failed job issues a fresh code and voids the earlier one.
 

@@ -41,7 +41,7 @@ sequenceDiagram
   T->>M: acceptStep(identity, 'totp', timeStep)
   M-->>T: true (first use of this time step)
   T-->>A: true
-  A->>I: elevate(pending, { assurance: 'aal2', mfa: ['totp'] })
+  A->>I: elevate(pending, { assurance: 'aal2', mfa: ['totp'], mfaAt: ctx.now })
   A-->>C: success, new session id
 ```
 
