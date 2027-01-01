@@ -6,7 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import * as cs from 'cookie-signature';
 import { DateTime } from 'luxon';
-import { Bootstrapper, DI } from '@spinajs/di';
+import { Bootstrapper, Container, DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
@@ -267,8 +267,8 @@ describe('3.0 authn policies and route args', function () {
       NoImpersonationPolicy: { none: 'pass', pending: 'pass', session: 'pass', impersonation: '403 impersonating', token: 'pass', agent: 'pass', key: 'pass' },
       // Fresh facts: only the session principal passes.
       FreshAuth: { none: '401 unauthenticated', pending: '401 unauthenticated', session: 'pass', impersonation: '403 impersonating', token: '403 session_required', agent: '403 session_required', key: '403 session_required' },
-      // alice is enrolled in totp and every session kind is aal1; EnrolledMfaPolicy requires steps for password logins only.
       FreshMfaIfEnrolled: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 fresh_mfa_required', impersonation: '403 impersonating', token: '403 session_required', agent: '403 session_required', key: '403 session_required' },
+      // alice is enrolled in totp and every session kind is aal1; EnrolledMfaPolicy requires steps for password logins only.
       MfaSatisfied: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 mfa_required', impersonation: '403 mfa_required', token: 'pass', agent: 'pass', key: 'pass' },
     };
     const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, FreshMfaIfEnrolled, MfaSatisfied };
@@ -435,6 +435,27 @@ describe('3.0 authn policies and route args', function () {
       expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', withMfa(290)))).to.eq('pass');
       expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', withMfa(310)))).to.eq('403 fresh_mfa_required');
       expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session'))).to.eq('403 fresh_mfa_required');
+    });
+
+    it('passes when no step is configured', async () => {
+      s.step.enrol(alice);
+      const policy = (await s.child.resolve(MfaPolicy)) as unknown as EnrolledMfaPolicy;
+      const original = policy.steps.bind(policy);
+      policy.steps = async () => new Map();
+      try {
+        expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session'))).to.eq('pass');
+      } finally {
+        policy.steps = original;
+      }
+    });
+
+    it('refuses when FreshAuthCheck cannot be built', async () => {
+      const bare = new Container();
+      const error = await run(await bare.resolve(FreshMfaIfEnrolled), await requestOf('session')).then(
+        (answer) => answer,
+        (e: unknown) => e,
+      );
+      expect(error).to.be.instanceOf(Error);
     });
   });
 
