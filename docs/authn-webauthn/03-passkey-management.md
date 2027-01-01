@@ -17,6 +17,8 @@ The two registration routes and the delete route answer a caller enrolled in a s
 
 A user who lost their only key and has no recovery code cannot add or delete one alone: remove it for them from your own support code, with `PasskeyService.remove(id, credentialId, ctx)`.
 
+A passkey login without user verification (PIN or biometrics) is no second factor, and the passkey cannot step up [the login it made](../authn/04-mfa-policy-and-steps.md#the-factor-of-the-login). An account whose only credential is such a passkey therefore needs one of these before it adds or removes a factor: a passkey login with user verification, another login method, or a recovery code. An application that allows passkeys only should ask for user verification: `authn.webauthn.userVerification: 'required'`.
+
 ## Registration
 
 `registrationOptions(id, ctx)` asks for a discoverable credential (`residentKey: 'required'`), with `attestation: 'none'`, the identity's id as the WebAuthn user id and its existing credentials excluded. `register(id, { challengeId, response, name? }, ctx)` answers `{ ok: true, passkey }`, or `{ ok: false, code }`:

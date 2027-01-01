@@ -31,7 +31,7 @@ A route can make a re-authentication last: after `reauthenticate` succeeds, `Ses
 - a session stored by a release without `mfaAt`;
 - a per-request credential, such as a token or a key.
 
-To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). The step must be another factor than [the one of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login): a user who signed in with a passkey signs in with it again or uses another factor. An identity enrolled in no step enrols one first; with a passkey it can also sign in again. A first enrolment needs only a recent login or the password, so for such an identity the test proves no more than that. [Force the enrolment](recipes/03-require-a-second-factor.md) and the owner of the account enrols at the next login. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
+To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). The step must be another factor than [the one of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login): a user who signed in with a passkey uses another factor, or signs in again with a passkey that verifies the user (PIN or biometrics). An identity enrolled in no step enrols one first, or signs in with such a passkey. A first enrolment needs only a recent login or the password, so for such an identity the test proves no more than that. [Force the enrolment](recipes/03-require-a-second-factor.md) and the owner of the account enrols at the next login. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
 
 ### Fresh authentication that also asks for the second factor
 
@@ -47,9 +47,9 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 
 An identity enrolled in a step of `authn.mfa.steps` shows a recent second factor before it gets another one, new recovery codes, or removes a passkey, whatever `authn.freshAuth.requireMfa` says. The password does not replace it. The first factor of an identity needs the login age alone.
 
-- The routes of `@spinajs/authn-http` check it: `POST /user/mfa`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` answer 403 `fresh_mfa_required`.
+- The routes of `@spinajs/authn-http` check it: `POST /user/mfa`, `POST /user/mfa/confirm`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` answer 403 `fresh_mfa_required`.
 - `FreshAuthCheck.lacksRecentMfa(identity, facts, now, maxAgeSeconds?)` is the same test for your own enrolment routes. `TotpService`, `PasskeyService` and the `MfaStep` classes do not ask it: code that calls them asks first.
-- A recovery code is a second factor too. A user who lost the authenticator and has no recovery code left needs an [administrator's reset](../authn-http/16-credential-admin-routes.md).
+- A recovery code is a second factor too. A user who lost the authenticator app and has no recovery code left needs an [administrator's reset](../authn-http/16-credential-admin-routes.md), which removes TOTP and its recovery codes only. A lost security key or passkey is removed by [support code of your own](../authn-webauthn/03-passkey-management.md) with `PasskeyService.remove`.
 
 ## Configuration
 
