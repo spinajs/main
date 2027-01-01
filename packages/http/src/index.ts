@@ -24,6 +24,8 @@ export * from './caching.js';
 export * from './cookie.js';
 export { defaultMiddlewares, missingDefaultMiddlewares } from './default-middlewares.js';
 export * from './route-args/index.js';
+// the columns of an ExportResponse
+export type { ITabularColumn } from '@spinajs/templates';
 export * from './arg-input-filter.js';
 export * from './exceptions.js';
 export * from './base-controller.js';

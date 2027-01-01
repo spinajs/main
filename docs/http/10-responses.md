@@ -25,7 +25,9 @@ An action returns a `Response` object; the framework turns it into the HTTP answ
    - a [problem document](11-error-handling.md#problem-bodies) gets `Content-Type: application/problem+json`, unless the reply has a `Content-Type` already.
 5. **XML**: serializes with `fast-xml-parser`'s `XMLBuilder`; arrays and scalars are wrapped in `<response>`.
 6. None of those, but the client accepts `text/plain`: sends `JSON.stringify(data)` labelled `application/json`, so the content type matches the body.
-7. Otherwise: 406 with `{ error: { message: 'Not Acceptable', code: 406 } }` in JSON.
+7. Otherwise: 406 with `{ error: { message: 'Not Acceptable', code: 406 } }` in JSON. An error reply goes through the same steps, so a client that accepts none of these formats gets 406 in place of a 400 or 403.
+
+CSV, XLSX and other table formats are offered only by a route with `@ExportRequest()`; see [Exports through `Accept`](#exports-through-accept).
 
 Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-cookies.md)) before writing the body.
 
@@ -36,6 +38,7 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | `Ok` | 200 | `ok.pug` | | |
 | `PagedOk` | 200 | `ok.pug` | | Extends `Ok`: `new PagedOk(rows, page, options?)`. The rows as an array, the paging data in headers. See [List replies](#list-replies). |
 | `CursorOk` | 200 | `ok.pug` | | Extends `Ok`: `new CursorOk(rows, cursor, options?)`. The same for a cursor-paged list. |
+| `ExportResponse` | 200 or `options.StatusCode` | none | | `new ExportResponse(rows, columns, exported, filename, options?)`. Every row as a CSV, XLSX or other table file. See [Exports through `Accept`](#exports-through-accept). |
 | `Created` | 201 | `created.pug` | | |
 | `NoContent` | 204 | `noContent.pug` | | Pass `null`: `new NoContent(null)`. |
 | `BadRequestResponse` | 400 | `badRequest.pug` | `InvalidArgument`, `BadRequest`, `JsonValidationFailed` | |
@@ -256,6 +259,90 @@ Vary: Accept
 - **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
 - **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
 
+## Exports through `Accept`
+
+A list route can send the same list as a file: the client asks for it with `Accept: text/csv`, on the same URL with the same filters. Add an `@ExportRequest()` argument, and return an `ExportResponse` when it has a value.
+
+Each format is a [`TabularRenderer`](../templates/10-tabular-renderers.md) registered in the app. Without one the argument is always `undefined`.
+
+```ts sample
+import { BadRequest } from '@spinajs/exceptions';
+import { BaseController, BasePath, ExportRequest, ExportResponse, Get, IExportRequest, ITabularColumn, offsetLinks, Paged, PagedOk, Query } from '@spinajs/http';
+
+interface OrderRow { id: number; status: string }
+
+const ORDERS: OrderRow[] = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, status: 'open' }));
+const COLUMNS: ITabularColumn[] = [{ key: 'id', label: 'Order' }, { key: 'status', label: 'Status' }];
+
+/** Stands for a query read in batches. */
+async function* readOrders(): AsyncGenerator<Record<string, unknown>> {
+  for (const order of ORDERS) yield { ...order };
+}
+
+@BasePath('orders')
+export class OrdersController extends BaseController {
+  /** GET /orders?offset=50, or every order as a file with `Accept: text/csv` */
+  @Get('/')
+  @Paged()
+  public list(@Query({ type: 'integer', minimum: 0 }) offset = 0, @ExportRequest() exported?: IExportRequest): PagedOk<OrderRow[]> | ExportResponse {
+    const total = ORDERS.length;
+    if (!exported) {
+      return new PagedOk(ORDERS.slice(offset, offset + 50), { total, offset, limit: 50, links: offsetLinks() });
+    }
+    if (total > exported.maxRows) {
+      throw new BadRequest(`The export has ${total} rows, more than the ${exported.maxRows} allowed. Narrow the filter.`);
+    }
+    return new ExportResponse(readOrders(), COLUMNS, exported, 'orders');
+  }
+}
+```
+
+```http
+GET /orders
+Accept: text/csv, application/json;q=0.5
+
+HTTP/1.1 200 OK
+Content-Type: text/csv; charset=utf-8
+Content-Disposition: attachment; filename="orders.csv"
+Vary: Accept
+```
+
+`@ExportRequest(options?)` takes `IExportRequestOptions`:
+
+| Option | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `types` | `string[]` | every registered renderer | Media types the route exports |
+| `maxRows` | `number` | `http.export.maxRows` | Row cap of this route |
+
+The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` when the client wants the plain reply.
+
+- **Which type wins.** The formats of `http.AcceptHeaders` come first, then `text/plain`, then the export types, and the client's order and `q` values count. `*/*` and a missing `Accept` never export. A type that nothing offers leaves the argument `undefined`, so the plain reply answers 406.
+- **The cap is yours to check.** `ExportResponse` does not count rows. Count them in the handler and refuse more than `exported.maxRows`, as above, before you return the reply.
+- **Accept JSON too.** An error is JSON, so a client that accepts only `text/csv` gets 406 in place of the 400, 401 or 403. Send `Accept: text/csv, application/json;q=0.5`.
+- **Rows are read after the handler returned,** in the async context in which the `ExportResponse` was built: the principal and the tenant of the handler, also inside `runAs()` or `runInTenant()`. Build the reply inside the handler. One built later, outside that context, reads with the rights of that later code.
+- **Field filters apply.** `@Access(..., { fields: 'filter' })` of `@spinajs/authz-http` removes the fields the caller may not read from each row before a column reads it. The column stays in the file with its heading, and its cells are empty. A `value` function gets the filtered row, as JSON has it: a hidden field is `undefined`, a date is an ISO string.
+- **A middleware of your own** that changes `ctx.response.data` does not change a file: `data` of an `ExportResponse` is `null`. Call `ctx.response.mapRows((row) => ...)` when the reply is an `ExportResponse`.
+- **Not inside a transaction.** A transaction that the handler opened has ended when the rows are read. Rows that change during an export can be missing or appear twice.
+- **Failures.** When the first row cannot be read, the client gets the ordinary error reply. After that the connection is closed, so the client sees a failed download and not a short file.
+- **A cancelled download** stops the reading and closes the iterator of `rows`, so a generator runs its `finally` block. It is not logged as an error.
+- **A slow client** slows the reading down, and no timeout ends it. Read in batches and hold no connection or cursor between two rows.
+- **`@Deadline`** sends no 504 once `ExportResponse` reads the first row; it only aborts the signal.
+- **`HEAD`** reads every row and sends only the headers.
+- **No `@ResponseCache`** of `@spinajs/cache-http` on a route that exports. A reply from that cache can lack `Vary: Accept`, and the scopes `tenant` and `shared` refuse the route at start.
+- **The file name.** `filename` has no extension; the renderer adds it. Quotes, slashes and control characters become `_`. A name with other than Latin-1 letters is also sent as `filename*`.
+- **`Vary: Accept`** is on every reply from the moment the arguments are read, so a cache does not hand the JSON to a client that asked for a file. A 401 or 403 of a policy comes earlier and lacks it.
+
+A link in a page (`<a href>`) cannot set `Accept`, so a browser downloads with `fetch()`:
+
+```ts
+const res = await fetch('/orders', { headers: { Accept: 'text/csv, application/json;q=0.5' }, credentials: 'include' });
+if (!res.ok) throw new Error((await res.json()).detail);
+
+const url = URL.createObjectURL(await res.blob());
+Object.assign(document.createElement('a'), { href: url, download: 'orders.csv' }).click();
+URL.revokeObjectURL(url);
+```
+
 ## Paginated replies
 
 **Deprecated for new routes that no generated client pages through: use [list replies](#list-replies).** The generated client pages through the types below only; it does not read the headers of a list reply. The types stay supported.
@@ -319,6 +406,7 @@ import type { Page } from '@spinajs/orm-http';
 | `http.AcceptHeaders` | `HttpAcceptHeaders` | `1 \| 2` | bit flags: `JSON` 1, `HTML` 2, `XML` 4 | Formats negotiation may pick. Add 4 to answer `Accept: application/xml` with XML. |
 | `http.FatalTemplate` | `string` | built-in page | HTML with `{ticket}` | Last-resort HTML when the error page itself fails. |
 | `http.etag` | `'express' \| 'weak' \| 'strong' \| false` | `'express'` | | See [ETag and 304](#etag-and-304). |
+| `http.export.maxRows` | `number` | `10000` | integer, at least 1 | Most rows one export of a route with `@ExportRequest()` may hold, unless the route sets its own. The handler gets it and refuses a larger export; see [Exports through `Accept`](#exports-through-accept). |
 | `fs.providers` `__fs_http_response_templates__` | provider | `<package>/lib/views/responses` | any provider | Templates for the negotiated HTML answers. Point it at your own directory to restyle them; keep every file name. |
 | `fs.providers` `__fs_http_templates__` | provider | not set | any provider | Templates for `TemplateResponse`. |
 | `fs.providers` `local` | provider | from `@spinajs/fs` | | Default provider of `FileResponse` and `ZipResponse`. |
@@ -390,7 +478,7 @@ export class ExportsController extends BaseController {
 }
 ```
 
-Override `execute()` when the body is not a model, for example a CSV export streamed by the response itself:
+Override `execute()` when the body is not a model, for example a CSV text built by the response itself. For a list a client can also read as JSON, use [`ExportResponse`](#exports-through-accept):
 
 ```ts sample
 import { BaseController, BasePath, Get, Response } from '@spinajs/http';
