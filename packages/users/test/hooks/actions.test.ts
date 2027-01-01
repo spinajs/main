@@ -139,7 +139,7 @@ describe('users actions on action hooks (HOOK-4)', function () {
       await withHook(hook, () => create({ Email: 'seen@spinajs.pl', Login: 'seen', Password: PASSWORD, Metadata: { 'user:locale': 'pl' } }, ['editor']));
 
       const [before] = createCalls(hook);
-      const input = before.input as unknown as UsersCreateInput;
+      const input = before.input as UsersCreateInput;
       expect(before.phase).to.eq('before');
       expect(input.data).to.deep.eq({ Email: 'seen@spinajs.pl', Login: 'seen', Metadata: { 'user:locale': 'pl' } });
       expect(input.roles).to.deep.eq(['editor']);
