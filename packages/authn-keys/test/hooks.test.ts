@@ -1,12 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import assert from 'node:assert/strict';
-import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnContext, KeyOwner } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, ScriptedActionHook, generateKeyPair, kitHooks, throttleParams } from '@spinajs/authn-testing';
+import { FakeClock, RecordingEventListener, ScriptedActionHook, generateKeyPair } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { keysOptionsFor } from './support/keys-options.js';
-import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
+import { keysApp } from './support/keys-app.js';
+import { MemoryKeyStore } from '../src/registry/index.js';
 
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc' };
 const ADMIN = { type: 'user', id: 'admin' };
@@ -17,7 +17,7 @@ async function world() {
   const events = new RecordingEventListener();
   const store = new MemoryKeyStore();
   const hook = new ScriptedActionHook();
-  const registry = new DefaultKeyRegistry({ store, secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()), audit: AuthnAudit.over([events]), options: keysOptionsFor({ cache: { ttlSeconds: 0, maxEntries: 1 } }), hooks: await kitHooks([hook]) });
+  const { registry } = await keysApp({ keys: { cache: { ttlSeconds: 0 } } }, { store, listeners: [events], hooks: [hook] });
   const ctx = (): AuthnContext => clock.ctx();
   const register = () => {
     const kp = generateKeyPair('EdDSA');
@@ -27,6 +27,8 @@ async function world() {
 }
 
 describe('DefaultKeyRegistry action hooks', () => {
+  afterEach(disposeTestApps);
+
   it("register refused answers { ok: false, code: 'refused' } with the hook's code and stores no key", async () => {
     const w = await world();
     w.hook.refuse('authn.key.register', CODE);

@@ -6,9 +6,11 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Test
 
 - The command of the root `CLAUDE.md` works as it is. No server is needed: the database is in-memory sqlite.
-- `keysParts()` (`test/harness.ts`) builds the registry, the strategies and a fake core over one store. `bootSqlite()`
-  (`test/db.ts`) registers its configuration in the root container once per run: call `clearKeys()` before each test.
-- Classes built with `new` and a deps object skip injection and configuration: add a test that resolves from DI too.
+- `keysApp(authn, fakes)` (`test/support/keys-app.ts`) resolves the registry in a child container with the given
+  `authn` configuration; `keysParts()` (`test/harness.ts`) adds the strategies and a fake core. End the describe with
+  `afterEach(disposeTestApps)`. `bootSqlite()` (`test/db.ts`) registers its configuration in the root container once per
+  run: call it before the app is created, and `clearKeys()` before each test.
+- Strategies built with `new` and a deps object skip injection and configuration: add a test that resolves from DI too.
 - `late-schema`, `cli-orm-boot` and `signer-entry` start processes over the built `lib/`: build this package first.
 
 ## Invariants
@@ -59,5 +61,5 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
-`keysOptionsOf`, the `...Deps` objects and their getters, `usableKey`, `registerJwsSigner`,
+`keysOptionsOf`, the `...Deps` objects of the strategies and their getters, `usableKey`, `registerJwsSigner`,
 `encodePrincipalRef`, `decodePrincipalRef`, the `stamped` map in `registry.ts`, `createHash('sha256')` by hand.

@@ -75,7 +75,7 @@ async function world(config: ConfigOverrides = {}) {
     request: signHttpRequest({ method: 'GET', targetUri: 'https://api.kit.test/v1/items' }, kp, kid, { created: nowS(), expires: nowS() + 300, nonce: randomUUID() }),
   });
   const auth = (c: Credentials, over: Partial<AuthnContext> = {}) => service.authenticate(c, ctx(over));
-  return { clock, throttle, service, add, assertion, signed, auth, dispose: () => child.dispose() };
+  return { clock, throttle, service, add, assertion, signed, auth, dispose: () => child.dispose().then(p.dispose) };
 }
 
 const statuses = (rs: readonly AuthenticationResult[]): Record<string, number> => {

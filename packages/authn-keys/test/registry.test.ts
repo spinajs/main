@@ -1,17 +1,15 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { AuthnAudit } from '@spinajs/authn/audit';
-import { AuthnEventListener, AuthnThrottle, JwsVerifier, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
+import { AuthnEventListener, KeyRegistry } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import type { AuthnContext, KeyChallenge, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
+import type { JwsVerifier, NonceStore, AuthnContext, KeyChallenge, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { challengeSecretPurpose, parseChallengeId, signChallenge } from '../src/challenge/index.js';
-import { keysOptionsFor } from './support/keys-options.js';
-import { bootSqlite } from './db.js';
-import { DefaultKeyRegistry, KeyStore, MemoryKeyStore } from '../src/registry/index.js';
+import { keysApp } from './support/keys-app.js';
+import { disposeTestApps } from '@spinajs/testing';
+import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
 import { StrictJwsVerifier } from '../src/jws/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy } from '../src/strategies/index.js';
 
@@ -22,11 +20,11 @@ const ADMIN = { type: 'user', id: 'admin' };
 
 const AUD = 'https://keys.kit.test';
 
-function world(options = keysOptionsFor({ assertion: { audience: AUD } })) {
+async function world(keys: Record<string, unknown> = { assertion: { audience: AUD } }) {
   const clock = new FakeClock();
   const secrets = new MemorySecretStore();
   const events = new RecordingEventListener();
-  const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets, throttle: new FakeBackoffThrottle(throttleParams()), audit: AuthnAudit.over([events]), options });
+  const { registry } = await keysApp({ keys }, { secrets, listeners: [events] });
   const ctx = (): AuthnContext => clock.ctx();
   const challenge = async (owner = ALICE): Promise<KeyChallenge> => {
     const r = await registry.challenge({ purpose: 'register', owner }, ctx());
@@ -43,9 +41,11 @@ function world(options = keysOptionsFor({ assertion: { audience: AUD } })) {
 const userReg = (kp: KitKeyPair, proof: unknown, owner = ALICE, over: object = {}): KeyRegistration => ({ owner, jwk: kp.publicJwk, proof, ...over } as unknown as KeyRegistration);
 
 describe('DefaultKeyRegistry', () => {
+  afterEach(disposeTestApps);
+
   it('throttles login challenges on the IPv6 /64 of the client', async () => {
     const throttle = new FakeBackoffThrottle(throttleParams({ authn: { throttle: { login: { ip: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } }));
-    const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle, audit: AuthnAudit.over([new RecordingEventListener()]), options: keysOptionsFor({ assertion: { audience: AUD } }) });
+    const { registry } = await keysApp({ keys: { assertion: { audience: AUD } } }, { throttle });
     const clock = new FakeClock();
     const at = (ip: string) => clock.ctx({ ip });
     const challenge = (ip: string) => registry.challenge({ purpose: 'login', kid: 'k' }, at(ip));
@@ -56,7 +56,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('refuses a kid outside the grammar and keys outside the configured algorithms', async () => {
-    const w = world(keysOptionsFor({ algorithms: ['EdDSA'], assertion: { audience: AUD } }));
+    const w = await world({ algorithms: ['EdDSA'], assertion: { audience: AUD } });
     const kp = generateKeyPair('EdDSA');
     for (const kid of ['', 'a b', 'x'.repeat(65), 'ä']) {
       assert.deepStrictEqual(await w.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, kid }, w.ctx()), { ok: false, code: 'invalid_key' }, kid);
@@ -65,7 +65,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('refuses a past expiry, an empty or long name and a scope that is not an object', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     const base = { owner: SVC, actor: ADMIN, jwk: kp.publicJwk };
     for (const over of [{ expiresAt: w.clock.now() }, { expiresAt: new Date(NaN) }, { name: '' }, { name: 'n'.repeat(129) }, { scope: ['x'] }]) {
@@ -74,7 +74,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('registers a service key without a proof and records the actor', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('ES256');
     const r = await w.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, name: 'runner', scope: { roles: ['runner'] } }, w.ctx());
     assert.ok(r.ok);
@@ -83,7 +83,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('refuses a user key without a proof whatever the caller passes', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     assert.deepStrictEqual(await w.registry.register(userReg(kp, undefined), w.ctx()), { ok: false, code: 'invalid_proof' });
     assert.deepStrictEqual(await w.registry.register({ owner: ALICE, actor: ADMIN, jwk: kp.publicJwk } as never, w.ctx()), { ok: false, code: 'invalid_proof' });
@@ -91,7 +91,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('checks the key, then the proof, then duplicates', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     assert.ok((await w.registry.register(userReg(kp, await w.proofFor(kp)), w.ctx())).ok);
     assert.deepStrictEqual(await w.registry.register(userReg(kp, { challengeId: 'bad', signature: 'bad' }), w.ctx()), { ok: false, code: 'invalid_proof' }, 'a duplicate key with a bad proof');
@@ -100,16 +100,16 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('refuses proofs under a login challenge, another user’s challenge, an expired challenge or a broken id', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     const login = await w.registry.challenge({ purpose: 'login', kid: kp.kid }, w.ctx());
     assert.ok(login.ok);
     assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, login.challenge, 'register')), w.ctx()), { ok: false, code: 'invalid_proof' }, 'login challenge');
     assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, BOB)), w.ctx()), { ok: false, code: 'invalid_proof' }, "bob's challenge");
 
-    const ch = await w.challenge();
     w.clock.install();
     try {
+      const ch = await w.challenge();
       w.clock.tick(121_000);
       assert.deepStrictEqual(await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, ch)), w.ctx()), { ok: false, code: 'invalid_proof' }, 'expired');
     } finally {
@@ -124,7 +124,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('a bad signature burns nothing; a good one redeems once', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     const ch = await w.challenge();
     const bad = { challengeId: ch.id, signature: signChallenge(ch, 'register', AUD, generateKeyPair('EdDSA').privateKey, 'EdDSA') };
@@ -135,7 +135,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('challenge ids are <rid>.<nonce>, every challenge stands alone and the purpose fits varchar(32)', async () => {
-    const w = world();
+    const w = await world();
     const a = await w.challenge();
     const b = await w.challenge();
     const l = await w.registry.challenge({ purpose: 'login', kid: 'k' }, w.ctx());
@@ -151,7 +151,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('a login challenge for a name that is not a kid has the same shape', async () => {
-    const w = world();
+    const w = await world();
     const r = await w.registry.challenge({ purpose: 'login', kid: 'no such kid/ä'.repeat(20) }, w.ctx());
     assert.ok(r.ok);
     assert.deepStrictEqual(Object.keys(r.challenge).sort(), ['expiresAt', 'id', 'nonce']);
@@ -159,7 +159,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('revoke is owner-bound, keeps the first revocation time and emits one event without key material', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('ES256');
     const r = await w.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk }, w.ctx());
     assert.ok(r.ok);
@@ -182,7 +182,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('throws on a malformed owner or a service key without an actor (programming errors, not credentials)', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     await assert.rejects(w.registry.register({ owner: { type: 'group', id: 'g' }, actor: ADMIN, jwk: kp.publicJwk } as never, w.ctx()), InvalidArgument);
     await assert.rejects(w.registry.register({ owner: SVC, jwk: kp.publicJwk } as never, w.ctx()), InvalidArgument);
@@ -190,7 +190,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('binds challenge signatures to this service: a proof signed for another audience fails', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     const ch = await w.challenge();
     const relayed = { challengeId: ch.id, signature: signChallenge(ch, 'register', 'https://other.example', kp.privateKey, kp.alg) };
@@ -199,7 +199,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('issues no challenge without an audience, or with a SecretStore whose secrets are not base64url', async () => {
-    const noAudience = world(keysOptionsFor());
+    const noAudience = await world({});
     await assert.rejects(noAudience.registry.challenge({ purpose: 'register', owner: ALICE }, noAudience.ctx()), /audience/);
     const kp = generateKeyPair('EdDSA');
     assert.deepStrictEqual(await noAudience.registry.register(userReg(kp, { challengeId: 'x', signature: 'y' }), noAudience.ctx()), { ok: false, code: 'invalid_proof' });
@@ -209,12 +209,12 @@ describe('DefaultKeyRegistry', () => {
         return 'abc:def:ghi-jkl-mno-pqr-stu';
       }
     }
-    const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new ColonSecrets(), throttle: new FakeBackoffThrottle(throttleParams()), options: keysOptionsFor({ assertion: { audience: AUD } }) });
+    const { registry } = await keysApp({ keys: { assertion: { audience: AUD } } }, { secrets: new ColonSecrets() });
     await assert.rejects(registry.challenge({ purpose: 'login', kid: 'k' }, new FakeClock().ctx()), /base64url/);
   });
 
   it('refuses an actor longer than created_by and a scope that is not a Ceiling', async () => {
-    const w = world();
+    const w = await world();
     const jwk = () => generateKeyPair('EdDSA').publicJwk;
     await assert.rejects(w.registry.register({ owner: SVC, actor: { type: 'user', id: 'a'.repeat(96) }, jwk: jwk() }, w.ctx()), InvalidArgument);
     assert.ok((await w.registry.register({ owner: SVC, actor: { type: 'user', id: 'a'.repeat(95) }, jwk: jwk() }, w.ctx())).ok, '100 characters fit');
@@ -227,7 +227,7 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('refuses key names with control characters', async () => {
-    const w = world();
+    const w = await world();
     for (const name of ['a\nb', 'a\u001b[31m', 'a\u0085']) {
       assert.deepStrictEqual(await w.registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk, name }, w.ctx()), { ok: false, code: 'invalid_key' }, JSON.stringify(name));
     }
@@ -246,7 +246,7 @@ describe('DefaultKeyRegistry', () => {
       }
     }
     const events = new RecordingEventListener();
-    const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()), audit: AuthnAudit.over([new ThrowingSink(), new HangingSink(), events], { listenerTimeoutMs: 20 }), options: keysOptionsFor({ assertion: { audience: AUD } }) });
+    const { registry } = await keysApp({ audit: { listenerTimeoutMs: 20 } }, { listeners: [new ThrowingSink(), new HangingSink(), events] });
     const ctx = new FakeClock().ctx();
     const started = Date.now();
     const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, ctx);
@@ -271,7 +271,7 @@ describe('DefaultKeyRegistry', () => {
     class TwoStamps extends DefaultKeyRegistry {
       protected override readonly maxStamped = 2;
     }
-    const registry = new TwoStamps({ store: new CountingStore(), options: keysOptionsFor() });
+    const registry = await (await keysApp({}, { store: new CountingStore() })).resolve(TwoStamps);
     const at = new Date(1_800_000_000_000);
     for (const kid of ['a', 'b', 'a', 'c', 'b', 'a']) {
       await registry.touch(kid, at);
@@ -281,53 +281,21 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('resolves from DI with its dependencies registered, and the key strategies resolve over it', async () => {
-    class TestThrottle extends FakeBackoffThrottle {
-      constructor() {
-        super(throttleParams());
-      }
-    }
-    class SpySink extends RecordingEventListener {
-      static last: SpySink | undefined;
-      constructor() {
-        super();
-        SpySink.last = this;
-      }
-    }
-    // The audience check of resolve() is not under test; the root Configuration here has none.
-    class UncheckedAssertion extends JwsAssertionStrategy {
-      public async resolve(): Promise<void> {}
-    }
-    const types = [MemoryKeyStore, MemorySecretStore, TestThrottle, SpySink, MemoryNonceStore, UncheckedAssertion];
-    // AuthnAudit and the registry read @Config from the root Configuration; bootSqlite registers and resolves it.
-    await bootSqlite();
-    DI.register(MemoryKeyStore).as(KeyStore);
-    DI.register(MemoryNonceStore).as(NonceStore);
-    DI.register(MemorySecretStore).as(SecretStore);
-    DI.register(TestThrottle).as(AuthnThrottle);
-    DI.register(SpySink).as(AuthnEventListener);
-    DI.uncache(AuthnAudit);
-    try {
-      const registry = await DI.resolve(KeyRegistry);
-      assert.ok(registry instanceof DefaultKeyRegistry);
-      const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx());
-      assert.ok(r.ok);
-      assert.strictEqual(SpySink.last?.all().length, 1, 'the registered sink got the event');
+    const events = new RecordingEventListener();
+    const nonces = new MemoryNonceStore();
+    const app = await keysApp({ keys: { assertion: { audience: AUD } } }, { nonces, listeners: [events] });
+    const registry = await app.container.resolve(KeyRegistry);
+    assert.strictEqual(registry, app.registry);
+    assert.ok((await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, new FakeClock().ctx())).ok);
+    assert.strictEqual(events.all().length, 1, 'the registered sink got the event');
 
-      type Wired = { registry: KeyRegistry; nonces: NonceStore; verifier?: JwsVerifier };
-      const httpsig = (await DI.resolve(HttpSignatureStrategy)) as unknown as Wired;
-      const assertion = (await DI.resolve(UncheckedAssertion)) as unknown as Wired;
-      assert.strictEqual(httpsig.registry, registry);
-      assert.strictEqual(assertion.registry, registry);
-      assert.ok(httpsig.nonces instanceof MemoryNonceStore);
-      assert.strictEqual(assertion.nonces, httpsig.nonces);
-      assert.ok(assertion.verifier instanceof StrictJwsVerifier);
-    } finally {
-      for (const t of [KeyRegistry, KeyStore, SecretStore, AuthnThrottle, AuthnEventListener, AuthnAudit, NonceStore, HttpSignatureStrategy, ...types] as unknown as (new () => unknown)[]) {
-        DI.uncache(t);
-      }
-      for (const t of types) {
-        DI.unregister(t);
-      }
-    }
+    type Wired = { registry: KeyRegistry; nonces: NonceStore; verifier?: JwsVerifier };
+    const httpsig = (await app.resolve(HttpSignatureStrategy)) as unknown as Wired;
+    const assertion = (await app.resolve(JwsAssertionStrategy)) as unknown as Wired;
+    assert.strictEqual(httpsig.registry, registry);
+    assert.strictEqual(assertion.registry, registry);
+    assert.strictEqual(httpsig.nonces, nonces);
+    assert.strictEqual(assertion.nonces, nonces);
+    assert.ok(assertion.verifier instanceof StrictJwsVerifier);
   });
 });

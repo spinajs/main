@@ -1,14 +1,14 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { AuthnAudit } from '@spinajs/authn/audit';
 import { ALL_CREDENTIALS_TAG } from '@spinajs/authn/contracts';
 import type { KeyRecord } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
+import { FakeClock } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { CachedKeyStore } from '../src/registry/cache.js';
-import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { MemoryKeyStore } from '../src/registry/index.js';
+import { keysApp } from './support/keys-app.js';
 
 const KEY: KeyRecord = {
   alg: 'EdDSA',
@@ -35,6 +35,8 @@ class HeldKeyStore extends MemoryKeyStore {
 }
 
 describe('the key cache on the message bus', () => {
+  afterEach(disposeTestApps);
+
   /** Two processes over one store of keys. */
   async function processes() {
     const wire = new FakeWire();
@@ -44,17 +46,7 @@ describe('the key cache on the message bus', () => {
     const clock = new FakeClock();
     const buses = [new ProcessBus(new FakeTransport(wire)), new ProcessBus(new FakeTransport(wire))];
     await Promise.all(buses.map((bus) => bus.live()));
-    const [here, there] = buses.map(
-      (bus) =>
-        new DefaultKeyRegistry({
-          store,
-          secrets: new MemorySecretStore(),
-          throttle: new FakeBackoffThrottle(throttleParams()),
-          audit: AuthnAudit.over([new RecordingEventListener()]),
-          options: keysOptionsFor({ assertion: { audience: 'https://keys.bus.test' }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
-          bus,
-        }),
-    );
+    const [here, there] = (await Promise.all(buses.map((bus) => keysApp({}, { store, bus })))).map((app) => app.registry);
     for (const registry of [here, there]) assert.strictEqual((await registry.byId(KEY.kid))?.revokedAt, undefined);
     const revoked = async () => Promise.all([here, there].map(async (registry) => (await registry.byId(KEY.kid))?.revokedAt !== undefined));
     return { wire, store, buses, here, revoke: () => here.revoke(KEY.owner, KEY.kid, clock.ctx()), revoked };

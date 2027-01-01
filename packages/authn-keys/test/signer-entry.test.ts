@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
 import { verifyChallengeSignature } from '../src/challenge/index.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts, privateJwkOf } from './harness.js';
 
 interface ProbeResult {
@@ -23,6 +24,8 @@ function probe(...args: string[]): ProbeResult {
 }
 
 describe('@spinajs/authn-keys/signer', function () {
+  afterEach(disposeTestApps);
+
   this.timeout(60_000);
 
   for (const alg of ['EdDSA', 'ES256'] as const) {

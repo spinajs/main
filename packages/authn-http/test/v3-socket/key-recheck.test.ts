@@ -3,16 +3,17 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { StrategyRegistry } from '@spinajs/authn';
-import { AuthnAudit } from '@spinajs/authn/audit';
-import { AuthenticationStrategy, AuthnService, CredentialExtractor } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnService, AuthnThrottle, CredentialExtractor, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyRegistration } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { DefaultKeyRegistry, HttpSignatureStrategy, JwsAssertionStrategy, MemoryKeyStore, StrictJwsVerifier, assertionIssuer, keysOptionsOf, signChallenge } from '@spinajs/authn-keys';
+import { HttpSignatureStrategy, JwsAssertionStrategy, KeyStore, MemoryKeyStore, StrictJwsVerifier, assertionIssuer, keysOptionsOf, signChallenge } from '@spinajs/authn-keys';
 import { MemorySecretStore, generateKeyPair, signCompactJws, signHttpRequest } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { SocketHub, SocketServer } from '@spinajs/http-socket';
 import { SocketClient } from '@spinajs/http-socket-client';
 import type { SocketClientOptions } from '@spinajs/http-socket-client';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
 import { appOrigin, bind, config, identities, seedUser, startApp, stopApp, switchHooksOn, throttle, useFakes } from '../v3-app/app.js';
 import { startSockets, stopSockets } from './support.js';
@@ -26,18 +27,30 @@ const TYP = 'spinajs-client+jwt';
 
 const REVOKED = [{ code: 'unauthenticated', message: 'the server disconnected the client: unauthenticated', retryable: false }];
 
-const options = keysOptionsOf({
-  algorithms: ['EdDSA', 'ES256'],
-  challenge: { ttlSeconds: 120, audience: null },
-  assertion: { typ: TYP, audience: AUDIENCE, maxLifetimeSeconds: 300, skewSeconds: 0 },
-  httpSignature: { maxAgeSeconds: 300, skewSeconds: 0, requiredComponents: ['@method', '@target-uri', 'content-digest'] },
-  cache: { ttlSeconds: 10, maxEntries: 100 },
-});
-const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle, audit: AuthnAudit.over([]), options });
-const nonces = new MemoryNonceStore();
-const deps = { registry, nonces, options };
-const assertions = new JwsAssertionStrategy({ ...deps, verifier: new StrictJwsVerifier() });
-const signatures = new HttpSignatureStrategy(deps);
+let keys: TestApp;
+let registry: KeyRegistry;
+
+/** The key services beside the HTTP application, which has no keys of its own. */
+async function startKeys(): Promise<void> {
+  const nonces = new MemoryNonceStore();
+  keys = await createTestApp({
+    scope: 'child',
+    bootstrap: false,
+    config: { authn: { keys: { assertion: { audience: AUDIENCE, skewSeconds: 0 }, httpSignature: { skewSeconds: 0 } } } },
+    register: (container) => {
+      container.register(MemoryKeyStore).as(KeyStore);
+      container.register(MemorySecretStore).as(SecretStore);
+      container.register(() => throttle).as(AuthnThrottle);
+      container.register(() => nonces).as(NonceStore);
+    },
+  });
+  registry = await keys.container.resolve(KeyRegistry);
+  const deps = { registry, nonces, options: keysOptionsOf(keys.config.get('authn.keys')) };
+  const assertions = new JwsAssertionStrategy({ ...deps, verifier: new StrictJwsVerifier() });
+  const signatures = new HttpSignatureStrategy(deps);
+  bind(AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
+  bind(AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
+}
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -144,8 +157,7 @@ describe('@spinajs/http-socket re-checks of single-use key credentials', functio
     await startApp();
     await switchHooksOn();
 
-    bind(AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
-    bind(AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
+    await startKeys();
     const cfg = config();
     const strategies = cfg.get('authn.strategies');
     const publicOrigin = cfg.get('authn.http.publicOrigin');
@@ -167,6 +179,7 @@ describe('@spinajs/http-socket re-checks of single-use key credentials', functio
   after(async () => {
     await stopSockets();
     undo();
+    await keys.dispose();
     await stopApp();
   });
 

@@ -7,6 +7,7 @@ import type { KitKeyPair } from '@spinajs/authn-testing';
 import { challengeSigningInput, signChallenge } from '../src/challenge/index.js';
 import { keysOptionsFor } from './support/keys-options.js';
 import { KeyChallengeStrategy } from '../src/strategies/index.js';
+import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
 
 const ALICE: KeyOwner & { type: 'user' } = { type: 'user', id: 'alice' };
@@ -33,6 +34,8 @@ async function world(clock = new FakeClock()) {
 }
 
 describe('KeyChallengeStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('signs spinajs-key-login:<nonce> and logs in once, for Ed25519 and P-256 keys', async () => {
     const w = await world();
     for (const alg of ['EdDSA', 'ES256'] as const) {
@@ -145,6 +148,7 @@ runStrategyConformance(
       secretsOf: (c) => [String((c as { signature?: unknown }).signature), String((c as { challengeId?: unknown }).challengeId)],
       sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: KeyChallengeStrategy conformance' },

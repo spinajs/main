@@ -1,19 +1,18 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { AuthnAudit } from '@spinajs/authn/audit';
 import { credentialTag } from '@spinajs/authn/contracts';
 import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { modelDriver } from '@spinajs/orm';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { thumbprint } from '../src/jwk/index.js';
 import { AuthnKey } from '../src/models/index.js';
-import { CachedKeyStore, DefaultKeyRegistry, MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
+import { CachedKeyStore, MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
 import { bootSqlite, clearKeys } from './db.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { keysApp } from './support/keys-app.js';
 
-const AUD = 'https://keys.after-commit.test';
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc-commit' };
 const ADMIN = { type: 'user', id: 'admin' };
 
@@ -44,6 +43,8 @@ class OneTransactionKeyStore extends MemoryKeyStore {
 }
 
 describe('a key revoked inside a transaction', () => {
+  afterEach(disposeTestApps);
+
   it('is evicted from the key cache again after the commit, so a read before the commit does not stay cached', async () => {
     const inner = new OneTransactionKeyStore();
     const cache = new CachedKeyStore(inner, { ttlSeconds: 10, maxEntries: 100 });
@@ -70,14 +71,7 @@ describe('a key revoked inside a transaction', () => {
     it('publishes the revoke after the commit, and nothing for one rolled back', async () => {
       const clock = new FakeClock();
       const bus = new ProcessBus(new FakeTransport(new FakeWire()));
-      const registry = new DefaultKeyRegistry({
-        store: new OrmKeyStore(),
-        secrets: new MemorySecretStore(),
-        throttle: new FakeBackoffThrottle(throttleParams()),
-        audit: AuthnAudit.over([new RecordingEventListener()]),
-        options: keysOptionsFor({ assertion: { audience: AUD }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
-        bus,
-      });
+      const { registry } = await keysApp({}, { store: new OrmKeyStore(), bus });
       const register = async (): Promise<KeyRecord> => {
         const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
         assert.ok(r.ok, 'the key is registered');
@@ -109,14 +103,7 @@ describe('a key revoked inside a transaction', () => {
     it('publishes a revoke from a released savepoint after the commit, and nothing for one whose savepoint rolled back', async () => {
       const clock = new FakeClock();
       const bus = new ProcessBus(new FakeTransport(new FakeWire()));
-      const registry = new DefaultKeyRegistry({
-        store: new OrmKeyStore(),
-        secrets: new MemorySecretStore(),
-        throttle: new FakeBackoffThrottle(throttleParams()),
-        audit: AuthnAudit.over([new RecordingEventListener()]),
-        options: keysOptionsFor({ assertion: { audience: AUD }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
-        bus,
-      });
+      const { registry } = await keysApp({}, { store: new OrmKeyStore(), bus });
       const register = async (): Promise<KeyRecord> => {
         const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
         assert.ok(r.ok, 'the key is registered');
@@ -161,17 +148,12 @@ class FailingKeyStore extends MemoryKeyStore {
 }
 
 describe('a key revoke whose store write fails', () => {
+  afterEach(disposeTestApps);
+
   it("gives the caller the store's own error and publishes nothing", async () => {
     const clock = new FakeClock();
     const bus = new ProcessBus(new FakeTransport(new FakeWire()));
-    const registry = new DefaultKeyRegistry({
-      store: new FailingKeyStore(),
-      secrets: new MemorySecretStore(),
-      throttle: new FakeBackoffThrottle(throttleParams()),
-      audit: AuthnAudit.over([new RecordingEventListener()]),
-      options: keysOptionsFor({ assertion: { audience: AUD }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
-      bus,
-    });
+    const { registry } = await keysApp({}, { store: new FailingKeyStore(), bus });
     const r = await registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
     assert.ok(r.ok, 'the key is registered');
     const seen: string[] = [];
@@ -183,26 +165,21 @@ describe('a key revoke whose store write fails', () => {
 });
 
 describe('a key registered inside a transaction', () => {
+  afterEach(disposeTestApps);
   beforeEach(async () => {
     await bootSqlite();
     await clearKeys();
   });
 
-  function world() {
+  async function world() {
     const clock = new FakeClock();
-    const registry = new DefaultKeyRegistry({
-      store: new OrmKeyStore(),
-      secrets: new MemorySecretStore(),
-      throttle: new FakeBackoffThrottle(throttleParams()),
-      audit: AuthnAudit.over([new RecordingEventListener()]),
-      options: keysOptionsFor({ assertion: { audience: AUD }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
-    });
+    const { registry } = await keysApp({}, { store: new OrmKeyStore() });
     const register = (kid: string) => registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk, kid }, clock.ctx());
     return { registry, register, driver: modelDriver(AuthnKey) };
   }
 
   it('is unknown once the transaction has rolled back', async () => {
-    const { registry, register, driver } = world();
+    const { registry, register, driver } = await world();
 
     await assert.rejects(
       driver.transaction(async () => {
@@ -216,7 +193,7 @@ describe('a key registered inside a transaction', () => {
   });
 
   it('is found once the transaction has committed, as register returned it', async () => {
-    const { registry, register, driver } = world();
+    const { registry, register, driver } = await world();
 
     const result = await driver.transaction(() => register('k-committed'));
 

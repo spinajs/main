@@ -21,11 +21,10 @@ challenge-response login.
 `DefaultKeyRegistry` implements `KeyRegistry` over a `KeyStore`
 (`OrmKeyStore` by default, `MemoryKeyStore` for tests) and a `SecretStore`.
 The registry and the strategies get their dependencies through DI. Tests
-build them with `new`, passing the dependencies in one object, e.g.
-`new DefaultKeyRegistry({ store, secrets, throttle, options })` or
-`new HttpSignatureStrategy({ registry, nonces, options })`. `OrmKeyStore`
-injects the `Orm`, so the `authn:key-*` commands bring the database up on
-their own.
+register their doubles in the container of a test app; a strategy can also be
+built with `new`, e.g. `new HttpSignatureStrategy({ registry, nonces, options })`.
+`OrmKeyStore` injects the `Orm`, so the `authn:key-*` commands bring the
+database up on their own.
 
 `JwsAssertionStrategy` and `HttpSignatureStrategy` claim each `jti` and
 signature nonce in the core `NonceStore` (`@spinajs/authn/contracts`). Only
