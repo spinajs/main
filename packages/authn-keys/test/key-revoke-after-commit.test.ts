@@ -180,3 +180,46 @@ describe('a key revoke whose store write fails', () => {
     assert.deepStrictEqual(seen, []);
   });
 });
+
+describe('a key registered inside a transaction', () => {
+  beforeEach(async () => {
+    await bootSqlite();
+    await clearKeys();
+  });
+
+  function world() {
+    const clock = new FakeClock();
+    const registry = new DefaultKeyRegistry({
+      store: new OrmKeyStore(),
+      secrets: new MemorySecretStore(),
+      throttle: new FakeBackoffThrottle(throttleParams()),
+      audit: AuthnAudit.over([new RecordingEventListener()]),
+      options: keysOptionsFor({ assertion: { audience: AUD }, cache: { ttlSeconds: 10, maxEntries: 100 } }),
+    });
+    const register = (kid: string) => registry.register({ owner: SVC, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk, kid }, clock.ctx());
+    return { registry, register, driver: modelDriver(AuthnKey) };
+  }
+
+  it('is unknown once the transaction has rolled back', async () => {
+    const { registry, register, driver } = world();
+
+    await assert.rejects(
+      driver.transaction(async () => {
+        assert.ok((await register('k-rolled-back')).ok, 'the key is registered');
+        throw new Error('roll back');
+      }),
+      /roll back/,
+    );
+
+    assert.strictEqual(await registry.byId('k-rolled-back'), null);
+  });
+
+  it('is found once the transaction has committed, as register returned it', async () => {
+    const { registry, register, driver } = world();
+
+    const result = await driver.transaction(() => register('k-committed'));
+
+    assert.ok(result.ok, 'the key is registered');
+    assert.deepStrictEqual(await registry.byId('k-committed'), result.key);
+  });
+});
