@@ -94,12 +94,6 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
   @Config('authn.token.headerName')
   protected ApiKeyHeader: string;
 
-  /**
-   * When AuthnService accepted the credential of a handshake. A recovered connection brings a new handshake, so its
-   * credential is no re-check until AuthnService has accepted it too, whatever the trigger of the check.
-   */
-  protected accepted = new WeakMap<ISocketHandshake, Date>();
-
   /** The headers whose repeat refuses the handshake: the singleton credential fields and `authn.token.headerName`. */
   protected get singletonHeaders(): readonly string[] {
     return [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader];
@@ -161,11 +155,11 @@ export class AuthnCredentialSource extends SocketPrincipalSource {
   }
 
   protected async attempt(authn: AuthnService, credentials: Credentials, handshake: ISocketHandshake): Promise<AuthenticationResult> {
-    const acceptedAt = this.accepted.get(handshake);
+    const { acceptedAt } = handshake;
     const ctx = this.context(handshake);
     const result = await authn.authenticate(credentials, acceptedAt ? { ...ctx, acceptedAt } : ctx);
     if (result.status === 'success' && !acceptedAt) {
-      this.accepted.set(handshake, ctx.now);
+      handshake.acceptedAt = ctx.now;
     }
     return result;
   }

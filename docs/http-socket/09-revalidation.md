@@ -25,7 +25,7 @@ A socket lives far longer than an http request, so its principal is checked agai
 
 ### Credentials that work once
 
-A [JWS assertion](../authn-keys/05-jws-assertions.md) and an [HTTP signature](../authn-keys/06-http-signatures.md) are accepted once and expire within minutes. A re-check has no newer credential than the one of the handshake, so `AuthnCredentialSource` remembers when `AuthnService` accepted it and passes that instant as `AuthnContext.acceptedAt`:
+A [JWS assertion](../authn-keys/05-jws-assertions.md) and an [HTTP signature](../authn-keys/06-http-signatures.md) are accepted once and expire within minutes. A re-check has no newer credential than the one of the handshake, so `AuthnCredentialSource` writes the moment `AuthnService` accepted it to `handshake.acceptedAt` and passes it on as `AuthnContext.acceptedAt`:
 
 - the credential's own times are judged at that instant, and its nonce is not claimed again, so the connection stays open;
 - the key and the user's status are read as they are now, so a revoked or expired key and a disabled or deleted user close the connection;

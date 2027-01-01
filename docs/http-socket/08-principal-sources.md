@@ -132,29 +132,22 @@ export class ServiceKeySource extends SocketPrincipalSource {
 
 ### `AuthnCredentialSource`: accept a token from another header
 
-`AuthnCredentialSource` turns the handshake into an authn `SignedRequest` (`credentialRequest(handshake, singletons?)`): every header but `Cookie`, plus `auth.token` as `Authorization: Bearer` when no `Authorization` header is set. A singleton credential header (`Authorization`, `Proxy-Authorization`, and the `authn.token.headerName` header, `x-api-key` by default) that the client sent more than once throws `invalid_argument` with the message `the <name> header was sent more than once`, before any extractor runs; `@spinajs/authn-http` answers the same request with 400. Any other header the client sent twice is joined with `, ` from `rawHeaders`, as in `@spinajs/authn-http`; a value a subclass put in `headers` in place of the received one is kept. `credentialRequest()` called without `singletons` checks `SINGLETON_CREDENTIAL_HEADERS` only. A handshake without `rawHeaders` (a custom handshake builder) fails closed: a singleton whose `headers` value is not a single string (an array, even of one) or that appears under two spellings counts as sent twice; a single string counts as sent once, since a value Node already joined cannot be told apart. A subclass can map another header before the default runs; override both methods so revalidation reads the same credential.
-
-The copy of the handshake below is fine for a token that may be presented many times. For a [credential that works once](09-revalidation.md#credentials-that-work-once), override the protected `extract()` instead: the source remembers an accepted credential by its handshake object, and a new copy counts as a first use, which the next re-check refuses.
+`AuthnCredentialSource` turns the handshake into an authn `SignedRequest` (`credentialRequest(handshake, singletons?)`): every header but `Cookie`, plus `auth.token` as `Authorization: Bearer` when no `Authorization` header is set. A singleton credential header (`Authorization`, `Proxy-Authorization`, and the `authn.token.headerName` header, `x-api-key` by default) that the client sent more than once throws `invalid_argument` with the message `the <name> header was sent more than once`, before any extractor runs; `@spinajs/authn-http` answers the same request with 400. Any other header the client sent twice is joined with `, ` from `rawHeaders`, as in `@spinajs/authn-http`; a value a subclass put in `headers` in place of the received one is kept. `credentialRequest()` called without `singletons` checks `SINGLETON_CREDENTIAL_HEADERS` only. A handshake without `rawHeaders` (a custom handshake builder) fails closed: a singleton whose `headers` value is not a single string (an array, even of one) or that appears under two spellings counts as sent twice; a single string counts as sent once, since a value Node already joined cannot be told apart. A subclass can map another header by overriding the protected `extract()`: the handshake and every re-check call it, so both read the same credential.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
-import type { Principal } from '@spinajs/authz';
-import { AuthnCredentialSource, ISocketHandshake, ISocketRevalidation, SocketPrincipalSource, SocketRevalidationResult } from '@spinajs/http-socket';
-
-function withApiToken(handshake: ISocketHandshake): ISocketHandshake {
-  const header = handshake.headers['x-api-token'];
-  return typeof header === 'string' && handshake.auth.token === undefined ? { ...handshake, auth: { ...handshake.auth, token: header } } : handshake;
-}
+import type { Credentials, SignedRequest } from '@spinajs/authn/contracts';
+import { AuthnCredentialSource, SocketPrincipalSource } from '@spinajs/http-socket';
 
 /** Node clients send `extraHeaders: { 'x-api-token': token }`; browsers keep using auth.token. */
 @Injectable(SocketPrincipalSource)
 export class ApiTokenCredentialSource extends AuthnCredentialSource {
-  public async authenticate(handshake: ISocketHandshake): Promise<Principal | null> {
-    return super.authenticate(withApiToken(handshake));
-  }
-
-  public async revalidate(handshake: ISocketHandshake, principal: Principal, _check?: ISocketRevalidation): Promise<SocketRevalidationResult> {
-    return super.revalidate(withApiToken(handshake), principal);
+  protected async extract(request: SignedRequest): Promise<Credentials | null> {
+    const token = request.headers['x-api-token'];
+    if (token === undefined || request.headers.authorization !== undefined) {
+      return super.extract(request);
+    }
+    return super.extract({ ...request, headers: { ...request.headers, authorization: `Bearer ${token}` } });
   }
 }
 
