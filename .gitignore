@@ -152,6 +152,7 @@ graphify-out/
 !/docs/configuration-http/
 !/docs/create-spinajs/
 !/docs/custom-fields/
+!/docs/custom-fields-http/
 !/docs/di/
 !/docs/durable/
 !/docs/dynamodb/

@@ -462,6 +462,9 @@
     },
     {
       "path": "packages/custom-fields/tsconfig.build.json"
+    },
+    {
+      "path": "packages/custom-fields-http/tsconfig.build.json"
     }
   ]
 }
