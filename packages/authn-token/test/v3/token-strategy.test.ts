@@ -483,7 +483,6 @@ describe('TokenStrategy', function () {
       expect(await strategy.verify(bearer(t.plaintext), ctx())).to.deep.equal({ ok: true, identity: a, method: 'token', ceiling: { roles: ['user'] } });
       expect(millis((await row(t.record.id)).LastUsedAt)).to.equal(null);
     });
-
   });
 
   describe('side effects', () => {
