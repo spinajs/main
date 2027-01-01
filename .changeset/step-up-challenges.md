@@ -1,6 +1,7 @@
 ---
 "@spinajs/authn-http": minor
 "@spinajs/authn": patch
+"@spinajs/authn-webauthn": patch
 "@spinajs/authn-testing": minor
 ---
 
