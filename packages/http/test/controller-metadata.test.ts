@@ -37,7 +37,7 @@ const entry: ControllerEntry = {
       returnType: { text: 'Ok' },
       policies: [],
       middlewares: [],
-      doc: { summary: 'Query test', description: 'Binds two query values', tags: ['metadata'], deprecated: true, responses: [{ status: 404, description: 'not here' }] },
+      doc: { summary: 'Query test', description: 'Binds two query values', tags: ['metadata'], deprecated: true, security: [{ cookieAuth: [] }], responses: [{ status: 404, description: 'not here' }] },
       source: sourceRef('test/controller-metadata/MetadataParamsController.ts'),
     },
   ],
@@ -85,7 +85,7 @@ describe('ControllerMetadataProvider', function () {
 
     const doc = await provider.documentation(ci);
     expect(doc.className).to.equal('MetadataParamsController');
-    expect(doc.methods.query).to.deep.include({ summary: 'Query test', description: 'Binds two query values', tags: ['metadata'], deprecated: true });
+    expect(doc.methods.query).to.deep.include({ summary: 'Query test', description: 'Binds two query values', tags: ['metadata'], deprecated: true, security: [{ cookieAuth: [] }] });
     expect(doc.methods.query.params).to.deep.equal({ first: { name: 'first' }, second: { name: 'second' } });
     expect(doc.methods.query.responses).to.deep.equal({ '404': { description: 'not here' } });
   });
