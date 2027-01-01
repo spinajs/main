@@ -7,14 +7,19 @@ on:
   push:
     branches: [v4]
     paths:
+      - 'packages/orm/**'
       - 'packages/orm-mysql/**'
+      - 'packages/orm-pglite/**'
       - 'packages/orm-postgres/**'
+      - 'packages/orm-sql/**'
       - 'packages/testing/**'
       - 'packages/testing-orm/**'
       - '.github/workflows/testing-orm.yml'
+  # A run on every change of orm and orm-sql is too much for pull requests; v4 runs it after the merge.
   pull_request:
     paths:
       - 'packages/orm-mysql/**'
+      - 'packages/orm-pglite/**'
       - 'packages/orm-postgres/**'
       - 'packages/testing/**'
       - 'packages/testing-orm/**'

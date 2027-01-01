@@ -24,16 +24,20 @@ const SERVERS = {
   mysql: {
     driver: async () => (await import('@spinajs/orm-mysql')).MySqlOrmDriver,
     defaults: { port: '13306', user: 'root', password: 'root' },
-    systemDatabase: 'mysql',
+    // Every user may open it, also one with rights on `tdb_%` only.
+    systemDatabase: 'information_schema',
     afterCreate: () => [],
     drop: (name: string) => `DROP DATABASE IF EXISTS \`${name}\``,
   },
 };
 
+/** A server that many suites share can be slow to let a connection in. */
+const ACQUIRE_TIMEOUT = 15000;
+
 /**
  * A new, empty database on a running PostgreSQL or MySQL server, for one test app; `dispose()` drops it. `undefined`
- * when the server cannot be reached; with `ORM_TEST_POSTGRES_REQUIRED=1` or `ORM_TEST_MYSQL_REQUIRED=1` that is an
- * error. Call it before creating the app that uses it.
+ * when no server answers; with `ORM_TEST_POSTGRES_REQUIRED=1` or `ORM_TEST_MYSQL_REQUIRED=1` that is an error. A server
+ * that refuses the connection, as for a wrong password, always is one. Call it before creating the app that uses it.
  */
 export async function testServerDatabase(options: TestServerDatabaseOptions): Promise<TestDatabase | undefined> {
   resetFactorySequences();
@@ -52,7 +56,7 @@ export async function testServerDatabase(options: TestServerDatabaseOptions): Pr
 
   const type = await driver();
   const connectAdmin = async () => {
-    const admin = await DI.child().resolve(type, [{ ...address, Name: 'testing-orm-admin', Database: systemDatabase, Pool: { Max: 1 } }]);
+    const admin = await DI.child().resolve(type, [{ ...address, Name: 'testing-orm-admin', Database: systemDatabase, Pool: { Max: 1, AcquireTimeout: ACQUIRE_TIMEOUT } }]);
     await admin.connect();
     return admin;
   };
@@ -61,12 +65,16 @@ export async function testServerDatabase(options: TestServerDatabaseOptions): Pr
   try {
     admin = await connectAdmin();
   } catch (err) {
-    const message = `the ${server} test server at ${address.Host}:${address.Port} cannot be reached`;
+    if (serverAnswered(err)) {
+      throw err;
+    }
+
+    const message = `the ${server} test server at ${address.Host}:${address.Port} does not answer`;
     if (env('REQUIRED', '0') === '1') {
       throw new IOFail(`${message} and ${variable('REQUIRED')} is 1`, err);
     }
 
-    console.warn(`      ${message}: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`      ${message}: ${reasonOf(err)}`);
     return undefined;
   }
 
@@ -92,4 +100,14 @@ export async function testServerDatabase(options: TestServerDatabaseOptions): Pr
       }
     },
   };
+}
+
+/** Only an error the server sent has a `severity` (pg) or a `sqlState` (mysql2, empty before the handshake). */
+function serverAnswered(err: unknown): boolean {
+  return err instanceof Error && ('severity' in err || 'sqlState' in err);
+}
+
+/** A host with several addresses, such as `localhost`, fails with an AggregateError: no message, only a code. */
+function reasonOf(err: unknown): string {
+  return err instanceof Error ? err.message || ('code' in err ? String(err.code) : err.name) : String(err);
 }

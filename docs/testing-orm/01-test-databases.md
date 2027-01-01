@@ -48,7 +48,7 @@ app's own configuration, for seeds that read it; one template is built per confi
 ## On a real server
 
 Row locks between sessions, timeouts and MySQL need a server. `testServerDatabase()` creates a database on one and returns
-the same `TestDatabase`, or `undefined` when the server cannot be reached:
+the same `TestDatabase`, or `undefined` when no server answers:
 
 ```ts
 import { testServerDatabase, type TestDatabase } from '@spinajs/testing-orm';
@@ -77,10 +77,11 @@ expects.
 | `…_HOST` | `127.0.0.1` | `127.0.0.1` |
 | `…_PORT` | `15432` | `13306` |
 | `…_USER`, `…_PASSWORD` | `postgres`, `postgres` | `root`, `root` |
-| `…_REQUIRED` | `1`: an unreachable server is an error instead of `undefined` | the same |
+| `…_REQUIRED` | `1`: no answer is an error instead of `undefined` | the same |
 
-Set `…_REQUIRED` in CI, or a job whose server did not start skips its suites and passes. The user must be allowed to
-create databases. A test process that is killed leaves its database behind: its name starts with `tdb_`.
+A server that answers and refuses, as for a wrong password or too many connections, is always an error. Set
+`…_REQUIRED` in CI, or a job whose server did not start skips its suites and passes. The user must be allowed to create
+databases. A test process that is killed leaves its database behind: its name starts with `tdb_`.
 
 ## Speed
 

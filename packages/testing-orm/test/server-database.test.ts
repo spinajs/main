@@ -53,6 +53,11 @@ after(() => {
 });
 
 for (const server of ['postgres', 'mysql'] as const) {
+  const variable = (name: string) => `ORM_TEST_${server.toUpperCase()}_${name}`;
+  const required = variable('REQUIRED');
+  const sandbox = sinon.createSandbox();
+  const withEnv = (values: NodeJS.ProcessEnv) => sandbox.stub(process, 'env').value({ ...process.env, ...values });
+
   describe(`testServerDatabase on ${server}`, function () {
     this.timeout(60000);
 
@@ -69,6 +74,7 @@ for (const server of ['postgres', 'mysql'] as const) {
     }
 
     afterEach(async () => {
+      sandbox.restore();
       for (const db of opened.splice(0)) {
         await db.dispose();
       }
@@ -112,6 +118,13 @@ for (const server of ['postgres', 'mysql'] as const) {
       });
     });
 
+    it('is an error, not a skip, when the server refuses the password', async function () {
+      await open(this);
+      withEnv({ [variable('PASSWORD')]: 'wrong', [required]: '0' });
+
+      await expect(testServerDatabase({ server })).to.be.rejectedWith(/password authentication failed|Access denied/);
+    });
+
     if (server === 'postgres') {
       it('turns jit off', async function () {
         await withApp(await open(this), async (driver) => {
@@ -122,11 +135,8 @@ for (const server of ['postgres', 'mysql'] as const) {
   });
 
   describe(`testServerDatabase without a ${server} server`, () => {
-    const required = `ORM_TEST_${server.toUpperCase()}_REQUIRED`;
-    const sandbox = sinon.createSandbox();
-
     beforeEach(() => {
-      sandbox.stub(process, 'env').value({ ...process.env, [`ORM_TEST_${server.toUpperCase()}_PORT`]: '1', [required]: '0' });
+      withEnv({ [variable('PORT')]: '1', [required]: '0' });
     });
 
     afterEach(() => sandbox.restore());
@@ -135,7 +145,15 @@ for (const server of ['postgres', 'mysql'] as const) {
       const warn = sandbox.stub(console, 'warn');
 
       expect(await testServerDatabase({ server })).to.equal(undefined);
-      sinon.assert.calledOnceWithMatch(warn, /127\.0\.0\.1:1 cannot be reached/);
+      sinon.assert.calledOnceWithMatch(warn, /127\.0\.0\.1:1 does not answer/);
+    });
+
+    it('prints the code of a failure without a message', async () => {
+      withEnv({ [variable('HOST')]: 'localhost' });
+      const warn = sandbox.stub(console, 'warn');
+
+      expect(await testServerDatabase({ server })).to.equal(undefined);
+      sinon.assert.calledOnceWithMatch(warn, /localhost:1 does not answer: .*ECONNREFUSED/);
     });
 
     it(`is an error with ${required}=1`, async () => {
