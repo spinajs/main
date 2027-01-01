@@ -71,7 +71,7 @@ The userinfo `sub` must then equal the ID token's.
 
 ### Route inputs
 
-The controller reads its input through decorated arguments (no `@Req()`), each checked against a schema whose `$id` starts with `authn.oidc.` and is validated without type coercion.
+The controller reads its input through route arguments (no `@Req()`), each checked against a schema whose `$id` starts with `authn.oidc.` and is validated without type coercion.
 
 | Input | Rule |
 | --- | --- |
@@ -86,7 +86,7 @@ A `host` or trusted `x-forwarded-host` within those bounds that gives no valid o
 
 Input that fails these rules answers exactly as the login failure does (see [Login flow](01-login-flow.md)): `303` to the failure page for a browser navigation, otherwise `401` with the uniform failure body, and the flow cookie is cleared. The back-channel route answers `400 {"error":"invalid_request"}`. A `:provider` outside the pattern is an unknown provider, so the link routes answer the login failure for it where an unknown but well-formed name still answers `404`.
 
-The flow cookie is read from the raw `Cookie` header (`@Header('cookie')`, capped like the other headers) and parsed inside the controller, not through `@Cookie()`: the flow cookie's name depends on the environment (`__Host-` outside development and test). `OidcLogin` still decodes and checks its value.
+The flow cookie is read from the raw `Cookie` header (capped like the other headers, on the callback only), not through `@Cookie()`: the flow cookie's name depends on the environment (`__Host-` outside development and test). `OidcLogin` still decodes and checks its value.
 
 ## Important behaviour
 

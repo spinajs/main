@@ -2,11 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { InvalidOption } from '@spinajs/exceptions';
 import { isTrustedPeer, parseTrustProxy } from '@spinajs/http';
-import type { ProxyTrust, Request } from '@spinajs/http';
 
-import { OidcConnectionArg } from '../src/args.js';
-import type { OidcConnection } from '../src/args.js';
-import { OidcController } from '../src/controllers/OidcController.js';
 import { checkedRequestOrigin, requestOrigin } from '../src/origin.js';
 import { OidcProviders } from '../src/providers.js';
 import { readOidcOptions } from './support/oidc-config.js';
@@ -112,87 +108,6 @@ describe('authn-oidc request origin', () => {
       expect(providersWith(undefined, 'https://app.example.test', { corp: generic() }).warnings()).to.deep.eq([]);
       expect(providersWith('production', null, { corp: generic({ redirectUri: 'https://app.example.test/cb' }) }).warnings()).to.deep.eq([]);
       expect(providersWith('test', null, { corp: generic() }).warnings()).to.deep.eq([]);
-    });
-  });
-
-  describe('OidcController', () => {
-    it('OidcConnectionArg hands the action the trust RealIp stored on the request', async () => {
-      const proxyTrust = parseTrustProxy(['10.0.0.0/8'], 'http.trustProxy');
-      const req = { socket: { encrypted: true, remoteAddress: '10.0.0.5' }, storage: { proxyTrust, ClientIp: '192.0.2.1' } } as unknown as Request;
-      const { Args } = await new OidcConnectionArg().extract({} as never, [], {} as never, req);
-      expect((Args as OidcConnection).proxyTrust).to.eq(proxyTrust);
-      const bare = await new OidcConnectionArg().extract({} as never, [], {} as never, { socket: {} } as unknown as Request);
-      expect((bare.Args as OidcConnection).proxyTrust, 'without RealIp no proxy is trusted').to.deep.eq({ hops: 0 });
-    });
-
-    it("the request origin follows the connection's proxy trust, not authn.http.trustProxy", () => {
-      class Probe extends OidcController {
-        public origin(proxyTrust: ProxyTrust): string | undefined {
-          return this.checkedOriginOf({ host: 'backend:3000', forwardedHost: 'public.example.test', forwardedProto: 'https', connection: { encrypted: false, peer: '10.0.0.5', clientIp: undefined, proxyTrust }, session: null });
-        }
-      }
-      const c = bindConfigurationContainer(new Probe(), fakeContainer({ 'authn.http.trustProxy': 0, 'http.trustProxy': 0 }));
-      expect(c.origin(parseTrustProxy('10.0.0.0/8', 'http.trustProxy'))).to.eq('https://public.example.test');
-      expect(c.origin(parseTrustProxy(['192.0.2.1'], 'http.trustProxy'))).to.eq('http://backend:3000');
-      expect(c.origin({ hops: 0 })).to.eq('http://backend:3000');
-      expect(c.origin(undefined as unknown as ProxyTrust), 'a connection without a trust trusts no proxy').to.eq('http://backend:3000');
-    });
-
-    describe('origin warnings', () => {
-      class Warner extends OidcController {
-        public readonly lines: string[] = [];
-        public proxyTrust: ProxyTrust = { hops: 0 };
-        public start(provider: string, host: string, forwardedHost?: string): string | undefined {
-          const f = { host, forwardedHost, forwardedProto: forwardedHost === undefined ? undefined : 'https', connection: { encrypted: true, peer: '10.0.0.5', clientIp: undefined, proxyTrust: this.proxyTrust }, session: null };
-          this.warnFlowCookieHost(provider, f);
-          return this.originOf(f);
-        }
-      }
-      const warner = (o: { env?: string; publicOrigin?: string | null; trust?: unknown; redirectUri?: string | null }) => {
-        const c = bindConfigurationContainer(new Warner(), fakeContainer({ 'authn.http.publicOrigin': o.publicOrigin ?? null }));
-        c.proxyTrust = parseTrustProxy(o.trust, 'http.trustProxy');
-        const strategies = new Map([['corp', { provider: { options: { redirectUri: o.redirectUri ?? null } } }]]);
-        Object.defineProperty(c, 'Providers', { value: { env: o.env, strategies: () => strategies } });
-        Object.defineProperty(c, 'Log', { value: recordingLog(c.lines) });
-        return c;
-      };
-
-      it('warns once when a flow starts on another host than authn.http.publicOrigin: the host-only flow cookie misses the callback', () => {
-        const c = warner({ env: 'test', publicOrigin: 'https://app.example.test' });
-        expect(c.start('corp', 'other.example.test')).to.eq('https://app.example.test');
-        c.start('corp', 'third.example.test');
-        expect(c.lines).to.have.length(1);
-        expect(c.lines[0]).to.contain('corp').and.contain('https://other.example.test').and.contain('https://app.example.test').and.contain('flow cookie').and.contain('redirectUri');
-      });
-
-      it('says nothing for the same host (scheme and port aside), a trusted X-Forwarded-Host on it, a provider redirectUri, no publicOrigin or a Host that is no origin', () => {
-        const same = warner({ publicOrigin: 'https://app.example.test', trust: 1 });
-        same.start('corp', 'app.example.test');
-        same.start('corp', 'app.example.test:8080');
-        same.start('corp', 'backend:3000', 'app.example.test');
-        expect(same.lines).to.deep.eq([]);
-        const other = warner({ publicOrigin: 'https://app.example.test', redirectUri: 'https://login.example.test/cb' });
-        other.start('corp', 'other.example.test');
-        other.start('unknown', 'other.example.test');
-        expect(other.lines, 'the callback is not on publicOrigin, or no such provider').to.deep.eq([]);
-        const junk = warner({ publicOrigin: 'https://app.example.test' });
-        junk.start('corp', 'evil.example/x');
-        expect(junk.lines).to.deep.eq([]);
-        const none = warner({ env: 'test' });
-        none.start('corp', 'other.example.test');
-        expect(none.lines).to.deep.eq([]);
-      });
-
-      it('warns once in production for an http authn.http.publicOrigin, as for an http request origin', () => {
-        const c = warner({ publicOrigin: 'http://app.example.test' });
-        c.start('corp', 'app.example.test');
-        c.start('corp', 'app.example.test');
-        expect(c.lines).to.have.length(1);
-        expect(c.lines[0]).to.contain('authn.http.publicOrigin').and.contain('http origin');
-        const relaxed = warner({ env: 'development', publicOrigin: 'http://app.example.test' });
-        relaxed.start('corp', 'app.example.test');
-        expect(relaxed.lines).to.deep.eq([]);
-      });
     });
   });
 });

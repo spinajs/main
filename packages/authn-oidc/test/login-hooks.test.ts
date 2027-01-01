@@ -29,7 +29,6 @@ import type { TestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
-const FORM = 'application/x-www-form-urlencoded';
 
 function configurationOf(values: Record<string, unknown>): Class<Configuration> {
   const json = JSON.stringify(values);
@@ -146,7 +145,7 @@ async function logoutToken(idp: FakeIdp, claims: Record<string, unknown>): Promi
   return idp.sign(idp.keys[0], JSON.stringify(body), { typ: 'logout+jwt' });
 }
 
-const IDP_PEER = { encrypted: true, peer: '198.51.100.7', clientIp: '198.51.100.7', proxyTrust: { hops: 0 } };
+const IDP = { ip: '198.51.100.7' };
 const answerOf = (r: unknown): OidcAnswer => (r as { answer: OidcAnswer }).answer;
 
 describe('authn-oidc action hooks', function () {
@@ -241,7 +240,7 @@ describe('authn-oidc action hooks', function () {
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-alice' });
     const a1 = await w.login('kc-alice', 'idp-1');
     const a2 = await w.login('kc-alice', 'idp-2');
-    const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
+    const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
     expect(answerOf(res).status).to.eq(200);
     expect(await w.sessions.restore(a1.id), 'the sid is logged out').to.eq(null);
     expect(await w.sessions.restore(a2.id), 'another sid stays').to.not.eq(null);
@@ -260,7 +259,7 @@ describe('authn-oidc action hooks', function () {
     const a1 = await w.login('kc-alice', 'idp-1');
     const run = sinon.spy(DefaultHooks.prototype, 'run');
     try {
-      const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
+      const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
       expect(answerOf(res).status).to.eq(200);
       expect(await w.sessions.restore(a1.id)).to.eq(null);
       expect(run.callCount).to.eq(0);

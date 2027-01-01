@@ -113,6 +113,27 @@ describe('authn-oidc login hardening', () => {
     expect(w.logged[0]).to.not.contain('discovery failed').and.not.contain(FAKE_CLIENT_SECRET);
   });
 
+  describe('a flow started on another host than authn.http.publicOrigin', () => {
+    const startOn = (w: World, ownOrigin: string | undefined) => w.login.begin('corp', { ...w.request(), ownOrigin });
+
+    it('warns once: the host-only flow cookie misses the callback', async () => {
+      const w = await world();
+      expect((await startOn(w, 'https://other.example.test')).status).to.eq(302);
+      await startOn(w, 'https://third.example.test');
+      expect(w.logged).to.have.length(1);
+      expect(w.logged[0]).to.contain('corp').and.contain('https://other.example.test').and.contain('https://app.example.test').and.contain('flow cookie').and.contain('redirectUri');
+    });
+
+    it('says nothing for the same host (scheme and port aside), a Host that is no origin or a provider redirectUri', async () => {
+      const w = await world();
+      for (const own of ['https://app.example.test', 'http://app.example.test:8080', undefined]) await startOn(w, own);
+      expect(w.logged).to.deep.eq([]);
+      const fixed = await world({ provider: { redirectUri: 'https://login.example.test/cb' } });
+      await startOn(fixed, 'https://other.example.test');
+      expect(fixed.logged).to.deep.eq([]);
+    });
+  });
+
   it('a login the hooks refuse is audited once, as a failure, and never as a success', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice' });

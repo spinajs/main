@@ -27,6 +27,8 @@ export interface OidcRequest {
    * through the trusted-proxy chain. undefined when the request gives no valid one; a flow that needs it answers 400.
    */
   readonly origin: string | undefined;
+  /** The request's own origin, also when `origin` is the configured one: the host that keeps the flow cookie. */
+  readonly ownOrigin?: string;
   readonly cookies: Readonly<Record<string, string | undefined>>;
   /** As the DTO of the route has checked it. */
   readonly query: Readonly<OidcBeginQuery & OidcCallbackQueryDto & OidcUnlinkQuery>;
@@ -99,6 +101,8 @@ export class OidcLogin {
 
   @LazyInject(AccountLinkService)
   protected Linker: AccountLinkService | Promise<AccountLinkService>;
+
+  protected warnedFlowCookieHost = false;
 
   public async begin(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
@@ -209,6 +213,7 @@ export class OidcLogin {
     const provider = strategy.provider.name;
     const redirectUri = strategy.provider.options.redirectUri ?? (req.origin === undefined ? undefined : `${req.origin}${this.callbackPath(provider)}`);
     if (redirectUri === undefined) return BAD_ORIGIN;
+    if (strategy.provider.options.redirectUri === null) this.warnFlowCookieHost(provider, req);
     try {
       const { flow, location } = await strategy.provider.begin({ redirectUri, returnTo: req.query.returnTo, mode, sessionHash: session && sessionBindingOf(session.id), now: req.ctx.now });
       return { status: 302, location, cookies: [flowCookie(flow, this.Providers.env)] };
@@ -216,6 +221,21 @@ export class OidcLogin {
       this.Log.warn({ provider, mode, errorName: errorClassOf(err) }, 'authn-oidc: could not start a ${mode} with provider ${provider}: ${errorName}');
       return this.failure(req);
     }
+  }
+
+  /**
+   * Once: the flow cookie is host-only, so a flow started on another host than `authn.http.publicOrigin`, where the
+   * default redirect_uri points, reaches its callback without it and fails.
+   */
+  protected warnFlowCookieHost(provider: string, { origin, ownOrigin }: OidcRequest): void {
+    if (this.warnedFlowCookieHost || origin === undefined || ownOrigin === undefined) return;
+    // Cookies ignore scheme and port, so only the host decides whether the callback gets the cookie.
+    if (new URL(ownOrigin).hostname === new URL(origin).hostname) return;
+    this.warnedFlowCookieHost = true;
+    this.Log.warn(
+      { provider, origin: ownOrigin, publicOrigin: origin },
+      'authn-oidc: a ${provider} flow started on ${origin}, but its redirect_uri is on authn.http.publicOrigin ${publicOrigin}; the flow cookie is host-only, so the callback arrives without it and the login fails. Serve the app on publicOrigin only, have a trusted proxy send X-Forwarded-Host, or set authn.oidc.providers.${provider}.redirectUri',
+    );
   }
 
   /** The callback route of a provider. An app that serves the routes on paths of its own overrides it. */

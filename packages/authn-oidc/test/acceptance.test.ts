@@ -37,6 +37,7 @@ import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityS
 
 import { OidcController } from '../src/controllers/OidcController.js';
 import { OidcHttpClient } from '../src/http/client.js';
+import { OidcRequestArg } from '../src/args.js';
 import { OidcLogin } from '../src/login.js';
 import { OidcProviders } from '../src/providers.js';
 import { OidcBootstrapper } from '../src/bootstrap.js';
@@ -224,6 +225,7 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
       DI.uncache(ServerMiddleware);
       for (const impl of registered) DI.unregister(impl as Class<unknown>);
       registered.length = 0;
+      DI.uncache(OidcRequestArg);
       DI.uncache(OidcLogin);
       DI.uncache(OidcProviders);
       DI.uncache(Configuration);
