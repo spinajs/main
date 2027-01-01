@@ -20,7 +20,7 @@ export interface IListColumns {
   /** The condition of a list's `search` text, trimmed, ORed with the model's `@Searchable()` columns. */
   search?(text: string): WhereFunction<unknown>;
 
-  /** Completes a batch of dehydrated rows, such as the page of a list; may add keys. Not called for an empty page. */
+  /** Completes a batch of dehydrated rows, such as the page of a list; may add keys to the row objects, which must not be replaced: they carry the field set of their row. Not called for an empty page. */
   expandRows?(rows: Record<string, unknown>[]): Promise<void>;
 }
 
