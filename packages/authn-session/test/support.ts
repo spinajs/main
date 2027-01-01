@@ -11,9 +11,6 @@ let registered = false;
 
 /** Config for authn-session tests: the schema defaults plus per-test overrides, with a silent logger. */
 export class SessionTestConfiguration extends FrameworkConfiguration {
-  // MemorySessionStore refuses a process that names no env.
-  protected Env = 'test';
-
   // The file sources would load the config of every installed @spinajs package.
   protected loadSources(): void {
     this.Sources = [];
@@ -25,6 +22,8 @@ export class SessionTestConfiguration extends FrameworkConfiguration {
         targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
         rules: [{ name: '*', level: 'trace', target: 'Empty' }],
       },
+      // MemorySessionStore refuses a process that names no env.
+      authn: { session: { allowMemoryStore: true } },
     };
     merge(config, structuredClone(overrides));
     return config;
