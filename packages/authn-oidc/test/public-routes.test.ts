@@ -1,9 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
+import { CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
+import type { IControllerDescriptor } from '@spinajs/http';
 
 import { OidcController } from '../src/controllers/OidcController.js';
 
-const { Routes: routes } = (Object.create(OidcController.prototype) as OidcController).Descriptor;
+const { Routes: routes } = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, OidcController.prototype) as IControllerDescriptor;
 
 describe('OIDC routes are declared public', () => {
   it('declares why on every route, so authz.http.unguardedRoutes: "throw" boots an app that mounts them', () => {
