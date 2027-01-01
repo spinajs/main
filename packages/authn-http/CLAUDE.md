@@ -34,8 +34,11 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **A body without raw bytes gives the signature check random bytes** (`bodyOf` in `middleware/authn.ts`): it never
   verifies as "no body".
 - **Session ids and cookie values reach a log only through `logHash`**: the plain sha256 of an id is its storage key.
-- **A gate is the first `@Policy` of the controller and extends `GroupGate`**, so `SwitchedOffGroups` can answer the 404
-  of an unknown path. `route-groups-boot.test.ts` pins this and the next rule.
+- **A controller that needs a service says so with `@MountWhen`** and a condition of `src/route-groups.ts`. A condition
+  asks `hasRegistered` before it resolves, or a missing service stops the start. A route left without a policy carries
+  `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
+- **Only registration and credential admin have a gate**: the first `@Policy`, which extends `GroupGate`, so
+  `SwitchedOffGroups` can answer the 404 of an unknown path.
 - **New code takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot of
   an app that does not have them. Today's controllers still call `this.Container.resolve(X)` per call.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp

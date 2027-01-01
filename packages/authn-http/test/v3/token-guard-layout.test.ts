@@ -4,7 +4,6 @@ import { CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
 import type { IControllerDescriptor } from '@spinajs/http';
 
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
-import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../../src/v3/index.js';
 
 /** The 3.0 form of LEDGER token-controller 10: guards sit in one mandatory group, on every route. */
@@ -12,10 +11,8 @@ describe('AuthnTokensController guard layout (token-controller 10, token-control
   // Stored on the prototype: the Controller() decorator writes to target.prototype.
   const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokensController.prototype);
 
-  it('the controller scope holds one group: the TokenService gate', () => {
-    const groups = descriptor().Policies;
-    expect(groups, 'a second controller group would be ORed with the first').to.have.length(1);
-    expect(groups[0].map((p) => p.Type)).to.deep.eq([TokenServiceRegistered]);
+  it('the controller scope holds no policy, so the group of each route is mandatory', () => {
+    expect(descriptor().Policies).to.deep.eq([]);
   });
 
   it('serves list, create, revoke, rotate and update, and nothing that widens a token', () => {

@@ -1,7 +1,6 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, NotFound, Ok, Param, Policy, Post, ServiceUnavailable } from '@spinajs/http';
-import type { IController, IRoute, Request } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, MountWhen, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, SessionIssuer, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
@@ -10,8 +9,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { keyManager } from '../../keys/fields.js';
-import { notFound, refused } from '../../policies/v3/errors.js';
-import { serviceRegistered } from '../../policies/v3/groups.js';
+import { refused } from '../../policies/v3/errors.js';
 import { assertRequiredMfa, freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
@@ -28,18 +26,6 @@ const invalidResponse = invalid('invalid_response', 'challengeId and response ar
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
 const invalidName = invalid('invalid_name', `name must be 1 to ${PASSKEY_NAME_CAP} characters without control characters`);
 
-/**
- * 404 `not_found` while no PasskeyService is registered or authn.strategies lists no strategy for `webauthn`
- * credentials: a passkey registered there could never log in.
- */
-export class PasskeyRoutesOn extends serviceRegistered(PasskeyService, 'the passkey routes are off') {
-  public async execute(req: Request, action: IRoute, instance: IController): Promise<void> {
-    await super.execute(req, action, instance);
-    const authn = await this.Container.resolve(AuthnService);
-    if (!authn.strategies().some((s) => s.kinds.includes('webauthn'))) throw notFound('not_found', 'the passkey routes are off');
-  }
-}
-
 const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options }, { Headers: [NO_STORE] });
 
 const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
@@ -51,7 +37,7 @@ const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found
 
 /**
  * Passkeys over the PasskeyService contract (authn-webauthn's WebAuthnPasskeyService; A02, A13, A33). Off (404) unless
- * one is registered and a strategy takes `webauthn` credentials (`PasskeyRoutesOn`). The `/user/passkeys` routes act on
+ * one is registered and a strategy takes `webauthn` credentials. The `/user/passkeys` routes act on
  * the caller's own session: a token or key caller gets 403 `session_required`, an impersonation 403 `impersonating`, an
  * anonymous caller or a pending session 401. Registration needs fresh auth: a login within authn.freshAuth.maxAgeSeconds
  * or the account password in `reauthPassword`. Registration and removal also need a second factor within that age from a
@@ -63,7 +49,8 @@ const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(PasskeyRoutesOn)
+// Without such a strategy a passkey registered here could never log in.
+@MountWhen(async (container) => container.hasRegistered(PasskeyService) && (await container.resolve(AuthnService)).strategies().some((s) => s.kinds.includes('webauthn')))
 export class AuthnPasskeyController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -95,6 +82,7 @@ export class AuthnPasskeyController extends BaseController {
    * @security []
    */
   @Post('auth/passkeys/challenge')
+  @Public('a login challenge is for anyone; an mfa one answers 401 itself without a session')
   @AuthnRateLimit('passkeysChallenge', passkeyChallengeThrottled, pendingSessionKey)
   @BotCheck('passkey_challenge')
   @OnInvalidInput(invalidPurpose)
@@ -133,6 +121,7 @@ export class AuthnPasskeyController extends BaseController {
    * @security []
    */
   @Post('auth/passkeys/login')
+  @Public('anyone may try to sign in; the credentials are the guard')
   @AuthnRateLimit('passkeysLogin', throttledLogin)
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)

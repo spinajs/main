@@ -129,7 +129,7 @@ sequenceDiagram
   L-->>B: 200 principal summary at aal2 + cookie with a new id
 ```
 
-- The gate of the enrolment routes asks per request whether an `MfaEnrolmentService` is registered and is enabled for the steps of the MFA policy. For `TotpService` that means `TotpMfaStep` itself (not a subclass) is listed and the encryption key is set.
+- The enrolment routes are mounted at start when an `MfaEnrolmentService` is registered and is enabled for the steps of the MFA policy. For `TotpService` that means `TotpMfaStep` itself (not a subclass) is listed and the encryption key is set.
 - The enrolment routes act only on the caller's own account and need a browser session: a token caller gets 403 `session_required`, an impersonator 403 `impersonating`.
 - The MFA policy decides who must pass the step at login: by default users enrolled in it, plus the users `force` or `forceForRoles` name. A passed step elevates the session to `aal2` under a new id.
 - `POST /auth/mfa/verify` and `/auth/mfa/recovery` count each code in the `mfa` throttle; a refused code answers the login failure 401, with `Retry-After` only when throttled, and the session stays pending.

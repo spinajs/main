@@ -56,7 +56,7 @@ Applied by `POST /auth/password/reset` and `PATCH /user/password` before the ser
 
 | Method and path | Request body | 200 | Errors |
 | --- | --- | --- | --- |
-| `GET /auth/password/policy` | | `{ "minLength": number, "maxLength": number, "pattern"?: string, "description"?: string }` | 404 group off |
+| `GET /auth/password/policy` | | `{ "minLength": number, "maxLength": number, "pattern"?: string, "description"?: string }` | |
 | `POST /auth/password/reset-request` | `{ "login" }` | `{ "Ok": true }` | 400 `invalid_login`, `invalid_field`; 429 `throttled` with `Retry-After` |
 | `POST /auth/password/reset` | `{ "login", "secret", "password", "confirmPassword"? }` | `{ "Ok": true }` | 400 `invalid_password`, `password_rejected`, `password_mismatch`; 401 login failure body |
 | `PATCH /user/password` | `{ "oldPassword", "password", "confirmPassword"? }` | no data, rotated session cookie | 400 as above, `invalid_field`; 401; 403 `session_required`, `impersonating` |

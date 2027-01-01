@@ -1,12 +1,8 @@
 import { expect } from 'chai';
 import { request } from 'node:http';
-import { Container, DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { RouteIndex } from '@spinajs/http';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { ImpersonationGuard, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
 
-import { ImpersonationGuardRegistered, RoleSourceRegistered } from '../../../src/v3/index.js';
 import { Client, appOrigin, appPort, clearLog, cookieName, logLines, loggedIn, seedUser } from '../app.js';
 
 interface RawAnswer {
@@ -66,11 +62,13 @@ const who = (cookie: string | null): string => (cookie === null ? 'anonymous' : 
 /** The `instance` member a problem body carries for the route pattern, as http writes it. */
 const instanceMember = (pattern: string): string => `,"instance":${JSON.stringify(pattern)}`;
 
-/** The groups that this app switches on later, and their answers to methods their routes do not serve while off. */
+/** The groups that this app switches on later. */
 const SWITCHED_ON_LATER = ['/auth/active-role', '/auth/impersonate'];
-const wrongMethodAnswers = new Map<string, string>();
 
-/** A path of each group switched off in this app. */
+/** The groups that are mounted whatever is registered: their gates are asked on each request. */
+const GATED_PATHS = ['/auth/register', '/authn/admin/users/00000000-0000-4000-8000-000000000000/password-reset'];
+
+/** A path of each other group switched off in this app. */
 const OFF_PATHS = [
   '/auth/active-role',
   '/auth/impersonate',
@@ -78,12 +76,10 @@ const OFF_PATHS = [
   '/user/tokens',
   '/user/keys',
   '/auth/password/policy',
-  '/auth/register',
   '/auth/code/request',
   '/auth/verify',
   '/user/mfa',
   '/auth/passkeys/login',
-  '/authn/admin/users/00000000-0000-4000-8000-000000000000/password-reset',
 ];
 
 export function groupsOffSuite(): void {
@@ -106,11 +102,29 @@ export function groupsOffSuite(): void {
     }
   });
 
-  it("a switched-off route answers its own methods as a path no route serves, but for the route pattern in `instance`, also to a session", async () => {
+  it('a path of a switched-off group answers every method as a path no route serves, also to a session', async () => {
     const index = DI.get(RouteIndex)!;
     const session = await loggedIn(await seedUser());
     const differences: string[] = [];
     for (const path of OFF_PATHS) {
+      const unknown = unknownLike(path);
+      for (const method of METHODS) {
+        expect([index.match(method, path), index.match(method, unknown)], `${method} ${path} has no route`).to.deep.eq([undefined, undefined]);
+        for (const cookie of [null, session.cookie]) {
+          const off = shape(await raw(method, path, cookie), path);
+          const none = shape(await raw(method, unknown, cookie), unknown);
+          if (off !== none) differences.push(`${method} ${path} ${cookie === null ? 'anonymous' : 'with a session'}\n  off:  ${off}\n  none: ${none}`);
+        }
+      }
+    }
+    expect(differences.join('\n')).to.eq('');
+  });
+
+  it("a gated route answers its own methods as a path no route serves, but for the route pattern in `instance`, also to a session", async () => {
+    const index = DI.get(RouteIndex)!;
+    const session = await loggedIn(await seedUser());
+    const differences: string[] = [];
+    for (const path of GATED_PATHS) {
       const { methods, pattern } = routesOf(path);
       const unknown = unknownLike(path);
       expect(
@@ -134,15 +148,14 @@ export function groupsOffSuite(): void {
     expect(differences.join('\n')).to.eq('');
   });
 
-  it("a switched-off route answers the methods its routes do not serve with the 405 and Allow of its route, and OPTIONS with Express's 200 and Allow", async () => {
+  it("a gated route answers the methods its routes do not serve with the 405 and Allow of its route, and OPTIONS with Express's 200 and Allow", async () => {
     const session = await loggedIn(await seedUser());
     const differences: string[] = [];
-    for (const path of OFF_PATHS) {
+    for (const path of GATED_PATHS) {
       const { methods, pattern } = routesOf(path);
       for (const cookie of [null, session.cookie]) {
         for (const method of METHODS.filter((m) => !methods.includes(m))) {
           const off = await raw(method, path, cookie);
-          if (SWITCHED_ON_LATER.includes(path)) wrongMethodAnswers.set(`${method} ${path} ${who(cookie)}`, shape(off, path));
           if (method === 'OPTIONS') {
             const got = { status: off.status, allow: off.headers.allow, body: off.body };
             const want = { status: 200, allow: methods.join(', '), body: methods.join(', ') };
@@ -161,39 +174,13 @@ export function groupsOffSuite(): void {
   });
 
   it('the answer of a switched-off group names neither the group nor its service, in the reply or in the log', async () => {
-    for (const path of OFF_PATHS) {
+    for (const path of [...OFF_PATHS, ...GATED_PATHS]) {
       for (const method of METHODS) {
         clearLog();
         const off = await raw(method, path, null);
         const said = [off.body, JSON.stringify(off.headers), ...logLines()].join('\n');
         expect(said, `${method} ${path}`).to.not.match(/RoleSource|PrincipalFactory|ImpersonationGuard|role switch|impersonation is off|routes? (is|are) off|not_found/);
       }
-    }
-  });
-
-  it('the group policies ask the container they resolve from, and stay closed until every service they need is there', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    // The role switch builds the caller's principal, so it needs a PrincipalFactory beside the RoleSource.
-    for (const [Policy, hooks] of [
-      [RoleSourceRegistered, [RoleSource, PrincipalFactory]],
-      [ImpersonationGuardRegistered, [ImpersonationGuard]],
-    ] as const) {
-      const p = new Policy();
-      expect(p.isEnabled(route, ctrl)).to.eq(true);
-      let container: IContainer = new Container();
-      for (const Hook of hooks) {
-        (p as unknown as { Container: unknown }).Container = container;
-        await p.execute(req, route, ctrl).then(
-          () => expect.fail(`${Policy.name} passed without a ${Hook.name}`),
-          (e: { constructor: { name: string } }) => expect(e.constructor.name).to.eq('ResourceNotFound'),
-        );
-        container = container.child();
-        container.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook);
-      }
-      (p as unknown as { Container: unknown }).Container = container;
-      await p.execute(req, route, ctrl);
     }
   });
 }
@@ -205,17 +192,5 @@ export function groupsOnSuite(): void {
       const get = await raw('GET', path, null);
       expect([get.status, (JSON.parse(get.body) as { error?: unknown }).error], `GET ${path}`).to.deep.eq([401, 'unauthenticated']);
     }
-  });
-
-  it('the methods its routes do not serve, OPTIONS included, answer as they did while the group was off', async () => {
-    expect(wrongMethodAnswers.size, 'the answers recorded while the groups were off').to.be.greaterThan(0);
-    const session = await loggedIn(await seedUser());
-    const differences: string[] = [];
-    for (const [key, off] of wrongMethodAnswers) {
-      const [method, path, ...rest] = key.split(' ');
-      const on = shape(await raw(method, path, rest.join(' ') === 'anonymous' ? null : session.cookie), path);
-      if (on !== off) differences.push(`${key}\n  off: ${off}\n  on:  ${on}`);
-    }
-    expect(differences.join('\n')).to.eq('');
   });
 }
