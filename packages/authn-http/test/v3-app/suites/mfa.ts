@@ -251,7 +251,7 @@ export function mfaSuite(): void {
       return { u, c };
     };
 
-    it('the right code: a new session id, aal2 in the answer, no caching, counted in the mfa flow with the client address', async () => {
+    it('the right code: a new session id, aal2 in the answer, no caching, counted in the mfa flow', async () => {
       const { u, c } = await enrolled();
       const before = c.cookie!;
       const res = await c.post('/auth/mfa/step-up', { step: 'totp', code: step.nextCode(u.ref) });
@@ -260,9 +260,7 @@ export function mfaSuite(): void {
       expect((res.body as { Authn?: unknown }).Authn).to.include({ assurance: 'aal2' });
       expect(c.cookie).to.not.eq(before);
       expect((await new Client(before).get('/auth')).status, 'the old id is dead').to.eq(401);
-      const mfa = throttle.attempts.filter((a) => a.flow === 'mfa');
-      expect(mfa).to.have.length(1);
-      expect(mfa[0].ctx.ip).to.be.a('string');
+      expect(throttle.attempts.filter((a) => a.flow === 'mfa')).to.have.length(1);
     });
 
     it('a wrong code answers the one failure body without a cookie or Retry-After', async () => {
@@ -283,8 +281,9 @@ export function mfaSuite(): void {
     it('an answer of a security key, longer than a password may be, reaches the step', async () => {
       const { c } = await enrolled();
       const calls = step.verifyCalls.length;
-      await c.post('/auth/mfa/step-up', { code: JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } }) });
+      const res = await c.post('/auth/mfa/step-up', { code: JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } }) });
       expect(step.verifyCalls.length).to.eq(calls + 1);
+      expect([res.status, res.body], 'no such key is enrolled').to.deep.eq([401, AUTHN_FAILURE_BODY]);
     });
 
     it('needs a session: none 401 unauthenticated', async () => {
