@@ -1,6 +1,9 @@
 # `@spinajs/custom-fields-http`
 
-Custom fields of a model as columns of its HTTP lists. When an app lists a model that takes [custom fields](../custom-fields/README.md) with `readList()` of [`@spinajs/orm-http`](../orm-http/README.md), a client can filter, sort and search by them, and reads them in each row.
+The [custom fields](../custom-fields/README.md) of a model over HTTP:
+
+- **Lists.** When an app lists such a model with `readList()` of [`@spinajs/orm-http`](../orm-http/README.md), a client can filter, sort and search by its custom fields, and reads them in each row.
+- **[Definitions](#definitions).** The routes under `/custom-fields` read and change the definitions, for a form, the columns of a table or an admin page.
 
 ## Install
 
@@ -8,7 +11,15 @@ Custom fields of a model as columns of its HTTP lists. When an app lists a model
 npm install @spinajs/custom-fields-http
 ```
 
-Import the package once, before the first request. It has no configuration.
+Import the package once, before the first request. That is enough for the lists.
+
+The configuration of the package adds the [definitions routes](#definitions) to the app and declares their two permissions. To use them, the app also needs a way to sign callers in, and has to import [`@spinajs/authz-http`](../authz-http/README.md) before the HTTP server resolves:
+
+```ts
+import '@spinajs/authz-http';
+```
+
+`npm` installs that package with this one, but without the import its middleware is not mounted and the routes answer 401 to everybody, signed in or not. The lists work as before.
 
 ## Quick start
 
@@ -86,8 +97,75 @@ Each row has `meta` with the fields that have a value, as `dehydrate()` of a row
 
 A filter and a search see stored values only. A row that answers a default does not match a filter on it.
 
+## Definitions
+
+`:entity` is the name of the model in the definitions, by default its table name, see [Marked models](../custom-fields/README.md#marked-models).
+
+| Route | Permission | Body | Answer |
+| --- | --- | --- | --- |
+| `GET /custom-fields/:entity` | `custom-fields.definition:read` | | The fields by position |
+| `POST /custom-fields/:entity` | `custom-fields.definition:write` | The new field: `key`, `type` and `labels`, and any other member | The field |
+| `PATCH /custom-fields/:entity/:key` | `custom-fields.definition:write` | The members to change; a new `key` renames the field. `force: true` deletes values that a new `type` cannot read | The field |
+| `DELETE /custom-fields/:entity/:key` | `custom-fields.definition:write` | | Nothing. The values of the field are deleted too |
+
+The members of a body are those of `define()` and `change()` in [Changing definitions](../custom-fields/README.md#changing-definitions):
+
+```json
+{
+  "key": "color",
+  "type": "enum",
+  "labels": { "en": "Color", "pl": "Kolor" },
+  "options": { "choices": [{ "value": "red", "labels": { "en": "Red", "pl": "Czerwony" } }] },
+  "filterable": true
+}
+```
+
+The answer for a request in Polish:
+
+```json
+{
+  "key": "color",
+  "type": "enum",
+  "label": "Kolor",
+  "labels": { "en": "Color", "pl": "Kolor" },
+  "choices": [{ "value": "red", "label": "Czerwony" }],
+  "options": { "choices": [{ "value": "red", "labels": { "en": "Red", "pl": "Czerwony" } }] },
+  "required": false,
+  "default": null,
+  "filterable": true,
+  "sortable": false,
+  "searchable": false,
+  "position": 1,
+  "column": "meta.color",
+  "operators": ["eq", "neq", "in", "nin", "isnull", "notnull"]
+}
+```
+
+- `label` is the text in the language of the request, else in `intl.defaultLocale`, else the first one. Import [`@spinajs/intl-http`](../intl-http/README.md) to let a request name its language; without it every answer uses `intl.defaultLocale`. The language must be the same as in `labels`: `pl-PL` does not find `pl`.
+- `column` and `operators` are what a filter of a [list](#columns) takes. `operators` is empty when the field is not filterable.
+- A client can change the answer and send it back with `PATCH`. That is why a body may have members that are no part of a definition, such as `label` and `column`. They are ignored, and a misspelled member is too.
+- A change of `options` replaces all of them, so send back the members to keep. `choices` of the answer is for showing them; the labels to change are in `options.choices`.
+- `ICustomFieldDefinitionView` is the type of the answer.
+
+| Status | When |
+| --- | --- |
+| 400 | The body is no valid definition |
+| 401 | Nobody is signed in |
+| 403 | The caller does not have the permission, or a page of another site sent the change |
+| 404 | No model uses the entity, or the field does not exist |
+| 409 | The key is taken, or another request changed the field. With the `code` `custom-fields.values-unreadable`: the new type cannot read the stored values; ask the user, then send `force: true` |
+
+### Permissions
+
+Give a role `custom-fields.definition:read` or `custom-fields.definition:write`, or both with `custom-fields.definition:*`. Every form and table that shows custom fields needs `read`.
+
+Both permissions must be held globally, by everybody who uses the routes. They are checked at `$global`, so a role that is held at one [tenant](../tenancy-orm/10-authz.md) gets 403, in its own tenant too, and so does a [conditional grant](../authz-http/01-protecting-routes.md#conditional-allows). A role also cannot be limited to the fields of one model. An app that needs more writes a controller of its own on `CustomFieldDefinitions`.
+
+With tenants the routes also need the tenant of the request. List [`TenantMiddleware`](../tenancy-http/02-tenant-middleware.md) in `http.routes.middlewares`, because an app cannot decorate this controller. Without it they fail with `TenantRequired`.
+
 ## Important behaviour
 
+- The routes are added when the package is installed, also in an app that uses only the lists. They never answer without a permission. The same is true of the routes of `@spinajs/authz-http`, such as `GET /user/access`, because this package depends on it.
 - The columns exist in `readList()` and `readAggregates()`. An aggregate can filter and search by a custom field, but not group or measure by one.
 - A route that builds its own query passes the columns itself, see [Columns added by other packages](../orm-http/07-custom-filter-columns.md#columns-added-by-other-packages).
 - A list with the option `columns` offers none of these columns and answers no `meta`.
@@ -108,3 +186,5 @@ A filter and a search see stored values only. A row that answers a default does 
 
 - [`@spinajs/custom-fields`](../custom-fields/README.md): the field types, the definitions, and the values of one row.
 - [`@spinajs/orm-http`](../orm-http/README.md): `readList()`, `@Filter` and the format of a list request.
+- [`@spinajs/authz-http`](../authz-http/README.md): who the caller is, and the check of a permission.
+- [`@spinajs/intl-http`](../intl-http/README.md): the language of a request.

@@ -1,7 +1,7 @@
 {
   "name": "@spinajs/custom-fields-http",
   "version": "3.0.23",
-  "description": "Custom fields of SpinaJS ORM models as filter, sort and search columns of HTTP lists",
+  "description": "Custom fields of SpinaJS ORM models over HTTP: columns of lists, and routes that read and change the definitions",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
@@ -49,17 +49,26 @@
   },
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
+    "@spinajs/authz": "3.0.23",
+    "@spinajs/authz-http": "3.0.23",
+    "@spinajs/configuration": "3.0.23",
     "@spinajs/custom-fields": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
+    "@spinajs/http": "3.0.23",
+    "@spinajs/intl": "3.0.23",
     "@spinajs/orm": "3.0.23",
-    "@spinajs/orm-http": "3.0.23"
+    "@spinajs/orm-http": "3.0.23",
+    "@spinajs/util": "3.0.23",
+    "@spinajs/validation": "3.0.23"
   },
   "devDependencies": {
+    "@spinajs/authz-testing": "3.0.23",
     "@spinajs/fs": "3.0.23",
-    "@spinajs/http": "3.0.23",
+    "@spinajs/intl-http": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
+    "@spinajs/tenancy-http": "3.0.23",
     "@spinajs/testing": "3.0.23"
   },
   "spinajs": {

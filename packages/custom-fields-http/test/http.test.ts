@@ -1,7 +1,5 @@
 import 'mocha';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
 import { expect } from 'chai';
 import { fsService } from '@spinajs/fs';
 import { Controllers, HttpServer } from '@spinajs/http';
@@ -9,7 +7,7 @@ import type { FilterableOperators } from '@spinajs/orm-http';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CONFIG, seed } from './fixture.js';
+import { seed, serverConfig } from './fixture.js';
 
 describe('custom fields in a list route', function () {
   this.timeout(60000);
@@ -17,16 +15,7 @@ describe('custom fields in a list route', function () {
   let app: TestApp;
   let server: HttpServer;
   before(async () => {
-    const provider = (name: string, basePath: string) => ({ service: 'fsNative', name, basePath });
-    const temp = join(tmpdir(), 'spinajs-custom-fields-http');
-    app = await createTestApp({
-      config: {
-        ...CONFIG,
-        system: { dirs: { controllers: [resolve('test/controllers')] } },
-        http: { port: 0 },
-        fs: { defaultProvider: 'fs-temp', providers: [provider('fs-temp', temp), provider('__fs_controller_cache__', temp), provider('__fs_http_response_templates__', resolve('../http/src/views/responses'))] },
-      },
-    });
+    app = await createTestApp({ config: serverConfig() });
     await migrateTestDatabase(app.container);
     await seed(app);
     await app.resolve(fsService);

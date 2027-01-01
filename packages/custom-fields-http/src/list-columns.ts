@@ -6,8 +6,7 @@ import { LikeLiteral, Wrapper } from '@spinajs/orm';
 import type { ModelBase, WhereFunction } from '@spinajs/orm';
 import { ListColumnSource } from '@spinajs/orm-http';
 import type { FilterableOperators, IColumnFilter, IListColumns, IListSortColumn } from '@spinajs/orm-http';
-
-const columnOf = (field: CustomFieldDefinition): string => `${CUSTOM_FIELDS_PROPERTY}.${field.Key}`;
+import { columnOf } from './column.js';
 
 /** The custom fields of a marked model as list columns `meta.<key>`, and `meta` in the rows of the list. */
 @Injectable(ListColumnSource)

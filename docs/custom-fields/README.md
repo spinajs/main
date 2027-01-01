@@ -228,7 +228,7 @@ if (rating !== undefined) {
 
 | Method | What it does | Stored values |
 | --- | --- | --- |
-| `of(entity)` | Reads the fields by `Position`, then `Key` | Not touched |
+| `of(entity)` | Reads the fields by `Position`, then `Key`; refuses an entity that no model uses | Not touched |
 | `define(entity, input)` | Adds a field; without a `position` it goes last | Not touched |
 | `change(entity, key, change, { force })` | Changes what `change` names; a new `key` renames the field | Follow a rename. See below for a new type |
 | `remove(entity, key)` | Deletes the field | Deleted |
@@ -241,8 +241,10 @@ Errors:
 | `ResourceNotFound` | No model uses the entity, or the field does not exist |
 | `ResourceDuplicated` | The key is taken |
 | `InvalidArgument` | The definition breaks a rule; `fieldName` names the member |
-| `InvalidOperation` | The new type cannot read the stored values |
+| `CustomFieldValuesUnreadable`, an `InvalidOperation` | The new type cannot read the stored values |
 | `OptimisticLockError` of `@spinajs/orm` | Another caller changed or removed the field since this call read it. Nothing is written; call again. `@spinajs/http` answers 409 |
+
+[`@spinajs/custom-fields-http`](../custom-fields-http/README.md#definitions) has routes for these methods.
 
 A definition needs a label in at least one language. An `enum` or `multi-enum` field needs 1 to 200 choices, other types take none. A minimum cannot be above its maximum. The default must be a valid value of the type.
 
