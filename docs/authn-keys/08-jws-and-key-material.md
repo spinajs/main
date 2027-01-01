@@ -1,6 +1,6 @@
 # JWS and key material
 
-The building blocks under every key strategy: the public-key checks, strict base64url and JSON readers, raw signatures, `StrictJwsVerifier` (the `JwsVerifier` contract) and `LocalJwsSigner` (a `JwsSigner`). They follow the canvas C8 rules, so tokens verify the same way here and in the C8 Rust verifier. Use them directly to sign or verify your own JWS types, or to build a client.
+The building blocks under every key strategy: the public-key checks, raw signatures, `StrictJwsVerifier` (the `JwsVerifier` contract) and `LocalJwsSigner` (a `JwsSigner`). They follow the canvas C8 rules, so tokens verify the same way here and in the C8 Rust verifier. Use them directly to sign or verify your own JWS types, or to build a client.
 
 ## How it works
 
@@ -9,7 +9,7 @@ The building blocks under every key strategy: the public-key checks, strict base
 `checkPublicJwk(input, allowed?)` returns `{ alg, jwk }` (`KeyMaterial`) or `null`:
 
 1. `input` is a plain object with no `d` member.
-2. Ed25519: `{ kty: 'OKP', crv: 'Ed25519', x }`, `x` is 32 bytes of strict base64url, a canonical point (`isCanonicalPoint`), and not of small order (`isSmallOrder`, the 8 encodings in `SMALL_ORDER`). The algorithm is `EdDSA`.
+2. Ed25519: `{ kty: 'OKP', crv: 'Ed25519', x }`, `x` is 32 bytes of strict base64url, a canonical point, and not of small order (8 encodings). The algorithm is `EdDSA`.
 3. P-256: `{ kty: 'EC', crv: 'P-256', x, y }`, both 32 bytes of strict base64url. The algorithm is `ES256`.
 4. The algorithm is in `allowed`, when given, and `node:crypto` imports the key (a P-256 point off the curve does not import).
 5. Every other member (`alg`, `kid`, `use`, ...) is dropped, never trusted.
@@ -19,11 +19,9 @@ Related helpers:
 | Export | What it does |
 | --- | --- |
 | `thumbprint(jwk)` | RFC 7638: required members in lexicographic order, SHA-256, base64url (43 characters) |
-| `signRaw(alg, privateKey, data)` | A raw signature: Ed25519, or ES256 over SHA-256 as IEEE P1363 |
-| `SIGNATURE_BYTES` | `64`, for both algorithms |
-| `parseStrictJson(bytes, uintKeys?)` | JSON as `serde_json` reads it, or `undefined` |
+| `signRaw(alg, privateKey, data)` | A raw signature of 64 bytes: Ed25519, or ES256 over SHA-256 as IEEE P1363 |
 
-`parseStrictJson` refuses invalid UTF-8, lone surrogates (keys included), nesting deeper than 127, numbers beyond `f64`, and top-level `uintKeys` whose number is not written as a plain integer. A duplicate key keeps its last value. It never throws.
+The JSON of a token is read as `serde_json` reads it. Refused are invalid UTF-8, lone surrogates (keys included), nesting deeper than 127, numbers beyond `f64`, and an `iat` or `exp` that is not written as a plain integer. A duplicate key keeps its last value.
 
 ### `KeySignatures`
 

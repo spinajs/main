@@ -98,7 +98,7 @@ authn: {
 | Signature strategy | `AuthenticationStrategy`, picked by `service: 'HttpSignatureStrategy'` | `HttpSignatureStrategy` (`name: 'keys-httpsig'`, `kinds: ['http-signature']`, `interactive: false`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry` and `NonceStore` | none | Subclass it and override `check()` to add rules; see [Custom key strategies](09-custom-key-strategies.md) |
 | Nonce store | `NonceStore` | `DbNonceStore` (`@spinajs/authn-orm`) | `MemoryNonceStore` | See [Replay protection](07-replay-protection.md) |
 
-The parsers are exported for clients and custom strategies: `parseSignatureInput`, `parseByteSequenceDictionary`, `signatureBase`, `digestMatches`, `lowerCaseHeaders`.
+`signatureBase(request, input)` and `parseSignatureInput(header)` are exported, so a client can build the same base from the `Signature-Input` text it is about to send.
 
 ## Important behaviour
 

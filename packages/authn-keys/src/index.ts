@@ -6,5 +6,5 @@ export * from './registry/index.js';
 export * from './jws/index.js';
 export * from './strategies/index.js';
 export * from './httpsig/index.js';
-export * from './schema.js';
-export * from './hooks.js';
+export { AUTHN_KEYS_CONFIGURATION_SCHEMA } from './schema.js';
+export type { KeyRegisterInput, KeyRevokeInput } from './hooks.js';
