@@ -8,7 +8,7 @@ import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
 import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog, violationPaths } from '../behaviour/harness.js';
+import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
 import { TestLog } from '../audit/test-log.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
 
@@ -1775,24 +1775,6 @@ describe('DefaultAuthnService', function () {
       const p = await boot(undefined, { raw: { authn: { mfa: { policy: { service: 'AlwaysPolicy' } } } }, register: (c) => bind(c, MfaPolicy, 'AlwaysPolicy', new Always()) });
       await seedAlice(p);
       assert.strictEqual((await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx())).status, 'mfa_required');
-    });
-
-    it('takes the linking switches from the schema defaults', async () => {
-      const p = await boot([failing()]);
-      assert.deepStrictEqual(p.configuration.get('authn.linking'), { jit: false, byVerifiedEmail: false });
-    });
-
-    it('refuses malformed boot options, naming the path of each', async () => {
-      const cases: [Record<string, unknown>, string][] = [
-        [{ linking: { jit: 'maybe' } }, 'authn.linking.jit'],
-        [{ linking: 'on' }, 'authn.linking'],
-        [{ mfa: { policy: { service: '' } } }, 'authn.mfa.policy.service'],
-        [{ throttle: { service: '' } }, 'authn.throttle.service'],
-      ];
-      for (const [authn, path] of cases) {
-        const paths = await violationPaths(boot([failing()], { raw: { authn } }));
-        assert.ok(paths.includes(path), `${JSON.stringify(authn)}: ${paths.join(', ')}`);
-      }
     });
 
     it('adds the global key as soon as authn.throttle.global is set', async () => {

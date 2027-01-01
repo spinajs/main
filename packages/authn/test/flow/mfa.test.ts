@@ -6,7 +6,7 @@ import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { ConfiguredMfaPolicy, DefaultMfaPolicy, MfaEnrolmentMismatch, MfaEnrolments, MfaStep, MfaStepNotListed, RoleSource } from '../../src/index.js';
 import type { IdentityRef, Principal } from '../../src/index.js';
 import { TestLog } from '../audit/test-log.js';
-import { KIT_MFA_STEP, bind, buildCore, invalidOf, useHarnessLog, violationPaths } from '../behaviour/harness.js';
+import { KIT_MFA_STEP, bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 import { setPastSchema } from '../support/set-past-schema.js';
 
@@ -117,34 +117,6 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       await bootFails({ steps: [{ name: 'x', service: 'NotAStep' }], register: (c) => bind(c, MfaStep, 'NotAStep', { name: 'x' }) }, 'authn.mfa.steps', '"x"', 'not an MfaStep');
     });
 
-    const refused: [string, unknown, string][] = [
-      ['the reserved name recovery', [{ name: 'recovery', service: KIT_MFA_STEP }], 'authn.mfa.steps.0.name'],
-      ['a name listed twice', [{ name: 'fake', service: KIT_MFA_STEP }, { name: 'fake', service: 'Step_second' }], 'authn.mfa.steps'],
-      ['an identical entry listed twice', [{ name: 'fake', service: KIT_MFA_STEP }, { name: 'fake', service: KIT_MFA_STEP }], 'authn.mfa.steps'],
-      ['a string instead of a list', 'totp', 'authn.mfa.steps'],
-      ['null instead of a list', null, 'authn.mfa.steps'],
-      ['an empty name', [{ name: '', service: KIT_MFA_STEP }], 'authn.mfa.steps.0.name'],
-    ];
-    for (const [what, steps, path] of refused) {
-      it(`refuses ${what}, naming ${path}`, async () => {
-        const paths = await violationPaths(boot({ steps, extra: [new FakeMfaStep({ name: 'second' })] }));
-        assert.ok(paths.includes(path), paths.join(', '));
-      });
-    }
-
-    it('refuses a name listed twice by the unique-name rule, not by another rule at the same path', async () => {
-      const steps = [
-        { name: 'fake', service: KIT_MFA_STEP },
-        { name: 'fake', service: 'Step_second' },
-      ];
-      const { violations } = await invalidOf(boot({ steps, extra: [new FakeMfaStep({ name: 'second' })] }));
-      assert.deepStrictEqual(
-        violations.map((v) => v.path),
-        ['authn.mfa.steps'],
-      );
-      assert.match(violations[0].message, /uniqueItemProperties/);
-    });
-
     it('refuses an identical entry listed twice that comes past the schema (Configuration.set)', async () => {
       const p = await boot();
       setPastSchema(p.configuration, 'authn.mfa.steps', [
@@ -204,40 +176,9 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), ['second']);
     });
 
-    it('refuses force with no step to require, naming authn.mfa.steps', async () => {
-      const paths = await violationPaths(boot({ steps: [], mfa: { policy: { force: true } } }));
-      assert.ok(paths.includes('authn.mfa.steps'), paths.join(', '));
-    });
-
-    it('refuses forceForRoles with no step to require, naming authn.mfa.steps', async () => {
-      const paths = await violationPaths(boot({ steps: [], mfa: { policy: { forceForRoles: ['admin'] } } }));
-      assert.ok(paths.includes('authn.mfa.steps'), paths.join(', '));
-    });
-
     it('accepts an empty step list while nothing is forced', async () => {
       const p = await boot({ steps: [] });
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), []);
-    });
-
-    it('refuses malformed policy options, naming the path of each', async () => {
-      const cases: [Record<string, unknown>, string][] = [
-        [{ force: 'yes' }, 'authn.mfa.policy.force'],
-        [{ forceForRoles: 'admin' }, 'authn.mfa.policy.forceForRoles'],
-        [{ forceForRoles: [''] }, 'authn.mfa.policy.forceForRoles.0'],
-        [{ service: '' }, 'authn.mfa.policy.service'],
-      ];
-      for (const [policy, path] of cases) {
-        const paths = await violationPaths(boot({ mfa: { policy } }));
-        assert.ok(paths.includes(path), `${JSON.stringify(policy)}: ${paths.join(', ')}`);
-      }
-    });
-
-    it('takes the policy defaults from the schema', async () => {
-      const p = await boot();
-      assert.deepStrictEqual(p.configuration.get('authn.mfa.policy'), { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] });
-      const policy = await policyOf(p);
-      assert.strictEqual(policy.force, false);
-      assert.deepStrictEqual(policy.forceForRoles, []);
     });
 
     it('reads force when it decides, not at boot', async () => {

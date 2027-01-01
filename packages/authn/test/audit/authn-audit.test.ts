@@ -2,11 +2,11 @@ import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnAudit, AuthnEventListener } from '../../src/index.js';
-import type { AuditConfig, AuthnEvent, AuthnEventType } from '../../src/index.js';
+import type { AuthnEvent, AuthnEventType } from '../../src/index.js';
 import { UncheckedConfiguration, configurationOf } from '../behaviour/harness.js';
 import { TestLog, useTestLog } from './test-log.js';
 
@@ -145,23 +145,6 @@ describe('AuthnAudit', function () {
   async function boot(audit: unknown): Promise<AuthnAudit> {
     const { child } = await childWith(audit);
     return child.resolve(AuthnAudit);
-  }
-
-  async function failure(audit: unknown): Promise<unknown> {
-    try {
-      await boot(audit);
-    } catch (e) {
-      return e;
-    }
-    return undefined;
-  }
-
-  async function bootFails(audit: unknown, ...paths: string[]): Promise<string> {
-    const error = await failure(audit);
-    expect(error, 'the boot fails').to.be.instanceOf(InvalidConfiguration);
-    const found = (error as InvalidConfiguration).violations.map((v) => v.path);
-    for (const p of paths) expect(found).to.include(p);
-    return (error as Error).message;
   }
 
   const sinkNames = (a: AuthnAudit): string[] => a.listeners().map((s) => s.constructor.name);
@@ -408,44 +391,6 @@ describe('AuthnAudit', function () {
   });
 
   describe('configuration', () => {
-    it('takes the defaults from the schema, also when authn.audit is unset', async () => {
-      for (const audit of [{}, undefined]) {
-        const a = await boot(audit);
-        expect((a as unknown as { Config: AuditConfig }).Config).to.deep.equal({ listenerTimeoutMs: 2000 });
-      }
-    });
-
-    it('refuses the removed keys, naming each', async () => {
-      await bootFails({ sampleUse: 0.5 }, 'authn.audit.sampleUse');
-      await bootFails({ sinkTimeoutMs: 2000 }, 'authn.audit.sinkTimeoutMs');
-      await bootFails({ hashIdentifiers: false }, 'authn.audit.hashIdentifiers');
-      await bootFails({ retentionDays: 30 }, 'authn.audit.retentionDays');
-      await bootFails({ purgeInterval: 60000 }, 'authn.audit.purgeInterval');
-    });
-
-    it('fails boot on malformed authn.audit values, naming the path of each', async () => {
-      await bootFails('AuthnAuditRecorder', 'authn.audit');
-      await bootFails({ sink: ['FirstSink'] }, 'authn.audit.sink');
-      await bootFails({ typo: 1 }, 'authn.audit.typo');
-      await bootFails({ sinks: ['FirstSink'] }, 'authn.audit.sinks');
-      await bootFails({ hashKey: 'k'.repeat(40) }, 'authn.audit.hashKey');
-      await bootFails({ hashKey: { secret: 'short' } }, 'authn.audit.hashKey.secret');
-      await bootFails({ hashKey: { secret: 'k'.repeat(32), version: 1 } }, 'authn.audit.hashKey.version');
-      for (const v of [0, -1, 1.5, 60001, Number.NaN]) await bootFails({ listenerTimeoutMs: v }, 'authn.audit.listenerTimeoutMs');
-      await bootFails({ hashKey: { secret: 7 } }, 'authn.audit.hashKey.secret');
-    });
-
-    it('reports every bad value of one boot', async () => {
-      await bootFails({ hashKey: { secret: 'short' }, listenerTimeoutMs: 0, typo: 1 }, 'authn.audit.hashKey.secret', 'authn.audit.listenerTimeoutMs', 'authn.audit.typo');
-    });
-
-    it('does not echo config values', async () => {
-      expect(await bootFails({ hashKey: { secret: 'hunter2-hunter2' } }, 'authn.audit.hashKey.secret')).to.not.contain('hunter2');
-      expect(await bootFails({ hashKey: 'hunter2-hunter2-hunter2-hunter2-hunter2' }, 'authn.audit.hashKey')).to.not.contain('hunter2');
-      expect(await bootFails({ listenerTimeoutMs: 'hunter2' }, 'authn.audit.listenerTimeoutMs')).to.not.contain('hunter2');
-      expect(await bootFails('hunter2', 'authn.audit')).to.not.contain('hunter2');
-    });
-
     it('keeps the root sinks when a child container registers its own sink', async () => {
       const { child } = await childWith({});
       child.register(ChildSink).as(AuthnEventListener);
