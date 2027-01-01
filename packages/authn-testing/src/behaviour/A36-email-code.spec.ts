@@ -192,7 +192,7 @@ export const A36: AuthnRule = defineRule('A36', 'an email code is a second facto
       await h.mfa.enrol(a);
       const ctx = k.ctx({ purpose: 'login', session: login.session });
       await h.mfa.step.challenge!(a, ctx);
-      expectFailure(await h.service.stepUp(login.session, 'email-code', await mailedCode(h as WithMail, a), ctx), 'invalid_credentials');
+      expectFailure(await h.service.stepUp(login.session, 'email-code', await mailedCode(h, a), ctx), 'invalid_credentials');
       assert.strictEqual((await h.service.principalOf(login)).authn?.assurance, 'aal1', 'the session stays at aal1');
     },
   }),
