@@ -30,6 +30,9 @@ const ROLES = [
   role('writer', ['doc:read', 'doc:update']),
   { ...role('blocked', ['doc:read']), deny: true },
   { ...role('muted', ['note:read']), deny: true },
+  role('retired', ['doc:read'], { assignable: false }),
+  { ...role('frozen', ['doc:read'], { scopeTypes: ['project'] }), deny: true },
+  { ...role('lifted', ['doc:read'], { assignable: false }), deny: true },
   role('team.member', [], { subjectSet: true, scopeTypes: ['team'] }),
 ];
 
@@ -372,6 +375,32 @@ describe('RLS conformance: RBAC (postgres)', function () {
       expect(await shown(['viewer'], [given(TEAM, 'viewer', underP1)])).to.deep.equal([]);
       expect(await shown(['viewer', 'team.member'], [given(TEAM, 'viewer', underP1)])).to.deep.equal(['d1', 'd2']);
       expect(await shown(['viewer', 'team.member'], [given(OUTER_TEAM, 'viewer', underP1)])).to.deep.equal([]);
+    });
+  });
+
+  describe('a stored assignment its role no longer admits', () => {
+    const all = Object.keys(PROJECT_OF);
+    const everywhere = { type: '$global' };
+
+    async function same(assignments: readonly Assignment[]): Promise<readonly string[]> {
+      await load({ owners: nobodyOwns, assignments });
+      const rows = await checked(tagged);
+      expect(await accessible(tagged, 'doc:read'), 'list').to.deep.equal(rows);
+      expect(await rls(tagged), 'policy').to.deep.equal(rows);
+      return rows;
+    }
+
+    it('shows no row for a role that is not assignable, or outside its scopeTypes', async () => {
+      expect(await same([holds('a0', 'retired', everywhere)])).to.deep.equal([]);
+      expect(await same([holds('a0', 'retired', everywhere), holds('a1', 'viewer', { type: 'project', id: 'p2' })])).to.deep.equal(['d3', 'd4']);
+      expect(await same([holds('a0', 'pm', everywhere)])).to.deep.equal([]);
+    });
+
+    it('denies nothing for a deny role that is not assignable, or outside its scopeTypes', async () => {
+      const viewer = holds('a0', 'viewer', everywhere);
+      expect(await same([viewer, holds('a1', 'lifted', everywhere)])).to.deep.equal(all);
+      expect(await same([viewer, holds('a1', 'frozen', everywhere)])).to.deep.equal(all);
+      expect(await same([viewer, holds('a1', 'frozen', { type: 'project', id: 'p1' })])).to.deep.equal(all.slice(2));
     });
   });
 
