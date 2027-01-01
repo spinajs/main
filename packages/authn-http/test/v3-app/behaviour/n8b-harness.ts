@@ -1,36 +1,32 @@
 import { randomBytes } from 'node:crypto';
-import { Configuration } from '@spinajs/configuration';
+import { ConfiguredMfaPolicy } from '@spinajs/authn';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
-import { AuthnEventListener, AuthnService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import type { Class, IContainer } from '@spinajs/di';
+import { AuthnEventListener, KeyRegistry, MfaPolicy, MfaStep, PasswordService, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
+import { ActionHook } from '@spinajs/hooks';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { FakeIdentityStore, Harness, HarnessContext, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
 
 import { bind } from '../app.js';
 import type { AppFakes } from '../app.js';
-import { PORTS, STRATEGIES, bootBehaviourApp, insertUserRow, laneHttpHarness, shutdownBehaviourApp, tokenDb } from './harness.js';
-import type { HarnessLane, StrategyEntry } from './harness.js';
+import { PORTS, STRATEGIES, insertUserRow, laneHttpHarness, tokenDb } from './harness.js';
+import type { HarnessLane, LaneHarnessFactory, StrategyEntry } from './harness.js';
 
 /**
- * The N8b harness: N8a's app and per-case steps (harness.ts) with the REAL strategy packages behind the 3.0 routes,
- * on the same sqlite database. Fakes remain only for what C1 and C3 own (IdentityStore, PasswordCredentialStore,
- * PrincipalFactory, the mailer and users' activation of invited identities).
+ * The harness of harness.ts with the REAL strategy packages behind the 3.0 routes, on the same sqlite database. Fakes
+ * remain only for what users and authz own (IdentityStore, PasswordCredentialStore, PrincipalFactory, the mailer and
+ * users' activation of invited identities).
  *
- * Each strategy package is one LanePart. A later task adds its part to PARTS: `beforeDb` imports the package
- * (migrations included, so they run when the database boots), `strategies` lists its strategy, `open` uncaches its
- * services and clears its tables per case, `ports` names and `addPorts` builds its kit ports, `close` waits for its
- * deferred work. Modules are imported dynamically, so the suites that run before this one see no strategy service;
- * the route groups with and without each package boot in their own processes (test/v3/route-groups-boot.test.ts).
- *
- * Boot the lane once per process: registrations outlive shutdownN8bApp. Suites after auth-password.test.ts also keep
- * its recording PasswordService registered beneath authn-local's.
+ * Each strategy package is one LanePart. `load` imports the package (migrations included, so they run when the database
+ * boots), which the suites that run before this one must not see; `register` and `config` set the app of a case up,
+ * `ports` names and `addPorts` builds its kit ports, `close` waits for its deferred work. The route groups with and
+ * without each package boot in their own processes (test/v3/route-groups-boot.test.ts).
  */
 
 export interface PartCase {
@@ -40,10 +36,10 @@ export interface PartCase {
 
 export interface LanePart {
   readonly name: string;
-  /** Once, before the database boots. */
-  beforeDb?(): Promise<void>;
-  /** Once, after the app and the database boot. */
-  boot?(): Promise<void>;
+  load?(): Promise<void>;
+  register?(c: IContainer): void;
+  /** By dotted path, below the case's config. */
+  readonly config?: Readonly<Record<string, unknown>>;
   /** authn.strategies entries; one named like a STRATEGIES entry replaces it. */
   readonly strategies?: readonly StrategyEntry[];
   readonly supportedConfig?: readonly string[];
@@ -104,10 +100,9 @@ let local: typeof import('@spinajs/authn-local') | undefined;
 let secretModule: { DbSecretStore: new (...args: ConstructorParameters<typeof DbSecretStore>) => DbSecretStore } | undefined;
 let time: { readInstant(v: string | null | undefined): Date | undefined } | undefined;
 let passwordState: PasswordState | undefined;
-let passwordBound = false;
 
 function loaded<T>(value: T | undefined, what: string): T {
-  if (value === undefined) throw new Error(`${what} is not loaded: bootN8bApp() has not run`);
+  if (value === undefined) throw new Error(`${what} is not loaded: no case is running`);
   return value;
 }
 
@@ -128,18 +123,17 @@ function identityOf(key: string): IdentityRef {
 /** authn-local (LocalPasswordStrategy, LocalPasswordService, argon2) with authn-orm's DbSecretStore. */
 export const passwordPart: LanePart = {
   name: 'password',
-  async beforeDb() {
+  async load() {
     local = await import('@spinajs/authn-local');
     await ormModule('migrations/AuthnInitial_2026_10_02_00_00_00.js');
     secretModule = await ormModule('secrets/db-secret-store.js');
     time = await ormModule('models/time.js');
-    if (!passwordBound) {
-      passwordBound = true;
-      bind(DI.RootContainer, local.PasswordMailer, 'N8bPasswordMailer', () => passwordNow().mailer);
-      // Over the DbSecretStore class the module registers: one store per case, on the current database.
-      bind(DI.RootContainer, SecretStore, 'N8bSecretStore', () => passwordNow().secrets);
-      DI.register(N8bInviteActivation).as(AuthnEventListener);
-    }
+  },
+  register(c) {
+    bind(c, loaded(local, 'authn-local').PasswordMailer, 'N8bPasswordMailer', () => passwordNow().mailer);
+    // Over the DbSecretStore class the module registers.
+    bind(c, SecretStore, 'N8bSecretStore', () => passwordNow().secrets);
+    c.register(N8bInviteActivation).as(AuthnEventListener);
   },
   strategies: [
     { name: 'local', service: 'LocalPasswordStrategy' },
@@ -149,10 +143,6 @@ export const passwordPart: LanePart = {
   routes: PASSWORD_ROUTES,
   ports: ['password', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
   async open(c) {
-    const l = loaded(local, 'authn-local');
-    for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy, l.EmailCodeMfaStep]) DI.uncache(type as unknown as Class<unknown>);
-    const db = tokenDb();
-    for (const table of ['authn_secret', 'users']) await db.del().from(table).where(true);
     // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
     const secrets = c.ctx.rule === 'A36' ? new MemorySecretStore() : new (loaded(secretModule, 'authn-orm').DbSecretStore)();
     passwordState = { identities: c.fakes.identities, mailer: new LaneMailer(), secrets };
@@ -209,8 +199,6 @@ class N8bEventRecorder extends AuthnEventListener {
   }
 }
 
-let recorderBound = false;
-
 // TotpService comes through the subpath export; the step, the store base and authn-orm's DbMfaStore by file,
 // since authn-orm's root registers its throttle.
 const TOTP_LIB = new URL('../../../../authn-totp/lib/', import.meta.url);
@@ -232,7 +220,6 @@ interface TotpModules {
   readonly TotpMfaStep: new (...args: never[]) => TotpStepLike;
   readonly MfaSecretStore: abstract new (...args: never[]) => unknown;
   readonly DbMfaStore: new (...args: ConstructorParameters<typeof DbMfaStore>) => DbMfaStore;
-  readonly DbMfaEnrolments: new (...args: never[]) => unknown;
 }
 
 interface TotpState {
@@ -241,13 +228,10 @@ interface TotpState {
   failing: boolean;
   readonly provisioning: Map<string, string>;
   readonly recoveryCodes: Map<string, readonly string[]>;
-  /** Run in reverse when the case closes. */
-  readonly undo: (() => void)[];
 }
 
 let totp: TotpModules | undefined;
 let totpState: TotpState | undefined;
-let totpBound = false;
 
 const totpNow = (): TotpState => loaded(totpState, 'the TOTP part');
 const refKey = (id: IdentityRef): string => `${id.type}:${id.id}`;
@@ -275,22 +259,6 @@ function laneMfaStore(): unknown {
   };
 }
 
-/** Sets `path` and returns what puts the old value back, or removes the key when there was none. */
-function setConfig(path: string, value: unknown): () => void {
-  const c = DI.get(Configuration)!;
-  const dot = path.lastIndexOf('.');
-  const parentPath = path.slice(0, dot);
-  const key = path.slice(dot + 1);
-  const parent = c.get<Record<string, unknown>>(parentPath);
-  const had = Object.hasOwn(parent, key);
-  const old = parent[key];
-  c.set(path, value);
-  return () => {
-    if (had) c.set(path, old);
-    else delete c.get<Record<string, unknown>>(parentPath)[key];
-  };
-}
-
 /** The resolved TotpMfaStep, the one authn.mfa.steps resolves to. */
 export async function laneTotpStep(): Promise<TotpStepLike> {
   return (await DI.resolve(loaded(totp, 'authn-totp').TotpMfaStep as unknown as Class<TotpStepLike>)) as TotpStepLike;
@@ -298,20 +266,6 @@ export async function laneTotpStep(): Promise<TotpStepLike> {
 
 /** The TotpService class the subpath export registered. */
 export const laneTotpServiceClass = (): TotpModules['TotpService'] => loaded(totp, 'authn-totp').TotpService;
-
-/** Replaces authn.mfa.steps or authn.mfa.encryptionKey (undefined removes it) until the case ends. */
-export async function laneMfaConfig(over: { steps?: unknown; encryptionKey?: unknown }): Promise<void> {
-  const state = totpNow();
-  for (const [key, value] of Object.entries(over)) state.undo.push(setConfig(`authn.mfa.${key}`, value));
-  // An MfaPolicy lists its steps once; AuthnService and FreshAuthCheck keep the policy they resolved. Rebuilding AuthnService reruns
-  // its boot checks, which refuse a secret-storing step without the key, so a key change alone rebuilds nothing.
-  if (!('steps' in over)) return;
-  const { FreshAuthCheck } = await import('@spinajs/authn');
-  for (const base of [MfaPolicy, AuthnService, FreshAuthCheck]) {
-    for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
-    DI.uncache(base as Class<unknown>);
-  }
-}
 
 /** Puts the lane's TOTP store out of order (code checks throw) until the case ends. */
 export function failMfaStore(): void {
@@ -321,38 +275,31 @@ export function failMfaStore(): void {
 /** authn-totp: the real TotpMfaStep as the `totp` step and TotpService behind the enrolment routes, on authn_mfa in sqlite. */
 export const totpPart: LanePart = {
   name: 'totp',
-  async beforeDb() {
+  async load() {
     const { TotpService } = await import('@spinajs/authn-totp/service');
     const { TotpMfaStep } = await totpModule<{ TotpMfaStep: TotpModules['TotpMfaStep'] }>('step/totp-step.js');
     const { MfaSecretStore } = await totpModule<{ MfaSecretStore: TotpModules['MfaSecretStore'] }>('store/store.js');
     const { DbMfaStore } = await ormModule<{ DbMfaStore: TotpModules['DbMfaStore'] }>('mfa/db-mfa-store.js');
     // As the authn-orm root would: the policy's MfaEnrolments source over authn_mfa, through DI's DbMfaStore.
-    const { DbMfaEnrolments } = await ormModule<{ DbMfaEnrolments: TotpModules['DbMfaEnrolments'] }>('mfa/db-mfa-enrolments.js');
+    await ormModule('mfa/db-mfa-enrolments.js');
     // The marks of authn-local's EmailCodeMfaStep, beside the TOTP rows.
     await ormModule('mfa/db-mfa-enrolment-marks.js');
     // A second copy of the module graph would register a second TotpMfaStep beside the subpath's.
     if (!(DI.getRegisteredTypes(MfaStep as unknown as Class<unknown>) ?? []).includes(TotpMfaStep as unknown as Class<unknown>)) throw new Error('authn-totp is loaded twice: the step loaded by file is not the one the subpath registered');
-    totp = { TotpService, TotpMfaStep, MfaSecretStore, DbMfaStore, DbMfaEnrolments };
-    if (!totpBound) {
-      totpBound = true;
-      bind(DI.RootContainer, MfaSecretStore, 'N8bMfaSecretStore', laneMfaStore);
-    }
-    if (!recorderBound) {
-      recorderBound = true;
-      DI.register(N8bEventRecorder).as(AuthnEventListener);
-    }
+    totp = { TotpService, TotpMfaStep, MfaSecretStore, DbMfaStore };
   },
+  register(c) {
+    bind(c, loaded(totp, 'authn-totp').MfaSecretStore, 'N8bMfaSecretStore', laneMfaStore);
+    c.register(N8bEventRecorder).as(AuthnEventListener);
+  },
+  config: { 'authn.mfa.steps': MFA_STEPS, 'authn.mfa.encryptionKey': MFA_ENCRYPTION_KEY },
   supportedConfig: ['authn.mfa.totp'],
   routes: MFA_ROUTES,
   ports: ['mfa'],
   async open() {
     const t = loaded(totp, 'authn-totp');
-    for (const type of [MfaEnrolmentMarks, t.TotpService, t.TotpMfaStep, t.DbMfaEnrolments, t.DbMfaStore]) DI.uncache(type as unknown as Class<unknown>);
-    const db = tokenDb();
-    for (const table of ['authn_mfa', 'authn_recovery_code']) await db.del().from(table).where(true);
     laneEvents.length = 0;
-    const undo = [setConfig('authn.mfa.steps', MFA_STEPS), setConfig('authn.mfa.encryptionKey', MFA_ENCRYPTION_KEY)];
-    totpState = { db: new t.DbMfaStore(), failing: false, provisioning: new Map(), recoveryCodes: new Map(), undo };
+    totpState = { db: new t.DbMfaStore(), failing: false, provisioning: new Map(), recoveryCodes: new Map() };
   },
   async addPorts() {
     const state = totpNow();
@@ -378,7 +325,6 @@ export const totpPart: LanePart = {
     };
   },
   async close() {
-    totpState?.undo.reverse().forEach((u) => u());
     totpState = undefined;
   },
 };
@@ -387,6 +333,9 @@ export const totpPart: LanePart = {
 // URL gives the same module, so TokenProfilePolicy below is the base DbTokenService injects.
 const TOKEN_LIB = new URL('../../../../authn-token/lib/', import.meta.url);
 
+type TokenModule = { TokenProfilePolicy: abstract new () => unknown };
+let tokenModule: TokenModule | undefined;
+
 export const TOKEN_ROUTES: Partial<HttpRoutes> = {
   tokenCreate: (o) => ({ method: 'POST', path: '/user/tokens', body: { name: o.name, expiresAt: o.expiresAt.toISOString(), ...(o.reauthPassword !== undefined ? { reauthPassword: o.reauthPassword } : {}) } }),
   tokenList: () => ({ method: 'GET', path: '/user/tokens' }),
@@ -394,7 +343,6 @@ export const TOKEN_ROUTES: Partial<HttpRoutes> = {
 
 /** The profiles the lane's TokenProfilePolicy offers every owner; none at the start of a case, as authn-token's default. */
 let tokenProfiles: readonly string[] = [];
-let tokenBound = false;
 
 /** Lets every owner pin a token to `profiles` until the case ends. */
 export function laneTokenProfiles(profiles: readonly string[]): void {
@@ -404,19 +352,15 @@ export function laneTokenProfiles(profiles: readonly string[]): void {
 /** authn-token: DbTokenService behind the token routes and TokenStrategy behind bearer requests, on rbac_access_tokens in sqlite. */
 export const tokenPart: LanePart = {
   name: 'token',
-  async beforeDb() {
-    const { TokenProfilePolicy } = (await import(new URL('service/index.js', TOKEN_LIB).href)) as { TokenProfilePolicy: abstract new () => unknown };
-    if (!tokenBound) {
-      tokenBound = true;
-      // Over authn-token's NoTokenProfilesPolicy, which offers none.
-      bind(DI.RootContainer, TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
-    }
+  async load() {
+    tokenModule = (await import(new URL('service/index.js', TOKEN_LIB).href)) as TokenModule;
+  },
+  register(c) {
+    // Over authn-token's NoTokenProfilesPolicy, which offers none.
+    bind(c, loaded(tokenModule, 'authn-token').TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
   },
   routes: TOKEN_ROUTES,
   ports: ['tokens'],
-  async open() {
-    tokenProfiles = [];
-  },
   async addPorts(_c, base) {
     const name = (base.tokens as object | undefined)?.constructor?.name;
     if (name !== 'DbTokenService') throw new Error(`TokenService resolves to ${name}, not authn-token's DbTokenService`);
@@ -436,29 +380,17 @@ export const KEY_ROUTES: Partial<HttpRoutes> = {
 export const KEYS_AUDIENCE = 'https://n8b-lane.example.test';
 
 let keysModule: typeof import('@spinajs/authn-keys') | undefined;
-let keysUndo: (() => void) | undefined;
 
 export const laneKeys = (): typeof import('@spinajs/authn-keys') => loaded(keysModule, 'authn-keys');
-
-/**
- * Sets these leaves of authn.keys (path below authn.keys → value) until the case ends. Leaves, not the block:
- * Configuration.set skips the schema, so a replaced block would lose the defaults authn-keys' range floor checks.
- */
-export function laneKeysConfig(leaves: Record<string, unknown>): void {
-  for (const [path, value] of Object.entries(leaves)) {
-    const undo = setConfig(`authn.keys.${path}`, value);
-    const earlier = keysUndo;
-    keysUndo = () => {
-      undo();
-      earlier?.();
-    };
-  }
-}
 
 /** The authn.mfa.policy.service of a case whose key logins must pass TOTP; no other login asks for a step. */
 export const KEY_LOGIN_MFA_POLICY = 'N8bKeyLoginMfaPolicy';
 
-let keyPolicyBound = false;
+class N8bKeyLoginMfaPolicy extends ConfiguredMfaPolicy {
+  public async required(_id: IdentityRef, facts: Pick<AuthnFacts, 'method' | 'strategy'>): Promise<readonly string[]> {
+    return facts.method === 'key-challenge' ? ['totp'] : [];
+  }
+}
 
 /**
  * authn-keys: DefaultKeyRegistry over authn_key (OrmKeyStore) behind the key routes, KeyChallengeStrategy for key
@@ -467,40 +399,22 @@ let keyPolicyBound = false;
  */
 export const keysPart: LanePart = {
   name: 'keys',
-  async beforeDb() {
+  async load() {
     keysModule = await import('@spinajs/authn-keys');
     // JwsAssertionStrategy claims its jtis in the NonceStore, which only authn-orm registers; its root is not loaded here.
     await ormModule('nonces/nonce-store.js');
-    if (!keyPolicyBound) {
-      keyPolicyBound = true;
-      // Declared here: ConfiguredMfaPolicy comes from the @spinajs/authn root, which registers its services as it loads.
-      const { ConfiguredMfaPolicy } = await import('@spinajs/authn');
-      class N8bKeyLoginMfaPolicy extends ConfiguredMfaPolicy {
-        public async required(_id: IdentityRef, facts: Pick<AuthnFacts, 'method' | 'strategy'>): Promise<readonly string[]> {
-          return facts.method === 'key-challenge' ? ['totp'] : [];
-        }
-      }
-      DI.register(N8bKeyLoginMfaPolicy).as(MfaPolicy);
-    }
   },
+  register(c) {
+    c.register(N8bKeyLoginMfaPolicy).as(MfaPolicy);
+  },
+  // A leaf, not the block: Configuration.set skips the defaults that authn-keys' range floor checks.
+  config: { 'authn.keys.assertion.audience': KEYS_AUDIENCE },
   strategies: [
     { name: 'keys-challenge', service: 'KeyChallengeStrategy' },
     { name: 'keys-jws', service: 'JwsAssertionStrategy' },
   ],
-  supportedConfig: ['authn.mfa.policy.service'],
   routes: KEY_ROUTES,
   ports: ['keys', 'keyProofs', 'assertion'],
-  async open() {
-    // The registry holds the case's SecretStore and throttle; the strategies are uncached with the case services.
-    for (const base of [KeyRegistry, NonceStore] as Class<unknown>[]) {
-      for (const type of DI.getRegisteredTypes(base) ?? []) DI.uncache(type as Class<unknown>);
-      DI.uncache(base);
-    }
-    const db = tokenDb();
-    for (const table of ['authn_key', 'authn_nonce']) await db.del().from(table).where(true);
-    keysUndo = undefined;
-    laneKeysConfig({ 'assertion.audience': KEYS_AUDIENCE });
-  },
   async addPorts() {
     const k = laneKeys();
     const keys = await DI.resolve(KeyRegistry);
@@ -510,10 +424,6 @@ export const keysPart: LanePart = {
       keyProofs: { sign: async (challenge, purpose, key) => k.signChallenge(challenge, purpose, KEYS_AUDIENCE, key.privateKey, key.alg) },
       assertion: { audience: KEYS_AUDIENCE, issuerOf: k.assertionIssuer },
     };
-  },
-  async close() {
-    keysUndo?.();
-    keysUndo = undefined;
   },
 };
 
@@ -535,7 +445,6 @@ interface AdminState {
 }
 
 let adminState: AdminState | undefined;
-let adminBound = false;
 let admins = 0;
 
 const adminNow = (): AdminState => loaded(adminState, 'the admin part');
@@ -556,20 +465,12 @@ class N8bCredentialAdminRule extends CredentialAdminRule {
   }
 }
 
-/**
- * The credential admin routes behind the lane's CredentialAdminRule. Registered on the first boot of the lane and never
- * removed, so test/v3-app/auth-admin.test.ts, which needs the group off, sorts before behaviour/.
- */
+/** The credential admin routes behind the lane's CredentialAdminRule. */
 export const adminPart: LanePart = {
   name: 'admin',
-  async beforeDb() {
-    if (!adminBound) {
-      adminBound = true;
-      // As a class: the route gate finds a rule by its type. The runner reads its hooks once, when it resolves.
-      DI.register(N8bCredentialAdminRule).as(ActionHook);
-      DI.uncache(DefaultHooks);
-      DI.uncache(Hooks);
-    }
+  register(c) {
+    // As a class: the routes look for a rule by its type.
+    c.register(N8bCredentialAdminRule).as(ActionHook);
   },
   routes: ADMIN_ROUTES,
   ports: ['actors', 'targetGuard'],
@@ -621,11 +522,21 @@ function strategiesOf(parts: readonly LanePart[]): StrategyEntry[] {
 /** Every port of an N8b case: N8a's without its spy, and each part's. */
 export const N8B_PORTS: readonly PortName[] = [...new Set([...PORTS.filter((p) => p !== 'spy'), ...PARTS.flatMap((p) => p.ports)])];
 
+/** The authn.strategies of every N8b case. */
+export const N8B_STRATEGIES: readonly StrategyEntry[] = strategiesOf(PARTS);
+
 function laneOf(parts: readonly LanePart[]): HarnessLane {
   let current: PartCase | undefined;
   return {
     strategies: strategiesOf(parts),
     supportedConfig: parts.flatMap((p) => p.supportedConfig ?? []),
+    config: Object.assign({}, ...parts.map((p) => p.config ?? {})) as Record<string, unknown>,
+    async load() {
+      for (const p of parts) await p.load?.();
+    },
+    register(c) {
+      for (const p of parts) p.register?.(c);
+    },
     routes: Object.assign({}, ...parts.map((p) => p.routes ?? {})) as Partial<HttpRoutes>,
     async open(ctx, fakes) {
       current = { ctx, fakes };
@@ -655,16 +566,4 @@ function laneOf(parts: readonly LanePart[]): HarnessLane {
   };
 }
 
-export const n8bHarness: HarnessFactory = laneHttpHarness(laneOf(PARTS));
-
-/** Boots the app and a fresh database with every part loaded; after N8a's suite has shut its own down. */
-export async function bootN8bApp(): Promise<void> {
-  await bootBehaviourApp({
-    beforeDb: async () => {
-      for (const p of PARTS) await p.beforeDb?.();
-    },
-  });
-  for (const p of PARTS) await p.boot?.();
-}
-
-export const shutdownN8bApp = shutdownBehaviourApp;
+export const n8bHarness: LaneHarnessFactory = laneHttpHarness(laneOf(PARTS));

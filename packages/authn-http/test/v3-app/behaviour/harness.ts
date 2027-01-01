@@ -1,49 +1,30 @@
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { Bootstrapper, DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { ServerMiddleware } from '@spinajs/http';
-import {
-  AuthenticationStrategy,
-  AuthnEventListener,
-  AuthnResponseExtension,
-  AuthnService,
-  AuthnThrottle,
-  CredentialExtractor,
-  IdentityStore,
-  ImpersonationGuard,
-  MfaPolicy,
-  MfaStep,
-  PasswordCredentialStore,
-  PrincipalFactory,
-  RoleSource,
-  SessionIssuer,
-  TokenService,
-} from '@spinajs/authn/contracts';
+import { AuthnImpersonationService, MemoryAuthnThrottle } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
-import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionProvider } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import { configurationOf } from '@spinajs/testing';
 import { getOwnPath } from '@spinajs/util';
 
-import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
-import { appOrigin, appPort, bind, bootApp, releaseHttpServer, startServer, stopApp } from '../app.js';
+import { appOrigin, appPort, bind, bootApp, config, cookieName, startServer, stopApp } from '../app.js';
 import type { AppFakes } from '../app.js';
 
 /**
- * The kit's behaviour rules over the 3.0 http layer as N8c wires it (test/v3-app): the real AuthnMiddleware, routes,
- * N1 services and authn-session's DefaultSessionIssuer, with kit fakes for the ports other lanes own. One app and one
- * root container for every case: each case gets fresh fakes, its config applied with Configuration.set, every service
- * that read config or holds state uncached, and its own http server start.
+ * The kit's behaviour rules over the 3.0 http layer (test/v3-app): the real AuthnMiddleware, routes, authn services and
+ * authn-session's DefaultSessionIssuer, with kit fakes for the ports other packages own. Each case boots an app of its
+ * own, with fresh fakes, its config and an empty database.
  */
 
 /** Config keys a case may set; any other key makes the factory throw UnsupportedConfig. */
@@ -86,9 +67,6 @@ export const ROUTES: Partial<HttpRoutes> = {
 
 /** The ports every case's harness has; behaviour.test.ts compares the cases' needs with these. */
 export const PORTS: readonly PortName[] = ['service', 'seed', 'sessions', 'throttle', 'events', 'spy', 'mfa', 'impersonation', 'guard', 'roles', 'attributed', 'principals', 'lifecycle', 'tokens', 'boot', 'http', 'hooks'];
-
-/** The one ActionHook of the app: the hooks runner reads its hooks once, so each case adds its own through it. */
-const kitHooks = new KitActionHooks();
 
 interface CaseFakes extends AppFakes {
   attributedLogin: FakeStrategy;
@@ -148,100 +126,16 @@ export function supports(overrides: ConfigOverrides, lane: readonly string[] = [
   }
 }
 
-const config = (): Configuration => DI.get(Configuration)!;
-
 const ENV_PATH = 'process.env.APP_ENV';
 
-/** The shallowest prefix of `path` that is not in the configuration; undefined when the whole path exists. */
-function missingPrefix(c: Configuration, path: string): string | undefined {
-  const parts = path.split('.');
-  for (let i = 1; i <= parts.length; i++) {
-    const parent = i === 1 ? undefined : c.get<unknown>(parts.slice(0, i - 1));
-    const exists = i === 1 ? c.get(parts[0]) !== undefined : isObject(parent) && Object.hasOwn(parent, parts[i - 1]);
-    if (!exists) return parts.slice(0, i).join('.');
-  }
-  return undefined;
-}
-
-function removeKey(c: Configuration, path: string): void {
-  const dot = path.lastIndexOf('.');
-  // Configuration has no unset; every top-level key a case touches is in the app config, so this branch stays unused.
-  if (dot < 0) c.set(path, undefined);
-  else delete c.get<Record<string, unknown>>(path.slice(0, dot))[path.slice(dot + 1)];
-}
-
-/**
- * Sets the case's keys (over the harness strategy list and the design §22.5 session expiry) and returns what undoes
- * it; undo removes what did not exist before. An env is named through APP_ENV as well, because the configuration
- * counts 'development' as a fallback unless some env source names it.
- */
-function applyConfig(leaves: readonly string[], overrides: ConfigOverrides, strategies: readonly StrategyEntry[] = STRATEGIES): () => void {
-  const c = config();
-  const saved: { path: string; value: unknown; missing: string | undefined }[] = [];
-  const set = (path: string, value: unknown) => {
-    saved.push({ path, value: c.get(path), missing: missingPrefix(c, path) });
-    c.set(path, value);
+/** The case's keys by dotted path, over the harness strategy list and the design §22.5 session expiry. */
+function caseConfig(overrides: ConfigOverrides, leaves: readonly string[], strategies: readonly StrategyEntry[]): Record<string, unknown> {
+  return {
+    'authn.strategies': strategies,
+    'authn.session.expiration.ttl': 30,
+    'authn.session.expiration.maxLifetime': 480,
+    ...Object.fromEntries(leaves.filter((path) => path !== 'env').map((path) => [path, getOwnPath(overrides, path)])),
   };
-  const savedAppEnv = process.env.APP_ENV;
-  try {
-    set('authn.strategies', strategies);
-    set('authn.session.expiration.ttl', 30);
-    set('authn.session.expiration.maxLifetime', 480);
-    for (const path of leaves) {
-      if (path === 'env') continue;
-      set(path, getOwnPath(overrides, path));
-    }
-    if (overrides.env !== undefined) {
-      set(ENV_PATH, overrides.env);
-      process.env.APP_ENV = overrides.env;
-    }
-  } catch (e) {
-    undo();
-    throw e;
-  }
-  function undo(): void {
-    for (const { path, value, missing } of saved.reverse()) {
-      if (missing === undefined) c.set(path, value);
-      else removeKey(c, missing);
-    }
-    if (savedAppEnv === undefined) delete process.env.APP_ENV;
-    else process.env.APP_ENV = savedAppEnv;
-  }
-  return undo;
-}
-
-/**
- * Every service that read config or holds per-case state, so the next resolve builds it again from the case's config
- * and fakes. Factories (the fakes' registrations) are never cached.
- */
-async function uncacheCaseServices(): Promise<void> {
-  const authn = await import('@spinajs/authn');
-  const bases: (Class<unknown> | (abstract new (...args: never[]) => unknown))[] = [
-    AuthnService,
-    SessionIssuer,
-    SessionProvider,
-    SessionExpirationProvider,
-    AuthenticationStrategy,
-    MfaStep,
-    MfaPolicy,
-    AuthnEventListener,
-    AuthnThrottle,
-    IdentityStore,
-    PasswordCredentialStore,
-    PrincipalFactory,
-    RoleSource,
-    ImpersonationGuard,
-    AuthnResponseExtension,
-    TokenService,
-    CredentialExtractor,
-    AuthnPrincipalResolver,
-    ServerMiddleware,
-  ];
-  for (const base of bases) {
-    for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
-    DI.uncache(base as Class<unknown>);
-  }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.AuthnImpersonationService, authn.AccountLinkService]) DI.uncache(type as Class<unknown>);
 }
 
 function freshFakes(): CaseFakes {
@@ -250,8 +144,8 @@ function freshFakes(): CaseFakes {
   return {
     identities,
     passwords,
-    // Built from the case's config; MemoryAuthnThrottle reads authn.throttle on first use.
-    throttle: undefined as unknown as AuthnThrottle,
+    // It reads authn.throttle on first use, from the case's config.
+    throttle: new MemoryAuthnThrottle(),
     step: new FakeMfaStep({ name: 'totp' }),
     guard: new FakeImpersonationGuard(),
     roles: new FakeRoleSource(),
@@ -263,9 +157,6 @@ function freshFakes(): CaseFakes {
     attributedRequest: attributedStrategy('kit-attributed-request', false),
   };
 }
-
-/** What the app's registrations answer with; each case puts its own fakes in. */
-const kit = freshFakes();
 
 /** The harness database: sqlite in memory, also the Orm's 'default' connection. */
 export function tokenDb(): OrmDriver {
@@ -282,19 +173,24 @@ export async function insertUserRow(uuid: string): Promise<void> {
     .values({ Uuid: uuid, Email: `${uuid}@spinajs.test`, Password: 'not-a-hash', Login: uuid, IsActive: 1 });
 }
 
-/** In-memory sqlite with authn-token's migrations and the columns of the users table it reads (no @spinajs/users). */
-async function bootTokenDb(): Promise<void> {
+const DB_CONFIG = { DefaultConnection: DB_CONNECTION, Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: DB_CONNECTION, Migration: { Table: 'orm_migrations' } }] };
+
+/**
+ * Loads authn-token. What a module registers as it loads stays for the rest of the process, so this runs outside an app,
+ * whose end takes back every registration made meanwhile.
+ */
+async function loadTokenModules(): Promise<void> {
+  for (const file of TOKEN_MODULES) await import(new URL(file, TOKEN_LIB).href);
   // users' bootstrapper registers on import, and this harness runs without @spinajs/users.
   const users = (DI.getRegisteredTypes(Bootstrapper) ?? []).some((t) => t.name === 'RbacBootstrapper');
   const stores = DI.getRegisteredTypes(SessionProvider) ?? [];
   if (users || stores.length !== 1 || stores[0] !== MemorySessionStore) {
     throw new Error(`@spinajs/users is loaded (${users}) or another SessionProvider is registered (${stores.map((t) => t.name).join(', ')})`);
   }
-  const c = config();
-  c.set('db', {
-    DefaultConnection: DB_CONNECTION,
-    Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: DB_CONNECTION, Migration: { Table: 'orm_migrations' } }],
-  });
+}
+
+/** In-memory sqlite with the migrations loaded so far and the columns of the users table authn-token reads (no @spinajs/users). */
+async function migrateDb(): Promise<void> {
   await migrateTestDatabase();
   await tokenDb()
     .schema()
@@ -309,36 +205,6 @@ async function bootTokenDb(): Promise<void> {
       table.dateTime('DeletedAt');
       table.dateTime('LastLoginAt');
     });
-}
-
-let booted = false;
-
-/**
- * Once per suite, before the first case (outside the kit's FakeClock). A later suite may boot again after
- * shutdownBehaviourApp, on a fresh database; `beforeDb` runs before the app boots: what it registers outlives the
- * app, and the migrations it imports run on startup.
- */
-export async function bootBehaviourApp(opts: { beforeDb?: () => Promise<void> } = {}): Promise<void> {
-  if (booted) return;
-  // A module registers on its first import only, and stopApp() drops what an app's life added.
-  for (const file of TOKEN_MODULES) await import(new URL(file, TOKEN_LIB).href);
-  await opts.beforeDb?.();
-  await bootApp({
-    fakes: kit,
-    register(c) {
-      bind(c, AuthenticationStrategy, 'V3KitAttributedLogin', () => kit.attributedLogin);
-      bind(c, AuthenticationStrategy, 'V3KitAttributedRequest', () => kit.attributedRequest);
-      bind(c, ActionHook, 'V3KitActionHooks', () => kitHooks);
-      c.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    },
-  });
-  await bootTokenDb();
-  booted = true;
-}
-
-export async function shutdownBehaviourApp(): Promise<void> {
-  await stopApp();
-  booted = false;
 }
 
 function headerMap(raw: NodeJS.Dict<string | string[]>): Record<string, string> {
@@ -384,11 +250,6 @@ function send(req: HttpRequest): Promise<HttpResponse> {
     r.on('error', reject);
     r.end(payload);
   });
-}
-
-function sessionCookie(): string {
-  const c = config();
-  return sessionCookieName(c.get<ISessionCookieConfig>('authn.session.cookie', {}) ?? {}, appEnvOf(c));
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -438,8 +299,8 @@ function bootPort(): BootPort {
 }
 
 /**
- * What a later lane puts over this harness (behaviour/n8b-harness.ts): its strategy list, config keys, route
- * builders and ports, around the same app, fakes and per-case steps.
+ * What a lane puts over this harness (behaviour/n8b-harness.ts): its strategy list, config, route builders and ports,
+ * around the same app and fakes.
  */
 export interface HarnessLane {
   /** authn.strategies of every case, in place of STRATEGIES. */
@@ -448,53 +309,72 @@ export interface HarnessLane {
   readonly supportedConfig: readonly string[];
   /** Over ROUTES. */
   readonly routes: Partial<HttpRoutes>;
-  /** Per case, after the case config, fakes and uncaching, before the server starts; may replace fakes. */
-  open(ctx: HarnessContext, fakes: AppFakes): Promise<void>;
+  /** Set below the case's config, by dotted path. */
+  readonly config: Readonly<Record<string, unknown>>;
+  /** Imports the lane's packages, before the app boots: see loadTokenModules. */
+  load(): Promise<void>;
+  /** The lane's registrations in the app of a case. */
+  register(c: IContainer): void;
+  /** Per case, once the database is migrated, before the server starts; may replace fakes. */
+  open?(ctx: HarnessContext, fakes: AppFakes): Promise<void>;
   /** The lane's ports over the N8a ones; a port set to undefined is removed. */
   ports(base: Harness, fakes: AppFakes): Promise<Partial<Harness>>;
   /** Per case, first on dispose, after a successful open. */
-  close(): Promise<void>;
+  close?(): Promise<void>;
 }
 
-/** The lane's harness factory for runAuthnBehaviour; bootBehaviourApp must have run. */
+/** A HarnessFactory for runAuthnBehaviour; `over` sets any key of the configuration last, by dotted path. */
+export type LaneHarnessFactory = (ctx: HarnessContext, over?: Readonly<Record<string, unknown>>) => Promise<Harness>;
+
 export const httpHarness: HarnessFactory = (ctx) => buildHarness(ctx);
 
 /** httpHarness with `lane` over it. */
 export const laneHttpHarness =
-  (lane: HarnessLane): HarnessFactory =>
-  (ctx) =>
-    buildHarness(ctx, lane);
+  (lane: HarnessLane): LaneHarnessFactory =>
+  (ctx, over) =>
+    buildHarness(ctx, lane, over);
 
-async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Harness> {
-  if (!booted) throw new Error('bootBehaviourApp() has not run');
+async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Readonly<Record<string, unknown>> = {}): Promise<Harness> {
   const leaves = checkSupported(ctx.config, lane ? [...SUPPORTED_CONFIG, ...lane.supportedConfig] : SUPPORTED_CONFIG);
-  const undoConfig = applyConfig(leaves, ctx.config, lane?.strategies);
   const fakes = freshFakes();
-  let started = false;
+  // The hooks runner reads its hooks once, so a case adds its own through this one.
+  const kitHooks = new KitActionHooks();
+  const savedAppEnv = process.env.APP_ENV;
   let opened = false;
   const release = async () => {
-    kitHooks.clear();
     try {
-      if (opened) await lane?.close();
+      if (opened) await lane?.close?.();
     } finally {
-      if (started) await releaseHttpServer();
-      await uncacheCaseServices();
-      undoConfig();
+      await stopApp();
+      if (savedAppEnv === undefined) delete process.env.APP_ENV;
+      else process.env.APP_ENV = savedAppEnv;
     }
   };
+  await loadTokenModules();
+  await lane?.load();
   try {
-    kitHooks.clear();
-    const { MemoryAuthnThrottle, AuthnImpersonationService } = await import('@spinajs/authn');
-    fakes.throttle = new MemoryAuthnThrottle();
-    Object.assign(kit, fakes);
-    await uncacheCaseServices();
-    await tokenDb().del().from('rbac_access_tokens').where(true);
+    await bootApp({
+      fakes,
+      config: { db: DB_CONFIG, ...lane?.config, ...caseConfig(ctx.config, leaves, lane?.strategies ?? STRATEGIES), ...over },
+      register(c) {
+        bind(c, AuthenticationStrategy, 'V3KitAttributedLogin', () => fakes.attributedLogin);
+        bind(c, AuthenticationStrategy, 'V3KitAttributedRequest', () => fakes.attributedRequest);
+        bind(c, ActionHook, 'V3KitActionHooks', () => kitHooks);
+        c.register(SqliteOrmDriver).as('orm-driver-sqlite');
+        lane?.register(c);
+      },
+    });
+    await migrateDb();
+    // Named through APP_ENV as well: the configuration counts 'development' as a fallback unless some env source names it.
+    if (ctx.config.env !== undefined) {
+      config().set(ENV_PATH, ctx.config.env);
+      process.env.APP_ENV = ctx.config.env;
+    }
     resetAuthnProbeHits();
     if (lane) {
-      await lane.open(ctx, fakes);
+      await lane.open?.(ctx, fakes);
       opened = true;
     }
-    started = true;
     await startServer();
 
     const service = await DI.resolve(AuthnService);
@@ -505,7 +385,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     const endFor = async (id: IdentityRef) => {
       await (await impersonation()).endFor(id);
     };
-    const http: HttpPort = { send, get origin() { return appOrigin(); }, sessionCookie: sessionCookie(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
+    const http: HttpPort = { send, get origin() { return appOrigin(); }, sessionCookie: cookieName(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
 
     const h: Harness = {
       service,
@@ -519,7 +399,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
         setStatus: (id, status) => base.setStatus(id, status),
       },
       sessions,
-      throttle: { throttle: fakes.throttle, params: (fakes.throttle as InstanceType<typeof MemoryAuthnThrottle>).params },
+      throttle: { throttle: fakes.throttle, params: (fakes.throttle as MemoryAuthnThrottle).params },
       events: fakes.events,
       spy: { verifyCalls: () => [fakes.passwordStrategy, fakes.attributedLogin, fakes.attributedRequest].reduce((n, s) => n + s.verifyCalls.length, 0) },
       mfa: { step: fakes.step, enrol: async (id) => fakes.step.enrol(id), code: async (id) => fakes.step.nextCode(id) },

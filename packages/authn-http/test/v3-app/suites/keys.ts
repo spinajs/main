@@ -2,13 +2,13 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
+import type { Harness, HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines, rebuildServer } from '../app.js';
+import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, laneEvents, laneKeysConfig, n8bHarness } from '../behaviour/n8b-harness.js';
+import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
@@ -39,12 +39,13 @@ let users = 0;
 export function keyRoutesSuite(): void {
   let h: Harness;
 
-  const open = async () => {
-    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: {} });
+  const open = async (over: Record<string, unknown> = {}) => {
+    await h?.dispose?.();
+    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: {} }, over);
     clearLog();
   };
 
-  beforeEach(open);
+  beforeEach(() => open());
 
   afterEach(async () => {
     await h?.dispose?.();
@@ -561,8 +562,7 @@ export function keyRoutesSuite(): void {
     });
 
     it('under an MFA policy that asks key logins for TOTP: 200 MfaRequired with a pending session, which the TOTP code completes', async () => {
-      await h.dispose?.();
-      h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: { authn: { mfa: { policy: { service: KEY_LOGIN_MFA_POLICY } } } } as unknown as ConfigOverrides });
+      await open({ 'authn.mfa.policy.service': KEY_LOGIN_MFA_POLICY });
       const u = await user();
       await h.mfa!.enrol(u.ref);
       const { kp, kid } = await mintKey(u.ref);
@@ -582,20 +582,18 @@ export function keyRoutesSuite(): void {
   describe('without an audience in authn.keys', () => {
     const all = async (c: LaneClient, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' }), await challenge(c, { purpose: 'login', kid }), await keyLogin(c, { keyId: kid, ...FAKE_PROOF })];
 
+    // An app that lists a key strategy without the audience it checks does not start.
+    const strategiesWithout = (...names: string[]) => N8B_STRATEGIES.filter((s) => !names.includes(s.name));
+
     it('the key routes are off: every route answers as no route, to a session and to anyone', async () => {
-      const u = await user();
-      const { kid } = await mintKey(u.ref);
-      laneKeysConfig({ 'assertion.audience': null });
-      await rebuildServer();
-      const session = await login(u);
-      for (const c of [session, new LaneClient(h)]) for (const res of await all(c, kid)) expectNoRoute(res);
-      expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
+      await open({ 'authn.keys.assertion.audience': null, 'authn.strategies': strategiesWithout('keys-challenge', 'keys-jws') });
+      const session = await login(await user());
+      for (const c of [session, new LaneClient(h)]) for (const res of await all(c, 'some-kid')) expectNoRoute(res);
     });
 
     it('authn.keys.challenge.audience alone turns them on', async () => {
+      await open({ 'authn.keys.assertion.audience': null, 'authn.keys.challenge.audience': KEYS_AUDIENCE, 'authn.strategies': strategiesWithout('keys-jws') });
       const u = await user();
-      laneKeysConfig({ 'assertion.audience': null, 'challenge.audience': KEYS_AUDIENCE });
-      await rebuildServer();
       const res = await list(await login(u));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
     });

@@ -6,9 +6,9 @@ import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spina
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, clearLog, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
+import { Client, clearLog, config, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
+import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -279,7 +279,7 @@ export function credentialAdminRoutesSuite(): void {
     it('the MFA reset answers as no route while TOTP is off; the other admin routes still run', async () => {
       const bob = await user();
       const a = await admin();
-      await laneMfaConfig({ encryptionKey: undefined });
+      config().set('authn.mfa.encryptionKey', undefined);
       expectNoRoute(await a.c.send(request('adminMfaReset', bob.ref)));
       expect((await a.c.send(request('adminSessionsRevoke', bob.ref))).status).to.eq(200);
       expect(laneAdminGuardCalls().map((x) => x.action)).to.deep.eq(['sessions']);

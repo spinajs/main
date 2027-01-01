@@ -3,10 +3,9 @@ import { expect } from 'chai';
 import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
-import { config } from '../app.js';
 import { LaneClient, expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 
-import { PORTS, ROUTES, bootBehaviourApp, httpHarness, laneHttpHarness, shutdownBehaviourApp, supports } from './harness.js';
+import { PORTS, ROUTES, httpHarness, laneHttpHarness, supports } from './harness.js';
 import { LANE_RP, webauthnLane } from './webauthn-harness.js';
 
 /**
@@ -38,14 +37,8 @@ const have = (need: string): boolean => (need.startsWith('http.routes.') ? need.
 describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   before(async function () {
     this.timeout(60000);
-    await bootBehaviourApp();
-    // The first server start compiles the scanned controllers under ts-node, which can use up a case's 10 s limit.
+    // The first boot compiles the scanned controllers under ts-node, which can use up a case's 10 s limit.
     await (await httpHarness({ rule: 'A02', facet: 'A02/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
-  });
-
-  after(async function () {
-    this.timeout(60000);
-    await shutdownBehaviourApp();
   });
 
   it('the only pending cases are those needing external, sessionStorage or the N8b routes tokenList and mfaEnrol; every SR case runs', () => {
@@ -102,17 +95,13 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   describe('step-up of an active session with a passkey', () => {
     type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
-    let steps: unknown;
 
     beforeEach(async () => {
-      steps = config().get('authn.mfa.steps');
-      config().set('authn.mfa.steps', [{ name: 'webauthn', service: 'WebAuthnMfaStep' }]);
-      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} });
+      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {
       await h?.dispose?.();
-      config().set('authn.mfa.steps', steps);
     });
 
     /** Logged in with the password alone (aal1), then a passkey registered. */
