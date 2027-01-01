@@ -56,7 +56,10 @@ export interface RunOptions<A extends ActionName, R = OutputOf<A>> {
   readonly mutable: readonly (keyof InputOf<A>)[];
   /** Default true. false: a refusal or an error in before is logged and the action runs anyway. */
   readonly refusable?: boolean;
-  /** What the after hooks see of a result that holds more than they may see, such as a secret. Annotate the parameter: it gives `R`. */
+  /**
+   * What the after hooks see of a result that holds more than they may see, such as a secret. Runs once per after hook and
+   * not at all without one, so it must have no side effects. Annotate the parameter: it gives `R`.
+   */
   readonly output?: (result: R) => OutputOf<A>;
   /** Answers a run that this action's own before hooks stopped, in place of the error; it may throw. An error of `impl`, a nested refusal included, never gets here. */
   readonly onRefused?: (refusal: RunRefusal) => NoInfer<R> | Promise<NoInfer<R>>;
