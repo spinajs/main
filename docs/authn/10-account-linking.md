@@ -6,7 +6,7 @@ An identity can hold several external subjects: an OIDC account, a JWT issuer's 
 
 ### Linking at login
 
-When a strategy answers an `external` subject, `DefaultAuthnService` resolves it:
+When a strategy answers an `external` subject, `DefaultAuthnService` resolves it through its `ExternalIdentities`:
 
 1. `IdentityLinkStore.find(provider, subject)`: an existing link logs in as its identity. No switch is asked.
 2. **By verified email**, when `authn.linking.byVerifiedEmail` is on **and** the strategy's own switch for that provider is on **and** the subject's `emailVerified` is `true`. `IdentityStore.findByLogin(email)` finds a candidate, and `IdentityStore.display(id).email` must equal the email, ASCII letters compared without case. A login name that happens to match is not enough.
