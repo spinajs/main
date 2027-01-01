@@ -13,3 +13,4 @@
 - `DbMfaStore.putPending` is `put`.
 - `MfaSecretStore.confirm(id, step, expectedSecretEnc)` always compares the cipher text and confirms now. The date argument is gone, and so is the call without a cipher text, with which `DbMfaStore` confirmed whatever the row held.
 - `MfaStorePort` of `@spinajs/authn-testing` extends `MfaSecretStore`; `MfaRecordPort` is gone.
+- `@spinajs/authn-totp` no longer depends on `@spinajs/orm`, which it did not use. An application that imports `@spinajs/orm` and got it only this way lists it in its own `package.json`.
