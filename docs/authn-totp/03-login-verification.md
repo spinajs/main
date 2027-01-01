@@ -80,7 +80,7 @@ The `mfa` throttle budget, the pending session lifetime and `authn.mfa.policy` b
 - **Drift.** With `window: 1` and `period: 30`, a code from the previous or next 30-second step passes. Accepting a code from the next step spends the current step too.
 - **Enrolment spends a step.** `confirmEnrolment` spends the time step of its code. A forced first login needs a code of a later step to complete.
 - A pending (unconfirmed) enrolment never passes `verify` and does not spend the code.
-- `verify` refuses a recovery code; `verifyRecovery` refuses a TOTP code. Neither touches the store for input of the wrong shape.
+- `verify` refuses a recovery code; `verifyRecovery` refuses a TOTP code. Input of the wrong shape spends nothing.
 - A secret that does not decrypt (a removed key, a damaged row) is a server fault: `verify` throws `UnexpectedServerError`. `completeMfa` audits it as `step_error` and answers the wrong-code failure.
 - A user banned or deleted between the two factors gets no session: `completeMfa` revokes the pending one.
 - `completeMfa` and `TotpService.confirm` and `disable` count into one `mfa` throttle budget per account and IP.

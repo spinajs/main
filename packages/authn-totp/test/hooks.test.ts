@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { ActionHook, ActionRefused } from '@spinajs/hooks';
 import { AuthnEventListener, AuthnService, AuthnThrottle, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, fakeSeedPort, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemoryRecoveryCodeStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, fakeSeedPort, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 
 import { TotpService } from '../src/service/index.js';
 import { TotpMfaStep } from '../src/step/index.js';
@@ -26,12 +26,12 @@ class KeyThrottle extends FakeBackoffThrottle {
 }
 
 /** Counts the recovery code sets written. */
-class CountingStore extends MemoryMfaSecretStore {
+class CountingCodes extends MemoryRecoveryCodeStore {
   replaced = 0;
 
-  async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
+  protected async replace(id: IdentityRef, hashes: readonly string[]): Promise<void> {
     this.replaced++;
-    return super.replaceRecoveryCodes(id, rawCodes);
+    return super.replace(id, hashes);
   }
 }
 
@@ -44,7 +44,8 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 
 describe('TotpService action hooks', () => {
   let clock: FakeClock;
-  let store: CountingStore;
+  let store: MemoryMfaSecretStore;
+  let codes: CountingCodes;
   let events: RecordingEventListener;
   let hook: ScriptedActionHook;
   let service: TotpService;
@@ -82,10 +83,12 @@ describe('TotpService action hooks', () => {
     sessions = new MemorySessionIssuer();
     throttle = new KeyThrottle(throttleParams());
     events = new RecordingEventListener();
-    store = new CountingStore();
+    store = new MemoryMfaSecretStore();
+    codes = new CountingCodes();
     hook = new ScriptedActionHook();
     const app = await totpApp({
       store,
+      recoveryCodes: codes,
       register: (c) => {
         c.register(() => sessions).as(SessionIssuer);
         c.register(() => authn).as(AuthnService);
@@ -147,10 +150,10 @@ describe('TotpService action hooks', () => {
   it('regenerateRecoveryCodes refused throws ActionRefused and keeps the codes', async () => {
     const s = await session();
     const { recoveryCodes } = await enrolled(s);
-    const replaced = store.replaced;
+    const replaced = codes.replaced;
     hook.refuse('authn.mfa.recovery.regenerate', CODE);
     assert.ok((await rejection(service.regenerateRecoveryCodes(s, ctx()))) instanceof ActionRefused);
-    assert.strictEqual(store.replaced, replaced, 'no new codes are written');
+    assert.strictEqual(codes.replaced, replaced, 'no new codes are written');
     assert.strictEqual(await step.verifyRecovery(alice, recoveryCodes[0]), true, 'an old code still redeems');
     hook.reset();
     assert.ok((await service.regenerateRecoveryCodes(s, ctx())).ok);

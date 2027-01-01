@@ -1,6 +1,6 @@
 # Secret store
 
-`MfaSecretStore` is where `TotpMfaStep` keeps the encrypted TOTP secret, the confirmation, the last accepted time step and the recovery-code hashes of each identity. Apps use `DbMfaStore` of `@spinajs/authn-orm`, tests `MemoryMfaSecretStore` of this package; any other storage plugs in by registering a subclass.
+`MfaSecretStore` is where `TotpMfaStep` keeps the encrypted TOTP secret, the confirmation and the last accepted time step of each identity. The recovery codes have a store of their own, see [Recovery codes](04-recovery-codes.md). Apps use `DbMfaStore` of `@spinajs/authn-orm`, tests `MemoryMfaSecretStore` of this package; any other storage plugs in by registering a subclass.
 
 ## How it works
 
@@ -23,13 +23,15 @@
 | `countRecoveryCodes(id)` | Count the unused codes. |
 | `removeRecoveryCodes(id)` | Delete every code of the identity. |
 
+`TotpMfaStep` does not call the four recovery code methods; it uses the [`RecoveryCodeStore`](04-recovery-codes.md).
+
 ### Row key
 
 `identityKey(ref, maxLength = 100)` of `@spinajs/authn-orm/identity`, a subpath that loads no migration or DB store, returns `` `${ref.type}:${ref.id}` ``, the row key `DbMfaStore` uses. It throws `InvalidArgument` when `type` is empty or contains `:`, and when the key is longer than `maxLength` (the `identity` column holds 100 characters). It never truncates.
 
 ## Schema
 
-`DbMfaStore` writes `authn_mfa` (one row per identity and step) and `authn_recovery_code` (one row per code). Both tables and their migration belong to `@spinajs/authn-orm`: [MFA store](../authn-orm/05-mfa-store.md).
+`DbMfaStore` writes `authn_mfa`, one row per identity and step. The table and its migration belong to `@spinajs/authn-orm`: [MFA store](../authn-orm/05-mfa-store.md).
 
 ## Services and extension points
 
@@ -46,7 +48,7 @@
 
 ### Secret store: custom implementation
 
-Replace the store to keep secrets elsewhere, or subclass `DbMfaStore` to add behaviour around a call. Keep `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` atomic: replay protection, race-safe enrolment and single-use codes rely on them. Register the class before the first resolve.
+Replace the store to keep secrets elsewhere, or subclass `DbMfaStore` to add behaviour around a call. Keep `put`, `confirm` and `acceptStep` atomic: replay protection and race-safe enrolment rely on them. Register the class before the first resolve.
 
 ```ts sample
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -54,17 +56,14 @@ import { DbMfaStore } from '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 
-/** Logs each used recovery code, so support can reach a user who may have lost the device. */
+/** Logs each removed enrolment, whichever way it goes. */
 export class AlertingMfaSecretStore extends DbMfaStore {
   @Logger('authn-totp')
   protected Log: Log;
 
-  public override async redeemRecoveryCode(id: IdentityRef, raw: string): Promise<boolean> {
-    const used = await super.redeemRecoveryCode(id, raw);
-    if (used) {
-      this.Log.warn({ identity: `${id.type}:${id.id}` }, 'recovery code used by ${identity}');
-    }
-    return used;
+  public override async remove(id: IdentityRef, step: string): Promise<void> {
+    await super.remove(id, step);
+    this.Log.warn({ identity: `${id.type}:${id.id}`, step }, '${step} removed for ${identity}');
   }
 }
 
@@ -103,7 +102,8 @@ if (row && (row.lastStep === null || row.lastStep < timeStep)) {
 ### Unit-test an enrolment against the memory store
 
 ```ts sample
-import { MfaSecretStore } from '@spinajs/authn/contracts';
+import { MfaSecretStore, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
 import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import { createTestApp } from '@spinajs/testing';
 import assert from 'node:assert/strict';
@@ -112,7 +112,10 @@ import { randomBytes } from 'node:crypto';
 export async function enrolmentStaysPendingUntilConfirmed(): Promise<void> {
   const app = await createTestApp({
     config: { authn: { mfa: { encryptionKey: { secret: randomBytes(32).toString('hex') } } } },
-    register: (container) => container.register(MemoryMfaSecretStore).as(MfaSecretStore),
+    register: (container) => {
+      container.register(MemoryMfaSecretStore).as(MfaSecretStore);
+      container.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
+    },
   });
   try {
     const jane = { type: 'user', id: '7f1c9a2e-0d4b-4c1e-9a55-2b8f3c6d1e40' };

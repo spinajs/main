@@ -1,6 +1,6 @@
-import type { IdentityRef, MfaSecretStore } from '@spinajs/authn/contracts';
-import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, parseOtpauth, throttleParams, totp } from '@spinajs/authn-testing';
+import type { IdentityRef, MfaSecretStore, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { DbMfaStore, DbRecoveryCodeStore, identityKey } from '@spinajs/authn-orm';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemoryRecoveryCodeStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, parseOtpauth, throttleParams, totp } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, MfaStoragePort } from '@spinajs/authn-testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import type { TotpOptions } from '../../src/step/index.js';
@@ -31,15 +31,22 @@ function checkConfig(config: ConfigOverrides): void {
   }
 }
 
+interface Stores {
+  readonly store: MfaSecretStore;
+  readonly recoveryCodes: RecoveryCodeStore;
+  readonly storage: MfaStoragePort;
+}
+
 let db: Promise<SqliteDb> | undefined;
 
 /** One sqlite database for every case of the run; each case starts from empty MFA tables. */
-async function sqliteStore(): Promise<{ store: MfaSecretStore; storage: MfaStoragePort }> {
+async function sqliteStore(): Promise<Stores> {
   const { driver } = await (db ??= bootSqlite('a10'));
   await clearMfaTables(driver);
   const select = async (sql: string, id: IdentityRef): Promise<Record<string, unknown>[]> => (await rawQuery(driver, sql, [identityKey(id)])) as Record<string, unknown>[];
   return {
     store: new DbMfaStore(),
+    recoveryCodes: new DbRecoveryCodeStore(),
     storage: {
       storedSecret: async (id) => {
         const rows = await select("SELECT secret_enc FROM authn_mfa WHERE identity = ? AND step = 'totp'", id);
@@ -50,13 +57,15 @@ async function sqliteStore(): Promise<{ store: MfaSecretStore; storage: MfaStora
   };
 }
 
-function memoryStore(): { store: MfaSecretStore; storage: MfaStoragePort } {
+function memoryStore(): Stores {
   const store = new MemoryMfaSecretStore();
+  const recoveryCodes = new MemoryRecoveryCodeStore();
   return {
     store,
+    recoveryCodes,
     storage: {
       storedSecret: async (id) => (await store.get(id, 'totp'))?.secretEnc ?? null,
-      storedRecoveryCodes: async (id) => store.recoveryCodeHashes(id),
+      storedRecoveryCodes: async (id) => recoveryCodes.hashes(id),
     },
   };
 }
@@ -71,10 +80,10 @@ export async function disposeTotpHarnessDb(): Promise<void> {
 export async function totpHarness(ctx: HarnessContext, kind: StoreKind = 'memory'): Promise<Harness> {
   checkConfig(ctx.config);
   const options = totpOpts((ctx.config.authn?.mfa?.totp ?? {}) as Partial<TotpOptions>);
-  const { store, storage } = kind === 'sqlite' ? await sqliteStore() : memoryStore();
+  const { store, recoveryCodes, storage } = kind === 'sqlite' ? await sqliteStore() : memoryStore();
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
-  const step = await totpStep({ store, totp: options, identities });
+  const step = await totpStep({ store, recoveryCodes, totp: options, identities });
   const params = throttleParams(ctx.config);
   const throttle = new FakeBackoffThrottle(params);
   const events = new RecordingEventListener();

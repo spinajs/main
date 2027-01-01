@@ -38,8 +38,8 @@ Each store implements a port of `@spinajs/authn` or of a strategy package. The s
 | `DbSecretStore` | `SecretStore` | Password reset and invite; key challenges, redeemed in login step 3 | [`@spinajs/authn-local`](../authn-local/README.md), [`@spinajs/authn-keys`](../authn-keys/README.md) |
 | `DbIdentityLinkStore` | `IdentityLinkStore` | Login step 4, mapping an external subject to an identity; account linking | [`@spinajs/authn`](../authn/README.md), [`@spinajs/authn-oidc`](../authn-oidc/README.md), [`@spinajs/authn-token`](../authn-token/README.md) (JWT bearer subjects) |
 | `DbNonceStore` | `NonceStore` | Login step 3 of an OIDC callback: the `state` is claimed once | [`@spinajs/authn-oidc`](../authn-oidc/README.md) |
-| `DbMfaStore` | `MfaSecretStore` | Login step 7 and `completeMfa`: TOTP codes and recovery codes; TOTP enrolment | [`@spinajs/authn-totp`](../authn-totp/README.md) |
-| `DbRecoveryCodeStore` | `RecoveryCodeStore` | `completeMfa` with a recovery code of the WebAuthn step; its enrolment | [`@spinajs/authn-webauthn`](../authn-webauthn/README.md) |
+| `DbMfaStore` | `MfaSecretStore` | Login step 7 and `completeMfa`: TOTP codes; TOTP enrolment | [`@spinajs/authn-totp`](../authn-totp/README.md) |
+| `DbRecoveryCodeStore` | `RecoveryCodeStore` | `completeMfa` with a recovery code; the enrolment of a step that issues codes | [`@spinajs/authn-totp`](../authn-totp/README.md), [`@spinajs/authn-webauthn`](../authn-webauthn/README.md) |
 | `DbMfaEnrolments` | `MfaEnrolments` | Login step 6: `DefaultMfaPolicy` looks for confirmed enrolments in unlisted steps | [`@spinajs/authn`](../authn/README.md) |
 
 ## Quick start

@@ -5,7 +5,7 @@ import type { ICommand } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { AuthnEventListener, AuthnService, CLI_ACTOR, IdentityStore, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, FakeIdentityStore, parseOtpauth, RecordingEventListener, totpFromProvisioning } from '@spinajs/authn-testing';
+import { base32Decode, FakeClock, FakeIdentityStore, MemoryRecoveryCodeStore, parseOtpauth, RecordingEventListener, totpFromProvisioning } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
@@ -25,7 +25,7 @@ type Lines = { success: string[]; info: string[]; warn: string[] };
 describe('v3 cli: authn:mfa-reset', () => {
   let clock: FakeClock;
   let identities: FakeIdentityStore;
-  let store: MemoryMfaSecretStore;
+  let codes: MemoryRecoveryCodeStore;
   let step: TotpMfaStep;
   let events: RecordingEventListener;
   let app: TestApp;
@@ -49,11 +49,12 @@ describe('v3 cli: authn:mfa-reset', () => {
     clock.install();
     identities = new FakeIdentityStore();
     alice = identities.add({ login: 'alice', email: 'alice@example.com' });
-    store = new MemoryMfaSecretStore();
+    codes = new MemoryRecoveryCodeStore();
     events = new RecordingEventListener();
     // No SessionIssuer and no AuthnService: a CLI process has neither.
     app = await totpApp({
-      store,
+      store: new MemoryMfaSecretStore(),
+      recoveryCodes: codes,
       register: (c) => {
         c.register(() => identities).as(IdentityStore);
         c.register(() => events).as(AuthnEventListener);
@@ -73,7 +74,7 @@ describe('v3 cli: authn:mfa-reset', () => {
     await cmd.execute('alice');
     assert.deepStrictEqual(out.success, ['MFA reset for alice']);
     assert.strictEqual(await step.enrolment(alice), 'none');
-    assert.strictEqual(await store.countRecoveryCodes(alice), 0);
+    assert.deepStrictEqual(codes.hashes(alice), []);
     const [e] = events.ofType('mfa.disable');
     assert.deepStrictEqual(e.actor, CLI_ACTOR);
     assert.deepStrictEqual(e.identity, alice);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
-import { DbMfaStore } from '@spinajs/authn-orm';
+import { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import { disposeTestApps } from '@spinajs/testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import type { TotpMfaStep } from '../../src/step/index.js';
@@ -15,7 +15,7 @@ const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-00000000
 const START = new Date('2026-10-04T10:00:00Z');
 const SECOND = 1000;
 
-describe('v3 step: TotpMfaStep on DbMfaStore (sqlite)', function () {
+describe('v3 step: TotpMfaStep on the stores of authn-orm (sqlite)', function () {
   this.timeout(30000);
   let db: SqliteDb;
   let clock: FakeClock;
@@ -33,7 +33,7 @@ describe('v3 step: TotpMfaStep on DbMfaStore (sqlite)', function () {
     await clearMfaTables(db.driver);
     clock = new FakeClock(START);
     clock.install();
-    step = await totpStep({ store: new DbMfaStore() });
+    step = await totpStep({ store: new DbMfaStore(), recoveryCodes: new DbRecoveryCodeStore() });
   });
 
   afterEach(async () => {

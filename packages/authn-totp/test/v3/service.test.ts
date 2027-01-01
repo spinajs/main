@@ -2,7 +2,7 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { AuthnEventListener, AuthnService, AuthnThrottle, MfaStep, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
-import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
+import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemoryRecoveryCodeStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { IContainer } from '@spinajs/di';
 import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
@@ -22,10 +22,9 @@ class CountingAuthn extends FakeAuthnService {
   }
 }
 
-/** Runs `hook` once inside the next `confirm`, before the store confirms; can fail storing recovery codes. */
+/** Runs `hook` once inside the next `confirm`, before the store confirms. */
 class HookStore extends MemoryMfaSecretStore {
   private hook: (() => Promise<unknown>) | null = null;
-  failCodes = false;
 
   beforeConfirm(hook: () => Promise<unknown>): void {
     this.hook = hook;
@@ -37,12 +36,16 @@ class HookStore extends MemoryMfaSecretStore {
     await hook?.();
     return super.confirm(id, step, expectedSecretEnc);
   }
+}
 
-  async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
-    if (this.failCodes) {
+class FailingCodes extends MemoryRecoveryCodeStore {
+  failing = false;
+
+  protected async replace(id: IdentityRef, hashes: readonly string[]): Promise<void> {
+    if (this.failing) {
       throw new Error('storage down');
     }
-    return super.replaceRecoveryCodes(id, rawCodes);
+    return super.replace(id, hashes);
   }
 }
 
@@ -60,6 +63,7 @@ describe('v3 service: TotpService', () => {
   let throttle: CountingThrottle;
   let events: RecordingEventListener;
   let store: HookStore;
+  let codes: FailingCodes;
   let step: TotpMfaStep;
   let service: TotpService;
   let authn: CountingAuthn;
@@ -91,6 +95,7 @@ describe('v3 service: TotpService', () => {
     await disposeTestApps();
     const app = await totpApp({
       store,
+      recoveryCodes: codes,
       authn: settings,
       register: (c) => {
         c.register(() => sessions).as(SessionIssuer);
@@ -127,6 +132,7 @@ describe('v3 service: TotpService', () => {
     throttle = new CountingThrottle(throttleParams());
     events = new RecordingEventListener();
     store = new HookStore();
+    codes = new FailingCodes();
     await serviceWith();
   });
 
@@ -238,7 +244,7 @@ describe('v3 service: TotpService', () => {
       clock.tick(30 * SECOND);
       assert.deepStrictEqual(await service.confirm(h, codeAt(provisioning), ctx()), { ok: false, code: 'enrolled' });
       assert.deepStrictEqual(await store.get(alice, 'totp'), before);
-      assert.strictEqual(await store.countRecoveryCodes(alice), recoveryCodes.length);
+      assert.strictEqual(codes.hashes(alice).length, recoveryCodes.length);
       assert.strictEqual(throttle.attempts('mfa', 'account', alice.id), 0);
       assert.strictEqual(await step.verify(alice, codeAt(provisioning)), true, 'the code was not spent');
     });
@@ -328,14 +334,14 @@ describe('v3 service: TotpService', () => {
       const h = await session();
       const r = await service.begin(h, ctx());
       assert.ok(r.ok);
-      store.failCodes = true;
+      codes.failing = true;
       events.clear();
       assert.deepStrictEqual(await service.confirm(h, codeAt(r.provisioning), ctx()), { ok: false, code: 'enrolled' });
       assert.strictEqual(await step.enrolled(alice), true);
       const [e] = events.ofType('mfa.enrol');
       assert.strictEqual(e.outcome, 'success');
       assert.strictEqual(e.reason, 'recovery_codes_not_issued');
-      store.failCodes = false;
+      codes.failing = false;
       const again = await service.regenerateRecoveryCodes(h, ctx());
       assert.ok(again.ok && again.recoveryCodes.length === 10);
     });
@@ -355,7 +361,7 @@ describe('v3 service: TotpService', () => {
       clock.tick(30 * SECOND);
       assert.deepStrictEqual(await service.disable(await session(), codeAt(provisioning), ctx()), { ok: true });
       assert.strictEqual(await step.enrolled(alice), false);
-      assert.strictEqual(await store.countRecoveryCodes(alice), 0);
+      assert.deepStrictEqual(codes.hashes(alice), []);
     });
 
     it('a recovery code disables', async () => {
@@ -523,7 +529,7 @@ describe('v3 service: TotpService', () => {
     assert.strictEqual(holds(result, needles), undefined);
     assert.strictEqual(holds(events.all(), needles), undefined);
     assert.strictEqual(await store.get(alice, 'totp'), null);
-    assert.strictEqual(await store.countRecoveryCodes(alice), 0);
+    assert.deepStrictEqual(codes.hashes(alice), []);
     const [e] = events.ofType('mfa.disable');
     assert.deepStrictEqual(e.actor, ADMIN);
     assert.deepStrictEqual(e.data, { reset: true, existed: 'confirmed' });

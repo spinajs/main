@@ -2,10 +2,10 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { DbMfaStore } from '@spinajs/authn-orm';
-import { IdentityStore, MfaSecretStore, MfaStep } from '@spinajs/authn/contracts';
+import { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
+import { IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus, MfaRecord } from '@spinajs/authn/contracts';
-import { base32Decode, FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
+import { base32Decode, FakeClock, MemoryRecoveryCodeStore, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpMfaStep, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
@@ -96,8 +96,9 @@ class InterleavingStore extends MemoryMfaSecretStore {
 describe('v3 step: TotpMfaStep', () => {
   let clock: FakeClock;
   let store: MemoryMfaSecretStore;
+  let codes: MemoryRecoveryCodeStore;
 
-  const make = (over: TotpAppOptions = {}) => totpStep({ store, ...over });
+  const make = (over: TotpAppOptions = {}) => totpStep({ store, recoveryCodes: codes, ...over });
 
   /** Begins and confirms, returning the provisioning URI; leaves the clock at START. */
   async function enrol(step: TotpMfaStep): Promise<string> {
@@ -110,6 +111,7 @@ describe('v3 step: TotpMfaStep', () => {
     clock = new FakeClock(START);
     clock.install();
     store = new MemoryMfaSecretStore();
+    codes = new MemoryRecoveryCodeStore();
   });
 
   afterEach(async () => {
@@ -346,7 +348,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(await step.enrolled(ALICE), false);
     const row = await racing.get(ALICE, 'totp');
     assert.ok(row && row.secretEnc !== s1, "the begin's pending row stays");
-    assert.strictEqual(await racing.countRecoveryCodes(ALICE), 0);
+    assert.deepStrictEqual(codes.hashes(ALICE), []);
   });
 
   it('confirm fails closed when a begin replaces the secret before it is confirmed', async () => {
@@ -359,7 +361,7 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(await step.enrolled(ALICE), false);
     const row = await racing.get(ALICE, 'totp');
     assert.ok(row && row.secretEnc !== s1 && row.confirmedAt === null, "the begin's pending row stays");
-    assert.strictEqual(await racing.countRecoveryCodes(ALICE), 0);
+    assert.deepStrictEqual(codes.hashes(ALICE), []);
   });
 
   it('a stalled confirm never removes an enrolment another confirm completed', async () => {
@@ -395,10 +397,10 @@ describe('v3 step: TotpMfaStep', () => {
     assert.strictEqual(won.length, 1);
     const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     assert.ok(lost.reason instanceof TotpAlreadyEnrolled || lost.reason instanceof TotpInvalidCode, String(lost.reason));
-    const codes = (won[0] as PromiseFulfilledResult<{ recoveryCodes?: readonly string[] }>).value.recoveryCodes!;
-    assert.strictEqual(codes.length, 10);
-    assert.strictEqual(await store.countRecoveryCodes(ALICE), 10);
-    for (const code of codes) {
+    const shown = (won[0] as PromiseFulfilledResult<{ recoveryCodes?: readonly string[] }>).value.recoveryCodes!;
+    assert.strictEqual(shown.length, 10);
+    assert.strictEqual(codes.hashes(ALICE).length, 10);
+    for (const code of shown) {
       assert.strictEqual(await step.verifyRecovery(ALICE, code), true);
     }
   });
@@ -447,15 +449,24 @@ describe('v3 step: TotpMfaStep', () => {
     assert.ok(!(new TotpRecoveryCodesNotIssued() instanceof TotpAlreadyEnrolled), 'an enrolment that lacks its codes is not a refused one');
   });
 
-  it('refuses to work when no store is registered', async () => {
-    // Store tests in this run import @spinajs/authn-orm, which registers DbMfaStore.
+  it('refuses to work when one of its two stores is not registered', async () => {
+    // Store tests in this run import @spinajs/authn-orm, which registers both.
     DI.unregister(DbMfaStore);
+    DI.unregister(DbRecoveryCodeStore);
     try {
-      const step = await totpStep();
-      await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-orm'));
-      await assert.rejects(step.verify(ALICE, '123456'), /MfaSecretStore/);
+      for (const [name, app] of [
+        ['MfaSecretStore', {}],
+        ['RecoveryCodeStore', { store, recoveryCodes: null }],
+      ] as const) {
+        const step = await totpStep(app);
+        const names = (e: Error) => e instanceof InvalidOperation && e.message.includes(`no ${name} is registered`) && e.message.includes('@spinajs/authn-orm');
+        await assert.rejects(step.beginEnrolment(ALICE), names);
+        await assert.rejects(step.verify(ALICE, '123456'), names);
+      }
+      assert.strictEqual(await store.get(ALICE, 'totp'), null);
     } finally {
       DI.register(DbMfaStore).as(MfaSecretStore);
+      DI.register(DbRecoveryCodeStore).as(RecoveryCodeStore);
     }
   });
 

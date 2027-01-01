@@ -12,16 +12,17 @@ turns it on. An app enables TOTP with:
    as base64 / base64url (44 or 43 characters). On rotation, move the old key
    to `authn.mfa.encryptionKey.previous` so stored secrets still decrypt;
 3. `import '@spinajs/authn-orm';` once in the app. This registers its
-   `DbMfaStore` as the `MfaSecretStore`. It keeps secrets and recovery codes in
-   the `authn_mfa` and `authn_recovery_code` tables.
+   `DbMfaStore` as the `MfaSecretStore` and its `DbRecoveryCodeStore` as the
+   `RecoveryCodeStore`, on the tables `authn_mfa` and `authn_recovery_code`.
 
 The import also registers authn-orm's migrations and its other DB stores.
 `npx spinajs migrate-up` creates the tables; the `Orm` refuses to resolve until
 the migration is applied. Nothing is carried over from 2.x: users enrol again.
 The root entry of this package loads none of this; it uses only authn-orm's
-side-effect-free `/identity` and `/recovery-codes` subpaths. Without step 3, or
-another registered `MfaSecretStore`, the step fails with an error naming
-`MfaSecretStore`. Tests register `MemoryMfaSecretStore` as `MfaSecretStore`.
+side-effect-free `/identity` subpath. Without step 3, or stores of your own, the
+step fails with an error naming the missing one. Tests register
+`MemoryMfaSecretStore` as `MfaSecretStore` and `MemoryRecoveryCodeStore` of
+`@spinajs/authn-testing` as `RecoveryCodeStore`.
 
 The package ships no 2.x `rbac.twoFactorAuth` keys; move any of your own with `spinajs-authz-convert`.
 
