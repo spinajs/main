@@ -13,7 +13,7 @@ use a name no other test file uses. Never call `DI.clearRegistry()` or `DI.clear
 of every file.
 
 `test/compiler/plugin.test.ts` analyses the fixture `test/fixtures/compiler/app` and reads `lib/` of `compiler` and
-`http`: build both first.
+`http`: build both first. `test/compiler/doctor-rules.test.ts` reads `lib/` of `testing`.
 
 ## Invariants
 
@@ -36,9 +36,9 @@ of every file.
   `@spinajs-commercial/`.
 - **`AI_TOOL_DEFAULTS` is the only copy of a default.** A new optional option that has a default gets its value
   there and nowhere else.
-- **`src/compiler/` is the compiler plugin** (`@spinajs/ai-tools/compiler`); only a build loads it and the entry
-  never imports it. It takes `ts` from `@spinajs/compiler-api`. What it imports from outside the package
-  (`@spinajs/compiler-api`, `@spinajs/manifest`, `@spinajs/util`) is an optional peer.
+- **`src/compiler/` is the compiler plugin** (`@spinajs/ai-tools/compiler`); only `spinajs build` and
+  `spinajs doctor` load it, and the entry never imports it. It takes `ts` from `@spinajs/compiler-api`. What it
+  imports from outside the package (`@spinajs/compiler-api`, `@spinajs/manifest`, `@spinajs/util`) is an optional peer.
 - **The plugin reads source, never a loaded mark.** It imports `AI_TOOL_DEFAULTS` from `src/options.ts`, not from
   the entry, so a build registers nothing in DI.
 
