@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { FakeMfaStep, fakeHash } from '@spinajs/authn-testing';
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { LogLevel } from '@spinajs/log-common';
 import { setPastSchema } from '@spinajs/testing';
 
 import { ConfiguredMfaPolicy, DefaultMfaPolicy, MfaEnrolmentMismatch, MfaEnrolments, MfaStep, MfaStepNotListed, RoleSource } from '../../src/index.js';
 import type { IdentityRef, Principal } from '../../src/index.js';
-import { TestLog } from '../audit/test-log.js';
-import { KIT_MFA_STEP, bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { KIT_MFA_STEP, bind, buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
 const PASSWORD = { method: 'password', strategy: 'local' };
@@ -46,8 +47,6 @@ const BOB: IdentityRef = { type: 'user', id: 'bob' };
 
 describe('MFA steps and DefaultMfaPolicy', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 
@@ -149,6 +148,8 @@ describe('MFA steps and DefaultMfaPolicy', function () {
   });
 
   describe('DefaultMfaPolicy', () => {
+    const logged = useRecordedLog();
+
     it('requires the enrolled steps, in list order, for a password login', async () => {
       const second = new FakeMfaStep({ name: 'second' });
       const p = await boot({ extra: [second] });
@@ -217,13 +218,13 @@ describe('MFA steps and DefaultMfaPolicy', function () {
     it('warns when the roles cannot be read, naming the error class only', async () => {
       const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', new Roles(new RangeError('no domain "tenat"'))) });
       await (await policyOf(p)).required(ALICE, PASSWORD);
-      const lines = TestLog.of('authn-mfa');
+      const lines = logged('authn-mfa');
       assert.deepStrictEqual(
-        lines.map((l) => [l.level, l.fields]),
-        [['warn', { errorClass: 'RangeError' }]],
+        lines.map((l) => [l.Level, l.Variables.errorClass]),
+        [[LogLevel.Warn, 'RangeError']],
       );
-      assert.ok(lines[0].message.includes('authn.mfa.policy.forceForRoles') && lines[0].message.includes('RangeError'), lines[0].message);
-      assert.ok(!lines[0].message.includes('tenat'), lines[0].message);
+      assert.ok(lines[0].Variables.message.includes('authn.mfa.policy.forceForRoles') && lines[0].Variables.message.includes('RangeError'), lines[0].Variables.message);
+      assert.ok(!lines[0].Variables.message.includes('tenat'), lines[0].Variables.message);
     });
 
     describe('enrolments in steps authn.mfa.steps does not list', () => {

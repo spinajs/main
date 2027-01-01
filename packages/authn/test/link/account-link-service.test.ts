@@ -4,7 +4,7 @@ import { fakeHash } from '@spinajs/authn-testing';
 
 import { AccountLinkService, KeyRegistry } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, Credentials, ExternalSubject, IdentityLink, IdentityRef, KeyRecord, SessionHandle } from '../../src/index.js';
-import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const SECOND = 1000;
@@ -50,8 +50,6 @@ const withKeys = (registry: KeyRegistry): CoreOptions => ({ register: (c) => bin
 
 describe('AccountLinkService', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

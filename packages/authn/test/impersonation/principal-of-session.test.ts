@@ -5,7 +5,7 @@ import { fakeHash } from '@spinajs/authn-testing';
 import { AuthnImpersonationService } from '../../src/index.js';
 import type { AuthnContext, AuthnEventType, AuthnFacts, IdentityRef, SessionHandle } from '../../src/index.js';
 import type { Session } from '../../src/contracts/session-state.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const SECOND = 1000;
@@ -18,8 +18,6 @@ const ADMIN: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'a
 
 describe('AuthnImpersonationService.principalOf with a restored Session (PERF-1)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

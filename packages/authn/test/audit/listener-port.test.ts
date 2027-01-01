@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import 'mocha';
+import { LogLevel } from '@spinajs/log-common';
 
 import { AuthnAudit, AuthnEventListener } from '../../src/index.js';
 import type { AuthnEvent } from '../../src/index.js';
-import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
-import { TestLog } from './test-log.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const AT = new Date('2026-11-16T10:00:00Z');
 const login = (): AuthnEvent => ({ type: 'login', at: AT, outcome: 'success', identity: { type: 'user', id: 'u-1' } });
@@ -54,15 +55,14 @@ class HangingFlush extends AuthnEventListener {
   }
 }
 
-const flushWarnings = (): string[] =>
-  TestLog.of('authn-audit')
-    .filter((e) => e.level === 'warn' && e.message.includes('could not flush'))
-    .map((e) => e.message);
-
 describe('AuthnEventListener', function () {
   this.timeout(30000);
 
-  useHarnessLog();
+  const logged = useRecordedLog();
+  const flushWarnings = (): string[] =>
+    logged('authn-audit')
+      .filter((e) => e.Level === LogLevel.Warn && e.Variables.message.includes('could not flush'))
+      .map((e) => e.Variables.message);
 
   let parts: CoreParts | undefined;
 

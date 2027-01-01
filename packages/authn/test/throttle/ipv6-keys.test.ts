@@ -6,7 +6,7 @@ import type { IContainer } from '@spinajs/di';
 
 import { MemoryAuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, Credentials, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const IP6_A = '2001:db8::1';
@@ -29,8 +29,6 @@ const refuse = (): StrategyOutcome => ({ ok: false, reason: 'invalid_credentials
 
 describe('DefaultAuthnService throttle keys on IPv6', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let throttle: RecordingThrottle | undefined;

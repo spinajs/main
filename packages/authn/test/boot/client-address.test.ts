@@ -1,10 +1,11 @@
 import * as chai from 'chai';
 import 'mocha';
+import { LogLevel } from '@spinajs/log-common';
 
 import { ipv6PrefixOf } from '../../src/contracts/index.js';
 import { clientAddressFindings } from '../../src/service/boot/index.js';
 import { buildCore } from '../behaviour/harness.js';
-import { TestLog, useTestLog } from '../audit/test-log.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const expect = chai.expect;
 
@@ -85,21 +86,20 @@ describe('one client address (authn.http.trustProxy, authn.throttle.ipv6Prefix)'
 
   describe('at boot', function () {
     this.timeout(30000);
-    useTestLog();
+    const logged = useRecordedLog();
+    const warnings = (): string[] => logged('authn-boot').filter((e) => e.Level === LogLevel.Warn).map((e) => e.Variables.message);
 
     it('DefaultAuthnService logs each conflict as a warning on authn-boot', async () => {
       const p = await buildCore({}, { strategies: [], raw: { http: { trustProxy: 1, throttle: { ipv6Prefix: 64 } }, authn: { http: { trustProxy: 2 }, throttle: { ipv6Prefix: 56 } } } });
       await p.dispose();
-      const warnings = TestLog.of('authn-boot').filter((e) => e.level === 'warn' && typeof e.message === 'string');
-      expect(warnings.filter((e) => e.message.includes('authn.http.trustProxy'))).to.have.length(1);
-      expect(warnings.filter((e) => e.message.includes('authn.throttle.ipv6Prefix'))).to.have.length(1);
+      expect(warnings().filter((m) => m.includes('authn.http.trustProxy'))).to.have.length(1);
+      expect(warnings().filter((m) => m.includes('authn.throttle.ipv6Prefix'))).to.have.length(1);
     });
 
     it('logs nothing about the client address when the settings agree', async () => {
       const p = await buildCore({}, { strategies: [], raw: { http: { trustProxy: 1 }, authn: { http: { trustProxy: 1 } } } });
       await p.dispose();
-      const warnings = TestLog.of('authn-boot').filter((e) => e.level === 'warn' && typeof e.message === 'string');
-      expect(warnings.filter((e) => e.message.includes('trustProxy') || e.message.includes('ipv6Prefix'))).to.deep.eq([]);
+      expect(warnings().filter((m) => m.includes('trustProxy') || m.includes('ipv6Prefix'))).to.deep.eq([]);
     });
   });
 });
