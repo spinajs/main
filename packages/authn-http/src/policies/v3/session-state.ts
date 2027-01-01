@@ -8,10 +8,6 @@ import { refused, unauthenticated } from './errors.js';
 
 /** 401 without a session, 403 `mfa_not_pending` for an active one: the routes that complete a pending login. */
 export class PendingSessionOnly extends BasePolicy {
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const session = req.storage.AuthnSession;
     if (!session) throw unauthenticated('this route needs a pending session');
@@ -28,10 +24,6 @@ export function ownSession(session: Session | null | undefined): Session {
 
 /** 401 without a session, 403 `impersonating` for an impersonation: the routes that challenge the caller's own second factor. */
 export class OwnSessionOnly extends BasePolicy {
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     ownSession(req.storage.AuthnSession);
   }
@@ -39,10 +31,6 @@ export class OwnSessionOnly extends BasePolicy {
 
 /** 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session. */
 export class ActiveSessionOnly extends BasePolicy {
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const session = req.storage.AuthnSession;
     if (!session) throw unauthenticated('this route needs a session');

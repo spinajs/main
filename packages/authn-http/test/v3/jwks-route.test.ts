@@ -105,9 +105,13 @@ describe('GET /.well-known/jwks.json', function () {
   });
 
   describe('with a JwsSigner', () => {
-    before(() => {
+    before(async () => {
       const signer = new StubJwsSigner(keys);
       DI.register({ JwksRouteSigner: () => signer }.JwksRouteSigner).as(JwsSigner);
+      // The route mounts at start.
+      await releaseHttpServer();
+      await DI.resolve(Controllers);
+      await startHttpServer();
     });
 
     it('answers 200 with the JWK Set media type and a five minute public cache', async () => {

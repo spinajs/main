@@ -1,14 +1,10 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
-import { Container } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
 
 import { expiryOf } from '../../../src/token/fields.js';
-import { TokenServiceRegistered } from '../../../src/token/gate.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines } from '../app.js';
@@ -33,30 +29,6 @@ export const endOfTomorrow = (): string => `${isoIn(DAY).slice(0, 10)}T24:00:00Z
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
 type Entry = Record<string, unknown> & { Uuid: string; Expired: boolean };
-
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-token. */
-export function tokenGateSuite(): void {
-  it('the gate asks the container it resolves from', async () => {
-    const empty = new Container();
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    const gate = new TokenServiceRegistered();
-    (gate as unknown as { Container: unknown }).Container = empty;
-    expect(gate.isEnabled(route, ctrl)).to.eq(true);
-    await gate.execute(req, route, ctrl).then(
-      () => expect.fail('the gate passed without a TokenService'),
-      (e: { constructor: { name: string }; error?: unknown }) => {
-        expect(e.constructor.name).to.eq('ResourceNotFound');
-        expect(e.error).to.eq('not_found');
-      },
-    );
-    const child = empty.child();
-    child.register({ StubTokenService: () => ({}) }.StubTokenService).as(TokenService);
-    (gate as unknown as { Container: unknown }).Container = child;
-    await gate.execute(req, route, ctrl);
-  });
-}
 
 let users = 0;
 

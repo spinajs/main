@@ -1,6 +1,6 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Policy, Post, Public } from '@spinajs/http';
 import { KeyRegistry, SessionIssuer } from '@spinajs/authn/contracts';
 import type { KeyChallengeResult } from '@spinajs/authn/contracts';
 
@@ -22,7 +22,6 @@ import {
   registerRefusal,
   unknownKeyField,
 } from '../../keys/fields.js';
-import { KeyRoutesOn } from '../../keys/gate.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
@@ -46,7 +45,8 @@ import { completeLogin, contextOf } from '../routes.js';
  * @tags Keys
  */
 @BasePath('/')
-@Policy(KeyRoutesOn)
+// Without an audience, read as authn-keys reads it, no challenge can be issued or verified.
+@MountWhen((container, config) => container.hasRegistered(KeyRegistry) && !!(config.get<string | null>('authn.keys.challenge.audience') ?? config.get<string | null>('authn.keys.assertion.audience')))
 export class AuthnKeysController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -135,6 +135,7 @@ export class AuthnKeysController extends BaseController {
    * @security []
    */
   @Post('auth/keys/challenge')
+  @Public('a login challenge is for anyone; a register one answers 401 itself without a session')
   @AuthnRateLimit('keysChallenge', challengeThrottled)
   @IpThrottle('login', challengeThrottled)
   @OnInvalidInput(byField({ purpose: invalidPurpose, kid: invalidKid }, unknownField))
@@ -163,6 +164,7 @@ export class AuthnKeysController extends BaseController {
    * @security []
    */
   @Post('auth/keys/login')
+  @Public('anyone may try to sign in; the credentials are the guard')
   @AuthnRateLimit('keysLogin', throttledLogin)
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)

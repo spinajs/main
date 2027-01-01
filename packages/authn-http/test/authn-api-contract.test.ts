@@ -112,7 +112,7 @@ describe('authn-http contracts (api.ts)', function () {
       for (const p of Object.values(POLICIES)) expect(Object.getPrototypeOf(p), p.name).to.eq(BasePolicy);
       for (const m of Object.values(MIDDLEWARES)) expect(m.prototype, m.name).to.be.instanceOf(ServerMiddleware);
       expect(Object.getPrototypeOf(CsrfOriginGuard), 'the authn guard is the @spinajs/http CsrfGuard plus the session cookie').to.eq(CsrfGuard);
-      for (const r of Object.values(RESOLVERS)) expect(Object.getPrototypeOf(r), r.name).to.eq(AuthnPrincipalResolver);
+      for (const r of Object.values(RESOLVERS)) expect(r.prototype, r.name).to.be.instanceOf(AuthnPrincipalResolver);
       expect(Object.getPrototypeOf(AuthnPrincipalResolver)).to.eq(Function.prototype);
       for (const f of Object.values(ROUTE_ARGS)) expect(f).to.be.a('function');
     });

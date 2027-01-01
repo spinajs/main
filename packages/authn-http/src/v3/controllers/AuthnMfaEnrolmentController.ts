@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, Get, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { Session } from '@spinajs/authn/contracts';
 
@@ -10,7 +10,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { TotpEnrolmentOn, reauthOf, totpRefusal } from '../../mfa/index.js';
+import { reauthOf, totpRefusal } from '../../mfa/index.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
 import { assertRequiredMfa } from '../../policies/v3/fresh-auth.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
@@ -22,6 +22,7 @@ import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnro
 import { NO_STORE, refusedByHook } from '../responses.js';
 import { contextOf } from '../routes.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
+import { mfaEnrolmentOn } from '../../route-groups.js';
 
 /**
  * The owner's TOTP enrolment over the MfaEnrolmentService, authn-totp's TotpService (design §22.8, §22.11; A09, A10,
@@ -45,7 +46,7 @@ import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
  * @tags Authentication
  */
 @BasePath('user')
-@Policy(TotpEnrolmentOn)
+@MountWhen(mfaEnrolmentOn)
 export class AuthnMfaEnrolmentController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
