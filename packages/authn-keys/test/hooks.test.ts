@@ -38,12 +38,22 @@ describe('DefaultKeyRegistry action hooks', () => {
     assert.ok(w.events.all().some((e) => e.type === 'key.register' && e.outcome === 'failure' && e.reason === `hook:${CODE}`));
   });
 
-  it("a failing hook on register answers refused with hook_error", async () => {
+  it('a failing hook answers as a refusal does, and the event names the hook', async () => {
     const w = await world();
     w.hook.fail('authn.key.register');
     const { kid, result } = w.register();
     assert.deepStrictEqual(await result, { ok: false, code: 'refused', refusal: 'hook_error' });
     assert.strictEqual(await w.store.get(kid), null);
+    w.hook.fail('authn.key.revoke');
+    assert.strictEqual(await w.registry.revoke(SVC, kid, w.ctx()), false);
+    const failure = { hook: 'ScriptedActionHook', failure: 'error' };
+    assert.deepStrictEqual(
+      w.events.all().map(({ type, reason, data }) => ({ type, reason, data })),
+      [
+        { type: 'key.register', reason: 'hook_error', data: failure },
+        { type: 'key.revoke', reason: 'hook_error', data: { kid, ...failure } },
+      ],
+    );
   });
 
   it('register runs its hooks once the key is checked: an invalid key reaches no hook', async () => {
