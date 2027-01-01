@@ -38,7 +38,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`; optional `cacheTags(args)` ([`cacheTags`](#cachetags-rows-a-cache-may-keep)). |
 | `PlanRow` | interface | The row a term filters, seen from a where group of the resource query. |
-| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
+| `RlsRow` | interface | `PlanRow` of a row level security policy, plus `subjectKeyIn()`, `roleInCeiling()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
 | `RELATION_OWNER_OP` | `'relation.owner'` | The op of the `owner` relation. |
 | `RELATION_SELF_OP` | `'relation.self'` | The op of the `self` relation. |
 | `RelationPlanArgs` | interface | `{ principals: readonly { type: string; id: string }[] }`, the args of both relation ops. |
@@ -187,7 +187,8 @@ such as a SQLite or MySQL one, run without them and do not fail.
   `spina.subject_keys`: the two lists are the same, or the process runs a version that does not send it.
 - `row.roleInCeiling(where, column)`: `column` holds a role whose permits reach the principal
   (`spina.role_ceiling`, from `RlsSubjectKeys.roles()`). A session without that setting has no role ceiling, so every
-  role counts. Use it in permit terms only: a ceiling drops no deny.
+  role counts. Use it in permit terms only: a ceiling drops no deny. The policies hold the roles of a principal's
+  ceiling only: its permission, resource and expiry ceilings are enforced by the application.
 - `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
   (`spina.principal`); without `typeColumn`, a `user` principal.
 - `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of
