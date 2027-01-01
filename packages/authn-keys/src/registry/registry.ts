@@ -3,8 +3,9 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf, principalKey } from '@spinajs/authn/contracts';
 import type { AuthnContext, Ceiling, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
+import { isValidField, kidField } from '@spinajs/authn/schemas';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -12,13 +13,12 @@ import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import { KeyChallengeService } from '../challenge/service.js';
-import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
+import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
 import type { KeyCacheOptions } from './cache.js';
-import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './store.js';
+import { decodeCeiling, encodeCeiling, KEY_OWNER_TYPES, KeyStore } from './store.js';
 
-const OWNER_TYPES: readonly string[] = ['user', 'service', 'agent'];
 const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
 const MAX_CREATED_BY = 100;
@@ -32,7 +32,7 @@ const nonEmpty = (v: unknown, max: number): v is string => typeof v === 'string'
 
 function ownerOf(v: unknown): KeyOwner {
   const o: Record<string, unknown> = isPlainObject(v) ? v : {};
-  const [typeOk, type] = _try_check_arg(_is_string(_contains(OWNER_TYPES)))(o.type, 'owner.type');
+  const [typeOk, type] = _try_check_arg(_is_string(_contains(KEY_OWNER_TYPES)))(o.type, 'owner.type');
   const [idOk, id] = _try_check_arg(_is_string(_between(1, MAX_OWNER_ID)))(o.id, 'owner.id');
   if (!typeOk || !idOk) {
     throw new InvalidArgument('a key owner is a user, a service or an agent with an id of 1-64 characters');
@@ -49,7 +49,7 @@ function principalRefOf(v: unknown): PrincipalRef | null {
     return null;
   }
   const ref = Object.freeze({ type: type as string, id: id as string });
-  return encodePrincipalRef(ref).length <= MAX_CREATED_BY ? ref : null;
+  return principalKey(ref).length <= MAX_CREATED_BY ? ref : null;
 }
 
 /** The Ceiling shape (design §5), so a malformed scope never reaches storage. */
@@ -134,7 +134,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     // Names reach admin terminals (authn:key-list): no control characters.
     const badName = r.name !== undefined && (!nonEmpty(r.name, MAX_NAME) || /[\u0000-\u001f\u007f-\u009f]/.test(r.name));
     const badScope = r.scope !== undefined && !isCeiling(r.scope);
-    if (!material || !isValidKid(kid) || badExpiry || badName || badScope) {
+    if (!material || !isValidField(kidField, kid) || badExpiry || badName || badScope) {
       return fail('invalid_key');
     }
 
@@ -190,7 +190,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   async revoke(owner: IdentityRef, kid: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
-    if (!isValidKid(kid)) {
+    if (!isValidField(kidField, kid)) {
       return false;
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
@@ -229,7 +229,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   async byId(kid: string): Promise<KeyRecord | null> {
-    return isValidKid(kid) ? this.store.get(kid) : null;
+    return isValidField(kidField, kid) ? this.store.get(kid) : null;
   }
 
   touch(kid: string, at: Date): Promise<void> {

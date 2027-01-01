@@ -6,20 +6,18 @@ The building blocks under every key strategy: the public-key checks, strict base
 
 ### Public keys
 
-`checkPublicJwk(input, allowed = KEY_ALGORITHMS)` returns `{ alg, jwk }` (`KeyMaterial`) or `null`:
+`checkPublicJwk(input, allowed?)` returns `{ alg, jwk }` (`KeyMaterial`) or `null`:
 
 1. `input` is a plain object with no `d` member.
 2. Ed25519: `{ kty: 'OKP', crv: 'Ed25519', x }`, `x` is 32 bytes of strict base64url, a canonical point (`isCanonicalPoint`), and not of small order (`isSmallOrder`, the 8 encodings in `SMALL_ORDER`). The algorithm is `EdDSA`.
 3. P-256: `{ kty: 'EC', crv: 'P-256', x, y }`, both 32 bytes of strict base64url. The algorithm is `ES256`.
-4. The algorithm is in `allowed`, and `node:crypto` imports the key (a P-256 point off the curve does not import).
+4. The algorithm is in `allowed`, when given, and `node:crypto` imports the key (a P-256 point off the curve does not import).
 5. Every other member (`alg`, `kid`, `use`, ...) is dropped, never trusted.
 
 Related helpers:
 
 | Export | What it does |
 | --- | --- |
-| `KEY_ALGORITHMS` | `['EdDSA', 'ES256']` |
-| `isValidKid(kid)` | `true` for 1-64 of `[A-Za-z0-9._-]` |
 | `thumbprint(jwk)` | RFC 7638: required members in lexicographic order, SHA-256, base64url (43 characters) |
 | `signRaw(alg, privateKey, data)` | A raw signature: Ed25519, or ES256 over SHA-256 as IEEE P1363 |
 | `SIGNATURE_BYTES` | `64`, for both algorithms |
@@ -60,7 +58,7 @@ Success returns `{ ok: true, header, claims, key }`.
 
 `new LocalJwsSigner(privateJwks, { current? })` holds private JWKs the app loads, for example from a secret reference.
 
-1. Each JWK is checked: `kid` matches `isValidKid`, the public part passes `checkPublicJwk`, `d` is 32 bytes, the key loads, and the public part matches `d`. A failure throws `InvalidArgument`, naming the `kid`.
+1. Each JWK is checked: `kid` is 1-64 of `[A-Za-z0-9._-]`, the public part passes `checkPublicJwk`, `d` is 32 bytes, the key loads, and the public part matches `d`. A failure throws `InvalidArgument`, naming the `kid`.
 2. A `kid` given twice throws `InvalidArgument`. `current` (default: the first key's `kid`) must be one of them.
 3. `sign(claims, { typ, kid? })` signs with `kid` or the current key. It writes the header as `{"alg","kid","typ"}` in that order and the claims as `JSON.stringify` writes them, in your key order. EdDSA is deterministic, so the C8 golden tickets come out byte for byte.
 4. `sign` throws `InvalidArgument` for an unknown `kid`, an empty `typ`, claims without string `iss` and `aud` and integer `iat < exp`, and claims a strict reader would refuse.

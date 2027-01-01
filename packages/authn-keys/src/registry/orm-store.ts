@@ -3,10 +3,10 @@ import { Log, Logger } from '@spinajs/log-common';
 import { Orm, modelDriver, rowsAffected } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
 import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
-import { sameRef } from '@spinajs/authn/contracts';
+import { parsePrincipalKey, principalKey, sameRef } from '@spinajs/authn/contracts';
 import { AuthnKey } from '../models/AuthnKey.js';
 import { DateTime } from 'luxon';
-import { decodeCeiling, decodePrincipalRef, encodeCeiling, encodePrincipalRef, KeyStore } from './store.js';
+import { decodeCeiling, encodeCeiling, KeyStore } from './store.js';
 
 /** The datetime converter reads a stored value it cannot parse (text, a MySQL zero date, an infinity) as null, as it reads NULL; the flags tell the two apart. */
 function withInstantsSet(query: ISelectQueryBuilder<AuthnKey[]>): ISelectQueryBuilder<AuthnKey[]> {
@@ -26,7 +26,7 @@ const unreadable = (value: DateTime | undefined, set: boolean | undefined): bool
 const instantOf = (value: DateTime | undefined, set: boolean | undefined): Date | undefined => (unreadable(value, set) ? new Date(NaN) : value?.toJSDate());
 
 function toRecord(row: AuthnKey): KeyRecord {
-  const createdBy = row.created_by ? decodePrincipalRef(row.created_by) : undefined;
+  const createdBy = row.created_by ? parsePrincipalKey(row.created_by) : undefined;
   const expiresAt = instantOf(row.expires_at, row.expires_at_set);
   const revokedAt = instantOf(row.revoked_at, row.revoked_at_set);
   const lastUsedAt = row.last_used_at?.toJSDate();
@@ -76,7 +76,7 @@ export class OrmKeyStore extends KeyStore {
       thumbprint: key.thumbprint,
       scope: key.scope ? encodeCeiling(key.scope) : null,
       name: key.name ?? null,
-      created_by: key.createdBy ? encodePrincipalRef(key.createdBy) : null,
+      created_by: key.createdBy ? principalKey(key.createdBy) : null,
       created_at: DateTime.fromJSDate(key.createdAt),
       ...(key.expiresAt ? { expires_at: DateTime.fromJSDate(key.expiresAt) } : {}),
     });

@@ -6,7 +6,6 @@ import type { AuthnContext, AuthnFailure, Credentials, JwsClaims, KeyAlgorithm, 
 import { _is_string, _max_length, _try_check_arg, isPlainObject } from '@spinajs/util';
 import { InvalidOption } from '@spinajs/exceptions';
 import { decodeB64url } from '@spinajs/util/crypto';
-import { KEY_ALGORITHMS } from '../jwk/keys.js';
 import { parseStrictJson } from '../jws/json.js';
 import { assertionIssuer } from './issuer.js';
 import { MAX_CREDENTIAL_LENGTH } from './keys.js';
@@ -24,7 +23,7 @@ function headerOf(jws: unknown): { kid: string | null; alg: KeyAlgorithm } {
   const text = typeof jws === 'string' && jws.length <= MAX_CREDENTIAL_LENGTH ? jws.slice(0, jws.indexOf('.')) : '';
   const bytes = decodeB64url(text);
   const h = bytes ? parseStrictJson(bytes) : undefined;
-  const alg = isPlainObject(h) && KEY_ALGORITHMS.includes(h.alg as KeyAlgorithm) ? (h.alg as KeyAlgorithm) : 'EdDSA';
+  const alg = isPlainObject(h) && h.alg === 'ES256' ? 'ES256' : 'EdDSA';
   return { kid: isPlainObject(h) && typeof h.kid === 'string' ? h.kid : null, alg };
 }
 

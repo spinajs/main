@@ -39,10 +39,13 @@ describe('OrmKeyStore', () => {
     const store = new OrmKeyStore();
     const kp = generateKeyPair('ES256');
     const at = new Date(Date.UTC(2026, 9, 25, 0, 30, 0));
-    const key = { alg: 'ES256', jwk: kp.publicJwk, kid: 'k-1', owner: { type: 'service', id: 's' }, thumbprint: thumbprint(kp.publicJwk), name: 'n', scope: { roles: ['r'] }, createdAt: at, createdBy: { type: 'user', id: 'admin' }, expiresAt: new Date(at.getTime() + 3_600_000) } as KeyRecord;
+    const key = { alg: 'ES256', jwk: kp.publicJwk, kid: 'k-1', owner: { type: 'service', id: 's' }, thumbprint: thumbprint(kp.publicJwk), name: 'n', scope: { roles: ['r'], expiresAt: new Date('2030-01-01T00:00:00Z') }, createdAt: at, createdBy: { type: 'user', id: 'admin' }, expiresAt: new Date(at.getTime() + 3_600_000) } as KeyRecord;
     await withZone('America/New_York', () => store.insert(key));
     const read = await withZone('Asia/Tokyo', () => store.get('k-1'));
     assert.deepStrictEqual(read, key);
+    // rows of earlier releases hold this text
+    const [row] = await DI.get(Orm)!.Connections.get('sqlite')!.select<Record<string, unknown>[]>().from('authn_key').columns(['jwk', 'scope', 'created_by']).where('kid', 'k-1');
+    assert.deepStrictEqual({ ...row }, { jwk: JSON.stringify(key.jwk), scope: '{"roles":["r"],"expiresAt":"2030-01-01T00:00:00.000Z"}', created_by: 'user:admin' });
     assert.strictEqual(await withZone('Europe/Warsaw', () => store.revoke({ type: 'service', id: 's' }, 'k-1', at)), 'revoked');
     assert.strictEqual((await withZone('Asia/Tokyo', () => store.get('k-1')))?.revokedAt?.getTime(), at.getTime());
     assert.strictEqual(await store.revoke({ type: 'service', id: 's' }, 'k-1', new Date()), 'already');

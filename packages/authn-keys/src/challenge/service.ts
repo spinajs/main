@@ -1,12 +1,11 @@
-import { randomBytes } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { SecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, KeyChallenge, KeyChallengeRequest, KeyMaterial } from '@spinajs/authn/contracts';
+import { isValidField, kidField } from '@spinajs/authn/schemas';
 import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { decodeB64url, sha256 } from '@spinajs/util/crypto';
-import { isValidKid } from '../jwk/keys.js';
+import { decodeB64url, randomToken, sha256 } from '@spinajs/util/crypto';
 import { KeySignatures } from '../jwk/key-signatures.js';
 import { challengeSigningInput } from './challenge.js';
 import type { ChallengePurpose } from './challenge.js';
@@ -44,7 +43,7 @@ export class KeyChallengeService {
   public async issue(req: KeyChallengeRequest, now: Date): Promise<KeyChallenge> {
     this.requireAudience();
     const { ttlSeconds } = this.Options;
-    const rid = randomBytes(RID_BYTES).toString('base64url');
+    const rid = randomToken(RID_BYTES);
     const nonce = await this.Secrets.issue(this.identityOf(req), this.secretPurpose(rid), ttlSeconds);
     const id = `${rid}.${nonce}`;
     if (!this.readId(id)) {
@@ -89,6 +88,6 @@ export class KeyChallengeService {
    * under a digest so anonymous input never becomes a long identity id.
    */
   private identityOf(req: KeyChallengeRequest): IdentityRef {
-    return req.purpose === 'register' ? req.owner : { type: 'key', id: isValidKid(req.kid) ? req.kid : sha256(req.kid) };
+    return req.purpose === 'register' ? req.owner : { type: 'key', id: isValidField(kidField, req.kid) ? req.kid : sha256(req.kid) };
   }
 }

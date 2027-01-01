@@ -83,7 +83,7 @@ The commands run through the `spinajs` bin (`npx spinajs <command>`). They act a
 | `authn:key-revoke` | `<ownerType>`, `<ownerId>`, `<kid>` | none | Revokes the key; fails with `no key <kid> of <type> <id>` when it is not that owner's |
 
 - `--file` takes a JSON JWK or a PEM `PUBLIC KEY` (SPKI). A PEM with `PRIVATE KEY` is refused.
-- `--expires` must be an ISO 8601 instant with `Z` or an offset, such as `2027-05-01T00:00:00Z`. A time without a zone is refused, so the expiry does not depend on the host's time zone.
+- `--expires` must be an ISO 8601 instant with `Z` or an offset with a colon, such as `2027-05-01T00:00:00Z` or `2027-05-01T02:00:00+02:00`. A day that does not exist is refused, and so is a time without a zone, so the expiry does not depend on the host's time zone.
 - A refused registration fails with `key not registered: <code>`.
 - `authn:key-add` refuses a `user` owner: a user registers a key through `POST /user/keys` with a proof.
 

@@ -1,5 +1,7 @@
-import type { Ceiling, IdentityRef, KeyRecord, PrincipalRef } from '@spinajs/authn/contracts';
-import { principalKey, sameRef } from '@spinajs/authn/contracts';
+import type { Ceiling, IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import { sameRef } from '@spinajs/authn/contracts';
+
+export const KEY_OWNER_TYPES: readonly KeyOwner['type'][] = ['user', 'service', 'agent'];
 
 /** authn_key behind DefaultKeyRegistry: MemoryKeyStore, or OrmKeyStore in apps. */
 export abstract class KeyStore {
@@ -15,15 +17,6 @@ export abstract class KeyStore {
   async afterCommit(cb: () => void | Promise<void>): Promise<void> {
     await cb();
   }
-}
-
-export function encodePrincipalRef(ref: PrincipalRef): string {
-  return principalKey(ref);
-}
-
-export function decodePrincipalRef(text: string): PrincipalRef {
-  const at = text.indexOf(':');
-  return { type: decodeURIComponent(text.slice(0, at)), id: text.slice(at + 1) };
 }
 
 export function encodeCeiling(scope: Ceiling): string {

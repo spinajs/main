@@ -1,16 +1,8 @@
-import { createHash, createPublicKey } from 'node:crypto';
+import { createPublicKey } from 'node:crypto';
 import type { Ed25519PublicJwk, KeyAlgorithm, KeyMaterial, P256PublicJwk, PublicJwk } from '@spinajs/authn/contracts';
 import { isPlainObject } from '@spinajs/util';
-import { decodeB64url } from '@spinajs/util/crypto';
+import { decodeB64url, sha256 } from '@spinajs/util/crypto';
 import { isCanonicalPoint, isSmallOrder } from './ed25519.js';
-
-export const KEY_ALGORITHMS: readonly KeyAlgorithm[] = Object.freeze(['EdDSA', 'ES256']);
-
-const KID = /^[A-Za-z0-9._-]{1,64}$/;
-
-export function isValidKid(kid: unknown): kid is string {
-  return typeof kid === 'string' && KID.test(kid);
-}
 
 const has32Bytes = (v: unknown): v is string => decodeB64url(v)?.length === 32;
 
@@ -28,7 +20,7 @@ function importable(jwk: PublicJwk): boolean {
  * P-256 key whose `x` and `y` are 32 bytes and on the curve; never a private part. Members other than the required ones
  * are dropped, never trusted (the algorithm comes from the key type). Null for anything else.
  */
-export function checkPublicJwk(input: unknown, allowed: readonly KeyAlgorithm[] = KEY_ALGORITHMS): KeyMaterial | null {
+export function checkPublicJwk(input: unknown, allowed?: readonly KeyAlgorithm[]): KeyMaterial | null {
   if (!isPlainObject(input) || 'd' in input) {
     return null;
   }
@@ -43,7 +35,7 @@ export function checkPublicJwk(input: unknown, allowed: readonly KeyAlgorithm[] 
     const jwk: P256PublicJwk = { kty: 'EC', crv: 'P-256', x: input.x, y: input.y };
     material = { alg: 'ES256', jwk };
   }
-  if (!material || !allowed.includes(material.alg) || !importable(material.jwk)) {
+  if (!material || allowed?.includes(material.alg) === false || !importable(material.jwk)) {
     return null;
   }
   return material;
@@ -52,5 +44,5 @@ export function checkPublicJwk(input: unknown, allowed: readonly KeyAlgorithm[] 
 /** RFC 7638: the required members only, in lexicographic order, no whitespace; SHA-256, base64url. */
 export function thumbprint(jwk: PublicJwk): string {
   const json = jwk.kty === 'OKP' ? JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x }) : JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y });
-  return createHash('sha256').update(json, 'utf8').digest('base64url');
+  return sha256(json, 'base64url');
 }
