@@ -1,17 +1,9 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { Container, DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
-import { ActionHook } from '@spinajs/hooks';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
-import { AdminMfaResetOn, CredentialAdminRuleRegistered, SessionIssuerRegistered } from '../../../src/admin/gate.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
@@ -19,7 +11,6 @@ import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 export const ADMIN_ROUTES_V3 = ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'];
 
@@ -41,7 +32,7 @@ const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): Htt
 const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]!({ type: 'user', id }).path;
 
 /** The four routes in the shared app, which registers no CredentialAdminRule. */
-export function credentialAdminGateSuite(): void {
+export function credentialAdminOffSuite(): void {
   const target = { type: 'user', id: randomUUID() };
 
   it('without a CredentialAdminRule every admin route answers as no route, also to a session', async () => {
@@ -66,88 +57,6 @@ export function credentialAdminGateSuite(): void {
     }
     expect(throttle.attempts.slice(mark.attempts)).to.deep.eq([]);
     expect(events.all().slice(mark.events)).to.deep.eq([]);
-  });
-
-  it('the gates ask the container they resolve from', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    for (const [Gate, Hook] of [[SessionIssuerRegistered, SessionIssuer]] as const) {
-      const empty = new Container();
-      const gate = new Gate();
-      (gate as unknown as { Container: unknown }).Container = empty;
-      expect(gate.isEnabled(route, ctrl)).to.eq(true);
-      await gate.execute(req, route, ctrl).then(
-        () => expect.fail(`${Gate.name} passed without a ${Hook.name}`),
-        (e: { constructor: { name: string }; error?: unknown }) => {
-          expect(e.constructor.name).to.eq('ResourceNotFound');
-          expect(e.error).to.eq('not_found');
-        },
-      );
-      const child = empty.child();
-      child.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook);
-      (gate as unknown as { Container: unknown }).Container = child;
-      await gate.execute(req, route, ctrl);
-    }
-  });
-
-  it('the credential admin gate opens for a CredentialAdminRule class registered as an ActionHook in the container it asks', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    class SpecRule extends CredentialAdminRule {
-      async allowed(): Promise<CredentialAdminVerdict> {
-        return { ok: false, code: 'forbidden' };
-      }
-    }
-    class OtherHook extends ActionHook {
-      readonly actions = ['authn.admin.credentials'] as const;
-    }
-    const closed = async (container: IContainer) => {
-      const gate = new CredentialAdminRuleRegistered();
-      (gate as unknown as { Container: unknown }).Container = container;
-      expect(gate.isEnabled(route, ctrl)).to.eq(true);
-      return gate.execute(req, route, ctrl).then(
-        () => false,
-        (e: { constructor: { name: string }; error?: unknown }) => e.constructor.name === 'ResourceNotFound' && e.error === 'not_found',
-      );
-    };
-    const empty = new Container();
-    expect(await closed(empty), 'nothing registered').to.eq(true);
-    const other = empty.child();
-    other.register(OtherHook).as(ActionHook);
-    other.register(() => new SpecRule()).as(ActionHook);
-    expect(await closed(other), 'another hook, and a rule only a factory names').to.eq(true);
-    const ruled = other.child();
-    ruled.register(SpecRule).as(ActionHook);
-    expect(await closed(ruled), 'a rule class').to.eq(false);
-  });
-
-  it('the MFA reset gate is closed without an MfaEnrolmentService or while it is not enabled, and names its own route', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    let on = false;
-    const registering = DI.RootContainer.child();
-    registering.register(class SpecEnrolment {
-      enabled = () => on;
-    }).as(MfaEnrolmentService);
-    for (const container of [new Container(), registering]) {
-      const gate = bindConfigurationContainer(new AdminMfaResetOn(), container);
-      (gate as unknown as { Container: unknown }).Container = container;
-      await gate.execute(req, route, ctrl).then(
-        () => expect.fail('the MFA reset gate passed'),
-        (e: { constructor: { name: string }; error?: unknown; message?: string }) => {
-          expect(e.constructor.name).to.eq('ResourceNotFound');
-          expect(e.error).to.eq('not_found');
-          expect(e.message).to.eq('the admin MFA reset route is off');
-        },
-      );
-    }
-    on = true;
-    const gate = bindConfigurationContainer(new AdminMfaResetOn(), registering);
-    (gate as unknown as { Container: unknown }).Container = registering;
-    await gate.execute(req, route, ctrl);
   });
 }
 

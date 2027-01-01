@@ -1,10 +1,10 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
-import { AddressVerificationRegistered, throttled, tooManyRequests, verifyThrottled } from '../../password/index.js';
+import { throttled, tooManyRequests, verifyThrottled } from '../../password/index.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -27,7 +27,11 @@ const verifyRequestThrottled = throttled('too many verification requests, try ag
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(AddressVerificationRegistered)
+@MountWhen(async (container) => {
+  if (!container.hasRegistered(PasswordService)) return false;
+  const passwords = await container.resolve(PasswordService);
+  return typeof passwords.requestVerification === 'function' && typeof passwords.redeemVerification === 'function';
+})
 export class AuthnVerificationController extends BaseController {
   @LazyInject(PasswordService)
   protected Passwords!: Promise<PasswordService>;
@@ -59,6 +63,7 @@ export class AuthnVerificationController extends BaseController {
    * @security []
    */
   @Post('auth/verify')
+  @Public('the mailed secret in the body is the guard')
   @AuthnRateLimit('verify', verifyThrottled)
   @IpThrottle('reset', verifyThrottled)
   @OnInvalidInput(byField({ secret: invalidSecret }, unknownField))

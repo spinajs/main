@@ -1,7 +1,7 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, Ok, Policy, Post } from '@spinajs/http';
+import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnImpersonationService } from '@spinajs/authn';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { ImpersonationGuard, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
@@ -13,13 +13,14 @@ import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
 
-import { Authenticated, ImpersonationGuardRegistered, MfaSatisfied } from '../index.js';
+import { Authenticated, MfaSatisfied } from '../index.js';
 import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { isSessionPrincipal } from '../../policies/v3/principal.js';
 import { narrowedBySwitch } from '../../resolvers/session.js';
 import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { registered } from '../../route-groups.js';
 
 const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_target', message: 'target must be a user id or { type, id }' });
 
@@ -31,7 +32,7 @@ const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 
  * @tags Impersonation
  */
 @BasePath('auth')
-@Policy(ImpersonationGuardRegistered)
+@MountWhen(registered(ImpersonationGuard))
 export class AuthnImpersonationController extends BaseController {
   @LazyInject(AuthnImpersonationService)
   protected Impersonation!: Promise<AuthnImpersonationService>;

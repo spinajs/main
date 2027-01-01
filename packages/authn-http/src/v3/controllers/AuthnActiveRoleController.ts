@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Get, Ok, Policy, Post } from '@spinajs/http';
+import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
@@ -15,7 +15,7 @@ import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
 
-import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, RoleSourceRegistered } from '../index.js';
+import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
@@ -23,6 +23,7 @@ import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { registered } from '../../route-groups.js';
 
 const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_role', message: `role must be a non-empty string of at most ${ROLE_CAP} characters` });
 
@@ -34,7 +35,8 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
  * @tags Authentication
  */
 @BasePath('auth')
-@Policy(RoleSourceRegistered)
+// The switch builds the caller's principal, so it needs the factory too.
+@MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;

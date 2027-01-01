@@ -1,5 +1,5 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
@@ -20,7 +20,7 @@ import {
   tokenRequestOf,
   tokenUpdateOf,
 } from '../../token/fields.js';
-import { TokenServiceRegistered } from '../../token/gate.js';
+import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
@@ -47,7 +47,7 @@ const updateRefused: InputAnswer = (input, err, ctx) => (input.unknown.length > 
  * @tags AccessTokens
  */
 @BasePath('user')
-@Policy(TokenServiceRegistered)
+@MountWhen(registered(TokenService))
 export class AuthnTokensController extends BaseController {
   @LazyInject(TokenService)
   protected Tokens!: Promise<TokenService>;
