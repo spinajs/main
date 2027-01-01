@@ -22,6 +22,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   the DTO refuses. A thrown error has another body. No `Retry-After` on a re-authentication or a password change.
 - **Anonymous route with a body: `@AuthnRateLimit`, `@BotCheck`, `@IpThrottle`, `@OnInvalidInput`, in this order.** The
   IP gate then runs before the paid check and counts refused bodies. Tests: `rate-limit-routes`, `ip-throttle-gate`.
+  The passkey challenge counts in its handler instead, because only a login challenge counts there.
 - **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to a gate.** http runs all
   policies at once: a switched-off group would still cost an attempt.
 - **A route that gives out or removes a second factor calls `assertRequiredMfa` before the password check**, whatever
@@ -52,7 +53,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   `26-session-route-rate-limits`. **A hook action**: docs `23-action-hooks`.
 - **Session cookie rules**: `restoreSession` (http) and `SessionSocketPrincipalSource.sessionId` (sockets) must agree.
 - **Policies exported by `./socket`** must not read `AuthnSession`: a socket call has none.
-- **`AuthnSession`, `publicOriginOf`, `AuthnLogoutExtension`**: authn-oidc. **`FreshAuth`, `responses.ts`**: users-http.
+- **`AuthnSession`, `publicOriginOf`, `stampClient`, `AuthnLogoutExtension`**: authn-oidc. **`FreshAuth`, `responses.ts`**: users-http.
 
 ## Old patterns
 

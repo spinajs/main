@@ -9,7 +9,7 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 - `keysParts()` (`test/harness.ts`) builds the registry, the strategies and a fake core over one store. `bootSqlite()`
   (`test/db.ts`) registers its configuration in the root container once per run: call `clearKeys()` before each test.
 - Classes built with `new` and a deps object skip injection and configuration: add a test that resolves from DI too.
-- `late-schema.test.ts` and `cli-orm-boot.test.ts` start processes over the built `lib/`: build this package first.
+- `late-schema`, `cli-orm-boot` and `signer-entry` start processes over the built `lib/`: build this package first.
 
 ## Invariants
 
@@ -37,6 +37,8 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 - **An error about a signing key names its position or `kid`, never the text**: that text is the private key.
 - **The `Orm` property of `OrmKeyStore` looks unused**: without it the commands run with unbound models.
 - **`config/authn-keys.ts` names no migrations directory**: an entry there replaces the application's own directories.
+- **What `src/signer.ts` reaches loads no ORM and no configuration**: clients that only sign use that entry point.
+  Test: `signer-entry.test.ts`.
 - **A module that reads `authn.keys` imports `register-schema.js`**, or a command gets no defaults.
 
 ## Where a change reaches further

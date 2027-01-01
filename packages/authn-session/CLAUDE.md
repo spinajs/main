@@ -64,4 +64,4 @@ No live service is needed.
 They break the rules of `using-di`, `using-configuration`, `shared-helpers` and `using-testing`. Do not copy or extend
 them: the functions in `cookie.ts` that take settings and `env`, `peekingSessions` and its module-level store,
 `ambientTenant` and `bindTenant`, the second names `appEnvOf`, `PUBLIC_DEFAULT_COOKIE_SECRET` and `SESSION_*_KEY`, the
-service names in `config/session.ts`, the branch in `expiryMoves` for hand-built issuers, `test/support.ts`.
+service names in `config/session.ts`, `test/support.ts`.
