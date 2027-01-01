@@ -45,6 +45,7 @@ sequenceDiagram
 | --- | --- |
 | `whereColumnIsSessionSetting('tenant_id', 'app.tenant')` | `"tenant_id" = NULLIF(current_setting('app.tenant', true), '')` |
 | `whereSessionSetting('app.all', 'on')` | `current_setting('app.all', true) = ?` |
+| `whereSessionSetting('app.all', '')` | `(SELECT COALESCE(current_setting('app.all', true), '')) = ''` |
 | `whereInSessionList('owner', 'app.keys')` | `"owner" IN (SELECT jsonb_array_elements_text(COALESCE(NULLIF(current_setting('app.keys', true), ''), '[]')::jsonb))` |
 | `whereInSessionList('owner', 'app.more', 'app.keys')` | the same with `COALESCE(NULLIF(current_setting('app.more', true), ''), NULLIF(current_setting('app.keys', true), ''), '[]')::jsonb` |
 | `whereInSessionRecords({ type: 'owner_type', id: 'owner_id' }, 'app.principals', { tenant: 't1' })` | `("owner_type", "owner_id") IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(...) AS e WHERE e->>'tenant' = ?)` |

@@ -2,14 +2,14 @@ import { PermissionRegistryImpl } from '@spinajs/authz';
 import type { AccessPlan, ModelListPlan, Permission, Principal, ResourceFilter } from '@spinajs/authz';
 import { RelationOwnerTerm, generateRls, planFilter } from '@spinajs/authz-orm';
 import type { PlanTermCompiler, RlsResource } from '@spinajs/authz-orm';
-import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, rlsConformance, userPrincipal, withCeiling } from '@spinajs/authz-testing';
+import { FakeScopeResolver, fakeEvaluationContext, fakeModelInitContext, rlsConformance, userPrincipal, withAuthn, withCeiling } from '@spinajs/authz-testing';
 import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { expect } from 'chai';
 import fc from 'fast-check';
 import 'mocha';
 
-import { AUTHZ_ASSIGNMENT_TABLE, MembershipStore, MemoryAssignmentStore, MemoryRoleStore, RbacAssignmentTerm, RbacModel, RbacRlsPlanSource, RbacRlsSubjectKeys, subjectKeyOf } from '../../src/index.js';
+import { AUTHZ_ASSIGNMENT_TABLE, MembershipStore, MemoryAssignmentStore, MemoryRoleStore, RbacAssignmentTerm, RbacModel, RbacRlsPlanSource, OwnRolesTokenRolePolicy, RbacRlsSubjectKeys, TokenRolePolicy, TokenRoleRules, createRbacExtensions, subjectKeyOf, tokenRoleExtension } from '../../src/index.js';
 import type { Assignment, AssignmentSubject, GrantDef, RoleDef } from '../../src/index.js';
 import { insertAssignment } from '../integration/db-harness.js';
 import { bootDb, rawQuery } from '../support/db.js';
@@ -27,6 +27,7 @@ const ROLES = [
   role('pm', [{ permission: 'doc:read', grantedAt: ['project'] }], { scopeTypes: ['project', 'org'] }),
   role('member', [{ permission: 'doc:read', relation: 'owner' }]),
   role('billing', [{ permission: 'doc:read', requiresTag: 'paid' }]),
+  role('writer', ['doc:read', 'doc:update']),
   { ...role('blocked', ['doc:read']), deny: true },
   { ...role('muted', ['note:read']), deny: true },
   role('team.member', [], { subjectSet: true, scopeTypes: ['team'] }),
@@ -38,6 +39,18 @@ const ORG_OF: Readonly<Record<string, string>> = { p1: 'o1', p2: 'o1', p3: 'o2' 
 const USERS = ['u1', 'u2', 'u3'];
 const TEAM: AssignmentSubject = { set: { role: 'team.member', scope: { type: 'team', id: 't1' } } };
 const OUTER_TEAM: AssignmentSubject = { set: { role: 'team.member', scope: { type: 'team', id: 't2' } } };
+
+class NoEditorTokens extends TokenRolePolicy {
+  allowedRoles(_owner: Principal, roles: readonly string[]): readonly string[] {
+    return roles.filter((r) => r !== 'editor');
+  }
+}
+
+/** What a test gives the model besides its assignments. */
+interface ModelParts {
+  readonly membership?: MembershipStore;
+  readonly tokenRules?: TokenRoleRules;
+}
 
 /** u1 is a member of the outer team through another set. */
 class NestedMembership extends MembershipStore {
@@ -126,8 +139,9 @@ describe('RLS conformance: RBAC (postgres)', function () {
     ['relation.owner', new RelationOwnerTerm()],
   ]);
 
-  async function rebuildModel(assignments: readonly Assignment[], membership?: MembershipStore): Promise<void> {
-    model = new RbacModel({ roles: new MemoryRoleStore(ROLES), assignments: new MemoryAssignmentStore(assignments), ...(membership ? { membership } : {}), log: { warn: () => undefined } });
+  async function rebuildModel(assignments: readonly Assignment[], { membership, tokenRules }: ModelParts = {}): Promise<void> {
+    const options = { roles: new MemoryRoleStore(ROLES), assignments: new MemoryAssignmentStore(assignments), ...(membership ? { membership } : {}), log: { warn: () => undefined } };
+    model = new RbacModel({ ...options, ...(tokenRules ? { extensions: [...createRbacExtensions(options), tokenRoleExtension(options, { rules: tokenRules })] } : {}) });
     await model.init(fakeModelInitContext({ model: 'rbac', permissions: reg, config: {} }));
     model.grantIndex();
   }
@@ -159,6 +173,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
     await rawQuery(d, `DROP ROLE IF EXISTS "${ROLE}"`);
     await rawQuery(d, `CREATE ROLE "${ROLE}" NOLOGIN`);
     await rawQuery(d, `GRANT USAGE ON SCHEMA public TO "${ROLE}"`);
+    await rawQuery(d, `GRANT INSERT, UPDATE ON "${DOCS}" TO "${ROLE}"`);
     await rawQuery(d, `GRANT SELECT ON "${DOCS}", "${ANCESTORS}", "${AUTHZ_ASSIGNMENT_TABLE}" TO "${ROLE}"`);
   });
 
@@ -171,7 +186,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
 
   let owners: World['owners'] = {};
 
-  async function load(w: World, membership?: MembershipStore): Promise<void> {
+  async function load(w: World, parts?: ModelParts): Promise<void> {
     owners = w.owners;
     await rawQuery(db.driver, `DELETE FROM "${DOCS}"`);
     await rawQuery(db.driver, `DELETE FROM "${AUTHZ_ASSIGNMENT_TABLE}"`);
@@ -180,7 +195,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
       .into(DOCS)
       .values(Object.entries(w.owners).map(([id, owner]) => ({ id, owner_id: owner })));
     for (const a of w.assignments) await insertAssignment(db, a);
-    await rebuildModel(w.assignments, membership);
+    await rebuildModel(w.assignments, parts);
     refused.clear();
     for (const id of USERS) if ((await listPlan(userPrincipal(id), 'doc:read')) === undefined) refused.add(id);
   }
@@ -214,20 +229,22 @@ describe('RLS conformance: RBAC (postgres)', function () {
   }
 
   /** The rows under the settings a session of `principal` sends; `send` replaces some of them. */
-  async function rls(principal: Principal, send: Readonly<Record<string, string>> = {}): Promise<readonly string[]> {
+  async function rls(principal: Principal, send: Readonly<Record<string, string>> = {}, statement = `SELECT id FROM "${DOCS}"`): Promise<readonly string[]> {
     const source = new RbacRlsSubjectKeys();
     const denyKeys = await source.denyKeys(model, principal);
+    const roles = await source.roles(model, principal);
     const settings = {
       'spina.subject_keys': JSON.stringify(await source.keys(model, principal)),
       // A pooled connection keeps a setting of an earlier transaction as an empty text.
       'spina.deny_subject_keys': denyKeys === undefined ? '' : JSON.stringify(denyKeys),
+      'spina.role_ceiling': roles === undefined ? '' : JSON.stringify(roles),
       'spina.principal': JSON.stringify([{ type: principal.type, id: principal.id }]),
       ...send,
     };
     const rows = await db.driver.transaction(async () => {
       await rawQuery(db.driver, `SET LOCAL ROLE "${ROLE}"`);
       for (const [name, value] of Object.entries(settings)) await rawQuery(db.driver, 'SELECT set_config(?, ?, true)', [name, value]);
-      return (await rawQuery(db.driver, `SELECT id FROM "${DOCS}"`)) as { id: unknown }[];
+      return (await rawQuery(db.driver, statement)) as { id: unknown }[];
     });
     return ids(rows);
   }
@@ -262,12 +279,12 @@ describe('RLS conformance: RBAC (postgres)', function () {
     }
   }
 
-  /** The docs a `doc:read` check allows, one request per row. */
-  async function checked(principal: Principal): Promise<string[]> {
+  /** The docs a check allows, one request per row. */
+  async function checked(principal: Principal, permission: Permission = 'doc:read'): Promise<string[]> {
     const out: string[] = [];
     for (const id of Object.keys(PROJECT_OF)) {
-      const vote = await model.evaluate({ principal, permission: 'doc:read', resource: { type: 'doc', id } }, fakeEvaluationContext({ now: NOW, scopeResolvers: [scopes] }));
-      if (vote.error !== undefined) throw new Error(`doc:read on ${id}: ${JSON.stringify(vote.error)}`);
+      const vote = await model.evaluate({ principal, permission, resource: { type: 'doc', id } }, fakeEvaluationContext({ now: NOW, scopeResolvers: [scopes] }));
+      if (vote.error !== undefined) throw new Error(`${permission} on ${id}: ${JSON.stringify(vote.error)}`);
       if (conditionHolds(vote.permitWhen, id, principal) && !conditionHolds(vote.denyWhen, id, principal)) out.push(id);
     }
     return out;
@@ -329,7 +346,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
 
     /** The rows of check, list and policy, which must be the same. */
     async function shown(roles: readonly string[], assignments: readonly Assignment[]): Promise<readonly string[]> {
-      await load({ owners: nobodyOwns, assignments: [joins, ...assignments] }, new NestedMembership());
+      await load({ owners: nobodyOwns, assignments: [joins, ...assignments] }, { membership: new NestedMembership() });
       const principal = withCeiling(tagged, { roles });
       const rows = await checked(principal);
       expect(await accessible(principal, 'doc:read'), 'list').to.deep.equal(rows);
@@ -358,12 +375,85 @@ describe('RLS conformance: RBAC (postgres)', function () {
     });
   });
 
-  it('shows each principal the rows .accessible() lists, or check() allows where the list is refused, on random assignments and owners', async () => {
+  describe('the roles a principal may use', () => {
+    const all = Object.keys(PROJECT_OF);
+    const underP1 = { type: 'project', id: 'p1' };
+    const everywhere = { type: '$global' };
+    const token = (roles?: readonly string[]): Principal => withAuthn(roles ? withCeiling(tagged, { roles }) : tagged, { method: 'token' });
+    const excluded = new TokenRoleRules(['editor'], new OwnRolesTokenRolePolicy());
+    const policy = new TokenRoleRules([], new NoEditorTokens());
+    const inTeam = holds('m1', 'team.member', { type: 'team', id: 't1' });
+    const teamEditor: Assignment = { id: 't0', subject: TEAM, role: 'editor', scope: underP1, source: 'db' };
+    const outerViewer: Assignment = { id: 't2', subject: OUTER_TEAM, role: 'viewer', scope: underP1, source: 'db' };
+
+    async function same(principal: Principal, assignments: readonly Assignment[], tokenRules?: TokenRoleRules, permission: Permission = 'doc:read'): Promise<readonly string[]> {
+      await load({ owners: nobodyOwns, assignments }, { membership: new NestedMembership(), ...(tokenRules ? { tokenRules } : {}) });
+      const rows = await checked(principal, permission);
+      expect(await accessible(principal, permission), 'list').to.deep.equal(rows);
+      const statement = permission === 'doc:update' ? `UPDATE "${DOCS}" SET owner_id = owner_id RETURNING id` : undefined;
+      expect(await rls(principal, {}, statement), 'policy').to.deep.equal(rows);
+      return rows;
+    }
+
+    const narrowed: [string, Principal, TokenRoleRules?][] = [
+      ['a role switch', withCeiling(tagged, { roles: ['viewer', 'team.member'] })],
+      ['a token with roles', token(['viewer', 'team.member'])],
+      ['authz.token.excludedRoles', token(), excluded],
+      ['the TokenRolePolicy', token(), policy],
+      ['a token with roles and excludedRoles', token(['viewer', 'editor', 'team.member']), excluded],
+    ];
+    for (const [name, principal, rules] of narrowed) {
+      it(`${name}: an assignment of another role shows no row, own, of a set, at $global`, async () => {
+        for (const other of [holds('a0', 'editor', underP1), holds('a0', 'editor', everywhere), teamEditor]) {
+          expect(await same(principal, [inTeam, other], rules)).to.deep.equal([]);
+          expect(await same(principal, [inTeam, other, holds('a1', 'viewer', { type: 'project', id: 'p2' })], rules)).to.deep.equal(['d3', 'd4']);
+        }
+        expect(await same(principal, [inTeam, outerViewer], rules)).to.deep.equal([]);
+      });
+    }
+
+    it('a deny of a role outside the ceiling still hides its rows', async () => {
+      expect(await same(withCeiling(tagged, { roles: ['viewer'] }), [holds('a0', 'viewer', everywhere), holds('a1', 'blocked', underP1)])).to.deep.equal(all.slice(2));
+      expect(await same(token(), [holds('a0', 'viewer', everywhere), holds('a1', 'blocked', underP1)], excluded)).to.deep.equal(all.slice(2));
+    });
+
+    it('a tag counts only from an assignment of a role inside the ceiling', async () => {
+      const rows = [holds('a0', 'billing', everywhere), holds('a1', 'pm', { type: 'org', id: 'o1' }, ['paid'])];
+      expect(await same(withCeiling(tagged, { roles: ['billing'] }), rows)).to.deep.equal([]);
+      expect(await same(withCeiling(tagged, { roles: ['billing', 'pm'] }), rows)).to.deep.equal(['d1', 'd2', 'd3', 'd4']);
+    });
+
+    it('an empty ceiling shows nothing, and no ceiling every role', async () => {
+      const rows = [holds('a0', 'editor', underP1)];
+      expect(await same(withCeiling(tagged, { roles: [] }), rows)).to.deep.equal([]);
+      expect(await same(tagged, rows, excluded)).to.deep.equal(['d1', 'd2']);
+      expect(await same(token(), rows)).to.deep.equal(['d1', 'd2']);
+    });
+
+    it('UPDATE reaches the rows of a role inside the ceiling only; INSERT stays with the application', async () => {
+      const rows = [holds('a0', 'writer', underP1), holds('a1', 'viewer', everywhere)];
+      expect(await same(tagged, rows, undefined, 'doc:update')).to.deep.equal(['d1', 'd2']);
+      expect(await same(withCeiling(tagged, { roles: ['viewer'] }), rows, undefined, 'doc:update')).to.deep.equal([]);
+      expect(await same(withCeiling(tagged, { roles: ['writer'] }), rows, undefined, 'doc:update')).to.deep.equal(['d1', 'd2']);
+      await rls(withCeiling(tagged, { roles: [] }), {}, `INSERT INTO "${DOCS}" (id) VALUES ('new')`);
+      expect((await rawQuery(db.driver, `SELECT id FROM "${DOCS}" WHERE id = 'new'`)) as unknown[]).to.have.length(1);
+    });
+
+    it('a session that does not send the ceiling shows the rows of every role, as before', async () => {
+      await load({ owners: nobodyOwns, assignments: [holds('a0', 'editor', underP1)] });
+      expect(await rls(withCeiling(tagged, { roles: ['viewer'] }), { 'spina.role_ceiling': '' })).to.deep.equal(['d1', 'd2']);
+    });
+  });
+
+  it('shows each principal the rows .accessible() lists, or check() allows where the list is refused, on random assignments, owners and role ceilings', async () => {
     await rlsConformance<World>({
       world,
       load,
-      comparisons: () => USERS.map((id) => ({ principal: userPrincipal(id), permission: 'doc:read' })),
-      accessible: (p, permission) => (refused.has(p.id) ? checked(p) : accessible(p, permission)),
+      comparisons: () =>
+        USERS.map((id) => userPrincipal(id))
+          .flatMap((p) => [p, withCeiling(p, { roles: ['viewer', 'billing'] }), withCeiling(p, { roles: ['editor', 'pm', 'billing', 'team.member'] })])
+          .map((principal) => ({ principal, permission: 'doc:read' })),
+      accessible: async (p, permission) => ((await listPlan(p, permission)) === undefined ? checked(p) : accessible(p, permission)),
       rls: (p) => rls(p),
       numRuns: Number(process.env.RLS_CONFORMANCE_RUNS ?? 40),
     });

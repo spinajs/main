@@ -137,6 +137,8 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
     const match = this.Match;
 
     if (match.kind === 'equals') {
+      // Unset is NULL on a fresh connection and '' on one that had the setting in an earlier transaction. The sub-select is evaluated once per query, not per row.
+      if (match.value === '') return { Bindings: [], Statements: [`(SELECT COALESCE(current_setting('${this.Setting}', true), '')) = ''`] };
       return { Bindings: [match.value], Statements: [`current_setting('${this.Setting}', true) = ?`] };
     }
 

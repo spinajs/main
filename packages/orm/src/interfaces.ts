@@ -1464,7 +1464,7 @@ export interface IWhereBuilder<T> {
   /** The columns equal, as text, the fields of one object of the JSON array in `setting`; `where` names field values that object must have. */
   whereInSessionRecords(fields: Readonly<Record<string, DeclaredColumn<Unbox<T>> | Wrap>>, setting: string, where?: Readonly<Record<string, string>>): this;
   whereInSessionRecords<const F extends Readonly<Record<string, ColumnRef<Unbox<T>> | Wrap>>>(fields: F & NoInfer<{ readonly [K in keyof F]: F[K] extends Wrap ? F[K] : LiteralColumn<Unbox<T>, F[K]> }>, setting: string, where?: Readonly<Record<string, string>>): this;
-  /** The text of the transaction-local session setting `setting` is `value`. */
+  /** The text of the transaction-local session setting `setting` is `value`; an unset setting has the empty text. */
   whereSessionSetting(setting: string, value: string): this;
   /** `column` equals the text of the transaction-local session setting `setting`; an unset or empty setting matches no row. */
   whereColumnIsSessionSetting(column: DeclaredColumn<Unbox<T>> | Wrap, setting: string): this;

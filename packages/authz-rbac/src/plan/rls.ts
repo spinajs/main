@@ -71,14 +71,18 @@ export function rbacRlsPlan(model: RbacModel, permission: PermissionDef, type: R
   return Object.freeze({ kind: 'terms', permit: permit.length === 0 ? [] : [term(permit, false, holders)], deny: denying.length === 0 ? [] : [term(denying, true)] });
 }
 
+function rbacModel(model: AuthorizationModel): RbacModel {
+  if (!(model instanceof RbacModel)) throw new Error(`rbac: the domain's model 'rbac' is not an RbacModel`);
+  return model;
+}
+
 @Singleton()
 @Injectable(RlsPlanSource)
 export class RbacRlsPlanSource extends RlsPlanSource {
   readonly model = 'rbac';
 
   plan(model: AuthorizationModel, permission: PermissionDef, type: ResourceType): ModelListPlan {
-    if (!(model instanceof RbacModel)) throw new Error(`rbac: the domain's model 'rbac' is not an RbacModel`);
-    return rbacRlsPlan(model, permission, type);
+    return rbacRlsPlan(rbacModel(model), permission, type);
   }
 }
 
@@ -88,14 +92,20 @@ export class RbacRlsPlanSource extends RlsPlanSource {
 export class RbacRlsSubjectKeys extends RlsSubjectKeys {
   readonly model = 'rbac';
 
-  keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> {
-    if (!(model instanceof RbacModel)) return Promise.reject(new Error(`rbac: the domain's model 'rbac' is not an RbacModel`));
-    return new RbacService(model).subjectKeysOf(principal);
+  async keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> {
+    return this.under(model, principal, await this.roles(model, principal));
   }
 
-  /** `ceiling.roles` narrows permits only: a deny reads the keys without it. */
+  /** A role ceiling narrows permits only: a deny reads the keys without it. */
   override async denyKeys(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined> {
-    if (principal.ceiling?.roles == null) return undefined;
-    return this.keys(model, { ...principal, ceiling: { ...principal.ceiling, roles: undefined } });
+    return (await this.roles(model, principal)) === undefined ? undefined : this.under(model, principal, undefined);
+  }
+
+  override async roles(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined> {
+    return rbacModel(model).permitRoles(principal);
+  }
+
+  private under(model: AuthorizationModel, principal: Principal, roles: readonly string[] | undefined): Promise<readonly string[]> {
+    return new RbacService(rbacModel(model)).subjectKeysOf({ ...principal, ceiling: { ...principal.ceiling, roles } });
   }
 }

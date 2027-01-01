@@ -21,6 +21,13 @@ export function rlsRow(driver: OrmDriver, t: RlsTable): RlsRow {
       if (deny === true) where.whereInSessionList(column, RLS_SETTINGS.denySubjectKeys, RLS_SETTINGS.subjectKeys);
       else where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);
     },
+    roleInCeiling: (where, column) => {
+      where.where(function () {
+        this.whereSessionSetting(RLS_SETTINGS.roleCeiling, '').orWhere(function () {
+          this.whereInSessionList(column, RLS_SETTINGS.roleCeiling);
+        });
+      });
+    },
     principalIn: (where, { column, typeColumn }) => {
       if (typeColumn === undefined) where.whereInSessionRecords({ id: Wrapper.Text(column) }, RLS_SETTINGS.principal, { type: 'user' });
       else where.whereInSessionRecords({ type: Wrapper.Text(typeColumn), id: Wrapper.Text(column) }, RLS_SETTINGS.principal);

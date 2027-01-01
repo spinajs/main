@@ -58,6 +58,12 @@ describe('postgres session setting conditions', function () {
     expect(q.bindings).to.deep.eq(['on']);
   });
 
+  it('takes an unset setting as the empty text', () => {
+    const q = driver.select().from('docs').whereSessionSetting('app.mode', '').toDB();
+    expect(q.expression).to.eq(`SELECT * FROM "docs" WHERE (SELECT COALESCE(current_setting('app.mode', true), '')) = ''`);
+    expect(q.bindings).to.deep.eq([]);
+  });
+
   it('compiles only the field names it validated when the caller changes its objects later', () => {
     const fields: Record<string, string> = { id: 'owner_id' };
     const where: Record<string, string> = { type: 'user' };

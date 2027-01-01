@@ -12,10 +12,15 @@ export interface TokenRoleExtensionDeps {
   readonly rules?: TokenRoleRules | (() => Promise<TokenRoleRules>);
 }
 
+export interface TokenRoleExtension extends RbacExtension {
+  /** What the rules leave of the principal's `ceiling.roles`, or of `roles` without one; undefined when none of `callers` is a token or there is no rule. */
+  allowedRoles(principal: Principal, roles: readonly string[], callers?: readonly (Principal | undefined)[]): readonly string[] | undefined;
+}
+
 const TOKEN_ROLE_EXTENSION = Symbol('tokenRoleExtension');
 
 /** Whether `e` came from {@link tokenRoleExtension}; RbacModel keeps exactly one of them, last. */
-export function isTokenRoleExtension(e: unknown): boolean {
+export function isTokenRoleExtension(e: unknown): e is TokenRoleExtension {
   return typeof e === 'object' && e !== null && (e as { [TOKEN_ROLE_EXTENSION]?: unknown })[TOKEN_ROLE_EXTENSION] === true;
 }
 
@@ -25,9 +30,9 @@ export function isTokenRoleExtension(e: unknown): boolean {
  * TokenRolePolicy, and only assignments of those roles count. The roles come from the owner's own
  * assignments, so a token is never above its owner and a role the owner lacks grants nothing.
  */
-export function tokenRoleExtension(_opts: RbacModelOptions, deps: TokenRoleExtensionDeps = {}): RbacExtension {
+export function tokenRoleExtension(_opts: RbacModelOptions, deps: TokenRoleExtensionDeps = {}): TokenRoleExtension {
   let rules = deps.rules instanceof TokenRoleRules ? deps.rules : undefined;
-  const extension: RbacExtension = {
+  const extension: TokenRoleExtension = {
     async init(ctx) {
       if (deps.rules instanceof TokenRoleRules) rules = deps.rules;
       else if (deps.rules) rules = await deps.rules();
@@ -38,14 +43,17 @@ export function tokenRoleExtension(_opts: RbacModelOptions, deps: TokenRoleExten
           : new TokenRoleRules([], new OwnRolesTokenRolePolicy());
       }
     },
-    gather(request: DecisionRequest, _ctx: EvaluationContext, input: RbacInput): Partial<RbacInput> {
+    allowedRoles(principal, roles, callers = [principal]) {
       if (!rules) throw new Error('rbac: the token role rules are used before the model init ran');
-      // Under inherit delegation the models run as the delegate and the agent is the actor.
-      if (rules.trivial || (!isTokenPrincipal(request.principal) && !isTokenPrincipal(request.actor))) return {};
-      const principal = input.request.principal;
-      const tokenRoles = ceilingRoleList(principal);
+      if (rules.trivial || !callers.some(isTokenPrincipal)) return undefined;
       const profile: unknown = principal.attributes?.profile;
-      const allowed = rules.allowedRoles(principal, tokenRoles ?? input.roles.names, typeof profile === 'string' ? profile : undefined);
+      return rules.allowedRoles(principal, ceilingRoleList(principal) ?? roles, typeof profile === 'string' ? profile : undefined);
+    },
+    gather(request: DecisionRequest, _ctx: EvaluationContext, input: RbacInput): Partial<RbacInput> {
+      const principal = input.request.principal;
+      // Under inherit delegation the models run as the delegate and the agent is the actor.
+      const allowed = extension.allowedRoles(principal, input.roles.names, [request.principal, request.actor]);
+      if (allowed === undefined) return {};
       const keep = new Set(allowed);
       // Narrowed ceiling.roles holds implied contributions to the same rule as assignments.
       const narrowed: Principal = Object.freeze({ ...principal, ceiling: Object.freeze({ ...(principal.ceiling ?? {}), roles: Object.freeze(allowed) }) });

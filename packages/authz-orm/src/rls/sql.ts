@@ -6,6 +6,8 @@ export const RLS_SETTINGS = Object.freeze({
   subjectKeys: 'spina.subject_keys',
   /** JSON array of the subject keys whose denies reach the principal, sent when they are not subjectKeys: a deny term reads those without it. */
   denySubjectKeys: 'spina.deny_subject_keys',
+  /** JSON array of the roles whose permits count, sent only for a principal with a role ceiling: without it every role counts. */
+  roleCeiling: 'spina.role_ceiling',
   /** JSON array of `{ type, id }`: the principal and its companions, as relation terms see them. */
   principal: 'spina.principal',
   /** 'on' under SYSTEM; honoured only by the bypass policy of the configured role. */

@@ -173,10 +173,11 @@ policy, as `apply()` does for a list query. The policy's driver compiles the con
 literal, because the database stores the policy as text.
 
 The session is the transaction's settings. With `authz.orm.rls.session: true`, `AuthzRlsSessionSettings` sets
-`spina.subject_keys`, `spina.principal` and `spina.bypass` (`on` under `SYSTEM`), and for some principals
-`spina.deny_subject_keys`, in every transaction of the current principal, and wraps a statement outside a transaction in one; without it the policies show no row. It sets them only
-on a connection whose driver reports `supportedFeatures().sessionSettings` (PostgreSQL and PGlite). Statements on any
-other connection of the app, such as a SQLite or MySQL one, run without them and do not fail.
+`spina.subject_keys`, `spina.principal` and `spina.bypass` (`on` under `SYSTEM`), and for a principal with a role
+ceiling `spina.deny_subject_keys` and `spina.role_ceiling`, in every transaction of the current principal, and wraps a
+statement outside a transaction in one; without it the policies show no row. It sets them only on a connection whose driver
+reports `supportedFeatures().sessionSettings` (PostgreSQL and PGlite). Statements on any other connection of the app,
+such as a SQLite or MySQL one, run without them and do not fail.
 
 - `args` come from an `RlsPlanSource`: the plan for any principal. The principal is not known when the policy is
   written; the term reads it from the session through `row`, never from `args`.
@@ -184,6 +185,9 @@ other connection of the app, such as a SQLite or MySQL one, run without them and
   (`spina.subject_keys`). A deny term passes `true` as the third argument and reads `spina.deny_subject_keys`: the keys
   `RlsSubjectKeys.denyKeys()` gives, which a role ceiling does not narrow. Without that setting it reads
   `spina.subject_keys`: the two lists are the same, or the process runs a version that does not send it.
+- `row.roleInCeiling(where, column)`: `column` holds a role whose permits reach the principal
+  (`spina.role_ceiling`, from `RlsSubjectKeys.roles()`). A session without that setting has no role ceiling, so every
+  role counts. Use it in permit terms only: a ceiling drops no deny.
 - `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
   (`spina.principal`); without `typeColumn`, a `user` principal.
 - `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of
