@@ -7,7 +7,7 @@ import type { IdentityRef, PasskeyCeremony } from '@spinajs/authn/contracts';
 import { isPlainObject } from '@spinajs/util';
 
 import { assertionJson, registrationJson } from '../ceremony.js';
-import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../contracts.js';
+import { WebAuthnCredentialExists } from '../contracts.js';
 import { WebAuthnCeremonyService } from '../service/ceremony-service.js';
 import { NAME_MAX } from '../store/checks.js';
 import { WebAuthnInvalidResponse, WebAuthnNotEnrolled } from './errors.js';
@@ -43,18 +43,11 @@ export class WebAuthnMfaStep extends MfaStep {
   @Autoinject(WebAuthnCeremonyService)
   protected Ceremonies: WebAuthnCeremonyService;
 
-  @Autoinject(WebAuthnCredentialStore, { optional: true })
-  protected Credentials: WebAuthnCredentialStore | undefined;
-
   @Autoinject(WebAuthnRecoveryCodeStore, { optional: true })
   protected RecoveryCodes: WebAuthnRecoveryCodeStore | undefined;
 
-  /**
-   * Without a credential store nothing can be enrolled, so false rather than a throw: TotpService asks every registered
-   * MfaStep, also in apps that load this package but use only TOTP.
-   */
-  async enrolled(id: IdentityRef): Promise<boolean> {
-    return !!this.Credentials && (await this.Credentials.listFor(id)).length > 0;
+  enrolled(id: IdentityRef): Promise<boolean> {
+    return this.Ceremonies.enrolled(id);
   }
 
   /** A later begin does not void an earlier one: each challenge stays good until it is used or expires. */
@@ -88,7 +81,7 @@ export class WebAuthnMfaStep extends MfaStep {
   async verify(id: IdentityRef, response: string): Promise<boolean> {
     const body = parsed(response);
     const assertion = assertionJson(body?.response);
-    return !!body && !!assertion && (await this.Ceremonies.verifyAssertion('mfa', body.challengeId, assertion, new Date(), id)) !== null;
+    return !!body && !!assertion && (await this.Ceremonies.verifyAssertion(body.challengeId, assertion, new Date(), id)) !== null;
   }
 
   /** Takes a recovery code only; single use. */

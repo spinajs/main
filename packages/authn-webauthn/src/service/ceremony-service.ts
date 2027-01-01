@@ -7,8 +7,8 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { IdentityStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, PasskeyCeremony } from '@spinajs/authn/contracts';
-import { sameRef } from '@spinajs/principal';
-import { randomToken } from '@spinajs/util/crypto';
+import { identityKey } from '@spinajs/authn-orm/identity';
+import { encodeB64url, randomToken } from '@spinajs/util/crypto';
 
 import { userHandleOf } from '../ceremony.js';
 import { WebAuthnChallengeStore } from '../challenge.js';
@@ -65,6 +65,11 @@ export class WebAuthnCeremonyService {
     return this.CredentialStore ?? missing('WebAuthnCredentialStore');
   }
 
+  /** False rather than a throw without a credential store: TotpService asks every registered MfaStep, also in apps that use only TOTP. */
+  public async enrolled(id: IdentityRef): Promise<boolean> {
+    return !!this.CredentialStore && (await this.CredentialStore.listFor(id)).length > 0;
+  }
+
   /** Creation options for a new credential of `id`; `discoverable` requires a passkey, otherwise one is only preferred. */
   public async beginRegistration(id: IdentityRef, now: Date, discoverable: boolean): Promise<PasskeyCeremony> {
     const { rpName, rpId, userVerification, challengeTtlSeconds } = this.startable();
@@ -73,7 +78,7 @@ export class WebAuthnCeremonyService {
       rpName,
       rpID: rpId,
       userName: shown?.email || shown?.name || id.id,
-      userID: new TextEncoder().encode(id.id),
+      userID: userHandleOf(id),
       timeout: challengeTtlSeconds * 1000,
       attestationType: 'none',
       excludeCredentials: descriptors(await this.credentials.listFor(id)),
@@ -120,19 +125,19 @@ export class WebAuthnCeremonyService {
   }
 
   /**
-   * Who answered a challenge of `purpose` with `response`, or null. With `identity`, the challenge and the credential must
-   * both be its own. Moves the signature counter of the credential.
+   * Who answered a login challenge with `response`, or with `identity` its second-factor challenge; null when nobody did.
+   * With `identity`, the challenge and the credential must both be its own. Moves the signature counter of the credential.
    */
-  public async verifyAssertion(purpose: 'login' | 'mfa', challengeId: unknown, response: AuthenticationResponseJSON, now: Date, identity?: IdentityRef): Promise<VerifiedAssertion | null> {
-    const challenge = await this.takeChallenge(challengeId, purpose, now, identity);
+  public async verifyAssertion(challengeId: unknown, response: AuthenticationResponseJSON, now: Date, identity?: IdentityRef): Promise<VerifiedAssertion | null> {
+    const challenge = await this.takeChallenge(challengeId, identity ? 'mfa' : 'login', now, identity);
     if (!challenge) return null;
     const stored = await this.credentials.get(response.id);
-    const credential = stored && (!identity || sameRef(stored.identity, identity)) ? stored : null;
+    const credential = stored && (!identity || identityKey(stored.identity) === identityKey(identity)) ? stored : null;
     // An unknown credential goes through the same check, so the answer time does not tell which ones are registered.
     const result = await this.checkAssertion(response, challenge, credential ?? this.unknown).catch(() => null);
     if (!credential || !result?.verified) return null;
     const handle = response.response.userHandle;
-    if (handle !== undefined && handle !== userHandleOf(credential.identity)) return null;
+    if (handle !== undefined && handle !== encodeB64url(userHandleOf(credential.identity))) return null;
     const { newCounter, userVerified } = result.authenticationInfo;
     if (!(await this.credentials.advance(credential.credentialId, credential.counter, newCounter, now))) return null;
     return { identity: { type: credential.identity.type, id: credential.identity.id }, userVerified };
@@ -174,6 +179,6 @@ export class WebAuthnCeremonyService {
     const challenge = await this.challenges.take(id, now);
     if (!challenge || challenge.purpose !== purpose) return null;
     if (!identity) return challenge.identity ? null : challenge;
-    return challenge.identity && sameRef(challenge.identity, identity) ? challenge : null;
+    return challenge.identity && identityKey(challenge.identity) === identityKey(identity) ? challenge : null;
   }
 }

@@ -51,8 +51,8 @@ export class WebAuthnPasskeyService extends PasskeyService {
   async register(id: IdentityRef, registration: PasskeyRegistration, ctx: AuthnContext): Promise<PasskeyRegisterResult> {
     const name = registration?.name;
     const named = name === undefined || (typeof name === 'string' && name !== '' && [...name].length <= NAME_MAX);
-    const credential = await this.Ceremonies.verifyRegistration(id, registration?.challengeId, registrationJson(registration?.response), ctx.now, name);
-    if (!credential || !named) {
+    const credential = await this.Ceremonies.verifyRegistration(id, registration?.challengeId, named ? registrationJson(registration?.response) : null, ctx.now, name);
+    if (!credential) {
       await this.Audit.publishIn(ctx, { type: 'passkey.register', outcome: 'failure', reason: 'invalid_response', identity: id });
       return { ok: false, code: 'invalid_response' };
     }
