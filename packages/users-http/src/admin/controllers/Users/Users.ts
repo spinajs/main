@@ -24,7 +24,7 @@ import '../../../services/account-disable-hook.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
-import { freshAuthRefusal } from '../../../services/fresh-auth.js';
+import { assertRecentMfa, freshAuthRefusal } from '../../../services/fresh-auth.js';
 import { NO_STORE, auditClient } from '../../../services/session-callers.js';
 import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
