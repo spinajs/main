@@ -55,14 +55,14 @@ for (const kind of DB_KINDS) {
     it('logs grants, updates and revocations of assignments with their ids', async () => {
       const a = await inTx((tx) => assignments.assign({ subject: alice, role: 'editor', scope: P1, tags: [] }, root, tx));
       await inTx((tx) => assignments.assign({ subject: alice, role: 'editor', scope: P1, tags: ['x'] }, root, tx));
-      await inTx((tx) => assignments.setTags(a.id, ['y'], tx));
+      await inTx((tx) => assignments.update(a.id, { tags: ['y'] }, alice, tx));
       await inTx((tx) => assignments.update(a.id, { expiresAt: new Date('2030-01-01T00:00:00.000Z') }, alice, tx));
       await inTx((tx) => assignments.revoke(a.id, root, tx));
 
       expect(await changes()).to.deep.eq([
         ['assignment', 'add', a.id, 'user:root'],
         ['assignment', 'put', a.id, 'user:root'],
-        ['assignment', 'put', a.id, 'unattended:unattended'],
+        ['assignment', 'put', a.id, 'user:alice'],
         ['assignment', 'put', a.id, 'user:alice'],
         ['assignment', 'remove', a.id, 'user:root'],
       ]);
@@ -71,11 +71,11 @@ for (const kind of DB_KINDS) {
       expect(tagged.payload).to.deep.include({ tags: ['y'] });
     });
 
-    it('a re-grant logs the assignment as it was before', async () => {
+    it('a moved expiry logs the assignment as it was before', async () => {
       const d1 = new Date('2030-01-01T00:00:00.000Z');
       const d2 = new Date('2031-01-01T00:00:00.000Z');
       const a = await inTx((tx) => assignments.assign({ subject: alice, role: 'editor', scope: P1, tags: [], expiresAt: d1 }, root, tx));
-      await inTx((tx) => assignments.setExpiry(a.id, d2, tx));
+      await inTx((tx) => assignments.update(a.id, { expiresAt: d2 }, root, tx));
       const [, put] = await changeLog().since(0, { kinds: ['assignment'] });
       expect(put.op).to.equal('put');
       expect((put.before as { expiresAt: string }).expiresAt).to.equal(d1.toISOString());
@@ -85,11 +85,11 @@ for (const kind of DB_KINDS) {
     it('every put of an assignment carries what the previous change of its id logged', async () => {
       const a = await inTx((tx) => assignments.assign({ subject: alice, role: 'editor', scope: P1, tags: [] }, root, tx));
       await inTx((tx) => assignments.assign({ subject: alice, role: 'editor', scope: P1, tags: ['x'] }, root, tx));
-      await inTx((tx) => assignments.setTags(a.id, ['y'], tx));
-      await inTx((tx) => assignments.addTags(a.id, ['z'], tx));
-      await inTx((tx) => assignments.removeTags(a.id, ['y'], tx));
+      await inTx((tx) => assignments.update(a.id, { tags: ['y'] }, alice, tx));
+      await inTx((tx) => assignments.update(a.id, { tags: ['y', 'z'] }, alice, tx));
+      await inTx((tx) => assignments.update(a.id, { tags: ['z'] }, alice, tx));
       await inTx((tx) => assignments.update(a.id, { expiresAt: new Date('2030-01-01T00:00:00.000Z') }, alice, tx));
-      await inTx((tx) => assignments.setExpiry(a.id, null, tx));
+      await inTx((tx) => assignments.update(a.id, { expiresAt: null }, alice, tx));
       await inTx((tx) => assignments.revoke(a.id, root, tx));
 
       const logged = await changeLog().since(0);
@@ -125,7 +125,7 @@ for (const kind of DB_KINDS) {
     it('logs rule writes and removals', async () => {
       await inTx((tx) => rules.put({ id: 'r1', kind: 'restrict', scope: P1, allow: [alice] }, root, tx));
       await inTx((tx) => rules.put({ id: 'r1', kind: 'restrict', scope: P1, allow: [alice, g1Members] }, root, tx));
-      await inTx((tx) => rules.remove('r1', tx));
+      await inTx((tx) => rules.delete('r1', tx));
 
       expect(await changes()).to.deep.eq([
         ['rule', 'add', 'r1', 'user:root'],
@@ -139,7 +139,7 @@ for (const kind of DB_KINDS) {
       await inTx((tx) => rules.put({ id: 'r1', kind: 'restrict', scope: P1, allow: [alice] }, root, tx));
       await inTx((tx) => rules.put({ id: 'r1', kind: 'restrict', scope: P1, allow: [alice, g1Members], expiresAt: new Date('2030-01-01T00:00:00.000Z') }, root, tx));
       await inTx((tx) => rules.put({ id: 'r1', kind: 'restrict', scope: P1, allow: [g1Members] }, root, tx));
-      await inTx((tx) => rules.remove('r1', tx));
+      await inTx((tx) => rules.delete('r1', tx));
 
       const [added, first, second, removed] = await changeLog().since(0);
       expect(added.before).to.eq(null);
@@ -155,7 +155,7 @@ for (const kind of DB_KINDS) {
       await inTx((tx) => rules.put({ id: 'at-g1', kind: 'restrict', scope: g1, allow: [alice] }, root, tx));
       await inTx((tx) => rules.put({ id: 'names-g1', kind: 'restrict', scope: P1, allow: [alice, g1Members] }, root, tx));
       const seq = (await changeLog().since(0)).at(-1)!.seq;
-      await inTx((tx) => rules.forgetScopeEntries(g1, tx));
+      await inTx((tx) => rules.forgetScope(g1, tx));
 
       const after = await changeLog().since(seq);
       expect(after.map((c) => [c.op, c.key])).to.deep.eq([

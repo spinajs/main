@@ -60,7 +60,7 @@ for (const dialect of DIALECTS) {
         const dave = await assign(user('dave'), 'editor', { type: 'project', id: 'p1' }, new Date(start + 40));
         const erin = await assign(user(uuid), 'editor', { type: 'project', id: uuid });
         await inTx((tx) => store.revoke(erin.id, user('root'), tx));
-        await inTx((tx) => store.setTags(bob.id, ['y'], tx));
+        await inTx((tx) => store.update(bob.id, { tags: ['y'] }, user('root'), tx));
         clock.tick(3 * WINDOW);
         const T = new Date();
         clock.tick(3 * WINDOW);
@@ -85,7 +85,7 @@ for (const dialect of DIALECTS) {
         const atT = { p1: ['group:g1#role__member', 'user:alice'], numeric: ['user:bob'], uuid: [], admin: ['user:carol'], g1: ['user:alice'], alice: ['project:p1'], set: ['project:p1'], carol: ['$global:$global'] };
         expect((await reads()).out).to.deep.equal(atT);
 
-        await inTx((tx) => store.setExpiry(bob.id, new Date(Date.now() + 12_345), tx));
+        await inTx((tx) => store.update(bob.id, { expiresAt: new Date(Date.now() + 12_345) }, user('root'), tx));
         await inTx((tx) => store.revoke(set.id, user('root'), tx));
         await inTx((tx) => store.revoke(carol.id, user('root'), tx));
         await assign(user('carol'), 'admin', GLOBAL, new Date(Date.now() + 60_000));

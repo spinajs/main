@@ -25,7 +25,7 @@ import { bumpVersion } from './version.js';
 /** Config key of the HMAC secret for link tokens: a string of at least 32 characters, no default. */
 export const LINK_SECRET_KEY = 'authz.rbac.links.secret';
 
-/** The most links one `find` call returns, with or without a page. */
+/** The most links one page of `find` returns. */
 export const LINK_LIST_MAX_LIMIT = 1000;
 
 const TOKEN_BYTES = 32;
@@ -133,7 +133,7 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
   }
 
   /** `link.update`: replaces the expiry (of the link and its assignments) and the attributes given; unknown or revoked id ⇒ `not_found`. */
-  async update(id: string, patch: LinkPatch, _actor: PrincipalRef, tx: AuthzTx): Promise<LinkDef> {
+  async update(id: string, patch: LinkPatch, actor: PrincipalRef, tx: AuthzTx): Promise<LinkDef> {
     const where = `${this.name}.update`;
     requireTransaction(LinkRecord, tx, where);
     const change: { attributes?: Readonly<Record<string, unknown>>; expires_at?: DateTime | null } = {};
@@ -152,7 +152,7 @@ export class DbLinkStore extends withDbRbacStore(AdminLinkStore) {
     if (patch.expiresAt !== undefined) {
       const assignments = this.assignments();
       const { items } = await assignments.find({ subject: linkSubject(id), includeExpired: true, at: this.now() });
-      for (const a of items) await assignments.setExpiry(a.id, patch.expiresAt, tx);
+      for (const a of items) await assignments.update(a.id, { expiresAt: patch.expiresAt }, actor, tx);
       assignmentWrites = items.length;
     }
     if (assignmentWrites === 0) await bumpVersion(tx, this.domain(), where);

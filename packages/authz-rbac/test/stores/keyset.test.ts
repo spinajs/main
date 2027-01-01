@@ -101,7 +101,7 @@ for (const kind of DB_KINDS) {
         .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1))
         .map((r) => r.id);
 
-    const listAssignments = (limit: number, after?: string, over: Record<string, unknown> = {}) => assignments.list({ scope: P1, ...over, page: window(limit, after) }, AT);
+    const listAssignments = (limit: number, after?: string, over: Record<string, unknown> = {}) => assignments.find({ at: AT, scope: P1, ...over }, window(limit, after));
 
     before(async function () {
       db = await bootDb(this, kind, 'keyset');
@@ -163,7 +163,7 @@ for (const kind of DB_KINDS) {
       it('keeps offset requests working and gives them no cursor', async () => {
         await seed25();
 
-        const page = await assignments.list({ scope: P1, page: { limit: 10, offset: 10 } }, AT);
+        const page = await assignments.find({ at: AT, scope: P1 }, { limit: 10, offset: 10 });
 
         expect(ids(page)).to.deep.eq(order().slice(10, 20));
         expect(page.total).to.eq(25);
@@ -177,13 +177,6 @@ for (const kind of DB_KINDS) {
 
         expect(all.items.map((a) => a.id)).to.deep.eq(order());
         expect(all).to.not.have.property('next');
-      });
-
-      it('find takes the cursor as list does', async () => {
-        await seed25();
-        const pages = await walk((after) => assignments.find({ at: AT, scope: P1 }, window(10, after)));
-
-        expect(pages.flatMap(ids)).to.deep.eq(order());
       });
 
       it('applies the filters to every page: expired rows stay out unless asked for', async () => {
@@ -203,7 +196,7 @@ for (const kind of DB_KINDS) {
         await seed25();
         const { next } = await listAssignments(10);
 
-        const err = await refused(assignments.list({ scope: P1, page: { limit: 10, offset: 5, after: next } }, AT));
+        const err = await refused(assignments.find({ at: AT, scope: P1 }, { limit: 10, offset: 5, after: next }));
 
         expect(err.code).to.eq('invalid_page');
         expect(err.field).to.eq('page.after');
@@ -276,26 +269,26 @@ for (const kind of DB_KINDS) {
       it('pages 12 rules once each in (created_at, id) order', async () => {
         await put(12);
 
-        const pages = await walk((after) => rules.list({ page: window(5, after) }));
+        const pages = await walk((after) => rules.find({}, window(5, after)));
 
         expect(pages.map((p) => p.items.length)).to.deep.eq([5, 5, 2]);
         expect(pages.flatMap(ids)).to.deep.eq(Array.from({ length: 12 }, (_, i) => `r${pad(i)}`));
         expect(pages[2]).to.not.have.property('next');
       });
 
-      it('find takes the cursor, and a cursor with an offset is invalid_page', async () => {
+      it('takes the cursor within a scope, and a cursor with an offset is invalid_page', async () => {
         await put(12);
         const first = await rules.find({ scope: P1 }, window(5, undefined));
 
         expect(ids(await rules.find({ scope: P1 }, window(5, first.next)))).to.deep.eq(['r05', 'r06', 'r07', 'r08', 'r09']);
         expect((await refused(rules.find({ scope: P1 }, { limit: 5, offset: 2, after: first.next }))).field).to.eq('page.after');
-        expect(ids(await rules.list({ page: { limit: 5, offset: 5 } }))).to.deep.eq(['r05', 'r06', 'r07', 'r08', 'r09']);
+        expect(ids(await rules.find({}, { limit: 5, offset: 5 }))).to.deep.eq(['r05', 'r06', 'r07', 'r08', 'r09']);
       });
 
       it('refuses a malformed cursor', async () => {
         await put(3);
 
-        for (const after of MALFORMED) expect((await refused(rules.list({ page: window(5, after) }))).field, JSON.stringify(after)).to.eq('page.after');
+        for (const after of MALFORMED) expect((await refused(rules.find({}, window(5, after)))).field, JSON.stringify(after)).to.eq('page.after');
       });
     });
   });

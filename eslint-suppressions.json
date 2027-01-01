@@ -1899,7 +1899,7 @@
   },
   "packages/authz-rbac/test/stores/db-assignment-store.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 7
+      "count": 6
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
