@@ -45,6 +45,8 @@ export interface PlanRow {
 export interface RlsRow extends PlanRow {
   /** `column` of `where`'s query holds one of the session's subject keys; with `deny`, one of those whose denies reach the principal. */
   subjectKeyIn(where: IWhereBuilder<unknown>, column: string, deny?: boolean): void;
+  /** `column` of `where`'s query holds a role inside the session's role ceiling; any role when the session sends none. */
+  roleInCeiling(where: IWhereBuilder<unknown>, column: string): void;
   /** The row's relation columns hold one of the session's principals; without a type column, a user. */
   principalIn(where: IWhereBuilder<unknown>, columns: { readonly column: string; readonly typeColumn?: string }): void;
 }
@@ -103,4 +105,6 @@ export abstract class RlsSubjectKeys {
   abstract keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]>;
   /** The keys a deny term reads (`spina.deny_subject_keys`), when they are not `keys`: a ceiling takes permits only. */
   denyKeys?(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined>;
+  /** The roles whose permits reach the principal (`spina.role_ceiling`); undefined when nothing narrows its roles. */
+  roles?(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined>;
 }

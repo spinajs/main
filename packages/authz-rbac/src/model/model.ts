@@ -14,6 +14,7 @@ import type { DbRbacStore } from '../stores/db-store.js';
 import type { RbacStoreKind } from '../stores/defaults.js';
 import type { Assignment, AssignmentStore, AssignmentSubject, LinkStore, MembershipStore, RoleStore, RuleDef, RuleStore, SubjectResolver } from '../contracts.js';
 import { AssignmentCache } from './cache.js';
+import { ceilingRoles } from './ceiling.js';
 import { RBAC_SUMMARY_STEPS, createRbacExtensions, liveAssignments, rbacTables, rbacState, readRbacInput, runRbacPipeline } from './evaluate.js';
 import { effectiveRole } from './ladder/steps.js';
 import { rbacListPlan } from './list/plan.js';
@@ -328,6 +329,13 @@ export class RbacModel extends AuthorizationModel {
     // The other extensions add no subjects, and rules would ask the context for attributes the service cannot give.
     const extensions = this.extensions.filter((e) => e instanceof SetsExtension);
     return readRbacInput({ principal, permission: ROLES_PROBE, resource: GLOBAL }, ctx, { ...this.sources(), extensions });
+  }
+
+  /** For row level security: the roles whose assignments may permit `principal`, narrowed as in decisions (`ceiling.roles`, the token role rules); undefined for every role. */
+  async permitRoles(principal: Principal): Promise<readonly string[] | undefined> {
+    await this.freshRoles();
+    const allowed = this.extensions.find(isTokenRoleExtension)?.allowedRoles(principal, this.roleGraph().names) ?? ceilingRoles(principal);
+    return allowed && [...allowed];
   }
 
   /** Roles the config gives at GLOBAL without an assignment row (anonymousRoles, serviceRoles). */

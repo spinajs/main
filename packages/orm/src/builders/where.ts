@@ -706,7 +706,7 @@ export class WhereBuilder<T> implements IWhereBuilder<T> {
     return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'records', fields, where }, this]));
   }
 
-  /** The text of the transaction-local session setting `setting` is `value`. */
+  /** The text of the transaction-local session setting `setting` is `value`; an unset setting has the empty text. */
   public whereSessionSetting(setting: string, value: string): this {
     return this.pushStatement(this._container.resolve<SessionSettingStatement>(SessionSettingStatement, [setting, { kind: 'equals', value }, this]));
   }

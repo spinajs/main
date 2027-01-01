@@ -25,9 +25,10 @@ function subjectKeySources(): ReadonlyMap<string, RlsSubjectKeys> {
 
 /**
  * The settings the generated row level security reads, per transaction: the principal's subject keys over
- * the domain's models, those whose denies reach it when they differ, the principal and its companions, and `spina.bypass = 'on'`
- * under SYSTEM (which only the bypass role's policy honours). Computed once per request; the queries that compute
- * them run without. A connection whose driver does not report `sessionSettings` gets none.
+ * the domain's models, those whose denies reach it when they differ, its role ceiling if it has one, the principal
+ * and its companions, and `spina.bypass = 'on'` under SYSTEM (which only the bypass role's policy honours). Computed
+ * once per request; the queries that compute them run without. A connection whose driver does not report
+ * `sessionSettings` gets none.
  */
 @Injectable(ConnectionSessionSettings)
 export class AuthzRlsSessionSettings extends ConnectionSessionSettings {
@@ -53,6 +54,7 @@ export class AuthzRlsSessionSettings extends ConnectionSessionSettings {
     const keys = new Set<string>();
     const denyKeys = new Set<string>();
     let differ = false;
+    let roles: readonly string[] | undefined;
     for (const model of authz(ormDomain()).models()) {
       const source = sources.get(model.name);
       if (source === undefined) continue;
@@ -61,8 +63,9 @@ export class AuthzRlsSessionSettings extends ConnectionSessionSettings {
       const denied = await source.denyKeys?.(model, principal);
       differ ||= denied !== undefined;
       for (const k of denied ?? own) denyKeys.add(k);
+      roles ??= await source.roles?.(model, principal);
     }
     const principals = [principal, ...(principal.companions ?? [])].map((p) => ({ type: p.type, id: p.id }));
-    return { [RLS_SETTINGS.subjectKeys]: JSON.stringify([...keys]), ...(differ ? { [RLS_SETTINGS.denySubjectKeys]: JSON.stringify([...denyKeys]) } : {}), [RLS_SETTINGS.principal]: JSON.stringify(principals), [RLS_SETTINGS.bypass]: 'off' };
+    return { [RLS_SETTINGS.subjectKeys]: JSON.stringify([...keys]), ...(differ ? { [RLS_SETTINGS.denySubjectKeys]: JSON.stringify([...denyKeys]) } : {}), ...(roles === undefined ? {} : { [RLS_SETTINGS.roleCeiling]: JSON.stringify(roles) }), [RLS_SETTINGS.principal]: JSON.stringify(principals), [RLS_SETTINGS.bypass]: 'off' };
   }
 }
