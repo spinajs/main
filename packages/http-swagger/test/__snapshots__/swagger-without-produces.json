@@ -3,7 +3,7 @@
   "info": {
     "title": "Test Pet Store API",
     "version": "2.0.0",
-    "description": "A test API for swagger generation\n\n## Policies\n\nThe following policies are applied to one or more operations. Each policy runs before the route handler and may reject the request.\n\n### <a id=\"policy-authorizedtestpolicy\"></a>`AuthorizedTestPolicy`\n\nVerifies that the caller's session is fully authorized.\nRejects unauthenticated requests with a 401.\n\n### <a id=\"policy-offhourstestpolicy\"></a>`OffHoursTestPolicy`\n\nAllows requests only outside of business hours.\nUseful for batch endpoints that should never run during peak load.\n\n### <a id=\"policy-undocumentedtestpolicy\"></a>`UndocumentedTestPolicy`\n\n_No description available — add JSDoc to the policy class._"
+    "description": "A test API for swagger generation\n\n## Policies\n\nThe following policies are applied to one or more operations. Each policy runs before the route handler and may reject the request.\n\n### <a id=\"policy-authorizedtestpolicy\"></a>`AuthorizedTestPolicy`\n\nVerifies that the caller's session is fully authorized.\nRejects unauthenticated requests with a 401.\n\n### <a id=\"policy-offhourstestpolicy\"></a>`OffHoursTestPolicy`\n\nAllows requests only outside of business hours.\nUseful for batch endpoints that should never run during peak load.\n\n### <a id=\"policy-undocumentedtestpolicy\"></a>`UndocumentedTestPolicy`\n\n_No description available — add JSDoc to the policy class._\n\n### <a id=\"policy-swaggeraccesspolicy\"></a>`SwaggerAccessPolicy`\n\nDecides who may read the API documentation.\n`http.swagger.access` picks everyone, signed-in users, or the callers a policy of the app admits."
   },
   "servers": [
     {
@@ -2801,6 +2801,7 @@
           "Swagger"
         ],
         "summary": "Returns the OpenAPI 3.0 JSON specification.",
+        "description": "**Policies applied:**\n- [`SwaggerAccessPolicy`](#policy-swaggeraccesspolicy) (controller) — Decides who may read the API documentation.",
         "responses": {
           "200": {
             "description": "OpenAPI specification document",
@@ -2812,7 +2813,10 @@
               }
             }
           }
-        }
+        },
+        "x-policies": [
+          "SwaggerAccessPolicy"
+        ]
       }
     },
     "/docs": {
@@ -2822,6 +2826,7 @@
           "Swagger"
         ],
         "summary": "Serves the Swagger UI HTML page rendered via Pug template.",
+        "description": "**Policies applied:**\n- [`SwaggerAccessPolicy`](#policy-swaggeraccesspolicy) (controller) — Decides who may read the API documentation.",
         "responses": {
           "200": {
             "description": "HTML page with Swagger UI",
@@ -2833,7 +2838,10 @@
               }
             }
           }
-        }
+        },
+        "x-policies": [
+          "SwaggerAccessPolicy"
+        ]
       }
     }
   },

@@ -5,14 +5,15 @@
 ## How it works
 
 1. **Boot.** The package config file `config/http-swagger.ts` adds the package's `controllers` folder to `system.dirs.controllers`. `@spinajs/http` loads `SwaggerController` with every other controller, under `@BasePath('docs')` and the global `http.controllers.route.prefix`. Its [`@MountWhen`](../http/03-controller-discovery.md#mounting-on-a-condition-mountwhen) condition asks `SwaggerService.IsEnabled`. When that is `false`, the controller is not mounted: it is never created, registers no route and is missing from `Controllers.Controllers`, so `/docs/` and `/docs/swagger.json` reach the app's 404 handler. This holds in manifest mode as well, but `generate:openapi` and `generate:client` read `app.manifest.json` and still list the two routes.
-2. **Spec.** `GET /docs/swagger.json` runs `SwaggerController.getSpec()`:
+2. **Guard.** `SwaggerController` carries `@Policy(SwaggerAccessPolicy)`, which applies `http.swagger.access` to both routes. The default `'public'` lets everyone in.
+3. **Spec.** `GET /docs/swagger.json` runs `SwaggerController.getSpec()`:
    - `SwaggerService.IsEnabled` turned `false` after the boot → `404` with `{ error: 'Swagger documentation is disabled' }`;
    - otherwise `SwaggerService.specFor()` returns the full document to a signed-in caller and a copy without access details to anyone else ([Who sees access details](05-policies-and-access.md#who-sees-access-details)). The document is cached or built first ([Swagger service](06-swagger-service.md)) and sent with `Json` and `Cache-Control: no-store`, so the answer is `application/json` whatever the `Accept` header says, and no shared cache hands it to another caller.
-3. **UI.** `GET /docs/` runs `SwaggerController.getUI()`:
+4. **UI.** `GET /docs/` runs `SwaggerController.getUI()`:
    - disabled → the same `404`;
    - otherwise it renders `swagger.pug` from the `__fs_swagger_views__` file provider with five locals: `title`, `cssUrl`, `bundleUrl`, `presetUrl`, `specUrl`.
-4. **Browser.** The page loads the CSS and the two Swagger UI scripts, then `/docs/static/swagger-ui-init.js`. That script calls `SwaggerUIBundle` with the URL from `data-spec-url`, `deepLinking: true` and the `StandaloneLayout`.
-5. **Static files.** `/docs/ui` serves the `swagger-ui-dist` folder; `/docs/static` serves the package's `lib/views` folder. Both are `http.Static` entries with `Enabled` following `http.swagger.enabled`, and are **not** prefixed with `http.controllers.route.prefix`.
+5. **Browser.** The page loads the CSS and the two Swagger UI scripts, then `/docs/static/swagger-ui-init.js`. That script calls `SwaggerUIBundle` with the URL from `data-spec-url`, `deepLinking: true` and the `StandaloneLayout`.
+6. **Static files.** `/docs/ui` serves the `swagger-ui-dist` folder; `/docs/static` serves the package's `lib/views` folder. Both are `http.Static` entries with `Enabled` following `http.swagger.enabled`, and are **not** prefixed with `http.controllers.route.prefix`.
 
 ```mermaid
 sequenceDiagram
@@ -36,6 +37,8 @@ sequenceDiagram
 | --- | --- | --- |
 | `GET /docs/swagger.json` | `200` | Signed-in caller: the full OpenAPI 3.0.3 document (`IOpenApiDocument`) |
 | `GET /docs/swagger.json` | `200` | Anyone else: the document without `x-authz-*` and access lines |
+| `GET /docs/swagger.json`, `GET /docs/` | `401` | `http.swagger.access` is `'authenticated'` and the caller is not signed in |
+| `GET /docs/swagger.json`, `GET /docs/` | what the policy throws, eg. `403` | The policy named in `http.swagger.access` refused the caller |
 | `GET /docs/swagger.json` | `404` | The app's not-found answer when the docs are disabled at boot; `{ "error": "Swagger documentation is disabled" }` when `IsEnabled` turned `false` later |
 | `GET /docs/swagger.json` | `500` | The build failed: one line per controller that could not be documented. `SwaggerService.buildSpec()` throws `UnexpectedServerError`, which `@spinajs/http` maps to Internal Server Error |
 | `GET /docs/` | `200` | Swagger UI HTML page |
@@ -52,6 +55,7 @@ The `HTTP_SWAGGER_CONFIGURATION_SCHEMA` schema (registered on import) checks `ht
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `http.swagger.enabled` | `boolean` | `true` | `true`, `false` | `false` registers neither route nor static folder, and `getSpec()` returns `null`. The configuration coerces `'false'`, `0` and `null` to `false`; any other value fails the boot |
+| `http.swagger.access` | `SwaggerDocsAccess` | `'public'` | `'public'`, `'authenticated'`, `{ policy: string }` | Who may read `/docs/swagger.json` and `/docs/`. `'authenticated'`: a caller whose principal is authenticated, else `401`. `{ policy: 'Name' }`: the `BasePolicy` registered with `@Injectable(BasePolicy)` under that class name decides; a name that matches none fails the boot. See [Restrict the API documentation](recipes/05-restrict-the-api-documentation.md) |
 | `http.swagger.title` | `string` | `'API Documentation'` | any | `info.title` |
 | `http.swagger.version` | `string` | `'1.0.0'` | any | `info.version` |
 | `http.swagger.description` | `string` | `''` | Markdown | `info.description`. The builder appends a Policies section to it; see [Policies and access](05-policies-and-access.md) |
@@ -104,6 +108,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `SwaggerController` | Controller loaded from `system.dirs.controllers`; resolved by `@spinajs/http` | `SwaggerController` (`@BasePath('docs')`) | none | Add your own controller under another `@BasePath` that injects `SwaggerService`; see below |
+| `SwaggerAccessPolicy` | class `SwaggerAccessPolicy`, on `SwaggerController` | `SwaggerAccessPolicy` | none | Name your own policy in `http.swagger.access` |
 | UI template | `fs` provider named `__fs_swagger_views__`, file `swagger.pug` | the package's `lib/views` | none | Declare a provider with the same name in the app config; the last entry with a name wins |
 | `SwaggerService` | class `SwaggerService`, singleton | `SwaggerService` | none | See [Swagger service](06-swagger-service.md) |
 
@@ -195,7 +200,10 @@ export class PartnerDocsController extends BaseController {
 
 ## Important behaviour
 
-- Both controller routes are public. `SwaggerController` carries a class-level `@Public(reason)` from `@spinajs/http`, so the [unguarded-routes check](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes) of `@spinajs/authz-http` skips them and `authz.http.unguardedRoutes: 'throw'` starts. The marker grants and checks nothing. A caller who is not signed in gets the document [without access details](05-policies-and-access.md#who-sees-access-details). Set `http.swagger.enabled: false` where the document must not be public.
+- Both controller routes are open to everyone by default, and a caller who is not signed in gets the document [without access details](05-policies-and-access.md#who-sees-access-details). Set `http.swagger.access` to restrict them, or `http.swagger.enabled: false` to serve no docs.
+- The routes count as guarded for `spinajs doctor` and for the [unguarded-routes check](../authz-http/10-access-metadata-and-openapi.md#unguarded-routes) of `@spinajs/authz-http`, also with `'public'`: they carry a policy.
+- `http.swagger.access` does not cover `/docs/ui` and `/docs/static`. They hold the `swagger-ui-dist` files and the page script, no application data, and by default (`http.static.order` 4.5) they are served before authentication runs.
+- The `execute()` of the named policy always decides; its `isEnabled()` is not asked. For open docs in one environment, set `http.swagger.access: 'public'` there.
 - The document is built on the first request to `swagger.json`, not at boot. With `ui.pageTitle` empty, the first `GET /docs/` builds it too.
 - Switching the docs on or off takes effect at the next start: the routes follow `SwaggerService.IsEnabled`, read once at boot by the `@MountWhen` condition of `SwaggerController`; the static folders follow the `http.swagger.enabled` key, read once when the server mounts them. A subclass that overrides `IsEnabled` hides the routes but not the static folders; set the key as well. Turning the docs off after the boot makes both routes answer `404` with the JSON body above, and the static folders keep serving until the next start.
 - `swagger-ui-dist` missing from every `node_modules` up the tree does not stop the boot. `/docs/ui` stays unmounted, and `SwaggerController` logs one warning at start (logger `http-swagger`). It says that the package was looked for in every `node_modules` folder from `<root>` upwards, names the default path, says what that disables, and gives the two fixes: install `swagger-ui-dist`, or point `ui.cssUrl`, `ui.bundleUrl` and `ui.presetUrl` at the CDN files. There is no warning when the docs are disabled, when `http.Static` has no `/docs/ui` entry, when none of those three keys points under `/docs/ui/`, or when another `/docs/ui` entry (an app's own copy of the files) has an existing folder and is not `Enabled: false`.
