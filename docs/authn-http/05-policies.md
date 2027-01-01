@@ -67,7 +67,7 @@ Six routes ask an enrolled user for the recent second factor with the key off as
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
 | `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. Needs an entry in `authn.mfa.steps`. |
-| `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
+| `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks, injected when the routes are built. An unregistered name, or a service without `required()` and `steps()`, stops the start with `InvalidOption`. |
 
 The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
 

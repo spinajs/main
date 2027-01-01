@@ -17,7 +17,7 @@ import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spin
 import type { Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnService, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -947,7 +947,7 @@ describe('AuthnMiddleware units', () => {
       };
     };
     const withService = <T extends AuthnPrincipalResolver>(r: T, svc: unknown) => {
-      Object.defineProperty(r, 'Container', { value: { resolve: async (t: unknown) => (t === AuthnService ? svc : null) } });
+      Object.defineProperty(r, 'Authn', { value: Promise.resolve(svc) });
       return r;
     };
     const ctx: AuthnContext = { now: new Date(), purpose: 'login', ip: '10.1.1.1' };
