@@ -2,7 +2,7 @@
 
 The test kit for `@spinajs/authn`. It ships in-memory fakes for the authn contracts, conformance suites for your own strategies and stores, and the behaviour rules A01 to A38 that every SpinaJS authn package runs against itself.
 
-It does **not** start an HTTP server or open a database: your test builds those and hands them to the kit through a harness. The entry `@spinajs/authn-testing/core` boots the real login service in a child container; the root entry registers nothing. The fakes are test doubles, not production implementations: `FakeAuthnService` is not the `AuthnService` of `@spinajs/authn`. The suites register mocha tests, so they run under mocha only (peer dependency `mocha >= 10`).
+It does **not** start an HTTP server or open a database: your test builds those and hands them to the kit through a harness. The entry `@spinajs/authn-testing/core` boots the real login service in a child container; the root entry registers no authn service. The fakes are test doubles, not production implementations: `FakeAuthnService` is not the `AuthnService` of `@spinajs/authn`. The suites register mocha tests, so they run under mocha only (peer dependency `mocha >= 10`).
 
 ## Install
 
