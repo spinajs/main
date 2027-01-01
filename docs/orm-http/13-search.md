@@ -7,7 +7,7 @@ One search box above a list: the request sends one text, and the list answers th
 1. `@Searchable()` on a model property adds it to `IModelDescriptor.SearchableColumns`.
 2. `@Query(SEARCH_QUERY) search?: string` reads `?search=` and answers `400` for a repeated value or a text over 200 characters (`MAX_SEARCH_LENGTH`).
 3. `readList(Model, { search })` trims the text. A blank one is no search.
-4. The count and the page then get one bracketed condition: `( LOWER(Name) LIKE ? OR LOWER(Note) LIKE ? )`, ANDed with `options.scope` and the request's filter. An `or` filter does not widen the search.
+4. The count and the page then get one bracketed condition: `( LOWER(Name) LIKE ? OR LOWER(Note) LIKE ? )`, ANDed with `options.scope` and the request's filter. An `or` filter does not widen the search. `readAggregates` takes the same `search`.
 
 ## Decorators
 
@@ -42,7 +42,8 @@ export class CustomerController extends BaseController {
   /** GET /customers?search=acme */
   @Get()
   public async list(@Query() pagination: PaginationDTO, @Query(SEARCH_QUERY) search?: string) {
-    return new Ok(await readList(Customer, { pagination, search }));
+    const page = await readList(Customer, { pagination, search });
+    return new Ok(page.rows, { Headers: [{ Name: 'X-Total-Count', Value: `${page.total}` }] });
   }
 }
 ```

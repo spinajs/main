@@ -14,9 +14,15 @@ export interface IListRequest {
   /** `{ limit, page }` or `{ limit, offset }`; a `limit` of 0 answers no rows. */
   pagination?: unknown;
   sorting?: { by?: unknown };
-  aggregate?: IAggregateRequest;
   /** Already checked against the model's includable relations (`@Include`, `readInclude`). */
   include?: string[];
+}
+
+export interface IAggregatesRequest {
+  filter?: IFilterRequest;
+  /** As {@link IListRequest.search}. */
+  search?: string;
+  aggregate: IAggregateRequest;
 }
 
 export interface IListOptions extends PageOptions {
@@ -48,8 +54,12 @@ export interface IListOptions extends PageOptions {
 
 export interface IListAnswer<T> {
   rows: T[];
+  /** Rows matching the request, before paging. */
   total: number;
-  aggregates?: Record<string, unknown>[];
+  /** Rows skipped before the first one of the page. */
+  offset: number;
+  /** The page size that was applied; 0 when the request asked for no rows. */
+  limit: number;
 }
 
 type Query = ISelectQueryBuilder<ModelBase[]>;
@@ -150,7 +160,23 @@ function wantsNoRows(pagination: unknown): boolean {
   return limit === 0 || limit === '0';
 }
 
-function buildPage(model: typeof ModelBase, query: Query, request: IListRequest, options: IListOptions, answered: ReadonlySet<string> | undefined): Query {
+/** The rows the scope, the search and the filter keep: the base of the count, the page and the aggregates. */
+function filteredQuery(model: typeof ModelBase, request: Pick<IListRequest, 'filter'>, options: Pick<IListOptions, 'scope'>, searched: ISearch | undefined): Query {
+  const query: Query = model.query();
+  applyScope(query, options.scope);
+  if (searched) {
+    // One group, so the ORs of the search reach neither the scope nor the filter.
+    query.where(function (this: IWhereBuilder<unknown>) {
+      for (const column of searched.columns) {
+        this.orWhere(Wrapper.Lower(column), 'like', LikeLiteral.contains(searched.text));
+      }
+    });
+  }
+  return query.filter(request.filter?.filters, request.filter?.op);
+}
+
+/** `query` with the answered columns, the included relations and the order of the list; paging is the caller's. */
+function sortedQuery(model: typeof ModelBase, query: Query, request: IListRequest, options: IListOptions, answered: ReadonlySet<string> | undefined): Query {
   const descriptor = model.getModelDescriptor();
   const fallback = options.fallbackSort ?? { column: descriptor.PrimaryKey[0], order: SortOrder.ASC };
   if (!fallback.column) {
@@ -161,7 +187,6 @@ function buildPage(model: typeof ModelBase, query: Query, request: IListRequest,
     throw new InvalidOption(`readList over ${descriptor.Name}: options.fallbackSort sorts by ${JSON.stringify(fallback.column)}, which options.columns does not answer`);
   }
   const sortable = [...new Set([...model.sortableColumns().filter((column) => !answered || answered.has(column)), fallback.column])];
-  const { limit, offset } = readPage(request.pagination, options);
 
   for (const column of answered ?? []) {
     query.select(column);
@@ -172,12 +197,12 @@ function buildPage(model: typeof ModelBase, query: Query, request: IListRequest,
   for (const sort of readSorting(request.sorting, sortable, fallback, options)) {
     query.order(sort.column, sort.order);
   }
-  return query.take(limit).skip(offset);
+  return query;
 }
 
 /**
- * One page of `model`, filtered, sorted and counted in SQL, with the aggregates of the same filter when asked;
- * under `options.scope` all three describe the scoped rows only.
+ * One page of `model`, filtered, searched, sorted and counted in SQL; under `options.scope` the rows and the total
+ * describe the scoped rows only.
  */
 export async function readList<M extends typeof ModelBase>(model: M, request: IListRequest = {}, options: IListOptions = {}): Promise<IListAnswer<Record<string, unknown>>> {
   // The names below are checked at run time; typed per model, the builder would take none of them.
@@ -193,24 +218,11 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
   }
 
   const searched = searchOf(descriptor, request.search, answered);
-  const filtered = (): Query => {
-    const query: Query = listed.query();
-    applyScope(query, options.scope);
-    if (searched) {
-      // One group, so the ORs of the search reach neither the scope nor the filter.
-      query.where(function (this: IWhereBuilder<unknown>) {
-        for (const column of searched.columns) {
-          this.orWhere(Wrapper.Lower(column), 'like', LikeLiteral.contains(searched.text));
-        }
-      });
-    }
-    return query.filter(request.filter?.filters, request.filter?.op);
-  };
 
   // Every statement is built before the first one runs, so a refused request runs none.
-  const count = filtered();
-  const page = wantsNoRows(request.pagination) ? undefined : buildPage(listed, filtered(), request, options, answered);
-  const aggregates = request.aggregate ? filtered().aggregate(request.aggregate, answered ? visibleAggregateColumns(listed.aggregateColumns(), answered) : undefined) : undefined;
+  const count = filteredQuery(listed, request, options, searched);
+  const window = wantsNoRows(request.pagination) ? { limit: 0, offset: 0 } : readPage(request.pagination, options);
+  const page = window.limit > 0 ? sortedQuery(listed, filteredQuery(listed, request, options, searched), request, options, answered).take(window.limit).skip(window.offset) : undefined;
 
   checkSignal(options.signal);
   const total = await count.selectCount();
@@ -224,11 +236,21 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
     rows = models.map((row): Record<string, unknown> => (request.include?.length ? row.dehydrateWithRelations() : row.dehydrate(hidden ? { omit: hidden } : undefined)));
   }
 
-  if (!aggregates || !request.aggregate) {
-    return { rows, total };
+  return { rows, total, offset: window.offset, limit: window.limit };
+}
+
+/** The aggregates of the rows the filter, the search and the scope keep, as `readAggregateRows` shapes them. */
+export async function readAggregates<M extends typeof ModelBase>(model: M, request: IAggregatesRequest, options: Pick<IListOptions, 'scope' | 'columns' | 'signal'> = {}): Promise<Record<string, unknown>[]> {
+  const listed: typeof ModelBase = model;
+  const descriptor = listed.getModelDescriptor();
+  const answered = options.columns ? answeredColumns(descriptor, options.columns) : undefined;
+  if (answered) {
+    refuseHiddenFilters(request.filter?.filters, answered);
   }
 
+  const searched = searchOf(descriptor, request.search, answered);
+  const query = filteredQuery(listed, request, options, searched).aggregate(request.aggregate, answered ? visibleAggregateColumns(listed.aggregateColumns(), answered) : undefined);
+
   checkSignal(options.signal);
-  const raw = await aggregates.asRaw<Record<string, unknown>[]>();
-  return { rows, total, aggregates: readAggregateRows(raw, request.aggregate) };
+  return readAggregateRows(await query.asRaw<Record<string, unknown>[]>(), request.aggregate);
 }
