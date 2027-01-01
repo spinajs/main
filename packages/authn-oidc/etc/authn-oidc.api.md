@@ -43,6 +43,8 @@ export interface OidcEndpoints {
     readonly authorization: string;
     readonly token: string;
     readonly userinfo: string;
+    /** What the provider sends as `iss` on its callback (RFC 9207), when it has such a name; else a callback with `iss` is refused. */
+    readonly issuer?: string;
 }
 /**
  * The flow's own parameters, which OidcStrategy sets, and max_age and acr_values, whose auth_time and acr answers nothing
