@@ -1,6 +1,7 @@
 import { FakeClock } from '@spinajs/authn-testing';
 import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
+import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
@@ -297,6 +298,18 @@ for (const kind of DB_KINDS) {
 
     it('is the MfaSecretStore that DI resolves', async () => {
       expect(await db.container.resolve(MfaSecretStore)).to.be.instanceOf(DbMfaStore);
+    });
+
+    it('gives every user of the store a subclass registered as DbMfaStore', async () => {
+      class AppMfaStore extends DbMfaStore {}
+      DI.register(AppMfaStore).as(DbMfaStore);
+      try {
+        const child = db.container.child();
+        expect(await child.resolve(MfaSecretStore)).to.be.instanceOf(AppMfaStore);
+        expect(await child.resolve(DbMfaStore)).to.be.instanceOf(AppMfaStore);
+      } finally {
+        DI.unregister(AppMfaStore);
+      }
     });
 
     it('reads and writes on the connection of the AuthnMfa model when DI builds it', async () => {

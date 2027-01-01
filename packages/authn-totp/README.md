@@ -15,9 +15,10 @@ turns it on. An app enables TOTP with:
    `DbMfaStore` as the `MfaSecretStore`. It keeps secrets and recovery codes in
    the `authn_mfa` and `authn_recovery_code` tables.
 
-The import also registers authn-orm's migrations and its other DB stores. `npx spinajs migrate-up` creates the tables; the `Orm` refuses to
-resolve until the migration is applied. Nothing is carried over from 2.x: users
-enrol again. The root entry of this package loads none of this; it uses only authn-orm's
+The import also registers authn-orm's migrations and its other DB stores.
+`npx spinajs migrate-up` creates the tables; the `Orm` refuses to resolve until
+the migration is applied. Nothing is carried over from 2.x: users enrol again.
+The root entry of this package loads none of this; it uses only authn-orm's
 side-effect-free `/identity` and `/recovery-codes` subpaths. Without step 3, or
 another registered `MfaSecretStore`, the step fails with an error naming
 `MfaSecretStore`. Tests register `MemoryMfaSecretStore` as `MfaSecretStore`.
