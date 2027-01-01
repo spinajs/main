@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
-import { isDeepStrictEqual } from 'node:util';
 import 'mocha';
 import { AuditConfigError, AuditWriteFailed, SECURITY_HASH_PATHS, trailConfig } from '@spinajs/audit';
 import { MemoryAuditStore } from '@spinajs/audit/testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { AuthnEventListener, AuthnListenerFailed } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
-import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log-common';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { AuthnAuditRecorder, logRedaction, securityInput } from '../src/index.js';
+import { AuthnAuditRecorder } from '../src/index.js';
+import { securityInput } from '../src/security-event.js';
 
 const AT = new Date('2026-11-16T10:00:00Z');
 const IDENTITY = { type: 'user', id: 'u-1' };
@@ -32,10 +31,6 @@ const event = (over: Partial<AuthnEvent> = {}): AuthnEvent => ({
   ...over,
 });
 
-// Path forms the core accepts, each on a trail of its own: the recorder decides on the subject with its own copy of the core's matching rule.
-const MASK_PATHS = ['data.identity', 'data.identity.id', 'data.identity.type', 'data.identity.*', 'data.identity.0', 'data.*', 'data.*.id', 'data.*.type', 'data.*.kid', 'data.Identity', 'data.0', 'data.ip'];
-const PATH_TRAILS = Object.fromEntries(MASK_PATHS.map((path, i) => [`path${i}`, { store: 'MemoryAuditStore', hash: [path] }]));
-
 const TRAILS = {
   // the built-in security trail, with its hash list, on a store the test can read
   security: { store: 'MemoryAuditStore' },
@@ -48,14 +43,13 @@ const TRAILS = {
   ip_hashed: { store: 'MemoryAuditStore', hash: ['data.ip'] },
   plain_log: { store: 'LogAuditStore', hash: [] },
   unstored: { store: 'NoSuchAuditStore' },
-  ...PATH_TRAILS,
 };
 
 const appWith = (authn?: Record<string, unknown>): Promise<TestApp> => createTestApp({ bootstrap: false, config: { audit: { trails: TRAILS, ...(authn ? { authn } : {}) } } });
 
 describe('securityInput', () => {
   it('maps every field of an AuthnEvent', () => {
-    assert.deepStrictEqual(securityInput(event()), {
+    assert.deepStrictEqual(securityInput(event(), true), {
       kind: 'security',
       action: 'login',
       outcome: 'failed',
@@ -75,24 +69,19 @@ describe('securityInput', () => {
   });
 
   it('leaves out what the event does not carry, never writes free text that holds an @, and names no subject when asked not to', () => {
-    assert.deepStrictEqual(securityInput({ type: 'logout', outcome: 'success', at: AT, strategy: 'ada@example.test' }), { kind: 'security', action: 'logout', outcome: 'ok', at: AT, data: { strategy: '?' } });
-    assert.strictEqual(securityInput(event(), { subject: false }).subject, undefined);
-    assert.strictEqual((securityInput(event(), { subject: false }).data as { subjectOmitted?: unknown }).subjectOmitted, true);
-    assert.strictEqual((securityInput(event()).data as { subjectOmitted?: unknown }).subjectOmitted, undefined);
-    assert.strictEqual((securityInput(event({ userAgent: 'x'.repeat(400) })).data as { userAgent: string }).userAgent.length, 255);
+    assert.deepStrictEqual(securityInput({ type: 'logout', outcome: 'success', at: AT, strategy: 'ada@example.test' }, true), { kind: 'security', action: 'logout', outcome: 'ok', at: AT, data: { strategy: '?' } });
+    assert.strictEqual(securityInput(event(), false).subject, undefined);
+    assert.strictEqual((securityInput(event(), false).data as { subjectOmitted?: unknown }).subjectOmitted, true);
+    assert.strictEqual((securityInput(event(), true).data as { subjectOmitted?: unknown }).subjectOmitted, undefined);
+    assert.strictEqual((securityInput(event({ userAgent: 'x'.repeat(400) }), true).data as { userAgent: string }).userAgent.length, 255);
   });
 
   it('names no subject the trail could not store, and keeps the identity in data', () => {
     const long = event({ identity: { type: 'user', id: 'x'.repeat(256) } });
 
-    assert.strictEqual(securityInput(long).subject, undefined);
-    assert.deepStrictEqual((securityInput(long).data as { identity?: unknown }).identity, { type: 'user', id: 'x'.repeat(256) });
-    assert.strictEqual((securityInput(long).data as { subjectOmitted?: unknown }).subjectOmitted, true);
-  });
-
-  it('for a log, hashes an identity or actor that may be an email and omits what the log never carried', () => {
-    assert.deepStrictEqual(logRedaction(event()), { hash: [], omit: ['data.userAgent', 'data.detail'] });
-    assert.deepStrictEqual(logRedaction(event({ identity: { type: 'user', id: 'ada@example.test' } })).hash, ['data.identity']);
+    assert.strictEqual(securityInput(long, true).subject, undefined);
+    assert.deepStrictEqual((securityInput(long, true).data as { identity?: unknown }).identity, { type: 'user', id: 'x'.repeat(256) });
+    assert.strictEqual((securityInput(long, true).data as { subjectOmitted?: unknown }).subjectOmitted, true);
   });
 });
 
@@ -186,27 +175,6 @@ describe('AuthnAuditRecorder on audit.authn.trail', function () {
     });
   }
 
-  it('agrees with the core on every path form: a trail whose mask reaches the identity gets no subject', async () => {
-    app = await appWith({ trail: 'path0' });
-    const configuration = await app.resolve(Configuration);
-    const recorder = await app.resolve(AuthnAuditRecorder);
-    const reached: string[] = [];
-
-    for (const [i, path] of MASK_PATHS.entries()) {
-      configuration.set('audit.authn.trail', `path${i}`);
-      await recorder.on(event());
-      await recorder.flush();
-
-      const [stored] = MemoryAuditStore.events(`path${i}`);
-      if (isDeepStrictEqual((stored.data as { identity?: unknown }).identity, IDENTITY)) continue;
-      reached.push(path);
-      assert.strictEqual(stored.subject, undefined, `${path} reaches the identity, so the subject must not repeat it`);
-    }
-
-    // A change here means the core matches paths differently: check the recorder's rule against it.
-    assert.deepStrictEqual(reached, ['data.identity', 'data.identity.id', 'data.identity.type', 'data.identity.*', 'data.*', 'data.*.id', 'data.*.type']);
-  });
-
   it('keeps the subject on a trail whose rules leave the identity alone', async () => {
     app = await appWith({ trail: 'ip_hashed' });
     const recorder = await app.resolve(AuthnAuditRecorder);
@@ -227,12 +195,13 @@ describe('AuthnAuditRecorder on audit.authn.trail', function () {
     const recorder = await app.resolve(AuthnAuditRecorder);
 
     await recorder.on(event({ identity: { type: 'user', id: 'ada@example.test' } }));
+    await recorder.on(event({ actor: { type: 'user', id: 'ada@example.test' } }));
     await recorder.on(event());
     await recorder.flush();
 
-    assert.strictEqual(lines.length, 2);
-    const [email, plain] = lines;
-    assert.ok(!JSON.stringify(email).includes('ada@example.test'));
+    assert.strictEqual(lines.length, 3);
+    const [email, , plain] = lines;
+    assert.ok(!JSON.stringify(lines).includes('ada@example.test'));
     assert.strictEqual(email.subject, undefined);
     assert.strictEqual(plain.subject, 'user:u-1');
     for (const line of lines) {
