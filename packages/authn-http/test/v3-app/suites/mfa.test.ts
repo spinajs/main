@@ -1,9 +1,10 @@
+import 'mocha';
 import { expect } from 'chai';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, step, throttle } from '../app.js';
+import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
@@ -22,7 +23,12 @@ function setForce(on: boolean): void {
   config().set('authn.mfa.policy.force', on);
 }
 
-export function mfaSuite(): void {
+describe('MFA completion of a pending session', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   beforeEach(resetRecorders);
 
   it('release gate (N8a-D8): an MFA-enrolled user never logs in with the password alone', async () => {
@@ -341,4 +347,4 @@ export function mfaSuite(): void {
     expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     expect((await c.post('/v3-app-enrol-stub')).status, 'an active session passes through Authenticated').to.eq(200);
   });
-}
+});

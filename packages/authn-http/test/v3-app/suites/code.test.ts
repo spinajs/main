@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
@@ -7,7 +8,7 @@ import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
 import { mountedRoutes } from './route-table.js';
 
-export const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
+const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
 
 type Call = { login: string; ctx: AuthnContext };
 
@@ -65,7 +66,9 @@ const ACK = { Ok: true };
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body as { principal: { id: string } };
 
 /** The routes over a recording PasswordService that offers code requests. */
-export function codeRoutesSuite(): void {
+describe('email code routes over a recording PasswordService', function () {
+  this.timeout(60000);
+
   before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppCodingPasswordService', () => fake) }));
   after(stopApp);
 
@@ -172,4 +175,4 @@ export function codeRoutesSuite(): void {
       }
     });
   });
-}
+});

@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import { isNonEmptyString } from '@spinajs/util';
 import { randomUUID } from 'node:crypto';
@@ -22,7 +23,7 @@ import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
 
-export const PASSWORD_ROUTES_V3 = ['GET /auth/password/policy', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'PATCH /user/password'];
+const PASSWORD_ROUTES_V3 = ['GET /auth/password/policy', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'PATCH /user/password'];
 
 type Call = { method: string; args: unknown[] };
 
@@ -98,7 +99,9 @@ function expectFailureBody(res: HttpResponse, retryAfter?: string): void {
 }
 
 /** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
-export function passwordRoutesSuite(): void {
+describe('password routes over a recording PasswordService', function () {
+  this.timeout(60000);
+
   before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
   after(stopApp);
 
@@ -404,4 +407,4 @@ export function passwordRoutesSuite(): void {
     expect(routes).to.include.members(PASSWORD_ROUTES_V3);
     for (const route of PASSWORD_ROUTES_V3) expect(routes.filter((r) => r === route), route).to.have.length(1);
   });
-}
+});

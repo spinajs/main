@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { PasswordService } from '@spinajs/authn/contracts';
@@ -8,7 +9,7 @@ import { Client, bind, loggedIn, seedUser, startApp, step, stopApp, tokens } fro
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { mountedRoutes } from './route-table.js';
 
-export const VERIFICATION_ROUTES_V3 = ['POST /auth/verify/request', 'POST /auth/verify'];
+const VERIFICATION_ROUTES_V3 = ['POST /auth/verify/request', 'POST /auth/verify'];
 
 type Call = { method: 'requestVerification' | 'redeemVerification'; args: unknown[] };
 
@@ -80,7 +81,9 @@ function expectInvalidSecret(res: HttpResponse): void {
 }
 
 /** The routes over a recording PasswordService that offers verification. */
-export function verificationRoutesSuite(): void {
+describe('address verification routes over a recording PasswordService', function () {
+  this.timeout(60000);
+
   before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppVerifyingPasswordService', () => fake) }));
   after(stopApp);
 
@@ -165,4 +168,4 @@ export function verificationRoutesSuite(): void {
       expect(fake.of('redeemVerification')).to.deep.eq([]);
     });
   });
-}
+});

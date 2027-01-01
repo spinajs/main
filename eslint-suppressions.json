@@ -22,16 +22,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3-app/suites/active-role.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/impersonation.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/suites/route-table.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
