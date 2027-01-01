@@ -15,7 +15,6 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, MfaSatisfied } from '../index.js';
 import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { isSessionPrincipal } from '../../policies/v3/principal.js';
 import { narrowedBySwitch } from '../../resolvers/session.js';
 import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -78,9 +77,7 @@ export class AuthnImpersonationController extends BaseController {
   @AuthnSessionRateLimit('impersonate')
   @Policy([Authenticated, MfaSatisfied])
   @OnInvalidInput(byField({ target: invalidTarget, password: uniformFailure }, unknownField))
-  public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @AuthnPrincipal() caller: Principal, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
-    // A token sent next to a session cookie.
-    if (!isSessionPrincipal(caller)) throw refused('session_required', 'impersonation needs a session');
+  public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     const target: IdentityRef = typeof body.target === 'string' ? { type: 'user', id: body.target } : { type: body.target.type, id: body.target.id };
 
     const fresh = await freshAuthOrAnswer(this._container, client, body.password);

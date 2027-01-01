@@ -20,9 +20,8 @@ import {
   registerRefusal,
   unknownKeyField,
 } from '../../keys/fields.js';
-import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { authenticatedPrincipal, isSessionPrincipal } from '../../policies/v3/principal.js';
+import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/principal.js';
 import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
@@ -39,9 +38,7 @@ import { NO_STORE } from '../responses.js';
  * the route is public for a login challenge.
  */
 function registeringSession(client: AuthnClientContext): Session {
-  const principal = authenticatedPrincipal(client);
-  if (!isSessionPrincipal(principal)) throw refused('session_required', 'this route needs a session, not a per-request credential');
-  if (principal.authn?.impersonator !== undefined) throw refused('impersonating', 'this route cannot be used while impersonating another user');
+  refuseImpersonation(authenticatedPrincipal(client));
   return activeSession(client.session, 'user');
 }
 

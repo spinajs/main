@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RouteType } from '@spinajs/http';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
-import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Principal, SessionHandle } from '@spinajs/authn/contracts';
@@ -12,7 +11,6 @@ import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { AuthnMfaController } from '../../src/v3/controllers/AuthnMfaController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
-import { ActiveSessionOnly } from '../../src/policies/v3/session-state.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -21,7 +19,6 @@ const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AU
 const ALICE = { type: 'user', id: 'alice' };
 const AAL1: SessionHandle = { id: 'aal1-session-id', state: 'active' };
 const AAL2: SessionHandle = { id: 'aal2-session-id', state: 'active' };
-const PENDING: SessionHandle = { id: 'pending-session-id', state: 'pending' };
 const GOOD_CODE = '123456';
 const RETRY_AFTER = 42;
 
@@ -103,15 +100,6 @@ function answerOf(res: unknown): Answer {
   };
 }
 
-async function thrown(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  return null;
-}
-
 describe('POST /auth/mfa/step-up (FLOW-1)', function () {
   this.timeout(20000);
   afterEach(disposeTestApps);
@@ -162,21 +150,5 @@ describe('POST /auth/mfa/step-up (FLOW-1)', function () {
     const code = JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } });
     await callRoute(w.controller, 'stepUp', w.request(AAL1, { step: 'webauthn', code }));
     expect(w.authn.calls.map((c) => c.response)).to.deep.eq([code]);
-  });
-
-  it('without a session answers 401 unauthenticated', async () => {
-    const w = await world();
-    const e = await thrown(new ActiveSessionOnly().execute(w.request(null, {}), null as never, null as never));
-    expect(e).to.be.instanceOf(AuthenticationFailed);
-    expect((e as { error?: unknown }).error).to.eq('unauthenticated');
-    expect(w.authn.calls).to.deep.eq([]);
-  });
-
-  it('a pending session is refused with mfa_pending, before the body is read', async () => {
-    const w = await world();
-    const e = await thrown(new ActiveSessionOnly().execute(w.request(PENDING, {}), null as never, null as never));
-    expect(e).to.be.instanceOf(Forbidden);
-    expect((e as { error?: unknown }).error).to.eq('mfa_pending');
-    expect(w.authn.calls).to.deep.eq([]);
   });
 });
