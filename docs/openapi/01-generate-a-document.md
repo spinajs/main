@@ -95,9 +95,10 @@ const doc = manifestToOpenApi(manifest, {
 | --- | --- |
 | `title`, `version` | Required. `info.title` and `info.version` |
 | `servers` | The `servers` array |
-| `securitySchemes` | Placed under `components.securitySchemes`. The first one becomes the document-wide `security`; operations marked anonymous or `@Public` opt out with `security: []` |
+| `securitySchemes` | Placed under `components.securitySchemes`. The first one becomes the document-wide `security`; operations marked anonymous or `@Public` opt out with `security: []`, and a [`@security` tag](02-how-the-manifest-maps.md#access-access-allowanonymous-and-public) may name any of them |
 | `security` | Overrides the document-wide requirement |
 | `basePath`, `routePrefix` | As the CLI options above |
+| `warn` | Called once for each scheme that `@security` tags name and `securitySchemes` does not declare. Not called by default |
 | `etag` | `false` when the app runs with `http.etag: false`: no `ETag` header and no 304 are documented. Default `true`; the CLI reads it from the configuration |
 | `errorSchema`, `errorSchemaId` | The `$id` of the problem+json schema (default `spinajs/http/ProblemDetails`) and its body when the manifest lacks it |
 

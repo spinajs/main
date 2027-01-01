@@ -16,7 +16,7 @@ Write the document from your own script with `manifestToOpenApi()`, so it carrie
 
 ## Steps
 
-1. Write a script, `scripts/openapi.ts`, that reads the manifest and writes the document. `title` and `version` are required. The first entry of `securitySchemes` becomes the document-wide `security`; pass `security` to say something else, here "a bearer token or an API key". Operations of `@AllowAnonymous` routes, and of `@Public` routes without `@Access`, keep `security: []`.
+1. Write a script, `scripts/openapi.ts`, that reads the manifest and writes the document. `title` and `version` are required. The first entry of `securitySchemes` becomes the document-wide `security`; pass `security` to say something else, here "a bearer token or an API key". Operations of `@AllowAnonymous` routes, and of `@Public` routes without `@Access` and without a `@security` tag, keep `security: []`.
 
 ```ts sample
 import { mkdir, writeFile } from 'node:fs/promises';

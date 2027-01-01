@@ -134,7 +134,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | `policies`, `middlewares` | The route's own. Those of the class are on the controller |
 | `access?`, `allowAnonymous?`, `public?` | `@Access` permissions, `@AllowAnonymous`, and the reason of `@Public` |
 | `idempotency?` | `{ required }` of `@Idempotent` |
-| `doc?` | `summary`, `description`, `tags`, `deprecated` and `responses` |
+| `doc?` | `summary`, `description`, `tags`, `deprecated`, `security` (the `@security` tag, `[]` for `@security []`) and `responses` |
 | `inheritedFrom?` | Id of the entry that declared the route |
 
 **`ParamEntry`** has `index`, `name` (the name in code), `kind` (`FromBody`, `FromQuery`, `FromDi`, ...), `runtimeType`, `required`, `options`, `schema` (the `$id` of an explicit schema) and `wire`. The kind `Decorated` (`DECORATED_PARAM_KIND`) marks a parameter under a decorator the compiler does not know: its type is recorded, how it binds is not.
