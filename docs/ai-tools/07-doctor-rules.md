@@ -24,7 +24,7 @@
 - For `AIT002` the first tool is the first one in `aiTools`: the tools of the dependencies come before the app's.
 - `AIT006` and `AIT007` do **not** judge a route tool: the manifest describes the route itself (`doc` and `returnType` of the route).
 - A mark the build cannot read is [AIT100](../compiler/diagnostics/AIT100.md) and has no entry, so no rule judges it.
-- `@AiTool` on a route is judged as a service tool when its controller is an abstract base, or a package's own controller outside its declared dirs: see [what the build records](06-compiler-plugin.md#important-behaviour). `@Access` on the route does not count then. Without `access` and `output` on the mark, such a tool of a package gives `AIT001` and `AIT007` in every app that installs it.
+- `@AiTool` on a route is judged as a service tool when its controller is an abstract base, or a SpinaJS package's own controller outside its `controllers` dirs: see [what the build records](06-compiler-plugin.md#important-behaviour). `@Access` on the route does not count then. Without `access` and `output` on the mark, such a tool of a package gives `AIT001` and `AIT007` in every app that installs it.
 - The rules do **not** check that a permission exists, that a tool has an input schema, or what the code of a tool does.
 
 ## Related
