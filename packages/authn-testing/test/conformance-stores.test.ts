@@ -8,16 +8,10 @@ import type { CaseOutcome } from './reference/conformance-support.js';
 import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, fakeSeedPort } from '../src/fakes/index.js';
 import { fakeStoreHarness, throttleHarness } from './reference/harness.js';
 
-const UNTRANSCRIBED = ' [pending: not transcribed yet (PENDING_TRANSCRIPTION)]';
+/** The titles a wrapper registers for the facets. */
+const titlesOf = (ids: RuleId[], facets: Facet[]) => ids.flatMap((id) => AUTHN_RULES.get(id)!.cases.filter((c) => facets.includes(c.facet)).map((c) => c.name));
 
-/** Titles the wrapper registers: each case of the facets, or one pending case for a rule still waiting for transcription. */
-const titlesOf = (ids: RuleId[], facets: Facet[]) =>
-  ids.flatMap((id) => {
-    const cases = AUTHN_RULES.get(id)!.cases;
-    return cases.length === 0 ? [`${id}${UNTRANSCRIBED}`] : cases.filter((c) => facets.includes(c.facet)).map((c) => c.name);
-  });
-
-const notGreen = (r: readonly CaseOutcome[]) => r.filter((c) => c.status === 'failed' || (c.status === 'pending' && !c.title.endsWith(UNTRANSCRIBED))).map((c) => `${c.title}: ${String(c.error)}`);
+const notGreen = (r: readonly CaseOutcome[]) => r.filter((c) => c.status !== 'passed').map((c) => `${c.title}: ${String(c.error)}`);
 
 describe('store conformance wrappers', function () {
   this.timeout(300_000);
@@ -33,8 +27,7 @@ describe('store conformance wrappers', function () {
 
   it('runSessionIssuerConformance claims its facets: a missing port fails', async () => {
     const r = await runSuite((bdd) => runSessionIssuerConformance(() => ({}), { bdd }));
-    const transcribed = r.filter((c) => !c.title.endsWith(UNTRANSCRIBED));
-    assert.ok(transcribed.length > 0 && transcribed.every((c) => c.status === 'failed'));
+    assert.ok(r.length > 0 && r.every((c) => c.status === 'failed'));
   });
 
   it('runThrottleConformance runs the claimed A05 and A06 store facets green on the reference throttle', async () => {
