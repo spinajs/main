@@ -22,7 +22,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 - **One conditional statement decides.** Single use, expiry and backoff are won by an insert that hits `UniqueViolation`
   or an `UPDATE … WHERE <old state>` and the affected row count. A read before it may only refuse early. Pinned by the
-  "exactly one of 20 parallel" tests.
+  "exactly one of 20 parallel" tests, and for nonces by the conformance suite.
 - **A lost throttle race may only throttle more.** `attempt` counts before the password check and undoes its claims in
   reverse when a later key refuses; a missed undo keeps the count.
 - **Time comes from Node** (`ctx.now`, or `Date` at call time) through `checkedMs` and `instant`, never SQL `now()`.

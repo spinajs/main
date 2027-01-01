@@ -2,25 +2,20 @@ import { FakeClock, FakeIdentityStore, MemoryPasswordCredentialStore, fakeSeedPo
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
 import { DbIdentityLinkStore } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
+chai.use(chaiAsPromised);
+const expect = chai.expect;
+
 const T0 = new Date('2026-06-01T10:00:00.000Z');
 const ALICE: IdentityRef = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
 const BOB: IdentityRef = { type: 'user', id: '5e0d7f3a-2b44-4d8e-a1c9-6f2e8b3d0c21' };
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-
-async function rejection(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  throw new Error('expected a rejection');
-}
 
 for (const kind of DB_KINDS) {
   describe(`DbIdentityLinkStore conformance (${kind})`, function () {
@@ -98,9 +93,8 @@ for (const kind of DB_KINDS) {
       const store = new DbIdentityLinkStore();
       await store.link(ALICE, { provider: 'oidc:g', subject: 'taken' });
 
-      const err = await rejection(store.link(BOB, { provider: 'oidc:g', subject: 'taken' }));
+      await expect(store.link(BOB, { provider: 'oidc:g', subject: 'taken' })).to.be.rejectedWith(ResourceDuplicated);
 
-      expect(err).to.be.instanceOf(ResourceDuplicated);
       expect((await store.find('oidc:g', 'taken'))?.identity).to.deep.eq(ALICE);
       expect(await store.list(BOB)).to.deep.eq([]);
     });
@@ -162,9 +156,9 @@ for (const kind of DB_KINDS) {
         [ALICE, { provider: 'p', subject: '' }],
       ];
       for (const [identity, external] of cases) {
-        expect(await rejection(store.link(identity, external)), JSON.stringify([identity, external]).slice(0, 80)).to.be.instanceOf(InvalidArgument);
+        await expect(store.link(identity, external), JSON.stringify([identity, external]).slice(0, 80)).to.be.rejectedWith(InvalidArgument);
       }
-      expect(await rejection(store.list({ type: 'user', id: 'i'.repeat(65) }))).to.be.instanceOf(InvalidArgument);
+      await expect(store.list({ type: 'user', id: 'i'.repeat(65) })).to.be.rejectedWith(InvalidArgument);
       expect(await rawQuery(db.driver, 'SELECT id FROM authn_identity')).to.deep.eq([]);
     });
 

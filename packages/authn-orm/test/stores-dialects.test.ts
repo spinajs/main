@@ -6,7 +6,8 @@ import '@spinajs/log';
 import { QueryContext } from '@spinajs/orm';
 import { mapMsSqlError } from '@spinajs/orm-mssql';
 import { mapMySqlError } from '@spinajs/orm-mysql';
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import 'mocha';
 
 import { createHash } from 'node:crypto';
@@ -15,6 +16,9 @@ import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbSecretStore } from '..
 import { sql } from './support/fake-drivers.js';
 import { bootFakeOrm } from './support/fake-orm.js';
 import type { FakeOrm } from './support/fake-orm.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 const ALICE: IdentityRef = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
 const NOW = new Date('2026-06-01T10:00:00.000Z');
@@ -304,13 +308,7 @@ for (const d of DIALECTS) {
       orm.driver.respond = () => {
         throw d.duplicate();
       };
-      let err: unknown;
-      try {
-        await new DbIdentityLinkStore().link(ALICE, { provider: 'p', subject: 's' });
-      } catch (e) {
-        err = e;
-      }
-      expect(err).to.be.instanceOf(ResourceDuplicated);
+      await expect(new DbIdentityLinkStore().link(ALICE, { provider: 'p', subject: 's' })).to.be.rejectedWith(ResourceDuplicated);
     });
   });
 }

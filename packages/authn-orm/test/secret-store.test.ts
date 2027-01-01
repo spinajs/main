@@ -2,7 +2,8 @@ import { FakeClock, FakeIdentityStore, MemoryPasswordCredentialStore, fakeSeedPo
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext, instantFromDb } from '@spinajs/orm';
-import { expect } from 'chai';
+import * as chai from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import { DateTime } from 'luxon';
 import 'mocha';
 
@@ -10,6 +11,9 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { AuthnSecret, DbSecretStore, parseIdentityKey } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
+
+chai.use(chaiAsPromised);
+const expect = chai.expect;
 
 const T0 = new Date('2026-06-01T10:00:00.000Z');
 const ALICE: IdentityRef = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
@@ -19,16 +23,6 @@ const KEY: IdentityRef = { type: 'key', id: KID };
 const CHALLENGE = 'key-challenge:' + 'r1d2e3f4g5h6i7j8';
 
 const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
-
-async function expectInvalid(p: Promise<unknown>): Promise<void> {
-  let err: unknown;
-  try {
-    await p;
-  } catch (e) {
-    err = e;
-  }
-  expect(err).to.be.instanceOf(InvalidArgument);
-}
 
 interface SecretRowText {
   id: string;
@@ -226,8 +220,8 @@ for (const kind of DB_KINDS) {
 
     it('refuses an empty value and one past the redeem bound', async () => {
       const store = new DbSecretStore();
-      await expectInvalid(store.issue(ALICE, 'email-code', 600, ''));
-      await expectInvalid(store.issue(ALICE, 'email-code', 600, 'x'.repeat(1025)));
+      await expect(store.issue(ALICE, 'email-code', 600, '')).to.be.rejectedWith(InvalidArgument);
+      await expect(store.issue(ALICE, 'email-code', 600, 'x'.repeat(1025))).to.be.rejectedWith(InvalidArgument);
       expect(await secretRows(db)).to.have.length(0);
     });
 
@@ -243,20 +237,20 @@ for (const kind of DB_KINDS) {
       const store = new DbSecretStore();
       const longId: IdentityRef = { type: 'user', id: 'x'.repeat(96) };
       expect(`user:${longId.id}`).to.have.length(101);
-      await expectInvalid(store.issue(ALICE, 'p'.repeat(33), 60));
-      await expectInvalid(store.issue(longId, 'reset', 60));
-      await expectInvalid(store.redeem(ALICE, 'p'.repeat(33), 'x'));
-      await expectInvalid(store.redeem(longId, 'reset', 'x'));
-      await expectInvalid(store.issue({ type: '', id: 'a' }, 'reset', 60));
-      await expectInvalid(store.issue({ type: 'a:b', id: 'a' }, 'reset', 60));
-      await expectInvalid(store.issue(ALICE, '', 60));
+      await expect(store.issue(ALICE, 'p'.repeat(33), 60)).to.be.rejectedWith(InvalidArgument);
+      await expect(store.issue(longId, 'reset', 60)).to.be.rejectedWith(InvalidArgument);
+      await expect(store.redeem(ALICE, 'p'.repeat(33), 'x')).to.be.rejectedWith(InvalidArgument);
+      await expect(store.redeem(longId, 'reset', 'x')).to.be.rejectedWith(InvalidArgument);
+      await expect(store.issue({ type: '', id: 'a' }, 'reset', 60)).to.be.rejectedWith(InvalidArgument);
+      await expect(store.issue({ type: 'a:b', id: 'a' }, 'reset', 60)).to.be.rejectedWith(InvalidArgument);
+      await expect(store.issue(ALICE, '', 60)).to.be.rejectedWith(InvalidArgument);
       expect(await secretRows(db)).to.deep.eq([]);
     });
 
     it('throws InvalidArgument on a ttl that is not a positive number', async () => {
       const store = new DbSecretStore();
       for (const ttl of [0, -1, NaN, Infinity, '60' as unknown as number]) {
-        await expectInvalid(store.issue(ALICE, 'reset', ttl));
+        await expect(store.issue(ALICE, 'reset', ttl)).to.be.rejectedWith(InvalidArgument);
       }
     });
 
