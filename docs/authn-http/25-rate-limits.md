@@ -48,7 +48,7 @@ No limit ships on `POST /auth/tokens/revoke` (its IP throttle already counts eve
   on its own pending session, not on the address, so users who passed their password do not spend the anonymous
   budget of a shared address. The key is an HMAC of the session id under `http.cookie.secret`, domain separated, so
   the throttle store (possibly shared) holds neither the id nor the session store's own key; without a secret the
-  request counts on the address.
+  request counts on the address. The step-up challenge of an active session counts on the address too.
 - Each pending session has its own 30 a minute. A client that holds the password of an account with a passkey step
   can open one pending session per successful login (itself 30 a minute per address), so one address can ask for up
   to about 900 such challenges a minute. A coarse `http.throttle` rule on `/auth` caps the address as a whole.

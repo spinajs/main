@@ -13,7 +13,7 @@ Once a user has a confirmed enrolment, a password login stops at a pending sessi
 7. `MfaKeyRing.decrypt` decrypts the secret with the key whose id the row stores. A row that does not decrypt throws `UnexpectedServerError`, never a wrong-code answer.
 8. `otpauth` validates the code against the current time step and `window` steps on each side. A match gives its time step: the current counter plus the match offset.
 9. **Replay check.** `MfaSecretStore.acceptStep(identity, 'totp', timeStep)` stores the time step when it is above the last accepted one. It returns `false` for that step and every older one, so `verify` returns `false`.
-10. **Upgrade.** On `true`, `completeMfa` checks that the account is still active, calls `SessionIssuer.elevate` with `{ assurance: 'aal2', mfa: ['totp'] }` (new session id, same data), resets the `mfa` throttle keys and publishes `mfa.verify` and `login` events.
+10. **Upgrade.** On `true`, `completeMfa` checks that the account is still active, calls `SessionIssuer.elevate` with `{ assurance: 'aal2', mfa: ['totp'], mfaAt: ctx.now }` (new session id, same data), resets the `mfa` throttle keys and publishes `mfa.verify` and `login` events.
 11. A wrong code, a spent time step or a step error fails with `invalid_credentials`, keeps the throttle count and leaves the session pending.
 
 ```mermaid
@@ -41,7 +41,7 @@ sequenceDiagram
   T->>M: acceptStep(identity, 'totp', timeStep)
   M-->>T: true (first use of this time step)
   T-->>A: true
-  A->>I: elevate(pending, { assurance: 'aal2', mfa: ['totp'] })
+  A->>I: elevate(pending, { assurance: 'aal2', mfa: ['totp'], mfaAt: ctx.now })
   A-->>C: success, new session id
 ```
 

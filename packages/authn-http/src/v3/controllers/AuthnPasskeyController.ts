@@ -7,12 +7,13 @@ import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, Ses
 import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
-import { AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
+import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { keyManager } from '../../keys/fields.js';
-import { notFound } from '../../policies/v3/errors.js';
+import { notFound, refused } from '../../policies/v3/errors.js';
 import { serviceRegistered } from '../../policies/v3/groups.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
+import { assertRequiredMfa, freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
+import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
@@ -21,9 +22,10 @@ import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
 import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
-import { completeLogin, contextOf } from '../routes.js';
+import { completeLogin, contextOf, secondSteps } from '../routes.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
+const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
 const invalidName = invalid('invalid_name', `name must be 1 to ${PASSKEY_NAME_CAP} characters without control characters`);
 
 /**
@@ -42,6 +44,9 @@ const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.chall
 
 const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
 
+/** The method of a passkey login and the name of its MFA step. */
+const PASSKEY_FACTOR = 'webauthn';
+
 const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found', message: 'No such passkey' }, { Headers: [NO_STORE] });
 
 /**
@@ -49,7 +54,8 @@ const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found
  * one is registered and a strategy takes `webauthn` credentials (`PasskeyRoutesOn`). The `/user/passkeys` routes act on
  * the caller's own session: a token or key caller gets 403 `session_required`, an impersonation 403 `impersonating`, an
  * anonymous caller or a pending session 401. Registration needs fresh auth: a login within authn.freshAuth.maxAgeSeconds
- * or the account password in `reauthPassword`. Every answer carries no-store.
+ * or the account password in `reauthPassword`. Registration and removal also need a second factor within that age from a
+ * caller enrolled in an MFA step: 403 `fresh_mfa_required`. Every answer carries no-store.
  *
  * Login is two calls: POST /auth/passkeys/challenge answers `{ challengeId, options }` for
  * navigator.credentials.get(), and POST /auth/passkeys/login takes `{ challengeId, response }`. A passkey with user
@@ -75,36 +81,43 @@ export class AuthnPasskeyController extends BaseController {
 
   /**
    * Passkey challenge
-   * Anonymous: assertion options for any discoverable credential. With a pending session, a challenge for the WebAuthn
-   * MFA step that allows only that identity's credentials; its answer goes to POST /auth/mfa/verify as the step code.
-   * Answers `{ challengeId, options }`. An anonymous caller counts in the `login` throttle on its ip: 429 with Retry-After
+   * Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active
+   * session. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the
+   * credentials of the session's own identity and logs nobody in; its answer goes as the step code to POST
+   * /auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session). A session that began with a passkey
+   * gets none: its second factor is another one, or it signs in with the passkey again.
+   * Answers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After
    * when refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.
    * @returns {AuthnPasskeyCeremony} The challenge and the options for navigator.credentials.get()
+   * @response 400 {AuthnError} invalid_purpose
+   * @response 401 {AuthnUnauthorized} `mfa` without a session
+   * @response 403 {AuthnError} impersonating: `mfa` during an impersonation; same_factor: the session signed in with a passkey
    * @security []
    */
   @Post('auth/passkeys/challenge')
   @AuthnRateLimit('passkeysChallenge', passkeyChallengeThrottled, pendingSessionKey)
   @BotCheck('passkey_challenge')
-  public async challenge(@ClientContext() client: AuthnClientContext) {
+  @OnInvalidInput(invalidPurpose)
+  public async challenge(@Body() body: AuthnPasskeyChallengeBody, @ClientContext() client: AuthnClientContext) {
     const passkeys = await this.passkeys();
-    const session = client.session;
-    if (session?.handle.state === 'pending') return ceremonyAnswer(await passkeys.challenge(contextOf(client, 'login', session.handle), session.identity));
-
-    const ctx = contextOf(client, 'login');
-    const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const mfa = (body as AuthnPasskeyChallengeBody | null)?.purpose === 'mfa' || client.session?.handle.state === 'pending';
+    const session = mfa ? ownSession(client.session) : undefined;
+    if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
+    const ctx = contextOf(client, 'login', session?.handle);
+    const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
     if (ip) {
       const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);
     }
     try {
-      const ceremony = await passkeys.challenge(ctx);
+      const ceremony = await passkeys.challenge(ctx, session?.identity);
       this.storeFullLogged = false;
       return ceremonyAnswer(ceremony);
     } catch (err) {
       if (!(err instanceof PasskeyChallengesFull)) throw err;
       if (!this.storeFullLogged) {
         this.storeFullLogged = true;
-        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); anonymous challenges are refused until rows expire');
+        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); challenges are refused until rows expire');
       }
       return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
     }
@@ -132,6 +145,7 @@ export class AuthnPasskeyController extends BaseController {
    * Body `{ reauthPassword? }`. Answers `{ challengeId, options }` for navigator.credentials.create(): a discoverable
    * credential bound to the caller, the caller's passkeys excluded.
    * @returns {AuthnPasskeyCeremony} The challenge and the options for navigator.credentials.create()
+   * @response 403 {AuthnError} fresh_mfa_required, fresh_auth_required, session_required or impersonating
    * @security cookieAuth
    */
   @Post('user/passkeys/options')
@@ -140,6 +154,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async options(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
     const session = keyManager(client);
+    await assertRequiredMfa(this.Container, session);
     const fresh = await freshAuthOrAnswer(this.Container, client, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     return ceremonyAnswer(await (await this.passkeys()).registrationOptions(session.identity, contextOf(client, 'request', session.handle)));
@@ -154,7 +169,7 @@ export class AuthnPasskeyController extends BaseController {
    * before fresh auth.
    * @returns {AuthnPasskeyEntry} The registered passkey
    * @response 400 {AuthnError} invalid_response, invalid_name or invalid_field
-   * @response 403 {AuthnError} action_refused (with `code`) when an `authn.passkey.register` hook refuses
+   * @response 403 {AuthnError} fresh_mfa_required, fresh_auth_required, session_required, impersonating or action_refused (with `code`) when an `authn.passkey.register` hook refuses
    * @response 409 {AuthnError} passkey_taken
    * @security cookieAuth
    */
@@ -164,6 +179,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, challengeId: invalidResponse, response: invalidResponse, name: invalidName }, unknownField))
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ClientContext() client: AuthnClientContext) {
     const session = keyManager(client);
+    await assertRequiredMfa(this.Container, session);
     const fresh = await freshAuthOrAnswer(this.Container, client, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const { challengeId, response, name } = body;
@@ -195,8 +211,9 @@ export class AuthnPasskeyController extends BaseController {
   /**
    * Delete an own passkey
    * 404 `passkey_not_found` for any id that is not a passkey of the caller, whoever holds it; 403 `action_refused` with
-   * `code` when an `authn.passkey.revoke` hook refuses.
-   * @response 403 {AuthnError} action_refused (with `code`) when an `authn.passkey.revoke` hook refuses
+   * `code` when an `authn.passkey.revoke` hook refuses; 403 `fresh_mfa_required` for a caller enrolled in an MFA step without
+   * a recent second factor.
+   * @response 403 {AuthnError} fresh_mfa_required, session_required, impersonating or action_refused (with `code`) when an `authn.passkey.revoke` hook refuses
    * @response 404 {AuthnError} passkey_not_found
    * @security cookieAuth
    */
@@ -205,6 +222,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(passkeyNotFound)
   public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ClientContext() client: AuthnClientContext) {
     const session = keyManager(client);
+    await assertRequiredMfa(this.Container, session);
     let removed: boolean;
     try {
       removed = await (await this.passkeys()).remove(session.identity, id, contextOf(client, 'request', session.handle));
