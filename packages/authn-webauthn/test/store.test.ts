@@ -198,6 +198,13 @@ for (const kind of KINDS)
         assert.strictEqual(await store.take(c.id, new Date(START.getTime() + 301_000)), null);
       });
 
+      it('take at a time that is no date gives nothing and uses the challenge up', async () => {
+        const c = challenge();
+        await store.put(c);
+        assert.strictEqual(await store.take(c.id, new Date(NaN)), null);
+        assert.strictEqual(await store.take(c.id, START), null);
+      });
+
       it('refuses a put at the row cap and frees a slot when a challenge is taken', async () => {
         const now = new Date();
         const expiresAt = new Date(now.getTime() + 300_000);
