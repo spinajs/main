@@ -13,7 +13,7 @@ const ALL_TAG = `${AUTHN_TAG_PREFIX}all`;
  */
 export function credentialBusTags(change: CredentialChange): string[] {
   if (change.kind === 'all') return [ALL_TAG];
-  return credentialChangeTags(change).map((tag) => AUTHN_TAG_PREFIX + tag);
+  return credentialChangeTags(change);
 }
 
 /** The change a tag of credentialBusTags carries; undefined for any other tag. */
@@ -25,7 +25,7 @@ export function readCredentialBusTag(tag: string): CredentialChange | undefined 
   if (at < 0) return undefined;
   const kind = body.slice(0, at);
   const rest = body.slice(at + 1);
-  // The inverse of credentialTag and identityTag of @spinajs/authn/bus; tags.test pins the round trip.
+  // The inverse of credentialTag and identityTag of @spinajs/authn/contracts; tags.test pins the round trip.
   if (kind === 'token' || kind === 'key') return rest === '' ? undefined : { kind, id: rest };
   if (kind !== 'identity') return undefined;
   const identity = parsePrincipalKey(rest);

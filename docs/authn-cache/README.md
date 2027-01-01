@@ -1,5 +1,7 @@
 # `@spinajs/authn-cache`
 
+**Do not install this package.** The token and key caches use the message bus themselves: see [Credential changes on every process](../authn/16-credential-changes.md). Nothing in SpinaJS publishes on the bus of this page any more.
+
 Carries authentication credential changes between processes on the [message bus](../message-bus/README.md). A token or key revoked on one process, or an identity whose tokens were ended (a password reset, a deactivation, a deletion, a ban), is evicted from the credential caches of every process the message bus reaches.
 
 The credential caches do not move: each process keeps its own ([validation cache](../authn-token/01-token-service.md#validation-cache), [key cache](../authn-keys/02-key-registry.md#key-cache)). This package changes only how a change reaches the other processes. Sessions are not cached, so they need nothing from it.

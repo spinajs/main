@@ -27,6 +27,8 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 - **`OrmKeyStore.get` compares the `kid` again after the query**, because MySQL ignores case by default.
 - **Announce a change through `store.afterCommit`.** Published inside a caller's transaction, other caches read the old
   row again (`key-revoke-after-commit.test.ts`). A store with transactions must override `afterCommit`.
+- **`CachedKeyStore` evicts a revoked key itself**, before the bus is asked: that waits for its members first, and
+  rejects once it is disposed.
 - **Every eviction in `CachedKeyStore` also raises `epoch`**, or a read that began before a revoke stores the old key.
   Unknown kids stay out of the cache ("finds a key registered right after a lookup missed it").
 - **The key cache is an `LruTtlCache`, not `cache()`.** The store of a named cache is set by configuration and may be
