@@ -16,7 +16,10 @@ import { IAggregateMeasure, IAggregateRequest } from './interfaces.js';
 export class PaginationDTO {
   // Optional: neither field is `required` in the schema above, so a client may
   // send `{ page: 2 }` (or nothing at all) and the field stays undefined.
+  // The compiler reads `@minimum`, not `@Schema`: pages start at 0 for a generated client.
+  /** @minimum 0 */
   public limit?: number;
+  /** @minimum 0 */
   public page?: number;
 
   constructor(data: Partial<PaginationDTO>) {
