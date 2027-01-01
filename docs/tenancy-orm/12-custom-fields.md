@@ -44,6 +44,7 @@ Import it before the application boots, and also in a file of your `system.dirs.
 - A new key, a new type and a removal reach the stored values of the current tenant only.
 - A marked model whose metadata model is not a tenant model is refused with `InvalidOperation`: a field that one tenant renames or removes would change the values of every tenant. One such model stops the custom fields of all models. The error comes at the first use of custom fields, not at the boot, because the first `migrate-up` has no tables to read.
 - The owner model can be shared by the tenants. Each tenant then has its own values, and its own other metadata, for the same row.
+- `insert()` of a new row of such a shared model, a user for example, fails with `TenantRequired` outside a tenant scope, as at sign-up: it reads the definitions for required fields and defaults, which belong to a tenant. Run the insert inside the tenant the row is created for, which checks and stores the fields of that tenant only, or do not mark the model.
 - [Export and deletion](08-export-and-delete.md) of a tenant include its definitions and its values.
 
 ## The migration

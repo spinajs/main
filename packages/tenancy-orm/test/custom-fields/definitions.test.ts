@@ -48,7 +48,7 @@ describe('custom fields inside tenants', function () {
   beforeEach(async () => {
     await clear();
     const person = new TcPerson({ Name: 'ann' });
-    await person.insert();
+    await inTenant('t1', () => person.insert());
     for (const tenant of TENANTS) {
       await inTenant(tenant, async () => {
         for (const entity of ['tc_customers', 'tc_people']) await definitions.define(entity, color(tenant));
