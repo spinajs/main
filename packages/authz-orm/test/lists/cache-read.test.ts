@@ -170,7 +170,7 @@ describe('.accessible() describes what its filter read', function () {
       await as(alice, () => query);
       return readOf(query);
     };
-    expect(await run()).to.deep.equal({ kind: 'uncached', reason: 'the changes of authz domain root do not reach the cache: its ChangeBus is not TagBusChangeBus' });
+    expect(await run()).to.deep.equal({ kind: 'uncached', reason: 'the changes of authz domain root do not reach the cache: its ChangeBus is not MessageBusChangeBus' });
 
     dropTags();
     dropTags = () => undefined;

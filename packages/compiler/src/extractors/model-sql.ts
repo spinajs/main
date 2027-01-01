@@ -3,6 +3,7 @@ import type { ColumnFamily, ColumnSqlSpec, ModelIndex, ModelRelation } from '@sp
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, identifierName, literalValue, propertyInitializer, type DecoratorInfo } from '../decorators.js';
 import type { ModelMember } from '../model-members.js';
+import { isPlainObject, omitUndefined } from '@spinajs/util';
 
 const DECORATOR_FAMILIES = new Map<string, ColumnFamily>([
   ['Json', 'json'],
@@ -43,9 +44,8 @@ function stringValue(expr: ts.Expression | undefined, ctx: ExtractorContext): st
 
 function explicitSpec(decorator: DecoratorInfo, ctx: ExtractorContext): Partial<ColumnSqlSpec> {
   const value = decorator.args[0] ? literalValue(decorator.args[0], ctx) : undefined;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const raw = value as Record<string, unknown>;
-  return Object.fromEntries(SPEC_KEYS.filter((k) => raw[k] !== undefined).map((k) => [k, raw[k]]));
+  if (!isPlainObject(value)) return {};
+  return Object.fromEntries(SPEC_KEYS.filter((k) => value[k] !== undefined).map((k) => [k, value[k]]));
 }
 
 function keyGeneration(member: ModelMember, ctx: ExtractorContext): string | undefined {
@@ -69,17 +69,15 @@ export function columnSqlSpec(member: ModelMember, ctx: ExtractorContext): Colum
 
 type RelationKeys = Pick<ModelRelation, 'foreignKey' | 'primaryKey' | 'junction'>;
 
-const defined = (keys: RelationKeys): RelationKeys => Object.fromEntries(Object.entries(keys).filter(([, v]) => v !== undefined));
-
 /** The join columns as `orm/src/decorators.ts` defaults them; a key that defaults to a primary key is left out (see `ModelRelation`). */
 export function relationKeys(rel: DecoratorInfo, member: string, owner: string, target: string, ctx: ExtractorContext): RelationKeys {
   if (rel.name === 'HasMany') {
     const options = rel.args[1];
-    return defined({ foreignKey: stringValue(propertyInitializer(options, 'foreignKey'), ctx) ?? `${owner.toLowerCase()}_id`, primaryKey: stringValue(propertyInitializer(options, 'primaryKey'), ctx) });
+    return omitUndefined({ foreignKey: stringValue(propertyInitializer(options, 'foreignKey'), ctx) ?? `${owner.toLowerCase()}_id`, primaryKey: stringValue(propertyInitializer(options, 'primaryKey'), ctx) });
   }
   if (rel.name === 'HasManyToMany') {
     const options = rel.args[2];
-    return defined({
+    return omitUndefined({
       foreignKey: stringValue(propertyInitializer(options, 'targetModelPKey'), ctx),
       primaryKey: stringValue(propertyInitializer(options, 'sourceModelPKey'), ctx),
       junction: {
@@ -89,8 +87,8 @@ export function relationKeys(rel: DecoratorInfo, member: string, owner: string, 
       },
     });
   }
-  // BelongsTo and ForwardBelongsTo take (target, foreignKey?, primaryKey?).
-  return defined({ foreignKey: stringValue(rel.args[1], ctx) ?? `${member.toLowerCase()}_id`, primaryKey: stringValue(rel.args[2], ctx) });
+  // BelongsTo takes (target, foreignKey?, primaryKey?).
+  return omitUndefined({ foreignKey: stringValue(rel.args[1], ctx) ?? `${member.toLowerCase()}_id`, primaryKey: stringValue(rel.args[2], ctx) });
 }
 
 export function modelIndexes(node: ts.ClassDeclaration, ctx: ExtractorContext): ModelIndex[] {

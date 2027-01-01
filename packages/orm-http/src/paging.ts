@@ -1,6 +1,6 @@
 import { ColumnName, SortOrder } from '@spinajs/orm';
-import { InvalidArgument } from '@spinajs/exceptions';
 import type { Sort } from './decorators.js';
+import { throwInvalidArgument } from './invalid.js';
 
 export interface Page {
   limit: number;
@@ -31,10 +31,6 @@ export interface SortOptions {
   /** Default throws `InvalidArgument` with the field name. */
   invalid?: InvalidInput;
 }
-
-const throwInvalidArgument: InvalidInput = (field, message) => {
-  throw new InvalidArgument(message, field);
-};
 
 const describe = (v: unknown): string => (typeof v === 'string' ? JSON.stringify(v) : String(v));
 

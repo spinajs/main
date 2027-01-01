@@ -6,6 +6,7 @@ import { DI, Injectable } from '@spinajs/di';
 import { SchedulerLifecycleListener } from '@spinajs/scheduler';
 import type { SchedulerLifecycleEvent } from '@spinajs/scheduler';
 
+import type { AuditSchedulerConfig } from './rules.js';
 import { lifecycleEvent, runRules } from './run-rules.js';
 
 // Resolved on every call, never cached: see packages/log/src/context.ts.
@@ -14,8 +15,8 @@ const requestStore = (): AsyncLocalStorage<Record<string, unknown>> => DI.resolv
 /** Records the run events `audit.scheduler.runs` selects as `action` events with the schedule as their subject. */
 @Injectable(SchedulerLifecycleListener)
 export class SchedulerAuditRunRecorder extends SchedulerLifecycleListener {
-  @Config('audit.scheduler', { defaultValue: {} })
-  protected Section!: unknown;
+  @Config('audit.scheduler')
+  protected Section!: AuditSchedulerConfig;
 
   public async on(event: SchedulerLifecycleEvent): Promise<void> {
     const rules = runRules(this.Section);

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { DI } from '@spinajs/di';
 import { fs, fsService } from '../src/index.js';
-import { sleep } from '@spinajs/threading';
+import { sleep } from '@spinajs/util';
 import type { TestApp } from '@spinajs/testing';
 
 async function tmp() {

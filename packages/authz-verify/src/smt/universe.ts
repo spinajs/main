@@ -1,5 +1,6 @@
 import { GLOBAL_OBJECT, GLOBAL_TYPE, parseSubjectTypeRef } from '@spinajs/authz-ir';
 import type { ObjectRef, PolicyIR, RelationDef, Rewrite, TypeName } from '@spinajs/authz-ir';
+import { isPlainObject } from '@spinajs/util';
 
 import { ANY_PRINCIPAL_TYPE } from '../witness.js';
 
@@ -38,8 +39,6 @@ function admitsAnyone(r: Rewrite): boolean {
   return false;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** Every path a caveat compares (attributes and refs), each with the string literals it is compared with. */
 function comparisons(ir: PolicyIR): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
@@ -49,11 +48,11 @@ function comparisons(ir: PolicyIR): Map<string, Set<string>> {
     out.set(path, seen);
   };
   const walk = (c: unknown): void => {
-    if (!isRecord(c)) return;
+    if (!isPlainObject(c)) return;
     if (typeof c.attr === 'string') {
       for (const [op, v] of Object.entries(c)) {
         if (op === 'attr') continue;
-        if (isRecord(v) && typeof v.ref === 'string') {
+        if (isPlainObject(v) && typeof v.ref === 'string') {
           note(c.attr, []);
           note(v.ref, []);
         } else note(c.attr, Array.isArray(v) ? v : [v]);

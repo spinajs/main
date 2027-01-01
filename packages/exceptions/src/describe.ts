@@ -29,17 +29,23 @@ export function errorClassOf(err: unknown): string {
   }, 'Error');
 }
 
-/**
- * The message of an Error, a string as is, a primitive through `String()`. Any other object gives its
- * `Object.prototype.toString` tag (`[object Object]`), so its contents never reach a log.
- */
-export function errorMessage(err: unknown): string {
-  return safely(() => {
+const ownMessage = (err: unknown): string =>
+  safely(() => {
     if (isError(err)) return typeof err.message === 'string' ? err.message : '';
     if (typeof err === 'string') return err;
     if (err === null || (typeof err !== 'object' && typeof err !== 'function')) return String(err);
     return Object.prototype.toString.call(err) as string;
   }, 'unprintable error');
+
+/**
+ * The message of an Error, a string as is, a primitive through `String()`. Any other object gives its
+ * `Object.prototype.toString` tag (`[object Object]`), so its contents never reach a log. An `AggregateError` without
+ * a message gives those of its errors: that is how Node reports a refused connection to a name with several addresses.
+ */
+export function errorMessage(err: unknown): string {
+  const message = ownMessage(err);
+  if (message !== '') return message;
+  return safely(() => (err instanceof AggregateError ? err.errors.map(ownMessage).filter((m) => m !== '').join('; ') : message), message);
 }
 
 /** {@link errorMessage}, prefixed by {@link errorClassOf} for an Error unless `withClass` is `false`. */
@@ -73,4 +79,33 @@ export function isErrorOf<T extends Error>(err: unknown, errorClass: abstract ne
     }
     return false;
   }, false);
+}
+
+/** The `code` of a thrown value when it is a string ( a Node system error's `ENOTFOUND`, say ), otherwise `undefined`. */
+export function errorCode(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const code = safely<unknown>(() => Reflect.get(err, 'code'), undefined);
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * Whether `test` accepts `err` or an error that it wraps, along `inner` / `cause`, five errors at most. Drivers and
+ * services wrap the error that holds the code, so a look at the caught error alone misses it.
+ */
+export function someCause(err: unknown, test: (err: Record<string, unknown>) => boolean): boolean {
+  return safely(() => {
+    let current = err;
+    for (let depth = 0; typeof current === 'object' && current !== null && depth < 5; depth++) {
+      const link = current as Record<string, unknown>;
+      if (test(link)) return true;
+      current = link.inner ?? link.cause;
+    }
+    return false;
+  }, false);
+}
+
+/** The crash contract of the durable fault model: an error with `crash: true` stands for a dead process, which writes and settles nothing. */
+export function isCrash(err: unknown): err is { readonly crash: true } {
+  if ((typeof err !== 'object' && typeof err !== 'function') || err === null) return false;
+  return safely(() => Reflect.get(err, 'crash') === true, false);
 }

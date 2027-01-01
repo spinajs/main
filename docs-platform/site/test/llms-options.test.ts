@@ -12,7 +12,7 @@ describe('packageSets', () => {
     expect(sets).toEqual([
       { label: 'cli', paths: ['cli'] },
       { label: 'di', paths: ['di', 'di/01-a', 'di/02-b'], description: 'Container' },
-      { label: 'general', paths: ['index'] },
+      { label: 'general', paths: ['docs'] },
     ]);
   });
 

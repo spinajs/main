@@ -14,7 +14,7 @@ The `Factory<T>` type is `(container: IContainer, ...args: any[]) => T`.
 | --- | --- | --- |
 | `resolve(key)` | The resolving container | No; called on every resolve |
 | `@Inject(key)` / `@Autoinject()` | The container building the dependent object | No |
-| `Array.ofType(key)` | The resolving container | No; and the result is **left out** of the array |
+| `Array.ofType(key)` | The container that owns the list; the resolving one when the list holds a `@PerChildInstance()` class | No; and the result is **left out** of the array, unless the list is resolved [for a context](06-multiple-implementations.md#registrations-for-a-context) |
 | `Array.chainOf(key)` | The container that registered the factory | Included in the result |
 | `resolveNamed(key, name)` | The resolving container | No |
 

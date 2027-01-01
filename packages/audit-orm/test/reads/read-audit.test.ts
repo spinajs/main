@@ -888,13 +888,14 @@ describe('read auditing', function () {
 
     it('fails the select when its record cannot join a transaction and waits past audit.confirmTimeoutMs', async () => {
       const config = DI.get(Configuration);
+      const before = config?.get<number>('audit.confirmTimeoutMs');
       config?.set('audit.confirmTimeoutMs', 1500);
       registerAuditReads(DoctorWard, { trail: 'held', mode: 'query' });
       const held = db.driver('wedge').transaction(() => pause(3000));
       try {
         await expect(DoctorWard.all()).to.be.rejectedWith(AuditWriteFailed);
       } finally {
-        config?.set('audit.confirmTimeoutMs', undefined);
+        config?.set('audit.confirmTimeoutMs', before);
         await held;
       }
     });

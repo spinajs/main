@@ -81,7 +81,9 @@ curl -si -H 'authorization: Bearer <token>' -H 'if-none-match: W/"1f4-..."' loca
   tags keep their versions and `ttl` has not ended, a matching tag gets 304 through the reply pipeline, so the
   `onAfter` hooks of middlewares entered before it (a `CacheControl`) still set their headers.
 - No match, nothing kept (a restart, another replica, after `ttl`), or `Cache-Control: no-cache` on the request: the
-  action runs, Express answers 304 itself when the bytes did not change, and the new `ETag` is kept.
+  action runs and the `ETag` is kept. Express then answers 304 itself when the client's `ETag` names the new reply, but
+  a `no-cache` request always gets the full reply. A kept `ETag` that the run contradicts is dropped first; the next
+  run keeps the new one.
 - The same body has the same `ETag` on every replica and after a restart: once the action has run there again, the
   client's `ETag` matches.
 
@@ -89,10 +91,9 @@ Details: [Tags and validators](../01-tags-and-validators.md).
 
 ## Variations
 
-- **Keep the body too.** Without `store` (the default `'body'`), the route stores its reply and the validator still
-  runs in front of it: a client with the current `ETag` gets 304 without the stored body being read. On a route with a
-  middleware that has an `onAfter` hook (`CacheControl`, a field filter), the stored body is replayed through those
-  hooks and Express answers the 304 from it, still without running the action.
+- **Keep the body too.** Without `store` (the default `'body'`), the route stores its reply: a client with the current
+  `ETag` gets 304 from it and any other client the stored body, both without running the action. Every hit reads the
+  stored body, also for a 304.
 - **Shared reports.** `scope: 'shared'` with `sharedBecause` keeps one `ETag` for every caller, under the rules of
   [Share one cached reply between callers](02-share-one-reply-between-callers.md).
 
@@ -100,7 +101,7 @@ Details: [Tags and validators](../01-tags-and-validators.md).
 
 - **A route with no `tags` keeps nothing.** Name the tags, or nothing beyond Express's own 304 after the action
   remains.
-- **A reply shaped per caller is never answered early.** On a route with a middleware that declares
+- **A reply shaped per caller is never answered early.** With `store: 'validator'` on a route with a middleware that declares
   `static PerPrincipalReply = true` (the field filter of `@Access(..., { fields: 'filter' })`), the action and the
   filter always run, so a caller who lost a field gets the reply without it at once.
 - **Your own `onAfter` that rewrites the body.** A route middleware that changes the reply from something outside the
@@ -109,8 +110,6 @@ Details: [Tags and validators](../01-tags-and-validators.md).
 - **Checks inside the action.** A 304 for a body built under a permission the caller has since lost is answered until
   `ttl` ends. The policies still run on every request; keep `ttl` short for a reply that a check inside the action
   shapes.
-- **Validation costs store reads.** On a body route with `tags`, a miss makes three more `versions` reads and one more
-  `get` than the body cache alone, and every hit one more `versions` read.
 
 ## See also
 

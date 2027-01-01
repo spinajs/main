@@ -16,12 +16,12 @@
  * rejects a child row written before its parent — so a wrong sort fails loudly.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm, QueryContext } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import _ from 'lodash';
 import 'mocha';
 
 import { MySqlOrmDriver } from '../../src/index.js';
@@ -49,39 +49,33 @@ export class UowIntegrationConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'error', target: 'Empty' }],
-        },
-        db: {
-          Migration: { Startup: false },
-          Connections: [
-            {
-              Driver: 'orm-driver-mysql',
-              Name: 'mysql',
-              Host: HOST,
-              Port: PORT,
-              User: USER,
-              Password: PASSWORD,
-              Database: DATABASE,
-              Pool: { Max: POOL_LIMIT },
-              // The SAME ledger the other two integration suites use. @Migration registers
-              // globally on import and mocha loads every file into one process, so
-              // the migrator here also sees theirs. With a private ledger it would find no
-              // applied migrations and re-run them, failing on `Table ... already exists`.
-              Migration: { Table: 'orm_migrations_integration' },
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'error', target: 'Empty' }],
       },
-      (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-    );
+      db: {
+        Migration: { Startup: false },
+        Connections: [
+          {
+            Driver: 'orm-driver-mysql',
+            Name: 'mysql',
+            Host: HOST,
+            Port: PORT,
+            User: USER,
+            Password: PASSWORD,
+            Database: DATABASE,
+            Pool: { Max: POOL_LIMIT },
+            // The SAME ledger the other two integration suites use. @Migration registers
+            // globally on import and mocha loads every file into one process, so
+            // the migrator here also sees theirs. With a private ledger it would find no
+            // applied migrations and re-run them, failing on `Table ... already exists`.
+            Migration: { Table: 'orm_migrations_integration' },
+          },
+        ],
+      },
+    };
   }
 }
 

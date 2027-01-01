@@ -4,11 +4,11 @@
  * Run by name only. Connection settings come from ORM_TEST_MYSQL_* (see README).
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, HasMany, Model, ModelBase, Orm, QueryContext, Primary, Recursive, Relation } from '@spinajs/orm';
 import { expect } from 'chai';
-import _ from 'lodash';
 import 'mocha';
 
 import { MySqlOrmDriver } from '../../src/index.js';
@@ -23,16 +23,11 @@ const SERVER = {
 };
 
 class RecursiveConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { StrictTableCheck: false, Migration: { Check: 'off' }, Connections: [{ Driver: 'orm-driver-mysql', Name: CONNECTION, ...SERVER, Database: DATABASE }] },
-      },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { StrictTableCheck: false, Migration: { Check: 'off' }, Connections: [{ Driver: 'orm-driver-mysql', Name: CONNECTION, ...SERVER, Database: DATABASE }] },
+    };
   }
 }
 

@@ -1,8 +1,8 @@
 import { Page, LaunchOptions, ConsoleMessage, HTTPRequest, HTTPResponse } from 'puppeteer';
 import { errorMessage, NotSupported } from '@spinajs/exceptions';
-import { TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
+import { ensureParentDir, TemplateRenderer, Templates, IRenderOptions, RenderPhase, RenderProgressCallback } from '@spinajs/templates';
 import { IInstanceCheck, LazyInject } from '@spinajs/di';
-import { basename, dirname, extname, join } from 'path';
+import { dirname, extname } from 'path';
 import { Log, Logger } from '@spinajs/log';
 import * as http from 'http';
 import { existsSync } from 'fs';
@@ -12,12 +12,14 @@ import '@spinajs/templates-pug';
 import { AddressInfo } from 'net';
 import { RenderProgressReporter } from './progress.js';
 import { LocalAssetServer } from './asset-server.js';
+import { blockAddresses } from './address-block.js';
 import { BrowserPool } from './browser-pool.js';
-import { loggableEndpoint } from '@spinajs/util';
+import { loggableEndpoint, noop } from '@spinajs/util';
 
 export * from './progress.js';
 export * from './asset-server.js';
 export * from './browser-pool.js';
+export * from './schemas/puppeteer-renderer.configuration.js';
 
 export interface IPuppeteerRendererOptions {
   static: {
@@ -31,36 +33,23 @@ export interface IPuppeteerRendererOptions {
    * If provided, overrides args.executablePath.
    */
   executablePath?: string;
-  /** Warn when a render takes longer than this (ms). Defaults to 5000. */
-  renderDurationWarning?: number;
-  /** Page navigation timeout (ms). Defaults to 30000; `0` disables it. */
-  navigationTimeout?: number;
-  /** Page timeout and render watchdog (ms). Defaults to 30000; `0` disables both. */
-  renderTimeout?: number;
+  /** Warn when a render takes longer than this (ms). */
+  renderDurationWarning: number;
+  /** Page navigation timeout (ms); `0` disables it. */
+  navigationTimeout: number;
+  /** Page timeout and render watchdog (ms); `0` disables both. */
+  renderTimeout: number;
+  /** IP addresses and CIDR subnets (v4, v6) a page may not load from; empty or unset: no request is checked. */
+  blockedAddresses?: string[];
 
-  /**
-   * Debug options
-   */
-  debug?: {
-
+  debug: {
     /**
-     * Controls whether the browser is closed after rendering.
-     * Defaults to closing. Set to `false` to keep the browser open after rendering
-     * for inspection ( use with headless: false in args to see the browser window ).
+     * `false` keeps the page open after rendering for inspection
+     * ( use with headless: false in args to see the browser window ).
      */
-    close?: boolean;
-  }
+    close: boolean;
+  };
 }
-
-/** Default navigation/render timeout when none is configured (ms). */
-const DEFAULT_RENDER_TIMEOUT_MS = 30000;
-
-const DEFAULT_RENDER_DURATION_WARNING_MS = 5000;
-
-/** Watchdog canceller used when timeouts are disabled. */
-const noop = () => {
-  /* nothing to cancel */
-};
 
 // A URL up to a space, a quote or a bracket; a sentence mark after it is not part of it.
 const URL_RUN = /\b[a-z][a-z\d+.-]*:\/\/[^\s'"`<>()[\]{}]*[^\s'"`<>()[\]{}.,;:!?]/gi;
@@ -202,7 +191,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
   /** Local static server used so Chromium can load relative asset URLs. Lazily created. */
   protected get assetServer(): LocalAssetServer {
-    return (this._assetServer ??= new LocalAssetServer(this.Log, () => this.Options?.static?.portRange));
+    return (this._assetServer ??= new LocalAssetServer(this.Log, () => this.Options.static.portRange));
   }
 
   /**
@@ -215,18 +204,20 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
   private buildLaunchOptions(): LaunchOptions {
     return {
-      ...(this.Options?.args || {}),
-      ...(this.Options?.executablePath && {
+      ...this.Options.args,
+      ...(this.Options.executablePath && {
         executablePath: this.Options.executablePath,
       }),
     };
   }
 
   public async renderToFile(template: string, model: any, filePath: string, language?: string, options?: IRenderOptions): Promise<void> {
-    const templateBasePath = dirname(template);
+    const assetBasePath = this.isUri(template) ? undefined : dirname(template);
 
-    await this.renderContentToFile(filePath, { assetBasePath: templateBasePath, onProgress: options?.onProgress }, async (page, httpPort, markLoading) => {
-      const compiledTemplate = await this.TemplatingService.render(
+    await this.renderContentToFile(filePath, { assetBasePath, onProgress: options?.onProgress }, async (page, httpPort, markLoading) => {
+      // an async service reads as a promise until it is resolved
+      const templates = await this.TemplatingService;
+      const compiledTemplate = await templates.render(
         this.templateSourcePath(template),
         {
           // add template temporary server port so templates can reference local images
@@ -236,6 +227,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
           ...model,
         },
         language,
+        { redact: options?.redact },
       );
 
       // template is compiled; resource loading starts with setContent
@@ -258,7 +250,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     }
 
     const isOutputExtension = ext === this.Extension || engine instanceof PuppeteerRenderer;
-    return join(dirname(template), basename(template, isOutputExtension ? ext : '')) + '.pug';
+    return (isOutputExtension ? template.slice(0, -ext.length) : template) + '.pug';
   }
 
   /**
@@ -268,7 +260,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
    * @param html - the HTML content to render
    * @param filePath - output file path
    * @param options.assetBasePath - directory served over the local http server so
-   *   relative asset URLs in the HTML resolve (defaults to the output file's dir)
+   *   relative asset URLs in the HTML resolve; without it the page gets no local file
    * @param options.viewport - fixed viewport for deterministic captures
    */
   public async renderHtmlToFile(
@@ -282,7 +274,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
   ): Promise<void> {
     await this.renderContentToFile(
       filePath,
-      { assetBasePath: options?.assetBasePath ?? dirname(filePath), onProgress: options?.onProgress },
+      { assetBasePath: options?.assetBasePath, onProgress: options?.onProgress },
       async (page, httpPort, markLoading) => {
         if (options?.viewport) {
           await page.setViewport(options.viewport);
@@ -313,16 +305,17 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     // When debug.close === false the page is intentionally kept open for
     // inspection, so timeouts must not be armed (the watchdog would close it).
     // The browser itself is pooled and only closed on dispose().
-    const keepPageOpen = this.Options?.debug?.close === false;
+    const keepPageOpen = !this.Options.debug.close;
 
     try {
       this.Log.timeStart(timerLabel);
       this.Log.trace({ filePath }, 'Rendering to file ${filePath}');
       progress.phase(RenderPhase.Starting);
+      ensureParentDir(filePath);
 
       // fire up local http server for serving images etc, because chromium
       // prevents reading local files when not using the file:// protocol
-      server = await this.assetServer.serve(opts.assetBasePath ?? process.cwd());
+      server = await this.assetServer.serve(opts.assetBasePath);
       const httpPort = (server.address() as AddressInfo).port;
 
       // reuse the pooled browser; open a fresh page per render
@@ -342,6 +335,9 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       try {
         progress.phase(RenderPhase.Preparing);
         await page.setBypassCSP(true);
+        if (this.Options.blockedAddresses?.length) {
+          await blockAddresses(page, this.Options.blockedAddresses, `http://127.0.0.1:${httpPort}`);
+        }
         // prepare compiles/builds the HTML then calls markLoading() right before
         // setContent, so template-compile time is separated from resource loading.
         await prepare(page, httpPort, () => progress.phase(RenderPhase.Loading));
@@ -351,9 +347,6 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         await this.performRender(page, filePath);
 
         progress.phase(RenderPhase.Done);
-      } catch (renderError) {
-        this.Log.error({ error: loggableError(renderError), filePath }, 'Error during rendering for ${filePath}');
-        throw renderError;
       } finally {
         cancelWatchdog();
         removeListeners();
@@ -384,14 +377,14 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     }
   }
 
-  /** Effective render timeout: configured value, else the default. */
+  /** Page timeout and watchdog delay (ms); override to compute it per renderer. */
   protected get renderTimeoutMs(): number {
-    return this.Options?.renderTimeout ?? DEFAULT_RENDER_TIMEOUT_MS;
+    return this.Options.renderTimeout;
   }
 
-  /** Apply the configured (or default) navigation and render timeouts to a page. */
+  /** Apply the configured navigation and render timeouts to a page. */
   protected configurePageTimeouts(page: Page): void {
-    page.setDefaultNavigationTimeout(this.Options?.navigationTimeout ?? DEFAULT_RENDER_TIMEOUT_MS);
+    page.setDefaultNavigationTimeout(this.Options.navigationTimeout);
     page.setDefaultTimeout(this.renderTimeoutMs);
   }
 
@@ -408,15 +401,29 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
 
     const handle = setTimeout(() => {
       this.Log.warn({ timeoutMs }, 'Render timeout (${timeoutMs}ms) - closing page');
-      page.close().catch(() => { /* page may already be closing */ });
+      void this.closeHungPage(page);
     }, timeoutMs);
 
     return () => clearTimeout(handle);
   }
 
+  /**
+   * Closes a page that answers no call; the call that waits rejects. page.close() would first wait for a running
+   * page.screenshot(), and the Page.close command for a `beforeunload` handler that a hung page never runs.
+   */
+  private async closeHungPage(page: Page): Promise<void> {
+    try {
+      const session = await page.createCDPSession();
+      const { targetInfo } = await session.send('Target.getTargetInfo');
+      await session.send('Target.closeTarget', { targetId: targetInfo.targetId });
+    } catch {
+      // the page may already be closing
+    }
+  }
+
   /** Warn if a render took longer than the configured warning threshold. */
   protected warnIfSlow(filePath: string, duration: number): void {
-    if (duration > (this.Options?.renderDurationWarning ?? DEFAULT_RENDER_DURATION_WARNING_MS)) {
+    if (duration > this.Options.renderDurationWarning) {
       this.Log.warn({ filePath }, 'Rendering to file ${filePath} took too long.');
     }
   }
@@ -475,6 +482,10 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
         const stack = error instanceof Error && error.stack !== undefined ? loggableText(error.stack) : undefined;
         this.Log.error({ reason, stack }, 'Page error: ${reason}');
       },
+      error: () => {
+        this.Log.error('Page crashed - closing it');
+        void this.closeHungPage(page);
+      },
       response: (response: HTTPResponse) => this.Log.trace({ status: response.status(), url: loggableEndpoint(response.url()) }, '${status} ${url}'),
       requestfailed: (request: HTTPRequest) => {
         const failure = request.failure();
@@ -485,6 +496,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
     // Add listeners
     page.on('console', listeners.console);
     page.on('pageerror', listeners.pageerror);
+    page.on('error', listeners.error);
     page.on('response', listeners.response);
     page.on('requestfailed', listeners.requestfailed);
 
@@ -493,6 +505,7 @@ export abstract class PuppeteerRenderer extends TemplateRenderer implements IIns
       try {
         page.off('console', listeners.console);
         page.off('pageerror', listeners.pageerror);
+        page.off('error', listeners.error);
         page.off('response', listeners.response);
         page.off('requestfailed', listeners.requestfailed);
       } catch (err) {

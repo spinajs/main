@@ -20,7 +20,6 @@ import { CreateToken } from '../../src/cli/CreateToken.js';
 import { DeleteToken } from '../../src/cli/DeleteToken.js';
 import { DeleteExpiredTokens } from '../../src/cli/DeleteExpiredTokens.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
-import { setPastSchema } from '@spinajs/testing';
 
 const TABLE = 'rbac_access_tokens';
 const SECOND = 1000;
@@ -136,7 +135,7 @@ describe('token cli commands', function () {
   });
 
   beforeEach(async () => {
-    await v3Connection().del().from(TABLE);
+    await v3Connection().del().from(TABLE).where(true);
     sink = DI.resolve(Array.ofType(AuthnEventListener)).find((s) => s instanceof CliTestSink) as CliTestSink;
     sink.clear();
     savedExitCode = process.exitCode;
@@ -299,20 +298,6 @@ describe('token cli commands', function () {
       }
     });
 
-    it('prints why an invalid authn.token.defaultTtlDays is refused', async () => {
-      const a = await owner();
-      setPastSchema(config(), 'authn.token.defaultTtlDays', -1);
-
-      const { all } = await create(a.ref.id, { name: 'bad default' });
-
-      expect(
-        all.some((m) => m.includes('authn.token.defaultTtlDays must be a positive number')),
-        JSON.stringify(all),
-      ).to.equal(true);
-      expect(await rows()).to.have.length(0);
-      expect(process.exitCode).to.equal(1);
-    });
-
     // LEDGER cli row 2
     it('honours --expires', async () => {
       const a = await owner();
@@ -332,7 +317,7 @@ describe('token cli commands', function () {
         [undefined, 'shipped default of 30 days'],
         [7, 'configured 7 days'],
       ] as const) {
-        await v3Connection().del().from(TABLE);
+        await v3Connection().del().from(TABLE).where(true);
         if (days !== undefined) {
           config().set('authn.token.defaultTtlDays', days);
         }
@@ -395,7 +380,7 @@ describe('token cli commands', function () {
       const record = (await (await service()).list(a.ref)).find((r) => r.id === token.Uuid)!;
       expect(record.roles).to.equal(undefined);
 
-      await v3Connection().del().from(TABLE);
+      await v3Connection().del().from(TABLE).where(true);
       await refusedWith(a.ref.id, { name: 'empty roles', roles: ' , ' }, 'invalid_scope');
     });
 

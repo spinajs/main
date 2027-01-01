@@ -27,26 +27,3 @@ export class CountingTenantRegistry extends TenantRegistry {
     return this.memory.list(filter);
   }
 }
-
-const restores: Array<() => void> = [];
-
-/** Records the arguments of every call of `target[name]`; the package has no sinon. Undone by restoreCalls(). */
-export function recordCalls<T extends object>(target: T, name: keyof T & string): unknown[][] {
-  const slots = target as Record<string, unknown>;
-  const original = slots[name] as (...args: unknown[]) => unknown;
-  const own = Object.hasOwn(target, name);
-  const calls: unknown[][] = [];
-  slots[name] = function recorded(this: unknown, ...args: unknown[]): unknown {
-    calls.push(args);
-    return original.apply(this, args);
-  };
-  restores.push(() => {
-    if (own) slots[name] = original;
-    else delete slots[name];
-  });
-  return calls;
-}
-
-export function restoreCalls(): void {
-  for (const restore of restores.splice(0).reverse()) restore();
-}

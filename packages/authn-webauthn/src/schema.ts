@@ -10,7 +10,7 @@ export const AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA = {
     rpName: { type: 'string', minLength: 1, default: 'SpinaJS', description: 'Shown by the authenticator.' },
     origins: { type: 'array', items: { type: 'string', pattern: '^https?://[^/\\s]+$' }, default: [], description: 'Exact origins (scheme, host, port) a ceremony may come from; none: every ceremony fails.' },
     userVerification: { type: 'string', enum: ['required', 'preferred', 'discouraged'], default: 'preferred', description: "Asked of the authenticator; only 'required' refuses an assertion without it. A passkey login with it is aal2, without it aal1." },
-    challengeTtlSeconds: { type: 'integer', minimum: 30, maximum: 600, default: 300 },
+    challengeTtlSeconds: { type: 'integer', minimum: 1, maximum: 3600, default: 300 },
     recoveryCodes: { type: 'integer', minimum: 0, maximum: 100, default: 10, description: 'Issued when the second factor is confirmed.' },
     challenges: {
       type: 'object',

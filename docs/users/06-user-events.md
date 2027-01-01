@@ -72,16 +72,16 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Event delivery | `queue.routing.<Event>` config → `QueueClient` of that connection | `BlackHoleQueueClient` for routed events | any queue transport | Route the event to another connection. |
-| Event base class | `UserEvent` (`QueueEvent`) | | your subclass | Extend `UserEvent` for your own user events emitted with `ev()` or `_user_ev()`. |
+| Event base class | `UserEvent` (`QueueEvent`) | | your subclass | Extend `UserEvent` for your own user events emitted with `ev()`. |
 | Authn re-emission | `AuthnEventListener` list, `QueueAuthnEventListener` | `QueueAuthnEventListener` | your listener | See [Authentication event listeners](08-authn-event-sinks.md). |
 
 ### Your own user event
 
-Emit an application event about a user from an action pipeline. `_user_ev(EventClass, ...args)` builds `new EventClass(user, ...args)`, emits it and forwards the user.
+Emit an application event about a user with `ev()` of `@spinajs/queue`.
 
 ```ts sample
-import { Event } from '@spinajs/queue';
-import { UserEvent, _user_ev, getUser } from '@spinajs/users';
+import { Event, ev } from '@spinajs/queue';
+import { UserEvent, getUser } from '@spinajs/users';
 import type { User } from '@spinajs/users';
 
 @Event()
@@ -97,7 +97,8 @@ export class UserPlanUpgraded extends UserEvent {
 export async function upgradePlan(uuid: string, plan: string): Promise<User> {
   const user = await getUser(uuid);
   // ... charge and store the plan, then announce it
-  return _user_ev(UserPlanUpgraded, plan)(user);
+  await ev(new UserPlanUpgraded(user, plan));
+  return user;
 }
 ```
 

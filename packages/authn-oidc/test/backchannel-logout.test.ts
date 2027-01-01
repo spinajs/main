@@ -20,6 +20,8 @@ import type { OidcAnswer } from '../src/login.js';
 import { BACKCHANNEL_LOGOUT_EVENT, OidcBackchannelLogout } from '../src/token/logout-token.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
@@ -128,6 +130,10 @@ const alive = async (w: World, h: SessionHandle): Promise<boolean> => (await w.s
 
 describe('authn-oidc back-channel logout (FLOW-2)', function () {
   this.timeout(30000);
+  // DataValidator, which the controller takes, is a singleton: it reads the root container's Configuration.
+  let root: TestApp;
+  before(async () => (root = await createTestApp({ bootstrap: false, config: {} })));
+  after(() => root.dispose());
   const opened: IContainer[] = [];
   let w: World;
   let alice: IdentityRef;

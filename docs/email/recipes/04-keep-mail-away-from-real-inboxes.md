@@ -17,8 +17,8 @@ Send every staging mail to a QA inbox with `redirectTo`, drop local mail with a 
 
 1. **Staging: redirect.** Add `redirectTo` to the connection in the staging config only. Every mail on it goes to the listed inboxes, and the subject records the real recipients.
 
-```ts sample
-// config/email.staging.ts in your app, built to email.staging.js
+```ts sample title="config/email.staging.ts"
+// built to email.staging.js
 const config = {
   email: {
     connections: [
@@ -43,8 +43,8 @@ A mail to four customers then arrives at `qa-inbox@acme.com` with the subject `[
 
 2. **Local: black hole.** Point the connection at `BlackHoleEmailSender`. It sends nothing and logs `Email <subject> sent to black hole`, but still reads every attachment, so a missing file or a refused read fails as it would in production.
 
-```ts sample
-// config/email.dev.ts in your app, built to email.dev.js
+```ts sample title="config/email.dev.ts"
+// built to email.dev.js
 const config = {
   email: {
     connections: [{ name: 'main', service: 'BlackHoleEmailSender' }],
@@ -116,7 +116,6 @@ const invoice: IEmail = {
 export const preview = redirectRecipients(invoice, ['qa-inbox@acme.com']);
 ```
 
-- **Silent, without the attachment reads**: `service: 'BlackHoleEmailTransport'` has an empty `send()` and logs nothing.
 - **Replace the whole service in tests** when the pipeline itself must not run: see [Replacing or extending `EmailService`](../03-email-service.md#replace-record-mails-in-integration-tests).
 
 ## Pitfalls
@@ -124,7 +123,7 @@ export const preview = redirectRecipients(invoice, ['qa-inbox@acme.com']);
 - **Keep `redirectTo` out of config shared with production.** The production guard is a safety net, not the switch.
 - **Check `configuration.isProduction` on staging.** A staging config that sets it to `true` turns the redirect off, and real people get the mail.
 - **An environment file replaces the whole `email.connections` list.** Arrays in app config files replace each other, so repeat every connection the environment needs, not only the changed one.
-- **`email.templateFs` must name a registered filesystem** in every environment, the black hole and test transports included: each `EmailSender` checks it when `EmailService` is first resolved.
+- **A name in `email.templateFs` must be a registered filesystem** in every environment, the black hole and test transports included: each `EmailSender` checks it when `EmailService` is first resolved. A test configuration without templates sets it to `''`, which skips the check.
 - **A test transport registered after `EmailService` was resolved is not used.** Import it before the first resolve, or clear the cache with `DI.uncache(EmailService)`.
 - **`service` is a class name.** A bundler that renames classes breaks the lookup.
 

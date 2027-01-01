@@ -2,14 +2,15 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AsyncService, Autoinject, Container, DI, LazyInject, Singleton, type IContainer } from '@spinajs/di';
 import { UnexpectedServerError } from '@spinajs/exceptions';
-import { Config, effectiveManifestOf, type EffectiveManifest } from '@spinajs/configuration';
+import { Config, effectiveManifestOf, type EffectiveManifest, type ManifestSettings } from '@spinajs/configuration';
 import { Controllers, PROBLEM_DETAILS_SCHEMA } from '@spinajs/http';
-import { loadRuntimeManifest, type ManifestMode } from '@spinajs/manifest';
+import { configuredMountPath, loadRuntimeManifest } from '@spinajs/manifest';
 import { manifestToOpenApi, type OpenApiOptions } from '@spinajs/openapi';
 import { Logger, Log } from '@spinajs/log';
 import { SwaggerDocCache } from './swagger-cache.js';
 import { OpenApiBuilder } from './openapi-builder.js';
 import { ISwaggerConfig, IOpenApiDocument } from './interfaces.js';
+import './schemas/http-swagger.configuration.js';
 
 /** Drops build fingerprints (`x-spinajs-*`) that the CLI output keeps but a public document must not expose. */
 function stripInternals<T>(node: T): T {
@@ -47,15 +48,15 @@ export class SwaggerService extends AsyncService {
   /**
    * The global route prefix the runtime prepends to every controller route
    * (see BaseController route registration). Documented paths must include it
-   * or Swagger "Try it out" hits the wrong URL. Only used as a fallback when
-   * an explicit swagger.basePath isn't configured.
+   * or Swagger "Try it out" hits the wrong URL. It follows swagger.basePath,
+   * the prefix a proxy adds and removes.
    */
-  @Config('http.controllers.route.prefix', { defaultValue: '' })
+  @Config('http.controllers.route.prefix')
   protected RoutePrefix!: string;
 
   /** Read only by an app built without the configuration source, which decides the switch otherwise. */
-  @Config('system.manifest', { defaultValue: { path: 'app.manifest.json', mode: 'off' } })
-  protected ManifestConfig!: { path: string; mode: ManifestMode };
+  @Config('system.manifest')
+  protected ManifestConfig!: ManifestSettings;
 
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -69,7 +70,7 @@ export class SwaggerService extends AsyncService {
   private _buildPromise: Promise<IOpenApiDocument> | null = null;
 
   public get IsEnabled(): boolean {
-    return this.SwaggerConfig?.enabled !== false;
+    return this.SwaggerConfig.enabled;
   }
 
   public async resolve(): Promise<void> {
@@ -126,18 +127,11 @@ export class SwaggerService extends AsyncService {
    * Rebuild the OpenAPI specification from current controllers.
    */
   public async buildSpec(): Promise<IOpenApiDocument> {
-    const baseConfig = this.SwaggerConfig || {
-      enabled: true,
-      title: 'API Documentation',
-      version: '1.0.0',
-    };
+    const baseConfig = this.SwaggerConfig;
 
-    // Fall back to the runtime route prefix so documented paths match the
-    // actual mounted URLs when no explicit swagger.basePath is set.
-    const config = {
-      ...baseConfig,
-      basePath: baseConfig.basePath || this.RoutePrefix || '',
-    };
+    // An empty basePath gives `//` here; both builders drop the extra outer slashes.
+    const proxyPath = `/${configuredMountPath(baseConfig.basePath ?? '')}`;
+    const config = { ...baseConfig, basePath: `${proxyPath}/${this.RoutePrefix}` };
 
     const { settings, manifest } = this.effectiveManifest();
     const { mode } = settings;
@@ -149,7 +143,7 @@ export class SwaggerService extends AsyncService {
         servers: config.servers,
         securitySchemes: config.securitySchemes as OpenApiOptions['securitySchemes'],
         security: config.security,
-        basePath: baseConfig.basePath,
+        basePath: proxyPath,
         routePrefix: this.RoutePrefix,
         errorSchema: PROBLEM_DETAILS_SCHEMA,
       });
@@ -164,7 +158,8 @@ export class SwaggerService extends AsyncService {
     }
 
     const builder = await DI.resolve(OpenApiBuilder, [config]);
-    const controllers = await this.ControllersService.Controllers;
+    // an async service reads as a promise until it is resolved
+    const controllers = await (await this.ControllersService).Controllers;
 
     // Every controller is attempted before anything is thrown, so one run reports EVERY
     // offender. Aborting on the first one hides the rest: the builder already stops at a

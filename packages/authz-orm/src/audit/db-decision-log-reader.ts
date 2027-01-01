@@ -3,20 +3,19 @@ import type { DecisionLogQuery, DecisionLogSummary, DecisionRecord } from '@spin
 import { Injectable } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import type { BuilderContext } from '@spinajs/orm';
+import { isValidDate } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
-import { recordOf } from './db-decision-log.js';
+import { flag, recordOf } from './db-decision-log.js';
 import { AuthzDecisionLogEntry } from './decision-log-model.js';
 
 const MAX_LIMIT = 1000;
 
 type Range = Parameters<DecisionLogReader['summary']>[0];
 
-const isDate = (d: unknown): d is Date => d instanceof Date && !Number.isNaN(d.getTime());
-
 function instants(range: Range): { from: DateTime; to: DateTime } {
-  if (!isDate(range.from)) throw new InvalidArgument('DecisionLogReader: from must be a valid Date');
-  if (!isDate(range.to)) throw new InvalidArgument('DecisionLogReader: to must be a valid Date');
+  if (!isValidDate(range.from)) throw new InvalidArgument('DecisionLogReader: from must be a valid Date');
+  if (!isValidDate(range.to)) throw new InvalidArgument('DecisionLogReader: to must be a valid Date');
   return { from: DateTime.fromJSDate(range.from, { zone: 'utc' }), to: DateTime.fromJSDate(range.to, { zone: 'utc' }) };
 }
 
@@ -25,8 +24,6 @@ function markScope(query: { readonly Context: BuilderContext }, range: Range): v
   if (range.allScopes) query.Context.unconfined = 'DecisionLogReader';
   else query.Context.scopedBy = 'tenant' satisfies keyof AuthzDecisionLogEntry;
 }
-
-const isFlag = (v: unknown): boolean => v === true || v === 1;
 
 /**
  * Reads `authz_decision_log` on the `authz-audit` connection, as `DbDecisionLog` wrote it. Registered as the
@@ -68,7 +65,7 @@ export class DbDecisionLogReader extends DecisionLogReader {
       // Postgres returns a count as a bigint string.
       const n = Number(group.n);
       const counts = (byPermission[group.permission] ??= { allowed: 0, denied: 0 });
-      if (isFlag(group.allowed)) counts.allowed += n;
+      if (flag(group.allowed)) counts.allowed += n;
       else {
         counts.denied += n;
         denied += n;

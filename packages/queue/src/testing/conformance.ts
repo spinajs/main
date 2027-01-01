@@ -62,9 +62,23 @@ async function keepsMessageId(harness: TransportHarness): Promise<void> {
   assert.deepEqual(received[0].Headers, { 'x-conformance': 'round-trip', [QueueHeaders.MessageId]: sent.MessageId });
 }
 
+async function keepsCreatedAt(harness: TransportHarness): Promise<void> {
+  const channel = channelOf(harness, QueueMessageType.Job);
+  const received: IQueueMessage[] = [];
+  await harness.client.subscribe(channel, async (m) => void received.push(m));
+
+  const sent = conformanceMessage(QueueMessageType.Job);
+  await harness.client.emit(sent);
+  await harness.deliverAll();
+
+  assert.equal(received.length, 1);
+  assert.ok(DateTime.isDateTime(received[0].CreatedAt), `CreatedAt is a DateTime, not a ${typeof received[0].CreatedAt}`);
+  assert.equal(received[0].CreatedAt.toMillis(), sent.CreatedAt.toMillis());
+}
+
 export type ConformanceCase = [title: string, run: (harness: TransportHarness) => Promise<void>, needs?: 'injectRaw' | 'redeliverUnsettled'];
 
-const CASES: ConformanceCase[] = [['acks a message whose handler succeeded', acksOnSuccess], ['keeps the MessageId and headers across a round trip', keepsMessageId], ...DELIVERY_CASES];
+const CASES: ConformanceCase[] = [['acks a message whose handler succeeded', acksOnSuccess], ['keeps the MessageId and headers across a round trip', keepsMessageId], ['delivers CreatedAt as a DateTime', keepsCreatedAt], ...DELIVERY_CASES];
 
 /** `queue.routing` for a harness: every conformance message, each route with `extra` added (SQS FIFO passes `groupBy`). */
 export function conformanceRouting(extra: IMessageRoutingOption = {}): Record<string, IMessageRoutingOption> {

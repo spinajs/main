@@ -9,7 +9,8 @@ import { Argon2PasswordHasher, Argon2PasswordHasherOptions } from '../src/hasher
 import { HasherBusy } from '../src/limiter.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
 const LOGIN = 'alice@example.com';
@@ -327,7 +328,7 @@ describe('legacy password hashes', function () {
 
     it('is read by a hasher resolved from the configuration', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { legacyHashes: ['bcrypt'] } } } });
-      const h = readingFrom(new Argon2PasswordHasher(), child);
+      const h = bindConfigurationContainer(new Argon2PasswordHasher(), child);
       await h.resolve();
       expect(await h.verify(BCRYPT, PASSWORD)).to.equal(true);
       expect(await h.verify(PBKDF2, PASSWORD)).to.equal(false);

@@ -26,7 +26,7 @@ aws-parameters://<path>/*[?withDecryption=true|false][&default=<value>|&optional
 4. `TtlCache.resolve()`, keyed by name and `withDecryption`, returns a cached value or sends `GetParameterCommand({ Name, WithDecryption })`.
 5. A `StringList` parameter is split on `,` and returned as `string[]`. With `#json.path` the list is rejoined with `,` and parsed as JSON.
 6. With `#json.path`, `extractValue()` parses the value as JSON and returns the key. Otherwise the value is returned, or `''` when AWS returns none.
-7. A failed fetch goes to `resolveFallback()`, then is rethrown; `FrameworkConfiguration` logs it and keeps the raw string.
+7. A failed fetch goes to `resolveFallback()`, then is rethrown; `FrameworkConfiguration` logs it and refuses the load with `InvalidConfiguration`.
 
 ### Hierarchy (`/*`)
 
@@ -40,8 +40,8 @@ aws-parameters://<path>/*[?withDecryption=true|false][&default=<value>|&optional
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `aws.parameterStore` | object | `{}` | `SSMClientConfig` keys | Passed to `new SSMClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
-| `aws.parameterStore.cacheTtl` | number (ms) | `300000` (`DEFAULT_CACHE_TTL`) | any number; `<= 0` disables caching | How long a fetched parameter or tree is reused. See [Caching](04-caching.md). |
+| `aws.parameterStore` | object | `{ cacheTtl: 300000 }` | `SSMClientConfig` keys | Passed to `new SSMClient()`: `region`, `credentials`, `endpoint`, `maxAttempts`, ... |
+| `aws.parameterStore.cacheTtl` | number (ms) | `300000` | any number; `<= 0` disables caching | How long a fetched parameter or tree is reused. Checked by `AWS_PARAMETER_STORE_CONFIGURATION_SCHEMA`. See [Caching](04-caching.md). |
 | `aws.parameterStore.logger` | - | - | - | Ignored: the client logs through `createSdkLogger('AwsParameterStoreVarProtocol')`. |
 
 ```ts
@@ -57,7 +57,7 @@ aws: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AwsParameterStoreVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsParameterStoreVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsParameterStoreVarProtocol)`; see [Replacing and extending](05-replacing-and-extending-the-aws-protocols.md) |
+| `AwsParameterStoreVarProtocol` | `ConfigVarProtocol` (one entry of the list) and `AwsParameterStoreVarProtocol`; singleton; registered by decorators at import | itself | none shipped | Subclass it and `DI.unregister(AwsParameterStoreVarProtocol)`; see [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md) |
 | `fetchTree()` | protected method | recursive, paginated `GetParametersByPath` | - | Override to post-process or filter a hierarchy |
 | `SSMClient` | not in DI; `protected Client` field | built on the first `getVar()` from `aws.parameterStore` | any client you assign | Assign `this.Client` in a subclass constructor |
 | `TtlCache` | not in DI; `protected cache` field | `new TtlCache()` | any `TtlCache` | Override the field in a subclass; see [Caching](04-caching.md) |
@@ -78,6 +78,7 @@ aws: {
 - Grant `ssm:GetParameter` for single reads, `ssm:GetParametersByPath` for `/*`, and `kms:Decrypt` for `SecureString` parameters.
 - Convert types in your config class or service (`Number(config.get('billing.db.port'))`), or in a [subclass of the protocol](05-replacing-and-extending-the-aws-protocols.md#parameter-store-typed-hierarchy-values).
 - Keep secrets in Secrets Manager and read them with `aws-secrets://`; use Parameter Store for settings.
+- The SDK logs every request at `info` through the logger `AwsParameterStoreVarProtocol`, with the names it asked for and without the values. In production give that logger level `warn`, with a [`final` rule](../log/02-configuration-and-rules.md#additive-rules-and-final) before the catch-all.
 
 ## Patterns and antipatterns
 
@@ -139,5 +140,5 @@ export async function billingSettings() {
 ## Related
 
 - [Secrets Manager protocol](01-secrets-manager-protocol.md): the full load flow and the sibling protocol for secrets.
-- [Fallbacks and failures](03-fallbacks-and-failures.md): what a failed read leaves in the config.
-- [Replacing and extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.
+- [Fallbacks and failures](03-fallbacks-and-failures.md): what happens when a read fails.
+- [Extending the AWS protocols](05-replacing-and-extending-the-aws-protocols.md): override `fetchTree()`.

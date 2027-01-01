@@ -11,5 +11,10 @@ export class UserSessionTenant_2026_12_04_00_00_00 extends OrmMigration {
     await connection.index().table('user_sessions').name('user_sessions_tenant_idx').columns(['Tenant']);
   }
 
-  public async down(_connection: OrmDriver): Promise<void> {}
+  public async down(connection: OrmDriver): Promise<void> {
+    await connection.index().table('user_sessions').name('user_sessions_tenant_idx').drop();
+    await connection.schema().alterTable('user_sessions', (table) => {
+      table.dropColumn('Tenant');
+    });
+  }
 }

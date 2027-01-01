@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 import { IQueueConnectionOptions } from '@spinajs/queue';
 
 import { AmqpQueueClient } from '../src/connection.js';
+import { clientOptions } from './support/client-options.js';
 
 const NAME = 'amqp-second-resolve';
 
@@ -16,7 +17,7 @@ class ProbeClient extends AmqpQueueClient {
   public readonly calls: Call[] = [];
 
   constructor(options: IQueueConnectionOptions) {
-    super(options);
+    super(clientOptions(options));
     const at =
       (level: string) =>
       (...args: unknown[]): void => {
@@ -31,10 +32,6 @@ class ProbeClient extends AmqpQueueClient {
 
   public get live(): boolean {
     return this.Connected;
-  }
-
-  public state(): { connected: boolean; connecting: boolean; timer: boolean } {
-    return { connected: this.Connected, connecting: this.Connecting, timer: this.ReconnectTimer !== undefined };
   }
 }
 
@@ -296,21 +293,14 @@ describe('amqp transport - a second resolve() returns the first outcome', functi
     expect({ calls: broker.calls(), closes: broker.models.map((model) => model.closes) }).to.deep.equal({ calls: 2, closes: [0, 1] });
   });
 
-  it('a resolve() in the turn between a failed reconnect and its rescheduling returns the first outcome and opens nothing', async () => {
+  it('a resolve() between a failed reconnect and the next one returns the first outcome and opens nothing', async () => {
     const client = new ProbeClient(options());
     let gap: Promise<Outcome> | undefined;
-    // walks the microtask queue from inside the failing reconnect until no guard term but the first connect holds
-    const probe = (turn: number): void => {
-      const now = client.state();
-      if (!now.connected && !now.connecting && !now.timer) {
-        gap = settledWithin(client.resolve(), 2000);
-        return;
-      }
-      if (turn < 200) queueMicrotask(() => probe(turn + 1));
-    };
     const broker = fakeBroker(client, (call) => {
       if (call !== 2) return 'open';
-      queueMicrotask(() => probe(0));
+      setImmediate(() => {
+        gap = settledWithin(client.resolve(), 2000);
+      });
       return 'refuse';
     });
     expect((await settledWithin(client.resolve(), 2000)).state).to.equal('resolved');

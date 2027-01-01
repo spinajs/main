@@ -59,7 +59,7 @@ const config = {
 export default config;
 ```
 
-4. Create the table before the application starts. `npx spinajs migrate-up` applies the three shipped migrations with the rest of your migrations. Until it runs, `DI.resolve(Orm)` fails with `PendingMigrationsException`.
+4. Create the table before the application starts. `npx spinajs migrate-up` applies the four shipped migrations with the rest of your migrations. Until it runs, `DI.resolve(Orm)` and building the session store fail with `PendingMigrationsException`.
 
 ```sh
 npx spinajs migrate-up
@@ -71,6 +71,7 @@ npx spinajs migrate-status
 | `UserSessionDBSqlMigration_2022_06_28_01_20_00` | The `user_sessions` table, the unique index on `SessionId`, and indexes on `Subject` and `ImpersonatorId` |
 | `UserSessionExpirationIndex_2026_10_21_00_00_00` | The index `user_sessions_expiration_idx` on `Expiration` |
 | `UserSessionExternalKey_2026_10_21_00_01_00` | The `ExternalKey` column and its index `user_sessions_external_key_idx` |
+| `UserSessionTenant_2026_12_04_00_00_00` | The `Tenant` column and its index `user_sessions_tenant_idx` |
 
 5. Size the expired-session sweep, when the defaults do not fit. Every instance deletes expired rows every `cleanupInterval` milliseconds (default `600000`, 10 minutes), `cleanupBatch` rows per `DELETE` (default `500`).
 
@@ -102,6 +103,7 @@ Sign in once and the table has a row: `SessionId` holds `sha256` of the raw sess
 | `user_sessions_impersonator_idx` | `ImpersonatorId` | `revokeAll(admin, { includeImpersonations: true })` |
 | `user_sessions_expiration_idx` | `Expiration` | the expired-session sweep |
 | `user_sessions_external_key_idx` | `ExternalKey` | `SessionIssuer.revokeByExternal()`: back-channel logout from an identity provider |
+| `user_sessions_tenant_idx` | `Tenant` | `DefaultSessionIssuer.revokeTenant()`: the deletion of a tenant |
 
 - An expired row is absent at once: `restore()` returns `null` for it. The sweep only frees the space. It selects up to `cleanupBatch` expired keys through the `Expiration` index, deletes them only if they are still expired, and repeats until a round finds fewer. A second pass deletes `pending` rows (a login still waiting for its second factor) that carry no expiration.
 - `Expiration` `NULL` means "never" for an `active` session, written when the expiration strategy returns none. A `pending` row without one counts as expired.
@@ -111,16 +113,16 @@ See [Database session store](../01-db-session-store.md) for every flow and [Sess
 ## Variations
 
 - **A database of its own.** Leave out the alias and add a connection with `Name: 'session-provider-connection'`. `user_sessions` has no foreign key, so it needs no other table. See [Connection binding](../03-extending-the-session-store.md#connection-binding).
-- **An index of your own.** Add a migration on `session-provider-connection` with a timestamp later than `2026_10_21_00_01_00`, and import its module from the entry. See [Extra migrations](../03-extending-the-session-store.md#extra-migrations) and [Change the schema with a migration](../../orm/recipes/08-change-the-schema-with-a-migration.md).
+- **An index of your own.** Add a migration on `session-provider-connection` with a timestamp later than `2026_12_04_00_00_00`, and import its module from the entry. See [Extra migrations](../03-extending-the-session-store.md#extra-migrations) and [Change the schema with a migration](../../orm/recipes/08-change-the-schema-with-a-migration.md).
 - **A different lifetime.** `authn.session.expiration.service` picks `AbsoluteExpiration`, `SlidingExpiration` or `SlidingCappedExpiration`, for every store. See [Expiration strategies](../../authn-session/03-expiration-strategies.md).
 - **Sweep from one job instead of every instance.** See [Sweep expired sessions from one scheduled job](02-sweep-expired-sessions-from-a-scheduled-job.md).
 
 ## Pitfalls
 
 - **No alias and no connection named `session-provider-connection`.** The ORM logs `Cannot find connection session-provider-connection` and skips the migration with a warning, so `user_sessions` is never created.
-- **`cleanupInterval` of `0`, or above `2147483647`.** Node runs such a timer every millisecond. The setting cannot turn the sweep off; to stop it, see [recipe 2](02-sweep-expired-sessions-from-a-scheduled-job.md).
-- **Deleting a user.** The table has no foreign key to `users`: call `SessionIssuer.revokeAll()` before you delete the account, or its sessions stay live until they expire.
-- **Reading `user_sessions` with your own queries.** `Data` comes back as an object on MySQL and as text on SQLite. Go through `SessionIssuer` (`list()`, `revokeAll()`), which also hashes ids for you.
+- **`cleanupInterval: 0` with no other sweep.** It turns the timer off, so nothing deletes expired rows and the table grows. Schedule the sweep as in [recipe 2](02-sweep-expired-sessions-from-a-scheduled-job.md). A value above `2147483647` fails the boot, because Node would run such a timer every millisecond.
+- **Deleting a user.** The table has no foreign key to `users`. `deleteUser()` of `@spinajs/users` ends the user's sessions when the process imports `@spinajs/authn-session`; for a command, list a module that imports it in [`system.cli.imports`](../../cli/01-running-the-cli.md#configuration). After a delete of your own, call `SessionIssuer.revokeAll()`, or the sessions stay live until they expire.
+- **Reading `user_sessions` with your own queries.** `Data` comes back as an object on MySQL and PostgreSQL and as text on SQLite. Go through `SessionIssuer` (`list()`, `revokeAll()`), which also hashes ids for you.
 - **A strategy that never expires sessions.** Every active row then has `Expiration` `NULL`, and each sweep's second pass reads all of them to check their `State`.
 
 ## See also
@@ -128,5 +130,5 @@ See [Database session store](../01-db-session-store.md) for every flow and [Sess
 - [Database session store](../01-db-session-store.md)
 - [Session table and migrations](../02-session-table-and-migrations.md)
 - [Revocation and the session list](../../authn-session/02-revocation-and-session-list.md)
-- [Migrations](../../orm/10-migrations.md#deploying-migrations)
+- [Running migrations](../../orm/31-running-migrations.md#deploying-migrations)
 - [Applying migrations](../../orm-cli/01-applying-migrations.md)

@@ -1,24 +1,21 @@
 import { existsSync } from 'fs';
 import Express from 'express';
 import type * as express from 'express';
-import _ from 'lodash';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
+import { uniqueBy } from '@spinajs/util';
 
 import { ServerMiddleware } from '../interfaces.js';
 import type { HttpEtag, IHttpStaticFileConfiguration, IHttpStaticFileOptions } from '../interfaces.js';
 import { serveStaticAt } from '../reply-pipeline.js';
 import { isMounted } from '../static-entry.js';
 
-export const DEFAULT_STATIC_ORDER = 4.5;
-export const DEFAULT_STATIC_ROUTE = '/static';
-
 /**
  * Serves the `http.Static` directories, each at its own `Route`, with `express.static` and the entry's `Options`.
  * Mounted at `http.static.order` (default 4.5): after CsrfGuard (4), before authentication (5), so a static request
  * gets CORS, the request id, the access log, throttling and maintenance mode, but no session restore or authz preload.
- * `Infinity` mounts it after every other server middleware, the 3.x placement.
+ * An order above every other one mounts it last, the 3.x placement.
  *
  * A path under a route that is no file falls through to the later middlewares and routing, unless the entry sets
  * `Options.fallthrough: false`: then it is answered with a bare 404 (403 for `dotfiles: 'deny'`), as static files
@@ -26,16 +23,16 @@ export const DEFAULT_STATIC_ROUTE = '/static';
  */
 @Injectable(ServerMiddleware)
 export class StaticFiles extends ServerMiddleware {
-  @Config('http.static.enabled', { defaultValue: true })
+  @Config('http.static.enabled')
   protected Enabled!: boolean;
 
-  @Config('http.static.order', { defaultValue: DEFAULT_STATIC_ORDER })
+  @Config('http.static.order')
   protected ConfiguredOrder!: number;
 
-  @Config('http.Static', { defaultValue: [] })
+  @Config('http.Static')
   protected Entries!: IHttpStaticFileConfiguration[];
 
-  @Config('http.etag', { defaultValue: 'express' })
+  @Config('http.etag')
   protected Etag!: HttpEtag;
 
   @Logger('http')
@@ -46,10 +43,10 @@ export class StaticFiles extends ServerMiddleware {
 
   public async resolve(): Promise<void> {
     // Read here, not in the constructor: @Config reads the container's configuration only once injected.
-    this.Order = this.ConfiguredOrder ?? DEFAULT_STATIC_ORDER;
+    this.Order = this.ConfiguredOrder;
 
     // Disabled entries are dropped before the dedupe, so one cannot hide an enabled entry with the same Route and Path.
-    const entries = _.uniqBy((this.Entries ?? []).filter(isMounted), (s) => `${s.Route ?? DEFAULT_STATIC_ROUTE}\0${s.Path}`);
+    const entries = uniqueBy(this.Entries.filter(isMounted), (s) => `${s.Route}\0${s.Path}`);
     this.Served = entries.filter((s) => {
       if (existsSync(s.Path)) return true;
       this.Log.warn({ path: s.Path }, 'static file path ${path} not exists');
@@ -60,13 +57,13 @@ export class StaticFiles extends ServerMiddleware {
   }
 
   public isEnabled(): boolean {
-    return this.Enabled !== false && this.Served.length > 0;
+    return this.Enabled && this.Served.length > 0;
   }
 
   public handler(): express.RequestHandler {
     const router = Express.Router();
     for (const s of this.Served) {
-      const route = s.Route ?? DEFAULT_STATIC_ROUTE;
+      const route = s.Route;
       this.Log.info({ path: s.Path, route, order: this.Order }, 'Serving static content from: ${path} at path: ${route}, Order ${order}');
       // A file name can be a capability URL: logs, labels and spans get the mount, from configuration only.
       const mount = `${route.replace(/\/+$/, '')}/*`;

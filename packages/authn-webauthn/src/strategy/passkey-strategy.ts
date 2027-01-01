@@ -10,7 +10,6 @@ import { WebAuthnCredentialStore } from '../contracts.js';
 import { WebAuthnChallengeStore, takeChallenge } from '../challenge.js';
 import { assertionJson, verifiedAssertion } from '../ceremony.js';
 import type { AssertionVerifier } from '../ceremony.js';
-import { assertWebAuthnOptions } from '../options.js';
 import type { WebAuthnOptions } from '../options.js';
 
 /** Left out, a dependency comes from DI. */
@@ -69,7 +68,7 @@ export class PasskeyStrategy extends AuthenticationStrategy {
     const credentials = this.given.credentials ?? this.Credentials;
     const challenges = this.given.challenges ?? this.Challenges;
     if (!credentials || !challenges) throw new InvalidOperation('PasskeyStrategy: no WebAuthnCredentialStore or WebAuthnChallengeStore is registered; import "@spinajs/authn-webauthn/db" or register both');
-    const options = assertWebAuthnOptions(this.given.options ?? this.WebAuthnConfig);
+    const options = this.given.options ?? this.WebAuthnConfig;
     const p = passkeyCredentials(c);
     if (!p) return FAILED;
     const challenge = await takeChallenge(challenges, p.challengeId, 'login', ctx.now);

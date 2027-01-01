@@ -198,7 +198,8 @@ describe('schema mode asks the driver of the connection', function () {
   });
 
   it('lays tenancy.orm.pool over the pool of the base connection (SM-10, SM-12)', () => {
-    expect(tenantPool({ Min: 3, Max: 20, AcquireTimeout: 5000 }, undefined)).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000, AcquireTimeout: 5000 });
-    expect(tenantPool(undefined, { Max: 4, IdleTimeout: 0 })).to.deep.equal({ Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: undefined });
+    expect(tenantPool({ Min: 3, Max: 20, AcquireTimeout: 5000 }, { Min: 0, Max: 2, IdleTimeout: 10000 })).to.deep.equal({ Min: 0, Max: 2, IdleTimeout: 10000, AcquireTimeout: 5000 });
+    expect(tenantPool({ AcquireTimeout: 5000 }, { Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: 100 })).to.deep.equal({ Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: 100 });
+    expect(tenantPool(undefined, { Min: 0, Max: 4, IdleTimeout: 0 })).to.deep.equal({ Min: 0, Max: 4, IdleTimeout: 0, AcquireTimeout: undefined });
   });
 });

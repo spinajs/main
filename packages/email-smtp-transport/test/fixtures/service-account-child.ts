@@ -12,6 +12,7 @@ const { generateKeyPairSync } = await import('crypto');
 const { EchoingSmtpServer } = await import('../echoing-smtp-server.js');
 const { configure } = await import('../proxy-attempt.js');
 const { EmailSenderSmtp } = await import('../../src/index.js');
+const { smtpOptions } = await import('../smtp-options.js');
 
 class ProbedSender extends EmailSenderSmtp {
   public get Created(): boolean {
@@ -49,14 +50,12 @@ const raw: unknown = JSON.parse(process.argv[2], (_key, value: unknown) => {
 });
 
 await configure();
-const sender = new ProbedSender({
-  service: 'EmailSenderSmtp',
-  name: 'orders-mail',
+const sender = new ProbedSender(smtpOptions({
   host: '127.0.0.1',
   port: smtp.Port,
   resilience: { retries: 0, timeout: 5000 },
   options: typeof raw === 'object' && raw !== null ? raw : {},
-});
+}));
 Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, () => undefined])) });
 
 const thrown = await sender.resolve().then(

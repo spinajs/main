@@ -6,6 +6,8 @@ import { isModel } from './model-registry.js';
 import { extractModelDescriptor } from './descriptor.js';
 import { Injectable, isConstructor } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
+import { keyOfTarget } from './relation-keys.js';
 import { OneToManyRelationList, SingleRelation } from './relation-objects.js';
 
 export abstract class ModelHydrator {
@@ -76,10 +78,8 @@ function assignColumns(target: ModelBase, values: any, descriptor: IModelDescrip
 
       // A relation FK column may receive either a raw scalar id or an
       // already-resolved model instance (eg. from a DTO @Relation field).
-      // When a model instance arrives, translate it to its primary key value
-      // so the FK column stores the id, not the object.
       if (isModel(incoming)) {
-        (target as any)[k] = incoming.PrimaryKeyValue;
+        (target as any)[k] = keyOfTarget(descriptor, k, incoming);
       } else {
         (target as any)[k] = column?.Converter ? column.Converter.fromDB(incoming, values, descriptor.Converters.get(column.Name)?.Options) : incoming;
       }
@@ -113,10 +113,6 @@ function shapeOf(value: unknown): string {
   }
 
   return typeof value === 'object' ? 'an object' : `a ${typeof value}`;
-}
-
-function isObject(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // A belongs-to row with data but without the target's key is a new target, which only save() inserts: update() of a
@@ -153,7 +149,7 @@ function refuseMisshapenRelation(target: ModelBase, descriptor: IModelDescriptor
       throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not ${shapeOf(value)}`, key);
     }
 
-    const at = value.findIndex((m) => !isObject(m));
+    const at = value.findIndex((m) => !isPlainObject(m));
     if (at !== -1) {
       throw new InvalidArgument(`relation ${key} of ${descriptor.Name} takes an array of objects, not an array holding ${value[at] === null ? 'null' : shapeOf(value[at])}`, key);
     }
@@ -227,11 +223,11 @@ function hydrateOneToOne(target: ModelBase, values: any, descriptor: IModelDescr
       const entity = target as any;
 
       // Accept an already-resolved model instance passed under the relation
-      // name: attach it directly and translate its PK into the FK column,
+      // name: attach it directly and copy its join column into the FK column,
       // instead of trying to re-hydrate it from a plain data object.
       if (isModel(values[key])) {
         entity[key] = new SingleRelation(target, val.TargetModel, val, values[key]);
-        (target as any)[val.ForeignKey] = values[key].PrimaryKeyValue;
+        (target as any)[val.ForeignKey] = Reflect.get(values[key], val.PrimaryKey);
         continue;
       }
 

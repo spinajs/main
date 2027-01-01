@@ -120,18 +120,18 @@ Details: [Transactions](../08-transactions.md).
 
 - Ask for an isolation level on the outermost call: `Order.transaction(cb, { isolation: 'SERIALIZABLE' })`. A level the driver does not list in `SupportedIsolationLevels` throws before anything runs; SQLite lists only `'SERIALIZABLE'`.
 - Hold the driver yourself when you are not inside a model: `orm.Connections.get('default')!.transaction(cb)`, or `model.driver().transaction(cb)`.
-- A service that must only run inside a caller's transaction checks `driver.Transactions.Current !== undefined`, or calls `requireModelTransaction(Model, driver)`, which throws `TransactionRequired` otherwise.
+- A service that must only run inside a caller's transaction calls `driver.Transactions.assertInTransaction('<operation>')`, which throws `InvalidOperation` otherwise, or `requireModelTransaction(Model, driver)`, which throws `TransactionRequired`.
 - Keep other writers off a table between a check and the change that relies on it: `await driver.Transactions.lockTableShared('products')` inside the transaction. See [Shared table lock](../08-transactions.md#shared-table-lock).
 - `TransactionAborted` means the database ended the transaction itself (a MySQL deadlock, for example). Retry the whole `transaction()` call.
 
 ## Pitfalls
 
 - Two checkouts can read the same `Stock` and both pass the check. Add `@Version()` to `Product` so the second `update()` fails instead of overselling: see [Reject a stale edit](05-reject-a-stale-edit.md).
-- Run nested transactions and `save()` calls inside one transaction one after another, with `await` in a loop, as the checkout does. Do not start them together with `Promise.all`: savepoints of one transaction share one connection and only take turns, and a savepoint that waits for work of the enclosing transaction never resolves. See [Transactions: important behaviour](../08-transactions.md#important-behaviour).
+- Run nested transactions and `save()` calls inside one transaction one after another, with `await` in a loop, as the checkout does. `Promise.all` gains nothing: savepoints of one transaction share one connection and take turns. A savepoint that waits for work of the enclosing transaction never resolves. See [Transactions: important behaviour](../08-transactions.md#important-behaviour).
 - `await` everything inside the callback. A promise you do not wait for (`void log.insert()`) may run after the commit, outside the transaction.
 - A query on another connection inside the callback does not join the transaction and is not rolled back with it.
 - A rollback restores the database, not the models in memory. Reload a model before you use it again after a failed transaction.
-- On SQLite, outermost transactions on one connection queue behind each other. A callback that waits for another outermost transaction on the same connection never resolves.
+- On SQLite and PGlite, outermost transactions on one connection queue behind each other. A callback that waits for another outermost transaction on the same connection never resolves.
 
 ## See also
 

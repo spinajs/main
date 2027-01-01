@@ -12,16 +12,19 @@
   ],
   "references": [
     {
-      "path": "../configuration/tsconfig.build.json"
+      "path": "../di/tsconfig.build.json"
     },
     {
-      "path": "../di/tsconfig.build.json"
+      "path": "../exceptions/tsconfig.build.json"
     },
     {
       "path": "../orm/tsconfig.build.json"
     },
     {
       "path": "../orm-sql/tsconfig.build.json"
+    },
+    {
+      "path": "../util/tsconfig.build.json"
     }
   ]
 }

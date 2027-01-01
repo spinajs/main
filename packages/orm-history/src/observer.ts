@@ -37,7 +37,7 @@ export class HistoryObserver extends WriteObserver {
   @Autoinject(HistorySpecs)
   protected Specs: HistorySpecs;
 
-  @Config('audit.data.onUnknownKeys', { defaultValue: 'warn' })
+  @Config('audit.data.onUnknownKeys')
   protected OnUnknownKeys: 'warn' | 'throw';
 
   @Logger('orm-history')

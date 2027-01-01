@@ -1,4 +1,4 @@
-# Custom S3 provider
+# Extending the S3 provider
 
 Subclass `fsS3` when one provider needs something the configuration cannot express: its own AWS credentials, extra headers on upload, another temp filesystem, or a hook around boot. `fsService` creates the subclass from config like the built-in provider.
 
@@ -14,7 +14,7 @@ Members a subclass can use or shadow:
 | Member | Kind | Use |
 | --- | --- | --- |
 | `Options` | public, the provider entry | Read your own extra keys from it. |
-| `AwsConfig` | protected, `@Config('fs.s3.config')` getter | Shadow per instance or redeclare with another `@Config` path for different credentials. |
+| `AwsConfig` | protected, `@Config('fs.s3.config')` getter | Redeclare with another `@Config` path for different credentials. |
 | `S3` | protected `S3Client` | Send any `@aws-sdk/client-s3` command; set in `resolve()`. |
 | `TempFs` | protected, `@FileSystem('fs-temp-s3')` getter | Redeclare with another `@FileSystem()` name. |
 | `FileInfo` | protected `FileInfoService` | Used by `upload()`. |
@@ -28,7 +28,7 @@ Members a subclass can use or shadow:
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `fs.providers[].service` | `string` | none | the subclass's class name | Selects your subclass. |
-| `fs.providers[].<any>` | any | none | anything your subclass reads | The whole entry is the constructor argument, available as `this.Options`. |
+| `fs.providers[].<any>` | any | none | anything your subclass reads; declare it with `@OptionsSchema`, an undeclared key is logged as a warning | The whole entry is the constructor argument, available as `this.Options`. |
 
 ## Services and extension points
 
@@ -38,55 +38,41 @@ Members a subclass can use or shadow:
 
 ### S3 provider: credentials per provider
 
-`fs.s3.config` is shared by every `fsS3`. This subclass reads AWS settings from an `aws` key of its own provider entry, so each bucket can live in another account or region. `AwsConfig` is a getter on the `fsS3` prototype; an own property defined on the instance shadows it.
+`fs.s3.config` is shared by every `fsS3`. For a bucket in another account or region, redeclare `AwsConfig` in a subclass with another configuration path. Write one subclass per account; its provider entries share those settings.
 
 ```ts sample
 import { S3ClientConfig } from '@aws-sdk/client-s3';
-import { FrameworkConfiguration } from '@spinajs/configuration';
+import { Config, FrameworkConfiguration } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsS3 } from '@spinajs/fs-s3';
-import _ from 'lodash';
-
-type S3ProviderOptions = ConstructorParameters<typeof fsS3>[0];
 
 @Injectable('fs')
 @PerInstanceCheck()
-export class fsS3Account extends fsS3 {
-  constructor(options: S3ProviderOptions & { aws: S3ClientConfig }) {
-    super(options);
-    Object.defineProperty(this, 'AwsConfig', { value: options.aws });
-  }
+export class fsS3Partner extends fsS3 {
+  @Config('fs.s3.partner')
+  protected AwsConfig: S3ClientConfig;
 }
 
 export class AppConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config = _.merge(this.Config, {
+  protected onLoad() {
+    return {
       fs: {
-        providers: [
-          {
-            service: 'fsS3Account',
-            name: 'partner-feed',
-            bucket: 'partner-feed-eu',
-            createBucketIfNotExists: false,
-            aws: {
-              region: 'eu-west-1',
-              credentials: { accessKeyId: process.env.PARTNER_KEY_ID!, secretAccessKey: process.env.PARTNER_SECRET! },
-            },
+        s3: {
+          partner: {
+            region: 'eu-west-1',
+            credentials: { accessKeyId: process.env.PARTNER_KEY_ID!, secretAccessKey: process.env.PARTNER_SECRET! },
           },
-        ],
+        },
+        providers: [{ service: 'fsS3Partner', name: 'partner-feed', bucket: 'partner-feed-eu', createBucketIfNotExists: false }],
       },
-    });
+    };
   }
 }
 ```
 
-For one fixed second account, redeclare the property with another path instead: `@Config('fs.s3archive.config') protected AwsConfig: S3ClientConfig;`.
-
 ### S3 provider: set Content-Type on write
 
-`write()` sets no `Content-Type`, so browsers download every signed file as binary. This `doWrite` override adds it from the extension and keeps the `hash` and `md5` metadata that `hash()` depends on.
+`write()` sets no `Content-Type`, so browsers download every signed file as binary. This `doWrite` override adds it from the extension and keeps the `hash` metadata that `hash()` depends on.
 
 ```ts sample
 import { Upload } from '@aws-sdk/lib-storage';
@@ -107,19 +93,16 @@ const CONTENT_TYPES: Record<string, string> = {
 @PerInstanceCheck()
 export class fsS3Web extends fsS3 {
   protected async doWrite(path: string, data: string | Uint8Array, encoding?: BufferEncoding): Promise<void> {
-    const digest = (algorithm: string) => {
-      const h = crypto.createHash(algorithm);
-      return (typeof data === 'string' ? h.update(data, encoding ?? 'utf8') : h.update(data)).digest('hex');
-    };
+    const body = typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data;
 
     await new Upload({
       client: this.S3,
       params: {
         Bucket: this.Options.bucket,
         Key: path,
-        Body: typeof data === 'string' ? Buffer.from(data, encoding ?? 'utf8') : data,
+        Body: body,
         ContentType: CONTENT_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
-        Metadata: { hash: digest('sha256'), md5: digest('md5') },
+        Metadata: { hash: crypto.createHash('sha256').update(body).digest('hex') },
       },
     }).done();
   }
@@ -156,7 +139,7 @@ export class fsS3Versioned extends fsS3 {
 
 ## Important behaviour
 
-- **Both decorators are required.** Without `@Injectable('fs')`, `fsService` throws `Type <service> not registered`. Without `@PerInstanceCheck()`, a subclass that declares its own `@Config` or `@Autoinject` member gets its own DI metadata with the default singleton lifetime, and every provider entry naming it receives the first entry's instance.
+- **`@Injectable('fs')` is required.** Without it `fsService` throws `Type <service> not registered`. The one-instance-per-entry lifetime comes from `fsS3`; repeating `@PerInstanceCheck()` only makes it visible.
 - **The subclass must be imported before `fsService` resolves.** Decorators register the class when its module loads.
 - **`AwsConfig` is read once,** in `resolve()`, when the `S3Client` is created.
 - **`fsService` sorts providers only by their `provider` key.** `fs-temp-s3` is read lazily, so its position in the list does not matter.
@@ -167,7 +150,7 @@ export class fsS3Versioned extends fsS3 {
 ## Best practices
 
 - Override one operation at a time and call `super` where the base behaviour still applies.
-- Read custom settings from `this.Options` instead of new global config keys, so each provider entry stays self-contained.
+- Read custom settings from `this.Options` instead of new global config keys, so each provider entry stays self-contained. AWS settings are the exception: `fsS3` reads them from `AwsConfig`.
 - Keep class names stable and unminified: they are configuration values.
 
 ## Related

@@ -1,5 +1,5 @@
 import type { FileHandle } from 'node:fs/promises';
-import { InvalidArgument, IOFail } from '@spinajs/exceptions';
+import { IOFail } from '@spinajs/exceptions';
 
 /** Graph requires every fragment but the last to be a multiple of 320 KiB. */
 export const FRAGMENT_UNIT = 320 * 1024;
@@ -36,13 +36,4 @@ export function fileSource(handle: FileHandle, size: number): IUploadSource {
       return buffer;
     },
   };
-}
-
-export function checkUploadSizes(provider: string, fragmentSize: number, simpleUploadLimit: number): void {
-  if (!Number.isInteger(fragmentSize) || fragmentSize <= 0 || fragmentSize % FRAGMENT_UNIT !== 0 || fragmentSize > MAX_FRAGMENT_SIZE) {
-    throw new InvalidArgument(`fs onedrive ${provider}: uploadFragmentSize must be a multiple of ${FRAGMENT_UNIT} bytes up to ${MAX_FRAGMENT_SIZE}`, 'uploadFragmentSize');
-  }
-  if (!Number.isInteger(simpleUploadLimit) || simpleUploadLimit < 0 || simpleUploadLimit > MAX_SIMPLE_UPLOAD_LIMIT) {
-    throw new InvalidArgument(`fs onedrive ${provider}: simpleUploadLimit must be between 0 and ${MAX_SIMPLE_UPLOAD_LIMIT} bytes`, 'simpleUploadLimit');
-  }
 }

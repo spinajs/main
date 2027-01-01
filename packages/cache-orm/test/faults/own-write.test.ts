@@ -2,27 +2,25 @@ import 'mocha';
 import { isDeepStrictEqual } from 'node:util';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { CacheService, CacheStore, MemoryCacheStore, TagBus } from '@spinajs/cache';
-import type { TagBump } from '@spinajs/cache';
+import { CacheService, CacheStore, MemoryCacheStore } from '@spinajs/cache';
 import { DI, Injectable, NewInstance } from '@spinajs/di';
+import { MessageBus } from '@spinajs/message-bus';
 import type { TestApp } from '@spinajs/testing';
 import { applyLater } from '../races/mutants.js';
 import { bootCacheApp, mainDriver } from '../support/app.js';
 import { Customer, Invoice } from '../support/models.js';
 import { applyToAskedCachesOnly } from './mutants.js';
-import { FAULT_TTL_MS, FaultyDbTagBus, FaultyInProcessTagBus, resetFaultData } from './world.js';
+import { FAULT_TTL_MS, bootFaultApp, resetFaultData } from './world.js';
 
 /** A shared tier whose bump lands a macrotask late; the product awaits it. versions.test.ts P8 is the test of a tier bump left unawaited. */
 @NewInstance()
 @Injectable(CacheStore)
 class LateBumpStore extends MemoryCacheStore {
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     await new Promise<void>((resolve) => setImmediate(resolve));
-    await super.bump(bumps);
+    await super.bump(tags);
   }
 }
-
-const BUS = { db: 'FaultyDbTagBus', pubsub: 'FaultyInProcessTagBus' } as const;
 
 const statuses = (rows: readonly Invoice[]): string[] => rows.map((row) => row.Status);
 
@@ -55,22 +53,14 @@ async function storesBumped(): Promise<number> {
 }
 
 for (const transport of ['db', 'pubsub'] as const) {
-  describe(`the writer's own cache, ${transport === 'db' ? 'DbTagBus' : 'pub/sub'}`, function () {
+  describe(`the writer's own cache, ${transport === 'db' ? 'tag log' : 'pub/sub'}`, function () {
     this.timeout(30_000);
 
     let app: TestApp;
 
     before(async () => {
-      app = await bootCacheApp({
-        cache: {
-          bus: BUS[transport],
-          orm: { tagLog: { pollMs: 3_600_000 } },
-          caches: { default: { store: 'TieredCacheStore', upper: 'MemoryCacheStore', lower: LateBumpStore.name }, other: { store: 'MemoryCacheStore' } },
-        },
-        register: (container) => {
-          container.register(FaultyDbTagBus).as(TagBus);
-          container.register(FaultyInProcessTagBus).as(TagBus);
-        },
+      app = await bootFaultApp(transport, {
+        caches: { default: { store: 'TieredCacheStore', upper: 'MemoryCacheStore', lower: LateBumpStore.name }, other: { store: 'MemoryCacheStore' } },
       });
     });
 
@@ -110,8 +100,8 @@ for (const transport of ['db', 'pubsub'] as const) {
   });
 }
 
-// Its own app. The boot's migrations write, and that write's publishWriteTags resolves the service; the test drops that
-// instance, so the write under test is the first to need one.
+// Its own app. The boot's migrations write, and that write starts the bus and with it the service; the test drops both,
+// so the write under test is the first to need them.
 describe('a process that only writes', function () {
   this.timeout(30_000);
 
@@ -129,10 +119,12 @@ describe('a process that only writes', function () {
     sinon.restore();
   });
 
-  // P6, RCQ62-F5. Fails for a write path that finds the service with DI.get, which has nothing until someone resolved it.
+  // P6, RCQ62-F5. Fails for a bus that tells only the listeners that exist: a first write has to start the service.
   it('P6: a process that only writes bumps the store of every configured cache on its first write', async () => {
     await DI.get(CacheService)?.dispose();
+    await DI.get(MessageBus)?.dispose();
     DI.uncache(CacheService);
+    DI.uncache(MessageBus);
     expect(app.container.isResolved(CacheService), 'something resolved the CacheService before the first write').to.eq(false);
     const bump = sinon.spy(MemoryCacheStore.prototype, 'bump');
 

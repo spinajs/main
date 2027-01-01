@@ -1,8 +1,10 @@
 import "mocha";
 import { expect } from "chai";
 import * as sinon from "sinon";
-import { DI } from "@spinajs/di";
+import { DI, Injectable } from "@spinajs/di";
 import { Configuration, FrameworkConfiguration } from "@spinajs/configuration";
+import { InvalidOption } from "@spinajs/exceptions";
+import { createLogMessageObject, ICommonTargetOptions, ILogEntry, LogLevel, LogTarget } from "@spinajs/log-common";
 import { join, normalize, resolve } from "path";
 import { Log } from "../src/index.js";
 import { MemoryTarget } from "../src/targets/MemoryTarget.js";
@@ -127,6 +129,16 @@ describe("SplitGroupTarget fan-out", () => {
     expect(memFlush.callCount).to.eq(1);
     expect(holeFlush.callCount).to.eq(1);
   });
+
+  it("writes to the other targets when one throws", () => {
+    memWrite.restore();
+    memWrite = sinon.stub(MemoryTarget.prototype, "write").throws(new Error("sync sink"));
+    const log = DI.resolve(Log, ["split-throwing"]);
+
+    expect(() => log.info("hello")).to.not.throw();
+
+    expect(holeWrite.callCount).to.eq(1);
+  });
 });
 
 describe("AutoFlushTarget threshold", () => {
@@ -164,5 +176,66 @@ describe("AutoFlushTarget threshold", () => {
 
     expect(writeSpy.callCount).to.eq(1);
     expect(flushSpy.callCount).to.eq(1);
+  });
+});
+
+describe("a wrapper around an unregistered target type", () => {
+  const child = { name: "Mem", type: "MemroyTarget" };
+
+  before(() => {
+    DI.clearCache();
+  });
+
+  for (const type of ["SplitGroupTarget", "FallbackGroupTarget"]) {
+    it(`${type} refuses to start`, () => {
+      const options = { targets: [{ name: "Hole", type: "BlackHoleTarget" }, child] };
+      expect(() => DI.resolve(type, [{ name: "Wrapper", type, options }])).to.throw(InvalidOption, "Log target Mem has unregistered type 'MemroyTarget'");
+    });
+  }
+
+  for (const type of ["AutoFlushTarget", "RetryingTarget"]) {
+    it(`${type} refuses to start`, () => {
+      expect(() => DI.resolve(type, [{ name: "Wrapper", type, options: { target: child } }])).to.throw(InvalidOption, "Log target Mem has unregistered type 'MemroyTarget'");
+    });
+  }
+});
+
+// No lifetime decorator: it gets the one of LogTarget.
+@Injectable("PlainTarget")
+class PlainTarget extends LogTarget<ICommonTargetOptions> {
+  public Records: ILogEntry[] = [];
+  public write(entry: ILogEntry): void {
+    this.Records.push(entry);
+  }
+}
+
+describe("two targets of one type", () => {
+  const plain = (name: string) => DI.resolve<PlainTarget>("PlainTarget", [{ name, type: "PlainTarget" }]);
+
+  beforeEach(() => {
+    DI.clearCache();
+  });
+
+  for (const type of ["SplitGroupTarget", "FallbackGroupTarget", "AutoFlushTarget", "RetryingTarget"]) {
+    it(`${type}: each definition writes to its own inner target`, async () => {
+      const wrapper = (name: string, inner: string) => {
+        const target = { name: inner, type: "PlainTarget" };
+        return DI.resolve<LogTarget<ICommonTargetOptions>>(type, [{ name, type, options: { target, targets: [target] } }]);
+      };
+      const first = wrapper("First", "A");
+      const second = wrapper("Second", "B");
+      const entry = createLogMessageObject("hello", "", LogLevel.Info, "app", {});
+
+      await second.write(entry);
+
+      expect(plain("A").Records).to.deep.eq([]);
+      expect(plain("B").Records).to.deep.eq([entry]);
+      expect(wrapper("First", "A")).to.eq(first);
+    });
+  }
+
+  it("a target without a lifetime decorator has one instance per name", () => {
+    expect(plain("A")).to.eq(plain("A"));
+    expect(plain("A")).to.not.eq(plain("B"));
   });
 });

@@ -5,7 +5,7 @@ The `mutex_*` helpers from `@spinajs/threading` need a backend, and nothing regi
 ## When to use
 
 - Your app runs on several servers or pods that share one database, and you want named locks across them.
-- You already call `mutex_acquire()` and it fails with `TypeError: DI.resolve(...).acquire is not a function`.
+- You already call `mutex_acquire()` and it fails with `Error: Type Mutex is not registered at container`.
 - You want lock expiry that does not depend on each server's clock.
 
 ## What you need
@@ -115,5 +115,5 @@ Details: [Database mutex](../01-database-mutex.md), [Mutex table and migration](
 
 - [Database mutex](../01-database-mutex.md)
 - [Mutex table and migration](../03-mutex-table-and-migration.md)
-- [Migrations: deploying migrations](../../orm/10-migrations.md#deploying-migrations)
+- [Migrations: deploying migrations](../../orm/31-running-migrations.md#deploying-migrations)
 - [Run a job on one instance only](../../threading/recipes/01-run-a-job-on-one-instance.md)

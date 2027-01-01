@@ -4,9 +4,11 @@ import { OrmException } from './exceptions.js';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ModelToSqlConverter, RelationType, ValueConverter, ObjectToSqlConverter, relationKeyColumns } from './interfaces.js';
 import type { IUniversalConverterOptions, IColumnDescriptor, IDehydrateOptions, IModelDescriptor } from './interfaces.js';
+import { RawQuery } from './builders/raw.js';
 import { ModelBase } from './model.js';
 import { columnToDb } from './column-values.js';
 import { pkColumns, pkGeneration } from './primary-keys.js';
+import { keyOfTarget } from './relation-keys.js';
 
 /** How a datetime stored in a numeric column counts from the Unix epoch. */
 export type DateTimeUnit = 'seconds' | 'milliseconds';
@@ -285,6 +287,10 @@ export class StandardModelToSqlConverter extends ModelToSqlConverter {
 
     model.ModelDescriptor!.Columns?.filter((x) => !x.Virtual && !x.Ignore && (!x.IsForeignKey || !managedForeignKeys.has(x.Name))).forEach((c) => {
       const val = (model as any)[c.Name];
+      // the column's default is an expression only the database can evaluate
+      if (val === undefined && c.DefaultValue instanceof RawQuery) {
+        return;
+      }
       if (!c.PrimaryKey && !c.Nullable && (val === null || val === undefined || val === '')) {
         throw new OrmException(`Field ${c.Name} cannot be null`);
       }
@@ -302,18 +308,28 @@ export class StandardObjectToSqlConverter extends ObjectToSqlConverter {
   public toSql(model: unknown, descriptor: IModelDescriptor): unknown {
     const obj = {};
     const relArr = [...descriptor.Relations.values()];
+    const foreignKeys = relationKeyColumns(descriptor);
 
     descriptor.Columns.filter((c) => !c.Virtual && !c.Ignore).forEach((c) => {
-      const val = (model as any)[c.Name];
-      if (val === undefined) return;
+      const given: unknown = (model as any)[c.Name];
+      if (given === undefined) return;
+
+      // Only a foreign key takes the key of a model: in any other column, such as a JSON one, the model is the value.
+      const isTarget = given instanceof ModelBase && foreignKeys.has(c.Name);
+      const val = isTarget ? keyOfTarget(descriptor, c.Name, given) : given;
+      if (isTarget && (val === null || val === undefined)) {
+        throw new OrmException(`Field ${c.Name} of ${descriptor.Name} holds a ${given.constructor.name} without a key value; save it first`);
+      }
+
       (obj as any)[c.Name] = c.Converter ? c.Converter.toDB(val, undefined as unknown as ModelBase, c, descriptor.Converters.get(c.Name)?.Options) : val;
     });
 
     relArr
       .filter((r) => r.Type === RelationType.One)
       .forEach((r) => {
-        if ((model as any)[r.Name] instanceof ModelBase) {
-          (obj as any)[r.ForeignKey] = columnToDb(descriptor, r.ForeignKey, (model as any)[r.Name].PrimaryKeyValue);
+        const target: unknown = (model as any)[r.Name];
+        if (target instanceof ModelBase) {
+          (obj as any)[r.ForeignKey] = columnToDb(descriptor, r.ForeignKey, Reflect.get(target, r.PrimaryKey));
         }
       });
 

@@ -6,9 +6,9 @@ import {
   registerBuiltinSchedule,
   Schedule,
   ScheduledTask,
-  SCHEDULER_DEFAULTS,
   undefineSchedule,
 } from '../src/index.js';
+import { shippedSchedulerConfig } from './support/config.js';
 
 @Schedule('decorated-sample', { manual: true })
 class DecoratedSample extends ScheduledTask {}
@@ -39,16 +39,14 @@ describe('@Schedule declarations', () => {
         : null,
     );
     try {
-      expect(getBuiltinDeclarations(SCHEDULER_DEFAULTS).map((d) => d.name)).to.include('builtin-test');
+      const cfg = shippedSchedulerConfig();
+      expect(getBuiltinDeclarations(cfg).map((d) => d.name)).to.include('builtin-test');
       expect(
-        getBuiltinDeclarations({
-          ...SCHEDULER_DEFAULTS,
-          retention: { ...SCHEDULER_DEFAULTS.retention, enabled: false },
-        }).map((d) => d.name),
+        getBuiltinDeclarations({ ...cfg, retention: { ...cfg.retention, enabled: false } }).map((d) => d.name),
       ).to.not.include('builtin-test');
     } finally {
       unregister();
     }
-    expect(getBuiltinDeclarations(SCHEDULER_DEFAULTS).map((d) => d.name)).to.not.include('builtin-test');
+    expect(getBuiltinDeclarations(shippedSchedulerConfig()).map((d) => d.name)).to.not.include('builtin-test');
   });
 });

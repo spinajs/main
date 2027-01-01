@@ -125,7 +125,7 @@ export async function pausedProcessLosesItsLease(): Promise<void> {
 3. `dbSource` is a `FakeDbTimeSource` that reports `clock.now() + clock.dbSkewMs`. `DbClock.sync()` stores the difference as `offset`, and `now()` adds it to the fake local time.
 4. Every component that takes time from `Clock` and `DbClock` (the scheduler, the workflow engine, your own code that resolves them) follows the fake once it is registered.
 
-See the example under [What it provides](../README.md#what-it-provides).
+See the example under [Testing with a fake clock](../README.md#testing-with-a-fake-clock).
 
 ## Variations
 

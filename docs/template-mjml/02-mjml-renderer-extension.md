@@ -1,4 +1,4 @@
-# Replacing or extending `MjmlRenderer`
+# Extending the renderer
 
 `MjmlRenderer` is one element of the `TemplateRenderer` plugin list of `@spinajs/templates`. Replace it to post-process every MJML mail, add a second MJML renderer with its own options, or hook into the MJML compiler through config.
 
@@ -14,7 +14,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| MJML renderer | `TemplateRenderer` list (`Array.ofType`), singleton; `@Injectable(TemplateRenderer)` at import | `MjmlRenderer`: `Type` `'mjml'`, `Extension` `'.mjml'`, `ServiceName` `'.mjml'` | none shipped | Replace: subclass, `@Injectable(TemplateRenderer)`, `DI.unregister(MjmlRenderer)`. Extend: subclass with a new `Type` and `Extension`, redeclare `Options` with another `@Config` key |
+| MJML renderer | `TemplateRenderer` list (`Array.ofType`), singleton; `@Injectable(TemplateRenderer)` at import | `MjmlRenderer`: `Type` `'mjml'`, `Extension` `'.mjml'`, `ServiceName` `'.mjml'` | none shipped | Replace: subclass and `DI.register(MyMjmlRenderer).as(MjmlRenderer)`. Extend: subclass with a new `Type` and `Extension`, redeclare `Options` with another `@Config` key |
 | Handlebars pre-pass | first `TemplateRenderer` with `Type` `'handlebars'`, looked up on every render | `HandlebarsRenderer` (`@spinajs/templates-handlebars`), singleton | none shipped | Replace or configure it in `@spinajs/templates-handlebars`; or override `MjmlRenderer.render()` to use another engine |
 | MJML compiler hooks | config `templates.mjml`, read per render | MJML defaults | `preprocessors`, `skeleton`, `fonts`, `mjmlConfigPath` (custom components) | Set the keys; see [Configuration](01-rendering-mjml-templates.md#configuration) |
 
@@ -24,10 +24,12 @@
 | --- | --- | --- | --- |
 | `Type` | getter | `'mjml'` | Give a variant its own name for `Templates.compile()`. |
 | `Extension` | getter | `'.mjml'` | Give a variant its own file extension for `Templates.render()`. Single segment: `extname()` of `invoice.print.mjml` is `.mjml`. |
-| `Options` | `@Config('templates.mjml')` property | not set | Read MJML options from another key: redeclare it with `@Config('<key>')`. |
+| `Options` | `@Config('templates.mjml')` property | `{}` | Read MJML options from another key: redeclare it with `@Config('<key>')`. |
 | `render(templateName, model, language?)` | method | Handlebars pass, then `mjml2html()` | Pre- or post-process; call `super.render()` to keep the pipeline. |
 | `renderToFile(template, model, filePath, language?)` | method | `render()`, then write the file | Change where or how the HTML is stored. It calls `this.render()`, so a `render()` override applies to files too. |
 | `Templates` | `@LazyInject(Templates)` property | `Templates` of the container that built the renderer | Rarely needed; use it to run another engine as the pre-pass. |
+
+Both methods take `options?: IRenderOptions` as the last argument. An override must accept it and pass it to `super`: the Handlebars pass runs in its own perf span, and without `options.redact` that span records an error with the secret in it.
 
 Inherited from `TemplateRenderer` and usable in a subclass: `Log` (`renderer` logger), `resolveContent()`, `resolveLocalPath()`, `isUri()`, `CacheMode`, `withCache()`. `MjmlRenderer` itself does not cache; `withCache()` caches by template path, so do not use it for the final HTML, which depends on the model.
 
@@ -35,24 +37,22 @@ Inherited from `TemplateRenderer` and usable in a subclass: `Log` (`renderer` lo
 
 Do it when every `.mjml` render must change, eg. a tracking pixel, a legal footer or link rewriting.
 
-- Register the subclass and unregister `MjmlRenderer` **before** the first `DI.resolve(Templates)`. `Templates` keeps the list it got on first resolve.
-- Without `DI.unregister(MjmlRenderer)`, both have `Extension` `'.mjml'` and `Templates` keeps picking `MjmlRenderer`, which registered first.
-- `DI.register(TrackedMjmlRenderer).as(TemplateRenderer)` works the same as the decorator.
+- Register **before** the first `DI.resolve(Templates)`: `Templates` keeps the list it got on first resolve.
+- Registered under `TemplateRenderer` instead, by the decorator or `.as(TemplateRenderer)`, the subclass is never picked: both have `Extension` `'.mjml'`, and `MjmlRenderer` registered first.
 
 ```ts sample
 import '@spinajs/templates-handlebars';
 import { MjmlRenderer } from '@spinajs/templates-mjml';
-import { DI, Injectable } from '@spinajs/di';
-import { TemplateRenderer, Templates } from '@spinajs/templates';
+import { DI } from '@spinajs/di';
+import { IRenderOptions, Templates } from '@spinajs/templates';
 
 interface TrackedModel {
   trackingId?: string;
 }
 
-@Injectable(TemplateRenderer)
 class TrackedMjmlRenderer extends MjmlRenderer {
-  public async render(templateName: string, model: unknown, language?: string): Promise<string> {
-    const html = await super.render(templateName, model, language);
+  public async render(templateName: string, model: unknown, language?: string, options?: IRenderOptions): Promise<string> {
+    const html = await super.render(templateName, model, language, options);
     const trackingId = (model as TrackedModel | undefined)?.trackingId;
 
     if (!trackingId) {
@@ -64,15 +64,12 @@ class TrackedMjmlRenderer extends MjmlRenderer {
   }
 }
 
-// MjmlRenderer registered itself on import and would win the `.mjml` lookup.
-DI.unregister(MjmlRenderer);
+DI.register(TrackedMjmlRenderer).as(MjmlRenderer);
 
 export async function renderCampaign(recipientId: string): Promise<string> {
   const templates = await DI.resolve(Templates);
   return await templates.render('./templates/spring-sale.mjml', { trackingId: recipientId, firstName: 'Ada' }, 'en');
 }
-
-console.log(TrackedMjmlRenderer.name);
 ```
 
 ### Extend: a print-ready MJML variant next to the default one
@@ -83,14 +80,25 @@ Keep `MjmlRenderer` for mail and add a renderer for documents that are also prin
 import '@spinajs/templates-handlebars';
 import '@spinajs/templates-mjml';
 import { MjmlRenderer } from '@spinajs/templates-mjml';
-import { Config } from '@spinajs/configuration';
+import { Config, registerConfigurationSchemaAtImport } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
 import { TemplateRenderer, Templates } from '@spinajs/templates';
 import type { MJMLParsingOptions } from 'mjml-core';
 
+const MJML_PRINT_SCHEMA = {
+  $id: 'app/templates.mjmlPrint.configuration.schema.json',
+  $configurationModule: 'templates.mjmlPrint',
+  type: 'object',
+  properties: {
+    printerSupport: { type: 'boolean', default: true },
+    validationLevel: { enum: ['strict', 'soft', 'skip'], default: 'strict' },
+  },
+};
+registerConfigurationSchemaAtImport(MJML_PRINT_SCHEMA);
+
 @Injectable(TemplateRenderer)
 class PrintMjmlRenderer extends MjmlRenderer {
-  @Config('templates.mjmlPrint', { defaultValue: { printerSupport: true, validationLevel: 'strict' } })
+  @Config('templates.mjmlPrint')
   protected Options: MJMLParsingOptions;
 
   public get Type() {
@@ -120,11 +128,11 @@ console.log(PrintMjmlRenderer.name);
 
 ### The Handlebars pre-pass
 
-`MjmlRenderer` never imports `@spinajs/templates-handlebars`; it calls `Templates.compile(template, 'handlebars', model, language)`. So:
+`MjmlRenderer` holds no reference to `HandlebarsRenderer`; it calls `Templates.compile(template, 'handlebars', model, language, options)`. So:
 
 - importing this package registers the Handlebars renderer; a replacement must register a renderer with `Type` `'handlebars'`, or `.mjml` renders throw `InvalidOperation: No renderer for handlebars`;
 - Handlebars helpers, options (`templates.handlebars`) and its delegate cache (`templates.cache.mode`) apply to `.mjml` files too;
-- to use another engine as the pre-pass, override `render()` and call `this.Templates.compile(template, '<type>', ...)` with that engine's `Type`. The engine must read any file path, not only its own extension; `HandlebarsRenderer` does.
+- to use another engine as the pre-pass, override `render()` and call `this.Templates.compile(template, '<type>', model, language, options)` with that engine's `Type`. The engine must read any file path, not only its own extension; `HandlebarsRenderer` does.
 
 ### MJML compiler hooks through config
 
@@ -158,30 +166,29 @@ For whole custom components (`<mj-acme-card>`), point `templates.mjml.mjmlConfig
 
 ## Best practices
 
-- Call `super.render()` in overrides; it keeps the Handlebars pass, MJML validation logging and timing.
+- Call `super.render()` in overrides; it keeps the Handlebars pass and MJML validation logging.
 - Name variants after their purpose (`'mjml-print'`, `'.pmjml'`) and give each its own config key, so mail and print options never mix.
-- Keep `DI.unregister(MjmlRenderer)` next to the replacement class, in the module that imports `@spinajs/templates-mjml`.
+- Keep the registration next to the replacement class, in the module that imports `@spinajs/templates-mjml`.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a second `.mjml` renderer without removing the default one; it is never picked
+// Don't: a second `.mjml` renderer next to the default one; it is never picked
 @Injectable(TemplateRenderer)
 class BrandedMjmlRenderer extends MjmlRenderer {}
 
-// Do: remove the default, or give the subclass its own Extension and Type
-@Injectable(TemplateRenderer)
+// Do: put it in the place of the default, or give the subclass its own Extension and Type
 class BrandedMjmlRenderer extends MjmlRenderer {}
-DI.unregister(MjmlRenderer);
+DI.register(BrandedMjmlRenderer).as(MjmlRenderer);
 ```
 
 ```ts
 // Don't: register after the facade was resolved; Templates keeps the old list
 const templates = await DI.resolve(Templates);
-DI.register(BrandedMjmlRenderer).as(TemplateRenderer);
+DI.register(BrandedMjmlRenderer).as(MjmlRenderer);
 
 // Do: register at module load, before any DI.resolve(Templates)
-DI.register(BrandedMjmlRenderer).as(TemplateRenderer);
+DI.register(BrandedMjmlRenderer).as(MjmlRenderer);
 const templates = await DI.resolve(Templates);
 ```
 
@@ -191,4 +198,4 @@ const templates = await DI.resolve(Templates);
 - [`@spinajs/templates`](../templates/README.md): `TemplateRenderer`, `Templates` and the renderer lookup.
 - [`@spinajs/templates-handlebars`](../templates-handlebars/README.md): the pre-pass engine and its helpers.
 - [Multiple implementations](../di/06-multiple-implementations.md): how `Array.ofType` builds the renderer list.
-- [Registering services](../di/01-registering-services.md): `DI.register().as()` and `DI.unregister()`.
+- [Registering services](../di/01-registering-services.md): `DI.register().as()`.

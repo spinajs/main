@@ -13,7 +13,7 @@
 
 ### `asMapValue(key, hashKey)`
 
-1. `DI.register(value).asMapValue('key', 'hashKey')` finds the `Map` stored under `key`, creating it on the first call.
+1. `DI.register(value).asMapValue('key', 'hashKey')` finds the `Map` stored under `key` in that container, creating it on the first call.
 2. It sets `map.set(hashKey, value)`; the same `hashKey` again overwrites.
 3. Read it with `DI.get<Map<string, T>>('key')` and look up by `hashKey` in O(1).
 
@@ -61,6 +61,8 @@ console.log(exportRows('tsv', [['id', 'name'], ['1', 'Ann']]));
 - Values are not class registrations. `DI.check('key')` and `hasRegistered('key')` return `false` for them, and `DI.resolve('key')` returns `null`. Read them with `DI.get()`; `DI.has('key')` (`isResolved`) is `true` for them.
 - `DI.clearRegistry()`, `DI.clear()` and `DI.uncache('key')` remove values and value maps; `DI.clearCache()` and `DI.dispose()` keep them. A value registered at import time ( eg. a configuration schema ) survives a test's `clearCache()`.
 - A value that is a `Service` (eg. an `AsyncService` built outside DI) is disposed by `dispose()` like any cached service, and stays registered.
+- A child container keeps its own values. A value or a map entry registered in a child creates a new list or `Map` there, and `child.get(key)` then no longer sees the parent's: `child.register(obj).asMapValue('key', 'b')` gives the child a map with `b` only. Add entries for every scope in the root.
+- Register a plain object with `asValue` only. `as(key)` and `asToken(token)` take it too, but nothing can resolve it: `resolve(key)` throws `TypeError`.
 - `register()` rejects falsy values: `0`, `''`, `false` and `null` throw `InvalidArgument`. Wrap them in an object.
 - The value is stored by reference. Mutating it later changes what every reader sees.
 

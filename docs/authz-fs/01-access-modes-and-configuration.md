@@ -20,7 +20,7 @@
 | `authz.fs.<name>.signedUrl.defaultTtlSeconds` | `number` | `900` | greater than `0` | Lifetime of a signed URL when the caller asks for none. |
 | `authz.fs.<name>.signedUrl.maxTtlSeconds` | `number` | none | greater than `0` | Cap on the lifetime of any signed URL. |
 | `authz.fsAcl.connection` | `string` | `default` | an ORM connection name | Connection of the `fs_acl` migrations and of `OrmFileAclStore`: the alias `db.Aliases['authz-fs-acl']` of the model `FsAclRecord` follows it; see [File ACL](03-file-acl.md#connection). |
-| `authz.fsAcl.relations` | `string[]` | `['owner', 'editor', 'viewer']` | unique names of 1-64 characters | The relations an ACL row may name. `owner` is always served, first. |
+| `authz.fsAcl.relations` | `string[]` | `['owner', 'editor', 'viewer']` | names of 1-64 characters | The relations an ACL row may name. `owner` is always served, first; a repeated name counts once. |
 
 ```ts
 {
@@ -37,7 +37,7 @@
 ## Important behaviour
 
 - An unknown key under `authz.fs.<name>` or `authz.fsAcl` fails boot with `InvalidConfiguration`: the schemas close their objects with `propertyNames`.
-- A configuration no schema checked (`Configuration.set`, tests) throws `AuthzConfigError` for an unknown key, so a key of the removed guard (`metadata`, `resolver`, `inherit`, `policies`, `operations`) never passes silently.
+- `Configuration.set()` and `merge()` after boot are checked against the same schemas and throw `InvalidConfiguration`, so a key of the removed guard (`metadata`, `resolver`, `inherit`, `policies`, `operations`) never passes silently.
 - An entry without `mode` is refused: an entry with other keys must not be silently `off`.
 - `audit` writes a warning per missing permission and lets the action run.
 

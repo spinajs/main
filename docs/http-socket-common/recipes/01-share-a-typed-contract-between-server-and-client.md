@@ -18,8 +18,7 @@ Declare every command, event and domain error of a socket API once, in a module 
 
 1. Write the contract module. It imports only `@spinajs/http-socket-common`, which has no dependencies and runs in browsers, so the client bundle pulls in no server code. Declare the contract with `type`: an `interface` as a command or event map fails the `ContractShape` constraint. A domain error lives here too, with a recogniser the client can call.
 
-```ts sample
-// contract.ts, imported by the server and the client
+```ts sample title="contract.ts"
 import { SocketException, defineContract, type SocketError } from '@spinajs/http-socket-common';
 
 export interface ChatLine {
@@ -80,8 +79,7 @@ export function asRoomClosed(err: unknown): RoomClosedDetails | null {
 
 2. Type the server's handlers by the contract and bind the controller to it. `CommandPayload`, `CommandResult` and `ClientEventPayload` read the types out of `ChatContract`, so a handler that returns the wrong shape fails to compile. `SocketHub.emit()` accepts any name and payload; a small `push()` built on `EventName` and `EventPayload` checks server pushes against the contract as well. A command with no policy is refused by default, hence `@SocketPolicy`.
 
-```ts
-// chat.socket.ts, in a folder listed in system.dirs.socketControllers
+```ts title="chat.socket.ts"
 import { randomUUID } from 'node:crypto';
 import { Autoinject } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
@@ -162,12 +160,11 @@ export class ChatSocket extends BaseSocketController {
 }
 ```
 
-   The prefix and the handler name make the full name: `@SocketController('chat')` with `@Command('join')` answers `chat.join`. The helper types do not check that link; the manifest check in step 4 does.
+   The prefix and the handler name make the full name: `@SocketController('chat')` with `@Command('join')` answers `chat.join`. The helper types do not check that link; the manifest check in step 4 does. An app with `@spinajs/authn-http` uses the `Authenticated` policy of `@spinajs/authn-http/socket` instead of `SignedIn`.
 
-3. Use the same contract on the client. `client.typed(chatContract)` returns the same client seen through `ChatContract`: `command`, `stream`, `emit` and `on` take only names the contract declares, with their payload types, and the results come back typed.
+3. Use the same contract on the client. `client.typed(chatContract)` returns the same client seen through `ChatContract`: `command`, `stream`, `emit` and `on` take only names the contract declares, with their payload types, and the results come back typed. Register the listeners once, before the first join: the client keeps no event that arrives without a listener, and each `on()` adds one more.
 
-```ts
-// client.ts, browser or Node
+```ts title="client.ts"
 import { SocketClient, SocketException } from '@spinajs/http-socket-client';
 import { asRoomClosed, chatContract } from './contract.js';
 
@@ -178,6 +175,9 @@ const client = new SocketClient({
 });
 
 export const chat = client.typed(chatContract);
+
+chat.on('chat.message', (line) => console.log(`${line.from}: ${line.text}`));
+chat.on('chat.someone-typing', ({ who }) => console.log(`${who} is typing`));
 
 export async function enterRoom(room: string): Promise<void> {
   try {
@@ -199,9 +199,6 @@ export async function enterRoom(room: string): Promise<void> {
   for await (const line of chat.stream('chat.history', { room, limit: 50 })) {
     console.log(`${line.from}: ${line.text}`);
   }
-
-  chat.on('chat.message', (line) => console.log(`${line.from}: ${line.text}`));
-  chat.on('chat.someone-typing', ({ who }) => console.log(`${who} is typing`));
 }
 
 export async function say(room: string, text: string): Promise<string> {
@@ -210,6 +207,8 @@ export async function say(room: string, text: string): Promise<string> {
   return sent.id;
 }
 ```
+
+   A message sent while the room is being joined can arrive both as an event and in the history; `line.id` tells that it is the same one.
 
    Each of these lines fails to compile:
 
@@ -231,14 +230,14 @@ SPINAJS_MANIFEST_MODE=require npm start   # or system.manifest.mode in the app c
 
 ## How it works
 
-- `defineContract<ChatContract>()` returns `{ kind: 'socket-contract' }`. The type rides on it and nothing else exists at runtime, so the marker is free in a browser bundle. See [Typed contracts](../06-typed-contracts.md).
+- `defineContract<ChatContract>()` returns `{ kind: 'socket-contract' }`. The type rides on it and nothing but an explicit id exists at runtime, so the marker is free in a browser bundle. See [Typed contracts](../06-typed-contracts.md).
 - The helper types (`CommandPayload`, `EventName`, ...) resolve names and payloads from the contract type; the typed client of `@spinajs/http-socket-client` is built on the same helpers. See [Contract helper types](../07-contract-helper-types.md).
 - A thrown `RoomClosed` reaches the server's `SocketErrorMapper`, which finds no mapping for `RoomClosed` and falls back to `SocketException`, whose mapping calls `toWire()`. The client rebuilds a plain `SocketException` with `SocketException.fromWire()`, which is why it checks `code` and `details` and never `instanceof RoomClosed`. See [Custom socket exceptions](../05-custom-socket-exceptions.md).
 - Runtime enforcement comes from the manifest, not from the marker: `spinajs build` reads `defineContract<C>()`, writes the derived schemas to `manifest.socketContracts`, and `@SocketController(prefix, { contract })` binds the controller to that entry. See [Server-enforced contracts](../../http-socket/02-controllers.md#server-enforced-contracts).
 
 ## Variations
 
-- **Contract in its own package.** Put `contract.ts` in a package that both the server app and the client app depend on. Give the contract an explicit, unique id, `defineContract<ChatContract>('chat')`, unless that package ships a manifest fragment; otherwise `spinajs doctor` reports SOCK004 and the controller stays unbound. Without an id the compiler names it `<package>:<VARIABLE>`.
+- **Contract in its own package.** Put `contract.ts` in a package that both the server app and the client app depend on. Give the contract an explicit, unique id, `defineContract<ChatContract>('chat')`, unless that package ships a manifest fragment; otherwise `spinajs build` reports SOCK004 and the controller stays unbound. Without an id the compiler names it `<package>:<VARIABLE>`.
 - **`prefer` instead of `require`.** `SPINAJS_MANIFEST_MODE=prefer` logs a warning for what it cannot verify and keeps the server up, but enforces nothing it could not check, including when the manifest file is missing. Use `require` where the contract is a security boundary.
 - **Hide names from the rest of the client.** Wrap `chat` in a class with `join(room)` and `send(room, text)` methods, as shown in [Typed contracts of the client](../../http-socket-client/07-typed-contracts.md#typedsocketclient-wrap-it-in-a-domain-api).
 - **Test UI code without a server.** Build a fake client from the same contract with the helper types; [Contract helper types](../07-contract-helper-types.md#typed-wrapper-custom-implementation) has a complete one.
@@ -249,8 +248,8 @@ SPINAJS_MANIFEST_MODE=require npm start   # or system.manifest.mode in the app c
 - `interface Commands { ... }` used as the `commands` map does not satisfy `ContractShape`; declare the maps as type literals or `type` aliases.
 - A contract without `clientEvents` makes `emit()` accept no name at all. Declare the client events you need.
 - With `system.manifest.mode` `off` (the default) the `{ contract }` option does nothing and payloads are not validated against the contract. Either turn the manifest on or give each `@Command` its own `schema`.
-- `spinajs build --no-schemas` writes contracts without payload schemas: `require` then fails the boot. Rebuild the manifest after every contract change: in `require` a stale manifest is a boot error, not a silent fallback.
-- Do not name a domain exception like a mapped spinajs exception (`Forbidden`, `ResourceNotFound`, ...): the server then maps it by that name and drops its `details`.
+- `spinajs build --no-schemas` writes contracts without payload schemas: `require` then fails the boot. Rebuild the manifest after every contract change. With an older manifest `require` fails the boot only when a handler it lists is gone or the contract id differs. It does not notice a changed payload type, which is still checked against the old schema, or a new command, whose payload is not checked against the contract.
+- Extend `SocketException` for a domain error, not a spinajs exception (`Forbidden`, `ResourceNotFound`, ...): the mapping of that exception sends its code and message and drops your fields.
 - A plain `command()` on a stream command such as `chat.history` type-checks but is refused at runtime with `failed_precondition`; read stream commands with `stream()`.
 
 ## See also

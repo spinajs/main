@@ -49,7 +49,6 @@ describe('IdentityMap', () => {
   it('returns undefined for an unknown key', () => {
     const map = new IdentityMap();
     expect(map.get(Alpha as any, 1)).to.equal(undefined);
-    expect(map.has(Alpha as any, 1)).to.equal(false);
   });
 
   it('add returns the model it stored', () => {
@@ -58,7 +57,6 @@ describe('IdentityMap', () => {
 
     expect(map.add(a)).to.equal(a);
     expect(map.get(Alpha as any, 1)).to.equal(a);
-    expect(map.has(Alpha as any, 1)).to.equal(true);
   });
 
   it('add returns the already-registered instance for the same constructor and key', () => {
@@ -69,7 +67,6 @@ describe('IdentityMap', () => {
     map.add(first);
 
     expect(map.add(second)).to.equal(first);
-    expect(map.Size).to.equal(1);
   });
 
   it('keys on constructor identity, not class name', () => {
@@ -82,7 +79,6 @@ describe('IdentityMap', () => {
 
     expect(map.get(Alpha as any, 1)).to.equal(a);
     expect(map.get(Beta as any, 1)).to.equal(b);
-    expect(map.Size).to.equal(2);
   });
 
   it('does not confuse a numeric key with the equivalent string key', () => {
@@ -95,7 +91,6 @@ describe('IdentityMap', () => {
 
     expect(map.get(Alpha as any, 1)).to.equal(numeric);
     expect(map.get(Alpha as any, '1')).to.equal(textual);
-    expect(map.Size).to.equal(2);
   });
 
   it('does not register a model without a primary key', () => {
@@ -105,7 +100,8 @@ describe('IdentityMap', () => {
 
     expect(map.add(a)).to.equal(a);
     expect(map.add(b)).to.equal(b);
-    expect(map.Size).to.equal(0);
+    expect(map.get(Alpha as any, undefined)).to.equal(undefined);
+    expect(map.get(Alpha as any, null)).to.equal(undefined);
   });
 
   it('treats a primary key of 0 as a real key', () => {
@@ -115,16 +111,6 @@ describe('IdentityMap', () => {
     map.add(a);
 
     expect(map.get(Alpha as any, 0)).to.equal(a);
-    expect(map.Size).to.equal(1);
-  });
-
-  it('clear empties it', () => {
-    const map = new IdentityMap();
-    map.add(new Alpha(1) as any);
-    map.clear();
-
-    expect(map.Size).to.equal(0);
-    expect(map.get(Alpha as any, 1)).to.equal(undefined);
   });
 
   // `PrimaryKeyValue` is a tuple for a composite-key model, so the map has to handle arrays.
@@ -136,8 +122,6 @@ describe('IdentityMap', () => {
       map.add(a);
 
       expect(map.get(Alpha as any, [1, 'x'])).to.equal(a);
-      expect(map.has(Alpha as any, [1, 'x'])).to.equal(true);
-      expect(map.Size).to.equal(1);
     });
 
     it('treats two different tuples as different identities', () => {
@@ -150,7 +134,6 @@ describe('IdentityMap', () => {
 
       expect(map.get(Alpha as any, [1, 'x'])).to.equal(a);
       expect(map.get(Alpha as any, [1, 'y'])).to.equal(b);
-      expect(map.Size).to.equal(2);
     });
 
     it('does not register a tuple with a missing part', () => {
@@ -159,7 +142,8 @@ describe('IdentityMap', () => {
       map.add(new Alpha([1, undefined]) as any);
       map.add(new Alpha([null, 'x']) as any);
 
-      expect(map.Size).to.equal(0);
+      expect(map.get(Alpha as any, [1, undefined])).to.equal(undefined);
+      expect(map.get(Alpha as any, [null, 'x'])).to.equal(undefined);
     });
   });
 
@@ -221,7 +205,6 @@ describe('IdentityMap', () => {
 
       expect(map.add(base)).to.equal(base);
       expect(map.add(sub)).to.equal(base);
-      expect(map.Size).to.equal(1);
     });
 
     it('still separates models that map to different tables', () => {
@@ -232,7 +215,6 @@ describe('IdentityMap', () => {
       map.add(car);
       map.add(other);
 
-      expect(map.Size).to.equal(2);
       expect(map.get(Car as any, 1)).to.equal(car);
       expect(map.get(Garage as any, 1)).to.equal(other);
     });

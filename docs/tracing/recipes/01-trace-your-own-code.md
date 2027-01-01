@@ -113,13 +113,14 @@ The HTTP request span and the spans under it are described in [Request storage a
 
 ## Pitfalls
 
-- **Secrets in attributes.** Attributes are exported as they are. Put ids and counts on spans, not request bodies, tokens or e-mail addresses.
+- **Secrets in attributes.** Attributes are exported as they are. Put ids and counts on spans, not request bodies, tokens or e-mail addresses; see [What must not go into an attribute](../03-spans-and-trace-context.md#what-must-not-go-into-an-attribute).
 - **Work that outlives `fn`.** A promise started inside `fn` and not awaited runs after the span ended; its child spans still point at the ended span. Await the work, or give it its own `withSpan`.
 - **A span name per value.** ``withSpan(`invoice ${id}`, ...)`` creates a new name for each invoice and breaks grouping in the backend. Keep the name fixed and put the id in an attribute.
 - **Expecting spans without a processor.** In the default id-only mode nothing records: attributes and events you set are dropped. Attach a processor first; see [Configure tracing](02-configure-tracing.md#how-it-works).
 
 ## See also
 
+- [Spans and trace context](../03-spans-and-trace-context.md)
 - [Span attribute names](../01-span-attributes.md)
 - [Configure tracing: service name and sampling](02-configure-tracing.md)
 - [Assert spans in tests](05-test-spans.md)

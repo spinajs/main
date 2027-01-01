@@ -1,6 +1,6 @@
 import type { Decision } from '../../contracts/decision.js';
 import { subtractFieldGlobs } from '../../contracts/fields.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { NO_FIELDS } from '../types.js';
 import type { Checked, Fields } from '../types.js';
 
@@ -28,7 +28,7 @@ export function firmFieldsOf(holder: Checked): Fields {
 }
 
 export function readsPrincipal(f: unknown, depth: number, nodes: { left: number }): boolean {
-  if (--nodes.left < 0 || depth > COMPARE_DEPTH || !isObject(f)) return true;
+  if (--nodes.left < 0 || depth > COMPARE_DEPTH || !isObjectLike(f)) return true;
   const op = f.op;
   if (op === 'relation' || (typeof op === 'string' && op.startsWith('native:'))) return true;
   if (op === 'and' || op === 'or') return !Array.isArray(f.args) || f.args.some((x) => readsPrincipal(x, depth + 1, nodes));
@@ -39,7 +39,7 @@ export function readsPrincipal(f: unknown, depth: number, nodes: { left: number 
 export function sameTree(a: unknown, b: unknown, depth: number, nodes: { left: number }): boolean {
   if (--nodes.left < 0 || depth > COMPARE_DEPTH) return false;
   if (a === b) return true;
-  if (!isObject(a) || !isObject(b) || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (!isObjectLike(a) || !isObjectLike(b) || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
   return keys.every((k) => Object.hasOwn(b, k) && sameTree(a[k], b[k], depth + 1, nodes));

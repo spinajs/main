@@ -16,14 +16,13 @@ import type { OriginDecision, OriginRefusal, SameOriginOptions } from './SameOri
 
 /** `http.csrf`. */
 export interface ICsrfConfiguration {
-  /** Only `false` switches the guard off. */
-  enabled?: boolean;
+  enabled: boolean;
   /** Origins accepted besides the app's own. */
-  allowedOrigins?: readonly string[] | null;
+  allowedOrigins: readonly string[];
   /** Route paths the guard never checks, after `http.controllers.route.prefix`, matched as the router matches routes. */
-  exempt?: readonly string[] | null;
+  exempt: readonly string[];
   /** Cookie names browsers attach on their own (sessions): a request carrying one is checked even without Origin and Sec-Fetch-Site. */
-  ambientCookies?: readonly string[] | null;
+  ambientCookies: readonly string[];
 }
 
 export const CSRF_REFUSED_BODY = Object.freeze({ error: Object.freeze({ code: 'E_CSRF_ORIGIN', message: 'Cross-origin request refused' }) });
@@ -37,11 +36,10 @@ function carriesCookie(header: string | undefined, names: readonly string[]): bo
 }
 
 /** The `http.csrf.exempt` entries behind the route prefix, matched for any method as the router matches routes. */
-function exemptPathMatcher(paths: readonly string[], routePrefix: string | undefined): RoutePathMatcher<true> {
+function exemptPathMatcher(paths: readonly string[], routePrefix: string): RoutePathMatcher<true> {
   const matcher = new RoutePathMatcher<true>();
-  const prefix = (routePrefix ?? '').replace(/^\/+|\/+$/g, '');
+  const prefix = routePrefix.replace(/^\/+|\/+$/g, '');
   for (const entry of paths) {
-    if (typeof entry !== 'string' || !entry.startsWith('/')) throw new InvalidOption(`${EXEMPT_KEY} entry ${JSON.stringify(entry)} is not an absolute path`);
     try {
       matcher.add(prefix === '' ? entry : `/${prefix}${entry}`, true);
     } catch (err) {
@@ -65,19 +63,19 @@ function exemptPathMatcher(paths: readonly string[], routePrefix: string | undef
 @Injectable(ServerMiddleware)
 export class CsrfGuard extends SameOriginGuard {
   @Config('http.csrf.enabled')
-  protected Enabled: unknown;
+  protected Enabled: boolean;
 
   @Config('http.csrf.allowedOrigins')
-  protected AllowedOrigins: readonly string[] | null;
+  protected AllowedOrigins: readonly string[];
 
   @Config('http.csrf.exempt')
-  protected Exempt: readonly string[] | null;
+  protected Exempt: readonly string[];
 
   @Config('http.csrf.ambientCookies')
-  protected AmbientCookies: readonly string[] | null;
+  protected AmbientCookies: readonly string[];
 
   @Config('http.controllers.route.prefix')
-  protected RoutePrefix: string | undefined;
+  protected RoutePrefix: string;
 
   @Logger('http')
   protected Log!: Log;
@@ -94,7 +92,7 @@ export class CsrfGuard extends SameOriginGuard {
   }
 
   protected enabled(): boolean {
-    return this.Enabled !== false;
+    return this.Enabled;
   }
 
   protected allowedOrigins(): ReadonlySet<string> {
@@ -102,11 +100,11 @@ export class CsrfGuard extends SameOriginGuard {
   }
 
   protected ambientCookies(): readonly string[] {
-    return this.AmbientCookies ?? [];
+    return this.AmbientCookies;
   }
 
   protected exemptPaths(): readonly string[] {
-    return this.Exempt ?? [];
+    return this.Exempt;
   }
 
   /** The app's own origin, with the proxy trust RealIp resolved. */

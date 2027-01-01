@@ -82,9 +82,8 @@ describe('registerRbacStores', () => {
   });
 
   it('registers DbMembershipStore by default next to DbAssignmentStore, and none next to another assignment store', () => {
-    const cfg = (stores: Record<string, unknown> | undefined) => ({ get: (path: unknown) => (JSON.stringify(path) === JSON.stringify(['authz', 'rbac', 'stores', 'membership']) ? undefined : JSON.stringify(path) === JSON.stringify(['authz', 'rbac', 'stores', 'assignments']) ? stores?.assignments : undefined) } as never);
-    expect(rbacStoreNames(cfg(undefined), 'membership')).to.deep.equal(['DbMembershipStore']);
-    expect(rbacStoreNames(cfg({ assignments: ['MemoryAssignmentStore'] }), 'membership')).to.deep.equal([]);
+    expect(rbacStoreNames(config(), 'membership')).to.deep.equal(['DbMembershipStore']);
+    expect(rbacStoreNames(config({ assignments: ['MemoryAssignmentStore'] }), 'membership')).to.deep.equal([]);
   });
 
   it('refuses an unknown name or a class of another port, naming the key, and registers nothing', () => {

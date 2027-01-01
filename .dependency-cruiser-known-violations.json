@@ -75,43 +75,6 @@
   },
   {
     "type": "cycle",
-    "from": "packages/di/src/container.ts",
-    "to": "packages/di/src/decorators.ts",
-    "unresolvedTo": "./decorators.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-circular"
-    },
-    "cycle": [
-      {
-        "name": "packages/di/src/decorators.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      },
-      {
-        "name": "packages/di/src/root.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      },
-      {
-        "name": "packages/di/src/container.ts",
-        "dependencyTypes": [
-          "local",
-          "import"
-        ]
-      }
-    ]
-  },
-  {
-    "type": "cycle",
     "from": "packages/di/src/helpers.ts",
     "to": "packages/di/src/interfaces.ts",
     "unresolvedTo": "./interfaces.js",
@@ -467,47 +430,5 @@
         ]
       }
     ]
-  },
-  {
-    "type": "dependency",
-    "from": "packages/electron/src/ipc.ts",
-    "to": "node_modules/electron/index.js",
-    "unresolvedTo": "electron",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/electron/src/preload.ts",
-    "to": "node_modules/electron/index.js",
-    "unresolvedTo": "electron",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/electron/src/variables.ts",
-    "to": "node_modules/electron/index.js",
-    "unresolvedTo": "electron",
-    "dependencyTypes": [
-      "npm-dev",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "src-not-to-dev-dep"
-    }
   }
 ]

@@ -1,6 +1,7 @@
 import { BlockList, isIP } from 'node:net';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { asPlainObject, parseCidr } from '@spinajs/util';
 
 import { ConditionFunction } from './contracts.js';
 import { AuthzConfigError } from '../contracts/errors.js';
@@ -46,7 +47,6 @@ export const isBuiltinConditionFunction = (f: unknown): boolean => {
 
 // The parser's rule: an object whose only key is a string `ref`.
 const isRef = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { ref?: unknown }).ref === 'string';
-const argsOf = (args: unknown): Record<string, unknown> => (typeof args === 'object' && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {});
 
 function only(args: Readonly<Record<string, unknown>>, keys: readonly string[], where: string, name: string): void {
   for (const k of Object.keys(args)) if (!keys.includes(k)) throw new AuthzConfigError(`${where}: ${name} takes ${keys.join(', ')}, not ${JSON.stringify(k)}`);
@@ -125,7 +125,7 @@ export class TimeBetween extends KleeneConditionFunction {
   }
 
   evaluateKleene(args: unknown, ctx: ConditionFunctionContext): boolean | undefined {
-    const { from, to, tz = 'UTC' } = argsOf(args);
+    const { from, to, tz = 'UTC' } = (asPlainObject(args) ?? {});
     const now = ctx.env.now;
     if (typeof from !== 'string' || typeof to !== 'string' || !CLOCK.test(from) || !CLOCK.test(to) || from === to || typeof tz !== 'string') return undefined;
     const f = formatter(tz);
@@ -143,48 +143,11 @@ export class TimeBetween extends KleeneConditionFunction {
 const MAX_CACHED_RANGES = 1024;
 const lists = new Bounded<BlockList | null>(256);
 
-function toBigInt(address: string, version: 4 | 6): bigint {
-  if (version === 4) return address.split('.').reduce((n, part) => (n << 8n) | BigInt(Number(part)), 0n);
-  let text = address;
-  let tail: bigint[] = [];
-  // The address passed isIP, so a dot can only be in an embedded IPv4 suffix after the last ':'.
-  const dotted = text.slice(text.lastIndexOf(':') + 1);
-  if (dotted.includes('.')) {
-    const v4 = toBigInt(dotted, 4);
-    tail = [v4 >> 16n, v4 & 0xffffn];
-    text = text.slice(0, -dotted.length) + 'x';
-  }
-  const [head, rest] = text.split('::');
-  const groups = (s: string | undefined) => (s ? s.split(':').filter((g) => g !== 'x') : []);
-  const left = groups(head).map((g) => BigInt(parseInt(g, 16)));
-  const right = rest === undefined ? [] : groups(rest).map((g) => BigInt(parseInt(g, 16)));
-  const fill = 8 - left.length - right.length - tail.length;
-  const all = [...left, ...(rest === undefined ? [] : Array<bigint>(fill).fill(0n)), ...right, ...tail];
-  return all.reduce((n, g) => (n << 16n) | g, 0n);
-}
-
-/**
- * `10.0.0.0/8`, `2001:db8::/32`, or a single address; null when malformed, when it carries a
- * zone id (`%eth0`), or when host bits are set (`10.0.0.1/8`: strict, so a typo cannot widen it).
- */
-function parseRange(s: unknown): { network: string; prefix: number; type: 'ipv4' | 'ipv6' } | null {
-  if (typeof s !== 'string' || s.includes('%')) return null;
-  const [network, bits, ...rest] = s.split('/');
-  const v = isIP(network);
-  if (v === 0 || rest.length > 0) return null;
-  const max = v === 4 ? 32 : 128;
-  const prefix = bits === undefined ? max : /^\d{1,3}$/.test(bits) ? Number(bits) : NaN;
-  if (!(prefix >= 0 && prefix <= max)) return null;
-  const host = (1n << BigInt(max - prefix)) - 1n;
-  if ((toBigInt(network, v as 4 | 6) & host) !== 0n) return null;
-  return { network, prefix, type: v === 4 ? 'ipv4' : 'ipv6' };
-}
-
 function blockList(ranges: readonly unknown[]): BlockList | null {
   const build = (): BlockList | null => {
     const list = new BlockList();
     for (const r of ranges) {
-      const p = parseRange(r);
+      const p = parseCidr(r);
       if (!p) return null;
       list.addSubnet(p.network, p.prefix, p.type);
     }
@@ -211,14 +174,14 @@ export class IpIn extends KleeneConditionFunction {
     if (!isRef(cidrs)) {
       if (!Array.isArray(cidrs) || cidrs.length === 0) throw new AuthzConfigError(`${where}: ip.in cidrs must be a non-empty list or a {ref}`);
       cidrs.forEach((c, i) => {
-        if (!parseRange(c)) throw new AuthzConfigError(`${where}: ip.in cidrs[${i}] ${JSON.stringify(c)} is not an IP range (an address, or a network with no host bits set, and no zone id)`);
+        if (!parseCidr(c)) throw new AuthzConfigError(`${where}: ip.in cidrs[${i}] ${JSON.stringify(c)} is not an IP range (an address, or a network with no host bits set, and no zone id)`);
       });
     }
     if (ip !== undefined && !isRef(ip) && (typeof ip !== 'string' || ip.includes('%') || isIP(ip) === 0)) throw new AuthzConfigError(`${where}: ip.in ip ${JSON.stringify(ip)} is not an IP address`);
   }
 
   evaluateKleene(args: unknown, ctx: ConditionFunctionContext): boolean | undefined {
-    const a = argsOf(args);
+    const a = (asPlainObject(args) ?? {});
     const ip = Object.hasOwn(a, 'ip') ? a.ip : ctx.env.ip;
     if (typeof ip !== 'string' || ip.includes('%') || !Array.isArray(a.cidrs) || a.cidrs.length === 0) return undefined;
     const v = isIP(ip);
@@ -245,7 +208,7 @@ export class GlobMatch extends KleeneConditionFunction {
   }
 
   evaluateKleene(args: unknown): boolean | undefined {
-    const { value, pattern } = argsOf(args);
+    const { value, pattern } = (asPlainObject(args) ?? {});
     return typeof value === 'string' && typeof pattern === 'string' ? this.match(pattern, value) : undefined;
   }
 }

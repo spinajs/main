@@ -1,0 +1,62 @@
+---
+import Label from '../../components/ui/Label.astro';
+import Digits from '../Digits.astro';
+import { major, nodeMajor, packageCount } from '../facts.ts';
+
+const numbers = [
+  { value: String(packageCount), label: 'Packages, released as one version' },
+  { value: nodeMajor, label: `Node.js ${nodeMajor} or newer` },
+  { value: major, label: 'Major version, ESM only' },
+  { value: '1', label: 'Manifest that describes the whole app' },
+].flatMap(({ value, label }) => (value === undefined ? [] : [{ value, label }]));
+---
+
+<section data-theme="dark" aria-label="SpinaJS in numbers">
+  <ul role="list">
+    {
+      numbers.map(({ value, label }) => (
+        <li>
+          <Digits value={value} height={60} />
+          <div class="text">
+            <Label>{label}</Label>
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<style>
+  section {
+    padding-block: 2.5rem;
+    padding-inline: max(var(--docs-landing-pad-x), (100% - var(--docs-landing-width)) / 2);
+    background-color: var(--docs-surface);
+  }
+
+  ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2rem 1.5rem;
+    max-width: 80rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .text {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: var(--docs-border);
+  }
+
+  @media (min-width: 50rem) {
+    section {
+      padding-block: 3.5rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    ul {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>

@@ -44,7 +44,7 @@ A registration tells the container which class, factory or value to hand out for
 | `asSelf()` | Registers a class under its own name; throws `BindException('cannot register as self non class')` for a factory or a value |
 | `asValue(key, override = false)` | Stores the object as is under `key`; see [Values and value maps](09-values-and-value-maps.md) |
 | `asMapValue(key, hashKey)` | Adds the object to a `Map` stored under `key`, at `hashKey` |
-| `singleInstance()` | Forces the singleton lifetime, also over a `@NewInstance()` decorator (see Important behaviour). Throws `BindException` for a factory |
+| `singleInstance()` | Forces the singleton lifetime, also over a `@NewInstance()` decorator (see Important behaviour). Throws `BindException` for a factory or a value |
 
 All methods return the binder, so calls chain: `DI.register(SmtpMailer).as(Mailer).asSelf()`.
 
@@ -58,7 +58,7 @@ All methods return the binder, so calls chain: `DI.register(SmtpMailer).as(Maile
 | `DI.getRegisteredTypes(key)` / `container.getRegisteredTypes(key, parent?)` | The list under `key` from the nearest container that has one, or `null` |
 | `DI.unregister(implementation)` / `container.unregister(implementation)` | Removes the implementation from every list in this registry; an emptied list is deleted, so the key falls back to its default |
 | `DI.unregister(key, implementation)` / `container.unregister(key, implementation)` | Removes `implementation` itself (by identity, so one of several arrow factories) from the list under `key` only; an emptied list is deleted |
-| `DI.uncache(key, parent?)` / `container.uncache(key, parent?)` | Drops the cached instances and the values under `key`, so the next resolve builds again |
+| `DI.uncache(key, parent?)` / `container.uncache(key, parent?)` | Drops what this container caches under `key`, and the values under it. With `parent = true` and nothing found here, the parent does it. A singleton is cached under its **own** class name: `DI.uncache(SystemClock)` makes the next resolve build again, `DI.uncache(Clock)` drops only the `Array.ofType(Clock)` list |
 | `DI.clearRegistry()`, `DI.clearCache()`, `DI.clear()` | Empty the root registry (values included), the root cache of resolved instances, or both |
 
 ## Services and extension points
@@ -115,9 +115,9 @@ console.log(clock.now().toISOString(), DI.getRegisteredTypes(Clock).map((t) => t
 ## Important behaviour
 
 - `@Injectable` always registers in the root container, at import time. Import order decides which of two `@Injectable(Base)` classes a single `resolve(Base)` returns.
-- `singleInstance()` sets the lifetime on a fresh copy of the class descriptor, so it has no effect. A class without lifetime decorators is a singleton anyway; a `@NewInstance()` class stays new-instance.
+- `singleInstance()` changes the lifetime of the class itself, not of this one registration: a `@NewInstance()` class becomes a singleton under every key and in every container. A class without lifetime decorators is a singleton anyway.
 - Resolving a class that is registered nowhere builds it but records nothing in the registry, also when the resolve fails. After `DI.resolve(Report)`, `DI.check(Report)` is still `false`.
-- `unregister(implementation)` matches by name in every list of the registry. It does not touch the cache: call `uncache(key)` too, or the old instance keeps coming back.
+- `unregister(implementation)` matches by name in every list of the registry. It does not touch the cache: an `Array.ofType(Base)` list that was already resolved keeps the removed class's instance until `uncache(Base)`.
 - Registration is synchronous and never builds anything. An error in a constructor shows up on the first resolve, not on register.
 
 ## Best practices

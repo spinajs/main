@@ -19,23 +19,19 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "test": "ts-mocha -p tsconfig.json \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
-    "build-docs": "rimraf docs && typedoc --options typedoc.json src/",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/validation",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/validation"
   },
   "files": [
     "lib/**/*"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/spinajs/validation.git"
+    "url": "git+https://github.com/spinajs/main.git"
   },
   "keywords": [
     "spinajs",
@@ -45,26 +41,23 @@
   "author": "SpinaJS <spinajs@coderush.pl> (https://github.com/spinajs/core)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/spinajs/validation/issues"
+    "url": "https://github.com/spinajs/main/issues"
   },
-  "homepage": "https://github.com/spinajs/validation#readme",
+  "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
-    "@types/ajv-merge-patch": "^4.1.2",
-    "zod": "4.6.5"
+    "@spinajs/log": "3.0.23",
+    "zod": "4.6.5",
+    "lodash": "^4.17.21"
   },
   "dependencies": {
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
-    "@spinajs/log": "3.0.23",
     "@spinajs/log-common": "3.0.23",
     "@spinajs/manifest": "3.0.23",
-    "glob": "^8.1.0",
+    "@spinajs/util": "3.0.23",
     "ajv": "^8.12.0",
-    "ajv-formats": "^2.1.1",
-    "ajv-keywords": "^5.1.0",
-    "ajv-merge-patch": "^5.0.1",
-    "lodash": "^4.17.21"
+    "ajv-formats": "^2.1.1"
   },
   "types": "./lib/index.d.ts",
   "spinajs": {

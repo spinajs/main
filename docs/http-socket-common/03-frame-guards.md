@@ -89,7 +89,7 @@ export function relay(client: RelaySocket, upstream: RelaySocket, allow: (comman
 - `isCommandRequest()` accepts `after` without `idempotencyKey`. The server refuses that combination with `invalid_argument`.
 - `isCommandRequest()` accepts any finite `deadline`, including `0` and negatives; the server answers those `deadline_exceeded` at once.
 - Integer checks accept values above `Number.MAX_SAFE_INTEGER` (e.g. `1e300`). Bound `credits` yourself; the server uses its `maxCredits` limit.
-- `isChunk()` accepts a chunk without `data`: an `undefined` stream item travels that way.
+- `isChunk()` accepts a chunk without `data`. `@spinajs/http-socket` always sends the field, with `null` for an `undefined` item.
 - `isSocketError()` does not check `details`; it is `unknown`.
 - A present field set to `undefined` counts as absent: `{ id, name, credits: undefined }` passes.
 
@@ -128,4 +128,4 @@ export function roomEventName(roomId: string, event: 'joined' | 'left'): string 
 
 - [Wire protocol](01-wire-protocol.md): the envelopes these guards check.
 - [Error codes and `SocketException`](04-error-codes.md): `isErrorCode` and `isSocketError`.
-- [`@spinajs/http-socket`](../../packages/http-socket/README.md): runs these guards on every incoming frame.
+- [`@spinajs/http-socket`](../http-socket/README.md): runs these guards on every incoming frame.

@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 
 import { BaseController, BasePath, Get, Post, Ok } from '../src/index.js';
+import { CONTROLLER_CONFIG } from './support/route-index.js';
 
 const noopLog = { trace: () => {}, debug: () => {}, info: () => {}, warn: () => {}, error: () => {}, fatal: () => {}, security: () => {}, success: () => {} };
 
@@ -36,7 +37,7 @@ async function resolved(values: Record<string, unknown> = {}) {
   const cfg = {
     get: (path: string, fallback?: unknown) => {
       reads.push(path);
-      return path in values ? values[path] : fallback;
+      return path in values ? values[path] : path in CONTROLLER_CONFIG ? CONTROLLER_CONFIG[path] : fallback;
     },
   };
   for (const [name, value] of Object.entries({ _cfg: cfg, _log: noopLog, _container: DI, _actionLocalStorage: new AsyncLocalStorage() })) {

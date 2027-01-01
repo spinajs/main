@@ -17,8 +17,7 @@ Some settings live outside the repository: in a settings service, a key-value st
 
 1. Put what the source needs in a config file:
 
-```js
-// config/settings.js
+```js title="config/settings.js"
 export default {
   settings: { serviceUrl: 'https://settings.internal/api/shop', required: false },
 };

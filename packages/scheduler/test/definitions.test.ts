@@ -83,6 +83,11 @@ describe('buildDefinitions', () => {
     expect(d.pauseAfterFailures).to.eq(5);
   });
 
+  it('a retry policy waits a fixed minute, capped at an hour, unless it says otherwise', () => {
+    const [d] = buildDefinitions(input([decl('a', { every: '5m', retry: { attempts: 2 } })]));
+    expect(d.retry).to.deep.include({ attempts: 2, backoff: 'fixed', delayMs: 60_000, maxDelayMs: 3_600_000 });
+  });
+
   it('lets config override timing and keep the rest', () => {
     const [d] = buildDefinitions(
       input([decl('reconciler', { every: '5m', jitter: '10s' })], [{ name: 'reconciler', cron: '0 * * * *' }]),
@@ -100,6 +105,19 @@ describe('buildDefinitions', () => {
     expect(defs[1].task).to.eq(Reconciler);
   });
 
+  it('refuses a config task that names two classes', () => {
+    const declare = () => {
+      class Job extends ScheduledTask {}
+      return Job;
+    };
+    const declarations = [decl('a', { every: '5m' }, declare()), decl('b', { every: '5m' }, declare())];
+    for (const name of ['b', 'c']) {
+      expect(problems(() => buildDefinitions(input(declarations, [{ name, task: 'Job' }])))).to.deep.eq([
+        `schedule '${name}': task 'Job' names two classes, of schedules 'a' and 'b'; rename one of the two classes`,
+      ]);
+    }
+  });
+
   it('reports every problem at once', () => {
     const p = problems(() =>
       buildDefinitions(
@@ -111,6 +129,7 @@ describe('buildDefinitions', () => {
             decl('bad-tz', { every: '1m', timezone: 'Nowhere/X' }),
             decl('bad-params', { manual: true, params: { type: 'nonsense' } }),
             decl('bad-misfire', { every: '1m', misfire: 'catch-up(0)' as never }),
+            decl('bad-backoff', { every: '1m', retry: { attempts: 2, backoff: 'linear' as never } }),
             decl('not-task', { every: '1m' }, NotATask),
           ],
           [
@@ -126,6 +145,7 @@ describe('buildDefinitions', () => {
     expect(text).to.match(/bad-tz.*time zone/);
     expect(text).to.match(/bad-params.*params schema.*unknown type/);
     expect(text).to.match(/bad-misfire.*misfire/);
+    expect(text).to.contain("schedule 'bad-backoff': retry.backoff must be fixed or exponential");
     expect(text).to.match(/not-task.*ScheduledTask/);
     expect(text).to.match(/ghost.*no @Schedule class/);
     expect(text).to.match(/from-task.*unknown task 'Missing'/);

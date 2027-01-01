@@ -9,6 +9,7 @@ import { EmailSenderSmtp } from '../src/index.js';
 import { EchoingSmtpServer } from './echoing-smtp-server.js';
 import { DnsTripwire, SocketGuard } from './network-guards.js';
 import { configure } from './proxy-attempt.js';
+import { smtpOptions } from './smtp-options.js';
 
 const random = (prefix: string, bytes: number): string => `${prefix}${randomBytes(bytes).toString('hex')}`;
 const USER = 'orders@example.invalid';
@@ -55,7 +56,7 @@ describe('smtp transport - an OAuth2 login nodemailer would skip (no user, no se
 
   /** Resolves a sender with these raw options against `server`, then sends one mail if it resolved. */
   async function outcome(server: EchoingSmtpServer, options: object): Promise<Outcome> {
-    const sender = new ProbedSender({ service: 'EmailSenderSmtp', name: 'orders-mail', host: '127.0.0.1', port: server.Port, resilience: { retries: 0, timeout: 5000 }, options });
+    const sender = new ProbedSender(smtpOptions({ host: '127.0.0.1', port: server.Port, resilience: { retries: 0, timeout: 5000 }, options }));
     Object.defineProperty(sender, 'Log', { value: Object.fromEntries(['trace', 'debug', 'info', 'success', 'warn', 'error', 'fatal', 'security'].map((level) => [level, () => undefined])) });
     const resolved = await sender.resolve().then(
       () => undefined,

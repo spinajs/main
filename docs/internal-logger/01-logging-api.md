@@ -41,13 +41,14 @@ Every level method (`trace`, `debug`, `info`, `success`, `warn`, `error`, `fatal
 
 | Form | Call | Logger name | Message | Extra variables |
 | --- | --- | --- | --- | --- |
-| Fields | `InternalLogger.info(fields, template, name, ...args)` | `name` | `template` with `${field}` replaced from `fields`, then printf-formatted with `args` | Every key of `fields` |
+| Fields | `InternalLogger.info(fields, template, name, ...args)` | `name` | `template` with `${field}` replaced from `fields`, then printf-formatted with `args` | Every key of `fields` except `logger`, `level` and `message` |
 | Error | `InternalLogger.error(err, message, name, ...args)` | `name` | `message` printf-formatted with `args`; `err.message` when `message` is `undefined` | `error`: the serialized error (`name`, `message`, `stack`, ...) |
 | String | `InternalLogger.info(message, name, ...args)` | `name` | `message` printf-formatted with `args` | none |
 
 - Fields form: a `${name}` missing from `fields` renders as empty. `${?name}...${/name}` keeps its body only when the field is set. `fields` is any non-array object.
 - Fields form with `args`: `%` inside field values is escaped, so a value cannot inject a printf specifier.
 - A nested `error` key in `fields` is serialized like the error form.
+- Fields named `logger`, `level` or `message` are ignored, as in `@spinajs/log`: the entry keeps its own logger name, level and message. A `${message}` placeholder in the template still renders the field.
 - The level is the method name: `LogLevel.Trace` (0) up to `LogLevel.Fatal` (6), and `LogLevel.Security` (999).
 
 ### Low-level methods
@@ -77,14 +78,14 @@ The static methods are not resolved from DI and cannot be overridden: callers na
 ## Best practices
 
 - Use the fields form for messages with values, so the fields stay searchable in structured targets.
-- Use the error form for caught errors, so the stack is kept in `error`.
+- Put text from outside (a file, a request, another system) into a field, never into the template or `args`. Only fields are escaped.
+- Use the error form for caught errors, so the stack is kept in `error`. Always pass a message of your own.
 - Name the logger after the package or subsystem (`Configuration`, `PluginLoader`); log rules in `@spinajs/log` match on that name.
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: interpolating values into the template loses them as fields
-// and lets a value containing `${...}` change the message.
+// Don't: a value in the template is not escaped and is lost as a field.
 InternalLogger.info({}, `Loaded ${count} values`, 'Configuration');
 
 // Do

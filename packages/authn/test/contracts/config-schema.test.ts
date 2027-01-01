@@ -196,7 +196,7 @@ describe('authn.* configuration schema', () => {
     it('accepts the design §22.5 example and keeps every value', () => {
       const r = check(example());
       expect(r.errors).to.deep.eq([]);
-      expect(r.config).to.deep.eq({ ...example(), audit: { ...example().audit, listenerTimeoutMs: 2000 } });
+      expect(r.config).to.deep.eq({ ...example(), audit: { ...example().audit, listenerTimeoutMs: 2000 }, webhooks: [] });
     });
 
     it('accepts the keys F0b put in the tree and keeps every value', () => {
@@ -244,7 +244,7 @@ describe('authn.* configuration schema', () => {
 
   describe('defaults', () => {
     it('fills the throttle with the design §22.5 backoff and the audit defaults when they are missing', () => {
-      expect(check({}).config).to.deep.eq({ strategies: [], mfa: { policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] }, steps: [] }, freshAuth: { maxAgeSeconds: 300 }, linking: { jit: false, byVerifiedEmail: false }, login: { requireVerifiedAddress: false }, impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 }, throttle: THROTTLE_DEFAULTS, audit: { listenerTimeoutMs: 2000 }, session: SESSION_DEFAULTS, token: TOKEN_DEFAULTS, keys: KEYS_DEFAULTS, http: {} });
+      expect(check({}).config).to.deep.eq({ strategies: [], mfa: { policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] }, steps: [] }, freshAuth: { maxAgeSeconds: 300 }, linking: { jit: false, byVerifiedEmail: false }, login: { requireVerifiedAddress: false }, impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 }, throttle: THROTTLE_DEFAULTS, audit: { listenerTimeoutMs: 2000 }, session: SESSION_DEFAULTS, token: TOKEN_DEFAULTS, keys: KEYS_DEFAULTS, http: {}, webhooks: [] });
     });
 
     it('fills a missing flow or key of a given throttle', () => {
@@ -268,6 +268,7 @@ describe('authn.* configuration schema', () => {
         linking: { jit: false, byVerifiedEmail: false },
         login: { requireVerifiedAddress: false },
         throttle: THROTTLE_DEFAULTS,
+        webhooks: [],
       });
     });
   });
@@ -281,8 +282,8 @@ describe('authn.* configuration schema', () => {
       refused({ throttle: { resetAfterSeconds: -5 } }, '/throttle/resetAfterSeconds');
     });
 
-    it('refuses a backoff key missing a parameter', () => {
-      refused({ throttle: { login: { account: { free: 5, baseDelayMs: 1000 } } } }, '/throttle/login/account');
+    it('refuses a backoff key without defaults that misses a parameter', () => {
+      refused({ throttle: { global: { free: 5, baseDelayMs: 1000 } } }, '/throttle/global');
     });
 
     it('refuses an unknown throttle flow, key kind or lock key', () => {

@@ -92,11 +92,11 @@ export async function rejectUpload(name: string, reason: string): Promise<string
 - `super.getVar()` returns the deferred `fs-path://` lookup as a `ConfigVar`. The wrapper calls its `get()`, then creates the folder.
 - `ConfigVar` caches the first truthy result, so `mkdirSync` runs once per key. While the providers are not up, `location.get()` is `null`, no folder is created, and the next read tries again.
 
-The protocol contract and the registration rules are in [Replacing or extending the protocol](../02-replacing-or-extending-the-protocol.md).
+The protocol contract and the registration rules are in [Extending the protocol](../02-replacing-or-extending-the-protocol.md).
 
 ## Variations
 
-- **Report an unknown provider name at boot.** Replace the default protocol with one that checks the name against `fs.providers`. The second `getVar()` argument is the merged config. A rejected `getVar()` does not stop the boot: it is logged as an error that names the key, and the key keeps the raw `fs-path://...` string.
+- **Report an unknown provider name at boot.** Replace the default protocol with one that checks the name against `fs.providers`. The second `getVar()` argument is the merged config. A rejected `getVar()` stops the boot with an `InvalidConfiguration` that names the key.
 
 ```ts sample
 import { ConfigVar, ConfigVarProtocol } from '@spinajs/configuration';
@@ -129,14 +129,14 @@ export class CheckedFsPathProtocol extends ConfigurationFsPathProtocol {
 
 ## Pitfalls
 
-- **Resolving inside `getVar()`.** `getVar()` runs while the configuration loads, before `fsService` has created the providers. `getFs()` throws there, and the key keeps the raw string. Always return a `ConfigVar`.
+- **Resolving inside `getVar()`.** `getVar()` runs while the configuration loads, before `fsService` has created the providers. `getFs()` throws there, and the load is refused. Always return a `ConfigVar`.
 - **Two protocols with the same prefix.** The one registered last wins, which depends on import order. To replace `fs-path://` itself, unregister the default first, as in the variation.
 - **Slow work in the wrapper.** `ConfigVar.get()` cannot await and runs on the reading code path until it gets a truthy value. Keep it synchronous and cheap.
 - **Remote providers.** `fs-dir://` inherits the `fs-path://` lookup, so a provider without local paths (`fsS3`, `fsFTP`, `fsOneDrive`) reads as `null` and no folder is created.
 
 ## See also
 
-- [Replacing or extending the protocol](../02-replacing-or-extending-the-protocol.md)
+- [Extending the protocol](../02-replacing-or-extending-the-protocol.md)
 - [`fs-path://` values](../01-fs-path-values.md)
 - [Config var protocols](../../configuration/05-config-var-protocols.md)
 - [Keep folder paths in config relative to a file provider](01-folder-paths-from-providers.md)

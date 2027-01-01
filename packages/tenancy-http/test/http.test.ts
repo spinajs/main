@@ -10,7 +10,7 @@ import { fsService } from '@spinajs/fs';
 import { Forbidden } from '@spinajs/exceptions';
 import { BaseController, BasePath, BasePolicy, Controllers, Del, Get, HttpServer, Idempotent, Middleware, Ok, Param, Policy, Post, Req, RouteMiddleware, ServerMiddleware } from '@spinajs/http';
 import type { IMiddlewareContext, MiddlewareStage, Request } from '@spinajs/http';
-import { TENANCY_DEFAULTS, TenantResolver, TenantUnavailable, currentTenant, tenantScope } from '@spinajs/tenancy';
+import { TENANCY_CONFIGURATION_SCHEMA, TenantResolver, TenantUnavailable, currentTenant, tenantScope } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry, TenantProposal, TenantRecord } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
@@ -224,8 +224,8 @@ const OPTIONAL_CONTROLLERS = [SignInRoutes, StrictRoutes, SignInReports];
 // The test's own host is a base domain, so it names no tenant and the path, header and session decide.
 const configuration = (trustProxy: string | undefined) =>
   class TenancyHttpConfiguration extends FrameworkConfiguration {
-    public async resolve(): Promise<void> {
-      await super.resolve();
+    public async load(): Promise<void> {
+      await super.load();
       const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
       this.Config = {
         system: { dirs: { controllers: [] } },
@@ -235,9 +235,11 @@ const configuration = (trustProxy: string | undefined) =>
         },
         logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget', layout: '${message}' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
         http: { port: 0, middlewares: [], AcceptHeaders: 1 | 2, trustProxy, routes: { middlewares: ['TenantMiddleware'] } },
-        tenancy: { registry: 'MemoryTenantRegistry', http: { resolvers: ['refusing', ...TENANCY_DEFAULTS.http.resolvers], baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes', 'SignInRuotes'] } },
+        tenancy: { registry: 'MemoryTenantRegistry', http: { resolvers: ['refusing', 'domain', 'subdomain', 'path', 'header', 'principal', 'session'], baseDomains: ['127.0.0.1', 'app.example.com'], optionalControllers: ['SignInRoutes', 'StrictRoutes', 'SignInRuotes'] } },
         idempotency: { store: 'MemoryIdempotencyStore', lease: '30s', sweepBatch: 500, sweepEvery: '5m' },
       };
+      // The tree is replaced after the boot check: fill the tenancy defaults as that check does.
+      this.validateModule(TENANCY_CONFIGURATION_SCHEMA);
     }
   };
 

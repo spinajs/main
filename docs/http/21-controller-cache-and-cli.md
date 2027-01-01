@@ -15,9 +15,11 @@
 
 In `require` mode a controller with a source file that the manifest does not list throws `NoControllerMetadata` instead of falling back to the cache. In `prefer` mode it falls back. A controller without a source file (`<di>`, `<dynamic>`) never loads the cache: its names come from the function.
 
+`metadataProviderFor(providers, controller)` makes the same choice in your own code: it returns the provider with the lowest `Priority` that supports the controller, or `undefined`.
+
 ## How it works
 
-**At startup**, `DefaultControllerCache.resolve()` removes entries written by other versions of `@spinajs/http`, then logs the cache directory.
+**On first use** (the first controller with a source file that no other provider answers for, or the CLI command), `DefaultControllerCache.resolve()` removes entries written by other versions of `@spinajs/http`, then logs the cache directory.
 
 **Per controller**, when `CacheControllerMetadata` answers, it calls `getCache(controllerInfo)` once per controller:
 
@@ -48,7 +50,9 @@ A route whose method is not in the parsed class (inherited from a base class, in
 | `@summary` | `summary` (overrides the first line) |
 | `@security cookieAuth, bearerAuth` / `@security []` | `security` (`[]` marks the route public) |
 
-`getPolicyDocumentation(controller, names)` finds the JSDoc of policy classes through the controller's compiled imports. It is not stored in the cache provider: every call parses the controller's `.js` and each policy file with `ts.createSourceFile()`.
+`getPolicyDocumentation(controller, names)` finds the JSDoc of policy classes through the controller's compiled imports. It is not stored in the cache provider: every call parses the controller's `.js` and each policy file with `ts.createSourceFile()`. `CacheControllerMetadata.policyDocumentation(controller, names)` is the same call through the metadata provider; it returns one `IPolicyDoc` (`file`, `description`) per policy name.
+
+The documentation is typed `IControllerDocumentation`: `className`, `classDescription`, `classTags` and `methods`, a map of method name to `IMethodDoc` with the fields of the table above. The nested types are exported too: `IParamDoc`, `IReturnDoc` (its `schema` is an `ITypeSchema`), `IResponseDoc`, `IBodyDoc` and `IExampleDoc`.
 
 ### The CLI command
 
@@ -104,10 +108,10 @@ While developing controllers, rebuild from a watcher:
 | --- | --- | --- | --- | --- |
 | `ControllerMetadataProvider` | Abstract class `ControllerMetadataProvider`, implementations `@Singleton()` | `ManifestControllerMetadata` (10), `CacheControllerMetadata` (100) | | `@Injectable(ControllerMetadataProvider)` on your own subclass with a `Priority` below the one it should win over. |
 | `DefaultControllerCache` | Class `DefaultControllerCache` from `@spinajs/http/cache`, `@Singleton()`, resolved by `CacheControllerMetadata` and the CLI command | `DefaultControllerCache` | none shipped | Subclass and `DI.register(Mine).as(DefaultControllerCache)` before `Controllers` resolves. Push into `tagExtractors` to read new JSDoc tags; override the public `getCache()`, `getDocumentation()` or `clear()` for another storage. |
-| `ITagExtractor` | entries of the public `tagExtractors` array | `param`, `returns`/`return`, `response`, `body`, `produces`, `example`, `tags`/`tag`/`category`, `deprecated`, `summary`, `security` | | Add `{ tags: ['mytag'], extract(tag, ctx) {...} }`. The first extractor whose `tags` contains the tag name wins, so put an override before the built-in one with `unshift`. |
+| `ITagExtractor` | entries of the public `tagExtractors` array | `param`, `returns`/`return`, `response`, `body`, `produces`, `example`, `tags`/`tag`/`category`, `deprecated`, `summary`, `security` | | Add `{ tags: ['mytag'], extract(tag, ctx) {...} }`. The first extractor whose `tags` contains the tag name wins, so put an override before the built-in one with `unshift`. `ctx` (`ITagExtractorContext`) has the method document `doc`, the parsed `sourceFile` and the `cache`. |
 | `FileHasher` | `@spinajs/fs` | `DefaultFileHasher` | | See [`@spinajs/fs`](../fs/README.md). |
 
-Helpers: `parseFnParamNames(fn)` (parameter names from a function's source) and `isOnDiskSource(file)` (false for `<...>` sentinels) are exported.
+Helpers: `parseFnParamNames(fn)` (parameter names from a function's source) and `isOnDiskSource(file)` (false for `<...>` sentinels) are exported. `loadTypescript()`, from `@spinajs/http/cache`, loads the optional `typescript` peer and throws `NoControllerMetadata` when it is not installed; call it first in a subclass that parses files on its own.
 
 ### `DefaultControllerCache`: custom implementation
 
@@ -154,11 +158,11 @@ Run `spinajs http:controllers:cache --rebuild` after adding an extractor: existi
 
 - The class is found **by name** in its own file. A controller exported under another name, or declared in a file that is not its `SourceFile`, gets no parameter names from the parser.
 - `.d.ts` files must sit next to the compiled `.js` controllers. Without them the parser finds nothing and routes fall back to the runtime extraction.
-- Keys combine the package version and the file hash. Upgrading `@spinajs/http` invalidates every entry; entries of other versions are deleted at startup (not when the version cannot be read).
+- Keys combine the package version and the file hash. Upgrading `@spinajs/http` invalidates every entry; entries of other versions are deleted when the cache is first used (not when the version cannot be read).
 - Changing a tag extractor does not change any key; rebuild the cache.
 - Minified or bundled controllers lose parameter names in the runtime fallback.
 - The command skips controllers known only as `<di>`; their names are extracted at runtime.
-- `clear()` and the startup sweep delete only names shaped like entries; other files in the directory stay.
+- `clear()` and that clean-up delete only names shaped like entries; other files in the directory stay.
 
 ## Best practices
 

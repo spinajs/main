@@ -108,7 +108,7 @@ Indexes: `upload_blobs_state_updated (state, updated_at)`, `upload_blobs_session
 ## Best practices
 
 - Run the migration before the app serves: with `db.StrictTableCheck` on, missing upload tables stop the boot.
-- Run [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations) in your deploy pipeline, in development too: the app refuses to boot until the upload migration is applied.
+- Run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) in your deploy pipeline, in development too: the app refuses to boot until the upload migration is applied.
 
 ## Examples
 

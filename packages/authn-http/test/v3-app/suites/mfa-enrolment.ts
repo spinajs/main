@@ -15,7 +15,7 @@ import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { failMfaStore, laneEvents, laneMfaConfig, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
-import { readingFrom } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 export const MFA_ROUTES_V3 = ['GET /user/mfa', 'POST /user/mfa', 'POST /user/mfa/confirm', 'POST /user/mfa/disable', 'POST /user/mfa/recovery-codes'];
 
@@ -64,7 +64,7 @@ async function gateOn(container: IContainer): Promise<'open' | 'not_found'> {
   const req = { storage: {} } as unknown as Request;
   const gate = new TotpEnrolmentOn();
   (gate as unknown as { Container: unknown }).Container = container;
-  readingFrom(gate, container);
+  bindConfigurationContainer(gate, container);
   expect(gate.isEnabled(route, ctrl)).to.eq(true);
   try {
     await gate.execute(req, route, ctrl);

@@ -3,6 +3,8 @@ import { instantFromDb } from '@spinajs/orm';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
 import { isPlainObject, isStringArray } from '@spinajs/util';
 
+import { parsedJson } from './encode.js';
+
 export const HISTORY_COVERAGE_TABLE = 'history_coverage';
 
 /** A trail name of `audit.trails`, a connection name as wide as an archive's `source`, a subject type. */
@@ -23,18 +25,8 @@ export interface CoverageColumns {
   readonly skipped: readonly string[];
 }
 
-// JSON.parse never returns undefined, so it marks text that does not parse.
-function parsed(stored: unknown): unknown {
-  if (typeof stored !== 'string') return stored;
-  try {
-    return JSON.parse(stored) as unknown;
-  } catch {
-    return undefined;
-  }
-}
-
 function columnsOf(stored: unknown): CoverageColumns | undefined {
-  const value = parsed(stored);
+  const value = typeof stored === 'string' ? parsedJson(stored) : stored;
   if (!isPlainObject(value)) return undefined;
   const { recorded, skipped } = value;
   return isStringArray(recorded) && isStringArray(skipped) ? { recorded, skipped } : undefined;

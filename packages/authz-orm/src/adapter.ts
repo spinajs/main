@@ -2,9 +2,9 @@ import { AuthzConfigError, GLOBAL, ResourceAdapter, parsePermission, requestScop
 import type { PermissionDef, RelationResolver, ResourceRef, ResourceType } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
 import { ModelBase } from '@spinajs/orm';
+import { idText } from '@spinajs/util';
 
 import { readAncestors } from './ancestors/read.js';
-import { idText } from './ids.js';
 import { classesOf, entryOf, registeredTypes, requireSingleKey } from './registry.js';
 import { ormRelations } from './relations.js';
 import { findRows } from './rows.js';

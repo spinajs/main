@@ -8,7 +8,8 @@ import type { AuthorizationModel, CheckInput, CombiningAlgorithm, Decision, Deci
 
 import { evaluateFilter, fakeModelInitContext, instantiateWorld } from '../../src/index.js';
 import type { BehaviourAuthz, BehaviourDomains, BehaviourHarness, CombineConfig, CombineRoute, Facet, HarnessSession, KitWorld, World } from '../../src/index.js';
-import { readPath, sameRef } from '../../src/util.js';
+import { getOwnPath } from '@spinajs/util';
+import { sameRef } from '../../src/util.js';
 
 export const ORACLE_FACETS: readonly Facet[] = ['engine', 'boot', 'audit', 'clock', 'cache', 'host', 'bus'];
 
@@ -376,7 +377,7 @@ async function missingScopeRef(v: Vote, resource: ResourceRef, ctx: EvaluationCo
     const [, type, ...path] = r.split('.');
     const nearest = resource.id == null ? (type === GLOBAL.type ? GLOBAL : undefined) : (await ctx.ancestors(resource))?.find((a) => a.type === type);
     const attributes = nearest ? await ctx.attributes(nearest) : null;
-    if (readPath(attributes, path) == null) return r;
+    if (getOwnPath(attributes, path) == null) return r;
   }
   return undefined;
 }

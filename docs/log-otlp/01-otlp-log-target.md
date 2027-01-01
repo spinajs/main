@@ -7,7 +7,7 @@
 Startup:
 
 1. A logger reads its `targets` and `rules` config and calls `DI.resolve("OtlpLogTarget", [targetDef])` for each target with `type: "OtlpLogTarget"`.
-2. DI asks every cached `OtlpLogTarget` `__checkInstance__([targetDef])`. An instance with the same `name` and `endpoint` is returned as is; otherwise a new one is built. All loggers that route to target `"Otlp"` share one instance.
+2. DI asks every cached `OtlpLogTarget` `__checkInstance__([targetDef])`. An instance with the same `name` is returned as is; otherwise a new one is built. All loggers that route to target `"Otlp"` share one instance.
 3. The constructor merges defaults (`interval`, `bufferSize`, `maxBufferSize`, `timeout`, `scopeName`) with the definition, then copies the nested `options` object over the result.
 4. DI calls `resolve()`. It creates the axios client (`baseURL` = `endpoint`, `Content-Type: application/json` plus your `headers`, `timeout`), the retry pipeline and the `BatchQueue`.
 
@@ -39,6 +39,8 @@ sequenceDiagram
 
 A target definition sits in `logger.targets`. The target-specific keys go in its `options` object.
 
+`@spinajs/log-otlp` registers a schema that checks these keys, flat or under `options`, in every `logger.targets` entry of type `OtlpLogTarget` at boot: a wrong type or a value out of range fails the boot with `InvalidConfiguration`. Definitions inside a wrapper target's `options` are not checked. The defaults below are applied by the constructor.
+
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `logger.targets[].name` | `string` | required | any unique name | Target name. Rules refer to it, and DI shares one instance per name |
@@ -49,10 +51,10 @@ A target definition sits in `logger.targets`. The target-specific keys go in its
 | `logger.targets[].options.headers` | `Record<string, string>` | `{}` | any HTTP headers | Sent with every export, after `Content-Type: application/json`, so they can override it |
 | `logger.targets[].options.resource` | `Record<string, string \| number \| boolean>` | none | OTel resource attributes | Emitted on `resourceLogs[0].resource.attributes` |
 | `logger.targets[].options.scopeName` | `string` | `"@spinajs/log"` | any string | Emitted as `scopeLogs[0].scope.name` |
-| `logger.targets[].options.interval` | `number` (ms) | `3000` | `> 0` | Timer flush period |
+| `logger.targets[].options.interval` | `number` (ms) | `3000` | `>= 1` | Timer flush period |
 | `logger.targets[].options.bufferSize` | `number` | `10` | `>= 1` | Records that trigger a size flush |
-| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= bufferSize` | Hard cap on buffered records; the oldest are dropped beyond it |
-| `logger.targets[].options.timeout` | `number` (ms) | `5000` | `> 0` | Timeout of one HTTP request (one retry attempt) |
+| `logger.targets[].options.maxBufferSize` | `number` | `1000` | `>= 1`, at least `bufferSize` | Hard cap on buffered records; the oldest are dropped beyond it |
+| `logger.targets[].options.timeout` | `number` (ms) | `5000` | `>= 0`; `0` waits without a limit | Timeout of one HTTP request (one retry attempt) |
 
 The target ignores `layout`: the OTLP body is the raw `message` variable, not a rendered line.
 
@@ -86,7 +88,7 @@ The retry policy (5 retries, exponential backoff from 1 s to 5 s, jitter) is fix
 Resolution details:
 
 - The logger resolves targets by string, `DI.resolve(def.type, [def])`. The **last** class registered under a name wins.
-- `__checkInstance__(creationOptions)` compares `this.Options.name` and `this.Options.endpoint` with `creationOptions[0]` (its `options.endpoint`, or `endpoint` for a flat definition). It returns `false` when no options are passed, so a new instance is built.
+- `__checkInstance__(creationOptions)` of `LogTarget` compares `this.Options.name` with `creationOptions[0].name`.
 - `Log.flush()`, `Log.flushAll()` and `Log.clearLoggers()` call `forceFlush()` on the target. The DI container calls `dispose()` on teardown.
 
 Public members a user can rely on:
@@ -102,7 +104,7 @@ Public members a user can rely on:
 ## Important behaviour
 
 - **Self-logging.** The target logs through its own logger named `LogOtlpTarget`: a `trace` line after every successful export, `warn` on buffer overflow, `error` on failed exports. `write()` ignores entries from that logger, so a `"*"` rule never feeds them back into the OTLP export. Route `LogOtlpTarget` to another target, as in the [quick start](README.md#quick-start), to see them.
-- **Same name and endpoint, same instance.** Two target definitions with the same `name` and `endpoint` resolve to one instance, configured by whichever was built first. Rules still refer to targets by `name`, so give every OTLP target a unique `name`.
+- **Same name, same instance.** Two target definitions with the same `name` resolve to one instance, configured by whichever was built first, also when their `endpoint` differs. Give every OTLP target a unique `name`.
 - **Event time is capture time.** `timeUnixNano` and `observedTimeUnixNano` both come from `Date.now()` inside `write()`, in millisecond precision.
 - **`write()` is fire-and-forget.** It returns `void` and never rejects, so `RetryingTarget` has no effect on this target. Failures surface through `HasError`, the target's own logger and `OnDropped`.
 - **No endpoint validation.** A missing or malformed `endpoint` fails every export with an error that has no HTTP response. That counts as retryable, so batches are retried and requeued until `maxBufferSize` drops them.

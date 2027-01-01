@@ -1,16 +1,15 @@
 import { InvalidOperation } from '@spinajs/exceptions';
 import { isTenantId } from '@spinajs/tenancy';
 import type { TenantPlacement, TenantRecord } from '@spinajs/tenancy';
+import { isPlainObject } from '@spinajs/util';
 
 import type { TenantModel } from './models/TenantModel.js';
 import { isTenantState } from './state-machine.js';
 
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-
 function shapeOf(value: unknown): string {
   if (value === null || value === undefined) return String(value);
   if (Array.isArray(value)) return 'an array';
-  if (isRecord(value)) return typeof value.kind === 'string' ? `an object of kind ${JSON.stringify(value.kind)}` : 'an object';
+  if (isPlainObject(value)) return typeof value.kind === 'string' ? `an object of kind ${JSON.stringify(value.kind)}` : 'an object';
   return `a ${typeof value}`;
 }
 
@@ -21,15 +20,15 @@ const unreadable = (row: TenantModel, column: string, value: unknown): InvalidOp
 function placementOf(row: TenantModel): TenantPlacement | undefined {
   const value: unknown = row.placement;
   if (value === null || value === undefined) return undefined;
-  const schema: unknown = isRecord(value) ? value.schema : undefined;
-  if (!isRecord(value) || value.kind !== 'schema' || typeof schema !== 'string' || schema === '') throw unreadable(row, 'placement', value);
+  const schema: unknown = isPlainObject(value) ? value.schema : undefined;
+  if (!isPlainObject(value) || value.kind !== 'schema' || typeof schema !== 'string' || schema === '') throw unreadable(row, 'placement', value);
   const placement: TenantPlacement = { kind: 'schema', schema };
   return Object.freeze(placement);
 }
 
 function settingsOf(row: TenantModel): Record<string, unknown> {
   const value: unknown = row.settings;
-  if (!isRecord(value)) throw unreadable(row, 'settings', value);
+  if (!isPlainObject(value)) throw unreadable(row, 'settings', value);
   return value;
 }
 

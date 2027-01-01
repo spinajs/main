@@ -15,7 +15,7 @@ const RULE = {
 };
 
 const SECTION = {
-  rules: { type: 'array', items: { type: 'object', required: ['models'], propertyNames: { enum: Object.keys(RULE) }, properties: RULE } },
+  rules: { type: 'array', items: { type: 'object', required: ['models'], propertyNames: { enum: Object.keys(RULE) }, properties: RULE }, default: [] },
   // What a tracked insert does when the keys it wrote are not reported or have no text.
   onUnknownKeys: { type: 'string', enum: ['warn', 'throw'], default: 'warn' },
 };

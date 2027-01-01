@@ -1,8 +1,6 @@
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { FrameworkConfiguration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
 import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
@@ -67,29 +65,32 @@ export class CaptureLogTarget extends LogTarget<ICommonTargetOptions> {
 export const cacheWarnings = (): string[] =>
   CaptureLogTarget.Entries.filter((e) => e.Variables.logger === 'cache' && e.Level === LogLevel.Warn).map((e) => String(e.Variables.message));
 
-// http.routes.middlewares and cache.http of the next boot: the configuration class is instantiated by the boot itself
-let globalRouteMiddlewares: readonly string[] = [];
-let cacheHttp: Readonly<Record<string, number>> = {};
+interface ServerConfig {
+  /** Names of RouteMiddleware registrations for `http.routes.middlewares`. */
+  routeMiddlewares?: readonly string[];
+  /** Keys of `cache.http`. */
+  cacheHttp?: Readonly<Record<string, number>>;
+}
 
-class CacheHttpConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
-    this.Config = {
-      system: { dirs: { controllers: [] } },
-      fs: {
-        defaultProvider: 'fs-temp',
-        providers: [provider('fs-temp'), provider('__file_upload_default_provider__'), provider('__fs_http_templates__'), provider('__fs_controller_cache__'), provider('__fs_http_response_templates__')],
-      },
-      logger: {
-        targets: [...SILENT_LOGGER.targets, { name: 'Capture', type: 'CaptureLogTarget' }],
-        rules: [...SILENT_LOGGER.rules, { name: 'cache', level: 'warn', target: 'Capture' }],
-      },
-      http: { port: 0, shutdownTimeout: 1000, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: [...globalRouteMiddlewares] } },
-      cache: { caches: { hung: { store: 'HangingStore' } }, http: { timeout: 200, ...cacheHttp } },
-      intl: { queryParameter: 'lang', defaultLocale: 'en' },
-    };
-  }
+function configOf({ routeMiddlewares = [], cacheHttp = {} }: ServerConfig): Record<string, unknown> {
+  const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
+  return {
+    system: { dirs: { controllers: [] } },
+    fs: {
+      defaultProvider: 'fs-temp',
+      providers: [provider('fs-temp'), provider('__file_upload_default_provider__'), provider('__fs_http_templates__'), provider('__fs_controller_cache__'), provider('__fs_http_response_templates__')],
+    },
+    logger: {
+      targets: [...SILENT_LOGGER.targets, { name: 'Capture', type: 'CaptureLogTarget' }],
+      rules: [...SILENT_LOGGER.rules, { name: 'cache', level: 'warn', target: 'Capture' }],
+    },
+    http: { port: 0, shutdownTimeout: 1000, middlewares: [], AcceptHeaders: 1 | 2, routes: { middlewares: [...routeMiddlewares] } },
+    cache: {
+      caches: { default: {}, hung: { store: 'HangingStore' }, burst: { store: 'BurstStore' }, untold: { store: 'HangingVersionsStore' } },
+      http: { timeout: 200, ...cacheHttp },
+    },
+    intl: { queryParameter: 'lang', defaultLocale: 'en' },
+  };
 }
 
 export interface Answer {
@@ -98,25 +99,23 @@ export interface Answer {
   body: unknown;
 }
 
-/**
- * Boots the server in `before` and stops it in `after` of the enclosing describe; `runs` is cleared before each test.
- * `routeMiddlewares` are names of RouteMiddleware registrations for `http.routes.middlewares`; `overrides` replaces
- * keys of `cache.http`.
- */
-export function useServer(controllers: readonly (typeof BaseController)[], register: (c: IContainer) => void = () => undefined, routeMiddlewares: readonly string[] = [], overrides: Readonly<Record<string, number>> = {}) {
+interface ServerOptions extends ServerConfig {
+  register?: (c: IContainer) => void;
+}
+
+/** Boots the server in `before` and stops it in `after` of the enclosing describe; `runs` is cleared before each test. */
+export function useServer(controllers: readonly (typeof BaseController)[], { register, ...config }: ServerOptions = {}) {
   const server: { port: number; app?: TestApp } = { port: 0 };
 
   before(async () => {
-    globalRouteMiddlewares = routeMiddlewares;
-    cacheHttp = overrides;
     server.app = await createTestApp({
-      configuration: CacheHttpConfiguration,
+      config: configOf(config),
       register: (c) => {
         for (const type of controllers) c.register(type).as(BaseController);
         c.register(HeaderStore).as(ServerMiddleware);
         // log targets are resolved by their type name
         c.register(CaptureLogTarget).as('CaptureLogTarget');
-        register(c);
+        register?.(c);
       },
       resolve: [fsService, Controllers],
       bootTimeout: 50000,
@@ -127,13 +126,13 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
   });
 
   after(async () => {
-    await DI.get(HttpServer)?.stop();
+    await server.app?.container.get(HttpServer)?.stop();
     await server.app?.dispose();
   });
 
   beforeEach(() => runs.clear());
 
-  const send = (method: string, path: string, headers: Record<string, string> = {}): Promise<Answer> =>
+  const send = (method: string, path: string, headers: Record<string, string> = {}, body?: string): Promise<Answer> =>
     new Promise((resolve, reject) => {
       const req = request({ method, host: '127.0.0.1', port: server.port, path, headers: { accept: 'application/json', ...headers } }, (res) => {
         let text = '';
@@ -142,7 +141,7 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
         res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text === '' ? null : (JSON.parse(text) as unknown) }));
       });
       req.on('error', reject);
-      req.end();
+      req.end(body);
     });
   const get = (path: string, headers: Record<string, string> = {}): Promise<Answer> => send('GET', path, headers);
 
@@ -150,12 +149,10 @@ export function useServer(controllers: readonly (typeof BaseController)[], regis
 }
 
 /** The error a boot with these controllers fails with; undefined when it boots, and the app is disposed again. */
-export async function bootFailure(controllers: readonly (typeof BaseController)[], overrides: Readonly<Record<string, number>> = {}): Promise<Error | undefined> {
-  globalRouteMiddlewares = [];
-  cacheHttp = overrides;
+export async function bootFailure(controllers: readonly (typeof BaseController)[]): Promise<Error | undefined> {
   try {
     const app = await createTestApp({
-      configuration: CacheHttpConfiguration,
+      config: configOf({}),
       register: (c) => {
         for (const type of controllers) c.register(type).as(BaseController);
         c.register(CaptureLogTarget).as('CaptureLogTarget');

@@ -10,7 +10,7 @@ import { DecisionTap } from '../contracts/tap.js';
 import type { DecisionReadSet } from '../contracts/tap.js';
 import { principalState } from '../engine/cache-key.js';
 import { newDecisionId } from '../engine/support/ids.js';
-import { isObject } from '../engine/internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { thrownError } from './log.js';
 import type { AuthzLog } from './log.js';
 import { principalFacts } from './principal-facts.js';
@@ -146,7 +146,7 @@ function unref<T>(timer: T): T {
 
 /** All or nothing: with the principal's facts but not the actor's, a replay would see the actor without its ceiling and delegation. */
 function factsOf(req: DecisionRequest): DecisionRecord['facts'] {
-  const principal = isObject(req.principal) ? principalFacts(req.principal) : undefined;
+  const principal = isObjectLike(req.principal) ? principalFacts(req.principal) : undefined;
   if (principal === undefined) return undefined;
   if (req.actor === undefined) return { principal };
   const actor = principalFacts(req.actor);
@@ -172,10 +172,10 @@ const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
 /** The tenant scope `@spinajs/tenancy` keeps in the request store: the tenant id, '*' across all tenants. */
 function ambientTenant(): string | undefined {
   const scope: unknown = authzStorage().getStore()?.Tenant;
-  if (!isObject(scope)) return undefined;
+  if (!isObjectLike(scope)) return undefined;
   if (scope.kind === 'all') return typeof scope.reason === 'string' && scope.reason !== '' ? '*' : undefined;
   const tenant: unknown = scope.kind === 'tenant' ? scope.tenant : undefined;
-  const id: unknown = isObject(tenant) ? tenant.id : undefined;
+  const id: unknown = isObjectLike(tenant) ? tenant.id : undefined;
   return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
 }
 
@@ -196,7 +196,7 @@ export interface InputsHashParts {
 export function inputsHashParts(req: DecisionRequest, decision: Decision, reads: DecisionReadSet, policyHash: string): InputsHashParts {
   const stateOf = (p: Principal | undefined) => (p === undefined ? null : (principalState(p) ?? principalKey(p)));
   return {
-    principal: isObject(req.principal) ? stateOf(req.principal) : principalKey(decision.principal),
+    principal: isObjectLike(req.principal) ? stateOf(req.principal) : principalKey(decision.principal),
     actor: stateOf(req.actor),
     permission: decision.permission,
     resource: resourceKey(decision.resource),

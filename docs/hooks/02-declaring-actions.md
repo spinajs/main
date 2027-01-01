@@ -34,7 +34,7 @@ Hooks.run(action, input, impl, { mutable, refusable })
 | Argument | Meaning |
 | --- | --- |
 | `action` | The action name. |
-| `input` | The input object; hooks get a shallow copy. |
+| `input` | A plain object. Hooks get a shallow copy, and with a matching hook `impl` gets a new plain object too: a class instance would lose its prototype, so its methods and prototype getters. |
 | `impl` | `(input) => Promise<output>`. It receives the merged input. |
 | `opts.mutable` | The input keys a `before` hook may change. `[]` for none. Later `before` hooks see the other keys unchanged. |
 | `opts.refusable` | Default `true`. `false`: a refusal or an error in `before` is logged and `impl` runs anyway. Past `hooks.maxDepth` it is logged and runs without its hooks. |
@@ -54,6 +54,8 @@ Hooks.run(action, input, impl, { mutable, refusable })
 | `ActionRefused` | A `before` hook called `ctx.refuse`. | `action`, `code`, `message` |
 | `ActionHookFailed` | A `before` hook threw something else, timed out, or the run passed `hooks.maxDepth`. | `action`, `hook` (class name; for `'depth'`, the first matching hook), `reason`: `'error'`, `'timeout'` or `'depth'` |
 
+- Unmapped, both answer 500 when they reach `@spinajs/http`, which has no response for either class.
+- Compare `e.action` with your own action's name when `impl` runs other actions: a refusal of a nested action passes through the same `catch`.
 - Map a refusal to a failure the caller already handles.
 - Where the action answers the same for every account (a reset request, say), answer the same when refused. Only the audit tells.
 - Audit the real reason: `hook:<code>` for a refusal, `hook_error` for `ActionHookFailed`.
@@ -130,7 +132,8 @@ Only `note` is mutable, so the `total` check before the hooks still holds afterw
 - Hooks get a shallow copy of the input. Only top-level keys are protected: a hook can change nested data inside a non-mutable key by reference. Do not rely on nested data being untouched, and re-check invariants inside `impl`.
 - `after` hooks get a frozen copy of a plain-data output, so they cannot change what the caller gets. An output that holds a class instance, a `Map`, a `Set` or an object without a prototype is passed as is: return plain data when hooks must not touch it.
 - A run started by an action's own `impl` adds no level: it runs at that action's depth (`1` for a top-level action). `hooks.maxDepth` limits only runs started from inside a hook.
-- Hook types are read at boot and instances resolve on the first matching run, bounded by `hooks.timeoutMs`. A hook whose `actions` or `order` is invalid fails the boot. The action injects `Hooks` like any service.
+- Hook types are read when `Hooks` is first resolved and instances resolve on the first matching run, bounded by `hooks.timeoutMs`. A hook whose `actions` or `order` is invalid makes that resolve reject.
+- `Hooks` is an `AsyncService`. Inject it with `@Autoinject(Hooks)` and resolve the service that holds it with `await`, so that an invalid hook fails the boot and not the first request.
 - A hook that runs another action raises `depth`. The runner enforces `hooks.maxDepth`, so the action needs no loop guard.
 - Hook failures are logged with the hook class, the action and the error class, never the input.
 

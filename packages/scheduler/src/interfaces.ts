@@ -80,32 +80,3 @@ export interface SchedulerConfig {
   tenancy: { reconcileInterval: number; concurrency: number };
   schedules: ConfigScheduleEntry[];
 }
-
-export const SCHEDULER_DEFAULTS: SchedulerConfig = {
-  enabled: true,
-  tick: 1000,
-  leaseTtl: 60_000,
-  shutdownGrace: 30_000,
-  progressFlush: 1000,
-  runLogLimit: 1000,
-  maxStepResultBytes: 65_536,
-  emitTimeout: '24h',
-  retention: { enabled: true, schedule: '30 3 * * *', runs: '30d', logs: '7d', errors: '90d' },
-  events: { pollInterval: 1000 },
-  cli: {},
-  tenancy: { reconcileInterval: 60_000, concurrency: 10 },
-  schedules: [],
-};
-
-export function resolveSchedulerConfig(raw?: Partial<SchedulerConfig> | null): SchedulerConfig {
-  const r = raw ?? {};
-  return {
-    ...SCHEDULER_DEFAULTS,
-    ...r,
-    retention: { ...SCHEDULER_DEFAULTS.retention, ...(r.retention ?? {}) },
-    events: { ...SCHEDULER_DEFAULTS.events, ...(r.events ?? {}) },
-    cli: { ...SCHEDULER_DEFAULTS.cli, ...(r.cli ?? {}) },
-    tenancy: { ...SCHEDULER_DEFAULTS.tenancy, ...(r.tenancy ?? {}) },
-    schedules: r.schedules ?? [],
-  };
-}

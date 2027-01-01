@@ -6,6 +6,7 @@ import Stomp from '@stomp/stompjs';
 import { WebSocketServer } from 'ws';
 
 import { StompQueueClient } from '../../src/connection.js';
+import { connectionOptions } from '../support/connection.js';
 
 class QuietConf extends FrameworkConfiguration {
   protected onLoad(): unknown {
@@ -38,17 +39,18 @@ server.on('connection', (socket) => {
   });
 });
 
-const client = new Counting({
-  name: 'second-resolve-child',
-  service: 'StompQueueClient',
-  host: `ws://127.0.0.1:${address.port}/stomp`,
-  login: 'made-up-user',
-  password: 'made-up-passcode',
-  reconnectDelay: 50,
-  connectionTimeout: 10000,
-  heartbeatIncoming: 0,
-  heartbeatOutgoing: 0,
-});
+const client = new Counting(
+  connectionOptions({
+    name: 'second-resolve-child',
+    host: `ws://127.0.0.1:${address.port}/stomp`,
+    login: 'made-up-user',
+    password: 'made-up-passcode',
+    reconnectDelay: 50,
+    connectionTimeout: 10000,
+    heartbeatIncoming: 0,
+    heartbeatOutgoing: 0,
+  }),
+);
 const quiet = (): void => undefined;
 // @Logger injection does not run for a direct `new`.
 Object.defineProperty(client, 'Log', { configurable: true, value: { trace: quiet, debug: quiet, info: quiet, success: quiet, warn: quiet, error: quiet, fatal: quiet, security: quiet } });

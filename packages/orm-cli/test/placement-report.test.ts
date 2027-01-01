@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { Class, DI } from '@spinajs/di';
 import { Migration, Orm, OrmDriver, OrmMigration, PlacementMigrations } from '@spinajs/orm';
 import type { IPlacementMigrationReport } from '@spinajs/orm';
@@ -97,12 +98,12 @@ class SharedConnectionConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
-    this.Config.db = {
-      Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SHARED_CONNECTION, Migration: { Table: 'orm_cli_placement_result_migrations' } }],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: SHARED_CONNECTION, Migration: { Table: 'orm_cli_placement_result_migrations' } }],
+      },
     };
   }
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describeDocFile, GENERAL_PACKAGE, resolveDocLink, routeOf } from './content-rules.ts';
 import { listDocFiles, PRIVATE_DOC_DIRS } from './files.ts';
-import { packageKinds, type PackageKind } from './index-groups.ts';
+import { INDEX_SOURCE, packageKinds, type PackageKind } from './index-groups.ts';
 import type { DocsIndex, IndexLink, IndexPackage, IndexPage, SourceFile } from './index-types.ts';
 import { normalizeNewlines, parseSections } from './markdown-sections.ts';
 
@@ -105,13 +105,12 @@ function summarizePackages(pages: readonly IndexPage[], kinds: ReadonlyMap<strin
   return [...byPackage.entries()]
     .sort(([a], [b]) => compareStrings(a, b))
     .map(([name, members]) => {
-      const landingId = name === GENERAL_PACKAGE ? 'index' : name;
-      const landing = members.find((page) => page.id === landingId);
+      const { id, url } = routeOf(name === GENERAL_PACKAGE ? INDEX_SOURCE : `${name}/README.md`);
       const kind = kinds.get(name);
       return {
         package: name,
-        title: landing?.title ?? name,
-        url: landing?.url ?? (name === GENERAL_PACKAGE ? '/' : `/${name}/`),
+        title: members.find((page) => page.id === id)?.title ?? name,
+        url,
         pageCount: members.length,
         ...(kind === undefined ? {} : { kind }),
       };

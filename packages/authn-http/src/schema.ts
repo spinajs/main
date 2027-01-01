@@ -51,19 +51,22 @@ export const AUTHN_HTTP_CONFIGURATION_SCHEMA = {
     },
     hooks: {
       type: 'object',
+      default: {},
       properties: {
         request: { enum: [true, false], default: false, description: 'Runs the authn.request action hook on every request once its principal is resolved; a refusal answers 403.' },
       },
     },
     admin: {
       type: 'object',
+      default: {},
       properties: {
-        basePath: { type: 'string', minLength: 1, description: 'Where the credential admin routes mount, without the global route prefix. Unset: authn/admin/users.' },
+        basePath: { type: 'string', minLength: 1, default: 'authn/admin/users', description: 'Where the credential admin routes mount, without the global route prefix.' },
       },
     },
     rateLimit: rateLimitsSchema(RATE_LIMITS, RATE_LIMITED_ROUTES, 'The per-route limits (@RateLimit) of the anonymous routes and of the routes with a session; read once when the routes mount.', { headers: false }),
     logout: {
       type: 'object',
+      default: {},
       properties: {
         clearSiteData: {
           type: 'array',

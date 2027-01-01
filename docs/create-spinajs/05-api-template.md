@@ -26,7 +26,7 @@ The generated application starts in `src/index.ts`.
 | `.mocharc.json` | `base` | mocha with a 30 second timeout and `exit: true`. |
 | `tsconfig.json` | `base` | Compiles `src/` to `lib/`. |
 | `tsconfig.test.json` | `base` | Compiles `test/` to `lib-test/`. |
-| `AGENTS.md`, `CLAUDE.md` | `base` | The build, doctor and test loop for coding agents. `CLAUDE.md` includes `AGENTS.md`. |
+| `AGENTS.md`, `CLAUDE.md` | `base` | Instructions for coding agents: the build, doctor and test loop, the rules the checks enforce, and a table of `@spinajs` packages to use before writing infrastructure code. `CLAUDE.md` includes `AGENTS.md`. |
 | `README.md` | `api` | How to run, the scripts, the layout, production and telemetry notes. |
 | `src/index.ts` | `base` | Entry: starts the server, stops it on `SIGINT` and `SIGTERM`. |
 | `src/app.ts` | `base` | `startApp()`: the boot order. |
@@ -68,8 +68,7 @@ The generated application starts in `src/index.ts`.
 | `logger.targets` | `object[]` | one `ConsoleTarget` named `Console` | | Where log entries go. |
 | `logger.rules` | `object[]` | every logger at level `info` to `Console` | | Which entries reach which target. |
 
-```ts
-// src/config/http.ts
+```ts title="src/config/http.ts"
 import '../env.js';
 
 export default {
@@ -84,10 +83,10 @@ export default {
 | Variable | Read by | Effect |
 | --- | --- | --- |
 | `PORT` | `src/config/http.ts` | The HTTP port. `.env` sets it to `3000`. |
-| `APP_ENV` | `test/support/env.ts` sets it to `test` when unset | The suites boot as `test`. An unset `APP_ENV` boots as production. |
+| `APP_ENV` | `test/support/env.ts` sets it to `test` when unset | The suites boot as `test`. With `APP_ENV` and `NODE_ENV` unset, the app boots as `development`. |
 | `SPINAJS_USAGE_DISABLED` | `test/support/env.ts` sets it to `1` when unset | The suites send no usage event. See [`@spinajs/usage`](../usage/README.md). |
 
-`src/env.ts` reads `.env` from the current directory with `parseEnv()` of `node:util`. It sets only the variables the process does not have yet: a real environment variable wins over `.env`. A missing `.env` is not an error.
+`src/env.ts` reads `.env` from the current directory with Node's own `process.loadEnvFile()`. It sets only the variables the process does not have yet: a real environment variable wins over `.env`. A missing `.env` is not an error.
 
 ## Scripts
 

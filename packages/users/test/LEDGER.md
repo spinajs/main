@@ -231,7 +231,7 @@ C1 task 13: every row is drop, so the file is deleted.
 
 Shared `SessionProvider` conformance suite, imported by `session-conformance.test.ts` and the `session-provider-*` packages. Dominant class: move to `authn-session` (N2 owns sessions and its providers).
 
-Status (R1d): `conformance/session-provider-conformance.ts` and `session-conformance.test.ts` deleted with the 2.x `MemorySessionStore` (`src/session.ts`). The suite lives in `authn-session/test/conformance/` and runs for `session-provider-db`, `-redis` and `-dynamodb`.
+Status (R1d): `conformance/session-provider-conformance.ts` and `session-conformance.test.ts` deleted with the 2.x `MemorySessionStore` (`src/session.ts`). The suite lives in `authn-session/src/testing/` and runs for `session-provider-db`, `-redis` and `-dynamodb`.
 
 | # | Line | Test | Class | Lane | Target |
 |---|---|---|---|---|---|

@@ -1,23 +1,7 @@
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { Bootstrapper, DI } from '@spinajs/di';
-import { BelongsTo, Connection, HasMany, HasManyToMany, Migration, Model, ModelBase, Orm, OrmMigration, Primary } from '@spinajs/orm';
+import { BelongsTo, Connection, HasMany, HasManyToMany, Migration, Model, ModelBase, OrmMigration, Primary } from '@spinajs/orm';
 import type { OrmDriver, Relation, SingleRelation } from '@spinajs/orm';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import '@spinajs/log';
-import '../src/index.js';
-
-export class FixtureConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      db: {
-        DefaultConnection: 'sqlite',
-        Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite' }],
-      },
-      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-    };
-  }
-}
+import type { TestApp } from '@spinajs/testing';
+import { bootCacheApp, driverNamed, sqlite } from './support/app.js';
 
 @Connection('sqlite')
 @Model('co_client')
@@ -132,22 +116,7 @@ export class CacheOrmFixture_2026_12_08_00_00_00 extends OrmMigration {
   public async down(): Promise<void> {}
 }
 
-let registered = false;
+/** An application whose main connection holds the fixture tables. */
+export const bootFixture = (): Promise<TestApp> => bootCacheApp({ db: { DefaultConnection: 'sqlite', Connections: [sqlite('sqlite')] } });
 
-/** A fresh in-memory database with the fixture tables; the cache-orm extension is installed by the Orm it boots. */
-export async function bootFixture(): Promise<Orm> {
-  if (!registered) {
-    DI.register(FixtureConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-    registered = true;
-  }
-  for (const bootstrapper of await DI.resolve(Array.ofType(Bootstrapper))) await bootstrapper.bootstrap();
-  const { orm } = await migrateTestDatabase();
-  return orm;
-}
-
-export function sqlite(): OrmDriver {
-  const driver = DI.get(Orm)?.Connections.get('sqlite');
-  if (driver === undefined) throw new Error('the fixture Orm is not booted');
-  return driver;
-}
+export const fixtureDriver = (): OrmDriver => driverNamed('sqlite');

@@ -1,7 +1,8 @@
-import type { SocketCommandEntry, SocketControllerEntry, TypeRef } from '@spinajs/manifest';
+import { socketFullName, type SocketCommandEntry, type SocketControllerEntry, type TypeRef } from '@spinajs/manifest';
 import { companionHeader, manifestHashCheck, siblingSpecifier, type SiblingImports } from '../companion.js';
+import { isJson, list } from '../json.js';
 import type { ClientModel } from '../model.js';
-import { commandFields, contractName } from '../socket.js';
+import { commandFields, contractName, serverEvents } from '../socket.js';
 import { literal, type TypeContext } from '../ts-type.js';
 import { withUseClient } from './directive.js';
 import { DEFAULT_KEY_PREFIX } from './shared.js';
@@ -16,6 +17,7 @@ interface Printed {
 }
 
 export interface SocketEventHook {
+  /** The full name, as the server sends it. */
   event: string;
   /** `use<Contract><Event>Event`. */
   hookName: string;
@@ -25,6 +27,7 @@ export interface SocketEventHook {
 }
 
 export interface SocketStreamHook {
+  /** The full name, as the server registers it. */
   command: string;
   /** `use<Contract><Command>Stream`. */
   hookName: string;
@@ -62,6 +65,9 @@ const pascal = (text: string) =>
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('');
 
+/** The prefix is in the hook's name already: `chat.message` of the prefix `chat` gives `useChatMessageEvent`. */
+const localName = (prefix: string, name: string): string => (prefix && name.startsWith(`${prefix}.`) ? name.slice(prefix.length + 1) : name);
+
 function contractHooks(controller: SocketControllerEntry, model: ClientModel): SocketContractHooks {
   const print = (ref: TypeRef): Printed => model.ctx.withNames(() => model.ctx.typeOf(ref));
   const contract = contractName(controller.prefix, controller.className);
@@ -77,25 +83,21 @@ function contractHooks(controller: SocketControllerEntry, model: ClientModel): S
     contract,
     key,
     socketType: `${/^[0-9]/.test(base) ? '_' : ''}${base}Socket`,
-    events: controller.events.map((e) => ({ event: e.name, hookName: `use${base}${pascal(e.name)}Event`, latestName: `use${base}${pascal(e.name)}Latest`, payload: print(e.payload) })),
-    streams: controller.commands.filter((c) => c.stream).map((c) => ({ command: c.name, hookName: `use${base}${pascal(c.name)}Stream`, payload: print(c.payload), item: itemOf(c) })),
+    events: serverEvents(controller, model.ctx).map(([event, payload]) => {
+      const name = `use${base}${pascal(localName(controller.prefix, event))}`;
+      return { event, hookName: `${name}Event`, latestName: `${name}Latest`, payload: print(payload) };
+    }),
+    streams: controller.commands.filter((c) => c.stream).map((c) => ({ command: socketFullName(controller.prefix, c.name), hookName: `use${base}${pascal(c.name)}Stream`, payload: print(c.payload), item: itemOf(c) })),
   };
 }
 
-type Schema = Record<string, unknown>;
-
-const asSchema = (value: unknown): Schema | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Schema) : undefined);
-
-const members = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : []);
-
-function allowsNull(value: unknown, ctx: TypeContext, seen: ReadonlySet<string> = new Set()): boolean {
-  const schema = asSchema(value);
-  if (!schema) return false;
+function allowsNull(schema: unknown, ctx: TypeContext, seen: ReadonlySet<string> = new Set()): boolean {
+  if (!isJson(schema)) return false;
   if (typeof schema.$ref === 'string') return !seen.has(schema.$ref) && allowsNull(ctx.schemaOf(schema.$ref), ctx, new Set([...seen, schema.$ref]));
-  if (members(schema.type).includes('null') || schema.type === 'null' || schema.const === null || members(schema.enum).includes(null)) return true;
+  if (list(schema.type).includes('null') || schema.type === 'null' || schema.const === null || list(schema.enum).includes(null)) return true;
   const nullable = (m: unknown) => allowsNull(m, ctx, seen);
-  const allOf = members(schema.allOf);
-  return members(schema.anyOf).some(nullable) || members(schema.oneOf).some(nullable) || (allOf.length > 0 && allOf.every(nullable));
+  const allOf = list(schema.allOf);
+  return list(schema.anyOf).some(nullable) || list(schema.oneOf).some(nullable) || (allOf.length > 0 && allOf.every(nullable));
 }
 
 // A lifecycle name never reaches a server listener, and a nullable payload cannot be told apart from the null that turns a stream hook off.
@@ -103,7 +105,7 @@ function refuseUnreachable(c: SocketContractHooks, ctx: TypeContext): void {
   const lifecycle = c.events.find((e) => CLIENT_LIFECYCLE_EVENTS.has(e.event));
   if (lifecycle) throw new Error(`generateClientFiles: ${c.controller.className} event '${lifecycle.event}' shares its name with a socket client lifecycle event, so SocketClient.on() would never deliver it; rename the event ${REMEDY}`);
   for (const s of c.streams) {
-    const command = c.controller.commands.find((cmd) => cmd.name === s.command);
+    const command = c.controller.commands.find((cmd) => socketFullName(c.controller.prefix, cmd.name) === s.command);
     const schema = command?.payload.schema ? ctx.schemaOf(command.payload.schema) : undefined;
     if (s.payload.type === 'unknown' || allowsNull(schema, ctx)) {
       throw new Error(`generateClientFiles: ${c.controller.className} stream '${s.command}' takes a payload typed ${s.payload.type}, which allows null, but null turns a stream hook off; give the payload a type without null ${REMEDY}`);

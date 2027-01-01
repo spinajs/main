@@ -98,20 +98,6 @@ export class ContainerCache {
     }
   }
 
-  /**
-   * Add instance to cache only if it doesn't already exist (atomic operation for singletons)
-   */
-  public addIfNotExists(key: string | Class<any> | object, instance: any): boolean {
-    const tName = getTypeName(key);
-
-    if (this.has(key)) {
-      return false;
-    }
-
-    this.cache.set(tName, [instance]);
-    return true;
-  }
-
   public has(key: string | Class<any> | object | TypedArray<any>, parent?: boolean): boolean {
     const name = getTypeName(key);
     if (this.cache.has(name) || this.container.Registry.hasValue(name)) {
@@ -163,7 +149,6 @@ export class ContainerCache {
     sourceType: string | Class<any> | TypedArray<any> | object,
     targetType: string | Class<any> | TypedArray<any>,
     factory: () => Promise<T> | T,
-    isSingleton: boolean = true,
     descriptor: IInjectDescriptor<unknown>,
     options?: unknown[],
     lookupParents = true,
@@ -210,40 +195,17 @@ export class ContainerCache {
       return instance;
     }
 
-    // For non-singletons, always create new instance
-    if (!isSingleton) {
-      return factory();
-    }
-
     // Check if creation is already in progress (async)
     if (this.resolutionPromises.has(keyName)) {
       const pending = this.resolutionPromises.get(keyName)!;
 
       // The creation may have been started by a single resolve, which caches it under its own type only.
-      if (isTypedArray(sourceType)) {
-        const epoch = this.epoch;
-        return pending.then((resolved: T) => {
-          if (epoch === this.epoch && getTypeName(targetType) !== sourceTypeKey) {
-            const isNew = !(this.get(sourceTypeKey) as unknown[]).includes(resolved);
-            this.addToCollection(sourceTypeKey, resolved, slot);
-            // di.resolved.<target> was already emitted by the resolve that started the creation.
-            if (isNew) {
-              this.container.emit(`di.resolved.${sourceTypeKey}`, this.container, resolved);
-            }
-          }
-          return resolved;
-        });
-      }
-      return pending;
+      return isTypedArray(sourceType) && keyName !== sourceTypeKey ? this.joinCollection(sourceTypeKey, pending, slot) : pending;
     }
 
     // Check if creation is already in progress (sync)
     if (this.creatingKeys.has(keyName)) {
       // This indicates a potential circular dependency or re-entrant call
-      if (this.has(targetType)) {
-        const cached = this.get(targetType);
-        return Array.isArray(cached) ? cached[0] : cached;
-      }
       throw new Error(`Circular dependency detected for ${keyName}`);
     }
 
@@ -451,7 +413,7 @@ export class ContainerCache {
   }
 
   /**
-   * The instance was built from state that is gone ( restoreState() or abandonPending() ran meanwhile ), so it is disposed
+   * The instance was built from state that is gone ( clear(), restoreState() or abandonPending() ran meanwhile ), so it is disposed
    * instead of cached, and whoever awaits it gets the rejection.
    */
   private async discardLate(keyName: string, instance: unknown): Promise<never> {
@@ -463,7 +425,7 @@ export class ContainerCache {
         disposeError = err as Error;
       }
     }
-    throw new ResolveException(`${keyName} finished resolving after the container was restored; it was disposed instead of cached`, disposeError);
+    throw new ResolveException(`${keyName} finished resolving after the container was restored or cleared; it was disposed instead of cached`, disposeError);
   }
 
   /**
@@ -529,12 +491,11 @@ export class ContainerCache {
     this.abandonPending();
   }
 
+  /** Resolutions still in flight are abandoned ( see abandonPending() ). */
   public clear() {
     this.cache.clear();
     this.slots.clear();
-    this.resolutionPromises.clear();
-    this.creatingKeys.clear();
-    this.pendingChecked.clear();
+    this.abandonPending();
     this.addSelf();
   }
 }

@@ -5,12 +5,31 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
+import type { CacheEntry, CacheStoreRead } from '../src/index.js';
+import { gate } from './support/gate.js';
+import type { Gate } from './support/gate.js';
 
 @NewInstance()
 @Injectable(CacheStore)
 class NoVersionsStore extends MemoryCacheStore {
   public async versions(): Promise<readonly string[]> {
     throw new Error('store down');
+  }
+}
+
+/** Never drops an entry by its age, which the store of an application may do. */
+@NewInstance()
+@Injectable(CacheStore)
+class KeepingStore extends MemoryCacheStore {
+  private readonly kept = new Map<string, CacheEntry>();
+
+  public async get(key: string): Promise<CacheStoreRead | undefined> {
+    const entry = this.kept.get(key);
+    return entry === undefined ? undefined : { entry, valid: true };
+  }
+
+  public async set(key: string, entry: CacheEntry): Promise<void> {
+    this.kept.set(key, entry);
   }
 }
 
@@ -21,25 +40,9 @@ class TenantScope extends CacheScope {
   }
 }
 
-const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, noversions: { store: NoVersionsStore.name } } } };
+const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, noversions: { store: NoVersionsStore.name }, keeping: { store: KeepingStore.name } } } };
 const STALE = { ttl: '1m', swr: '1m', tags: ['any:t'] };
 const TAGGED = { ttl: '1m', tags: ['any:t'] };
-
-interface Gate<T = void> {
-  readonly promise: Promise<T>;
-  open(value: T): void;
-  fail(error: unknown): void;
-}
-
-function gate<T = void>(): Gate<T> {
-  let open: (value: T) => void = () => undefined;
-  let fail: (error: unknown) => void = () => undefined;
-  const promise = new Promise<T>((resolve, reject) => {
-    open = resolve;
-    fail = reject;
-  });
-  return { promise, open, fail };
-}
 
 // The stores here are in memory, so every promise chain a call starts has run once the macrotask queue is reached.
 const drain = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -96,6 +99,23 @@ describe('cache().wrap', () => {
     expect([a, b, c]).to.deep.eq([{ n: 1 }, { n: 1 }, { n: 1 }]);
     expect(a).to.not.eq(b);
     expect(b).to.not.eq(c);
+  });
+
+  // Fails when callers that joined the computation decode views of the same bytes.
+  it('shares no bytes between the caller that computed, the callers that joined, a hit and the entry', async () => {
+    const value = gate<{ blob: Buffer }>();
+    const slow = gated(value);
+    const callers = [1, 2, 3].map(() => cache().wrap('k', STALE, slow.compute));
+    await drain();
+    value.open({ blob: Buffer.from('secret') });
+    const held = await Promise.all(callers);
+    expect(slow.runs()).to.eq(1);
+    held.push(await cache().wrap('k', STALE, slow.compute));
+    clock.tick(60_000);
+    held.push(await cache().wrap('k', STALE, () => gate<{ blob: Buffer }>().promise));
+    held.forEach(({ blob }, i) => blob.fill(String(i)));
+    expect(held.map(({ blob }) => blob.toString())).to.deep.eq(['000000', '111111', '222222', '333333', '444444']);
+    expect(await cache().lookup<{ blob: Buffer }>('k', STALE)).to.deep.include({ hit: true, stale: true, value: { blob: Buffer.from('secret') } });
   });
 
   // Fails when a rejected computation stays the key's running one: the next call would get the same error.
@@ -173,6 +193,21 @@ describe('cache().wrap', () => {
     await cache().wrap('k', STALE, async () => 'old');
     clock.tick(120_000);
     expect(await cache().wrap('k', STALE, async () => 'new')).to.eq('new');
+  });
+
+  it('ends the swr window at cache.maxTtl, whatever the store keeps', async () => {
+    const long = { ttl: '1m', swr: '1h' };
+    await cache('keeping').wrap('k', long, async () => 'old');
+    clock.tick(600_000);
+    expect(await cache('keeping').wrap('k', long, async () => 'new')).to.eq('new');
+  });
+
+  it('answers a miss from get() once the ttl has passed, also inside the swr window', async () => {
+    await cache().set('k', 'old', STALE);
+    clock.tick(59_999);
+    expect(await cache().get('k')).to.eq('old');
+    clock.tick(1);
+    expect(await cache().get('k')).to.eq(undefined);
   });
 
   // Fails when a stale hit is decided by age alone: the invalidated value would be served while a refresh runs.
@@ -254,6 +289,28 @@ describe('cache().wrap', () => {
     expect(await stateOf(cache('noversions').wrap('k', TAGGED, async () => 2))).to.eq(2);
     value.open(1);
     expect([await first, slow.runs()]).to.deep.eq([1, 1]);
+  });
+
+  // Fails when delete() leaves the running computation in place: it stores its value, and the late caller joins it.
+  it('neither stores nor hands to a later caller a value whose computation began before a delete of its key', async () => {
+    const old = gate<string>();
+    const slow = gated(old);
+    const first = cache().wrap('k', TAGGED, slow.compute);
+    await slow.started;
+    await cache().delete('k');
+    expect(await stateOf(cache().wrap('k', TAGGED, async () => 'new'))).to.eq('new');
+    old.open('old');
+    expect([await first, await cache().get('k')]).to.deep.eq(['old', 'new']);
+  });
+
+  it('keeps what set() stored while an older computation of the key ran', async () => {
+    const old = gate<string>();
+    const slow = gated(old);
+    const first = cache().wrap('k', TAGGED, slow.compute);
+    await slow.started;
+    await cache().set('k', 'new', TAGGED);
+    old.open('old');
+    expect([await first, await cache().get('k')]).to.deep.eq(['old', 'new']);
   });
 
   // Fails when a settled computation stays in the map (it grows with every key), and when a settling older computation

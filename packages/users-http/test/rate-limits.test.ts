@@ -1,9 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
-import { createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { DataValidator } from '@spinajs/validation';
 
 import { Security, USERS_HTTP_RATE_LIMITS, USERS_HTTP_RATE_LIMIT_SCHEMA, UserMetadataController, Users } from '../src/index.js';
@@ -48,7 +48,7 @@ interface Hit {
 async function mounted(controller: Ctor, method: string, config: Record<string, unknown> = {}) {
   const [options] = limitsOf(controller, method);
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config });
-  const mw = readingFrom(new RateLimitMiddleware(options), container);
+  const mw = bindConfigurationContainer(new RateLimitMiddleware(options), container);
   Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
   Object.defineProperty(mw, 'Configuration', { value: await container.resolve(Configuration) });
   Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });

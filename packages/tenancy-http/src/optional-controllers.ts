@@ -3,7 +3,6 @@ import { Config } from '@spinajs/configuration';
 import { RouteIndex } from '@spinajs/http';
 import type { IController } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
-import { TENANCY_DEFAULTS } from '@spinajs/tenancy';
 
 /** `tenancy.http.optionalControllers`: which controllers it lists, and a warning at start for a name that lists none. */
 @Injectable()
@@ -11,7 +10,7 @@ export class OptionalControllers extends AsyncService {
   @Logger('tenancy')
   protected Log: Log;
 
-  @Config('tenancy.http.optionalControllers', { defaultValue: TENANCY_DEFAULTS.http.optionalControllers })
+  @Config('tenancy.http.optionalControllers')
   protected Names: readonly string[];
 
   @Autoinject(RouteIndex)

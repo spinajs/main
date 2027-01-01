@@ -157,8 +157,8 @@ class WireRouteController extends BaseController {
 const CONTROLLERS = [UsersRouteController, NoBaseRouteController, NestedRouteController, RootRouteController, LeadingSlashRouteController, HeadRouteController, WireRouteController];
 
 class RoutePathConfiguration extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
+  public async load(): Promise<void> {
+    await super.load();
     const provider = (name: string) => ({ service: 'fsNative', name, basePath: tmpdir() });
     this.Config = {
       system: { dirs: { controllers: [] } },

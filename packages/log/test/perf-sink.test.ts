@@ -18,9 +18,8 @@ class PerfTestConfig extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config = {
+  protected onLoad(): unknown {
+    return {
       logger: {
         targets: [{ name: "cap", type: "CaptureTarget" }],
         rules: [{ name: "*", level: "trace", target: "cap" }],
@@ -32,7 +31,7 @@ class PerfTestConfig extends FrameworkConfiguration {
           logCounters: true,
         },
       },
-    } as any;
+    };
   }
 }
 

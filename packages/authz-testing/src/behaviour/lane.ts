@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 
 import { principalKey } from '@spinajs/authz';
 import type { Ceiling, Decision, Permission, Principal, PrincipalRef, PrincipalType, ResourceRef, ResourceType } from '@spinajs/authz';
-import { isPlainObject as isObject } from '@spinajs/util';
+import { getOwnPath, isPlainObject as isObject } from '@spinajs/util';
 
 import type { FakeRow } from '../fakes/index.js';
 import { agentPrincipal } from '../principals.js';
 import type { AgentOptions } from '../principals.js';
-import { readPath } from '../util.js';
 import { assertDecision, assertThrows, isThrows } from './expect.js';
 import type { BehaviourAuthz, LaneHandles, StepContext } from './harness.js';
 import type { DecisionExpectation, DoStep, RunAsStep, Step, Throws, Who } from './types.js';
@@ -416,7 +415,7 @@ export function assertMatches(actual: unknown, expected: unknown, what: string):
 /** Each dotted path is absent from `body`. */
 export function assertAbsent(body: unknown, paths: readonly string[], what: string): void {
   for (const p of paths) {
-    const parent = p.includes('.') ? readPath(body, p.slice(0, p.lastIndexOf('.'))) : body;
+    const parent = p.includes('.') ? getOwnPath(body, p.slice(0, p.lastIndexOf('.'))) : body;
     const key = p.slice(p.lastIndexOf('.') + 1);
     assert.ok(!(isObject(parent) && Object.hasOwn(parent, key)), `${what}: ${p} is present in ${short(body)}`);
   }
@@ -452,7 +451,7 @@ export function assertResponse(res: HttpResponse, e: HttpExpectation, what: stri
   if (e.body !== undefined) assertMatches(res.body, e.body, `${what}: body`);
   if (e.absent) assertAbsent(res.body, e.absent, `${what}: body`);
   for (const n of e.none ?? []) {
-    const list = n.at === '' ? res.body : readPath(res.body, n.at);
+    const list = n.at === '' ? res.body : getOwnPath(res.body, n.at);
     assert.ok(Array.isArray(list), `${what}: ${n.at || 'the body'} is not an array in ${short(res.body)}`);
     assert.ok(!list.some((x) => matches(x, n.match)), `${what}: ${n.at || 'the body'} has an element matching ${short(n.match)}`);
   }
@@ -762,7 +761,7 @@ export const accessOfFlow = (key: string): DoStep => ({
   do: async (ctx) => {
     const res = stashed<AuthnResult>(ctx, key);
     assert.ok(res.principal, `${key}: the flow yielded no principal`);
-    const access = readPath(res.body, 'Access');
+    const access = getOwnPath(res.body, 'Access');
     assert.ok(access !== undefined, `${key}: the response has no Access: ${short(res.body)}`);
     const own = await send(ctx, { method: 'GET', path: '/user/access' }, res.principal);
     assert.equal(own.status, 200, `GET /user/access after ${key}`);

@@ -1,24 +1,8 @@
-import { join, normalize, resolve } from 'path';
+import { packageLibDir } from '@spinajs/util';
 
 import { CSRF_REFUSAL_LOG_FILTERS } from '../middleware/csrf-log.js';
 
-function singleDir(path: string) {
-  return resolve(normalize(join(process.env.WORKSPACE_ROOT_PATH ?? process.cwd(), 'node_modules', '@spinajs', 'authn-http', 'lib', path)));
-}
-
 const authnHttp = {
-  authn: {
-    http: {
-      registration: {
-        // Tell the owner of a taken address that someone tried to register with it.
-        notifyExisting: true,
-      },
-      hooks: {
-        // authn.request runs on every request: off unless an app needs it.
-        request: false,
-      },
-    },
-  },
   http: {
     bot: {
       // reCAPTCHA v3 actions allow only letters, digits, / and _, hence the underscores.
@@ -34,8 +18,8 @@ const authnHttp = {
   system: {
     dirs: {
       // Controllers are found by a filesystem scan, not by import.
-      controllers: [singleDir('v3/controllers')],
-      cli: [singleDir('cli')],
+      controllers: [packageLibDir('authn-http', 'v3/controllers')],
+      cli: [packageLibDir('authn-http', 'cli')],
     },
   },
   // Config arrays concatenate, so these join the app's own logger.filters.

@@ -11,10 +11,9 @@ import type { KeyedBackoffOptions } from '@spinajs/util';
 
 import { AuthnThrottle, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS, FlowLimiter, MemoryAuthnThrottle, backoffDelayMs } from '../../src/index.js';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
-import { configuredChild, configurationOf, pinConfiguration, violationPaths } from '../behaviour/harness.js';
+import { UncheckedConfiguration, configuredChild, pinConfiguration, violationPaths } from '../behaviour/harness.js';
 import { Lockout } from '../mutation/throttle-mutants.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
-import { setPastSchema } from '../support/set-past-schema.js';
 
 type Make = (p: ThrottleParams) => AuthnThrottle;
 
@@ -707,7 +706,7 @@ describe('MemoryAuthnThrottle', function () {
     it('fails with InvalidOperation, not a TypeError, when authn.throttle is unset', async () => {
       const child = DI.RootContainer.child();
       kids.push(child);
-      child.register(configurationOf({}, undefined, true)).as(Configuration);
+      child.register(UncheckedConfiguration).as(Configuration);
       await child.resolve(Configuration);
       const t = pinConfiguration(new MemoryAuthnThrottle(), child);
       assert.throws(() => t.params, (e: Error) => e instanceof InvalidOperation && e.message.includes('authn.throttle is unset'));
@@ -729,7 +728,7 @@ describe('MemoryAuthnThrottle', function () {
       const flowOf = (p: Loose, flow: string) => p[flow] as Record<string, Record<string, unknown> | undefined>;
       const cases: [string, ThrottleParams][] = [];
       for (const flow of FLOWS) {
-        for (const [key, bad] of [['free', -1], ['free', Number.NaN], ['baseDelayMs', Infinity], ['maxDelayMs', 0], ['maxDelayMs', '60000']] as const) {
+        for (const [key, bad] of [['free', -1], ['free', Number.NaN], ['baseDelayMs', Infinity], ['baseDelayMs', 0], ['maxDelayMs', 0], ['maxDelayMs', '60000']] as const) {
           cases.push([`${flow}.account.${key}`, variant((p) => (flowOf(p, flow).account![key] = bad))]);
         }
         cases.push([`${flow}.account`, variant((p) => delete flowOf(p, flow).account)]);
@@ -750,16 +749,6 @@ describe('MemoryAuthnThrottle', function () {
       }
     });
 
-    it('refuses limits set past the schema before the first use', async () => {
-      for (const [path, bad] of [['authn.throttle.mfa.account.maxDelayMs', 0], ['authn.throttle.maxRows', Infinity]] as const) {
-        const child = await configuredChild({ authn: { throttle: {} } });
-        kids.push(child);
-        setPastSchema(child.get(Configuration)!, path, bad);
-        const t = pinConfiguration(new MemoryAuthnThrottle(), child);
-        await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx()), (e: Error) => e instanceof InvalidOption && e.message.includes(path.slice('authn.throttle.'.length)), path);
-      }
-    });
-
     const refused: [string, unknown, string][] = [
       ['a list', [], 'authn.throttle'],
       ['an unknown key', { logn: {} }, 'authn.throttle.logn'],
@@ -767,6 +756,8 @@ describe('MemoryAuthnThrottle', function () {
       ['an unknown backoff field', { login: { account: { free: 1, base: 1 } } }, 'authn.throttle.login.account.base'],
       ['a negative free', { login: { account: { free: -1, baseDelayMs: 1000, maxDelayMs: 60000 } } }, 'authn.throttle.login.account.free'],
       ['a fractional delay', { mfa: { ip: { free: 20, baseDelayMs: 1.5, maxDelayMs: 300000 } } }, 'authn.throttle.mfa.ip.baseDelayMs'],
+      // Ajv coerces null and false to 0, which would switch the delay off.
+      ...[0, null, false].map((baseDelayMs): [string, unknown, string] => [`a baseDelayMs of ${baseDelayMs}`, { login: { account: { free: 5, baseDelayMs, maxDelayMs: 60000 } } }, 'authn.throttle.login.account.baseDelayMs']),
       ['a zero maxDelayMs', { reset: { account: { free: 1, baseDelayMs: 60000, maxDelayMs: 0 } } }, 'authn.throttle.reset.account.maxDelayMs'],
       ['an incomplete new key', { reauth: { ip: { free: 1 } } }, 'authn.throttle.reauth.ip.baseDelayMs'],
       ['a zero resetAfterSeconds', { resetAfterSeconds: 0 }, 'authn.throttle.resetAfterSeconds'],
@@ -788,22 +779,15 @@ describe('MemoryAuthnThrottle', function () {
     }
 
     // A boot merges the shipped config first, so this rule bites on a key the shipped config does not hold, or without it.
-    const partial: [string, unknown, string][] = [
-      ['a partial backoff key', { login: { account: { free: 2 } } }, 'authn.throttle.login.account.baseDelayMs'],
-      ['a partial ip key', { mfa: { ip: { free: 20, baseDelayMs: 1000 } } }, 'authn.throttle.mfa.ip.maxDelayMs'],
-    ];
-    for (const [what, bad, path] of partial) {
-      it(`the schema alone refuses ${what}, naming ${path}`, async () => {
-        const paths = await violationPaths(configuredChild({ authn: { throttle: bad } }, undefined, true));
-        assert.ok(paths.includes(path), paths.join(', '));
+    for (const [where, withoutFiles] of [['over the shipped config', false], ['with the schema alone', true]] as const) {
+      it(`a partial key ${where} keeps the defaults of its other fields`, async () => {
+        const child = await configuredChild({ authn: { throttle: { login: { account: { free: 2 } }, mfa: { ip: { maxDelayMs: 60000 } } } } }, undefined, withoutFiles);
+        kids.push(child);
+        const throttle = child.get(Configuration)!.get<ThrottleParams>('authn.throttle');
+        assert.deepStrictEqual(throttle.login.account, { ...DEFAULT_THROTTLE_PARAMS.login.account, free: 2 });
+        assert.deepStrictEqual(throttle.mfa.ip, { ...DEFAULT_THROTTLE_PARAMS.mfa.ip, maxDelayMs: 60000 });
       });
     }
-
-    it('a partial key over the shipped config keeps the shipped values of its other fields', async () => {
-      const child = await configuredChild({ authn: { throttle: { login: { account: { free: 2 } } } } });
-      kids.push(child);
-      assert.deepStrictEqual(child.get(Configuration)!.get('authn.throttle.login.account'), { ...DEFAULT_THROTTLE_PARAMS.login.account, free: 2 });
-    });
   });
 
   describe('limiters', () => {

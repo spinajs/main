@@ -43,6 +43,8 @@ export class WarehouseConfiguration extends FrameworkConfiguration {
               Port: 22,
               User: process.env.BASTION_USER ?? 'deploy',
               PrivateKey: process.env.BASTION_KEY_FILE ?? '/run/secrets/bastion_key',
+              // the output of `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the bastion: SHA256:...
+              HostFingerprint: process.env.BASTION_FINGERPRINT,
             },
           },
         ],
@@ -100,18 +102,19 @@ sequenceDiagram
 1. `resolve()` fails the boot with `OrmException` when the `SSH` block is missing or `SSH.PrivateKey` is not an existing file.
 2. `connect()` opens an `ssh2` client and builds the same `mysql2` pool as `MySqlOrmDriver`, with a `stream` function: `mysql2` calls it for every connection it opens, and each call forwards a new channel to `Host:Port`.
 3. A reconnect (health probe or retry) opens a new SSH client and pool; the old client ends once the old pool has returned its connections.
-4. Dialect, transactions, time zone, retries and errors are inherited from `MySqlOrmDriver`. The migration lock opens its dedicated connection through the same SSH client.
+4. Dialect, transactions, time zone, retries and errors are inherited from `MySqlOrmDriver`. The migration lock opens its dedicated connection through an SSH tunnel of its own.
 
 Details: [SSH tunnel](../02-ssh-tunnel.md).
 
 ## Variations
 
-- **An encrypted key or a different SSH login.** Only an unencrypted key file is wired. Subclass `MySqlSSHOrmDriver` and override `connect()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads a passphrase from the environment.
+- **Use an encrypted private key.** The `SSH` block has no key for a passphrase: subclass `MySqlSSHOrmDriver` and override `openSshClient()`; see [Tunnelled MySQL driver: custom implementation](../02-ssh-tunnel.md#tunnelled-mysql-driver-custom-implementation), which reads the passphrase from the environment.
 - **Tunnel only on developer machines.** Keep the connection `Name` and set `Driver` to `orm-driver-mysql` where the database is reachable directly, leaving the `SSH` block out; the models do not change.
 
 ## Pitfalls
 
 - **`Host: '127.0.0.1'` for a remote database.** The address is resolved on the bastion, so `127.0.0.1` means the bastion itself. Use the database's private address.
+- **No `HostFingerprint`.** Every host key is accepted and the log carries a warning: a host that answers in the bastion's place receives the database credentials. Set it in production.
 - **A missing key file fails startup**, not the first query. Mount the key before the process starts and keep it readable by the service user only.
 - **Every statement crosses the bastion.** For a high-traffic connection prefer a direct `orm-driver-mysql` connection over a VPN or private link.
 

@@ -18,7 +18,7 @@ AWS rotates a secret or someone changes a parameter, and the running process sti
 1. Read values where they are used, through `@Config` or `Configuration.get()`. Both read the current tree on every access, so they see the reloaded value.
 2. Clear the cache of both AWS protocols. They are DI singletons that outlive a reload, and within `cacheTtl` they return the old value without asking AWS.
 3. Call `load()` on the configuration. It fetches every `aws-*` value again.
-4. Check the reloaded tree for strings that did not resolve, as in [Run locally without AWS and fail fast in production](02-fallbacks-and-startup-check.md), and rebuild objects that copied the old value (a connection pool, an SDK client).
+4. Handle a refused reload: `load()` throws `InvalidConfiguration` when AWS does not deliver a value, and the app goes on with the values it had. After a reload that passed, rebuild objects that copied the old value (a connection pool, an SDK client).
 
 ```ts sample
 import { AwsParameterStoreVarProtocol, AwsSecretsManagerVarProtocol } from '@spinajs/configuration-aws-secretmanager-protocol';
@@ -51,11 +51,11 @@ async function main() {
   const api = DI.resolve(PartnerApi);
 
   // Secrets Manager rotates partner/api-key on a schedule; follow it every 15 minutes.
-  setInterval(() => {
-    reloadAwsValues().catch((err) => console.error('configuration reload failed', err));
-  }, 15 * 60 * 1000).unref();
-
-  process.on('SIGHUP', () => void reloadAwsValues());
+  const reload = () => {
+    reloadAwsValues().catch((err) => console.error('configuration reload failed, the old values stay', err));
+  };
+  setInterval(reload, 15 * 60 * 1000).unref();
+  process.on('SIGHUP', reload);
 
   console.log(api.headers());
 }
@@ -65,8 +65,7 @@ void main();
 
 With a config file such as:
 
-```js
-// config/partner.js
+```js title="config/partner.js"
 export default {
   partner: {
     apiKey: 'aws-secrets://partner/api-key',
@@ -78,7 +77,7 @@ export default {
 
 1. `clearCache()` empties the protocol's `TtlCache`. A fetch already running when you call it still finishes, but its result is not stored.
 2. `Configuration.load()` rebuilds the tree from the sources and runs `loadProtocolVars()` again. With empty caches every `aws-*` string goes to AWS.
-3. After the first boot, `load()` validates the new tree against the registered schemas. When validation fails it throws `InvalidConfiguration` and keeps the previous tree.
+3. After the first boot, `load()` validates the new tree against the registered schemas. When validation fails, or a value cannot be loaded, it throws `InvalidConfiguration` and keeps the previous tree.
 4. `@Config` is a getter that calls `Configuration.get()`, so `PartnerApi.headers()` uses the new key on its next call.
 
 See [Caching](../04-caching.md) and [Configuration service](../../configuration/01-configuration-service.md#reading-and-writing).
@@ -92,7 +91,8 @@ See [Caching](../04-caching.md) and [Configuration service](../../configuration/
 ## Pitfalls
 
 - **Reads during the reload.** `load()` rebuilds the tree in place. Until it finishes, a `get()` from another request can return `undefined` or the raw `aws-secrets://` string. Reload when that window is acceptable, or keep the value your request already read.
-- **A failed fetch keeps the reference, not the old value.** When AWS fails during a reload and the reference has no fallback, the key holds the `aws-*` string afterwards, and `load()` does not throw. Check for unresolved strings after every reload.
+- **One failed fetch refuses the whole reload.** When AWS fails for one reference without a fallback, `load()` throws and every key keeps its old value, also those AWS delivered. Try again later.
+- **A fallback replaces a good value.** With `?default=` or `?optional=true`, a fetch that fails during a reload puts the fallback in place of the value the app had.
 - **`set()` values are lost.** `load()` rebuilds the tree from the sources; values written with `Configuration.set()` disappear.
 - **Copies stay old.** A connection pool or client built from the old password keeps it. Rebuild such objects after the reload.
 - **Client options do not reload.** Each protocol builds its SDK client once. A new `region` or `credentials` under `aws.secretsManager` takes effect only after a restart.

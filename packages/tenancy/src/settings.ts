@@ -1,5 +1,4 @@
-import { InvalidOption } from '@spinajs/exceptions';
-import { BoundedMap, UNSAFE_KEYS, isPlainObject } from '@spinajs/util';
+import { BoundedMap, isPlainObject } from '@spinajs/util';
 import { MAX_TENANTS } from './bounded.js';
 import type { TenantRecord, TenantRegistry } from './contracts.js';
 import { TenantUnavailable } from './errors.js';
@@ -28,24 +27,9 @@ export const CLOSED_CONFIGURATION_ROOTS: readonly string[] = [
 
 export const OVERRIDABLE_PATH_PATTERN = '^[A-Za-z0-9_$-]+(\\.[A-Za-z0-9_$-]+)*$';
 
-const OVERRIDABLE_PATH = new RegExp(OVERRIDABLE_PATH_PATTERN);
-
-/** `tenancy.config.overridable` as segments; throws InvalidOption for a malformed path or one under a closed root. */
-export function overridablePaths(listed: unknown): string[][] {
-  if (listed === undefined || listed === null) return [];
-  if (!Array.isArray(listed)) throw new InvalidOption('tenancy.config.overridable is a list of configuration paths');
-  return listed.map((path: unknown, index) => {
-    if (typeof path !== 'string' || !OVERRIDABLE_PATH.test(path)) {
-      throw new InvalidOption(`tenancy.config.overridable[${index}] is not a dotted configuration path: ${JSON.stringify(path)}`);
-    }
-    const segments = path.split('.');
-    const reserved = segments.find((segment) => UNSAFE_KEYS.has(segment));
-    if (reserved !== undefined) throw new InvalidOption(`tenancy.config.overridable[${index}] ${path}: '${reserved}' is not a configuration key`);
-    if (CLOSED_CONFIGURATION_ROOTS.includes(segments[0])) {
-      throw new InvalidOption(`tenancy.config.overridable[${index}] ${path}: a tenant cannot override ${segments[0]}.*`);
-    }
-    return segments;
-  });
+/** `tenancy.config.overridable` as segments; the configuration schema refuses a path under a closed root. */
+export function overridablePaths(listed: readonly string[]): string[][] {
+  return listed.map((path) => path.split('.'));
 }
 
 function valueAt(source: Readonly<Record<string, unknown>>, segments: readonly string[]): { value: unknown } | undefined {

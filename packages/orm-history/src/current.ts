@@ -1,9 +1,9 @@
 import { canonicalJson } from '@spinajs/audit';
 import { rowsOf } from '@spinajs/audit-orm';
 import type { AuditRow } from '@spinajs/audit-orm';
-import { captureKeyText, columnKind, extractModelDescriptor, findColumn, lookupValue } from '@spinajs/orm';
+import { columnKind, extractModelDescriptor, findColumn, lookupValue } from '@spinajs/orm';
 import type { IColumnDescriptor, IModelDescriptor, OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
-import { isPlainObject } from '@spinajs/util';
+import { isPlainObject, idText } from '@spinajs/util';
 
 import { visibleRow } from './encode.js';
 import { HistoryConfigError } from './errors.js';
@@ -51,7 +51,7 @@ function selectOf(spec: HistorySpec, table: ModelTable): SelectQueryBuilder<unkn
 function addImages(spec: HistorySpec, rows: readonly AuditRow[], out: Map<string, RowImage>, asked?: ReadonlySet<string>): void {
   for (const row of rows) {
     const key = row[spec.pk];
-    const id = captureKeyText(key);
+    const id = idText(key);
     if (id === undefined) throw new HistoryConfigError(`orm-history: a row of ${spec.entity} has a primary key without a text (${key === null ? 'null' : typeof key}), so no id names it`);
     if (asked === undefined || asked.has(id)) out.set(id, imageOf(spec, row));
   }

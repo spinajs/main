@@ -110,7 +110,7 @@ Every rule, with the dead-letter lookup: [Connections and routing](../02-connect
 
 - **A string route never picks a connection.** `RenderVideo: 'video-broker'` sends to a channel called `video-broker` on `queue.default`. Use `{ connection: 'video-broker' }`.
 - **Routes are keyed by class name.** Renaming a class drops its route without an error; the message falls back to the default channel with a warning log.
-- **An unknown connection name throws** `ConnectionNotFound` on `emit()` and `ServiceNotFound` on `consume()`.
+- **An unknown connection name throws** `ConnectionNotFound` on `emit()`, `consume()` and `stopConsuming()`.
 - **`emit()` to several connections is not atomic.** It sends one connection after the other; a failure leaves the earlier ones with the message. Use the [outbox](05-emit-with-your-transaction.md) when a failed send must be retried.
 - **`QueueService.get(name)` returns `undefined` for an unknown name**, despite its return type.
 - **A transport class must be imported** before `QueueService` is resolved, or `service` names a class DI does not know (`ServiceNotFound`).

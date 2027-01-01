@@ -21,7 +21,7 @@ Install the ORM driver you use, for example `@spinajs/orm-sqlite`.
 
 ## Quick start
 
-Point `emailVerification.orm.connection` at a connection your app already defines in `db.Connections`:
+Point the alias `email-verification-connection` at a connection your app already defines in `db.Connections`:
 
 ```js
 // config/email-verification.js of your app
@@ -31,12 +31,12 @@ export default {
   emailVerification: {
     enabled: true,
     store: 'OrmEmailVerificationStore',
-    orm: { connection: 'main' },
   },
+  db: { Aliases: { 'email-verification-connection': 'main' } },
 };
 ```
 
-Importing the package registers the store and its migration; a config module is loaded by the app and by the `spinajs` CLI alike ([why that matters](../email-verification/05-cli.md#the-store-package-in-the-cli-process)). The migration runs on that connection: apply it with [`npx spinajs migrate-up`](../orm/10-migrations.md#deploying-migrations); the app refuses to boot until it is applied.
+Importing the package registers the store and its migration; a config module is loaded by the app and by the `spinajs` CLI alike ([why that matters](../email-verification/05-cli.md#the-store-package-in-the-cli-process)). The migration runs on that connection: apply it with [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations); the app refuses to boot until it is applied.
 
 Do not add a connection for the store by merging a `db.Connections` array into the app's config: a later config file's array replaces the app's list, and `_.merge` in a `FrameworkConfiguration` subclass merges arrays index by index, which overwrites the app's first connection. If the store needs its own database, define that connection next to the others, in the same config file.
 
