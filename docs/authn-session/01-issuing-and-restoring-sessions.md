@@ -95,7 +95,7 @@ Exports used with the issuer:
 
 | Export | Value | Use |
 | --- | --- | --- |
-| `SESSION_IP_KEY` | `'Ip'` | Data key of the client IP; `@spinajs/authn-http` writes it with `set` after a login, `list` shows it |
+| `SESSION_IP_KEY` | `'Ip'` | Data key of the client IP; `@spinajs/authn-http` and `@spinajs/authn-oidc` write it with `set` after a login, `list` shows it |
 | `SESSION_USER_AGENT_KEY` | `'UserAgent'` | Data key of the client user agent, written and shown like `SESSION_IP_KEY` |
 | `SESSION_PENDING_STEPS_KEY` | `'authn:pendingSteps'` | In `restore(...).data` of a pending session only: the MFA steps it waits for, a frozen non-empty array. Absent when the session was issued with no steps. `set` refuses it |
 | `storageKeyOf(rawId)` | sha256 hex of `rawId` | The key a store sees for a raw id |

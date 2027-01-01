@@ -1,17 +1,16 @@
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
 import { mfaEnrolmentRefusal } from '@spinajs/authn';
 import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
-import { SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '@spinajs/authn-session';
 
 import { publishAuthnEvent } from '../policies/v3/audit.js';
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { narrowedBySwitch } from '../resolvers/session.js';
+import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
 import { NO_STORE, authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
@@ -22,18 +21,8 @@ export { contextOf, publishAuthnEvent };
 
 export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami';
 
-// A client sends the user agent, so the stored copy is bounded.
-const USER_AGENT_CAP = 512;
-
 /** A browser navigation (Sec-Fetch-Mode: navigate, or Accept lists text/html) as opposed to a script's request. */
 export const isNavigation = (fetchMode: string | undefined, accept: string | undefined): boolean => fetchMode === 'navigate' || /\btext\/html\b/i.test(accept ?? '');
-
-/** Stores the client ip and user agent that GET /user/sessions shows (the issuer takes no request context, N2). */
-export async function stampClient(sessions: SessionIssuer, handle: SessionHandle, client: AuthnClientContext): Promise<void> {
-  const { ip, userAgent } = client;
-  if (typeof ip === 'string' && ip !== '') await onLiveSession(() => sessions.set(handle, SESSION_IP_KEY, ip));
-  if (typeof userAgent === 'string' && userAgent !== '') await onLiveSession(() => sessions.set(handle, SESSION_USER_AGENT_KEY, userAgent.slice(0, USER_AGENT_CAP)));
-}
 
 /**
  * A login route's answer: ends a session the caller already holds, then authenticates `credentials` (null: missing or
@@ -88,19 +77,6 @@ export async function auditEnded(container: IContainer, client: AuthnClientConte
   const actor = impersonator ? { actor: { type: impersonator.type, id: impersonator.id } } : {};
   await publishAuthnEvent(container, client, { type, outcome: 'success', reason, ...about, ...actor });
   if (impersonator) await publishAuthnEvent(container, client, { type: 'impersonation.end', outcome: 'success', reason, ...about, ...actor });
-}
-
-/**
- * Runs `step` against the issuer; the session vanishing meanwhile (logout or ban in parallel) is the caller's session
- * having ended, a 401, not a server error.
- */
-export async function onLiveSession<T>(step: () => Promise<T>): Promise<T> {
-  try {
-    return await step();
-  } catch (err) {
-    if (err instanceof InvalidOperation) throw unauthenticated('the session has ended');
-    throw err;
-  }
 }
 
 /** What every successful answer says about the principal; never a session id, handle or storage key. */
