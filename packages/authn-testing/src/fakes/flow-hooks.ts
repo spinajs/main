@@ -82,7 +82,7 @@ export class ScriptedActionHook extends RecordingActionHook implements FlowHooks
 
 /**
  * The Hooks of an application with no hook but `hooks`. The container has no parent: in a child of the root the hooks
- * of every package the process imports would run too.
+ * of every package the process imports would run too. Nothing disposes it; it holds nothing open.
  */
 export async function kitHooks(hooks: readonly ActionHook[]): Promise<Hooks> {
   const container = new Container();

@@ -133,7 +133,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 - A `before` call records a shallow copy of the input first, then runs the matching `tamper` scripts, then the other scripts in the order the case added them.
 - `tamper` and `landed` are not part of `FlowHooksPort`. Use them in a package's own tests to prove a hook writing into what it is handed changes nothing the action acts on.
 
-`kitHooks(hooks)` resolves `DefaultHooks` in a container without a parent, with the default `hooks.*` configuration. The hooks that imported packages register in the root container do not run.
+`kitHooks(hooks)` resolves `DefaultHooks` in a container without a parent, with the default `hooks.*` configuration. The hooks that imported packages register in the root container do not run. Use it for a service built with `new` only. For a service that DI builds, register the hook in the child container of the test: [Test hooks and hookable actions](../hooks/recipes/04-test-hooks.md).
 
 ## Services and extension points
 
