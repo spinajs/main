@@ -56,7 +56,8 @@ export class CustomerController extends BaseController {
 - With `options.columns` only the answered columns are searched, so a column that the list leaves out cannot be probed.
 - Only text columns can be searched. On a number, `uuid` or JSON column the search works on SQLite and fails on PostgreSQL, which has no `lower()` for these types.
 - A request can find out the value of a searchable column, also of a `@Hidden()` one: it searches for a text and sees which rows come back. Do not mark a secret.
-- A search over a model with no `@Searchable()` column, or with none among the answered columns, throws `InvalidArgument` (`400`).
+- A package can add its own condition to the search of a model; see [Columns added by other packages](07-custom-filter-columns.md#columns-added-by-other-packages). It is ORed with the columns.
+- A search over a model with no `@Searchable()` column, or with none among the answered columns, throws `InvalidArgument` (`400`), unless a package adds such a condition.
 - Case is ignored on every database, accents are not. SQLite folds only `A` to `Z`, and rare letters (Turkish `İ`, German `ß`) can disagree between JavaScript and the database. To ignore accents, mark a folded copy of the column; see [Search text regardless of case and accents](../orm/33-database-differences.md#search-text-regardless-of-case-and-accents).
 - `LIKE '%text%'` reads every row that the scope and the filter leave: no ordinary index serves it.
 - A filter-only property, which has no column in the table, cannot be searched: the statement fails in the database. Give it a [custom filter column](07-custom-filter-columns.md) instead.

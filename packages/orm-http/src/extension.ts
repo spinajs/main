@@ -52,9 +52,10 @@ declare module '@spinajs/orm' {
   namespace ModelBase {
     // TODO: maybe proper return type
     /**
+     * @param open also admit conditions on columns the model does not declare, as list column sources add them; only `filter()` checks those
      * @returns json schema of filterable columns
      */
-    export function filterSchema(): any;
+    export function filterSchema(open?: boolean): any;
 
     export function filterColumns(): IColumnFilter<unknown>[];
 

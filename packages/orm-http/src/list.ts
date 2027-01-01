@@ -1,15 +1,17 @@
-import { Builder, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, LikeLiteral, ModelBase, SelectQueryBuilder, SortOrder, Wrapper } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
+import { Builder, IModelDescriptor, ISelectQueryBuilder, IWhereBuilder, LikeLiteral, ModelBase, SelectQueryBuilder, SortOrder, WhereFunction, Wrapper } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { CanceledException, isThenable } from '@spinajs/util';
 import './builders.js';
 import { readAggregateRows } from './aggregate.js';
 import { MAX_SEARCH_LENGTH } from './dto.js';
 import { IAggregateColumns, IAggregateRequest, IFilterEntry, IFilterRequest, isFilterGroup } from './interfaces.js';
+import { IListColumns, ListColumns } from './list-columns.js';
 import { PageOptions, readPage, readSorting } from './paging.js';
 
 export interface IListRequest {
   filter?: IFilterRequest;
-  /** One text matched, case ignored, against the model's `@Searchable()` columns (under `columns`, the answered ones); blank is none. */
+  /** One text matched, case ignored, against the model's `@Searchable()` columns (under `columns`, the answered ones) and those a `ListColumnSource` adds; blank is none. */
   search?: string;
   /** `{ limit, page }` or `{ limit, offset }`; a `limit` of 0 answers no rows. */
   pagination?: unknown;
@@ -130,9 +132,11 @@ function refuseHiddenFilters(entries: IFilterEntry[] | undefined, answered: Read
 interface ISearch {
   columns: string[];
   text: string;
+  /** Conditions of the list column sources. */
+  added: WhereFunction<unknown>[];
 }
 
-function searchOf(descriptor: IModelDescriptor, search: string | undefined, answered: ReadonlySet<string> | undefined): ISearch | undefined {
+function searchOf(descriptor: IModelDescriptor, search: string | undefined, answered: ReadonlySet<string> | undefined, extra: readonly IListColumns[]): ISearch | undefined {
   const text = search?.trim();
   if (!text) {
     return undefined;
@@ -142,10 +146,16 @@ function searchOf(descriptor: IModelDescriptor, search: string | undefined, answ
     throw new InvalidArgument(`search is longer than ${MAX_SEARCH_LENGTH} characters`, 'search');
   }
   const columns = [...(descriptor.SearchableColumns ?? [])].filter((column) => !answered || answered.has(column));
-  if (columns.length === 0) {
+  const added = extra.flatMap((source) => (source.search ? [source.search(text)] : []));
+  if (columns.length === 0 && added.length === 0) {
     throw new InvalidArgument(`${descriptor.Name} has no searchable column this list answers, so it cannot be searched`, 'search');
   }
-  return { columns, text: text.toLowerCase() };
+  return { columns, text: text.toLowerCase(), added };
+}
+
+/** None under a projection: the added columns are not answered, and a hidden column cannot be probed. */
+async function addedColumns(model: typeof ModelBase, answered: ReadonlySet<string> | undefined): Promise<IListColumns[]> {
+  return answered ? [] : (await DI.resolve(ListColumns)).of(model);
 }
 
 function visibleAggregateColumns(columns: IAggregateColumns, answered: ReadonlySet<string>): IAggregateColumns {
@@ -161,7 +171,7 @@ function wantsNoRows(pagination: unknown): boolean {
 }
 
 /** The rows the scope, the search and the filter keep: the base of the count, the page and the aggregates. */
-function filteredQuery(model: typeof ModelBase, request: Pick<IListRequest, 'filter'>, options: Pick<IListOptions, 'scope'>, searched: ISearch | undefined): Query {
+function filteredQuery(model: typeof ModelBase, request: Pick<IListRequest, 'filter'>, options: Pick<IListOptions, 'scope'>, searched: ISearch | undefined, extra: readonly IListColumns[]): Query {
   const query: Query = model.query();
   applyScope(query, options.scope);
   if (searched) {
@@ -170,9 +180,13 @@ function filteredQuery(model: typeof ModelBase, request: Pick<IListRequest, 'fil
       for (const column of searched.columns) {
         this.orWhere(Wrapper.Lower(column), 'like', LikeLiteral.contains(searched.text));
       }
+      for (const condition of searched.added) {
+        this.orWhere(condition);
+      }
     });
   }
-  return query.filter(request.filter?.filters, request.filter?.op);
+  const added = extra.flatMap((source) => source.filters);
+  return query.filter(request.filter?.filters, request.filter?.op, added.length > 0 ? [...model.filterColumns(), ...added] : undefined);
 }
 
 /** `query` with the answered columns, the included relations and the order of the list; paging is the caller's. */
@@ -217,12 +231,13 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
     }
   }
 
-  const searched = searchOf(descriptor, request.search, answered);
+  const extra = await addedColumns(listed, answered);
+  const searched = searchOf(descriptor, request.search, answered, extra);
 
   // Every statement is built before the first one runs, so a refused request runs none.
-  const count = filteredQuery(listed, request, options, searched);
+  const count = filteredQuery(listed, request, options, searched, extra);
   const window = wantsNoRows(request.pagination) ? { limit: 0, offset: 0 } : readPage(request.pagination, options);
-  const page = window.limit > 0 ? sortedQuery(listed, filteredQuery(listed, request, options, searched), request, options, answered).take(window.limit).skip(window.offset) : undefined;
+  const page = window.limit > 0 ? sortedQuery(listed, filteredQuery(listed, request, options, searched, extra), request, options, answered).take(window.limit).skip(window.offset) : undefined;
 
   checkSignal(options.signal);
   const total = await count.selectCount();
@@ -248,8 +263,9 @@ export async function readAggregates<M extends typeof ModelBase>(model: M, reque
     refuseHiddenFilters(request.filter?.filters, answered);
   }
 
-  const searched = searchOf(descriptor, request.search, answered);
-  const query = filteredQuery(listed, request, options, searched).aggregate(request.aggregate, answered ? visibleAggregateColumns(listed.aggregateColumns(), answered) : undefined);
+  const extra = await addedColumns(listed, answered);
+  const searched = searchOf(descriptor, request.search, answered, extra);
+  const query = filteredQuery(listed, request, options, searched, extra).aggregate(request.aggregate, answered ? visibleAggregateColumns(listed.aggregateColumns(), answered) : undefined);
 
   checkSignal(options.signal);
   return readAggregateRows(await query.asRaw<Record<string, unknown>[]>(), request.aggregate);

@@ -4877,11 +4877,8 @@
     }
   },
   "packages/orm-http/src/route-arg.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
+      "count": 1
     },
     "prefer-const": {
       "count": 1
