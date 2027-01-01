@@ -24,9 +24,9 @@ From `packages/authn`, one file or one test:
 - **Put addresses in throttle keys through `ipKey` or `throttleIp`**: an IPv6 client owns a whole prefix.
 - **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
   new field needs its place there, or it is lost when an impersonation ends.
-- **Only `service` and `agent` skip the status check**; an unknown type is refused (`IdentityStatusCheck`). The owner of a
-  stored token never skips it (`ownerRefusal`): that check is what vouches for a `service`.
-  Test: `D4b`.
+- **Only `service` and `agent` skip the status check**; an unknown type is refused (`IdentityStatusCheck`). Test: `D4b`.
+  The owner of a stored token never skips it (`ownerRefusal`): that check is what vouches for a `service`. Test: "asks
+  the store about the owner of a credential whatever its type".
 - **A second factor is another factor than the one of the login**: the step whose `name` is the login's `method` is
   refused (`same_factor`). A recovery code is exempt. `authn.freshAuth.requireMfa: true` needs a step in
   `authn.mfa.steps`. Test: `test/flow/step-up.test.ts`.
