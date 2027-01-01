@@ -2,7 +2,7 @@
 
 In-memory implementations of the `@spinajs/authn` contracts. Use them to test code that needs identities, passwords, sessions, MFA or a throttle without a database, and as the ports you do not own when you run the [behaviour rules](04-behaviour-runner.md).
 
-Every fake extends the contract class from `@spinajs/authn/contracts` (`ScriptedActionHook`: `ActionHook` from `@spinajs/hooks`), so it fits wherever that contract is expected. The kit registers nothing in DI: you construct the fakes and wire them yourself.
+Every fake extends the contract class from `@spinajs/authn/contracts` (`ScriptedActionHook`: `ActionHook` from `@spinajs/hooks`), so it fits wherever that contract is expected. The kit registers no authn service in DI: you construct the fakes and wire them yourself.
 
 ## How it works
 
@@ -121,7 +121,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 | Member | Effect |
 | --- | --- |
-| `calls` | Every phase seen so far, in order; inherited from `RecordingActionHook` |
+| `calls`, `callsOf(action)` | Every phase seen so far, in order; those of one action. Inherited from `RecordingActionHook` |
 | `refuse(pattern, code)` | Later `before` calls of matching actions call `ctx.refuse(code)` |
 | `fail(pattern)` | Later `before` calls throw a `ScriptedHookFailure`, which the runner turns into `ActionHookFailed` |
 | `mutate(pattern, patch)` | Later `before` calls assign `patch` onto the input; a function patch gets a shallow copy of the input and returns the keys to assign |

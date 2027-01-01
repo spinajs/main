@@ -1,6 +1,8 @@
 import { ActionHook } from '../contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext } from '../contracts.js';
 
+export { matches } from '../match.js';
+
 /** Records every phase it sees, in order; matches `actions`, every action by default. */
 export class RecordingActionHook extends ActionHook {
   readonly calls: { phase: 'before' | 'after' | 'failed'; action: string; input: unknown; output?: unknown; error?: unknown }[] = [];
@@ -12,6 +14,11 @@ export class RecordingActionHook extends ActionHook {
   ) {
     super();
     this.order = opts?.order ?? 0;
+  }
+
+  /** The recorded phases of one action, in order. */
+  callsOf(action: string): RecordingActionHook['calls'] {
+    return this.calls.filter((c) => c.action === action);
   }
 
   before(ctx: BeforeContext<ActionName>): void {

@@ -114,8 +114,8 @@ async function resetSecret(x: Awaited<ReturnType<typeof setup>>): Promise<string
   return mail.secret;
 }
 
-const phases = (hook: ScriptedActionHook, action: string) => hook.calls.filter((c) => c.action === action).map((c) => c.phase);
-const afterOf = (hook: ScriptedActionHook, action: string) => hook.calls.filter((c) => c.action === action).find((c) => c.phase === 'after')?.output;
+const phases = (hook: ScriptedActionHook, action: string) => hook.callsOf(action).map((c) => c.phase);
+const afterOf = (hook: ScriptedActionHook, action: string) => hook.callsOf(action).find((c) => c.phase === 'after')?.output;
 
 describe('LocalPasswordService action hooks', function () {
   this.timeout(60_000);

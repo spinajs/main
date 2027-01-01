@@ -1,9 +1,9 @@
 import { Configuration } from '@spinajs/configuration';
 import { CONFIGURATION_SCHEMA, ConfigurationSource } from '@spinajs/configuration-common';
 import { Container } from '@spinajs/di';
-import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks, matches } from '@spinajs/hooks';
+import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks } from '@spinajs/hooks';
 import type { ActionName, AfterContext, BeforeContext } from '@spinajs/hooks';
-import { RecordingActionHook } from '@spinajs/hooks/testing';
+import { RecordingActionHook, matches } from '@spinajs/hooks/testing';
 import { configurationOf } from '@spinajs/testing';
 import type { FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
 

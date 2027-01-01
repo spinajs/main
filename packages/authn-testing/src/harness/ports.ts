@@ -305,6 +305,8 @@ export type FlowHookPatch = Readonly<Record<string, unknown>> | ((input: Readonl
 export interface FlowHooksPort {
   /** Every phase seen so far, in order. */
   readonly calls: RecordingActionHook['calls'];
+  /** Those of one action. */
+  callsOf(action: string): RecordingActionHook['calls'];
   refuse(pattern: string, code: string): void;
   /** The before hook throws something other than a refusal: the action answers as for ActionHookFailed. */
   fail(pattern: string): void;

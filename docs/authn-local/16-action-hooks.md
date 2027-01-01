@@ -5,7 +5,7 @@
 ## How it works
 
 1. The flow runs its own checks first: the policy check of a new password, the session of a change, the throttle of a reset or a verification request. An `inviteLink()` checks that the account waits for its invitation. An `invite()`, an expiry and a verification redeem have none.
-2. `LocalPasswordService.runHooked()` calls [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) from `@spinajs/authn/hooks` with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
+2. `LocalPasswordService.runHooked()` calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md) with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
 3. A refused flow gives the refused answer in the table below and audits the real reason: `hook:<code>` for a refusal, `hook_error` for a hook that threw or timed out.
 4. Otherwise the flow runs, and the `after` hooks see its result, failures included (`status: 'invalid'` is a result, not an error).
 
@@ -74,7 +74,7 @@ Register it with `DI.register(PasswordChangedNotice).as(ActionHook)` before the 
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), a mutable key a plain copy (`hookCopy`), and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. Without a matching hook nothing is copied.
+- **Hooks get copies.** Each input key is a frozen copy, a mutable key a plain copy, and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. Without a matching hook nothing is copied.
 - **The `session` input is a copy of the `SessionHandle`** (`{ id, state }`), plain data like every other input.
 - **A refused set still hashes the password:** one argon2 hash, as a set does, so a refusal nested in a registration costs what a taken address does. `@spinajs/users` turns a refused set during `create()` into the `password` `InvalidArgument`, which [`POST /auth/register`](../authn-http/23-action-hooks.md#important-behaviour) answers with the 202 of a taken address.
 - **No enumeration.** A refused reset request or verification request answers `accepted`, like any other login. Only the audit shows the refusal.

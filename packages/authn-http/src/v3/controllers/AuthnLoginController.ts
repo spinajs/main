@@ -8,7 +8,7 @@ import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
@@ -99,10 +99,9 @@ export class AuthnLoginController extends BaseController {
     const session = client.session;
     if (!session) throw unauthenticated('there is no session to end');
     try {
-      await runHookedAction(
-        this.Hooks,
+      await this.Hooks.run(
         'authn.logout',
-        { session, ctx: contextOf(client, 'request', session.handle) },
+        { session: { ...session }, ctx: contextOf(client, 'request', session.handle) },
         async () => {
           await this.Sessions.revoke(session.handle);
           await auditEnded(this.Container, client, session, 'logout', 'logout');

@@ -3,7 +3,7 @@ import '@spinajs/authn/register-schema';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 import { AuthnAudit } from '@spinajs/authn/audit';
@@ -306,7 +306,7 @@ export class TotpService extends MfaEnrolmentService {
   protected runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
     // Built with `new` and without deps.hooks, nothing injects Hooks.
     const hooks = this.deps.hooks ?? this.Hooks;
-    return hooks ? runHookedAction(hooks, action, input, impl, opts) : impl(input);
+    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
   }
 
   /**

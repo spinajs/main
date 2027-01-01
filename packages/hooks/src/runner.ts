@@ -3,10 +3,11 @@ import { Autoinject, Container, Injectable, isConstructor } from '@spinajs/di';
 import type { Class, Factory, IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
-import { deepFreeze, isObjectLike, withTimeout } from '@spinajs/util';
+import { isObjectLike, withTimeout } from '@spinajs/util';
 
 import { ActionHook, Hooks } from './contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, InputOf, OutputOf, RunOptions } from './contracts.js';
+import { copyForHooks } from './copy.js';
 import { ActionHookFailed, ActionRefused } from './errors.js';
 import { matches } from './match.js';
 
@@ -30,49 +31,10 @@ function readAsTheRunDoes(input: object, mutable: Set<PropertyKey>): void {
   for (const key of mutable) if (Object.hasOwn(input, key)) Reflect.get(input, key);
 }
 
-/**
- * Not util's frozenCopy: it cuts values nested deeper than 16 levels and does not keep cycles. deepFreeze freezes in
- * place; its Readonly<T> result would not fit the context's output type.
- */
-function frozenCopyOf<T>(value: T): T {
-  const copy = structuredClone(value);
-  deepFreeze(copy);
-  return copy;
-}
+/** What the hooks get of an input: each key a copy, frozen unless the action declares it mutable. */
+const inputForHooks = <I>(input: I, mutable: readonly PropertyKey[]): I => Object.fromEntries(Object.entries(input as object).map(([key, value]) => [key, copyForHooks<unknown>(value, !mutable.includes(key))])) as I;
 
-/** What runAfter learns from one walk of an output. */
-interface OutputWalk {
-  readonly seen: Set<object>;
-  /** Some object in the output is not frozen. */
-  mutable: boolean;
-  /** A frozen Date still has working setters, so the hooks cannot share one copy of an output that holds one. */
-  date: boolean;
-}
-
-/**
- * True when structuredClone keeps the output whole: plain objects, arrays, Dates without own keys, primitives. A class
- * instance would lose its prototype, a null-prototype object would gain one, and a frozen Map or Set stays writable.
- */
-function isPlainData(value: unknown, walk: OutputWalk): boolean {
-  if (typeof value === 'function' || typeof value === 'symbol') return false;
-  if (!isObjectLike(value) || walk.seen.has(value)) return true;
-  walk.seen.add(value);
-  const proto: unknown = Object.getPrototypeOf(value);
-  if (proto === Date.prototype) {
-    walk.date = true;
-    return Reflect.ownKeys(value).length === 0;
-  }
-  if (proto !== Object.prototype && proto !== Array.prototype) return false;
-  if (!Object.isFrozen(value)) walk.mutable = true;
-  return Reflect.ownKeys(value).every((key) => isClonedProperty(value, key, walk));
-}
-
-/** structuredClone copies only enumerable string-keyed data properties (and an array's length). */
-function isClonedProperty(holder: object, key: PropertyKey, walk: OutputWalk): boolean {
-  const property = Object.getOwnPropertyDescriptor(holder, key)!;
-  const cloned = typeof key === 'string' && 'value' in property && (property.enumerable || (key === 'length' && Array.isArray(holder)));
-  return cloned && isPlainData(property.value, walk);
-}
+type InputOptions<A extends ActionName> = Pick<RunOptions<A>, 'mutable' | 'refusable'>;
 
 interface HookEntry {
   readonly type: Class<ActionHook> | Factory<ActionHook>;
@@ -97,6 +59,7 @@ interface ResolvedHook {
 interface RunState<A extends ActionName> {
   readonly action: A;
   readonly depth: number;
+  /** The hooks' copy of the input; `impl` gets the caller's own values under the keys that are not mutable. */
   readonly input: InputOf<A>;
   /** The last ctx.input that was an object; a hook abandoned by a timeout may still replace ctx.input later. */
   lastGood: InputOf<A>;
@@ -140,7 +103,7 @@ export class DefaultHooks extends Hooks {
     return this.matching(action).length > 0;
   }
 
-  public async run<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
+  public async run<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<NoInfer<R>>, opts: RunOptions<A, R>): Promise<NoInfer<R>> {
     const entries = this.matching(action);
     if (entries.length === 0) return impl(input);
 
@@ -148,39 +111,50 @@ export class DefaultHooks extends Hooks {
     if (depth > this.MaxDepth) {
       const failure = new ActionHookFailed(action, entries[0].name, 'depth');
       // A non-refusable action (a revocation) must still happen; past the limit it runs without its hooks.
-      if (opts.refusable !== false) throw failure;
+      if (opts.refusable !== false) return this.refused(failure, opts);
       this.logFailure(entries[0].name, action, failure);
       return impl(input);
     }
 
     const refusals = new WeakSet<object>();
-    const ctx = this.createContext(action, input, depth, opts.refusable ?? true, refusals);
-    const state: RunState<A> = { action, depth, input, lastGood: ctx.input, bag: ctx.bag, hooks: new Map() };
+    const seen = inputForHooks(input, opts.mutable);
+    const ctx = this.createContext(action, seen, depth, refusals);
+    const state: RunState<A> = { action, depth, input: seen, lastGood: ctx.input, bag: ctx.bag, hooks: new Map() };
 
-    await this.runBefore(entries, ctx, state, opts, refusals);
-    const descending = [...entries].sort((a, b) => b.order - a.order || a.index - b.index);
-    const merged = this.mergedInput(entries, input, state, opts);
-
-    let output: OutputOf<A>;
+    let merged: InputOf<A>;
     try {
-      output = await impl(merged);
+      await this.runBefore(entries, ctx, state, opts, refusals);
+      merged = this.mergedInput(entries, input, state, opts);
     } catch (error) {
-      await this.runFailed(descending, merged, error, state);
+      return this.refused(error, opts);
+    }
+    const descending = [...entries].sort((a, b) => b.order - a.order || a.index - b.index);
+    const observed = this.mergeInput(seen, merged, opts);
+
+    let result: R;
+    try {
+      result = await impl(merged);
+    } catch (error) {
+      await this.runFailed(descending, observed, error, state);
       throw error;
     }
 
-    await this.runAfter(descending, merged, output, state);
-    return output;
+    await this.runAfter(descending, observed, () => (opts.output ? opts.output(result) : (result as unknown as OutputOf<A>)), state);
+    return result;
+  }
+
+  private async refused<A extends ActionName, R>(error: unknown, opts: RunOptions<A, R>): Promise<R> {
+    if (opts.onRefused && (error instanceof ActionRefused || error instanceof ActionHookFailed)) return opts.onRefused(error);
+    throw error;
   }
 
   /** Called once per run that has a matching hook, never on the path without one; the after and failed contexts share its bag. */
-  protected createContext<A extends ActionName>(action: A, input: InputOf<A>, depth: number, refusable: boolean, refusals: WeakSet<object>): BeforeContext<A> {
+  protected createContext<A extends ActionName>(action: A, input: InputOf<A>, depth: number, refusals: WeakSet<object>): BeforeContext<A> {
     return {
       action,
       input: { ...(input as object) } as InputOf<A>,
       bag: new Map<string, unknown>(),
       depth,
-      refusable,
       refuse(code: string, message?: string): never {
         if (!REFUSAL_CODE.test(code)) throw new InvalidRefusalCode();
         const refusal = new ActionRefused(action, code, message);
@@ -255,9 +229,9 @@ export class DefaultHooks extends Hooks {
     return entry.instance;
   }
 
-  private async runBefore<A extends ActionName>(entries: HookEntry[], ctx: BeforeContext<A>, state: RunState<A>, opts: RunOptions<A>, refusals: WeakSet<object>): Promise<void> {
+  private async runBefore<A extends ActionName>(entries: HookEntry[], ctx: BeforeContext<A>, state: RunState<A>, opts: InputOptions<A>, refusals: WeakSet<object>): Promise<void> {
     const mutable = new Set<PropertyKey>(opts.mutable as readonly PropertyKey[]);
-    const { refusable } = ctx;
+    const refusable = opts.refusable ?? true;
     for (const entry of entries) {
       if (!entry.phases.before) continue;
 
@@ -276,7 +250,7 @@ export class DefaultHooks extends Hooks {
       const snapshot = this.snapshotOf(entry.name, ctx, state, refusable);
       const previous = ctx.input;
       try {
-        const own: BeforeContext<A> = { action: ctx.action, input: ctx.input, bag: ctx.bag, depth: ctx.depth, refusable, refuse: (code, message) => ctx.refuse(code, message) };
+        const own: BeforeContext<A> = { action: ctx.action, input: ctx.input, bag: ctx.bag, depth: ctx.depth, refuse: (code, message) => ctx.refuse(code, message) };
         try {
           await this.bounded(state.depth, () => hook.before!(own));
         } finally {
@@ -311,7 +285,7 @@ export class DefaultHooks extends Hooks {
    * An input that cannot be read (a throwing getter, a Proxy) is dropped like a non-object one. The input goes back to
    * a copy of the one before the hook: a hook that broke the object in place leaves nothing readable to go back to.
    */
-  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: InputOf<A> & object, opts: RunOptions<A>, mutable: Set<PropertyKey>): void {
+  private settleOrDrop<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: InputOf<A> & object, opts: InputOptions<A>, mutable: Set<PropertyKey>): void {
     try {
       this.settleInput(hook, ctx, state, snapshot, opts, mutable);
     } catch (error) {
@@ -321,7 +295,7 @@ export class DefaultHooks extends Hooks {
     }
   }
 
-  private settleInput<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: object, opts: RunOptions<A>, mutable: Set<PropertyKey>): void {
+  private settleInput<A extends ActionName>(hook: string, ctx: BeforeContext<A>, state: RunState<A>, snapshot: object, opts: InputOptions<A>, mutable: Set<PropertyKey>): void {
     if (!isObjectLike(ctx.input)) return;
     readAsTheRunDoes(ctx.input, mutable);
     this.warnDropped(hook, state.action, snapshot, ctx.input, mutable);
@@ -361,26 +335,12 @@ export class DefaultHooks extends Hooks {
     }
   }
 
-  /**
-   * A plain-data output reaches the after hooks as a frozen copy, so no hook changes what later hooks and the caller
-   * see. The hooks share one copy unless the output holds a Date, whose setters work when frozen: then each gets its own.
-   */
-  private async runAfter<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, output: OutputOf<A>, state: RunState<A>): Promise<void> {
-    const resolved = (await this.phaseHooks(entries, 'after', state)).filter(({ hook }) => typeof hook.after === 'function');
-    if (resolved.length === 0) return;
-
-    const walk: OutputWalk = { seen: new Set(), mutable: false, date: false };
-    let copy: OutputOf<A> | undefined;
-    try {
-      if (isPlainData(output, walk) && (walk.mutable || walk.date)) copy = frozenCopyOf(output);
-    } catch {
-      // a Proxy passes the walk and fails to clone, a deep enough output overflows the walk: both go to the hooks as is
-    }
-    for (const [index, { entry, hook }] of resolved.entries()) {
+  /** Each after hook gets a copy of its own: the setters of a Date and a Map work on a frozen one. */
+  private async runAfter<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, output: () => OutputOf<A>, state: RunState<A>): Promise<void> {
+    for (const { entry, hook } of await this.phaseHooks(entries, 'after', state)) {
+      if (!hook.after) continue;
       try {
-        // the output may have changed since the first clone, so a later clone that throws is this hook's failure
-        const own = copy !== undefined && walk.date && index > 0 ? frozenCopyOf(output) : copy ?? output;
-        const ctx: AfterContext<A> = { action: state.action, input, output: own, bag: state.bag, depth: state.depth };
+        const ctx: AfterContext<A> = { action: state.action, input, output: copyForHooks(output(), true), bag: state.bag, depth: state.depth };
         await this.bounded(state.depth, () => hook.after!(ctx));
       } catch (e) {
         this.logFailure(entry.name, state.action, e);
@@ -392,7 +352,7 @@ export class DefaultHooks extends Hooks {
    * What the action runs on. A hook abandoned by a timeout, or a getter that throws only on a later read, can leave the
    * settled input unreadable here: a refusable action fails, any other runs on its original input.
    */
-  private mergedInput<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, state: RunState<A>, opts: RunOptions<A>): InputOf<A> {
+  private mergedInput<A extends ActionName>(entries: HookEntry[], input: InputOf<A>, state: RunState<A>, opts: InputOptions<A>): InputOf<A> {
     try {
       return this.mergeInput(input, state.lastGood, opts);
     } catch (error) {
@@ -404,7 +364,7 @@ export class DefaultHooks extends Hooks {
     }
   }
 
-  private mergeInput<A extends ActionName>(original: InputOf<A>, changed: InputOf<A>, opts: RunOptions<A>): InputOf<A> {
+  private mergeInput<A extends ActionName>(original: InputOf<A>, changed: InputOf<A>, opts: InputOptions<A>): InputOf<A> {
     const picked = Object.fromEntries((opts.mutable as readonly PropertyKey[]).filter((key) => Object.hasOwn(changed as object, key)).map((key) => [key, Reflect.get(changed as object, key)]));
     return { ...(original as object), ...picked } as InputOf<A>;
   }
