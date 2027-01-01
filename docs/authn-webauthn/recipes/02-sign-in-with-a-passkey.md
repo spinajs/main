@@ -12,7 +12,7 @@ Log a user in with a passkey and no password: the browser asks for a challenge, 
 
 - Packages: `@spinajs/authn-webauthn` with its ORM stores, `@spinajs/authn`, `@spinajs/authn-http`; setup as in [the first recipe](01-register-a-passkey.md).
 - `{ name: 'passkey', service: 'PasskeyStrategy' }` in `authn.strategies`.
-- For the test below: `@spinajs/authn-testing` (`SoftAuthenticator`).
+- For the test below: `@spinajs/testing` and `@spinajs/authn-testing` (`SoftAuthenticator`).
 
 ## Steps
 
@@ -39,41 +39,53 @@ async function signInWithPasskey(): Promise<boolean> {
 }
 ```
 
-4. Prove the flow in a test. `WebAuthnPasskeyService` and `PasskeyStrategy` take their stores and options in the constructor, so the memory stores and `SoftAuthenticator` (a software authenticator that plays the browser) run the whole ceremony in-process.
+4. Prove the flow in a test. `createTestApp` starts an app on the memory stores, and `SoftAuthenticator` (a software authenticator that plays the browser) runs the whole ceremony in-process.
 
 ```ts sample
 import assert from 'node:assert/strict';
-import type { AuthnContext, IdentityRef } from '@spinajs/authn';
+import { AuthenticationStrategy, PasskeyService } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { SoftAuthenticator } from '@spinajs/authn-testing';
 import type { SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
-import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore, PasskeyStrategy, WebAuthnPasskeyService } from '@spinajs/authn-webauthn';
-import type { WebAuthnOptions } from '@spinajs/authn-webauthn';
+import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore, WebAuthnChallengeStore, WebAuthnCredentialStore } from '@spinajs/authn-webauthn';
+import { createTestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
-const OPTIONS: WebAuthnOptions = { rpId: 'app.example.test', rpName: 'Example', origins: [ORIGIN], userVerification: 'preferred', challengeTtlSeconds: 300, recoveryCodes: 10 };
 const ALICE: IdentityRef = { type: 'user', id: '6c1e0f7a-3b52-4d1e-9a2f-0c8b7d4e5f61' };
 
 const ctx = (purpose: AuthnContext['purpose']): AuthnContext => ({ now: new Date(), purpose });
 
 export async function passkeyLoginWorks(): Promise<void> {
-  const credentials = new MemoryWebAuthnCredentialStore();
-  const challenges = new MemoryWebAuthnChallengeStore();
-  const passkeys = new WebAuthnPasskeyService({ credentials, challenges, options: OPTIONS, identities: null, listeners: [] });
-  const strategy = new PasskeyStrategy({ credentials, challenges, options: OPTIONS });
-  const phone = new SoftAuthenticator({ seed: 'alice-phone' });
+  const app = await createTestApp({
+    scope: 'child',
+    config: { authn: { webauthn: { rpId: 'app.example.test', rpName: 'Example', origins: [ORIGIN] } } },
+    register: (container) => {
+      container.register(MemoryWebAuthnCredentialStore).as(WebAuthnCredentialStore);
+      container.register(MemoryWebAuthnChallengeStore).as(WebAuthnChallengeStore);
+    },
+  });
+  try {
+    const passkeys = await app.resolve(PasskeyService);
+    const strategy = await app.resolve(AuthenticationStrategy);
+    const phone = new SoftAuthenticator({ seed: 'alice-phone' });
 
-  const creation = await passkeys.registrationOptions(ALICE, ctx('request'));
-  const attestation = phone.create(creation.options as unknown as SoftCreationOptions, ORIGIN);
-  assert.ok((await passkeys.register(ALICE, { challengeId: creation.challengeId, response: attestation, name: 'Phone' }, ctx('request'))).ok);
+    const creation = await passkeys.registrationOptions(ALICE, ctx('request'));
+    const attestation = phone.create(creation.options as unknown as SoftCreationOptions, ORIGIN);
+    assert.ok((await passkeys.register(ALICE, { challengeId: creation.challengeId, response: attestation, name: 'Phone' }, ctx('request'))).ok);
 
-  const login = await passkeys.challenge(ctx('login'));
-  const assertion = phone.get(login.options as unknown as SoftRequestOptions, ORIGIN);
-  const outcome = await strategy.verify({ kind: 'webauthn', challengeId: login.challengeId, response: assertion }, ctx('login'));
-  assert.deepEqual(outcome, { ok: true, identity: ALICE, method: 'webauthn', assurance: 'aal2' });
+    const login = await passkeys.challenge(ctx('login'));
+    const assertion = phone.get(login.options as unknown as SoftRequestOptions, ORIGIN);
+    const outcome = await strategy.verify({ kind: 'webauthn', challengeId: login.challengeId, response: assertion }, ctx('login'));
+    assert.ok(outcome.ok);
+    assert.deepEqual(outcome.identity, ALICE);
+    assert.equal(outcome.assurance, 'aal2');
 
-  // The same assertion again: the challenge is used up.
-  const replay = await strategy.verify({ kind: 'webauthn', challengeId: login.challengeId, response: assertion }, ctx('login'));
-  assert.equal(replay.ok, false);
+    // The same assertion again: the challenge is used up.
+    const replay = await strategy.verify({ kind: 'webauthn', challengeId: login.challengeId, response: assertion }, ctx('login'));
+    assert.equal(replay.ok, false);
+  } finally {
+    await app.dispose();
+  }
 }
 ```
 

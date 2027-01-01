@@ -12,7 +12,7 @@ export const BOB: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000
 
 export const START = new Date('2026-10-21T10:00:00Z');
 
-export const OPTIONS: WebAuthnOptions = Object.freeze({ rpId: RP_ID, rpName: 'Kit App', origins: [ORIGIN], userVerification: 'preferred', challengeTtlSeconds: 300, recoveryCodes: 10 });
+export const OPTIONS: WebAuthnOptions = Object.freeze({ rpId: RP_ID, rpName: 'Kit App', origins: [ORIGIN], userVerification: 'preferred', challengeTtlSeconds: 300, recoveryCodes: 10, challenges: { maxRows: 100_000 } });
 
 export const webauthnOptions = (over: Partial<WebAuthnOptions> = {}): WebAuthnOptions => Object.freeze({ ...OPTIONS, ...over });
 

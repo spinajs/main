@@ -1,15 +1,17 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import assert from 'node:assert/strict';
-import { ActionRefused } from '@spinajs/hooks';
+import { ActionHook, ActionRefused } from '@spinajs/hooks';
+import { AuthnEventListener, PasskeyService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
-import { FakeClock, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import { FakeClock, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
 import type { SoftAuthenticator } from '@spinajs/authn-testing';
+import type { TestApp } from '@spinajs/testing';
 
-import { MemoryWebAuthnChallengeStore } from '../src/challenge.js';
-import { MemoryWebAuthnCredentialStore } from '../src/store/index.js';
-import { WebAuthnPasskeyService } from '../src/service/index.js';
-import { ALICE, ORIGIN, START, authenticator, webauthnOptions } from './support/fixtures.js';
+import { WebAuthnCredentialStore } from '../src/contracts.js';
+import '../src/service/index.js';
+import { webauthnApp } from './support/app.js';
+import { ALICE, ORIGIN, START, authenticator } from './support/fixtures.js';
 
 const CODE = 'not-today';
 
@@ -22,11 +24,12 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 
 describe('WebAuthnPasskeyService action hooks', function () {
   this.timeout(30000);
+  let app: TestApp;
   let clock: FakeClock;
-  let credentials: MemoryWebAuthnCredentialStore;
+  let credentials: WebAuthnCredentialStore;
   let events: RecordingEventListener;
   let hook: ScriptedActionHook;
-  let service: WebAuthnPasskeyService;
+  let service: PasskeyService;
   let key: SoftAuthenticator;
 
   const ctx = (): AuthnContext => clock.ctx({ purpose: 'request' });
@@ -37,17 +40,22 @@ describe('WebAuthnPasskeyService action hooks', function () {
   }
 
   beforeEach(async () => {
-    clock = new FakeClock(START);
-    clock.install();
-    credentials = new MemoryWebAuthnCredentialStore();
     events = new RecordingEventListener();
     hook = new ScriptedActionHook();
-    service = new WebAuthnPasskeyService({ credentials, challenges: new MemoryWebAuthnChallengeStore(), options: webauthnOptions(), identities: null, listeners: [events], hooks: await kitHooks([hook]) });
+    app = await webauthnApp({}, (container) => {
+      container.register(() => events).as(AuthnEventListener);
+      container.register(() => hook).as(ActionHook);
+    });
+    credentials = await app.resolve(WebAuthnCredentialStore);
+    service = await app.resolve(PasskeyService);
+    clock = new FakeClock(START);
+    clock.install();
     key = authenticator('alice');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await app.dispose();
   });
 
   it('a refused registration throws ActionRefused and leaves the credential store unchanged', async () => {

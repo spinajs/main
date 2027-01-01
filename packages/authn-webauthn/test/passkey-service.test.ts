@@ -1,58 +1,116 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnEventListener, IdentityStore, MfaStep, PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { FakeClock, RecordingEventListener } from '@spinajs/authn-testing';
 import type { SoftAuthenticator } from '@spinajs/authn-testing';
+import type { IContainer } from '@spinajs/di';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
-import { MemoryWebAuthnChallengeStore } from '../src/challenge.js';
-import { MemoryWebAuthnCredentialStore } from '../src/store/index.js';
-import { WebAuthnPasskeyService } from '../src/service/index.js';
-import { PasskeyStrategy } from '../src/strategy/index.js';
+import { WebAuthnChallengeStore } from '../src/challenge.js';
+import { WebAuthnCredentialStore } from '../src/contracts.js';
+import type { WebAuthnOptions } from '../src/options.js';
+import '../src/service/index.js';
+import '../src/step/index.js';
+import '../src/strategy/index.js';
+import { webauthnApp } from './support/app.js';
 import { ALICE, BOB, EVIL_ORIGIN, ORIGIN, RP_ID, START, authenticator, webauthnOptions } from './support/fixtures.js';
 
 describe('WebAuthnPasskeyService', function () {
   this.timeout(30000);
+  let app: TestApp;
   let clock: FakeClock;
-  let credentials: MemoryWebAuthnCredentialStore;
-  let challenges: MemoryWebAuthnChallengeStore;
   let events: RecordingEventListener;
-  let service: WebAuthnPasskeyService;
+  let service: PasskeyService;
   let key: SoftAuthenticator;
 
   const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx({ purpose: 'request', ...over });
+
+  async function start(over: Partial<WebAuthnOptions> = {}, register?: (container: IContainer) => void): Promise<void> {
+    app = await webauthnApp(over, (container) => {
+      container.register(() => events).as(AuthnEventListener);
+      register?.(container);
+    });
+    service = await app.resolve(PasskeyService);
+  }
+
+  async function restart(...args: Parameters<typeof start>): Promise<void> {
+    await app.dispose();
+    await start(...args);
+  }
 
   async function register(origin = ORIGIN, name?: string) {
     const { challengeId, options } = await service.registrationOptions(ALICE, ctx());
     return service.register(ALICE, { challengeId, response: key.create(options as never, origin), ...(name !== undefined ? { name } : {}) }, ctx());
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    events = new RecordingEventListener();
+    await start();
     clock = new FakeClock(START);
     clock.install();
-    credentials = new MemoryWebAuthnCredentialStore();
-    challenges = new MemoryWebAuthnChallengeStore();
-    events = new RecordingEventListener();
-    service = new WebAuthnPasskeyService({ credentials, challenges, options: webauthnOptions(), identities: null, listeners: [events] });
     key = authenticator('alice');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await app.dispose();
   });
 
   it('refuses a login challenge once authn.webauthn.challenges.maxRows are stored, and still serves registration', async () => {
-    const capped = new WebAuthnPasskeyService({ credentials, challenges, options: webauthnOptions({ challenges: { maxRows: 2 } }), identities: null, listeners: [events] });
-    await capped.challenge(ctx());
-    await capped.challenge(ctx());
-    await assert.rejects(capped.challenge(ctx()), PasskeyChallengesFull);
-    assert.ok((await capped.registrationOptions(ALICE, ctx())).challengeId);
+    await restart({ challenges: { maxRows: 2 } });
+    await service.challenge(ctx());
+    await service.challenge(ctx());
+    await assert.rejects(service.challenge(ctx()), PasskeyChallengesFull);
+    await assert.rejects(service.challenge(ctx(), ALICE), PasskeyChallengesFull);
+    assert.ok((await service.registrationOptions(ALICE, ctx())).challengeId);
   });
 
   it('without authn.webauthn.origins no ceremony starts, and the error names the setting', async () => {
-    const unset = new WebAuthnPasskeyService({ credentials, challenges, options: webauthnOptions({ origins: [] }), identities: null, listeners: [events] });
-    await assert.rejects(unset.registrationOptions(ALICE, ctx()), /authn\.webauthn\.origins/);
-    await assert.rejects(unset.challenge(ctx()), /authn\.webauthn\.origins/);
+    await restart({ origins: [] });
+    await assert.rejects(service.registrationOptions(ALICE, ctx()), /authn\.webauthn\.origins/);
+    await assert.rejects(service.challenge(ctx()), /authn\.webauthn\.origins/);
+  });
+
+  it('without the stores the app starts, no identity is enrolled and each ceremony names the import that registers them', async () => {
+    const bare = await createTestApp({
+      config: { authn: { webauthn: webauthnOptions() } },
+      // Another test file of the process may have imported the ORM stores, which registers them in the root container.
+      register: (container) => {
+        for (const store of [WebAuthnCredentialStore.name, WebAuthnChallengeStore.name]) for (const type of [...(container.getRegisteredTypes(store) ?? [])]) container.unregister(store, type);
+      },
+    });
+    try {
+      const passkeys = await bare.resolve(PasskeyService);
+      await assert.rejects(passkeys.challenge(ctx()), /@spinajs\/authn-webauthn\/db/);
+      await assert.rejects(passkeys.registrationOptions(ALICE, ctx()), /@spinajs\/authn-webauthn\/db/);
+      await assert.rejects(passkeys.list(ALICE), /@spinajs\/authn-webauthn\/db/);
+      assert.strictEqual(await (await bare.resolve(MfaStep)).enrolled(ALICE), false);
+    } finally {
+      await bare.dispose();
+    }
+  });
+
+  it('draws a fresh 128-bit id and 256-bit challenge each time', async () => {
+    const [a, b] = [await service.challenge(ctx()), await service.challenge(ctx())];
+    const drawn = [a, b].map((c) => c.options.challenge as string);
+    assert.notStrictEqual(a.challengeId, b.challengeId);
+    assert.notStrictEqual(drawn[0], drawn[1]);
+    assert.strictEqual(Buffer.from(a.challengeId, 'base64url').length, 16);
+    assert.strictEqual(Buffer.from(drawn[0], 'base64url').length, 32);
+  });
+
+  it('shows the authenticator the email of the identity, its name without one, and else its id', async () => {
+    const shown = async () => ((await service.registrationOptions(ALICE, ctx())).options as { user: { name: string } }).user.name;
+    assert.strictEqual(await shown(), ALICE.id);
+    for (const [display, expected] of [
+      [{ email: 'alice@example.test', name: 'Alice' }, 'alice@example.test'],
+      [{ email: '', name: 'Alice' }, 'Alice'],
+    ] as const) {
+      await restart({}, (container) => container.register(() => ({ display: async () => display })).as(IdentityStore));
+      assert.strictEqual(await shown(), expected);
+    }
   });
 
   it('registration options ask for a discoverable credential of the identity on the configured relying party', async () => {
@@ -82,7 +140,7 @@ describe('WebAuthnPasskeyService', function () {
 
   it('a registered passkey logs in through PasskeyStrategy', async () => {
     assert.ok((await register()).ok);
-    const strategy = new PasskeyStrategy({ credentials, challenges, options: webauthnOptions() });
+    const strategy = await app.resolve(AuthenticationStrategy);
     const { challengeId, options } = await service.challenge(ctx({ purpose: 'login' }));
     const out = await strategy.verify({ kind: 'webauthn', challengeId, response: key.get(options as never, ORIGIN) }, ctx({ purpose: 'login' }));
     assert.ok(out.ok, JSON.stringify(out));

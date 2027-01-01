@@ -1,34 +1,18 @@
 import { Config } from '@spinajs/configuration';
-import '../register-schema.js';
+import '../schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
-import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { IdentityStore, PasskeyService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEventListener, IdentityRef, PasskeyCeremony, PasskeyEntry, PasskeyRegisterResult, PasskeyRegistration } from '@spinajs/authn/contracts';
+import { PasskeyService } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, PasskeyCeremony, PasskeyEntry, PasskeyRegisterResult, PasskeyRegistration } from '@spinajs/authn/contracts';
 
-import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../contracts.js';
+import { registrationJson } from '../ceremony.js';
+import { WebAuthnCredentialExists } from '../contracts.js';
 import type { WebAuthnCredential } from '../contracts.js';
-import { WebAuthnChallengeStore, newChallenge, takeChallenge } from '../challenge.js';
-import { assertionOptions, registrationJson, registrationOptions, verifiedRegistration } from '../ceremony.js';
-import type { WebAuthnOptions } from '../options.js';
 import { NAME_MAX } from '../store/checks.js';
+import { WebAuthnCeremonyService } from './ceremony-service.js';
 import '../hooks.js';
-
-/** Left out, a dependency comes from DI; `identities: null` means none. */
-export interface WebAuthnPasskeyServiceDeps {
-  readonly credentials?: WebAuthnCredentialStore;
-  readonly challenges?: WebAuthnChallengeStore;
-  readonly options?: WebAuthnOptions;
-  readonly identities?: IdentityStore | null;
-  /** Delivered to through `AuthnAudit.over`; left out, the container's AuthnAudit. */
-  readonly listeners?: readonly AuthnEventListener[];
-  /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
-  readonly hooks?: Hooks;
-}
 
 const entryOf = (c: WebAuthnCredential): PasskeyEntry => ({
   id: c.credentialId,
@@ -44,17 +28,11 @@ const entryOf = (c: WebAuthnCredential): PasskeyEntry => ({
  */
 @Injectable(PasskeyService)
 export class WebAuthnPasskeyService extends PasskeyService {
-  @Config('authn.webauthn')
-  protected WebAuthnConfig: WebAuthnOptions;
+  @Config('authn.webauthn.challenges.maxRows')
+  protected MaxChallenges: number;
 
-  @Autoinject(WebAuthnCredentialStore, { optional: true })
-  protected Credentials: WebAuthnCredentialStore | undefined;
-
-  @Autoinject(WebAuthnChallengeStore, { optional: true })
-  protected Challenges: WebAuthnChallengeStore | undefined;
-
-  @Autoinject(IdentityStore, { optional: true })
-  protected IdentityStore: IdentityStore | undefined;
+  @Autoinject(WebAuthnCeremonyService)
+  protected Ceremonies: WebAuthnCeremonyService;
 
   @Autoinject(AuthnAudit)
   protected Audit: AuthnAudit;
@@ -62,110 +40,66 @@ export class WebAuthnPasskeyService extends PasskeyService {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
-  private readonly listenerAudit: AuthnAuditor | undefined;
-
-  constructor(protected readonly given: WebAuthnPasskeyServiceDeps = {}) {
-    super();
-    this.listenerAudit = given.listeners && AuthnAudit.over(given.listeners);
+  challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony> {
+    return this.Ceremonies.beginAssertion(ctx.now, identity, this.MaxChallenges);
   }
 
-  async challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony> {
-    const { credentials, challenges, options } = this.deps();
-    const challenge = newChallenge(identity ? 'mfa' : 'login', ctx.now, options.challengeTtlSeconds, identity);
-    const request = await assertionOptions(options, challenge, identity ? await credentials.listFor(identity) : []);
-    await challenges.put(challenge, options.challenges?.maxRows);
-    return { challengeId: challenge.id, options: request as unknown as Readonly<Record<string, unknown>> };
-  }
-
-  async registrationOptions(id: IdentityRef, ctx: AuthnContext): Promise<PasskeyCeremony> {
-    const { credentials, challenges, options } = this.deps();
-    const challenge = newChallenge('register', ctx.now, options.challengeTtlSeconds, id);
-    const identities = this.identities();
-    const shown = identities ? await identities.display(id) : null;
-    const creation = await registrationOptions(options, challenge, id, shown?.email || shown?.name || id.id, await credentials.listFor(id), true);
-    await challenges.put(challenge);
-    return { challengeId: challenge.id, options: creation as unknown as Readonly<Record<string, unknown>> };
+  registrationOptions(id: IdentityRef, ctx: AuthnContext): Promise<PasskeyCeremony> {
+    return this.Ceremonies.beginRegistration(id, ctx.now, true);
   }
 
   async register(id: IdentityRef, registration: PasskeyRegistration, ctx: AuthnContext): Promise<PasskeyRegisterResult> {
-    const { credentials, challenges, options } = this.deps();
     const name = registration?.name;
-    const response = registrationJson(registration?.response);
-    const challenge = await takeChallenge(challenges, registration?.challengeId, 'register', ctx.now, id);
-    const valid = name === undefined || (typeof name === 'string' && name !== '' && [...name].length <= NAME_MAX);
-    const credential = challenge && response && valid ? await verifiedRegistration(options, challenge, response, id, ctx.now, name) : null;
+    const named = name === undefined || (typeof name === 'string' && name !== '' && [...name].length <= NAME_MAX);
+    const credential = await this.Ceremonies.verifyRegistration(id, registration?.challengeId, named ? registrationJson(registration?.response) : null, ctx.now, name);
     if (!credential) {
-      await this.audit(ctx, { type: 'passkey.register', outcome: 'failure', reason: 'invalid_response', identity: id });
+      await this.Audit.publishIn(ctx, { type: 'passkey.register', outcome: 'failure', reason: 'invalid_response', identity: id });
       return { ok: false, code: 'invalid_response' };
     }
     // The contract's result has no member for a refusal: ActionRefused and ActionHookFailed reach the caller.
     try {
-      return await this.runHooked('authn.passkey.register', { identity: id, credentialId: credential.credentialId, ctx }, () => this.addCredential(credentials, credential, id, ctx), { mutable: [] });
+      return await runHookedAction(this.Hooks, 'authn.passkey.register', { identity: id, credentialId: credential.credentialId, ctx }, () => this.addCredential(credential, id, ctx), { mutable: [] });
     } catch (err) {
       const reason = hookRefusalOf(err, 'authn.passkey.register')?.reason;
-      if (reason) await this.audit(ctx, { type: 'passkey.register', outcome: 'failure', reason, identity: id });
+      if (reason) await this.Audit.publishIn(ctx, { type: 'passkey.register', outcome: 'failure', reason, identity: id });
       throw err;
     }
   }
 
-  private async addCredential(credentials: WebAuthnCredentialStore, credential: WebAuthnCredential, id: IdentityRef, ctx: AuthnContext): Promise<PasskeyRegisterResult> {
+  private async addCredential(credential: WebAuthnCredential, id: IdentityRef, ctx: AuthnContext): Promise<PasskeyRegisterResult> {
     try {
-      await credentials.add(credential);
+      await this.Ceremonies.credentials.add(credential);
     } catch (err) {
       if (!(err instanceof WebAuthnCredentialExists)) throw err;
-      await this.audit(ctx, { type: 'passkey.register', outcome: 'failure', reason: 'duplicate', identity: id });
+      await this.Audit.publishIn(ctx, { type: 'passkey.register', outcome: 'failure', reason: 'duplicate', identity: id });
       return { ok: false, code: 'duplicate' };
     }
-    await this.audit(ctx, { type: 'passkey.register', outcome: 'success', identity: id, data: { aaguid: credential.aaguid ?? null } });
+    await this.Audit.publishIn(ctx, { type: 'passkey.register', outcome: 'success', identity: id, data: { aaguid: credential.aaguid ?? null } });
     return { ok: true, passkey: entryOf(credential) };
   }
 
   async list(id: IdentityRef): Promise<readonly PasskeyEntry[]> {
-    const { credentials } = this.deps();
-    return (await credentials.listFor(id)).map(entryOf);
+    return (await this.Ceremonies.credentials.listFor(id)).map(entryOf);
   }
 
   async remove(id: IdentityRef, credentialId: string, ctx: AuthnContext): Promise<boolean> {
-    const { credentials } = this.deps();
     if (typeof credentialId !== 'string' || credentialId === '') return false;
     try {
-      return await this.runHooked(
+      return await runHookedAction(
+        this.Hooks,
         'authn.passkey.revoke',
         { identity: id, credentialId, ctx },
         async () => {
-          const removed = await credentials.remove(id, credentialId);
-          if (removed) await this.audit(ctx, { type: 'passkey.remove', outcome: 'success', identity: id });
+          const removed = await this.Ceremonies.credentials.remove(id, credentialId);
+          if (removed) await this.Audit.publishIn(ctx, { type: 'passkey.remove', outcome: 'success', identity: id });
           return removed;
         },
         { mutable: [] },
       );
     } catch (err) {
       const reason = hookRefusalOf(err, 'authn.passkey.revoke')?.reason;
-      if (reason) await this.audit(ctx, { type: 'passkey.remove', outcome: 'failure', reason, identity: id });
+      if (reason) await this.Audit.publishIn(ctx, { type: 'passkey.remove', outcome: 'failure', reason, identity: id });
       throw err;
     }
-  }
-
-  private runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
-    // Built with `new` and without given.hooks, nothing injects Hooks.
-    const hooks = this.given.hooks ?? this.Hooks;
-    return hooks ? runHookedAction(hooks, action, input, impl, opts) : impl(input);
-  }
-
-  private async audit(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
-    const auditor = this.listenerAudit ?? this.Audit;
-    if (!auditor) throw new InvalidOperation('WebAuthnPasskeyService: no AuthnAudit is registered');
-    await auditor.publishIn(ctx, e);
-  }
-
-  private identities(): IdentityStore | null {
-    return this.given.identities !== undefined ? this.given.identities : (this.IdentityStore ?? null);
-  }
-
-  private deps(): { credentials: WebAuthnCredentialStore; challenges: WebAuthnChallengeStore; options: WebAuthnOptions } {
-    const credentials = this.given.credentials ?? this.Credentials;
-    const challenges = this.given.challenges ?? this.Challenges;
-    if (!credentials || !challenges) throw new InvalidOperation('WebAuthnPasskeyService: no WebAuthnCredentialStore or WebAuthnChallengeStore is registered; import "@spinajs/authn-webauthn/db" or register both');
-    return { credentials, challenges, options: this.given.options ?? this.WebAuthnConfig };
   }
 }

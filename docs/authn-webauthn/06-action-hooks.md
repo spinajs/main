@@ -39,7 +39,6 @@ Before it rethrows, the method publishes `passkey.register` or `passkey.remove` 
 - **Hooks get copies.** Each input key is a frozen copy (`hookView`), and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **The registration challenge is spent before the hooks run.** After a refusal the browser starts over with `POST /user/passkeys/options`.
 - **No key material.** The input names the credential by its id; the public key, the attestation and the challenge never reach a hook.
-- **Without hooks.** A service built with `new WebAuthnPasskeyService(deps)` runs `deps.hooks` when given and no hook otherwise.
 
 ## Example: at most five passkeys per account
 

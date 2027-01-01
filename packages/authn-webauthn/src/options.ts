@@ -6,6 +6,6 @@ export interface WebAuthnOptions {
   readonly userVerification: 'required' | 'preferred' | 'discouraged';
   readonly challengeTtlSeconds: number;
   readonly recoveryCodes: number;
-  /** Cap on stored anonymous login challenges; absent: none. */
-  readonly challenges?: { readonly maxRows: number };
+  /** `maxRows`: stored challenges past which `PasskeyService.challenge` refuses. */
+  readonly challenges: { readonly maxRows: number };
 }
