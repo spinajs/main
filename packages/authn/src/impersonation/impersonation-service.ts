@@ -56,7 +56,7 @@ const isRestored = (s: unknown): s is Session | SessionInit => s instanceof Sess
 
 /** The facts of the impersonator's own session, rebuilt from those of an impersonation session. */
 function ownFacts(f: AuthnFacts): AuthnFacts {
-  return { method: f.method, strategy: f.strategy, assurance: f.assurance, mfa: [...f.mfa], authenticatedAt: f.authenticatedAt };
+  return { method: f.method, strategy: f.strategy, assurance: f.assurance, mfa: [...f.mfa], authenticatedAt: f.authenticatedAt, ...(f.mfaAt ? { mfaAt: f.mfaAt } : {}) };
 }
 
 /** The actor's facts for the guard: its own, through the session it acts through now. */

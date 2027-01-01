@@ -57,6 +57,7 @@ export function actingFacts(facts: AuthnFacts): AuthnFacts {
     assurance: facts.assurance,
     mfa: facts.mfa,
     authenticatedAt: facts.authenticatedAt,
+    ...(facts.mfaAt ? { mfaAt: facts.mfaAt } : {}),
     ...(facts.sessionHandle ? { sessionHandle: facts.sessionHandle } : {}),
   };
 }

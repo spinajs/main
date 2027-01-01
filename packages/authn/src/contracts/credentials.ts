@@ -100,6 +100,11 @@ export type StrategyOutcome =
       /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
       readonly assurance?: 'aal1' | 'aal2';
       /**
+       * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
+       * verification: an external provider's may be hours old. Ignored for per-request credentials.
+       */
+      readonly mfaAt?: Date;
+      /**
        * The tenant the credential is bound to: a tenant id, '*' across all tenants. It becomes AuthnFacts.tenant of a
        * per-request success; an interactive login's session is bound by its issuer, and this is ignored there.
        */

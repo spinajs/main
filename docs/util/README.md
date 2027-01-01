@@ -42,7 +42,7 @@ npm install @spinajs/util
 
 | Feature | What it does |
 | --- | --- |
-| [Crypto helpers](14-crypto.md) | Hashes, random tokens, constant-time comparison, strict encodings, signed webhooks |
+| [Crypto helpers](14-crypto.md) | Hashes, random tokens, encryption with key rotation, strict encodings, signed webhooks |
 | [HTTP and network helpers](17-http-and-network-helpers.md) | Read `Retry-After`, decide what to retry, cap a response body, match CIDR ranges |
 | [Endpoints in logs](16-endpoints-in-logs.md) | Log a server address without its credentials; refuse a host with a URL, port or password |
 | [Compile cache](15-compile-cache.md) | Start faster: reuse compiled modules through Node's cache in a per-user folder |
