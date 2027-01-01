@@ -6,7 +6,7 @@
 
 1. The method runs its own checks first. `register` checks the owner, the key, its fields, and the proof of a user key or the actor of a service or agent key. `revoke` answers `false` for a malformed `kid`. A failed check answers as it does without hooks and reaches no hook.
 2. `register` builds the key record before the hooks run, so the stored scope, name and expiry are the caller's.
-3. The method calls `runHookedAction` (`@spinajs/authn/hooks`). With no matching hook (`Hooks.has(action)` is false), it runs alone and copies nothing.
+3. The method calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md). With no matching hook the action runs alone and copies nothing.
 4. The `before` hooks run; one may refuse with `ctx.refuse(code)`.
 5. The action runs: `register` inserts the record (`duplicate` for a taken `kid` or thumbprint), `revoke` revokes the key.
 6. The `after` hooks see the input and the output, failure results included.
@@ -35,7 +35,7 @@ The input types are exported from `@spinajs/authn-keys`: `KeyRegisterInput`, `Ke
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
+- **Hooks get copies.** Each input key is a frozen copy, and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **The proof's challenge is redeemed before the hooks run.** A user whose key a hook refused needs a new register challenge.
 - **A refused revoke looks like an unknown key** to the route caller; only the audit event tells them apart.
 

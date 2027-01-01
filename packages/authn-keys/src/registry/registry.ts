@@ -11,7 +11,7 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { KeyChallengeService } from '../challenge/service.js';
 import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
@@ -157,7 +157,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt.getTime()) } : {}),
     } as KeyRecord;
     try {
-      return await runHookedAction(this.Hooks, 'authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), { mutable: [] });
+      return await this.Hooks.run('authn.key.register', { reg, ctx }, () => this.insertKey(key, ctx), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.key.register');
       if (!refusal) throw err;
@@ -187,7 +187,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      return await runHookedAction(this.Hooks, 'authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), { mutable: [] });
+      return await this.Hooks.run('authn.key.revoke', { owner, kid, ...actor, ctx }, () => this.revokeKey(owner, kid, ctx, opts), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.key.revoke');
       if (!refusal) throw err;
