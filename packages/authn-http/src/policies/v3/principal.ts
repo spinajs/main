@@ -13,6 +13,11 @@ export function authenticatedPrincipal(client: AuthnClientContext): Principal {
   return principal;
 }
 
+/** 403 `impersonating` when `principal` impersonates another user. */
+export function refuseImpersonation(principal: Principal | null | undefined): void {
+  if (principal?.authn?.impersonator !== undefined) throw refused('impersonating', 'this route cannot be used while impersonating another user');
+}
+
 // api.ts declares contract classes under the names of the three @NewInstance policies below, and DI keys classes by
 // name: a singleton of either would be handed out for the other.
 
@@ -74,6 +79,6 @@ export class NoImpersonationPolicy extends BasePolicy {
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    if (req.storage.AuthnPrincipal?.authn?.impersonator !== undefined) throw refused('impersonating', 'this route cannot be used while impersonating another user');
+    refuseImpersonation(req.storage.AuthnPrincipal);
   }
 }

@@ -2,7 +2,7 @@
 "@spinajs/authn-http": minor
 ---
 
-New route arguments: `@ActiveSession()`, `@PendingSession()` and `@CurrentSession()` give the session of the request or refuse it, `@AuthnPrincipal()` gives the authenticated principal or answers 401.
+New route arguments: `@ActiveSession()` gives the active session of the request or answers 403, `@AuthnPrincipal()` gives the authenticated principal or answers 401.
 
 ```ts
 @Get('devices')

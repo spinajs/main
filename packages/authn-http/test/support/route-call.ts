@@ -116,7 +116,8 @@ export async function callRoute(controller: IController, method: string, req: Re
   } catch (err) {
     return handled(err, 'middleware', handlers, ctx);
   }
-  const params = [...route.Parameters.values()].sort((a, b) => priorityOf(b) - priorityOf(a) || a.Index - b.Index);
+  // As @spinajs/http: of equal priority the last parameter first.
+  const params = [...route.Parameters.values()].sort((a, b) => priorityOf(b) - priorityOf(a) || b.Index - a.Index);
   let args: unknown[];
   try {
     args = [];

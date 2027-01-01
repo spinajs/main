@@ -1,13 +1,13 @@
 # Route arguments
 
-Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentication.md) found: the caller's principal, identity and authentication facts, the session, its handle or raw id, or a value stored in it. They read `req.storage`, never the cookie. Four of them, `@ActiveSession()`, `@PendingSession()`, `@CurrentSession()` and `@AuthnPrincipal()`, refuse the request instead of giving `null`.
+Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentication.md) found: the caller's principal, identity and authentication facts, the session, its handle or raw id, or a value stored in it. They read `req.storage`, never the cookie. Two of them, `@ActiveSession()` and `@AuthnPrincipal()`, refuse the request instead of giving `null`.
 
 ## How it works
 
-1. Each decorator registers a route parameter of a named type, for example `AuthnIdentityArg`. The three session decorators that refuse share `AuthnRequiredSessionArg`.
+1. Each decorator registers a route parameter of a named type, for example `AuthnIdentityArg`.
 2. `@spinajs/http` resolves the route argument class by that name from the root container. The package registers its classes there when it loads (`registerAuthnHttpV3()`).
 3. Per request, the class's `extract()` returns the value from `req.storage.AuthnPrincipal` or `req.storage.AuthnSession`.
-4. The arguments that refuse run after the body, the route parameters and the headers (`Priority` -10): a refused body answers before a missing session.
+4. The two arguments that refuse run after the body, the route parameters and the headers (`Priority` -10): a refused body answers before a missing session.
 
 ## Decorators
 
@@ -15,8 +15,6 @@ Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentica
 | --- | --- | --- | --- |
 | `@Identity()` | parameter | | `AuthnIdentity` `{ identity: { type, id }, facts }` of `req.storage.AuthnPrincipal`, or `null` without an authenticated principal (a pending session gives `null`). `facts` is the principal's `authn` (`method`, `strategy`, `assurance`, `mfa`, `authenticatedAt`, `mfaAt?`, `impersonator?`, `sessionHandle?`). For an agent, `identity` is the agent, not `onBehalfOf`. |
 | `@ActiveSession(options?)` | parameter | `identity: 'user'` | The active `Session` of the request. 403 `session_required` without one, for a pending one, and with `identity: 'user'` for the session of anything but a user. |
-| `@PendingSession()` | parameter | | The `Session` that waits for its second factor. 401 `unauthenticated` without a session, 403 `mfa_not_pending` for an active one. |
-| `@CurrentSession()` | parameter | | The `Session` of the request, pending or active. 401 `unauthenticated` without one. Not authentication: check `handle.state`. |
 | `@AuthnPrincipal()` | parameter | | The authenticated `Principal` of the request, or 401 `unauthenticated`. `@CurrentPrincipal()` of `@spinajs/authz-http` gives the principal authorization decides on instead, and never refuses. |
 | `@AuthnSession()` | parameter | | The `SessionHandle` of `req.storage.AuthnSession`, pending included, or `null`. Not authentication: check `handle.state`. |
 | `@SessionId()` | parameter | | The raw id of the restored session, pending included, or `null`. An unknown or expired cookie gives `null`. Never log or return it. |

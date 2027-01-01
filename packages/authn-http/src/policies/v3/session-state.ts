@@ -4,7 +4,8 @@ import type { Session } from '@spinajs/authn/contracts';
 
 import { refused, unauthenticated } from './errors.js';
 
-// Each check serves a policy and the route argument that gives the same session, so the rule is written once.
+// `pendingSession` is the whole rule of a policy and of a route argument, `currentSession` is a part of both. `activeSession`
+// serves the argument only: `ActiveSessionOnly` answers `mfa_pending`, which tells the client to finish its login.
 
 /** `session`, pending or active, or 401 without one. */
 export function currentSession(session: Session | null | undefined): Session {
