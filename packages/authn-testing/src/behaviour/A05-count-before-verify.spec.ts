@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
-import { DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts';
 import type { ProbeBody } from '../harness/http.js';
 import { burst } from '../helpers/concurrency.js';
-import { ALICE, IP_A, IP_B, NOBODY, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send } from './steps.js';
+import { ALICE, IP_A, IP_B, NOBODY, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send, throttleParams } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
 const LOGIN_ACCOUNT_1S = { authn: { throttle: { login: { account: { free: 1, baseDelayMs: 1000, maxDelayMs: 1000 } } } } };
 
 /** More parallel requests than the default ip and account keys let through. */
-const PARALLEL = DEFAULT_THROTTLE_PARAMS.login.ip!.free + 10;
+const PARALLEL = throttleParams().login.ip!.free + 10;
 
 /** Verifies, then fails the status check: the identity does not exist. */
 const ghost = { type: 'user', id: 'kit-ghost' } as const;
@@ -98,7 +97,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
     facet: 'A05/core',
     needs: ['service', 'seed', 'spy'],
     async run(h, k) {
-      const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
+      const free = throttleParams().login.account!.free;
       await seedUser(h, ALICE);
       const v0 = h.spy.verifyCalls();
       const r = await burst(30, () => auth(h, k, pw(ALICE.login, WRONG)));
@@ -166,7 +165,7 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
     facet: 'A05/core',
     needs: ['service', 'seed', 'attributed', 'spy'],
     async run(h, k) {
-      const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
+      const free = throttleParams().login.account!.free;
       const c = await h.attributed.credentials('interactive', await seedUser(h, ALICE));
       const v0 = h.spy.verifyCalls();
       const r = await burst(PARALLEL, () => auth(h, k, c));

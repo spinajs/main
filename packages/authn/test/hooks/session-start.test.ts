@@ -202,14 +202,14 @@ describe('authn.session.start: the active session a login or an MFA completion i
     assert.deepStrictEqual(recorder.calls, []);
   });
 
-  it('with no hook on it, a login never calls the runner for it', async () => {
+  it('with no hook on it, a login never calls the runner for it, which would need the principal', async () => {
     const p = await boot([]);
     await seed(p);
     const run = sinon.spy(DefaultHooks.prototype, 'run');
     assert.strictEqual((await login(p)).status, 'success');
     assert.deepStrictEqual(
       run.getCalls().map((c) => c.args[0]),
-      [],
+      ['authn.login', 'authn.login.identified'],
     );
   });
 });

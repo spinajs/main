@@ -1,5 +1,6 @@
-import { ActionHook, matches } from '@spinajs/hooks';
+import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext } from '@spinajs/hooks';
+import { matches } from '@spinajs/hooks/testing';
 import type { HooksPort } from './ports.js';
 
 /**
@@ -7,8 +8,9 @@ import type { HooksPort } from './ports.js';
  * ActionHook before its Hooks resolves; the hooks a case adds run through it, with the runner's own context, so
  * their refusals, input changes and errors reach the runner as their own would.
  *
- * To the runner they are one hook, so for an action that cannot be refused the later `before` hooks are run past a
- * refusal or an error here, as the runner runs them.
+ * To the runner they are one hook, so every `before` hook runs and the first refusal or error is rethrown: the later
+ * hooks of an action that cannot be refused must still run. The runner itself stops a refusable action at the first
+ * refusal, which a case that adds two hooks does not see here.
  */
 export class KitActionHooks extends ActionHook implements HooksPort {
   readonly actions: readonly ActionPattern[] = ['*'];
@@ -26,9 +28,7 @@ export class KitActionHooks extends ActionHook implements HooksPort {
   }
 
   async before(ctx: BeforeContext<ActionName>): Promise<void> {
-    const hooks = this.matching(ctx.action);
-    if (!ctx.refusable) return this.settleAll(hooks, (hook) => hook.before?.(ctx));
-    for (const hook of hooks) await hook.before?.(ctx);
+    await this.settleAll(this.matching(ctx.action), (hook) => hook.before?.(ctx));
   }
 
   async after(ctx: AfterContext<ActionName>): Promise<void> {

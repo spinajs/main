@@ -23,7 +23,6 @@ async function started(hook: OrderedActiveRoleHook, kind: 'login' | 'mfa' = 'log
     input,
     bag: new Map(),
     depth: 1,
-    refusable: true,
     refuse: () => {
       throw new Error('refused');
     },

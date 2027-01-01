@@ -5,7 +5,7 @@
 ## How it works
 
 1. The method runs its own checks first. `register` takes the registration challenge, checks the name and verifies the attestation; any failure answers `{ ok: false, code: 'invalid_response' }` and reaches no hook. `remove` answers `false` for an empty `credentialId`.
-2. The method calls `runHookedAction` (`@spinajs/authn/hooks`). With no matching hook (`Hooks.has(action)` is false), it runs alone and copies nothing.
+2. The method calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md). With no matching hook the action runs alone and copies nothing.
 3. The `before` hooks run; one may refuse with `ctx.refuse(code)`.
 4. The action runs on its own values: `register` adds the verified credential (`duplicate` when it is registered already), `remove` removes the credential of that identity.
 5. The `after` hooks see the input and the output, failure results included.
@@ -36,7 +36,7 @@ Before it rethrows, the method publishes `passkey.register` or `passkey.remove` 
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
+- **Hooks get copies.** Each input key is a frozen copy, and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **The registration challenge is spent before the hooks run.** After a refusal the browser starts over with `POST /user/passkeys/options`.
 - **No key material.** The input names the credential by its id; the public key, the attestation and the challenge never reach a hook.
 - **Without hooks.** A service built with `new WebAuthnPasskeyService(deps)` runs `deps.hooks` when given and no hook otherwise.
