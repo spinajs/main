@@ -35,9 +35,6 @@
   "packages/authn-http/test/v3-app/behaviour/n8b-harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 7
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "packages/authn-http/test/v3-app/suites/active-role.ts": {

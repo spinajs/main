@@ -1,13 +1,13 @@
 import { DEFAULT_THROTTLE, FakeClock, pwKeys } from '@spinajs/authn-testing';
 import type { AuthnContext, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { QueryContext } from '@spinajs/orm';
+import { QueryContext, instantFromDb } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
 import { createHmac } from 'node:crypto';
 
-import { DbAuthnThrottle, ThrottleParams, readInstant } from '../src/index.js';
+import { DbAuthnThrottle, ThrottleParams } from '../src/index.js';
 import { DbThrottleStore } from '../src/throttle/db-throttle-store.js';
 import type { ClaimState, Claimed, DbThrottleStoreOptions, StoreTimes } from '../src/throttle/db-throttle-store.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
@@ -341,7 +341,7 @@ for (const kind of DB_KINDS) {
       const r = await row(db, ipK);
       expect(r?.attempts).to.eq(1);
       // attempt 1 after free 1 waits 4 s from the last attempt (T0 + 8 s)
-      expect(readInstant(r!.next_text)?.getTime()).to.eq(T0.getTime() + 12000);
+      expect(instantFromDb(r!.next_text)?.toMillis()).to.eq(T0.getTime() + 12000);
     });
 
     it('purge throws InvalidArgument on an invalid date', async () => {

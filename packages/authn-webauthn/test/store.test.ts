@@ -2,6 +2,7 @@ import 'mocha';
 import assert from 'node:assert/strict';
 
 import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { randomToken } from '@spinajs/util/crypto';
 
@@ -119,6 +120,13 @@ for (const kind of KINDS)
         const got = await store.get('Y3JlZC0x');
         assert.strictEqual(got?.counter, 6);
         assert.strictEqual(got?.lastUsedAt?.toISOString(), at.toISOString());
+      });
+
+      it('add and advance refuse a date that is no date', async () => {
+        await assert.rejects(store.add(credential({ createdAt: new Date(NaN) })), InvalidArgument);
+        await store.add(credential({ counter: 5 }));
+        await assert.rejects(store.advance('Y3JlZC0x', 5, 6, new Date(NaN)), InvalidArgument);
+        assert.strictEqual((await store.get('Y3JlZC0x'))?.counter, 5);
       });
 
       it('advance of an unknown credential is false', async () => {
@@ -239,6 +247,16 @@ describe('authn_webauthn_credential rows', function () {
     const bare = await store.get('Y3JlZC0y');
     assert.ok(bare);
     for (const field of ['transports', 'aaguid', 'name', 'lastUsedAt']) assert.ok(!(field in bare), field);
+  });
+
+  it('of expired challenges are purged, and a purge at no valid time refuses', async () => {
+    const challenges = await db.container.resolve(DbWebAuthnChallengeStore);
+    await challenges.put(challenge());
+    const live = challenge({ expiresAt: new Date(START.getTime() + 600_000) });
+    await challenges.put(live);
+    await assert.rejects(challenges.purge(new Date(NaN)), InvalidArgument);
+    assert.strictEqual(await challenges.purge(new Date(START.getTime() + 300_000)), 1);
+    assert.ok(await challenges.take(live.id, START));
   });
 
   it('with a counter that is no integer are refused', async () => {

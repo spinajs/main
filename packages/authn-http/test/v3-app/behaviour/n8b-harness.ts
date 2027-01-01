@@ -9,6 +9,7 @@ import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import { instantFromDb } from '@spinajs/orm';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
@@ -102,7 +103,6 @@ interface PasswordState {
 
 let local: typeof import('@spinajs/authn-local') | undefined;
 let secretModule: { DbSecretStore: new (...args: ConstructorParameters<typeof DbSecretStore>) => DbSecretStore } | undefined;
-let time: { readInstant(v: string | null | undefined): Date | undefined } | undefined;
 let passwordState: PasswordState | undefined;
 let passwordBound = false;
 
@@ -114,9 +114,8 @@ function loaded<T>(value: T | undefined, what: string): T {
 const passwordNow = (): PasswordState => loaded(passwordState, 'the password part');
 
 async function secretRows(): Promise<{ identity: string; purpose: string; secret_hash: string; expires_at: Date; used_at: Date | null }[]> {
-  const { readInstant } = loaded(time, 'authn-orm');
   const rows = (await tokenDb().select().from('authn_secret').orderBy('id')) as Record<string, string | null>[];
-  return rows.map((r) => ({ identity: r.identity!, purpose: r.purpose!, secret_hash: r.secret_hash!, expires_at: readInstant(r.expires_at)!, used_at: readInstant(r.used_at) ?? null }));
+  return rows.map((r) => ({ identity: r.identity!, purpose: r.purpose!, secret_hash: r.secret_hash!, expires_at: instantFromDb(r.expires_at)!.toJSDate(), used_at: instantFromDb(r.used_at)?.toJSDate() ?? null }));
 }
 
 /** authn-orm's `<type>:<id>` identity column; the id may hold more colons. */
@@ -132,7 +131,6 @@ export const passwordPart: LanePart = {
     local = await import('@spinajs/authn-local');
     await ormModule('migrations/AuthnInitial_2026_10_02_00_00_00.js');
     secretModule = await ormModule('secrets/db-secret-store.js');
-    time = await ormModule('models/time.js');
     if (!passwordBound) {
       passwordBound = true;
       bind(local.PasswordMailer, 'N8bPasswordMailer', () => passwordNow().mailer);

@@ -4,4 +4,3 @@ export * from './AuthnNonce.js';
 export * from './AuthnRecoveryCode.js';
 export * from './AuthnSecret.js';
 export * from './AuthnThrottle.js';
-export * from './time.js';

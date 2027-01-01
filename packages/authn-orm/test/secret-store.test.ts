@@ -1,14 +1,14 @@
 import { FakeClock, FakeIdentityStore, MemoryPasswordCredentialStore, fakeSeedPort, runSecretStoreConformance } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { QueryContext } from '@spinajs/orm';
+import { QueryContext, instantFromDb } from '@spinajs/orm';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
 import 'mocha';
 
 import { createHash, randomUUID } from 'node:crypto';
 
-import { AuthnSecret, DbSecretStore, readInstant, parseIdentityKey } from '../src/index.js';
+import { AuthnSecret, DbSecretStore, parseIdentityKey } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const T0 = new Date('2026-06-01T10:00:00.000Z');
@@ -81,8 +81,8 @@ for (const kind of DB_KINDS) {
                 identity: parseIdentityKey(r.identity),
                 purpose: r.purpose,
                 hash: r.secret_hash,
-                expiresAt: readInstant(r.expires_text)!,
-                usedAt: readInstant(r.used_text) ?? null,
+                expiresAt: instantFromDb(r.expires_text)!.toJSDate(),
+                usedAt: instantFromDb(r.used_text)?.toJSDate() ?? null,
               })),
           },
           seed: fakeSeedPort(new FakeIdentityStore(), new MemoryPasswordCredentialStore()),
@@ -241,8 +241,8 @@ for (const kind of DB_KINDS) {
     it('writes UTC wall-clock times', async () => {
       await new DbSecretStore().issue(ALICE, 'reset', 90);
       const [row] = await secretRows(db);
-      expect(readInstant(row.created_text)?.toISOString()).to.eq(T0.toISOString());
-      expect(readInstant(row.expires_text)?.toISOString()).to.eq(new Date(T0.getTime() + 90_000).toISOString());
+      expect(instantFromDb(row.created_text)?.toMillis()).to.eq(T0.getTime());
+      expect(instantFromDb(row.expires_text)?.toMillis()).to.eq(T0.getTime() + 90_000);
       expect(row.used_text).to.eq(null);
     });
 
