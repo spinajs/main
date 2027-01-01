@@ -65,10 +65,10 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 
 1. `get` (behind `byId`) keeps a found key in memory for `ttlSeconds` (10 s). An unknown kid is not cached, so a key registered right after a miss is found at once.
 2. `insert`, `revoke` and `touch` through the store evict that kid. Do not read a key with `byId` inside the transaction that registers it: the read caches it, and after a rollback this process accepts it for up to `ttlSeconds`.
-3. `revoke` also publishes `{ kind: 'key', id: kid }` on the `CredentialChangeBus`, also when the key was already revoked. Inside your own transaction on the key table's connection, the publish, and a second eviction of the kid, happen after that transaction commits; a revoke that rolls back publishes nothing. If the publish fails after the commit (it is logged), or the process stops between the commit and the publish, other processes accept the key until their cache entry expires: at most `authn.keys.cache.ttlSeconds`. The revocation itself stays committed, and `revoke` still answers `true`. Every change the bus delivers evicts: `{ kind: 'key' }` that kid, `{ kind: 'identity' }` every key of that owner, `{ kind: 'all' }` every key.
+3. `revoke` also publishes the [tag](../authn/16-credential-changes.md#tags) `authn:key:<kid>` on the message bus, also when the key was already revoked. Inside your own transaction on the key table's connection, the publish, and a second eviction of the kid, happen after that transaction commits; a revoke that rolls back publishes nothing. If the publish fails after the commit (it is logged), or the process stops between the commit and the publish, other processes accept the key until their cache entry expires: at most `authn.keys.cache.ttlSeconds`. The revocation itself stays committed, and `revoke` still answers `true`. Every tag the bus delivers evicts: `authn:key:<kid>` that kid, `authn:identity:<type>:<id>` every key of that owner, `authn:all` every key. So does a gap of the bus.
 4. A read that an eviction overtook stores nothing.
 
-The default bus only reaches this process (decision D9): a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`; usually within the delay of the [message bus](../message-bus/README.md) when both processes import [`@spinajs/authn-cache`](../authn-cache/README.md), the process that runs `authn:key-revoke` included.
+Without a transport package the message bus reaches this process only (decision D9): a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, the one that runs `authn:key-revoke` included, it usually stops within the delay of the transport.
 
 `CachedKeyStore` is exported, and passes `runKeyStoreConformance` over `MemoryKeyStore` and `OrmKeyStore`.
 
@@ -118,7 +118,7 @@ Override points of `DefaultKeyRegistry`:
 | `publish(ctx, body)` | Change how `key.register` and `key.revoke` events reach the listeners; the default calls `AuthnAudit.publishIn(ctx, body)` |
 | `options` | Read the options from somewhere other than `authn.keys` |
 
-The constructor takes an optional `DefaultKeyRegistryDeps`, a seam for building the registry with `new` in tests. Each field replaces what DI injects: `store`, `secrets`, `throttle`, `audit` (an `AuthnAuditor`, such as `AuthnAudit.over(listeners)`), `options` (complete `KeysOptions` from `keysOptionsOf()`, which bypass the configuration), `bus` (a `CredentialChangeBus`) and `hooks` (a `Hooks`; without it a registry built with `new` runs no action hook). The protected `maxStamped` (10,000) caps how many kids `touch` remembers.
+The constructor takes an optional `DefaultKeyRegistryDeps`, a seam for building the registry with `new` in tests. Each field replaces what DI injects: `store`, `secrets`, `throttle`, `audit` (an `AuthnAuditor`, such as `AuthnAudit.over(listeners)`), `options` (complete `KeysOptions` from `keysOptionsOf()`, which bypass the configuration), `bus` (a `MessageBus`) and `hooks` (a `Hooks`; without it a registry built with `new` runs no action hook). The protected `maxStamped` (10,000) caps how many kids `touch` remembers.
 
 ### Key registry: custom implementation
 
@@ -149,7 +149,7 @@ The collaborators are `@Autoinject` properties of `DefaultKeyRegistry`, so the s
 
 ## Important behaviour
 
-- A key revoked through this registry fails on the next request: `revoke` evicts it, and every strategy reads the key through `byId()` and accepts it only when `revokedAt` is unset and `ctx.now` is before `expiresAt`. A key revoked in another process fails within `authn.keys.cache.ttlSeconds`.
+- A key revoked through this registry fails on the next request: `revoke` evicts it, and every strategy reads the key through `byId()` and accepts it only when `revokedAt` is unset and `ctx.now` is before `expiresAt`. A key revoked in another process fails within `authn.keys.cache.ttlSeconds`, or sooner with a transport of the message bus.
 - Revoking a key does not end the sessions it logged in through `keys-challenge`.
 - The `kid` and the thumbprint are unique across all owners. The same public key cannot be registered twice, not even for another owner.
 - `register` checks the key, then the proof, then uniqueness. A duplicate key with a bad proof gets `invalid_proof`, not `duplicate`.

@@ -65,7 +65,7 @@ Inside a tenant scope `list`, `revoke`, `rotate` and `update` act only on the to
 1. It answers `false` for an empty or non-string `id` and for an unknown owner.
 2. It finds the unrevoked row with that `Uuid` **and** that owner, so one owner cannot revoke another's token.
 3. It sets `RevokedAt` to `ctx.now` with `WHERE RevokedAt IS NULL`. Of two concurrent revokes only one answers `true`.
-4. It evicts the token from the [validation cache](#validation-cache) and publishes `{ kind: 'token', id }` on the `CredentialChangeBus`.
+4. It evicts the token from the [validation cache](#validation-cache) and [publishes its tag](../authn/16-credential-changes.md) on the message bus.
 5. It publishes `token.revoke` with `{ token, kind }` and the optional `actor`, and answers `true`. The row stays until the [sweep](#sweep-deleteexpirednow).
 
 ### Rotate, `rotate(owner, id, ctx, { graceSeconds }?)`
@@ -75,7 +75,7 @@ Replaces the secret of a live token and keeps everything else: the `Uuid`, name,
 1. `graceSeconds` defaults to `0`. It must be a whole number from `0` to `604800` (seven days), or the call throws `InvalidArgument` before it reads anything.
 2. It finds the unrevoked, unexpired row with that `Uuid` **and** that owner. Anything else, including an unknown owner or a blank id, answers `{ ok: false, reason: 'not_found' }`, so a foreign token looks like an unknown one.
 3. It mints a new secret and updates the row `WHERE Id = ? AND Token = <the hash it read> AND RevokedAt IS NULL`: `Token` becomes the new hash. With `graceSeconds > 0`, `PreviousToken` takes the old hash and `PreviousValidUntil` becomes `ctx.now + graceSeconds`; without, both are cleared. Of two racing rotations one wins and the other answers `not_found`, so no caller is left holding a secret that is already dead.
-4. It evicts the token from the [validation cache](#validation-cache), publishes `{ kind: 'token', id }` on the `CredentialChangeBus` and publishes `token.rotate` with `{ token, kind, graceSeconds }`.
+4. It evicts the token from the [validation cache](#validation-cache), publishes its tag on the message bus and publishes `token.rotate` with `{ token, kind, graceSeconds }`.
 5. It answers `{ ok: true, plaintext, token }`. The plaintext is returned once.
 
 While the grace lasts, `validate` accepts the old secret and answers the same token. The grace ends at `PreviousValidUntil` (the instant itself is already over), and the token's own expiry and a revoke end it earlier. A second rotation drops the previous secret the first one kept, so at most one old secret is ever in grace.
@@ -105,7 +105,7 @@ The holder of a leaked secret ends its token without a session. Behind `POST /au
 2. It hashes the secret and reads the token and its owner through `TokenOwnerResolver.tokenByHash`. No match: `false`.
 3. A match on the **previous** secret of a rotation (`rotate`, above) counts only until `PreviousValidUntil`, the same rule as `validate`. Inside the grace the old secret still proves possession, so the call revokes the token (the new secret stops too). After it, the old secret is not a credential: `false`, nothing changes.
 4. It sets `RevokedAt` to `ctx.now` with `WHERE RevokedAt IS NULL`, so an already revoked token answers `false`. The owner's status does not matter: a banned owner's token is revoked too.
-5. It evicts the token from the [validation cache](#validation-cache), publishes `{ kind: 'token', id }` on the `CredentialChangeBus`, and publishes `token.revoke` with `reason: 'self'`, `{ token, kind }` and the owner as `identity` (none when the owner is gone), then answers `true`.
+5. It evicts the token from the [validation cache](#validation-cache), publishes its tag on the message bus, and publishes `token.revoke` with `reason: 'self'`, `{ token, kind }` and the owner as `identity` (none when the owner is gone), then answers `true`.
 
 It never throws for a bad secret and publishes nothing for a `false`.
 
@@ -119,7 +119,7 @@ The operator variant behind `authn:token-delete`. It is not part of the `TokenSe
 ### Revoke all, `revokeAllFor(owner, ctx, { actor }?)`
 
 1. It sets `RevokedAt` on every unrevoked row of the owner, agent tokens acting for the owner included.
-2. When it revoked any, it publishes `{ kind: 'identity', identity: owner }` on the `CredentialChangeBus`, which evicts every cached token of the owner.
+2. When it revoked any, it evicts every cached token of the owner and publishes the tag of the owner, `identityTag(owner)`, on the message bus.
 3. It publishes one `token.revoke` with `{ count }` and answers the count. An unknown owner answers `0` and publishes nothing.
 
 Password resets call it when `authn.local.reset.revokeTokens` is on (the default).
@@ -128,7 +128,7 @@ Password resets call it when `authn.local.reset.revokeTokens` is on (the default
 
 1. `tenant` must be a tenant id; `'*'` or anything else throws `InvalidArgument`.
 2. It sets `RevokedAt` on every unrevoked row whose `Tenant` is `tenant`, whoever owns it.
-3. When it revoked any, it publishes `{ kind: 'all' }` on the `CredentialChangeBus`: the cache keys tokens by owner and id, and a tenant's tokens span owners.
+3. When it revoked any, it evicts every cached token and publishes `authn:all` on the message bus: the cache tags tokens by owner and id, and a tenant's tokens span owners.
 4. It publishes one `token.revoke` with `{ tenant, count }` and no `identity`, and answers the count.
 
 The deletion of a tenant calls it through `@spinajs/tenancy/tokens` (part `tokens`), so no live token names a deleted
@@ -140,13 +140,13 @@ tenant.
 
 1. A hit runs no query and no `IdentityStore.status` read. The token's own `expiresAt` is still checked against `ctx.now`.
 2. A miss reads the token row and its owner through `TokenOwnerResolver.tokenByHash` (one statement under the default resolver, which joins `users` and matches the current or the previous hash), then reads the status. A secret in grace is cached no longer than its grace.
-3. `revoke`, `revokeById`, `revokeByPlaintext`, `revokeAllFor`, `rotate` and `update` evict in this process at once. Every change the `CredentialChangeBus` delivers evicts too: `{ kind: 'token', id }` that token, `{ kind: 'identity', identity }` every token of that owner, agent tokens acting for it included, `{ kind: 'all' }` every entry.
+3. `revoke`, `revokeById`, `revokeByPlaintext`, `revokeAllFor`, `rotate` and `update` evict in this process at once. Every [tag](../authn/16-credential-changes.md#tags) the message bus delivers evicts too: `authn:token:<id>` that token, `authn:identity:<type>:<id>` every token of that owner, agent tokens acting for it included, `authn:all` every entry. So does a gap of the bus.
 4. A validation that a revoke overtook while it was reading stores nothing.
 5. `touch` updates the cached `lastUsedAt`, so `TokenStrategy` does not stamp a cached token on every request.
 
-The default bus, `InProcessCredentialChangeBus`, only reaches this process (decision D9). Another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [`@spinajs/authn-cache`](../authn-cache/README.md) imported by both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the delay of the [message bus](../message-bus/README.md); `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
+Without a transport package the message bus reaches this process only (decision D9): another process sees a revocation, a ban or a profile change within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, a published change (a revocation, a ban through `@spinajs/users`) usually arrives within the delay of the transport; `ttlSeconds` stays the bound for one that does not arrive and for a change nothing publishes. `ttlSeconds: 0` turns the cache off.
 
-A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged with the token id (or the identity, for an identity change), this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
+A revocation made inside your own transaction (on the connection of the token tables) is published, and evicted from this process's cache again, after that transaction commits, the outermost one when transactions nest; a rolled-back one publishes nothing. When the publish fails after the commit, the revocation stays committed and `revoke` answers as usual: the error is logged with the tag, this process refuses the token at once, and another process keeps its cached result for at most `ttlSeconds`.
 
 ### Sweep, `deleteExpired(now)`
 
@@ -228,7 +228,7 @@ The collaborators are `@Autoinject` properties of `DbTokenService`, so the subcl
 - **Expiry is mandatory.** There is no "never expires" token; `expiresAt` is required by the type and checked at run time. A non-finite cap (a broken config that skipped the schema) refuses every expiry.
 - **Refusals vs throws.** A bad kind, scope, role, profile or expiry is a result (`invalid_scope`, `invalid_expiry`). A bad name (`InvalidArgument`), an unknown owner or an invalid `ctx.now` (`InvalidOperation`), a token format outside the limits (`InvalidOption`), a broken generator (`UnexpectedServerError`) or a database error throws. A refusal by an action hook throws `ActionRefused`, a failed hook `ActionHookFailed`.
 - **Events undo only a creation.** `token.create`, `token.revoke`, `token.rotate` and `token.update` are published after the row is written. `AuthnAudit` runs the listeners concurrently, each bounded by `authn.audit.listenerTimeoutMs`; a listener that fails or times out is logged, and the caller still gets the plaintext or `true`. Only a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails a success event makes the call reject with `AuthnListenerFailed`, after the row is written; a stopped `token.create` also revokes the token it created, since nobody received its plaintext, and a revocation that fails is logged without replacing the 503. A create, rotate or update refused by its own checks and a failed revoke (`revokeByPlaintext` included) publish nothing. A refusal by an action hook publishes the method's event with outcome `failure` and the reason `hook:<code>` or `hook_error`.
-- **Status within the ttl.** A cached validation does not re-read the owner's status. A ban through `@spinajs/users` revokes the owner's tokens, which evicts them; any other status change counts once the entry is older than `authn.token.cache.ttlSeconds`, or at once when something publishes `{ kind: 'identity' }` on the bus.
+- **Status within the ttl.** A cached validation does not re-read the owner's status. A ban through `@spinajs/users` revokes the owner's tokens, which evicts them; any other status change counts once the entry is older than `authn.token.cache.ttlSeconds`, or at once when your code [publishes the tag of the identity](../authn/16-credential-changes.md#make-every-process-read-an-identity-again).
 - **Revocation keeps the row.** `revoke`, `revokeAllFor` and `revokeTenant` only set `RevokedAt`; `deleteExpired` removes the row later.
 - **`service` tokens.** In this package a `service` token behaves like a `pat`; the kind is stored and reported. Both belong to a user owner under the default resolver.
 - **Rotation.** `rotate` swaps the secret in place. For a deployment that cannot change the secret everywhere at once, rotate with a `graceSeconds` long enough to roll it out; both secrets work until then. Rotating keeps the token's id, so audit and the token list stay continuous.

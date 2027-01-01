@@ -2,19 +2,18 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
-// Registers the default CredentialChangeBus.
-import '@spinajs/authn/bus';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
+import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
-import { CredentialChangeBus, IdentityStore, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, IdentityStore, RoleSource, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
-import type { AuthnContext, CredentialChange, AuthnFailure, Ceiling, IdentityRef, Principal, PrincipalRef, ResourceRef, TokenCreateOptions, TokenCreateResult, TokenKind, TokenRecord, TokenRotateResult, TokenScope, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, Principal, PrincipalRef, ResourceRef, TokenCreateOptions, TokenCreateResult, TokenKind, TokenRecord, TokenRotateResult, TokenScope, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
 
 import { AccessTokenGenerationProvider } from '../generation.js';
@@ -185,7 +184,7 @@ function storedScope(stored: unknown, agent: boolean): TokenScope | undefined | 
 /**
  * `TokenService` over `rbac_access_tokens`. Owners map to `user_id` through {@link TokenOwnerResolver};
  * owner status comes from {@link IdentityStore}. A successful validate is served from memory for
- * `authn.token.cache.ttlSeconds`; revocations, rotations and updates evict it and go out on the {@link CredentialChangeBus}.
+ * `authn.token.cache.ttlSeconds`; revocations, rotations and updates evict it and go out on the {@link MessageBus}.
  */
 @Injectable(TokenService)
 export class DbTokenService extends TokenService {
@@ -226,8 +225,8 @@ export class DbTokenService extends TokenService {
   @Autoinject(RoleSource, { optional: true })
   protected Roles: RoleSource | undefined;
 
-  @Autoinject(CredentialChangeBus, { optional: true })
-  protected Bus: CredentialChangeBus | undefined;
+  @Autoinject(MessageBus)
+  protected Bus: MessageBus | undefined;
 
   private validations: TokenValidationCache | undefined;
 
@@ -420,7 +419,7 @@ export class DbTokenService extends TokenService {
       return false;
     }
 
-    await this.changed({ kind: 'token', id: token.Uuid });
+    await this.changed(credentialTag('token', token.Uuid));
     await this.publish(ctx, now, 'token.revoke', owner, { token: token.Uuid, kind: token.Kind }, actor);
     return true;
   }
@@ -467,7 +466,7 @@ export class DbTokenService extends TokenService {
       return NOT_FOUND;
     }
 
-    await this.changed({ kind: 'token', id: token.Uuid });
+    await this.changed(credentialTag('token', token.Uuid));
     await this.publish(ctx, now, 'token.rotate', owner, { token: token.Uuid, kind: token.Kind, graceSeconds });
     return { ok: true, plaintext: generated.Plaintext, token: this.recordOf(token, owner) };
   }
@@ -509,7 +508,7 @@ export class DbTokenService extends TokenService {
     }
     Object.assign(token, values);
 
-    await this.changed({ kind: 'token', id: token.Uuid });
+    await this.changed(credentialTag('token', token.Uuid));
     await this.publish(ctx, now, 'token.update', owner, { token: token.Uuid, kind: token.Kind, fields });
     return { ok: true, token: this.recordOf(token, owner) };
   }
@@ -529,7 +528,7 @@ export class DbTokenService extends TokenService {
     if (!token) {
       return false;
     }
-    await this.changed({ kind: 'token', id: token.Uuid });
+    await this.changed(credentialTag('token', token.Uuid));
 
     // The owner only names the event's identity; a failing lookup must not undo or hide the revocation.
     let owner: IdentityRef | null = null;
@@ -603,7 +602,7 @@ export class DbTokenService extends TokenService {
       .whereNull('RevokedAt');
     const count = this.affected(result);
     if (count > 0) {
-      await this.changed({ kind: 'identity', identity: owner });
+      await this.changed(identityTag(owner));
     }
 
     await this.publish(ctx, now, 'token.revoke', owner, { count }, opts?.actor);
@@ -625,7 +624,7 @@ export class DbTokenService extends TokenService {
     const count = this.affected(result);
     if (count > 0) {
       // The cache evicts by token id or owner, and a tenant's tokens span owners.
-      await this.changed({ kind: 'all' });
+      await this.changed(ALL_CREDENTIALS_TAG);
     }
 
     await this.publish(ctx, now, 'token.revoke', null, { tenant, count }, opts?.actor);
@@ -662,7 +661,7 @@ export class DbTokenService extends TokenService {
     if (!revoked) {
       return false;
     }
-    await this.changed({ kind: 'token', id: revoked.Uuid });
+    await this.changed(credentialTag('token', revoked.Uuid));
     await this.publish(ctx, now, 'token.revoke', owner, { token: revoked.Uuid, kind: revoked.Kind }, undefined, 'self');
     return true;
   }
@@ -844,20 +843,20 @@ export class DbTokenService extends TokenService {
   }
 
   /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */
-  protected async changed(change: CredentialChange): Promise<void> {
-    this.cache.evict(change);
+  protected async changed(tag: string): Promise<void> {
+    this.cache.evict([tag]);
     // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
-    // elsewhere: the eviction is repeated, and the change published, once the row is committed.
-    await modelDriver(AccessToken).Transactions.afterCommit(() => this.announce(change));
+    // elsewhere: the eviction is repeated, and the tag published, once the row is committed.
+    await modelDriver(AccessToken).Transactions.afterCommit(() => this.announce(tag));
   }
 
-  private async announce(change: CredentialChange): Promise<void> {
-    this.cache.evict(change);
+  private async announce(tag: string): Promise<void> {
+    // Not left to the bus: it waits for its members first, and rejects once it is disposed.
+    this.cache.evict([tag]);
     try {
-      await this.Bus?.publish(change);
+      await this.Bus?.publish([tag]);
     } catch (err) {
-      const subject = change.kind === 'identity' ? `${change.identity.type}:${change.identity.id}` : change.kind === 'all' ? 'all' : change.id;
-      this.Log.error({ error: err, kind: change.kind, subject }, 'Could not publish a ${kind} credential change for ${subject}');
+      this.Log.error({ error: err, tag }, 'Could not publish ${tag}; the other processes drop it when their cache TTL ends');
     }
   }
 

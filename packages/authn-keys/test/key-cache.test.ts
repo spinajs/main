@@ -1,9 +1,10 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { InProcessCredentialChangeBus } from '@spinajs/authn/bus';
-import type { CredentialChange, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import { credentialTag, identityTag } from '@spinajs/authn/contracts';
+import type { KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 
 import type { KeyCacheOptions } from '../src/options/index.js';
 import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
@@ -37,9 +38,10 @@ describe('DefaultKeyRegistry key cache', () => {
     clock.uninstall();
   });
 
-  function world(cache: KeyCacheOptions = { ttlSeconds: 10, maxEntries: 10_000 }) {
+  async function world(cache: KeyCacheOptions = { ttlSeconds: 10, maxEntries: 10_000 }) {
     const store = new CountingKeyStore();
-    const bus = new InProcessCredentialChangeBus();
+    const bus = new ProcessBus(new FakeTransport(new FakeWire()));
+    await bus.live();
     const registry = new DefaultKeyRegistry({
       store,
       secrets: new MemorySecretStore(),
@@ -63,7 +65,7 @@ describe('DefaultKeyRegistry key cache', () => {
   }
 
   it('two byId calls within the ttl read the store once', async () => {
-    const w = world();
+    const w = await world();
     const key = await w.register();
 
     const first = await w.byId(key.kid);
@@ -76,7 +78,7 @@ describe('DefaultKeyRegistry key cache', () => {
   });
 
   it('reads the store again once the ttl has passed', async () => {
-    const w = world();
+    const w = await world();
     const key = await w.register();
     await w.byId(key.kid);
 
@@ -88,7 +90,7 @@ describe('DefaultKeyRegistry key cache', () => {
   });
 
   it('keeps a key 300 s with ttlSeconds 300, the schema maximum', async () => {
-    const w = world({ ttlSeconds: 300, maxEntries: 10_000 });
+    const w = await world({ ttlSeconds: 300, maxEntries: 10_000 });
     const key = await w.register();
     await w.byId(key.kid);
 
@@ -99,47 +101,47 @@ describe('DefaultKeyRegistry key cache', () => {
   });
 
   it('serves a revoked key with its revokedAt right after revoke, and publishes the revoke', async () => {
-    const w = world();
+    const w = await world();
     const key = await w.register();
-    const seen: CredentialChange[] = [];
-    w.bus.subscribe((c) => seen.push(c));
+    const seen: string[] = [];
+    w.bus.subscribe(({ tags }) => seen.push(...tags), () => undefined);
     assert.strictEqual((await w.byId(key.kid)).key?.revokedAt, undefined);
 
     assert.strictEqual(await w.registry.revoke(SVC, key.kid, clock.ctx()), true);
 
     const after = await w.byId(key.kid);
     assert.strictEqual(after.key?.revokedAt?.getTime(), clock.now().getTime());
-    assert.deepStrictEqual(seen, [{ kind: 'key', id: key.kid }]);
+    assert.deepStrictEqual(seen, [`authn:key:${key.kid}`]);
   });
 
   it('a published key change evicts that key and keeps the others', async () => {
-    const w = world();
+    const w = await world();
     const a = await w.register();
     const b = await w.register();
     await w.byId(a.kid);
     await w.byId(b.kid);
 
-    await w.bus.publish({ kind: 'key', id: a.kid });
+    await w.bus.publish([credentialTag('key', a.kid)]);
 
     assert.strictEqual((await w.byId(a.kid)).reads, 1);
     assert.strictEqual((await w.byId(b.kid)).reads, 0);
   });
 
   it("a published identity change evicts that owner's keys and keeps the others", async () => {
-    const w = world();
+    const w = await world();
     const mine = await w.register(SVC);
     const theirs = await w.register(OTHER);
     await w.byId(mine.kid);
     await w.byId(theirs.kid);
 
-    await w.bus.publish({ kind: 'identity', identity: SVC });
+    await w.bus.publish([identityTag(SVC)]);
 
     assert.strictEqual((await w.byId(mine.kid)).reads, 1);
     assert.strictEqual((await w.byId(theirs.kid)).reads, 0);
   });
 
   it('finds a key registered right after a lookup missed it', async () => {
-    const w = world();
+    const w = await world();
     const kp = generateKeyPair('EdDSA');
     assert.strictEqual((await w.byId('k-later')).key, null);
 
@@ -150,7 +152,7 @@ describe('DefaultKeyRegistry key cache', () => {
   });
 
   it('ttlSeconds 0 turns the cache off', async () => {
-    const w = world({ ttlSeconds: 0, maxEntries: 10_000 });
+    const w = await world({ ttlSeconds: 0, maxEntries: 10_000 });
     const key = await w.register();
     for (let i = 0; i < 3; i++) {
       assert.strictEqual((await w.byId(key.kid)).reads, 1);

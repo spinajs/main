@@ -11,7 +11,8 @@ From this directory, no server needed (in-memory sqlite):
 
 - `bootV3Db()` (`test/v3/db.ts`) gives the migrated database, `tokenServiceOver()` (`test/v3/services.ts`) a service
   built by DI over doubles. Register a new double in that child container.
-- A test that bans or changes an owner publishes it on the `CredentialChangeBus`; else `validate()` answers from cache.
+- A test that bans or changes an owner publishes `identityTag(owner)` on the `MessageBus`; else `validate()` answers from
+  cache.
 
 ## Invariants
 
@@ -19,6 +20,8 @@ From this directory, no server needed (in-memory sqlite):
   Both compare the stored hash again after the query, because a database may ignore case.
 - **Every revocation, rotation and update goes through `changed()`**: evict, evict again after the commit, then publish.
   A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
+  The own evictions stay although the bus delivers the tag here too: it waits for its members first, and rejects once
+  it is disposed ("refuses the token here ...").
 - **`cache.mark()` comes before the rows are read**, or a revocation that overtakes the read is lost ("keeps no result
   of a validation that a revoke overtook").
 - **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the

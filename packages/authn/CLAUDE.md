@@ -43,8 +43,8 @@ From `packages/authn`, one file or one test:
 - **`unlink` picks the link from the holder's own list**, inside `oneAtATime`; a refusal answers a bare `{ ok: false }`.
 - **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./bus`, `./hooks` and `./register-schema`. A module of
-  another package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
+- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
+  package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
@@ -57,7 +57,8 @@ From `packages/authn`, one file or one test:
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
-- **`credentialTag`, `identityTag`**: cache tags of the token, key and principal caches, sent between processes.
+- **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older
+  version during a deployment, and applications tag their own cached values with it. Never change it.
 - **Contracts**: run `node scripts/api-snapshot.mjs`. A new entry point needs `exports` and `typesVersions`.
 
 ## Old patterns
