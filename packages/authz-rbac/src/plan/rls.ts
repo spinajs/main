@@ -54,8 +54,8 @@ function roleEntries(model: RbacModel, role: string, permission: PermissionDef, 
  * The RBAC list plan for any principal (`authz:rls`): every role whose grants give `permission` on `type`
  * (its `extends` closure and ladder included), each with the scope types, tag and relation of its grant,
  * a tag read on the granting assignment or on a permit role's assignment on the row's path,
- * at the row, an ancestor, the bare type or $global; deny roles as the exclusion. The subjects come from
- * the session. What the stored assignments cannot show fails as an Error the generator reports (AUTHZ020).
+ * at the row, an ancestor, the bare type or $global; deny roles, at their scope types, as the exclusion.
+ * The subjects come from the session. What the stored assignments cannot show fails as an Error the generator reports (AUTHZ020).
  */
 export function rbacRlsPlan(model: RbacModel, permission: PermissionDef, type: ResourceType): ModelListPlan {
   const supported = model.listSupport(permission, type);
@@ -63,8 +63,10 @@ export function rbacRlsPlan(model: RbacModel, permission: PermissionDef, type: R
   const graph = model.roleGraph();
   const grants = model.grantIndex();
   const entries = new Map<string, RbacPlanRole>();
-  for (const role of graph.names) for (const e of roleEntries(model, role, permission, type)) entries.set(JSON.stringify(e), e);
-  const denying = graph.names.filter((r) => grants.denies(r, permission.name)).map((r) => ({ role: r }));
+  // A check ignores a stored assignment its role does not admit (assignmentProblem), of a deny role too.
+  const assignable = graph.names.filter((r) => graph.get(r)?.assignable);
+  for (const role of assignable) for (const e of roleEntries(model, role, permission, type)) entries.set(JSON.stringify(e), e);
+  const denying = assignable.filter((r) => grants.denies(r, permission.name)).map((r): RbacPlanRole => ({ role: r, scopeTypes: graph.get(r)?.scopeTypes }));
   if (entries.size === 0 && denying.length === 0) return Object.freeze({ kind: 'abstain' });
   const permit = [...entries.values()];
   const holders = permit.some((e) => e.tag !== undefined) ? tagHolders(model) : undefined;
