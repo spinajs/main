@@ -43,6 +43,7 @@ import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
 import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
 import { hookFailure, hookRefusalOf } from '../hooks.js';
+import type { HookFailure } from '../hooks.js';
 import { ACTIVE_ROLE_KEY } from '../impersonation/active-role.js';
 
 type Success = Extract<AuthenticationResult, { status: 'success' }>;
@@ -78,6 +79,8 @@ const KEY_KINDS: ReadonlySet<string> = new Set(['jws-assertion', 'http-signature
 const sameEmail = (stored: unknown, verified: string): boolean => isNonEmptyString(stored) && asciiLower(stored) === asciiLower(verified);
 
 const fail = (reason: AuthnFailure): Failure => ({ status: 'failure', reason });
+
+const aboutOf = (identity: IdentityRef, facts: Pick<AuthnFacts, 'strategy' | 'sessionHandle'>): MfaAbout => ({ identity, strategy: facts.strategy, ...(isNonEmptyString(facts.sessionHandle) ? { session: facts.sessionHandle } : {}) });
 
 /** A ceiling an authn.session.start hook set that a session's ActiveRole cannot hold. */
 class UnheldCeiling extends Error {}
@@ -132,9 +135,9 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
  * verify (per-request candidates only after a failure, K5); an `unsupported_credentials` answer passes the
  * credentials to the next candidate.
  *
- * MFA: the session issuer does not give back the steps a pending session was issued with, so `completeMfa` asks the
- * policy again (D15 for every pending session). The required steps are alternatives: passing any one of them, or a
- * recovery code (D6), elevates the session to aal2.
+ * MFA: `completeMfa` asks the policy again instead of reading the steps the pending session was issued with (D15 for
+ * every pending session). The required steps are alternatives: passing any one of them, or a recovery code (D6),
+ * elevates the session to aal2.
  *
  * One per container (D11): its dependencies are property decorators resolved in the resolving container, which also
  * gives the configuration. A `SessionIssuer` and the MFA policy (`authn.mfa.policy.service`) are resolved at every boot,
@@ -310,68 +313,77 @@ export class DefaultAuthnService extends AuthnService {
 
   public async completeMfa(pending: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
     const stored = await this.Sessions.restore(pending.id);
-    if (!stored || stored.handle.state !== 'pending') {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'not_pending' });
-      return fail('invalid_credentials');
-    }
-    const id = stored.identity;
-    const about = { identity: id, strategy: stored.facts.strategy, ...(isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {}) };
-    const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
-    const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
-    if (!gate.allowed) {
-      await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });
-      return { status: 'failure', reason: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-    if (await this.malformedMfa(step, response, ctx, about)) return fail('invalid_credentials');
-    return this.Hooks.run('authn.mfa.verify', { pending, step, response, ctx }, () => this.elevatePending(stored, pending.id, step, response, keys, about, ctx), { mutable: [], onRefused: (refusal) => this.mfaRefused(refusal, ctx, about) });
+    if (!stored || stored.handle.state !== 'pending') return this.mfaFailed(ctx, { reason: 'not_pending' });
+    return this.secondFactor(stored, step, response, ctx, (raise, onRefused) => this.Hooks.run('authn.mfa.verify', { pending, step, response, ctx }, raise, { mutable: [], onRefused }));
   }
 
-  /** completeMfa past its throttle: the code, the status read again, the elevation. */
-  private async elevatePending(stored: Session, pendingId: string, step: string, response: string, keys: readonly ThrottleKey[], about: MfaAbout, ctx: AuthnContext): Promise<AuthenticationResult> {
-    const id = stored.identity;
-    let passed: boolean | string;
-    try {
-      passed = await this.passMfa(id, stored.facts, step, response);
-    } catch (err) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', ...policyRefusal(err, 'step_error'), ...about });
-      return fail('invalid_credentials');
-    }
-    if (passed !== true) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: passed === false ? 'invalid_code' : passed, ...about });
-      return fail('invalid_credentials');
-    }
-    // An account banned or deleted between the two steps must not get in.
+  public async stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
+    const stored = await this.Sessions.restore(session.id);
+    if (!stored || stored.handle.state !== 'active') return this.mfaFailed(ctx, { reason: 'not_active' });
+    // The target's factor must not raise the session an impersonator acts in (M6).
+    if (stored.facts.impersonator !== undefined) return this.mfaFailed(ctx, { reason: 'impersonation' }, aboutOf(stored.identity, stored.facts));
+    return this.secondFactor(stored, step, response, ctx, (raise, onRefused) => this.Hooks.run('authn.session.stepUp', { session, step, response, ctx }, raise, { mutable: [], onRefused }));
+  }
+
+  /** The throttle and the field check, then `run`: the action of the caller around the code and the new session. */
+  private async secondFactor(
+    stored: Session,
+    step: string,
+    response: string,
+    ctx: AuthnContext,
+    run: (raise: () => Promise<AuthenticationResult>, onRefused: (refusal: RunRefusal) => Promise<Failure>) => Promise<AuthenticationResult>,
+  ): Promise<AuthenticationResult> {
+    const about = aboutOf(stored.identity, stored.facts);
+    const keys = identityThrottleKeys(stored.identity, ctx, this.ipv6Prefix);
+    const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
+    if (!gate.allowed) return this.throttled(ctx, gate.retryAfterSeconds, about);
+    // Past the throttle, so it counts, and before the action hooks, which never see malformed input.
+    if (!isValidField(mfaStepField, step) || !isValidField(mfaResponseField, response)) return this.mfaFailed(ctx, { reason: 'malformed' }, about);
+    return run(
+      () => this.raiseSession(stored, step, response, keys, about, ctx),
+      (refusal) => this.mfaFailed(ctx, hookFailure(refusal), about),
+    );
+  }
+
+  /** The code, the status read again and the session at aal2: a pending one completes its login, an active one steps up. */
+  private async raiseSession(stored: Session, step: string, response: string, keys: readonly ThrottleKey[], about: MfaAbout, ctx: AuthnContext): Promise<AuthenticationResult> {
+    const { identity, handle } = stored;
+    const login = handle.state === 'pending';
     let refused: string | null;
     try {
-      refused = await this.Status.refusal(id);
-      if (refused) await this.Sessions.revoke(stored.handle);
+      refused = await this.mfaRefusal(identity, stored.facts, step, response, login);
     } catch (err) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'store_error', data: { error: errorClass(err) }, ...about });
-      return fail('invalid_credentials');
+      return this.mfaFailed(ctx, policyRefusal(err, 'step_error'), about);
     }
-    if (refused) {
-      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason: refused, ...about });
-      return fail('invalid_credentials');
+    if (refused) return this.mfaFailed(ctx, { reason: refused }, about);
+
+    // An account banned or deleted since its login must not get in: its session ends.
+    try {
+      refused = await this.Status.refusal(identity);
+      if (refused) await this.Sessions.revoke(handle);
+    } catch (err) {
+      return this.mfaFailed(ctx, { reason: 'store_error', data: { error: errorClass(err) } }, about);
     }
+    if (refused) return this.mfaFailed(ctx, { reason: refused }, about, login ? 'login' : 'mfa.verify');
 
     let session: SessionHandle;
     let facts: Success['facts'];
     try {
-      session = await this.Sessions.elevate({ id: pendingId, state: 'pending' }, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
+      const raised = { assurance: 'aal2' as const, mfa: [step], mfaAt: ctx.now };
+      session = login ? await this.Sessions.elevate(handle, raised) : await this.Sessions.reissue(handle, raised);
       const now = await this.Sessions.restore(session.id);
-      if (!now) throw new InvalidOperation('the elevated session is gone');
+      if (!now) throw new InvalidOperation('the session raised to aal2 is gone');
       const { authenticatedAt: _at, ...rest } = now.facts;
       facts = rest;
       await this.Throttle.succeed(keys, 'mfa');
     } catch (err) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'session_error', data: { error: errorClass(err) }, ...about });
-      return fail('invalid_credentials');
+      return this.mfaFailed(ctx, { reason: 'session_error', data: { error: errorClass(err) } }, about);
     }
-    const done = { identity: id, strategy: facts.strategy, ...(isNonEmptyString(facts.sessionHandle) ? { session: facts.sessionHandle } : {}) };
-    const success: Success = { status: 'success', identity: id, facts, session };
-    const ended = await this.startSession('mfa', success, ctx, done);
+    const done = aboutOf(identity, facts);
+    const success: Success = { status: 'success', identity, facts, session };
+    const ended = login ? await this.startSession('mfa', success, ctx, done) : null;
     if (ended) return ended;
-    await this.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', ...done }, { type: 'login', outcome: 'success', ...done });
+    await this.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', ...done }, { ...(login ? { type: 'login' } : { type: 'session.rotate', reason: 'step_up' }), outcome: 'success', ...done });
     return success;
   }
 
@@ -429,63 +441,6 @@ export class DefaultAuthnService extends AuthnService {
     }
     await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'success', ...strategy, ...about });
     return true;
-  }
-
-  public async stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
-    const stored = await this.Sessions.restore(session.id);
-    if (!stored || stored.handle.state !== 'active') {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'not_active' });
-      return fail('invalid_credentials');
-    }
-    const id = stored.identity;
-    const about = { identity: id, strategy: stored.facts.strategy, ...(isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {}) };
-    // The target's factor must not raise the session an impersonator acts in (M6).
-    if (stored.facts.impersonator !== undefined) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'impersonation', ...about });
-      return fail('invalid_credentials');
-    }
-    const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
-    const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
-    if (!gate.allowed) {
-      await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });
-      return { status: 'failure', reason: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-    if (await this.malformedMfa(step, response, ctx, about)) return fail('invalid_credentials');
-    return this.Hooks.run('authn.session.stepUp', { session, step, response, ctx }, () => this.reissueStepped(stored, step, response, keys, about, ctx), { mutable: [], onRefused: (refusal) => this.mfaRefused(refusal, ctx, about) });
-  }
-
-  /** stepUp past its throttle: the code, the status read again, the reissue. */
-  private async reissueStepped(stored: Session, step: string, response: string, keys: readonly ThrottleKey[], about: MfaAbout, ctx: AuthnContext): Promise<AuthenticationResult> {
-    const id = stored.identity;
-    let passed: boolean | string;
-    try {
-      passed = await this.passMfa(id, stored.facts, step, response, true);
-    } catch (err) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', ...policyRefusal(err, 'step_error'), ...about });
-      return fail('invalid_credentials');
-    }
-    if (passed !== true) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: passed === false ? 'invalid_code' : passed, ...about });
-      return fail('invalid_credentials');
-    }
-    if (await this.statusRefused(ctx, stored.handle, about)) return fail('invalid_credentials');
-
-    let next: SessionHandle;
-    let facts: Success['facts'];
-    try {
-      next = await this.Sessions.reissue(stored.handle, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
-      const now = await this.Sessions.restore(next.id);
-      if (!now) throw new InvalidOperation('the reissued session is gone');
-      const { authenticatedAt: _at, ...rest } = now.facts;
-      facts = rest;
-      await this.Throttle.succeed(keys, 'mfa');
-    } catch (err) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'session_error', data: { error: errorClass(err) }, ...about });
-      return fail('invalid_credentials');
-    }
-    const done = { identity: id, strategy: facts.strategy, ...(isNonEmptyString(facts.sessionHandle) ? { session: facts.sessionHandle } : {}) };
-    await this.announce(ctx, next, { type: 'mfa.verify', outcome: 'success', ...done }, { type: 'session.rotate', outcome: 'success', reason: 'step_up', ...done });
-    return { status: 'success', identity: id, facts, session: next };
   }
 
   public async principalOf(result: Success): Promise<Principal> {
@@ -631,56 +586,34 @@ export class DefaultAuthnService extends AuthnService {
     return { roles: role === '' ? [] : [role] };
   }
 
-  /** Checked past the throttle, so it counts, and before the action hooks, which never see malformed input. */
-  private async malformedMfa(step: string, response: string, ctx: AuthnContext, about: MfaAbout): Promise<boolean> {
-    if (isValidField(mfaStepField, step) && isValidField(mfaResponseField, response)) return false;
-    await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'malformed', ...about });
-    return true;
-  }
-
-  /** A refused or failed MFA hook answers as a wrong code does. */
-  private async mfaRefused(refusal: RunRefusal, ctx: AuthnContext, about: MfaAbout): Promise<Failure> {
-    await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', ...hookFailure(refusal), ...about });
+  private async mfaFailed(ctx: AuthnContext, why: HookFailure, about?: MfaAbout, type: 'mfa.verify' | 'login' = 'mfa.verify'): Promise<Failure> {
+    await this.Auditor.publishIn(ctx, { type, outcome: 'failure', ...why, ...about });
     return fail('invalid_credentials');
   }
 
   /**
-   * True: passed; false: a wrong code; a string: why the step cannot be taken (audit reason). The steps the policy
-   * requires now are alternatives; `recovery` goes to the first enrolled step that takes recovery codes (D6). The step
-   * named as the login's method is the login's own factor, so it is never the second one.
-   * `anyEnrolled` (step-up) takes every configured step the identity is enrolled in instead: the login that issued an
-   * aal1 session needed no step, so the policy may require none for its method.
+   * Null when the second factor passed, else the audit reason. For a `login` the steps the policy requires now are
+   * alternatives; `recovery` goes to the first enrolled step that takes recovery codes (D6). The step named as the
+   * login's method is the login's own factor, so it is never the second one.
+   * A step-up takes every configured step the identity is enrolled in instead: the login that issued an aal1 session
+   * needed no step, so the policy may require none for its method.
    */
-  private async passMfa(id: IdentityRef, facts: AuthnFacts, step: string, response: string, anyEnrolled = false): Promise<boolean | string> {
-    const required = anyEnrolled ? await this.enrolledSteps(id) : await this.Policy.required(id, { method: facts.method, strategy: facts.strategy });
-    if (required.length === 0) return 'no_steps';
+  private async mfaRefusal(id: IdentityRef, facts: AuthnFacts, step: string, response: string, login: boolean): Promise<string | null> {
+    const allowed = login ? await this.Policy.required(id, { method: facts.method, strategy: facts.strategy }) : await this.enrolledSteps(id);
+    if (allowed.length === 0) return 'no_steps';
     const steps = await this.Policy.steps();
     if (step === RECOVERY_STEP) {
       for (const s of steps.values()) {
-        if (typeof s.verifyRecovery === 'function' && (await s.enrolled(id))) return (await s.verifyRecovery(id, response)) === true;
+        if (typeof s.verifyRecovery === 'function' && (await s.enrolled(id))) return (await s.verifyRecovery(id, response)) === true ? null : 'invalid_code';
       }
       return 'no_recovery_step';
     }
     if (step === facts.method) return 'same_factor';
-    const s = required.includes(step) ? steps.get(step) : undefined;
+    const s = allowed.includes(step) ? steps.get(step) : undefined;
     if (!s) return 'unknown_step';
     // Under force the required step may be one the identity has not enrolled; the MfaStep contract does not oblige verify to refuse that.
     if (!(await s.enrolled(id))) return 'not_enrolled';
-    return (await s.verify(id, response)) === true;
-  }
-
-  /** An account banned or deleted since its login must not step up: its session ends. True when refused, audited. */
-  private async statusRefused(ctx: AuthnContext, handle: SessionHandle, about: MfaAbout): Promise<boolean> {
-    let refused: string | null;
-    try {
-      refused = await this.Status.refusal(about.identity);
-      if (refused) await this.Sessions.revoke(handle);
-    } catch (err) {
-      await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'store_error', data: { error: errorClass(err) }, ...about });
-      return true;
-    }
-    if (refused) await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: refused, ...about });
-    return refused !== null;
+    return (await s.verify(id, response)) === true ? null : 'invalid_code';
   }
 
   private async enrolledSteps(id: IdentityRef): Promise<string[]> {
@@ -770,8 +703,8 @@ export class DefaultAuthnService extends AuthnService {
     return { all: dedupe([...[...own.values()].flat(), ...shared]), of: (s) => dedupe([...(own.get(s) ?? []), ...shared]) };
   }
 
-  private async throttled(ctx: AuthnContext, retryAfterSeconds: number, only: { strategy?: string }): Promise<Failure> {
-    await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...only });
+  private async throttled(ctx: AuthnContext, retryAfterSeconds: number, about: Partial<MfaAbout>): Promise<Failure> {
+    await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });
     return { status: 'failure', reason: 'throttled', retryAfterSeconds };
   }
 
