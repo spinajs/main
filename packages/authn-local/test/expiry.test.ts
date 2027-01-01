@@ -6,15 +6,16 @@ import { Configuration } from '@spinajs/configuration';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PasswordExpiry } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
+import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService, LocalPasswordServiceDeps } from '../src/service.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
 import { PasswordAgeSource, PasswordExpirationJob, PasswordExpirationJobDeps } from '../src/expiration.js';
 import { recordingLog } from './support/recording-log.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { startLocal } from './support/local-app.js';
+import type { LocalAppOptions } from './support/local-app.js';
 
 const OLD = 'Old-Password-1';
 const NEW = 'New-Password-2';
@@ -34,7 +35,7 @@ class ExpiryRecordingMailer extends PasswordMailer {
   }
 }
 
-async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
+async function setup({ local, ...over }: LocalAppOptions = {}) {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const sessions = (over.sessions as MemorySessionIssuer | undefined) ?? new MemorySessionIssuer();
@@ -42,10 +43,7 @@ async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
   const tokens = new RecordingTokenService();
   const secrets = new MemorySecretStore();
   const mailer = new ExpiryRecordingMailer();
-  const hasher = new Argon2PasswordHasher({});
-  await hasher.resolve();
-  const warnings: string[] = [];
-  const service = new LocalPasswordService({
+  const started = await startLocal({
     identities,
     passwords,
     sessions,
@@ -53,24 +51,21 @@ async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
     tokens,
     secrets,
     mailer,
-    listeners: [events],
-    hasher,
-    policy: new LocalPasswordPolicy({}),
-    log: recordingLog(warnings),
-    resetUrl: 'https://app.example.com/password-reset',
+    events,
+    local: { reset: { url: 'https://app.example.com/password-reset' }, ...local },
     ...over,
   });
-  const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
-  await strategy.resolve();
+  const strategy = await started.app.resolve(LocalPasswordStrategy);
 
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
-  await passwords.set(alice, await hasher.hash(OLD));
+  await passwords.set(alice, await started.hasher.hash(OLD));
   const login = async (password: string) => strategy.verify({ kind: 'password', login: LOGIN, password }, ctx({ purpose: 'login' }));
-  return { identities, passwords, sessions, events, tokens, secrets, mailer, hasher, service, strategy, alice, warnings, login };
+  return { ...started, identities, passwords, sessions, events, tokens, secrets, mailer, strategy, alice, login };
 }
 
 describe('LocalPasswordService expire (D15, A30)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('admin expiry stores the marker, revokes every session incl. impersonations and the tokens with the actor', async () => {
     const x = await setup();
@@ -97,7 +92,7 @@ describe('LocalPasswordService expire (D15, A30)', function () {
   });
 
   it('admin expiry with revokeTokens false keeps the tokens', async () => {
-    const x = await setup({ revokeTokens: false });
+    const x = await setup({ local: { reset: { revokeTokens: false } } });
     await x.service.expire(x.alice, { cause: 'admin', actor: ADMIN }, ctx());
     expect(await x.passwords.get(x.alice)).to.equal(EXPIRED_PASSWORD_MARKER);
     expect(x.tokens.calls).to.deep.equal([]);
@@ -253,6 +248,7 @@ class RecordingExpiryService extends PasswordService {
 
 describe('PasswordExpirationJob (D16)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   const old1: IdentityRef = { type: 'user', id: 'old-1' };
   const old2: IdentityRef = { type: 'user', id: 'old-2' };

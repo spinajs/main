@@ -4,12 +4,12 @@ import { expect } from 'chai';
 import { ActionRefused } from '@spinajs/hooks';
 import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
+import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService } from '../src/service.js';
+import { startLocal } from './support/local-app.js';
 
 const LOGIN = 'alice@example.com';
 const OLD = 'Old-Password-1';
@@ -76,24 +76,22 @@ async function setup() {
   const secrets = new MemorySecretStore();
   const mailer = new RecordingMailer();
   const verifier = new RecordingVerifier();
-  const hasher = new CountingHasher({});
-  await hasher.resolve();
   const hook = new ScriptedActionHook();
   const throttle = new KeyThrottle(DEFAULT_THROTTLE);
-  const service = new LocalPasswordService({
+  const started = await startLocal({
     identities,
     passwords,
     sessions,
     throttle,
-    tokens: null,
     secrets,
     mailer,
     verifier,
-    listeners: [events],
-    hasher,
-    policy: new LocalPasswordPolicy({}),
-    hooks: await kitHooks([hook]),
+    events,
+    hook,
+    register: (c) => c.register(CountingHasher).as(PasswordHasher),
   });
+  const service = started.service;
+  const hasher = started.hasher as CountingHasher;
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(OLD));
   passwords.arm();
@@ -119,6 +117,7 @@ const afterOf = (hook: ScriptedActionHook, action: string) => hook.calls(action)
 
 describe('LocalPasswordService action hooks', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('refused answers', () => {
     it('change answers { status: refused, code }, stores no hash and audits hook:<code>', async () => {

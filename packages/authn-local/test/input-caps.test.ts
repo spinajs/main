@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { IdentityAddressVerifier, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
@@ -25,6 +26,7 @@ const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new In
 
 describe('authn-local input caps (VAL V9)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it(`the login is longer than ${PASSWORD_HARD_CAP} characters`, () => {
     expect(LONG_LOGIN).to.have.length(PASSWORD_HARD_CAP + 1);
@@ -53,7 +55,7 @@ describe('authn-local input caps (VAL V9)', function () {
     });
 
     it('redeemVerification answers invalid for a well-formed secret longer than the cap, audited as malformed', async () => {
-      const x = await setup({ verifier: new NoopVerifier(), verifyUrl: 'https://app.example.com/verify' }, recording);
+      const x = await setup({ verifier: new NoopVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, recording);
       const idPart = Buffer.from(JSON.stringify([x.alice.type, x.alice.id])).toString('base64url');
       const secret = `${idPart}.${'s'.repeat(PASSWORD_HARD_CAP)}`;
 

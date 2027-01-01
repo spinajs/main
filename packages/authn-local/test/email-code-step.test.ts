@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, MemoryMfaEnrolmentMarks, RecordingThrottle } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
@@ -50,6 +51,7 @@ async function rejection(p: Promise<unknown>): Promise<Error> {
 
 describe('EmailCodeMfaStep (FEAT-3)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('is the step named email-code, keeps no secrets of its own and has no recovery codes', async () => {
     const x = await stepSetup();
@@ -88,7 +90,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
     });
 
     it('authn.local.emailCode.ttlSeconds sets the lifetime of the request and of the code', async () => {
-      const x = await stepSetup({ emailCodeTtlSeconds: 120 });
+      const x = await stepSetup({ local: { emailCode: { ttlSeconds: 120 } } });
       await enrol(x);
       await challenged(x);
       expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(120);

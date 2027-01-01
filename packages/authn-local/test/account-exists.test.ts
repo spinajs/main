@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
@@ -9,6 +10,7 @@ const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new In
 
 describe('LocalPasswordService.notifyAccountExists (FEAT-4)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('dispatches one account-exists request that holds no secret', async () => {
     const x = await setup({}, recording);

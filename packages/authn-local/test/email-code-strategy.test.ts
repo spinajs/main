@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { Credentials } from '@spinajs/authn/contracts';
 import { RecordingThrottle } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
@@ -35,6 +36,7 @@ const otherThan = (value: string) => (value === '000000' ? '111111' : '000000');
 
 describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('the strategy', () => {
     it('is an interactive strategy named email-code for the kind email-code', async () => {

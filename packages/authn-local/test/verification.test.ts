@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
@@ -21,7 +22,7 @@ const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new In
 
 async function verifying() {
   const verifier = new RecordingVerifier();
-  const x = await setup({ verifier, verifyUrl: VERIFY_URL }, recording);
+  const x = await setup({ verifier, local: { verify: { url: VERIFY_URL } } }, recording);
   x.identities.setStatus(x.alice, { addressVerified: false });
   return { ...x, verifier };
 }
@@ -37,6 +38,7 @@ async function requested(x: Awaited<ReturnType<typeof verifying>>) {
 
 describe('LocalPasswordService address verification (FEAT-2)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('requestVerification dispatches one AuthnMailRequest of purpose verify that holds no secret', async () => {
     const x = await verifying();
@@ -64,7 +66,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
   });
 
   it('authn.local.verify.ttlSeconds sets the lifetime of the request and of the secret', async () => {
-    const x = await setup({ verifier: new RecordingVerifier(), verifyTtlSeconds: 600 }, recording);
+    const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } }, recording);
     await x.service.requestVerification(x.alice, ctx());
     await x.service.drain();
     expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(600);

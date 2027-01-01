@@ -137,22 +137,35 @@ DI.register(LegacySyncPasswordService).as(PasswordService);
 
 For a reaction to every password event, including reset and expiry, an [`AuthnEventListener`](12-audit-events.md) or a hook on `authn.password.*` is simpler than a subclass.
 
-### Test seam
+### In a test
 
-`new LocalPasswordService(deps)` (`LocalPasswordServiceDeps`) takes every collaborator from `deps` and never touches the container. A setting left out of `deps` falls back to `AUTHN_LOCAL_DEFAULTS`, the schema defaults of `authn.local`:
+Take the service from a container of its own and register a fake for each contract. `@spinajs/authn-testing` ships fakes for all of them, and a setting left out gets its schema default:
 
-| `deps` field | Required | Default |
-| --- | --- | --- |
-| `identities`, `passwords`, `sessions`, `throttle`, `hasher`, `policy` | yes | |
-| `listeners` | yes | delivered to through `AuthnAudit.over(listeners, { log })` |
-| `tokens` | yes | `null`: no tokens to revoke |
-| `secrets` | for reset and invite | missing: those flows throw `InvalidOperation` |
-| `mailer` | no | none: no mail, no secret |
-| `log` | no | silent |
-| `revokeTokens`, `resetTtlSeconds`, `resetUrl`, `inviteTtlSeconds` | no | `true`, `3600`, `''`, `900` |
-| `hooks` | no | none: no [action hook](16-action-hooks.md) runs |
+```ts sample
+import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, LocalPasswordService } from '@spinajs/authn-local';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { createTestApp } from '@spinajs/testing';
 
-`@spinajs/authn-testing` ships fakes for these contracts.
+export async function startPasswords(identities: FakeIdentityStore) {
+  const app = await createTestApp({
+    scope: 'child',
+    schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
+    config: { authn: { local: { reset: { url: 'https://app.test/reset' } } } },
+    register: (c) => {
+      c.register(() => identities).as(IdentityStore);
+      c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
+      c.register(MemorySecretStore).as(SecretStore);
+      c.register(MemorySessionIssuer).as(SessionIssuer);
+      c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+    },
+  });
+  return { app, service: await app.resolve(LocalPasswordService) };
+}
+```
+
+Leave a registration out to test the service without it, for example without a `PasswordMailer`. End every app with `disposeTestApps()`.
 
 ## Important behaviour
 
@@ -164,22 +177,22 @@ For a reaction to every password event, including reset and expiry, an [`AuthnEv
 ## Best practices
 
 - Extend `LocalPasswordService` rather than writing a `PasswordService` from scratch: the timing, compare-and-set and enumeration guarantees live in its flows.
-- In tests, build the service with `deps` and call `drain()` before asserting on mails or events from `requestReset()`.
+- In tests, call `drain()` before asserting on mails or events from `requestReset()`.
 
 ## Patterns and antipatterns
 
 ```ts
 // Don't: DI.resolve reads the root container, not the one that built the service.
-protected async passwords(): Promise<PasswordCredentialStore> {
-  return DI.resolve(AuditedPasswordStore);
+public async check(password: string): Promise<readonly PasswordViolation[]> {
+  return DI.resolve(CompanyPolicy).check(password);
 }
 
-// Do: inject the replacement and return it from the lookup.
-@Autoinject(AuditedPasswordStore)
-protected Audited: AuditedPasswordStore;
+// Do: inject it, as the service does with everything it uses.
+@Autoinject(CompanyPolicy)
+protected Company: CompanyPolicy;
 
-protected async passwords(): Promise<PasswordCredentialStore> {
-  return this.Audited;
+public async check(password: string): Promise<readonly PasswordViolation[]> {
+  return this.Company.check(password);
 }
 ```
 
