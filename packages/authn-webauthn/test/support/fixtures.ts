@@ -16,6 +16,8 @@ export const OPTIONS: WebAuthnOptions = Object.freeze({ rpId: RP_ID, rpName: 'Ki
 
 export const webauthnOptions = (over: Partial<WebAuthnOptions> = {}): WebAuthnOptions => Object.freeze({ ...OPTIONS, ...over });
 
+export const SILENT_LOGGER = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
+
 /** A fixed challenge, so the assertions signed over it are the same bytes on every run. */
 export const FIXED_CHALLENGE = Buffer.from('kit-webauthn-fixed-challenge-0001').toString('base64url');
 
@@ -23,12 +25,12 @@ export const FIXED_CHALLENGE = Buffer.from('kit-webauthn-fixed-challenge-0001').
 export const authenticator = (seed = 'alice', over: { uv?: boolean; counter?: number } = {}): SoftAuthenticator => new SoftAuthenticator({ seed, ...over });
 
 /** The members of PublicKeyCredentialCreationOptionsJSON the tests read. */
-export interface CreationOptions {
+export type CreationOptions = {
   readonly challenge: string;
   readonly rp: { readonly id: string; readonly name: string };
   readonly user: { readonly id: string };
   readonly attestation?: string;
-}
+};
 
 /** `{ challengeId, options }` as the step and the service hand them out. */
 export function ceremonyOf(json: string): { challengeId: string; options: CreationOptions } {
