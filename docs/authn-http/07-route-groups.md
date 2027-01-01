@@ -64,7 +64,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/verify` | `AuthnVerificationController` | | none |
 | `GET` | `/user/mfa` | `AuthnMfaEnrolmentController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal |
 | `POST` | `/user/mfa` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | session principal or forced-enrolment pending session, fresh, second factor |
-| `POST` | `/user/mfa/confirm` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | session principal or forced-enrolment pending session |
+| `POST` | `/user/mfa/confirm` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | session principal or forced-enrolment pending session, second factor |
 | `POST` | `/user/mfa/disable` | `AuthnMfaEnrolmentController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal, fresh |
 | `POST` | `/user/mfa/recovery-codes` | `AuthnMfaEnrolmentController` | same | session principal, fresh, second factor |
 | `GET` | `/user/tokens` | `AuthnTokensController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal |

@@ -53,7 +53,7 @@ The error code tells the client which dialog to show:
 
 A session that is stale in both ways hears `fresh_mfa_required` first and `fresh_auth_required` on the retry. Every route of this package and of `@spinajs/users-http` that lists `fresh_auth_required` answers `fresh_mfa_required` too when the key is on, except `POST /user/mfa/disable`, which takes a code itself. `PATCH /user/password` verifies the old password and asks for neither.
 
-Five routes ask an enrolled user for the recent second factor with the key off as well: `POST /user/mfa`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` ([Another second factor for an enrolled identity](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
+Six routes ask an enrolled user for the recent second factor with the key off as well: `POST /user/mfa`, `POST /user/mfa/confirm`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` ([Another second factor for an enrolled identity](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
 
 ### A recent second factor
 
