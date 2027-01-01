@@ -106,9 +106,10 @@ interface Suite {
   ctxs: AuthnContext[];
 }
 
+const sixty = () => DateTime.now().plus({ minutes: 60 });
+
 function sessionStore(): MemorySessionStore {
   const store = new MemorySessionStore();
-  const sixty = () => DateTime.now().plus({ minutes: 60 });
   Object.defineProperty(store, 'Expiration', { value: { initial: sixty, renew: sixty } });
   return store;
 }
@@ -122,6 +123,7 @@ async function buildSuite(): Promise<Suite> {
   const issuer = new DefaultSessionIssuer();
   // Built by hand around this suite's own store (fixed 60-minute expiry), not the configured one.
   Object.defineProperty(issuer, 'Store', { value: store });
+  Object.defineProperty(issuer, 'Expiration', { value: { initial: sixty, renew: sixty } });
   Object.defineProperty(issuer, 'PendingTtlSeconds', { value: 300 });
   Object.defineProperty(issuer, 'Container', { value: child });
   const throttle = new RecordingThrottle();

@@ -13,7 +13,7 @@ const OWNER_ALIAS = '$token_owner$';
 /** Not a column of the model, so the hydrator leaves it as a plain property of the row. */
 const OWNER_UUID = '$OwnerUuid';
 
-/** Matches the current or the previous secret; each side has a unique index, so the database can use both. */
+/** Matches the current or the previous secret; each side has an index, so the database can use both. */
 const byHash = (hash: string) =>
   function (this: { where(column: string, value: string): unknown; orWhere(column: string, value: string): unknown }) {
     this.where('Token', hash);

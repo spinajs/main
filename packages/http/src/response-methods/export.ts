@@ -12,6 +12,10 @@ async function* startingWith(first: IteratorResult<Row>, rest: AsyncIterator<Row
   for (let row = first; !row.done; row = await rest.next()) yield row.value;
 }
 
+async function* mapped(rows: AsyncIterable<Row>, map: (row: Row) => Row): AsyncGenerator<Row> {
+  for await (const row of rows) yield map(row);
+}
+
 /**
  * 200 with every row as a file to download, written by the `TabularRenderer` that `@ExportRequest()` picked. `filename`
  * has no extension. Build it in the handler: the rows are read in the async context (principal, tenant) it is built in.
@@ -31,6 +35,14 @@ export class ExportResponse extends Response<null> {
     options?: IResponseOptions,
   ) {
     super(null, options);
+  }
+
+  /**
+   * Replaces each row by `map(row)` as it is read, before a column takes its cell from it. For a middleware that limits
+   * what the caller reads: `data` of this reply is null.
+   */
+  public mapRows(map: (row: Row) => Row): void {
+    this.rows = mapped(this.rows, map);
   }
 
   public async execute(_req: express.Request, res: express.Response): Promise<void> {

@@ -7,6 +7,7 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
+import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 
 import { AuthnCheckConfig } from '../../src/cli/AuthnCheckConfig.js';
@@ -22,6 +23,8 @@ class InProcessCheckConfig extends AuthnCheckConfig {
 
 const STRONG = 'a'.repeat(64);
 const PUBLIC_SECRET = '1234adreewD';
+// No process of this file loads the package of this store.
+const SHARED_STORE = { service: 'DbSessionStore' };
 
 type Values = Record<string, unknown>;
 
@@ -30,6 +33,7 @@ function sound(over: { http?: Values } = {}): Values {
     http: { cookie: { secret: STRONG }, trustProxy: 1, cors: { origins: ['https://app.example.com'] }, ...over.http },
     authn: {
       strategies: [{ name: 'local', service: 'N8aCliKitPassword' }],
+      session: SHARED_STORE,
       mfa: { steps: [], encryptionKey: { secret: STRONG } },
     },
   };
@@ -51,6 +55,17 @@ function configurationOf(values: Values, env: string | undefined): Class<Configu
       return JSON.parse(json) as unknown;
     }
   } as unknown as Class<Configuration>;
+}
+
+/** A store of an application that reads the options the boot passes to its constructor. */
+class N8aOptionsStore extends MemorySessionStore {
+  constructor(protected readonly Options: { service: string }) {
+    super();
+  }
+
+  public async checkConfiguration(): Promise<void> {
+    if (this.Options.service !== N8aOptionsStore.name) throw new Error('another store');
+  }
 }
 
 describe('authn:check-config (CLI)', function () {
@@ -88,13 +103,14 @@ describe('authn:check-config (CLI)', function () {
     process.exitCode = originalExitCode;
   });
 
-  async function run(values: Values, env: string | undefined): Promise<{ lines: string[]; exitCode: typeof process.exitCode }> {
+  async function run(values: Values, env: string | undefined, register?: (child: IContainer) => void): Promise<{ lines: string[]; exitCode: typeof process.exitCode }> {
     const child = DI.RootContainer.child();
     children.push(child);
     child.register(configurationOf(values, env)).as(Configuration);
     await child.resolve(Configuration);
     const strategy = FakeStrategy.password({ identities: new FakeIdentityStore(), passwords: new MemoryPasswordCredentialStore() });
     child.register({ N8aCliKitPassword: () => strategy }.N8aCliKitPassword).as(AuthenticationStrategy);
+    register?.(child);
     const command = await child.resolve(InProcessCheckConfig);
     await command.execute();
     const exitCode = process.exitCode;
@@ -110,6 +126,14 @@ describe('authn:check-config (CLI)', function () {
 
   it('prints a short "no findings" line and exits 0 for a sound production config', async () => {
     const r = await run(sound(), 'production');
+    expect(r.lines).to.deep.eq(['authn:check-config: no findings']);
+    expect(r.exitCode).to.eq(0);
+  });
+
+  it('builds the session store with the options the boot gives it', async () => {
+    const values = sound();
+    (values.authn as Values).session = { service: N8aOptionsStore.name };
+    const r = await run(values, 'production', (child) => child.register(N8aOptionsStore).as(SessionProvider));
     expect(r.lines).to.deep.eq(['authn:check-config: no findings']);
     expect(r.exitCode).to.eq(0);
   });
@@ -180,7 +204,7 @@ function cliProcess(strategies: unknown, authnExtra: Values = {}, confirmedStep?
   // The CLI loads authn-orm, so DbAuthnThrottle is the throttle and needs its hash key in production, and
   // DbMfaEnrolments asks the app's database for enrolled steps.
   const db = { DefaultConnection: 'cli', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'cli', Migration: { Table: 'orm_migrations' } }] };
-  const values = { ...sound(), db, authn: { strategies, mfa: { steps: [], encryptionKey: { secret: STRONG } }, audit: { hashKey: { secret: STRONG } }, ...authnExtra } };
+  const values = { ...sound(), db, authn: { strategies, session: SHARED_STORE, mfa: { steps: [], encryptionKey: { secret: STRONG } }, audit: { hashKey: { secret: STRONG } }, ...authnExtra } };
   const env: NodeJS.ProcessEnv = { ...process.env, N8A_CHECK_CONFIG_VALUES: JSON.stringify(values), ...(confirmedStep ? { N8A_CHECK_CONFIG_CONFIRMED_STEP: confirmedStep } : {}) };
   delete env.NODE_OPTIONS;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', CLI_PROCESS], { cwd: PKG_ROOT, encoding: 'utf8', env });
@@ -204,6 +228,19 @@ describe('authn:check-config in a process that loads only what the CLI loads', f
     expect(r.findings).to.have.length(1);
     expect(r.findings[0]).to.match(/^error mfa: users are enrolled in 1 MFA step\(s\) authn\.mfa\.steps does not list \("totp"\)/);
     expect(r.findings[0]).to.not.contain('carol');
+    expect(r.exitCode).to.eq(1);
+  });
+
+  it('finds the strategy of an installed authn-webauthn', () => {
+    const r = cliProcess([{ name: 'passkey', service: 'PasskeyStrategy' }]);
+    expect(r.findings).to.deep.eq(['authn:check-config: no findings']);
+    expect(r.exitCode).to.eq(0);
+  });
+
+  it('reports the default session store, which the boot refuses in production', () => {
+    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { session: {} });
+    expect(r.findings).to.have.length(1);
+    expect(r.findings[0]).to.match(/^error session: MemorySessionStore keeps sessions in process memory/);
     expect(r.exitCode).to.eq(1);
   });
 

@@ -43,6 +43,8 @@ export interface OidcEndpoints {
   readonly authorization: string;
   readonly token: string;
   readonly userinfo: string;
+  /** What the provider sends as `iss` on its callback (RFC 9207), when it has such a name; else a callback with `iss` is refused. */
+  readonly issuer?: string;
 }
 
 /**
@@ -169,12 +171,14 @@ export interface OidcConfig {
     readonly failure?: OidcAppPath;
   };
   /**
-   * The per-address limits of the begin and callback routes, merged over 60 a minute each; false takes one off.
-   * Back-channel logout has none.
+   * The limits of the routes, each merged over its default; false takes one off. Per address: begin and callback, 60 a
+   * minute. Per principal: link, 10 in 10 minutes, and reauth, 10 in 5 minutes. Back-channel logout has none.
    */
   readonly rateLimit?: {
     readonly begin?: OidcRateLimitSetting;
     readonly callback?: OidcRateLimitSetting;
+    readonly link?: OidcRateLimitSetting;
+    readonly reauth?: OidcRateLimitSetting;
   };
 }
 

@@ -43,6 +43,9 @@
     },
     {
       "path": "../authz-http/tsconfig.json"
+    },
+    {
+      "path": "../principal/tsconfig.json"
     }
   ]
 }

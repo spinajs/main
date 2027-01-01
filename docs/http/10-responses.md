@@ -258,7 +258,7 @@ Vary: Accept
 - **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
 - **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
 - **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the documents of `@spinajs/http-swagger` and `@spinajs/openapi`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
-- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). Without `@Paged()` the route is recorded as one that answers a plain array.
+- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). The generated client [makes a page object](../client/calling-the-api.md#list-replies) from it. Without `@Paged()` the route is recorded as one that answers a plain array.
 
 ## Exports through `Accept`
 
@@ -321,6 +321,8 @@ The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` whe
 - **The cap is yours to check.** `ExportResponse` does not count rows. Count them in the handler and refuse more than `exported.maxRows`, as above, before you return the reply.
 - **Accept JSON too.** An error is JSON, so a client that accepts only `text/csv` gets 406 in place of the 400, 401 or 403. Send `Accept: text/csv, application/json;q=0.5`.
 - **Rows are read after the handler returned,** in the async context in which the `ExportResponse` was built: the principal and the tenant of the handler, also inside `runAs()` or `runInTenant()`. Build the reply inside the handler. One built later, outside that context, reads with the rights of that later code.
+- **Field filters apply.** `@Access(..., { fields: 'filter' })` of `@spinajs/authz-http` removes the fields the caller may not read from each row before a column reads it. The column stays in the file with its heading, and its cells are empty. A `value` function gets the filtered row, as JSON has it: a hidden field is `undefined`, a date is an ISO string.
+- **A middleware of your own** that changes `ctx.response.data` does not change a file: `data` of an `ExportResponse` is `null`. Call `ctx.response.mapRows((row) => ...)` when the reply is an `ExportResponse`.
 - **Not inside a transaction.** A transaction that the handler opened has ended when the rows are read. Rows that change during an export can be missing or appear twice.
 - **Failures.** When the first row cannot be read, the client gets the ordinary error reply. After that the connection is closed, so the client sees a failed download and not a short file.
 - **A cancelled download** stops the reading and closes the iterator of `rows`, so a generator runs its `finally` block. It is not logged as an error.
@@ -345,7 +347,7 @@ URL.revokeObjectURL(url);
 
 ## Paginated replies
 
-**Deprecated for new routes that no generated client pages through: use [list replies](#list-replies).** The generated client pages through the types below only; it does not read the headers of a list reply. The types stay supported.
+**Deprecated for new routes: use [list replies](#list-replies).** The generated client pages through both. The types stay supported.
 
 `@spinajs/http` exports four type-only shapes for list routes. They exist for the compiler, not for the runtime: a route that returns `Page<T>` or `CursorPage<T>` gets a `pagination` field in `app.manifest.json`, which the generated client reads.
 
@@ -397,7 +399,7 @@ import type { Page as HttpPage } from '@spinajs/http';
 import type { Page } from '@spinajs/orm-http';
 ```
 
-**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, `manifest:diff` reports it, and the generated client no longer pages through the route.
+**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, and `manifest:diff` reports it. A client generated from the new manifest still returns `{ items, total }` or `{ items, next }`, [made from the headers](../client/calling-the-api.md#list-replies), so its callers stay as they are; one generated before the change reads the array as the page.
 
 ## Configuration
 

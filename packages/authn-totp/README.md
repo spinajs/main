@@ -17,19 +17,12 @@ turns it on. An app enables TOTP with:
    authn-orm's `DbMfaStore`.
 
 The import loads `@spinajs/authn-orm`, and with it authn-orm's migrations and
-DB stores. `npx spinajs migrate-up` runs the authn-orm data migration, which
-moves 2.x TOTP secrets into `authn_mfa`; the `Orm` refuses to resolve until it
-is applied. The
-root entry of this package loads none of this; it uses only authn-orm's cipher
-and `identityKey` (the side-effect-free `/cipher` and `/identity` subpaths), so
-rows the migration wrote decrypt under the same key. Without step 3, or
+DB stores. `npx spinajs migrate-up` creates the tables; the `Orm` refuses to
+resolve until the migration is applied. Nothing is carried over from 2.x: users
+enrol again. The root entry of this package loads none of this; it uses only authn-orm's
+side-effect-free `/identity` and `/recovery-codes` subpaths. Without step 3, or
 another registered `MfaSecretStore`, the step fails with an error naming
 `MfaSecretStore`. Tests register `MemoryMfaSecretStore` as `MfaSecretStore`.
-
-**Warning.** The same data migration deletes the 2.x `2fa:*`, `user:2fa:*`,
-`user:login:*` and `user:pwd_reset:*` keys from `users_metadata`. Their 2.x reset
-links stop working, and the 2.x failed-login count and lock go with
-`user:login:*`.
 
 The package ships no 2.x `rbac.twoFactorAuth` keys; move any of your own with `spinajs-authz-convert`.
 

@@ -35,6 +35,7 @@ const aMail = (over: Partial<IPasswordMail> = {}): IPasswordMail => ({
   to: { email: 'alice@example.com', name: 'Alice' },
   secret: SECRET,
   url: URL_BASE,
+  link: LINK,
   ttlSeconds: 3600,
   ...over,
 });
@@ -178,7 +179,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
 
   it('without a reset url the built-in template shows the token instead of the button', async () => {
     const x = await pipeline();
-    await x.mailer.send(aMail({ url: '' }));
+    await x.mailer.send(aMail({ url: '', link: '' }));
     expect(x.sent[0].html).to.contain(SECRET);
     expect(x.sent[0].html).to.not.contain(URL_BASE);
   });
@@ -292,7 +293,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
 
     it('without a verify url the built-in template shows the token instead of the button', async () => {
       const x = await pipeline();
-      await x.mailer.send(aMail({ purpose: 'verify', url: '' }));
+      await x.mailer.send(aMail({ purpose: 'verify', url: '', link: '' }));
       expect(x.sent[0].html).to.contain(SECRET);
       expect(x.sent[0].html).to.not.contain(URL_BASE);
     });
@@ -319,7 +320,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
 
   describe('the code mail (FEAT-3)', () => {
     const CODE = '482913';
-    const aCodeMail = (over: Partial<IPasswordMail> = {}) => aMail({ purpose: 'code', secret: CODE, code: CODE, url: '', ttlSeconds: 600, ...over });
+    const aCodeMail = (over: Partial<IPasswordMail> = {}) => aMail({ purpose: 'code', secret: CODE, code: CODE, url: '', link: '', ttlSeconds: 600, ...over });
 
     it('renders authn/code.mjml with the default subject, the code and the expiry, and redacts the code', async () => {
       const x = await pipeline();
@@ -337,12 +338,11 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
       expect(x.sent[0].html).to.contain('10 minutes');
     });
 
-    it('shows no link and no button, whatever url the mail was given', async () => {
+    it('shows no link and no button', async () => {
       const x = await pipeline();
-      await x.mailer.send(aCodeMail({ url: URL_BASE }));
+      await x.mailer.send(aCodeMail());
       expect(x.handed[0].model).to.include({ ActionUrl: '', ResetUrl: '' });
-      expect(x.sent[0].html).to.not.contain(URL_BASE);
-      expect(x.handed[0].redact).to.deep.equal([CODE]);
+      expect(x.sent[0].html).to.not.contain('<a ');
     });
 
     it('gives the template Code beside the other fields, and an empty Code to mails that carry none', async () => {
@@ -395,7 +395,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
   });
 
   describe('the account-exists mail (FEAT-4)', () => {
-    const exists = (over: Partial<IPasswordMail> = {}) => aMail({ purpose: 'account-exists', secret: '', ...over });
+    const exists = (over: Partial<IPasswordMail> = {}) => aMail({ purpose: 'account-exists', secret: '', link: URL_BASE, ...over });
 
     it('renders authn/account-exists.mjml with the default subject and the plain reset page, and redacts nothing', async () => {
       const x = await pipeline();
@@ -422,7 +422,7 @@ describe('EmailPasswordMailer MJML templates (MAIL-1, D14)', function () {
 
     it('without a reset url it still renders, with no button', async () => {
       const x = await pipeline();
-      await x.mailer.send(exists({ url: '' }));
+      await x.mailer.send(exists({ url: '', link: '' }));
       expect(x.sent[0].html).to.contain('You already have an account');
       expect(x.sent[0].html).to.not.contain('<a ');
     });

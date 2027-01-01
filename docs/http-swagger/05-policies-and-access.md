@@ -20,6 +20,19 @@ Routes guarded by `@Policy()` (`@spinajs/http`) or `@Access()` (`@spinajs/authz-
 3. Otherwise the builder copies the `x-authz-*` fields onto the operation and appends one line, eg. ``**Access:** requires `invoice:read` on `invoice` (path `id`)``.
 4. It adds `401` and `403` as `$ref`s to the standard responses, unless the JSDoc documents those codes.
 
+### Who sees access details
+
+`GET /docs/swagger.json` answers two documents. A caller whose principal is authenticated gets everything on this page. Anyone else (no principal, the anonymous principal of `@spinajs/authz-http`) gets a copy that leaves out:
+
+- every key starting with `x-authz-`, whether `@Access`, the manifest, a middleware or your own `buildSpec()` set it;
+- every description paragraph starting with `**Access:** requires `, one from your own JSDoc included.
+
+The `401` and `403` responses and `security: []` stay: a client needs them to call the API.
+
+The caller is read from `req.storage.Principal` (`@spinajs/authz-http`), else from `req.storage.AuthnPrincipal` (`@spinajs/authn-http`). Both documents are sent with `Cache-Control: no-store`, so no shared cache hands one to the next caller.
+
+Policy names stay in the anonymous document: `x-policies`, the `**Policies applied:**` block and the `## Policies` section with the JSDoc of each policy. Keep internal details out of the name and the JSDoc of a policy, or restrict the whole document with [`http.swagger.access`](01-spec-and-ui-endpoints.md#configuration).
+
 ### Route middlewares
 
 1. The builder calls `documentation(route)` on every middleware mounted on the route (`BaseController.MountedMiddlewares(method)`, see [In API documents](../http/14-route-middlewares.md#in-api-documents)), in mount order: global, controller, route.
@@ -61,6 +74,8 @@ For `@Idempotent` this gives the `Idempotency-Key` header parameter, the 400, 40
 
 ## Extensions
 
+The `x-authz-*` fields are only in the document a signed-in caller gets, see [Who sees access details](#who-sees-access-details).
+
 | Field | Type | Present when | Meaning |
 | --- | --- | --- | --- |
 | `x-policies` | `string[]` | any policy applies | Policy names, controller-level first |
@@ -87,6 +102,7 @@ For `@Idempotent` this gives the `Idempotency-Key` header parameter, the 400, 40
 ## Important behaviour
 
 - The document lists which policies apply, not how they combine. Two `@Policy()` calls (OR between groups) and one call with two classes (AND) look the same.
+- The docs routes list `SwaggerAccessPolicy` in their own `x-policies`.
 - A policy on both the controller and the route appears twice in `x-policies`.
 - Policy names are class names. Two policy classes with one name share one anchor and one description.
 - Access lines and policy blocks are appended after the JSDoc description, access first.

@@ -252,6 +252,27 @@ describe('export by Accept', function () {
     expect(globex.text).to.eq('Id,Full name\n1,globex\n2,globex\n');
   });
 
+  it('mapRows() replaces each row before a column reads it, and the source is still closed', async () => {
+    const columns: ITabularColumn[] = [...COLUMNS, { key: 'seen', value: (row) => Object.keys(row).join('+') }];
+    const reply = new ExportResponse(source('mapped', 3), columns, { renderer: await DI.resolve(CsvTestRenderer), maxRows: 10 }, 'orders');
+    reply.mapRows(({ Id }) => ({ Id }));
+    const server = await serving(reply);
+
+    expect(await (await fetch(server.url)).text()).to.eq('Id,Full name,seen\n1,undefined,Id\n2,undefined,Id\n3,undefined,Id\n');
+    expect(closed).to.deep.eq(['mapped']);
+  });
+
+  it('closes the source of mapped rows when the client aborts the download', async () => {
+    const reply = new ExportResponse(source('endless', Infinity), COLUMNS, { renderer: await DI.resolve(CsvTestRenderer), maxRows: 10 }, 'orders');
+    reply.mapRows((row) => row);
+    const server = await serving(reply);
+    const download = http.get(server.url, (res) => res.once('data', () => download.destroy()));
+    download.on('error', () => undefined);
+
+    expect(await server.outcome).to.eq('sent');
+    expect(closed).to.deep.eq(['endless']);
+  });
+
   it('stops reading and reports no failure when the client aborts the download', async () => {
     const reply = new ExportResponse(source('endless', Infinity), COLUMNS, { renderer: await DI.resolve(CsvTestRenderer), maxRows: 10 }, 'orders');
     const server = await serving(reply);

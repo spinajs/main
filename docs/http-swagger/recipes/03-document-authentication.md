@@ -123,7 +123,7 @@ export class InvoicesController extends BaseController {
 
 - `securitySchemes` is copied to `components.securitySchemes` and `security` to the document root. Each `@security` tag sets the operation's own `security`: absent inherits the root, `[]` is public, a list of names is an OR of schemes, each with an empty scope list.
 - Every operation with a `@Policy` gets `x-policies` with the policy names, controller first, and a **Policies applied:** list in its description with the first sentence of each policy's JSDoc. `info.description` gets a `## Policies` section with the full JSDoc of each policy, which Swagger UI shows at the top of the page.
-- `@Access` of `@spinajs/authz-http` adds `x-authz-permission`, `x-authz-resource` and the related extensions, an **Access:** line in the description, and `401` and `403` answers unless the JSDoc documents them ([Access metadata and OpenAPI](../../authz-http/10-access-metadata-and-openapi.md)).
+- `@Access` of `@spinajs/authz-http` adds `x-authz-permission`, `x-authz-resource` and the related extensions, an **Access:** line in the description, and `401` and `403` answers unless the JSDoc documents them ([Access metadata and OpenAPI](../../authz-http/10-access-metadata-and-openapi.md)). Only a signed-in caller of `/docs/swagger.json` gets the extensions and the line ([Who sees access details](../05-policies-and-access.md#who-sees-access-details)).
 
 Details: [Security](../02-documenting-routes.md#security) and [Policies and access](../05-policies-and-access.md).
 
