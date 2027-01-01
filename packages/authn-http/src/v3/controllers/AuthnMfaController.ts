@@ -39,7 +39,6 @@ export class AuthnMfaController extends BaseController {
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
-  // Lazy: an eager AuthnService builds its checked neighbours, missing in apps without them.
   @LazyInject(AuthnService)
   protected Authn!: Promise<AuthnService>;
 

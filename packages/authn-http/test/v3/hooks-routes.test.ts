@@ -9,7 +9,7 @@ import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
 import { AuthnAudit, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, PrincipalFactory, RoleSource, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
@@ -133,9 +133,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
     const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Sessions: sessions });
-    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers });
-    // The credential admin reads its SessionIssuer from the services.
-    if (!(controller instanceof AuthnCredentialAdminController)) Object.assign(controller, { Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Sessions: sessions });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };
@@ -283,12 +281,11 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world(rule ? [rule] : []);
       const revoked: IdentityRef[] = [];
       const controller = w.wire(new AuthnCredentialAdminController());
-      w.services.set(SessionIssuer, {
-        revokeAll: async (id: IdentityRef) => {
-          revoked.push(id);
-          return 1;
-        },
-      });
+      const revokeAll = async (id: IdentityRef) => {
+        revoked.push(id);
+        return 1;
+      };
+      Object.assign(controller, { Sessions: { revokeAll } });
       return { w, controller, revoked, rule };
     }
 
@@ -360,7 +357,7 @@ describe('action hooks on the 3.0 routes', function () {
     it("a { status: 'refused', code } of the PasswordService answers 400 { code }", async () => {
       const w = await world();
       const controller = w.wire(new AuthnPasswordController());
-      w.services.set(PasswordService, { change: async () => ({ status: 'refused', code: CODE }) });
+      Object.assign(controller, { Passwords: { change: async () => ({ status: 'refused', code: CODE }) } });
       expectRefused(await callRoute(controller, 'change', w.request({ oldPassword: 'Old-Password-1', password: 'New-Password-2' })), 400);
     });
   });
@@ -538,11 +535,10 @@ describe('action hooks on the 3.0 routes', function () {
     it('POST /user/mfa answers 403 { code } when the MfaEnrolmentService throws ActionRefused', async () => {
       const w = await world();
       const controller = w.wire(new AuthnMfaEnrolmentController());
-      w.services.set(MfaEnrolmentService, {
-        begin: async () => {
-          throw new ActionRefused('authn.mfa.enrol.begin', CODE);
-        },
-      });
+      const begin = async () => {
+        throw new ActionRefused('authn.mfa.enrol.begin', CODE);
+      };
+      Object.assign(controller, { MfaEnrolment: { begin } });
       expectRefused(await callRoute(controller, 'begin', w.request()), 403);
     });
 

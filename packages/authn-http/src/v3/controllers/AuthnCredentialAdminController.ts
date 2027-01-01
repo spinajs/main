@@ -62,8 +62,8 @@ export class AuthnCredentialAdminController extends BaseController {
   @LazyInject(PasswordService)
   protected Passwords!: Promise<PasswordService>;
 
-  @LazyInject(SessionIssuer)
-  protected Sessions!: Promise<SessionIssuer>;
+  @Autoinject(SessionIssuer)
+  protected Sessions!: SessionIssuer;
 
   @LazyInject(MfaEnrolmentService)
   protected MfaEnrolment!: Promise<MfaEnrolmentService>;
@@ -138,7 +138,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const admitted = await this.admit(session, principal, client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
     return this.effect(admitted, 'sessions', async () => {
-      const revoked = await (await this.Sessions).revokeAll(admitted.target, { includeImpersonations: true });
+      const revoked = await this.Sessions.revokeAll(admitted.target, { includeImpersonations: true });
       // SessionIssuer audits nothing.
       await (await this.Audit).publishIn(admitted.ctx, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: admitted.target, actor: admitted.actor, data: { count: revoked } });
       return { revoked };

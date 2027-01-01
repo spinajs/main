@@ -1,6 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { LazyInject } from '@spinajs/di';
+import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { Session } from '@spinajs/authn/contracts';
@@ -45,8 +45,9 @@ import { mfaEnrolmentOn } from '../../route-groups.js';
 @BasePath('user')
 @MountWhen(mfaEnrolmentOn)
 export class AuthnMfaEnrolmentController extends BaseController {
-  @LazyInject(MfaEnrolmentService)
-  protected MfaEnrolment!: Promise<MfaEnrolmentService>;
+  // Not lazy: built at boot, so a wrong MFA setting stops the start.
+  @Autoinject(MfaEnrolmentService)
+  protected MfaEnrolment!: MfaEnrolmentService;
 
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
@@ -90,7 +91,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['begin']>>;
     try {
-      result = await (await this.MfaEnrolment).begin(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.begin(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.enrol.begin');
     }
@@ -117,7 +118,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
     await assertRequiredMfa(this._container, session);
     let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
     try {
-      result = await (await this.MfaEnrolment).confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
+      result = await this.MfaEnrolment.confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.enrol.confirm');
     }
@@ -142,7 +143,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['disable']>>;
     try {
-      result = await (await this.MfaEnrolment).disable(session.handle, body.code, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.disable(session.handle, body.code, contextOf(client, 'reauth', session.handle), reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.disable');
     }
@@ -169,7 +170,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['regenerateRecoveryCodes']>>;
     try {
-      result = await (await this.MfaEnrolment).regenerateRecoveryCodes(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.regenerateRecoveryCodes(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.recovery.regenerate');
     }
