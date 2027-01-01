@@ -222,6 +222,15 @@ describe('WebhookChangeSink', function () {
       expect(warn.callCount).to.equal(2);
     });
 
+    it('logs the origin and the error class when the connection fails, not the URL or the secret', async () => {
+      const rx = await listen((req) => void req.socket.destroy());
+      const { sink, warn } = sinkFor([target(`${rx.url}?token=url-token-value`)]);
+
+      await sink.deliver(change());
+
+      expect(warn.args.map(([data]) => data as unknown)).to.deep.equal([{ target: new URL(rx.url).origin, errorClass: 'TypeError' }]);
+    });
+
     it('does not turn a failing delivery into a failing publish', async () => {
       const rx = await listen((_req, res) => void res.writeHead(500).end());
       const { sink, warn } = sinkFor([target(rx.url)]);

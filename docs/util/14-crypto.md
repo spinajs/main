@@ -41,21 +41,22 @@ Data is a `BinaryInput`: a `Uint8Array`, or a string taken as its UTF-8 bytes. D
 
 `signWebhook(secret, body, now = Date.now())` returns the value of the signature header SpinaJS webhooks carry: `t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`. `WEBHOOK_SIGNATURE_HEADER` is the header's name, `Spinajs-Signature`. `now` is a `Date` or milliseconds. An empty or non-string `secret` throws `InvalidArgument`.
 
-`@spinajs/authn-http` and `@spinajs/authz-http` sign their [webhooks](../authn-http/20-webhooks.md) with it. Use it for your own, so a receiver checks them all with one function:
+`postSignedWebhook({ url, secret, timeoutMs }, body)` POSTs a JSON text with that header and resolves to `{ ok, status }` of the answer. It follows no redirect, so a redirect is an answer with `ok: false`, and it drops the body of the answer. A network error, or no answer within `timeoutMs`, throws. The message of that error can repeat the URL, which may carry a token: log its class, and `webhookOrigin(url)`, the origin alone (`invalid-url` for a text that is no URL).
+
+`@spinajs/authn-http` and `@spinajs/authz-http` send their [webhooks](../authn-http/20-webhooks.md) with it. Use it for your own, so a receiver checks them all with one function:
 
 ```ts sample
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
+import { errorClassOf } from '@spinajs/exceptions';
+import { postSignedWebhook, webhookOrigin } from '@spinajs/util/crypto';
 
 export async function sendWebhook(url: string, secret: string, event: object): Promise<boolean> {
-  const body = JSON.stringify(event);
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', [WEBHOOK_SIGNATURE_HEADER]: signWebhook(secret, body) },
-    body, // the exact string that was signed
-    redirect: 'manual',
-    signal: AbortSignal.timeout(5_000),
-  });
-  return response.ok;
+  try {
+    const { ok } = await postSignedWebhook({ url, secret, timeoutMs: 5_000 }, JSON.stringify(event));
+    return ok;
+  } catch (err) {
+    console.warn(`webhook to ${webhookOrigin(url)} failed: ${errorClassOf(err)}`);
+    return false;
+  }
 }
 ```
 

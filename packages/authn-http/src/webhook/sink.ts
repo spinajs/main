@@ -5,9 +5,7 @@ import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { Log, Logger } from '@spinajs/log';
 import { errorClassOf } from '@spinajs/exceptions';
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
-
-const DEFAULT_TIMEOUT_MS = 2000;
+import { postSignedWebhook, webhookOrigin } from '@spinajs/util/crypto';
 
 /** One `authn.webhooks` entry as configured. */
 export interface AuthnWebhookTarget {
@@ -18,14 +16,7 @@ export interface AuthnWebhookTarget {
   readonly timeoutMs?: number;
 }
 
-// A URL may carry a token in its query, so only the origin is ever logged.
-function originOf(url: string): string {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return 'invalid-url';
-  }
-}
+type TargetWithDefaults = AuthnWebhookTarget & { readonly timeoutMs: number };
 
 /**
  * POSTs each matching authentication event, signed, to every `authn.webhooks` target. The body is the event as the
@@ -34,7 +25,7 @@ function originOf(url: string): string {
 @Injectable(AuthnEventListener)
 export class WebhookAuthnEventListener extends AuthnEventListener {
   @Config('authn.webhooks')
-  protected Webhooks: readonly AuthnWebhookTarget[];
+  protected Webhooks: readonly TargetWithDefaults[];
 
   @Logger('authn-webhook')
   protected Log: Log;
@@ -53,17 +44,10 @@ export class WebhookAuthnEventListener extends AuthnEventListener {
     await Promise.all(targets.map((t) => this.post(t, e.type, body)));
   }
 
-  private async post(target: AuthnWebhookTarget, eventType: string, body: string): Promise<void> {
-    const where = originOf(target.url);
+  private async post(target: TargetWithDefaults, eventType: string, body: string): Promise<void> {
+    const where = webhookOrigin(target.url);
     try {
-      const response = await fetch(target.url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', [WEBHOOK_SIGNATURE_HEADER]: signWebhook(target.secret.secret, body) },
-        body,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(target.timeoutMs ?? DEFAULT_TIMEOUT_MS),
-      });
-      await response.body?.cancel();
+      const response = await postSignedWebhook({ url: target.url, secret: target.secret.secret, timeoutMs: target.timeoutMs }, body);
       if (!response.ok) this.Log.warn({ target: where, eventType, status: response.status }, 'authn webhook: ${target} answered HTTP ${status} to a ${eventType} event');
     } catch (err) {
       // An error message can echo the URL, so only the class is logged.
