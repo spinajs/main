@@ -50,7 +50,6 @@ type Live = { readonly block: Block } | { readonly ending: Ending };
 
 const refOf = (r: PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
-// Not instanceof: the issuer may come with a second copy of this package, as in the tests here.
 const isSession = (s: Session | SessionHandle): s is Session => isPlainObject(s) && 'facts' in s;
 
 /** The facts of the impersonator's own session, rebuilt from those of an impersonation session. */

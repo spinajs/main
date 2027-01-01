@@ -283,8 +283,8 @@ export class DefaultSessionIssuer extends SessionIssuer {
       if (isThenable(session)) Promise.resolve(session).catch(() => undefined);
       throw new Error(`authn-session: the class registered as Session resolved to ${getTypeName(session as object)}, which is not a Session (an AsyncService dependency resolves to a Promise)`);
     }
-    // A singleton registration hands back the session it built first.
-    if (this.HandedOut.has(session)) {
+    // A singleton registration hands back the session it built first, maybe for another issuer: its handle tells.
+    if (this.HandedOut.has(session) || session.handle.id !== init.handle.id) {
       throw new Error(`authn-session: declare @NewInstance() on ${getTypeName(session)}; a shared instance would hand one session to every request`);
     }
     this.HandedOut.add(session);
