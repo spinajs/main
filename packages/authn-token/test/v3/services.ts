@@ -1,5 +1,6 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
+import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
@@ -13,6 +14,7 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly identities: IdentityStore;
   /** Otherwise the registered TokenProfilePolicy. */
   readonly profiles?: TokenProfilePolicy;
+  /** Otherwise an AuthnAudit over the registered listeners. */
   readonly auditor?: AuthnAuditor;
   /** Otherwise the registered MessageBus. */
   readonly bus?: MessageBus;
@@ -21,7 +23,7 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly type?: Class<T>;
 }
 
-/** Built by DI in a fresh child container, so the injected IdentityStore and profile policy are these doubles. */
+/** Built by DI in a fresh child container, so the injected services are these doubles. */
 export async function tokenServiceOver<T extends DbTokenService = DbTokenService>(doubles: TokenServiceDoubles<T>): Promise<T> {
   const { identities, profiles, auditor, bus } = doubles;
   const type = doubles.type ?? (DbTokenService as unknown as Class<T>);
@@ -30,6 +32,9 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   if (profiles) {
     child.register(() => profiles).as(TokenProfilePolicy);
   }
+  if (auditor) {
+    child.register(() => auditor).as(AuthnAudit);
+  }
   if (bus) {
     child.register(() => bus).as(MessageBus);
   }
@@ -37,7 +42,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   child.register(() => hooks).as(Hooks);
   // Registered in the child too: DI builds a type in the container that registered it.
   child.register(type).as(type);
-  return (await child.resolve(type, auditor ? [auditor] : undefined)) as T;
+  return (await child.resolve(type)) as T;
 }
 
 /** A TokenStrategy built with `new` over this TokenService; its `resolve()` is left to the caller. */

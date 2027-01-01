@@ -186,7 +186,7 @@ authn: {
 | Owner status | `IdentityStore` (`@spinajs/authn/contracts`); `@Autoinject` property `Identities`, checked | none in this package | `@spinajs/users`' `UserIdentityStore` | Register one before `TokenService` is resolved; without it resolving `DbTokenService` fails. |
 | Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property `Roles`, set only when one is registered when `DbTokenService` is resolved | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved. |
 | Token algorithm | `AccessTokenGenerationProvider`, by the class name in `authn.token.generation.service`; `@AutoinjectService` property `Generator` | `SecureRandomTokenProvider` | none | See [Token generation](07-token-generation.md). |
-| Action hooks | `Hooks` (`@spinajs/hooks`); `@Autoinject` property `Hooks` | `DefaultHooks` | none | Register an `ActionHook` for the `authn.token.*` actions; see [Action hooks](10-action-hooks.md). A service built with `new` and no injection runs no hook. |
+| Action hooks | `Hooks` (`@spinajs/hooks`); `@Autoinject` property `Hooks` | `DefaultHooks` | none | Register an `ActionHook` for the `authn.token.*` actions; see [Action hooks](10-action-hooks.md). |
 | Audit | `AuthnAudit` (`@spinajs/authn/audit`); `@Autoinject` property `Audit`, delivering to every `AuthnEventListener` | none in this package | `AuthnAuditRecorder` of `@spinajs/audit-authn` | Register a listener with `@Injectable(AuthnEventListener)`. |
 | ORM | `Orm`; `@Autoinject` property `Orm` | `@spinajs/orm` | none | Resolving the service resolves the `Orm`, so a CLI run that builds only this service can query `rbac_access_tokens`. A migration's `data()` can use the service: it runs once the `Orm` has resolved. `up()` cannot. |
 
@@ -220,7 +220,7 @@ export class NotifyingTokenService extends DbTokenService {
 }
 ```
 
-The collaborators are `@Autoinject` properties of `DbTokenService`, so the subclass inherits them and needs no constructor. The constructor takes one optional argument, an `AuthnAuditor` (for example `AuthnAudit.over(listeners)`) that receives the events instead of the container's `AuthnAudit`, for tests.
+The collaborators are `@Autoinject` properties of `DbTokenService`, so the subclass inherits them and needs no constructor. A test registers its doubles in an isolated child container and resolves the service there; see [Replace dependencies in tests](../di/recipes/07-replace-dependencies-in-tests.md).
 
 ## Important behaviour
 
