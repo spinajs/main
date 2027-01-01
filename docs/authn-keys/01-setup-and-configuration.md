@@ -96,6 +96,7 @@ The registry and the strategies also resolve services this package does not regi
 - The schema fills the whole `authn.keys` block with defaults, even when the app sets none of it.
 - Every module that reads `authn.keys` imports `@spinajs/authn/register-schema`, so the schema applies even in a CLI process that never loads the `@spinajs/authn` root. There a violation does not fail the import; the first read throws `InvalidConfiguration` naming the path, for example `authn.keys.challenge.ttlSeconds`.
 - A value set on the configuration at run time counts from the next use, except `authn.keys.cache`, which the registry reads once.
+- In a child container that registers only its own registry or strategy, `KeyChallengeService` still comes from the root, with the configuration and the `SecretStore` of the root. Register it in the child too, or isolate the child, as `createTestApp({ scope: 'child' })` does.
 - `authn.keys.algorithms` is read by `register` and by the JWS assertion check only. Dropping `ES256` stops new P-256 keys and P-256 assertions, but HTTP signatures and challenge logins of P-256 keys registered before still verify. Revoke those keys.
 - A `requiredComponents` entry the signature base cannot hold (an unknown `@` name, `signature`, `signature-input`) makes every signed request fail. See [HTTP message signatures](06-http-signatures.md#how-it-works).
 - `authn-http` turns its key routes off (404) while no `KeyRegistry` is registered or neither audience is set. Importing this package registers one.
