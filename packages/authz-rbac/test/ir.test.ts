@@ -284,6 +284,14 @@ describe('authz-rbac: rbacToIR', () => {
     expect(await answers('project:*')).to.deep.equal(['allow', 'allow', 'deny']);
   });
 
+  it('a rule with resourceTypes is opaque for the permissions of those types only', async () => {
+    const answer = async (resourceTypes: string[], rule: Partial<RuleDef>) => truth(compile(ROLES, [{ id: 'r1', kind: 'restrict', scope: GLOBAL, source: 'config', ...rule, resourceTypes }]), 'ann', 'invoice:read');
+    for (const rule of [{}, { kind: 'threshold', permissions: ['*:read'], minRole: 'x' } as const]) {
+      expect(await answer(['invoice'], rule)).to.equal('unknown');
+      expect(await answer(['project'], rule)).to.equal('allow');
+    }
+  });
+
   it('names the stored rule store in its opaque deny term', () => {
     const reg = registry(PERMISSIONS);
     const graph = compileRoles(ROLES);
