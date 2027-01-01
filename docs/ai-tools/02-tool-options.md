@@ -25,15 +25,15 @@
 | `AiToolPermissionAccess` | `{ permission: 'invoices:remind' }` | The caller needs the permission; with a list, any one of them |
 | `AiToolPublicAccess` | `{ public: 'VAT rates are public' }` | No permission is needed; the text is the reason |
 
-A permission can be checked on one resource: `resource: { type: 'report', id: 'monthly' }` names a fixed one. `domain` names the authorization domain of the permission; leave it out for the [root domain](../authz/05-domains.md).
+A permission can be checked on one resource: `resource: { type: 'report', id: 'monthly' }` names a fixed one. For a resource whose id is an argument of the tool, write `resource: fromArg('id', 'invoice')`: see [Marking tools](03-marking-tools.md). `domain` names the authorization domain of the permission; leave it out for the [root domain](../authz/05-domains.md).
 
 A `ToolSchemaSource` is a JSON Schema object, or a class that carries [`@Schema`](../validation/03-schema-decorator.md) of `@spinajs/validation`.
 
 ## Important behaviour
 
-- The package applies no default and checks no option. Whoever reads the options does both.
+- The package applies no default, and of the options it checks only `name`, when the mark is made. Whoever reads the options does the rest.
 - `AI_TOOL_DEFAULTS` is frozen and is the only copy of the defaults: `{ effect: 'write', origin: 'untrusted' }`.
-- A tool without `effect` counts as one that changes data. State `effect: 'read'` for a lookup.
+- Without `effect`, the HTTP verb decides for a route, and any other tool counts as one that changes data. State `effect: 'read'` for a lookup that is not a route.
 - `origin: 'untrusted'` means that the result can hold text that somebody outside the app wrote, such as a comment or an email. State `'trusted'` only for data the app itself produces.
 - An operation that is not an HTTP route has no access rule of its own, so its options must state `access`.
 
