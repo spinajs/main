@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import { AsyncService } from '@spinajs/di';
+import { base32Encode, sha256 } from '@spinajs/util/crypto';
 import type { AuthnContext, Credentials, IdentityRef } from './credentials.js';
 import type { AuthnFacts, PrincipalRef } from './principal.js';
 import type { SessionHandle } from './session.js';
@@ -117,4 +119,43 @@ export abstract class MfaSecretStore {
   /** Unused codes. */
   abstract countRecoveryCodes(id: IdentityRef): Promise<number>;
   abstract removeRecoveryCodes(id: IdentityRef): Promise<void>;
+}
+
+/** 80 bits: the floor for codes stored as unsalted SHA-256. */
+const RECOVERY_CODE_BYTES = 10;
+const RECOVERY_CODE = /^[A-Z2-7]{16}$/;
+
+/** Upper case without dashes and ASCII whitespace; null unless exactly 16 base32 characters remain. */
+function normalisedRecoveryCode(typed: unknown): string | null {
+  // Non-ASCII is refused before upper-casing, which would turn 'ß' into 'SS' and 'ı' into 'I'.
+  if (typeof typed !== 'string' || !/^[\x20-\x7E\t\n\r]*$/.test(typed)) return null;
+  const code = typed.toUpperCase().replace(/[-\s]/g, '');
+  return RECOVERY_CODE.test(code) ? code : null;
+}
+
+/**
+ * The recovery codes of an identity, one set that every MFA step shares; DbRecoveryCodeStore in authn-orm. A code is 16
+ * base32 characters, shown as `XXXX-XXXX-XXXX-XXXX`. A store sees only the SHA-256 hex of a code.
+ */
+export abstract class RecoveryCodeStore {
+  /** Voids the old set and returns `count` new codes, once, in the shown form. */
+  async issue(id: IdentityRef, count: number): Promise<readonly string[]> {
+    const codes = new Set<string>();
+    while (codes.size < count) codes.add(base32Encode(randomBytes(RECOVERY_CODE_BYTES)));
+    await this.replace(id, [...codes].map((code) => sha256(code)));
+    return Object.freeze([...codes].map((code) => code.replace(/(.{4})(?=.)/g, '$1-')));
+  }
+
+  /** Takes a code as its owner types it. Single use: true for exactly one caller. */
+  async redeem(id: IdentityRef, code: string): Promise<boolean> {
+    const normalised = normalisedRecoveryCode(code);
+    return normalised !== null && this.spend(id, sha256(normalised));
+  }
+
+  /** Leaves the identity without codes. */
+  abstract remove(id: IdentityRef): Promise<void>;
+  /** All or nothing: the old set stays when the new one cannot be stored. */
+  protected abstract replace(id: IdentityRef, hashes: readonly string[]): Promise<void>;
+  /** Marks an unused code of the identity used, in one conditional write. */
+  protected abstract spend(id: IdentityRef, hash: string): Promise<boolean>;
 }

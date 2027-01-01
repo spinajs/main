@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { AsyncService } from '@spinajs/di';
-import { MfaEnrolmentService, MfaPolicy, MfaStep } from '../../src/contracts/mfa.js';
+import { MfaEnrolmentService, MfaPolicy, MfaStep, RecoveryCodeStore } from '../../src/contracts/mfa.js';
 import { SecretStore } from '../../src/contracts/secrets.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
 import type { AuthnFacts } from '../../src/contracts/principal.js';
@@ -78,6 +78,21 @@ class EnrolledPolicy extends MfaPolicy {
 }
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest();
+
+class MemoryRecoveryCodes extends RecoveryCodeStore {
+  hashes: string[] = [];
+  readonly asked: string[] = [];
+  async remove(): Promise<void> {
+    this.hashes = [];
+  }
+  protected async replace(_id: IdentityRef, hashes: readonly string[]): Promise<void> {
+    this.hashes = [...hashes];
+  }
+  protected async spend(_id: IdentityRef, hash: string): Promise<boolean> {
+    this.asked.push(hash);
+    return this.hashes.includes(hash);
+  }
+}
 
 class MemorySecrets extends SecretStore {
   readonly rows = new Map<string, { hash: Buffer; expiresAt: number }>();
@@ -182,6 +197,29 @@ describe('mfa and secret contracts', () => {
       expect(new CodeStep().verifyRecovery).to.eq(undefined);
     });
 
+    it('a recovery code store makes distinct 80 bit codes, and its store sees their SHA-256 only', async () => {
+      const store = new MemoryRecoveryCodes();
+      const codes = await store.issue(alice, 10);
+      expect(Object.isFrozen(codes)).to.eq(true);
+      expect(new Set(codes).size).to.eq(10);
+      for (const code of codes) expect(code).to.match(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){3}$/);
+      expect(store.hashes).to.deep.eq(codes.map((code) => sha256(code.replaceAll('-', '')).toString('hex')));
+      expect(await store.issue(alice, 0)).to.deep.eq([]);
+      expect(store.hashes).to.deep.eq([]);
+    });
+
+    it('a recovery code is read in lower case, with spaces and without dashes', async () => {
+      const store = new MemoryRecoveryCodes();
+      const [code] = await store.issue(alice, 1);
+      for (const typed of [code, ` ${code.toLowerCase()} `, code.replaceAll('-', ''), code.replaceAll('-', ' ')]) expect(await store.redeem(alice, typed), typed).to.eq(true);
+    });
+
+    it('a malformed recovery code never reaches the store', async () => {
+      const store = new MemoryRecoveryCodes();
+      for (const bad of ['', 'ABCD', 'A'.repeat(17), '1'.repeat(16), 'ß'.repeat(8), 'ı'.repeat(16), 12, null, undefined]) expect(await store.redeem(alice, bad as string), String(bad)).to.eq(false);
+      expect(store.asked).to.deep.eq([]);
+    });
+
     it('a concrete secret store works', async () => {
       const s = new MemorySecrets();
       const first = await s.issue(alice, 'reset', 60);
@@ -255,6 +293,16 @@ describe('mfa and secret contracts', () => {
             { name: 'redeemRecoveryCode', modifiers: ['abstract'], optional: false, params: ['id', 'raw'] },
             { name: 'countRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id'] },
             { name: 'removeRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id'] },
+          ],
+        },
+        RecoveryCodeStore: {
+          base: null,
+          members: [
+            { name: 'issue', modifiers: ['async'], optional: false, params: ['id', 'count'] },
+            { name: 'redeem', modifiers: ['async'], optional: false, params: ['id', 'code'] },
+            { name: 'remove', modifiers: ['abstract'], optional: false, params: ['id'] },
+            { name: 'replace', modifiers: ['protected', 'abstract'], optional: false, params: ['id', 'hashes'] },
+            { name: 'spend', modifiers: ['protected', 'abstract'], optional: false, params: ['id', 'hash'] },
           ],
         },
       });
