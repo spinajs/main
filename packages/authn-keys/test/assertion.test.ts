@@ -119,7 +119,7 @@ describe('JwsAssertionStrategy', () => {
     assert.deepStrictEqual(await w.strategy.verify({ kind: 'bearer', token: 'x' }, w.ctx()), { ok: false, reason: 'unsupported_credentials' });
   });
 
-  it('stamps last use at most once a minute', async () => {
+  it('stamps last use at most once a minute, and again when the clock went back', async () => {
     const w = await world();
     const { kp, kid } = await w.add();
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
@@ -130,6 +130,8 @@ describe('JwsAssertionStrategy', () => {
     w.clock.tick(1_000);
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
     assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first + 60_000);
+    await w.strategy.verify(w.assertion(kp, kid), w.ctx({ now: new Date(first + 50_000) }));
+    assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first + 50_000);
   });
 
   it('stamps through any registry that implements touch, and verifies without one', async () => {

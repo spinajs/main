@@ -10,7 +10,6 @@ import type { KitKeyPair } from '@spinajs/authn-testing';
 import { signChallenge } from '../src/challenge/index.js';
 import { keysApp } from './support/keys-app.js';
 import { disposeTestApps } from '@spinajs/testing';
-import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
 import { StrictJwsVerifier } from '../src/jws/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy } from '../src/strategies/index.js';
 
@@ -264,26 +263,6 @@ describe('DefaultKeyRegistry', () => {
       events.all().map((e) => `${e.type}:${e.outcome}`),
       ['key.register:success', 'key.revoke:success'],
     );
-  });
-
-  it('remembers the last stamp of a bounded number of keys, forgetting the least recently stamped first', async () => {
-    const writes: string[] = [];
-    class CountingStore extends MemoryKeyStore {
-      async touch(kid: string, at: Date): Promise<void> {
-        writes.push(kid);
-        await super.touch(kid, at);
-      }
-    }
-    class TwoStamps extends DefaultKeyRegistry {
-      protected override readonly maxStamped = 2;
-    }
-    const registry = await (await keysApp({}, { store: new CountingStore() })).resolve(TwoStamps);
-    const at = new Date(1_800_000_000_000);
-    for (const kid of ['a', 'b', 'a', 'c', 'b', 'a']) {
-      await registry.touch(kid, at);
-    }
-    assert.deepStrictEqual(writes, ['a', 'b', 'c', 'a'], 'a is forgotten when c comes, b when a comes back');
-    assert.strictEqual((registry as unknown as { stamped: Map<string, number> }).stamped.size, 2);
   });
 
   it('resolves from DI with its dependencies registered, and the key strategies resolve over it', async () => {

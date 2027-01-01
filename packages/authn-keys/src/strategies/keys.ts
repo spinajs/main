@@ -9,6 +9,14 @@ import { isUsableKey } from '../registry/registry.js';
 /** Credentials longer than this are refused before any parsing (a header is parsed before its signature is checked). */
 export const MAX_CREDENTIAL_LENGTH = 8192;
 
+const STAMP_INTERVAL_MS = 60_000;
+
+/** At most once a minute, so a busy client writes little; again when the clock went back. */
+function stampDue(last: Date | undefined, now: Date): boolean {
+  const since = last ? now.getTime() - last.getTime() : Infinity;
+  return !(since >= 0 && since < STAMP_INTERVAL_MS);
+}
+
 /** What the key strategies share: the key lookup, the cost of an unusable key, the throttle keys and the outcomes. */
 export abstract class KeyStrategy extends AuthenticationStrategy {
   @Autoinject(KeyRegistry)
@@ -55,7 +63,7 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
 
   /** Stamps the key's last use when the registry can; a failed stamp costs the stamp, never the login. */
   protected async success(key: KeyRecord, method: string, ctx: AuthnContext): Promise<StrategyOutcome> {
-    if (this.Registry.touch) {
+    if (this.Registry.touch && stampDue(key.lastUsedAt, ctx.now)) {
       try {
         await this.Registry.touch(key.kid, ctx.now);
       } catch (err) {

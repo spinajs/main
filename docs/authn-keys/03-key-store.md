@@ -39,7 +39,7 @@ Created by `AuthnKeys_2026_10_02_00_00_00` on the `default` connection. Model: `
 | `name` | `varchar(128)` | Label shown in `authn:key-list` and on `GET /user/keys` |
 | `expires_at` | `datetime` | The key stops working at this instant; `NULL` means never |
 | `revoked_at` | `datetime` | Set once by `revoke`; never cleared; `NULL` means not revoked |
-| `last_used_at` | `datetime` | Last successful verification, at most once a minute per process |
+| `last_used_at` | `datetime` | Last successful verification, written at most about once a minute |
 | `created_by` | `varchar(100)` | The actor that registered a service or agent key, as `<type>:<id>` |
 | `created_at` | `datetime`, not null | Registration time |
 
@@ -62,15 +62,16 @@ A custom `KeyStore` implements five methods. Keep these rules, `DefaultKeyRegist
 
 ### Key store: custom implementation
 
-Subclass `OrmKeyStore` when the defaults fit and one method does not. This one skips the `last_used_at` write, for an app whose key table sits on a database it should not write on every request:
+Subclass `OrmKeyStore` with `@Injectable(KeyStore)` when the defaults fit and one method does not. To skip the `last_used_at` write, for an app that should not write to the database of its keys, override `touch` of the registry instead. A store that drops the stamp is asked again with every request, and each time the [key cache](02-key-registry.md#key-cache) drops the key:
 
 ```ts sample
 import { Injectable } from '@spinajs/di';
-import { KeyStore, OrmKeyStore } from '@spinajs/authn-keys';
+import { KeyRegistry } from '@spinajs/authn/contracts';
+import { DefaultKeyRegistry } from '@spinajs/authn-keys';
 
 /** Keys live in the shared database; this app never writes last-use stamps there. */
-@Injectable(KeyStore)
-export class NoTouchKeyStore extends OrmKeyStore {
+@Injectable(KeyRegistry)
+export class NoStampKeyRegistry extends DefaultKeyRegistry {
   public async touch(_kid: string, _at: Date): Promise<void> {
     // last_used_at stays as the other apps wrote it
   }
