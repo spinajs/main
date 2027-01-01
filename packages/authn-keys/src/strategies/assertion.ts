@@ -100,7 +100,7 @@ export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> 
       claims: assertionClaims,
       issuer: (iss, key) => iss === assertionIssuer(key.owner),
       audience: this.audience,
-      now: ctx.now,
+      now: ctx.acceptedAt ?? ctx.now,
       skewSeconds: a.skewSeconds,
       maxLifetimeSeconds: a.maxLifetimeSeconds,
     });
@@ -112,7 +112,7 @@ export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> 
       }
       return failure('invalid_credentials');
     }
-    if (!(await this.nonces.claim(nonceKey('jti', r.key.kid, r.claims.jti), new Date((r.claims.exp + a.skewSeconds) * 1000), ctx.now))) {
+    if (!ctx.acceptedAt && !(await this.nonces.claim(nonceKey('jti', r.key.kid, r.claims.jti), new Date((r.claims.exp + a.skewSeconds) * 1000), ctx.now))) {
       return failure('invalid_credentials');
     }
     return this.success(r.key, 'jws', ctx);

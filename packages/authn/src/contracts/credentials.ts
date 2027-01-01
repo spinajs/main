@@ -28,6 +28,12 @@ export interface AuthnContext {
   readonly ip?: string;
   readonly userAgent?: string;
   readonly now: Date;
+  /**
+   * Set only by server code that checks again a credential it accepted at this instant, as a socket re-check does; never
+   * from a request. It turns replay protection off: a strategy whose credential works once judges the credential's own
+   * times at this instant and claims nothing, but reads its key and any revocation at `now`. Other strategies ignore it.
+   */
+  readonly acceptedAt?: Date;
   /** Present when completing MFA or re-authenticating. */
   readonly session?: SessionHandle;
   readonly purpose: 'login' | 'request' | 'reauth' | 'link';
