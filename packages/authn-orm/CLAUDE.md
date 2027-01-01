@@ -38,7 +38,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   unique, and several identities may hold the same short code.
 - **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
   them, and importing the root registers a migration, tables and default services.
-- **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
+- **Ship no config file.** It loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
 - `AuthnThrottle` is both a model here and the contract in authn. Import the contract from `@spinajs/authn/contracts`.
 
@@ -56,5 +56,4 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: `processKey`,
 `hashKeyOf`, `init()` and `load()` in `db-throttle.ts`; the constructor argument and `store()` of `DbMfaEnrolments` and
 `DbMfaEnrolmentMarks`; `columnValues` and `lastStepOf` in `mfa/db-mfa-store.ts` (the models say which columns are
-nullable); new re-exports of names from `authn` (the ones in `nonces/nonce-store.ts` and `throttle/index.ts` are
-documented and stay).
+nullable); the throttle types of `authn` that `throttle/index.ts` exports again.

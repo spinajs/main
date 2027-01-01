@@ -1,6 +1,6 @@
 # Nonce store
 
-A nonce store answers "is this the first use of this value?" for single-use values that expire: a JWS `jti`, an HTTP signature nonce, an OIDC `state`. `NonceStore` is the contract (`@spinajs/authn/contracts`), `DbNonceStore` keeps the claims in `authn_nonce` for every app instance, and `MemoryNonceStore` (`@spinajs/authn/nonces`) keeps them in one process. This package re-exports both.
+A nonce store answers "is this the first use of this value?" for single-use values that expire: a JWS `jti`, an HTTP signature nonce, an OIDC `state`. `NonceStore` is the contract (`@spinajs/authn/contracts`), `DbNonceStore` keeps the claims in `authn_nonce` for every app instance, and `MemoryNonceStore` (`@spinajs/authn/nonces`) keeps them in one process.
 
 ## Where it runs in the authn flow
 
@@ -53,14 +53,15 @@ The nonce store reads no key. Callers pick `expiresAt`, usually the end of the t
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Nonce store | `NonceStore` (`@spinajs/authn/contracts`), per child container; also registered as `DbNonceStore` | `DbNonceStore` | `MemoryNonceStore` (exported, not registered) | `DI.register(MemoryNonceStore).as(NonceStore)` for one process, or subclass `DbNonceStore` with `@Injectable(NonceStore)`. Register after this package is imported: a single resolve takes the last registration. |
+| Nonce store | `NonceStore` (`@spinajs/authn/contracts`), per child container; also registered as `DbNonceStore` | `DbNonceStore` | `MemoryNonceStore` (`@spinajs/authn/nonces`, not registered) | `DI.register(MemoryNonceStore).as(NonceStore)` for one process, or subclass `DbNonceStore` with `@Injectable(NonceStore)`. Register after this package is imported: a single resolve takes the last registration. |
 
 ### Nonce store: custom implementation
 
 Subclass `DbNonceStore`, override `claim`, call `super`, and register the subclass under `NonceStore`.
 
 ```ts sample
-import { DbNonceStore, NonceStore } from '@spinajs/authn-orm';
+import { NonceStore } from '@spinajs/authn/contracts';
+import { DbNonceStore } from '@spinajs/authn-orm';
 import { Injectable, PerChildInstance } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 
@@ -112,7 +113,7 @@ const first = await nonces.claim(`jti:${jti}`, new Date(exp * 1000), now);
 ### Accept each webhook delivery once
 
 ```ts sample
-import { NonceStore } from '@spinajs/authn-orm';
+import { NonceStore } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 
 const ACCEPT_FOR_MS = 5 * 60 * 1000;
@@ -131,7 +132,8 @@ export async function firstDelivery(deliveryId: string, sentAt: Date): Promise<b
 ### Run OIDC callback tests without a database
 
 ```ts sample
-import { MemoryNonceStore, NonceStore } from '@spinajs/authn-orm';
+import { NonceStore } from '@spinajs/authn/contracts';
+import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DI } from '@spinajs/di';
 
 export function useInMemoryNonces(): void {

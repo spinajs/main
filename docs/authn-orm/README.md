@@ -19,7 +19,7 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 | [Database throttle](01-throttle.md) | `DbAuthnThrottle` and `DbThrottleStore`: per-key backoff in `authn_throttle`, shared by every app instance, keyed by an HMAC of the key |
 | [Single-use secrets](02-secret-store.md) | `DbSecretStore`: reset, invite and key-challenge secrets in `authn_secret`, stored as SHA-256, redeemed once |
 | [Identity links](03-identity-links.md) | `DbIdentityLinkStore`: external subjects (OIDC, JWT issuers) linked to identities in `authn_identity` |
-| [Nonce store](04-nonce-store.md) | `DbNonceStore`, and the re-exported `NonceStore` and `MemoryNonceStore` of `@spinajs/authn`: values claimed exactly once until they expire, in `authn_nonce` |
+| [Nonce store](04-nonce-store.md) | `DbNonceStore`: values claimed exactly once until they expire, in `authn_nonce` |
 | [MFA store](05-mfa-store.md) | `DbMfaStore` and `DbMfaEnrolments`: encrypted MFA secrets, replay-safe time steps and recovery codes in `authn_mfa` and `authn_recovery_code` |
 | [Login history](06-audit-sink.md) | No store here: a login history is a table trail of `@spinajs/audit-authn`; an existing `authn_audit` table |
 | [Models and schema](07-models-and-schema.md) | The six models, their tables and columns, the migration, the `default` connection, identity keys, datetimes and driver support |
