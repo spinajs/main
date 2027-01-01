@@ -5,6 +5,7 @@
 /* eslint-disable prettier/prettier */
 /* eslint-disable @typescript-eslint/no-var-requires */
 /* eslint-disable @typescript-eslint/no-unsafe-call */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { join, normalize, resolve } from 'path';
 import type { ErrorObject } from 'ajv';
 import _ from 'lodash';
@@ -232,6 +233,9 @@ export class FrameworkConfiguration extends Configuration {
 
   private Loading = false;
 
+  // Shared by every instance: `fn` may also read services of a container that has a Configuration of its own.
+  private static readonly Unbranched = new AsyncLocalStorage<true>();
+
   /** Removed keys already reported, by schema and path: a reload or a polled set() removes the same key again. */
   private ReportedDrops = new Set<string>();
 
@@ -281,7 +285,12 @@ export class FrameworkConfiguration extends Configuration {
     return segments.length !== 0 && this.BranchRoots.has(segments[0]);
   }
 
+  public override withoutBranches<T>(fn: () => T): T {
+    return FrameworkConfiguration.Unbranched.run(true, fn);
+  }
+
   public override activeBranches(): readonly string[] {
+    if (FrameworkConfiguration.Unbranched.getStore() === true) return [];
     const names: string[] = [];
     for (const resolver of this.BranchResolvers) {
       const name = resolver.current();

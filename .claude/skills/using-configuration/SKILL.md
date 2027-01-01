@@ -25,6 +25,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | A file as a setting | `type: 'file'` and `ConfigFileUploads`; the upload route is yours | `docs/configuration-http/recipes/03-upload-a-file-setting.md` |
 | Values from another service or table | `ConfigurationSource` | `04-custom-configuration-sources.md` |
 | Values per region, tenant or other scope | Branches, `ConfigurationBranchResolver` | `11-configuration-branches.md` |
+| The shared value inside a branch, for a result every unit of work gets | `@Config(path, { branches: false })`, `Configuration.withoutBranches(fn)` | `11-configuration-branches.md` |
 | Change a value at runtime | `set()`, which checks the schema | `recipes/06-change-settings-at-runtime.md` |
 | Manifest instead of a scan | `activeManifestOf(container)` | `12-manifest-settings.md` |
 | Is this production | `isProduction()` | `docs/configuration-common/07-environment-names.md` |

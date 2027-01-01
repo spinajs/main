@@ -91,6 +91,14 @@ export abstract class Configuration extends AsyncService {
     return [];
   }
 
+  /**
+   * Runs `fn` as if no branch were active: every configuration read inside it, also after an `await`, answers the shared
+   * value. For a value that serves every unit of work, such as one a service keeps.
+   */
+  public withoutBranches<T>(fn: () => T): T {
+    return fn();
+  }
+
   /** Sets one value of a branch without a reload; false when this configuration keeps no branches. */
   public setBranch(_branch: string, _path: string, _value: unknown): boolean {
     return false;
@@ -141,6 +149,8 @@ export abstract class ConfigurationSource {
 export interface IConfigEntryOptions {
   defaultValue?: unknown;
   required?: boolean;
+  /** `false`: the property answers the shared value in every configuration branch, see {@link Configuration.withoutBranches}. */
+  branches?: false;
 }
 
 /** Plain config objects that are package defaults: they lead the package layer, below the app's files and `onLoad()`; resolve as `Array.ofType(CONFIGURATION_SOURCES.key)`. */
