@@ -44,7 +44,7 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
     return { key };
   }
 
-  /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does (A02). */
+  /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does. */
   protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
     this.Signatures.verifyNothing(alg, data, signature);
   }
