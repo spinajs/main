@@ -7,7 +7,7 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { SESSION_PENDING_STEPS_KEY } from '@spinajs/authn-session';
 
 import '../../src/api.js';
-import { MfaSatisfied, mfaPolicyOf } from '../../src/policies/v3/mfa.js';
+import { MfaSatisfied, PendingMfaEnrolment, mfaPolicyOf } from '../../src/policies/v3/mfa.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { bindContainer } from '../support/bind-container.js';
 import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
@@ -23,7 +23,7 @@ const session = (stored?: unknown) => new Session({ handle: { id: 'x', state: 'p
 
 const pendingSteps = (container: IContainer, pending: Session, service: string) => bindContainer(bindConfigurationContainer(new LoginAnswers(), fakeContainer({ 'authn.mfa.policy.service': service })), container).pendingSteps(pending);
 
-describe('authn.mfa.policy.service through @Config', () => {
+describe('the MfaPolicy authn.mfa.policy.service names', () => {
   afterEach(disposeTestApps);
 
   it('defaults to DefaultMfaPolicy and names an empty service', async () => {
@@ -32,12 +32,23 @@ describe('authn.mfa.policy.service through @Config', () => {
     expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: { mfa: { policy: { service: '' } } } } })).to.include('authn.mfa.policy.service');
   });
 
-  it('MfaSatisfied reads the configured name from its container', async () => {
-    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy: { service: 'CustomPolicy' } } } } });
-    expect((bindConfigurationContainer(new MfaSatisfied(), child) as unknown as { PolicyService: string }).PolicyService).to.eq('CustomPolicy');
-    const { container: other } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-    expect((bindConfigurationContainer(new MfaSatisfied(), other) as unknown as { PolicyService: string }).PolicyService).to.eq('DefaultMfaPolicy');
-  });
+  for (const type of [MfaSatisfied, PendingMfaEnrolment]) {
+    it(`${type.name} is built with it, and is not built for an unknown name or a service that is no MfaPolicy`, async () => {
+      const build = async (service: string) => {
+        const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { policy: { service } } } } });
+        child.register(named).as(MfaPolicy);
+        child.register({ NoPolicy: () => ({}) }.NoPolicy).as(MfaPolicy);
+        child.register<unknown>(type).asSelf();
+        return child.resolve(type);
+      };
+      expect(await build('CustomPolicy')).to.have.property('Policy', policy);
+      for (const service of ['Missing', 'NoPolicy']) {
+        const error = await build(service).catch((e: unknown) => e);
+        expect(error, service).to.be.instanceOf(InvalidOption);
+        expect(String(error), service).to.contain('authn.mfa.policy.service');
+      }
+    });
+  }
 
   it('mfaPolicyOf finds the registration by the name it is given, with no fallback of its own', async () => {
     const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });

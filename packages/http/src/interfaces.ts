@@ -1234,12 +1234,15 @@ export abstract class Response<T = any> {
  */
 export abstract class BasePolicy {
   /**
-   * Checks if policy is enabled for given action & controlle eg. user session exists
+   * Whether the policy takes part for this route; it does by default. Asked on each request. False steps aside and
+   * never denies: a group with no enabled policy is dropped.
    *
-   * @param action action that is executed ( route info )
-   * @param instance controller instance
+   * @param _action action that is executed ( route info )
+   * @param _instance controller instance
    */
-  public abstract isEnabled(action: IRoute, instance: IController): boolean;
+  public isEnabled(_action: IRoute, _instance: IController): boolean {
+    return true;
+  }
 
   /**
    *

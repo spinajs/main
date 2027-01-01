@@ -7,7 +7,7 @@ import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, logLines, loggedIn, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, logLines, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
 import type { Res } from '../app.js';
 
 interface ProbeAnswer {
@@ -273,6 +273,70 @@ export function loginSuite(): void {
         expect(await sessionsOf(u), 'the session is gone').to.deep.eq([]);
       });
     }
+  });
+
+  describe('POST /auth/reauth', () => {
+    it('moves the session to a new id with its assurance and active role, and answers authenticatedAt without caching', async () => {
+      const u = await seedUser();
+      await roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      const c = await loggedInAal2(u);
+      expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(200);
+      const held = c.cookie!;
+      resetRecorders();
+      const before = Date.now();
+      const res = await c.post('/auth/reauth', { password: u.password });
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expect(res.headers['cache-control']).to.eq('no-store');
+      expect(c.cookie).to.not.eq(held);
+      expect((await new Client(held).get('/auth')).status, 'the old id is dead').to.eq(401);
+
+      const { Authn } = res.body as { Authn: { assurance: string; mfa: string[]; authenticatedAt: string } };
+      expect([Authn.assurance, Authn.mfa], 'a re-authentication keeps the assurance').to.deep.eq(['aal2', ['totp']]);
+      expect(Date.parse(Authn.authenticatedAt)).to.be.within(before, Date.now());
+      expect((await activeRole(c)).ActiveRole).to.eq('editor');
+
+      const reauth = throttle.attempts.filter((a) => a.flow === 'reauth');
+      expect(reauth).to.have.length(1);
+      expect(reauth[0].ctx).to.include({ purpose: 'reauth', ip: (await probe(c)).clientIp });
+    });
+
+    it('a wrong password answers the one failure body without a cookie, and the session stays', async () => {
+      const c = await loggedIn(await seedUser());
+      const res = await c.post('/auth/reauth', { password: 'Wrong-Pass-9876' });
+      expectA02(res, 'wrong password');
+      expect(sessionSetCookie(res)).to.eq(undefined);
+      expect((await c.get('/auth')).status).to.eq(200);
+    });
+
+    it('an impersonation answers 403 impersonating and verifies nothing', async () => {
+      await guard.allowAll();
+      const target = await seedUser();
+      const admin = await seedUser();
+      const c = await loggedInAal2(admin);
+      expect((await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password })).status).to.eq(200);
+      resetRecorders();
+      const res = await c.post('/auth/reauth', { password: target.password });
+      expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([403, 'impersonating']);
+      expect(passwordStrategy.verifyCalls).to.have.length(0);
+    });
+
+    it('a session that ends while the password is checked answers 401 unauthenticated and is not issued again', async () => {
+      const u = await seedUser();
+      const c = await loggedIn(u);
+      const other = new Client(c.cookie!);
+      const verify = passwordStrategy.verify.bind(passwordStrategy);
+      passwordStrategy.verify = async (...args) => {
+        expect((await other.post('/auth/logout')).status).to.eq(200);
+        return verify(...args);
+      };
+      try {
+        const res = await c.post('/auth/reauth', { password: u.password });
+        expect([res.status, (res.body as { error?: string }).error]).to.deep.eq([401, 'unauthenticated']);
+      } finally {
+        passwordStrategy.verify = verify;
+      }
+      expect(await (await DI.resolve(SessionIssuer)).list(u.ref)).to.deep.eq([]);
+    });
   });
 
   describe('GET /auth (whoami)', () => {

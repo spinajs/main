@@ -1,4 +1,4 @@
-import { Autoinject, Container, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { AuthnImpersonationService, activeRoleCeiling } from '@spinajs/authn';
 import { IdentityStore, PrincipalFactory } from '@spinajs/authn/contracts';
@@ -9,12 +9,12 @@ import { AuthnPrincipalResolver } from '../api.js';
 
 export { ACTIVE_ROLE_KEY } from '@spinajs/authn';
 
-// N1 vouches for these through the strategies' own record checks and never asks the store about them (D4b).
+// AuthnService vouches for these through the strategies' own record checks and never asks the store about them.
 const VOUCHED_TYPES: ReadonlySet<string> = new Set(['service', 'agent']);
 
 const refused = (st: IdentityStatus): boolean => !st.exists || st.deleted || st.banned || !st.active;
 
-/** `principal` of `session`, narrowed by the session's role switch (D14): the principal every request on it resolves to. */
+/** `principal` of `session`, narrowed by the session's role switch: the principal every request on it resolves to. */
 export async function narrowedBySwitch(container: IContainer, session: Pick<Session, 'identity' | 'facts' | 'activeRole'>, principal: Principal): Promise<Principal> {
   const ceiling = activeRoleCeiling(session);
   if (!ceiling) return principal;
@@ -23,9 +23,9 @@ export async function narrowedBySwitch(container: IContainer, session: Pick<Sess
 }
 
 /**
- * Order 100: req.storage.AuthnSession. Pending ⇒ null (D25, A09). Otherwise the session's user with its authn facts,
- * and ceiling.roles = [ActiveRole] after a role switch (D14). When the session yields no principal because its
- * subject or impersonator is banned, inactive or deleted, every session of that identity ends (SR-06).
+ * Order 100: req.storage.AuthnSession. Pending: null. Otherwise the session's user with its authn facts,
+ * and ceiling.roles = [ActiveRole] after a role switch. When the session yields no principal because its
+ * subject or impersonator is banned, inactive or deleted, every session of that identity ends.
  */
 @PerChildInstance()
 export class SessionPrincipalResolver extends AuthnPrincipalResolver {
@@ -33,6 +33,13 @@ export class SessionPrincipalResolver extends AuthnPrincipalResolver {
 
   @Autoinject(Container)
   protected Container!: IContainer;
+
+  // Lazy, as the store: an eager one builds its checked neighbours, missing in apps without them.
+  @LazyInject(AuthnImpersonationService)
+  protected Impersonation!: Promise<AuthnImpersonationService>;
+
+  @LazyInject(IdentityStore)
+  protected Identities!: Promise<IdentityStore>;
 
   public async resolve(req: Request, _credentials: Credentials | null, ctx: AuthnContext): Promise<Principal | null | undefined> {
     const session = req.storage.AuthnSession;
@@ -44,8 +51,7 @@ export class SessionPrincipalResolver extends AuthnPrincipalResolver {
   public async principalOfSession(session: Session, ctx: AuthnContext): Promise<Principal | null> {
     if (session.handle.state !== 'active') return null;
 
-    // Per call: an eager AuthnImpersonationService needs its own optional collaborators, missing in apps that don't enable it.
-    const impersonation = await this.Container.resolve(AuthnImpersonationService);
+    const impersonation = await this.Impersonation;
     const principal = await impersonation.principalOf(session, ctx);
     if (!principal) {
       await this.endRefused(session, impersonation);
@@ -55,10 +61,9 @@ export class SessionPrincipalResolver extends AuthnPrincipalResolver {
     return narrowedBySwitch(this.Container, session, principal);
   }
 
-  /** authn-http cannot see the users lifecycle actions, so a refused status found here ends the identity's sessions (N8a-D4). */
+  /** authn-http cannot see the users lifecycle actions, so a refused status found here ends the identity's sessions. */
   protected async endRefused(session: Session, impersonation: AuthnImpersonationService): Promise<void> {
-    // Per call: apps may not register an IdentityStore.
-    const identities = await this.Container.resolve(IdentityStore);
+    const identities = await this.Identities;
     const subjects: IdentityRef[] = [session.identity, ...(session.facts.impersonator ? [session.facts.impersonator] : [])];
     for (const subject of subjects) {
       if (VOUCHED_TYPES.has(subject.type)) continue;

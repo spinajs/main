@@ -48,6 +48,21 @@
       "path": "../orm/tsconfig.json"
     },
     {
+      "path": "../orm-sqlite/tsconfig.json"
+    },
+    {
+      "path": "../authn-keys/tsconfig.json"
+    },
+    {
+      "path": "../authn-local/tsconfig.json"
+    },
+    {
+      "path": "../authn-orm/tsconfig.json"
+    },
+    {
+      "path": "../authn-testing/tsconfig.json"
+    },
+    {
       "path": "../authn-token/tsconfig.json"
     },
     {
@@ -60,7 +75,13 @@
       "path": "../http-socket/tsconfig.json"
     },
     {
+      "path": "../http-socket-client/tsconfig.json"
+    },
+    {
       "path": "../hooks/tsconfig.json"
+    },
+    {
+      "path": "../fs/tsconfig.json"
     },
     {
       "path": "../testing/tsconfig.json"

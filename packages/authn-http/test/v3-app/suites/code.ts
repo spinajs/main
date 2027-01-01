@@ -1,8 +1,8 @@
 import { expect } from 'chai';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, rebuildServer, resetRecorders, seedUser } from '../app.js';
 import { mountedRoutes } from './route-table.js';

@@ -45,9 +45,9 @@ export interface ConfigOverrides {
     keys: { assertion: { maxLifetimeSeconds: number; skewSeconds: number } };
     linking: { jit: boolean; byVerifiedEmail: boolean };
     impersonation: { requirePassword: boolean; requireMfa: boolean; maxMinutes: number; clockSkewSeconds: number };
-    http: { trustProxy: number | readonly string[] | null; csrf: { enabled: boolean; allowedOrigins: readonly string[]; unauthenticatedRoutes: readonly string[] } };
+    http: { trustProxy: number | readonly string[] | null };
   }>;
-  readonly http?: { readonly cors?: { readonly origins?: readonly string[] | null } };
+  readonly http?: { readonly cors?: { readonly origins?: readonly string[] | null }; readonly csrf?: { readonly enabled?: boolean; readonly allowedOrigins?: readonly string[] } };
 }
 
 /** Design §22.5 values. */

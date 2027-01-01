@@ -8,8 +8,8 @@ import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 type CsrfHarness = HarnessWith<'http' | 'seed' | 'http.routes.login'>;
 
-const CSRF: ConfigOverrides = { authn: { http: { csrf: { allowedOrigins: [ORIGIN_PARTNER] } } } };
-const CSRF_OFF: ConfigOverrides = { authn: { http: { csrf: { enabled: false, allowedOrigins: [ORIGIN_PARTNER] } } } };
+const CSRF: ConfigOverrides = { http: { csrf: { allowedOrigins: [ORIGIN_PARTNER] } } };
+const CSRF_OFF: ConfigOverrides = { http: { csrf: { enabled: false, allowedOrigins: [ORIGIN_PARTNER] } } };
 
 const otherPort = (origin: string): string => {
   const u = new URL(origin);
@@ -81,8 +81,6 @@ interface LoginRow {
   readonly config?: ConfigOverrides;
 }
 
-const NO_LISTED_ROUTES: ConfigOverrides = { authn: { http: { csrf: { allowedOrigins: [ORIGIN_PARTNER], unauthenticatedRoutes: [] } } } };
-
 const LOGIN_ROWS: readonly LoginRow[] = [
   { name: 'A22 login without the session cookie: a foreign Origin is refused', headers: () => ({ origin: ORIGIN_EVIL }), pass: false },
   { name: 'A22 login without the session cookie: the own origin passes', headers: (o) => ({ origin: o }), pass: true },
@@ -93,7 +91,6 @@ const LOGIN_ROWS: readonly LoginRow[] = [
   { name: 'A22 login without the session cookie: same-origin fetch metadata without Origin passes', headers: () => ({ 'sec-fetch-site': 'same-origin' }), pass: true },
   { name: 'A22 login without the session cookie: Origin wins over fetch metadata', headers: () => ({ origin: ORIGIN_EVIL, 'sec-fetch-site': 'same-origin' }), pass: false },
   { name: 'A22 login without the session cookie: a non-browser client sending neither header passes', headers: () => ({}), pass: true },
-  { name: 'A22 X1 login without the session cookie: the deprecated unauthenticatedRoutes no longer narrows the check', headers: () => ({ origin: ORIGIN_EVIL }), pass: false, config: NO_LISTED_ROUTES },
   { name: 'A22 login without the session cookie: the guard off leaves it unchecked', headers: () => ({ origin: ORIGIN_EVIL }), pass: true, config: CSRF_OFF },
 ];
 

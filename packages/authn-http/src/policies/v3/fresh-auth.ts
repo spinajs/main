@@ -1,4 +1,4 @@
-import { Autoinject, Container, NewInstance } from '@spinajs/di';
+import { Autoinject, Container, LazyInject, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request, Unauthorized } from '@spinajs/http';
@@ -18,8 +18,6 @@ import { authenticatedPrincipal, isSessionPrincipal } from './principal.js';
 
 /** The body field of an inline re-authentication on a FreshAuth route. */
 export const REAUTH_PASSWORD_FIELD = 'reauthPassword';
-
-export { PASSWORD_HARD_CAP };
 
 /**
  * Removes the inline re-authentication from the body and returns it. The route behind must not get the account password:
@@ -55,9 +53,9 @@ export async function reauthCredentials(container: IContainer, ctx: AuthnContext
 }
 
 /**
- * Fresh authentication for this request (A13): the session principal authenticated within `maxAgeSeconds` (default
+ * Fresh authentication for this request: the session principal authenticated within `maxAgeSeconds` (default
  * authn.freshAuth.maxAgeSeconds), or `password` re-authenticates its identity with purpose 'reauth', counted in the reauth
- * throttle (SR-20). 401 without a principal, or after a failed or throttled re-authentication (the A02 body, no retry
+ * throttle. 401 without a principal, or after a failed or throttled re-authentication (the login failure body, no retry
  * information); 403 for a per-request principal, an impersonation (never fresh) or a stale session without a password.
  * Under authn.freshAuth.requireMfa an identity enrolled in an MFA step gets 403 `fresh_mfa_required` first, unless it
  * answered a step within the same age.
@@ -131,7 +129,7 @@ const checkMaxAge = (maxAgeSeconds: number | undefined): void => {
 /**
  * Passes for a session principal (principal.authn.sessionHandle is set) whose authn.authenticatedAt is at most maxAgeSeconds old,
  * or after an inline re-authentication in the same request (body field `reauthPassword`) through
- * AuthnService.reauthenticate(session, credentials, ctx) with purpose 'reauth' (A13, SR-20). Undefined maxAgeSeconds means
+ * AuthnService.reauthenticate(session, credentials, ctx) with purpose 'reauth'. Undefined maxAgeSeconds means
  * authn.freshAuth.maxAgeSeconds. Any other principal fails. `@Policy(FreshAuth, 600)` passes 600 to the constructor.
  */
 @NewInstance()
@@ -142,10 +140,6 @@ export class FreshAuth extends BasePolicy {
   constructor(public readonly maxAgeSeconds?: number) {
     super();
     checkMaxAge(maxAgeSeconds);
-  }
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
@@ -168,12 +162,22 @@ export class FreshMfa extends BasePolicy {
     checkMaxAge(maxAgeSeconds);
   }
 
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const { authn } = ownSessionOf(clientOf(req));
     if (!isMfaFresh(authn, new Date(), this.maxAgeSeconds ?? this.DefaultMaxAgeSeconds)) throw freshMfaRequired();
+  }
+}
+
+/**
+ * FreshMfa for a caller enrolled in an MFA step, whatever authn.freshAuth.requireMfa says; an active session of an identity
+ * enrolled in none passes, since it could never meet FreshMfa. For a route that gives out a second factor or takes one away.
+ */
+export class FreshMfaIfEnrolled extends BasePolicy {
+  @LazyInject(FreshAuthCheck)
+  protected Check!: Promise<FreshAuthCheck>;
+
+  public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
+    const { session } = ownSessionOf(clientOf(req));
+    if (await (await this.Check).lacksRecentMfa(session.identity, session.facts, new Date())) throw freshMfaRequired();
   }
 }

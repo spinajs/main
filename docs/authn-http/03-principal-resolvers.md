@@ -68,7 +68,7 @@ DI.register(BlockedNetworkResolver).as(AuthnPrincipalResolver);
 ## Important behaviour
 
 - `null` stops resolution. A rejected token never falls through to the session or another credential.
-- The key and token resolvers resolve `AuthnService` per call, so apps that register no token or key strategy still boot.
+- The key and token resolvers inject `AuthnService` with `@LazyInject`, so apps that register no token or key strategy still boot.
 - A pending session gives `null` from `SessionPrincipalResolver`, but only when no earlier resolver answered: a pending session plus a valid bearer token gives the token's principal.
 - An impersonation session gives the target, with `authn.impersonator` set to the impersonator.
 - Resolver errors (a store that fails) reject `AuthnMiddleware.onBefore` and answer 500; the request never continues as anonymous.
@@ -85,8 +85,8 @@ DI.register(BlockedNetworkResolver).as(AuthnPrincipalResolver);
 const record = await tokenStore.find(credentials.token);
 return record ? principalFor(record) : null;
 
-// Do: verify through AuthnService
-const authn = await this.Container.resolve(AuthnService);
+// Do: verify through AuthnService, from a field `@LazyInject(AuthnService) protected Authn!: Promise<AuthnService>`
+const authn = await this.Authn;
 const result = await authn.authenticate(credentials, { ...ctx, purpose: 'request' });
 return result.status === 'success' ? authn.principalOf(result) : null;
 ```

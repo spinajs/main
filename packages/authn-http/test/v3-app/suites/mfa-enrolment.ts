@@ -1,11 +1,11 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
-import { IdentityStore, MfaEnrolmentService } from '@spinajs/authn/contracts';
+import { IdentityStore, MfaEnrolmentService, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines, rebuildServer } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
@@ -167,6 +167,19 @@ export function mfaEnrolmentRoutesSuite(): void {
         expectRefused(await c.recoveryCodes(), 403, 'fresh_auth_required');
         expect((await c.recoveryCodes({ reauthPassword: u.password })).status).to.eq(200);
       });
+    });
+
+    // http.trustProxy stays off, so req.ip is the address of the proxy here.
+    it('behind a proxy only authn trusts, a step-up is audited with the address of the client', async () => {
+      await h.dispose!();
+      await open({ authn: { http: { trustProxy: 1 } } });
+      const u = await user();
+      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const { recoveryCodes } = await enrolled(c);
+      h.events!.clear();
+      expect((await c.stepUp(recoveryCodes[0], 'recovery')).status).to.eq(200);
+      expect(h.events!.all().map((e) => [e.type, e.ip])).to.deep.eq([['mfa.verify', '203.0.113.7'], ['session.rotate', '203.0.113.7']]);
     });
 
     it('disables TOTP with the code of that request alone', async () => {

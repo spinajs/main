@@ -30,7 +30,6 @@ import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
-import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -156,7 +155,7 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnLoginController());
       Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
       Object.defineProperty(controller, 'Log', { value: { warn: () => undefined } });
-      Object.defineProperty(controller, 'ClearSiteData', { value: DEFAULT_LOGOUT_CLEAR_SITE_DATA });
+      Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
       return controller;
     }
 
@@ -555,7 +554,7 @@ describe('action hooks on the 3.0 routes', function () {
   describe('authn.request', () => {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
-      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer(values));
+      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer({ 'authn.token.headerName': 'x-api-key', ...values }));
       Object.assign(bindContainer(middleware, w.container), { Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;

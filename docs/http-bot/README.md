@@ -36,7 +36,7 @@ export default {
         { service: 'RecaptchaV2Verifier', name: 'recaptcha-v2', secret: process.env.RECAPTCHA_V2_SECRET, expectedHostnames: ['app.example.com'] },
       ],
       checks: {
-        // @spinajs/authn-http ships this check with enabled: false, verifier: 'recaptcha-v3', action: 'login'.
+        // @spinajs/authn-http ships this check switched off, with verifier: 'recaptcha-v3'; the action is its name, login.
         login: { enabled: true, fallback: 'recaptcha-v2' },
       },
     },

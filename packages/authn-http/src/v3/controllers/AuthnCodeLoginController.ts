@@ -8,7 +8,7 @@ import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
 import { ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
-import { codeRequestThrottled, invalidLogin } from '../../password/index.js';
+import { codeRequestThrottled, invalidLogin } from '../../password/fields.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';

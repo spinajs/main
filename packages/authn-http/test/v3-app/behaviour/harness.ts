@@ -33,6 +33,7 @@ import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource,
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
+import { MfaSatisfied, PendingMfaEnrolment } from '../../../src/policies/v3/mfa.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
 import { appOrigin, appPort, bind, bootApp, releaseHttpServer, startServer, stopApp, switchHooksOn, useFakes } from '../app.js';
 import type { AppFakes } from '../app.js';
@@ -56,10 +57,10 @@ export const SUPPORTED_CONFIG: readonly string[] = [
   'authn.freshAuth.maxAgeSeconds',
   'authn.impersonation',
   'authn.http.trustProxy',
-  'authn.http.csrf',
   'authn.token.maxTtlDays',
   'authn.token.agentMaxTtlMinutes',
   'http.cors',
+  'http.csrf',
 ];
 
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.
@@ -251,7 +252,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.AuthnImpersonationService, authn.AccountLinkService, LoginAnswers]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, LoginAnswers]) DI.uncache(type as Class<unknown>);
 }
 
 function freshFakes(): CaseFakes {
