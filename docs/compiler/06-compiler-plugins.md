@@ -172,7 +172,7 @@ Markers are still read from the packages the fixture's `package.json` allows.
 - A hook that throws gives one error per hook, [PLG011](diagnostics/PLG011.md). The build goes on and fails at the end.
 - `spinajs doctor` reports a plugin that cannot be loaded as an error and runs the other rules.
 - When two plugins collide or form a cycle, none of them runs. A compiler step in the collision does not run either, so its section is missing from the manifest until the error is fixed.
-- No `@spinajs` package ships a plugin: what the framework packages need is built into the compiler.
+- [`@spinajs/ai-tools`](../ai-tools/06-compiler-plugin.md) is the one `@spinajs` package that ships a plugin: it writes the manifest section `aiTools`. What the other framework packages need is built into the compiler.
 
 ## Best practices
 

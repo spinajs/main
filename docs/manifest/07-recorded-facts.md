@@ -87,7 +87,7 @@ An option is recorded only when the source states it as a literal. `mergeFragmen
 | Field | Says |
 |---|---|
 | `name` | The name an agent calls the tool by |
-| `target` | What the tool runs. `kind: 'route'` with `controller`, `handler` and `route`, the id of the route in `authz.entryPoints` (`GET /invoices/:id`). `kind: 'service'` with `className` and `member`. `kind: 'function'` with `export`, the name the function is exported under, when it is |
+| `target` | What the tool runs. `kind: 'route'` with `controller`, `handler` and `route`, the id of the route, `GET /invoices/:id`, as `routeKey` gives it. `kind: 'service'` with `className` and `member`. `kind: 'function'` with `export`, the name the function is exported under, when it is |
 | `effect` | `read` or `write` |
 | `origin` | `trusted` or `untrusted`: where the result of the tool comes from, as the mark states it. `untrusted` when the mark states none |
 | `access` | `{ permissions, resource?, domain? }`, where any one permission allows the call, or `{ public: reason }`. Absent when the mark states none |
@@ -95,9 +95,9 @@ An option is recorded only when the source states it as a literal. `mergeFragmen
 | `description`, `title` | The texts of the mark |
 | `source` | The place of the mark |
 
-No step of the compiler writes the section. A [compiler plugin](../compiler/06-compiler-plugins.md#sections) that declares `writes: ['aiTools']` does, so a fragment has it only when such a plugin ran and its package marks a tool. The manifest of any other app is unchanged, hash included. `mergeFragments` lists the tools of the dependencies first, then the app's. `manifest:diff` compares the section (see [AI tools](diff-and-ci.md#ai-tools)).
+No step of the compiler writes the section. A [compiler plugin](../compiler/06-compiler-plugins.md#sections) that declares `writes: ['aiTools']` does, so a fragment has it only when such a plugin ran and its package marks a tool. `@spinajs/ai-tools` ships that plugin, see [The compiler plugin](../ai-tools/06-compiler-plugin.md). The manifest of any other app is unchanged, hash included. `mergeFragments` lists the tools of the dependencies first, then the app's. `manifest:diff` compares the section (see [AI tools](diff-and-ci.md#ai-tools)).
 
-A tool is not an entry point of `authz` or `tenancy`. A check that starts at an entry point, such as the flow findings of `authz`, does not start at a service or function tool. A route tool is covered through its route.
+A tool is not an entry point of `authz` or `tenancy`. A check that starts at an entry point, such as the flow findings of `authz`, does not start at a service or function tool. A route tool is covered through its route when the manifest lists its controller in `controllers`: such a route is an entry point. A route of a controller in `controllerBases`, such as the opt-in `TenantsAdmin` of `@spinajs/tenancy-http`, is **not** an entry point, so a check of that kind does not cover a tool on it.
 
 ## Models (schema v2)
 

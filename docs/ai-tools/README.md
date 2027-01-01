@@ -1,6 +1,6 @@
 # `@spinajs/ai-tools`
 
-Declarations that say which operations of an app or package an AI agent may call as tools. Mark a route or a service method with `@AiTool`, a route of a controller you do not own with `aiToolForRoute`, declare a plain function with `defineAiTool`, and read them back. It holds only declarations: nothing in it calls a tool, checks an access rule or talks to a model.
+Declarations that say which operations of an app or package an AI agent may call as tools. Mark a route or a service method with `@AiTool`, a route of a controller you do not own with `aiToolForRoute`, declare a plain function with `defineAiTool`, and read them back. A mark only declares: nothing in the package calls a tool, checks an access rule or talks to a model.
 
 ## Install
 
@@ -17,6 +17,7 @@ npm install @spinajs/ai-tools
 | [Tool options](02-tool-options.md) | Describe a tool: text, effect, access, schemas and the origin of its result |
 | [Reading the marks](04-reading-the-marks.md) | Read the marks of one class, or of every marked class of the process |
 | [Function tools](05-function-tools.md) | Declare a plain function as a tool with `defineAiTool` |
+| [The compiler plugin](06-compiler-plugin.md) | Records the marks in the manifest section `aiTools`; needs `spinajs build` |
 
 ## Quick start
 

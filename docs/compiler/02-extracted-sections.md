@@ -29,7 +29,7 @@ Three rules hold for every section:
 | `sqlDialects` | `@SqlDialect(profile)` classes of ORM drivers |
 | `cacheModels` | `@Cacheable(options)` and `registerCacheable(Model, options)` of `@spinajs/cache-orm` |
 | `personalData` | `@DataSubject`, `@PersonalData` and `@PersonalData.Model` of `@spinajs/privacy`, see [Personal data](#personal-data) |
-| `aiTools` | Nothing the compiler recognises itself: a [compiler plugin](06-compiler-plugins.md#sections) that declares `writes: ['aiTools']` fills it |
+| `aiTools` | Nothing the compiler recognises itself: the [compiler plugin of `@spinajs/ai-tools`](../ai-tools/06-compiler-plugin.md) fills it from `@AiTool`, `aiToolForRoute` and `defineAiTool` |
 | `authz` | Access resources, permissions, entry points with their guards, and the [flow findings](authz-flow.md) |
 | `tenancy` | Tenant models, declared tenancy of entry points, and escapes, see [Tenancy](#tenancy) |
 | `classProperties` | Decorated properties of a package built without decorator metadata, see [Runtime types](04-runtime-types.md#builds-without-decorator-metadata) |

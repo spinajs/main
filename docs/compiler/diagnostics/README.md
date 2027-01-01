@@ -180,6 +180,16 @@ Codes marked **doctor** come from `spinajs doctor`, which reads `app.manifest.js
 | [PLG010](PLG010.md) | info | `spinajs build` | `@spinajs` markers of a package `spinajs.compilerPlugins` does not allow. |
 | [PLG011](PLG011.md) | error | `spinajs build` | A plugin hook that throws. |
 
+## AIT · AI tools
+
+Reported by the [compiler plugin](../../ai-tools/06-compiler-plugin.md) of `@spinajs/ai-tools`, in an app that has the package.
+
+| Code | Severity | Reported by | What it finds |
+| --- | --- | --- | --- |
+| [AIT100](AIT100.md) | error | `spinajs build` | An AI tool mark with an option the build cannot read. |
+| [AIT101](AIT101.md) | error | `spinajs build` | `aiToolForRoute` that names no route the build knows. |
+| [AIT102](AIT102.md) | error | `spinajs build` | An AI tool marked `effect: 'read'` on a `PUT`, `PATCH` or `DELETE` route. |
+
 ## CLI · Command line
 
 | Code | Severity | Reported by | What it finds |

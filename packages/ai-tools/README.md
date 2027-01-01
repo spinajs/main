@@ -7,5 +7,6 @@ Declarations that say which operations of an app or package an AI agent may call
 - `@AiTool`, `aiToolForRoute`, `fromArg`: mark a route or a method of a service as a tool.
 - `defineAiTool`: declare a plain function as a tool.
 - `aiToolMarksOf`, `AI_TOOL_TARGETS`: read the marks of a class, or find every marked class and function tool.
+- `@spinajs/ai-tools/compiler`: the compiler plugin that records the marks in the manifest during `spinajs build`.
 
 Full documentation: [`docs/ai-tools`](../../docs/ai-tools/README.md).
