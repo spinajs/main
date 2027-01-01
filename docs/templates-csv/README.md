@@ -16,6 +16,7 @@ It needs `@spinajs/templates` and a resolved `Configuration`, which a normal Spi
 | --- | --- |
 | [Rendering CSV](01-rendering-csv.md) | Turn fields and rows into a CSV string or file; rename columns, read nested values |
 | [CSV format options](02-csv-format-options.md) | Set the delimiter, line ending, header, BOM and cell formatters of every render |
+| [Tabular export](04-tabular-export.md) | Stream many rows to a file or a reply, with formulas escaped |
 | [Extending the renderer](03-csv-renderer-service.md) | Write a subclass for TSV, mask rows before an export, or replace the `.csv` renderer |
 | [Recipes](recipes/README.md) | Step-by-step guides: a query result as a CSV download, exports that open in Excel |
 
@@ -52,7 +53,7 @@ void exportOrders([{ id: 1, customer: 'ACME', total: 120.5 }]).then((csv) => con
 
 ## Not in this package
 
-It does not read template files. It does not stream to the caller: the whole CSV is built in memory and returned as one string, or written to a file in one go.
+It does not read template files. A render through `Templates` does not stream: the whole CSV is built in memory and returned as one string, or written to a file in one go. [Tabular export](04-tabular-export.md) streams.
 
 ## Extension points at a glance
 
@@ -61,6 +62,7 @@ It does not read template files. It does not stream to the caller: the whole CSV
 | The `.csv` / `csv` renderer | `TemplateRenderer` (and `Csv`), singleton, registered by `@Injectable(TemplateRenderer)` when the package is imported | `Csv` | [Extending the renderer](03-csv-renderer-service.md#replace-the-csv-renderer) |
 | Another delimited format | Your `Csv` subclass under `TemplateRenderer`, own `Type` and `Extension` | none | [Extending the renderer](03-csv-renderer-service.md#add-a-tsv-renderer) |
 | Row pre-processing | `Csv.render()` override in a subclass | rows passed as given | [Extending the renderer](03-csv-renderer-service.md#mask-personal-data-before-every-export) |
+| The `text/csv` tabular renderer | `TabularRenderer` (and `CsvTabularRenderer`), singleton, registered by `@Injectable(TabularRenderer)` when the package is imported | `CsvTabularRenderer` | [Tabular export](04-tabular-export.md) |
 | Format options | `Csv.Options`, read from `templates.csv` on every render | json2csv defaults | [CSV format options](02-csv-format-options.md) |
 | Cell and header formatting | `templates.csv.formatters`, `templates.csv.transforms` | json2csv formatters | [CSV format options](02-csv-format-options.md#formatters-and-transforms) |
 
