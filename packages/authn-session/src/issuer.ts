@@ -267,7 +267,6 @@ export class DefaultSessionIssuer extends SessionIssuer {
     return this.Store.deleteByExternalKey(externalKeyOf(provider, sid));
   }
 
-  /** Ends every session bound to tenant `tenant` (a deleted tenant's); answers how many live ones it ended. */
   public async revokeTenant(tenant: string): Promise<number> {
     if (typeof tenant !== 'string' || !TENANT_ID.test(tenant)) {
       throw new InvalidArgument(`authn-session: ${JSON.stringify(tenant)} is not a tenant id; the sessions bound across all tenants are not revoked by tenant`);

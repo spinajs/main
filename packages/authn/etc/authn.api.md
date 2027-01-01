@@ -1296,6 +1296,12 @@ export declare abstract class SessionIssuer {
     }): Promise<readonly ListedSession[]>;
     /** Ends every session issued from `provider` with IdP session id `sid` (AuthnFacts.external); returns the count. */
     abstract revokeByExternal(provider: string, sid: string): Promise<number>;
+    /**
+     * For the deletion of a tenant: ends every session bound to it, also outside the tenant scope of the call, and returns the count.
+     * InvalidArgument for '*' or anything else that is no tenant id. An issuer that binds no session to a tenant rejects, which stops
+     * the deletion; an answer of 0 says that none is left.
+     */
+    abstract revokeTenant(tenant: string): Promise<number>;
 }
 ```
 

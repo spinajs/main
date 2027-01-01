@@ -1,4 +1,4 @@
-import { DefaultSessionIssuer } from '@spinajs/authn-session';
+import { SessionIssuer } from '@spinajs/authn/contracts';
 import { DI, Injectable } from '@spinajs/di';
 
 import { TenantDataPart, assertDeletingTenant } from './lifecycle.js';
@@ -22,7 +22,7 @@ export class TenantSessionsPart extends TenantDataPart {
 
   public override async sweep(context: TenantDataPartContext): Promise<number> {
     assertDeletingTenant(context, 'the sessions');
-    const issuer = await DI.resolve(DefaultSessionIssuer);
+    const issuer = await DI.resolve(SessionIssuer);
     return issuer.revokeTenant(context.tenant.id);
   }
 }

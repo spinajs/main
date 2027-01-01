@@ -92,6 +92,9 @@ class MemoryIssuer extends SessionIssuer {
     this.rows = this.rows.filter((r) => !(r.facts.external?.provider === provider && r.facts.external.sid === sid));
     return before - this.rows.length;
   }
+  async revokeTenant(): Promise<never> {
+    throw new Error('not implemented: MemoryIssuer.revokeTenant');
+  }
   impersonate(h: SessionHandle, actor: IdentityRef, target: IdentityRef): void {
     const r = this.rows.find((x) => x.id === h.id)!;
     r.impersonator = actor;
@@ -191,6 +194,7 @@ describe('session issuer contract', () => {
         { name: 'revokeHandle', modifiers: ['abstract'], optional: false, params: ['subject', 'handle'] },
         { name: 'list', modifiers: ['abstract'], optional: false, params: ['subject', 'opts'] },
         { name: 'revokeByExternal', modifiers: ['abstract'], optional: false, params: ['provider', 'sid'] },
+        { name: 'revokeTenant', modifiers: ['abstract'], optional: false, params: ['tenant'] },
       ]);
     });
 
@@ -254,6 +258,8 @@ describe('session issuer contract', () => {
       same<ReturnType<SessionIssuer['revokeHandle']>, Promise<boolean>>(true);
       same<Parameters<SessionIssuer['list']>, [IdentityRef, { current?: SessionHandle }?]>(true);
       same<ReturnType<SessionIssuer['list']>, Promise<readonly Listed[]>>(true);
+      same<Parameters<SessionIssuer['revokeTenant']>, [string]>(true);
+      same<ReturnType<SessionIssuer['revokeTenant']>, Promise<number>>(true);
     });
 
     it('wrong shapes do not compile', () => {

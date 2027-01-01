@@ -1,8 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
+import { SessionIssuer } from '@spinajs/authn/contracts';
 import { DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
 import { DI } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -19,6 +20,13 @@ const failureOf = (work: Promise<unknown>): Promise<unknown> =>
     () => undefined,
     (err: unknown) => err,
   );
+
+/** A session issuer that binds no session to a tenant. */
+class UnboundSessions extends DefaultSessionIssuer {
+  public override revokeTenant(): Promise<number> {
+    return Promise.reject(new NotSupported('no tenants here'));
+  }
+}
 
 describe('the sessions part of a deletion', function () {
   this.timeout(30_000);
@@ -84,6 +92,19 @@ describe('the sessions part of a deletion', function () {
       expect(refused).to.be.instanceOf(InvalidOperation);
     }
     expect(await issuer.restore(inAcme.id)).to.not.equal(null);
+  });
+
+  it('asks the registered issuer, and stops the deletion at this part when it cannot end the sessions of a tenant', async () => {
+    DI.register(UnboundSessions).as(SessionIssuer);
+    DI.uncache(SessionIssuer);
+    try {
+      const deleting = context('acme', 'deleting');
+      expect(await failureOf(runInTenant('acme', () => new TenantSessionsPart().purge(deleting)))).to.be.instanceOf(NotSupported);
+      expect(await failureOf(runInTenant('acme', () => sweepTenantPart(new TenantSessionsPart(), deleting)))).to.be.instanceOf(NotSupported);
+    } finally {
+      DI.unregister(UnboundSessions);
+      DI.uncache(SessionIssuer);
+    }
   });
 
   it('stops the deletion at this part when the store fails to end the sessions', async () => {

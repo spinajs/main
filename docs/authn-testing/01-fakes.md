@@ -83,6 +83,7 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 - `restore()` looks a row up by the SHA-256 of the id only; an id equal to a stored key restores nothing.
 - `elevate()` refuses an active session; `set()` refuses the reserved keys `Subject`, `Impersonator`, `State` and `authn:facts`.
 - `revoke()` answers `true` only for the call that removed the row.
+- `revokeTenant()` rejects with `NotSupported`: the fake binds no session to a tenant. Use `DefaultSessionIssuer` with `MemorySessionStore` in a test of a tenant deletion.
 
 ### `FakeMfaStep` and `EnrolledMfaPolicy`
 
