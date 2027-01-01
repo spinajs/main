@@ -18,7 +18,7 @@ const { combine } = fixtureDsl;
 
 const merged = mergeFixtures(BEHAVIOUR_FIXTURES);
 const OWN_RULES = ['B10', 'B20', 'B21', 'B23', 'B24', 'B25', 'B28', 'B30', 'B41', 'B47', 'B48'] as const;
-const FILLED = ['B02.http', 'B07.token', 'B09.orm', 'B09.http', 'B09.queue', 'B09.configuration', 'B09.socket', 'B09.email', 'B17.http', 'B17.users', 'B27.store', 'B27.queue', 'B37.token'];
+const FILLED = ['B02.http', 'B07.token', 'B09.orm', 'B09.http', 'B09.queue', 'B09.configuration', 'B09.socket', 'B09.email', 'B17.http', 'B17.users', 'B27.store', 'B37.token'];
 const lanePart = (selector: string) => {
   const [id, name] = selector.split('.');
   return merged.get(id as never)?.parts.find((p) => p.name === name);
@@ -137,7 +137,6 @@ describe('lane fixtures', () => {
             queue: {
               emit: async (job) => (record('emit', job), { job }),
               handle: async (m: QueueMessage) => (record('handle', m.job), { principal: current(), decisions: [] }),
-              peer: async () => assert.fail('no peer'),
             },
           };
           return { authz, kit, audit: kit.audit, domains: { service: () => authz, names: () => [], dispose: async () => undefined }, lane, dispose: async () => undefined };
@@ -290,7 +289,6 @@ describe('lane fixtures', () => {
       const queue: LaneHandles['queue'] = {
         emit: async (job) => ({ job, Initiator: { type: 'user', id: 'alice', ceiling: { permissions: ['file:read'] } } }),
         handle: async (m) => (handledMessages.push(m), { principal: alice, decisions: [{ allowed: true, permission: 'file:read', resource: { type: 'file' }, principal: alice, residual: TRUE, fields: { read: [], write: [] }, roles: {}, domain: 'root' }] }),
-        peer: async () => assert.fail('no peer'),
       };
       const c = ctx({ queue });
       await run([emitted('m', 'export', { type: 'user', id: 'alice', ceiling: { permissions: ['file:read'] } }), handled('m', { principal: alice, decisions: [{ allowed: true }] })], c);

@@ -105,7 +105,7 @@ The full text of each rule is in `BEHAVIOUR_RULES`. Parts marked *(no cases)* ar
 | B24 | Token principals, scopes, agent tokens; role switch sets `ceiling.roles`. | `token`, `roleSwitch` |
 | B25 | `GET /user/access` and the auth flows that return the same object. | `http`, `rbac`, `authn` |
 | B26 | Impersonation needs a strict superset (`covers`); the `AdminGuard` rules. | `core`, `abac`, `guard`, `http`, `impersonation` |
-| B27 | Store writes bump `authz_version` and publish `AuthzChange`; caches drop. | `bus`, `domains`, `cache`, `store`, `events`, `queue`, `policyEvents` |
+| B27 | Store writes bump `authz_version` and publish `AuthzChange`; caches drop. | `bus`, `domains`, `cache`, `store`, `events`, `policyEvents` |
 | B28 | authz-fs modes `off`, `enforce`, `audit`. | `fs` |
 | B29 | Domain model lists merge with the parent's; disposing a domain. | `host`, `fs` |
 | B30 | Queue initiators; handlers run as initiator, system or unattended; job status visibility. | `queue`, `status` |
