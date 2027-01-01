@@ -14,6 +14,7 @@ import { authz, AuthzService, runWithPrincipal, SYSTEM } from '@spinajs/authz';
 import { normalizeFileEntryOptions } from './file.js';
 import { DbConfigWatcher } from './watcher.js';
 import { ConfiguratioDbSource } from './source.js';
+import { fileWins } from './file-wins.js';
 import { SHARED_SCOPE, isBranchRow, wellScoped } from './branch-rows.js';
 
 /**
@@ -297,8 +298,9 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
 
       const stored = await this.sharedRow(v.path);
       // the source skips rows an admin un-exposed, so their value must not reach the config here either
-      if (!stored || stored.Exposed) {
-        DI.get(Configuration)!.set(v.path, stored?.Value ?? v.options.defaultValue);
+      const configuration = DI.get(Configuration)!;
+      if ((!stored || stored.Exposed) && !fileWins(configuration, v.path)) {
+        configuration.set(v.path, stored?.Value ?? v.options.defaultValue);
       }
     } catch (err) {
       InternalLogger.error({ error: err, path: v.path }, 'Failed to sync exposed config option ${path} with db', LOG_CHANNEL);
@@ -345,7 +347,8 @@ export class DbConfigSourceBotstrapper extends Bootstrapper {
         if (watching?.() === false) {
           break;
         }
-        this.applyWatched(cService, row);
+        // Not logged: the source warns about such a row at every load.
+        if (!fileWins(cService, row.Slug)) this.applyWatched(cService, row);
       }
     } catch (err) {
       InternalLogger.error({ error: err }, 'Failed to refresh watched config values from db', LOG_CHANNEL);

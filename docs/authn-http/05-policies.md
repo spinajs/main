@@ -1,6 +1,6 @@
 # Policies
 
-The package ships `@spinajs/http` policies that guard a controller or a route by the state of authentication: an authenticated caller, a fresh login, a passed second factor, no session, no per-request credential, no impersonation. Attach them with `@Policy`. They read `req.storage.AuthnPrincipal` and `req.storage.AuthnSession`, which [`AuthnMiddleware`](01-request-authentication.md) wrote.
+The package ships `@spinajs/http` policies that guard a controller or a route by the state of authentication: an authenticated caller, a fresh login, a passed or recent second factor, no session, no per-request credential, no impersonation. Attach them with `@Policy`. They read `req.storage.AuthnPrincipal` and `req.storage.AuthnSession`, which [`AuthnMiddleware`](01-request-authentication.md) wrote.
 
 They decide **who** may call, not **what** the caller may do. Permissions belong to [`@spinajs/authz-http`](../authz-http/README.md).
 
@@ -16,6 +16,7 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 | --- | --- | --- | --- |
 | `@Policy(Authenticated)` | class or method | | 401 `unauthenticated` unless `req.storage.AuthnPrincipal` is set and `authenticated: true`. A pending (pre-MFA) session has no principal and fails. |
 | `@Policy(FreshAuth, maxAgeSeconds?)` | class or method | `maxAgeSeconds`: integer `>= 1`; default `authn.freshAuth.maxAgeSeconds`, read when the policy runs | Passes a session principal that logged in within `maxAgeSeconds`, or one that sends its password in the body field `reauthPassword`. See [Fresh authentication](#fresh-authentication). |
+| `@Policy(FreshMfa, maxAgeSeconds?)` | class or method | as for `FreshAuth` | Passes a session principal whose second factor was verified within `maxAgeSeconds`; otherwise 403 `fresh_mfa_required`. See [A recent second factor](#a-recent-second-factor). |
 | `@Policy(MfaSatisfied)` | class or method | | 401 without a principal. Passes when `principal.authn.assurance` is `aal2`, or the MFA policy (`authn.mfa.policy.service`) requires no step for the principal. Otherwise 403 `mfa_required`. |
 | `@Policy(NoSession)` | class or method | | 403 `session_exists` when the request restored any session, active or pending. |
 | `@Policy(NotLoggedPolicy)` | class or method | | 403 `already_authenticated` when a principal exists. A pending session passes, so a half-finished login can start over. |
@@ -31,32 +32,51 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 1. No authenticated principal: 401 `unauthenticated`.
 2. A principal that is not a session principal, or no active session: 403 `session_required`.
 3. An impersonation: 403 `impersonating`. Impersonation is never fresh.
-4. `principal.authn.authenticatedAt` within `maxAgeSeconds`: passes; `assertFreshAuth` returns `null`.
-5. No password (missing or empty): 403 `fresh_auth_required`.
-6. The password re-authenticates the session's identity with purpose `'reauth'`, counted in the `reauth` throttle. The login is the email from `IdentityStore.display(identity)`. A password over 1024 characters, an identity without an email, a wrong password or a throttled attempt: 401 with the [login failure body](17-answers-and-response-extensions.md#the-shared-401-body), without `Retry-After`.
-7. Success: passes; `assertFreshAuth` returns the verified credentials.
+4. With `authn.freshAuth.requireMfa` on, an identity enrolled in an MFA step whose last [second factor](#a-recent-second-factor) is older than `maxAgeSeconds`: 403 `fresh_mfa_required`. No password is verified.
+5. `principal.authn.authenticatedAt` within `maxAgeSeconds`: passes; `assertFreshAuth` returns `null`.
+6. No password (missing or empty): 403 `fresh_auth_required`.
+7. The password re-authenticates the session's identity with purpose `'reauth'`, counted in the `reauth` throttle. The login is the email from `IdentityStore.display(identity)`. A password over 1024 characters, an identity without an email, a wrong password or a throttled attempt: 401 with the [login failure body](17-answers-and-response-extensions.md#the-shared-401-body), without `Retry-After`.
+8. Success: passes; `assertFreshAuth` returns the verified credentials.
 
 `FreshAuth` takes the password with `takeReauthPassword(req)`: it removes `reauthPassword` from a plain-object `req.body` and drops `req.rawBody` before the route runs, so the password never reaches the action, a model or a request log.
 
-With a `maxAgeSeconds` stricter than `authn.freshAuth.maxAgeSeconds`, the password is verified through `AuthnService.reauthenticate()`; otherwise through `FreshAuthCheck.check()` of `@spinajs/authn`.
+`maxAgeSeconds` decides for the login and for the second factor. The password is verified through `AuthnService.reauthenticate()` of `@spinajs/authn`.
 
-An inline `reauthPassword` counts for that request only. [`POST /auth/reauth`](08-login-logout-and-mfa-routes.md#post-authreauth) refreshes the session's `authenticatedAt` instead, so the following requests pass step 4.
+An inline `reauthPassword` counts for that request only. [`POST /auth/reauth`](08-login-logout-and-mfa-routes.md#post-authreauth) refreshes the session's `authenticatedAt` instead, so the following requests pass step 5.
+
+The error code tells the client which dialog to show:
+
+| 403 | Ask for | Then |
+| --- | --- | --- |
+| `fresh_auth_required` | the password | retry with `reauthPassword`, or call `POST /auth/reauth` and retry |
+| `fresh_mfa_required` | the second factor | send it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retry |
+
+A session that is stale in both ways hears `fresh_mfa_required` first and `fresh_auth_required` on the retry. Every route of this package and of `@spinajs/users-http` that lists `fresh_auth_required` answers `fresh_mfa_required` too when the key is on, except `POST /user/mfa/disable`, which takes a code itself. `PATCH /user/password` verifies the old password and asks for neither.
+
+Six routes ask an enrolled user for the recent second factor with the key off as well: `POST /user/mfa`, `POST /user/mfa/confirm`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` ([Another second factor for an enrolled identity](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)). So does `PATCH /users/:uuid` of `@spinajs/users-http` for the caller's [own new `Email`](../users-http/06-user-administration.md#update-patch-usersuuid).
+
+### A recent second factor
+
+`FreshMfa` refuses the same callers as steps 1 to 3 above, then tests `principal.authn.mfaAt` with [`isMfaFresh`](../authn/09-fresh-authentication.md#a-recent-second-factor). It reads no code from the request. On 403 `fresh_mfa_required` the client asks for the second factor, sends it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries.
+
+`MfaSatisfied` asks whether a second factor was ever passed in this session or whether the policy requires none, `FreshMfa` whether one was passed a moment ago. A passkey login that verified the user counts for both. A strategy that reports `aal2` without the time of the second factor passes `MfaSatisfied`, and `FreshMfa` asks for a step.
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`. |
+| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. Needs an entry in `authn.mfa.steps`. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
 
-Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
+The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `Authenticated`, `NoSession`, `MfaSatisfied`, `NotLoggedPolicy`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` | resolved by class from `@Policy`, default lifetime | the exported classes | | Subclass and `DI.register(Mine).as(Authenticated)` before `Controllers` resolves. |
-| `FreshAuth` | `@NewInstance()`: one instance per route | the exported class | | As above. |
+| `FreshAuth`, `FreshMfa` | `@NewInstance()`: one instance per route | the exported classes | | As above. |
 | `MfaPolicy` | named registration read from `authn.mfa.policy.service` | `DefaultMfaPolicy` from `@spinajs/authn` | your own | See [`@spinajs/authn`: MFA](../authn/04-mfa-policy-and-steps.md). |
 | `FreshAuthCheck`, `AuthnService`, `IdentityStore` | resolved per call by `assertFreshAuth` | from `@spinajs/authn` and `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
 
@@ -66,7 +86,8 @@ Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.
-- `FreshAuth` validates `maxAgeSeconds` in its constructor: a value that is not an integer `>= 1` fails at route registration.
+- **`FreshMfa` tests the factor the identity is enrolled in.** A passkey login that verified the user passes too. A first enrolment needs a recent login or the password. [Force the enrolment](../authn/recipes/03-require-a-second-factor.md), so that the owner enrols at the next login.
+- `FreshAuth` and `FreshMfa` validate `maxAgeSeconds` in the constructor: a value that is not an integer `>= 1` fails at route registration.
 
 ## Best practices
 

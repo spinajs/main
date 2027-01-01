@@ -321,6 +321,8 @@ The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` whe
 - **The cap is yours to check.** `ExportResponse` does not count rows. Count them in the handler and refuse more than `exported.maxRows`, as above, before you return the reply.
 - **Accept JSON too.** An error is JSON, so a client that accepts only `text/csv` gets 406 in place of the 400, 401 or 403. Send `Accept: text/csv, application/json;q=0.5`.
 - **Rows are read after the handler returned,** in the async context in which the `ExportResponse` was built: the principal and the tenant of the handler, also inside `runAs()` or `runInTenant()`. Build the reply inside the handler. One built later, outside that context, reads with the rights of that later code.
+- **Field filters apply.** `@Access(..., { fields: 'filter' })` of `@spinajs/authz-http` removes the fields the caller may not read from each row before a column reads it. The column stays in the file with its heading, and its cells are empty. A `value` function gets the filtered row, as JSON has it: a hidden field is `undefined`, a date is an ISO string.
+- **A middleware of your own** that changes `ctx.response.data` does not change a file: `data` of an `ExportResponse` is `null`. Call `ctx.response.mapRows((row) => ...)` when the reply is an `ExportResponse`.
 - **Not inside a transaction.** A transaction that the handler opened has ended when the rows are read. Rows that change during an export can be missing or appear twice.
 - **Failures.** When the first row cannot be read, the client gets the ordinary error reply. After that the connection is closed, so the client sees a failed download and not a short file.
 - **A cancelled download** stops the reading and closes the iterator of `rows`, so a generator runs its `finally` block. It is not logged as an error.
@@ -328,6 +330,7 @@ The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` whe
 - **`@Deadline`** sends no 504 once `ExportResponse` reads the first row; it only aborts the signal.
 - **`HEAD`** reads every row and sends only the headers.
 - **No `@ResponseCache`** of `@spinajs/cache-http` on a route that exports. A reply from that cache can lack `Vary: Accept`, and the scopes `tenant` and `shared` refuse the route at start.
+- **API documents.** `@spinajs/http-swagger` documents the export types, the 406 and the 400 [by itself](../http-swagger/02-documenting-routes.md#paged-lists-and-exports). With a return type such as the union above, name the rows with `@returns {OrderRow[]}`.
 - **The file name.** `filename` has no extension; the renderer adds it. Quotes, slashes and control characters become `_`. A name with other than Latin-1 letters is also sent as `filename*`.
 - **`Vary: Accept`** is on every reply from the moment the arguments are read, so a cache does not hand the JSON to a client that asked for a file. A 401 or 403 of a policy comes earlier and lacks it.
 

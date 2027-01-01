@@ -29,13 +29,15 @@ Boot fails when:
 | `throttleKeys(credentials, ctx)` | The keys this attempt counts against. A per-request strategy derives them from the credential's stable id (a token id, a key id), never from the raw secret |
 | `verify(credentials, ctx)` | Returns a `StrategyOutcome`. It must take the same time for an unknown account as for a known one |
 
-`StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes?, tenant? }`:
+`StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes?, assurance?, mfaAt?, tenant? }`:
 
 - exactly one of `identity` (an `IdentityRef`) and `external` (an `ExternalSubject` the core links to an identity);
-- `method` becomes `AuthnFacts.method`. `DefaultMfaPolicy` asks for MFA only when it is `password`;
+- `method` becomes `AuthnFacts.method`. `DefaultMfaPolicy` asks for MFA only when `authn.mfa.policy.methods` lists it (`password` by default). When an MFA step checks the same factor, `method` must equal the `name` of that step: [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login) is recognised by it, whatever the strategy is called;
 - `ceiling` narrows what the principal may do (a token's roles or scope);
 - `delegation` makes the principal act on behalf of another identity (agent tokens);
 - `attributes` reach `Principal.attributes`. Set only keys your strategy owns, from server-side records or validated claims.
+- `assurance` is `aal1` unless given. Report `aal2` only for a credential that is two factors on its own, such as a passkey with user verification;
+- `mfaAt` is the time of a second factor this verification saw itself. An interactive login stores it, and [`isMfaFresh`](09-fresh-authentication.md#a-recent-second-factor) tests it. Leave it out when another party checked the factor. A value that is not a valid `Date` counts as a broken strategy.
 - `tenant` binds a per-request credential to a tenant (a tenant id, `'*'` across all tenants): it becomes `AuthnFacts.tenant`, which `@spinajs/tenancy-http` compares with the admitted tenant. Set it only from a server-side record. An interactive login ignores it: its session is bound by the issuer. A `tenant` that is not a non-empty string counts as a broken strategy.
 
 A `reason` must be one of `invalid_credentials`, `unsupported_credentials`, `expired`, `revoked`, `not_linked`, `throttled`. Any other shape counts as a broken strategy and fails the attempt.
@@ -50,6 +52,17 @@ A strategy answers `throttled` only when it is short of capacity (the local stra
 | `linkingFor(external)` | `ExternalLinkingStrategy` | The provider's own linking switches. See [Account linking](10-account-linking.md#linking-at-login) |
 
 `isCredentialSelector(value)` tells whether an object has an `accepts` function.
+
+### Credentials that work once
+
+A socket is checked again while it is open, with the credential of its handshake. A strategy whose credential works once (it claims a nonce) would refuse that second look, so the caller says when the credential was accepted, in `ctx.acceptedAt`:
+
+| `ctx.acceptedAt` | The strategy |
+| --- | --- |
+| absent: a first use | judges everything at `ctx.now` and claims the nonce |
+| set: a re-check | judges the credential's own times (`iat`, `exp`, `created`) at `ctx.acceptedAt`, claims nothing, and still checks the signature, and the key and its revocation at `ctx.now` |
+
+`acceptedAt` turns replay protection off. Set it only in server code that accepted this very credential and kept the instant, as `AuthnCredentialSource` of [`@spinajs/http-socket`](../http-socket/09-revalidation.md#credentials-that-work-once) does; never fill it from a request. A strategy whose credential may be presented many times, such as `token` or `jwt`, ignores it.
 
 ## Shipped strategies
 

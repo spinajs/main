@@ -16,7 +16,7 @@ Mail a 6-digit one-time code to the account's verified address and accept it in 
 
 ## Steps
 
-1. List the strategy and the step, and keep `local` for passwords. A code login asks for no second factor: `authn.mfa.policy.methods` defaults to `['password']`. To ask for one, set it to `['password', 'email-code']`.
+1. List the strategy and the step, and keep `local` for passwords. A code login asks for no second factor: `authn.mfa.policy.methods` defaults to `['password']`. To ask for another factor, set it to `['password', 'email-code']` and list a step next to `email-code`, such as TOTP: the mailed code is not its own second factor, and a user with no other step signs in with the password.
 
 ```ts
 // config/authn.ts in your app
@@ -118,7 +118,7 @@ sequenceDiagram
 
 - A request holds no code. The code is issued when the mail is delivered, from the queue or inline, and a new code replaces the older one.
 - Each code works once and allows five verifies, right or wrong. Every verify spends the same six `SecretStore` redeems, so its time says nothing about the account.
-- Requests count in the `reset` throttle flow under `code:<login>` keys, so a mailbox cannot be flooded. A code login counts in its own `login` account key and does not touch the password backoff.
+- Login code requests count in the `reset` throttle flow under `code:<login>` keys, so a mailbox cannot be flooded. Second-factor codes count in the `mfa` flow with the wrong codes, and a right code clears the count. A code login counts in its own `login` account key and does not touch the password backoff.
 - A code login is `aal1`, a single factor like a password.
 
 See [Email codes](../15-email-codes.md) and [Code routes](../../authn-http/22-code-routes.md).

@@ -81,6 +81,11 @@ export abstract class Configuration extends AsyncService {
    */
   public abstract merge(path: string[] | string, value: unknown): void;
 
+  /** Whether a config file of the application sets `path`, also when a later source, `set()` or `merge()` replaced the value. */
+  public isSetByFile(_path: string[] | string): boolean {
+    return false;
+  }
+
   /** Whether a read of `path` can answer differently in a configuration branch. */
   public isBranched(_path: string[] | string): boolean {
     return false;

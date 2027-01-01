@@ -246,9 +246,8 @@ export class DefaultKeyRegistry extends KeyRegistry {
       await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, reason: 'duplicate' });
       return { ok: false, code: 'duplicate' };
     }
-    const stored = (await this.store.get(kid)) ?? key;
-    await this.publish(ctx, { type: 'key.register', outcome: 'success', identity: owner, ...(createdBy ? { actor: createdBy } : {}), data: { kid, thumbprint: stored.thumbprint, alg: stored.alg } });
-    return { ok: true, key: stored };
+    await this.publish(ctx, { type: 'key.register', outcome: 'success', identity: owner, ...(createdBy ? { actor: createdBy } : {}), data: { kid, thumbprint: key.thumbprint, alg: key.alg } });
+    return { ok: true, key };
   }
 
   async list(owner: IdentityRef): Promise<readonly KeyRecord[]> {

@@ -92,6 +92,9 @@ export function swaggerAccess(controller: object, method: AccessKey): SwaggerAcc
 
 const code = (s: string) => `\`${s}\``;
 
+/** Starts the paragraph `accessLine()` adds to an operation description; the anonymous document drops it by this. */
+export const ACCESS_LINE_PREFIX = '**Access:** requires ';
+
 /** E.g. ``**Access:** requires `a:read` or `a:list` on `user` (path `uuid`)``. */
 export function accessLine(access: SwaggerAccess): string {
   const r = access['x-authz-resource'];
@@ -99,7 +102,7 @@ export function accessLine(access: SwaggerAccess): string {
   const on = r.type ? ` on ${code(r.type)}${where ? ` (${where})` : ''}` : where ? ` on ${where}` : '';
   const narrowed = access['x-authz-controller-permission'];
   return (
-    `**Access:** requires ${access['x-authz-permission'].map(code).join(' or ')}${on}` +
+    `${ACCESS_LINE_PREFIX}${access['x-authz-permission'].map(code).join(' or ')}${on}` +
     (narrowed ? `, and the controller requires ${narrowed.map(code).join(' or ')}` : '') +
     (access['x-authz-anonymous'] ? ' (anonymous allowed)' : '')
   );

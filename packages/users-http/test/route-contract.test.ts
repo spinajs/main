@@ -6,6 +6,7 @@ import { Configuration } from '@spinajs/configuration';
 import { DataValidator } from '@spinajs/validation';
 
 import { CreateUserDto, UpdateUserDto } from '../src/admin/controllers/Users/Users.js';
+import { ReauthPasswordDto } from '../src/dto/reauth-password-dto.js';
 
 import { TestConfiguration } from './admin-common.js';
 import { ownedCache } from './support/owned-cache.js';
@@ -52,6 +53,12 @@ describe('Admin route contract', function () {
       // Metadata used to be merged here from arbitrary request keys, which is
       // how a caller could write `user:pwd_reset:token` or a `*` glob.
       expect(() => validator.validate(new UpdateUserDto({ Metadata: { 'user:pwd_reset:token': 'x' } } as any))).to.throw();
+    });
+
+    it('takes a delete, deactivate or session-end body without reauthPassword and with other keys', () => {
+      expect(() => validator.validate(new ReauthPasswordDto({}))).to.not.throw();
+      expect(() => validator.validate(new ReauthPasswordDto({ reauthPassword: 'x', reason: 'left the team' } as Partial<ReauthPasswordDto>))).to.not.throw();
+      expect(() => validator.validate(new ReauthPasswordDto({ reauthPassword: { a: 1 } } as unknown as Partial<ReauthPasswordDto>))).to.throw();
     });
 
     it('still requires the full set of fields on creation', () => {

@@ -49,14 +49,19 @@ export async function validateIdToken(token: string, jwks: OidcJwks, r: IdTokenR
   };
   if (!COMPACT.test(token)) refuse('not a signed compact JWS');
 
-  const header = decodeProtectedHeader(token) as Record<string, unknown>;
+  let header: Record<string, unknown>;
+  try {
+    header = decodeProtectedHeader(token);
+  } catch {
+    return refuse('header');
+  }
   const alg = header.alg;
   if (typeof alg !== 'string' || !(r.algorithms as readonly string[]).includes(alg)) refuse('algorithm not allowed');
   if (header.crit !== undefined) refuse('crit header');
   if (header.kid !== undefined && typeof header.kid !== 'string') refuse('kid');
 
   const key = await jwks.key({ alg: alg as string, ...(header.kid !== undefined ? { kid: header.kid as string } : {}) }, r.now.getTime());
-  const { payload } = await compactVerify(token, key, { algorithms: [alg as string] });
+  const { payload } = await compactVerify(token, key, { algorithms: [alg as string] }).catch(() => refuse('signature'));
 
   let claims: unknown;
   try {

@@ -7,6 +7,7 @@ import { Configuration } from '@spinajs/configuration';
 import { Controllers, HttpServer } from '@spinajs/http';
 import { FsBootstrapper, fsService } from '@spinajs/fs';
 import { TestConfiguration, req } from './common.js';
+import { SIGNED_IN } from './support/test-principal.js';
 import '../src/index.js';
 
 /**
@@ -44,7 +45,7 @@ describe('Swagger document of routes without @produces', function () {
     await DI.resolve(Controllers);
     await (await DI.resolve<HttpServer>(HttpServer)).start();
 
-    const result = await req().get('docs/swagger.json').set('Accept', 'application/json').send();
+    const result = await req().get('docs/swagger.json').set('Accept', 'application/json').set(SIGNED_IN, 'u1').send();
     doc = lf(withoutProduces(JSON.parse(result.text)));
   });
 

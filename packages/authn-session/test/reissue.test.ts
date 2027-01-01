@@ -92,6 +92,38 @@ describe('DefaultSessionIssuer.reissue', () => {
     expect(restored.facts.assurance, 'no assurance in the change keeps the stored one').to.equal('aal1');
   });
 
+  it('stores mfaAt when the change names it and keeps it afterwards', async () => {
+    const { issuer } = await setup();
+    const h = await issuer.issue(alice, facts());
+    expect((await issuer.restore(h.id))!.facts, 'no step was answered').to.not.have.property('mfaAt');
+    const at = new Date('2026-10-21T09:30:00Z');
+
+    const up = await issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'], mfaAt: at });
+    const later = await issuer.reissue(up, { authenticatedAt: new Date('2026-10-21T10:30:00Z') });
+
+    const restored = (await issuer.restore(later.id))!.facts;
+    expect(restored.mfaAt?.getTime()).to.equal(at.getTime());
+  });
+
+  it('a session stored at aal2 before mfaAt existed has none', async () => {
+    const { issuer } = await setup();
+    const h = await issuer.issue(alice, facts({ assurance: 'aal2', mfa: ['totp'] }));
+    expect((await issuer.restore(h.id))!.facts).to.not.have.property('mfaAt');
+    expect((await issuer.restore((await issuer.rotate(h)).id))!.facts).to.not.have.property('mfaAt');
+  });
+
+  it('elevate stores the mfaAt it is given and makes none up', async () => {
+    const { issuer } = await setup();
+    const pending = () => issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
+    const at = new Date('2026-10-21T08:00:20Z');
+
+    const timed = await issuer.elevate(await pending(), { mfa: ['totp'], mfaAt: at });
+    const untimed = await issuer.elevate(await pending(), { mfa: ['totp'] });
+
+    expect((await issuer.restore(timed.id))!.facts.mfaAt?.getTime()).to.equal(at.getTime());
+    expect((await issuer.restore(untimed.id))!.facts).to.not.have.property('mfaAt');
+  });
+
   it('keeps the subject, the impersonator, Creation and the expiry', async () => {
     const { issuer, store } = await setup();
     const admin = { type: 'user', id: 'admin' };

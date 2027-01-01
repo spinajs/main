@@ -9,6 +9,7 @@ import { manifestToOpenApi, type OpenApiOptions } from '@spinajs/openapi';
 import { Logger, Log } from '@spinajs/log';
 import { SwaggerDocCache } from './swagger-cache.js';
 import { OpenApiBuilder } from './openapi-builder.js';
+import { withoutAccessDetails, type SwaggerAudience } from './audience.js';
 import { ISwaggerConfig, IOpenApiDocument } from './interfaces.js';
 import './schemas/http-swagger.configuration.js';
 
@@ -69,6 +70,9 @@ export class SwaggerService extends AsyncService {
    */
   private _buildPromise: Promise<IOpenApiDocument> | null = null;
 
+  /** The anonymous copy and the full document it was made from; a new full document makes a new copy. */
+  private anonymousSpec: { from: IOpenApiDocument; spec: IOpenApiDocument } | null = null;
+
   public get IsEnabled(): boolean {
     return this.SwaggerConfig.enabled;
   }
@@ -85,6 +89,7 @@ export class SwaggerService extends AsyncService {
   public invalidate(): void {
     this._spec = null;
     this._buildPromise = null;
+    this.anonymousSpec = null;
   }
 
   public async getSpec(): Promise<IOpenApiDocument | null> {
@@ -116,6 +121,20 @@ export class SwaggerService extends AsyncService {
     }
 
     return this._buildPromise;
+  }
+
+  /**
+   * The document `audience` may read. It goes through `getSpec()`, so an app's override of `getSpec()` or
+   * `buildSpec()` is redacted for anonymous callers as well.
+   */
+  public async specFor(audience: SwaggerAudience): Promise<IOpenApiDocument | null> {
+    const full = await this.getSpec();
+    if (full === null || audience === 'signed-in') return full;
+    if (this.anonymousSpec?.from === full) return this.anonymousSpec.spec;
+
+    const spec = withoutAccessDetails(full);
+    this.anonymousSpec = { from: full, spec };
+    return spec;
   }
 
   /** A stale manifest is rejected by the hash check: 'prefer' then falls back to the JSDoc builder, 'require' throws. */

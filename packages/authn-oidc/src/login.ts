@@ -3,6 +3,7 @@ import type { Log } from '@spinajs/log';
 import { _is_string, _max_length, _try_check_arg, escapeHtml } from '@spinajs/util';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, AuthnService, Credentials, IdentityLinkStore, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
+import { stampClient } from '@spinajs/authn-http';
 
 import type { OidcAppPath } from './contracts.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
@@ -144,6 +145,7 @@ export class OidcLogin {
       return this.failure(req);
     }
     await this.keepIdToken(handle, capture);
+    await this.keepClient(handle, req.ctx);
     const returnTo = decodeFlow(flow)?.r ?? this.d.redirects.success;
     return this.moveOn(req, returnTo, [clearFlowCookie(this.d.env), this.d.sessionCookie(handle)]);
   }
@@ -155,6 +157,15 @@ export class OidcLogin {
       await this.d.sessions.set(handle, OIDC_ID_TOKEN_KEY.name, capture.idToken);
     } catch (err) {
       this.d.log?.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the ID token could not be kept in the session: ${errorName}');
+    }
+  }
+
+  /** The login has succeeded either way: without them only the list of sessions shows less. */
+  protected async keepClient(handle: SessionHandle, ctx: AuthnContext): Promise<void> {
+    try {
+      await stampClient(this.d.sessions, handle, ctx);
+    } catch (err) {
+      this.d.log?.warn({ errorName: errorClassOf(err) }, 'authn-oidc: the client address and browser could not be kept in the session: ${errorName}');
     }
   }
 
