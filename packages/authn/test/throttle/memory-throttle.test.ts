@@ -743,6 +743,7 @@ describe('MemoryAuthnThrottle', function () {
       ['a maxRows above 16,000,000', { maxRows: 16_000_001 }, 'authn.throttle.maxRows'],
       ['a fractional maxRows', { maxRows: 1.5 }, 'authn.throttle.maxRows'],
       ['the removed memory section', { memory: { sweepBatch: 8 } }, 'authn.throttle.memory'],
+      ['the removed ipv6Prefix', { ipv6Prefix: 56 }, 'authn.throttle.ipv6Prefix'],
     ];
     for (const [what, bad, path] of refused) {
       it(`fails boot on ${what}, naming ${path}`, async () => {
