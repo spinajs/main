@@ -1,35 +1,41 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { PasskeyService } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
+import type { TestApp } from '@spinajs/testing';
 
-import { MemoryWebAuthnChallengeStore } from '../src/challenge.js';
-import { MemoryWebAuthnCredentialStore } from '../src/store/index.js';
+import { WebAuthnCredentialStore } from '../src/contracts.js';
+import '../src/service/index.js';
 import { MemoryWebAuthnRecoveryCodeStore, WebAuthnInvalidResponse, WebAuthnMfaStep } from '../src/step/index.js';
-import { ALICE, BOB, EVIL_ORIGIN, ORIGIN, RP_ID, START, authenticator, ceremonyOf, webauthnOptions } from './support/fixtures.js';
+import { webauthnApp } from './support/app.js';
+import { ALICE, BOB, EVIL_ORIGIN, ORIGIN, RP_ID, START, authenticator, ceremonyOf } from './support/fixtures.js';
 import type { SoftAuthenticator } from '@spinajs/authn-testing';
 
 const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 describe('WebAuthnMfaStep', function () {
   this.timeout(30000);
+  let app: TestApp;
   let clock: FakeClock;
-  let credentials: MemoryWebAuthnCredentialStore;
+  let credentials: WebAuthnCredentialStore;
   let recoveryCodes: MemoryWebAuthnRecoveryCodeStore;
   let step: WebAuthnMfaStep;
   let key: SoftAuthenticator;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    app = await webauthnApp();
+    credentials = await app.resolve(WebAuthnCredentialStore);
+    recoveryCodes = await app.resolve(MemoryWebAuthnRecoveryCodeStore);
+    step = await app.resolve(WebAuthnMfaStep);
     clock = new FakeClock(START);
     clock.install();
-    credentials = new MemoryWebAuthnCredentialStore();
-    recoveryCodes = new MemoryWebAuthnRecoveryCodeStore();
-    step = new WebAuthnMfaStep({ credentials, challenges: new MemoryWebAuthnChallengeStore(), recoveryCodes, options: webauthnOptions(), identities: null });
     key = authenticator('alice');
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await app.dispose();
   });
 
   /** Begins an enrolment and answers it with the authenticator, as from `origin`. */
@@ -108,6 +114,39 @@ describe('WebAuthnMfaStep', function () {
     for (const bad of ['', 'not json', '{}', JSON.stringify({ challengeId: 'x', response: {} })]) {
       await assert.rejects(step.confirmEnrolment(ALICE, bad), WebAuthnInvalidResponse, JSON.stringify(bad));
     }
+  });
+
+  it('a malformed response leaves the registration challenge good', async () => {
+    const response = await attest();
+    const { challengeId } = JSON.parse(response) as { challengeId: string };
+    await assert.rejects(step.confirmEnrolment(ALICE, JSON.stringify({ challengeId, response: {} })), WebAuthnInvalidResponse);
+    await step.confirmEnrolment(ALICE, response);
+    assert.strictEqual(await step.enrolled(ALICE), true);
+  });
+
+  it('its challenge is not refused past authn.webauthn.challenges.maxRows', async () => {
+    app.config.set('authn.webauthn.challenges.maxRows', 1);
+    await step.challenge(ALICE);
+    assert.ok((await step.challenge(ALICE)).challengeId);
+  });
+
+  it('verify is false for a login or registration challenge', async () => {
+    await enrol();
+    const passkeys = await app.resolve(PasskeyService);
+    const at = clock.ctx();
+    for (const { challengeId, options } of [await passkeys.challenge(at), await passkeys.registrationOptions(ALICE, at)]) {
+      const response = key.get({ challenge: options.challenge as string, rpId: RP_ID }, ORIGIN);
+      assert.strictEqual(await step.verify(ALICE, JSON.stringify({ challengeId, response })), false);
+    }
+  });
+
+  it('verify is false for the key of another identity', async () => {
+    const other = authenticator('bob');
+    other.bindUser(Buffer.from(BOB.id).toString('base64url'));
+    await credentials.add({ credentialId: other.credentialId, identity: BOB, publicKey: other.cosePublicKey(), counter: 0, createdAt: START });
+    const { challengeId, options } = await step.challenge(ALICE);
+    assert.strictEqual(await step.verify(ALICE, JSON.stringify({ challengeId, response: other.get(options as { challenge: string }, ORIGIN) })), false);
+    assert.strictEqual((await credentials.get(other.credentialId))?.counter, 0);
   });
 
   it('verify with the fixture assertion is true once', async () => {

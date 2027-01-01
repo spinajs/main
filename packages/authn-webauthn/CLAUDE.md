@@ -14,8 +14,8 @@ From this directory, no server needed (in-memory sqlite):
 - `authenticator()` in `test/support/fixtures.ts` signs like a real key, with the same bytes on every run.
   `{ uv: false }` is a key without PIN, `counter` sets where it starts.
 - `store.test.ts` runs each case on the memory and the sqlite store: put a store rule there, not in a test of one.
-- These tests build every class with `new`. Resolving from DI, and the routes, run only in authn-http
-  (`test/v3-app/behaviour/behaviour.test.ts`, title "A33 passkeys"), with memory stores.
+- `webauthnApp()` in `test/support/app.ts` starts an app on the memory stores and takes the fakes of a test.
+- The routes run only in authn-http (`test/v3-app/behaviour/behaviour.test.ts`, title "A33 passkeys"), with memory stores.
 
 ## Invariants
 
