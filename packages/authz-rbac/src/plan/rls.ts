@@ -94,7 +94,7 @@ export class RbacRlsSubjectKeys extends RlsSubjectKeys {
   }
 
   /** `ceiling.roles` narrows permits only: a deny reads the keys without it. */
-  override denyKeys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> | undefined {
+  override async denyKeys(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined> {
     if (principal.ceiling?.roles == null) return undefined;
     return this.keys(model, { ...principal, ceiling: { ...principal.ceiling, roles: undefined } });
   }

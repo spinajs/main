@@ -18,7 +18,8 @@ export function rlsRow(driver: OrmDriver, t: RlsTable): RlsRow {
     now: () => driver.clock().now(),
     from: (table: string, alias: string) => driver.select<unknown>().from(table, alias),
     subjectKeyIn: (where, column, deny) => {
-      where.whereInSessionList(column, deny === true ? RLS_SETTINGS.denySubjectKeys : RLS_SETTINGS.subjectKeys);
+      if (deny === true) where.whereInSessionList(column, RLS_SETTINGS.denySubjectKeys, RLS_SETTINGS.subjectKeys);
+      else where.whereInSessionList(column, RLS_SETTINGS.subjectKeys);
     },
     principalIn: (where, { column, typeColumn }) => {
       if (typeColumn === undefined) where.whereInSessionRecords({ id: Wrapper.Text(column) }, RLS_SETTINGS.principal, { type: 'user' });

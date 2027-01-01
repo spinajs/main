@@ -409,7 +409,7 @@ export function outer(column: string | Wrap, levels = 1): OuterColumn {
 /** What a {@link SessionSettingStatement} compares with a transaction-local session setting. */
 export type SessionSettingMatch =
   | { readonly kind: 'equals'; readonly value: string }
-  | { readonly kind: 'list'; readonly column: string | Wrap }
+  | { readonly kind: 'list'; readonly column: string | Wrap; readonly fallback?: string }
   | { readonly kind: 'records'; readonly fields: Readonly<Record<string, string | Wrap>>; readonly where: Readonly<Record<string, string>> }
   | { readonly kind: 'column'; readonly column: string | Wrap };
 
@@ -419,7 +419,7 @@ const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * A condition on a setting that `ConnectionSessionSettings` set for the transaction: `equals` compares its text,
- * `list` and `records` read it as a JSON array of strings or of objects (an unset or empty setting is an empty list),
+ * `list` and `records` read it as a JSON array of strings or of objects (an unset or empty setting is its `fallback`, else an empty list),
  * `column` compares a column with its text.
  */
 @NewInstance()
@@ -436,8 +436,10 @@ export abstract class SessionSettingStatement extends BuilderStatement {
     // Copied, so a key the caller adds to its own object later never reaches SQL text unvalidated.
     this.Match = match.kind === 'records' ? Object.freeze({ kind: 'records', fields: Object.freeze({ ...match.fields }), where: Object.freeze({ ...match.where }) }) : match;
 
-    if (!SETTING_NAME.test(Setting)) {
-      throw new InvalidArgument(`a session setting name is a dotted identifier such as 'app.user', got '${Setting}'`);
+    for (const name of [Setting, ...(match.kind === 'list' && match.fallback !== undefined ? [match.fallback] : [])]) {
+      if (!SETTING_NAME.test(name)) {
+        throw new InvalidArgument(`a session setting name is a dotted identifier such as 'app.user', got '${name}'`);
+      }
     }
 
     if (this.Match.kind === 'records') {

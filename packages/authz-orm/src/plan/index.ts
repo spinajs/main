@@ -102,5 +102,5 @@ export abstract class RlsSubjectKeys {
   abstract readonly model: string;
   abstract keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]>;
   /** The keys a deny term reads (`spina.deny_subject_keys`), when they are not `keys`: a ceiling takes permits only. */
-  denyKeys?(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> | undefined;
+  denyKeys?(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined>;
 }

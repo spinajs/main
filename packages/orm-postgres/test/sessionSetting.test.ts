@@ -29,6 +29,11 @@ describe('postgres session setting conditions', function () {
     expect(q.bindings).to.deep.eq([]);
   });
 
+  it('reads a list from the fallback setting when the named one is unset or empty', () => {
+    const q = driver.select().from('docs').whereInSessionList('owner', 'app.more', 'app.keys').toDB();
+    expect(q.expression).to.eq(`SELECT * FROM "docs" WHERE "docs"."owner" IN (SELECT jsonb_array_elements_text(COALESCE(NULLIF(current_setting('app.more', true), ''), NULLIF(current_setting('app.keys', true), ''), '[]')::jsonb))`);
+  });
+
   it('matches columns against the fields of a JSON array of objects, with field filters bound', () => {
     const q = driver
       .select()
@@ -119,6 +124,7 @@ describe('postgres session setting conditions', function () {
   it('refuses a setting or field name it would have to quote', () => {
     expect(() => driver.select().from('docs').whereInSessionList('owner', "app.x'; --")).to.throw(InvalidArgument);
     expect(() => driver.select().from('docs').whereInSessionList('owner', 'nodot')).to.throw(InvalidArgument);
+    expect(() => driver.select().from('docs').whereInSessionList('owner', 'app.keys', "app.x'; --")).to.throw(InvalidArgument);
     expect(() => driver.select().from('docs').whereInSessionRecords({ "i'd": 'owner' }, 'app.people')).to.throw(InvalidArgument);
     expect(() => driver.select().from('docs').whereInSessionRecords({}, 'app.people')).to.throw(InvalidArgument);
   });

@@ -213,13 +213,20 @@ describe('RLS conformance: RBAC (postgres)', function () {
     return ids(await query.asRaw<{ id: unknown }[]>());
   }
 
-  async function rls(principal: Principal): Promise<readonly string[]> {
+  /** The rows under the settings a session of `principal` sends; `send` replaces some of them. */
+  async function rls(principal: Principal, send: Readonly<Record<string, string>> = {}): Promise<readonly string[]> {
     const source = new RbacRlsSubjectKeys();
-    const keys = await source.keys(model, principal);
-    const denyKeys = (await source.denyKeys(model, principal)) ?? keys;
+    const denyKeys = await source.denyKeys(model, principal);
+    const settings = {
+      'spina.subject_keys': JSON.stringify(await source.keys(model, principal)),
+      // A pooled connection keeps a setting of an earlier transaction as an empty text.
+      'spina.deny_subject_keys': denyKeys === undefined ? '' : JSON.stringify(denyKeys),
+      'spina.principal': JSON.stringify([{ type: principal.type, id: principal.id }]),
+      ...send,
+    };
     const rows = await db.driver.transaction(async () => {
       await rawQuery(db.driver, `SET LOCAL ROLE "${ROLE}"`);
-      await rawQuery(db.driver, "SELECT set_config('spina.subject_keys', ?, true), set_config('spina.deny_subject_keys', ?, true), set_config('spina.principal', ?, true)", [JSON.stringify(keys), JSON.stringify(denyKeys), JSON.stringify([{ type: principal.type, id: principal.id }])]);
+      for (const [name, value] of Object.entries(settings)) await rawQuery(db.driver, 'SELECT set_config(?, ?, true)', [name, value]);
       return (await rawQuery(db.driver, `SELECT id FROM "${DOCS}"`)) as { id: unknown }[];
     });
     return ids(rows);
@@ -336,6 +343,14 @@ describe('RLS conformance: RBAC (postgres)', function () {
       });
     }
 
+    it('a session without the deny keys still applies the denies of its subject keys', async () => {
+      const viewer = holds('a0', 'viewer', { type: '$global' });
+      for (const deny of [holds('a1', 'blocked', underP1), given(TEAM, 'blocked', underP1)]) {
+        await load({ owners: nobodyOwns, assignments: [joins, viewer, deny] });
+        expect(await rls(tagged, { 'spina.deny_subject_keys': '' })).to.deep.equal(all.slice(2));
+      }
+    });
+
     it('a role a set holds shows rows only where the ceiling keeps the membership', async () => {
       expect(await shown(['viewer'], [given(TEAM, 'viewer', underP1)])).to.deep.equal([]);
       expect(await shown(['viewer', 'team.member'], [given(TEAM, 'viewer', underP1)])).to.deep.equal(['d1', 'd2']);
@@ -349,7 +364,7 @@ describe('RLS conformance: RBAC (postgres)', function () {
       load,
       comparisons: () => USERS.map((id) => ({ principal: userPrincipal(id), permission: 'doc:read' })),
       accessible: (p, permission) => (refused.has(p.id) ? checked(p) : accessible(p, permission)),
-      rls,
+      rls: (p) => rls(p),
       numRuns: Number(process.env.RLS_CONFORMANCE_RUNS ?? 40),
     });
   });

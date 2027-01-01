@@ -4,7 +4,7 @@ import type { ResourceType } from '@spinajs/authz';
 export const RLS_SETTINGS = Object.freeze({
   /** JSON array of the subject keys the principal acts as (its own, its sets', its usersets'). */
   subjectKeys: 'spina.subject_keys',
-  /** JSON array of the subject keys whose denies reach the principal: subjectKeys and those a role ceiling leaves out. */
+  /** JSON array of the subject keys whose denies reach the principal, sent when they are not subjectKeys: a deny term reads those without it. */
   denySubjectKeys: 'spina.deny_subject_keys',
   /** JSON array of `{ type, id }`: the principal and its companions, as relation terms see them. */
   principal: 'spina.principal',

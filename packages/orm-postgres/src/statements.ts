@@ -125,7 +125,7 @@ export class PostgresDateTimeWrapper extends SqlDateTimeWrapper {
   }
 }
 
-const jsonArraySetting = (name: string): string => `COALESCE(NULLIF(current_setting('${name}', true), ''), '[]')::jsonb`;
+const jsonArraySetting = (...names: string[]): string => `COALESCE(${names.map((name) => `NULLIF(current_setting('${name}', true), '')`).join(', ')}, '[]')::jsonb`;
 
 /** Reads the setting with current_setting(name, true): an unset one is NULL, an empty or unset list matches no row. */
 @NewInstance()
@@ -141,7 +141,7 @@ export class PostgresSessionSettingStatement extends SessionSettingStatement {
     }
 
     if (match.kind === 'list') {
-      return { Bindings: [], Statements: [`${this.column(match.column)} IN (SELECT jsonb_array_elements_text(${jsonArraySetting(this.Setting)}))`] };
+      return { Bindings: [], Statements: [`${this.column(match.column)} IN (SELECT jsonb_array_elements_text(${match.fallback === undefined ? jsonArraySetting(this.Setting) : jsonArraySetting(this.Setting, match.fallback)}))`] };
     }
 
     if (match.kind === 'column') {

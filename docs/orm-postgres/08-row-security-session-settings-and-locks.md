@@ -46,11 +46,12 @@ sequenceDiagram
 | `whereColumnIsSessionSetting('tenant_id', 'app.tenant')` | `"tenant_id" = NULLIF(current_setting('app.tenant', true), '')` |
 | `whereSessionSetting('app.all', 'on')` | `current_setting('app.all', true) = ?` |
 | `whereInSessionList('owner', 'app.keys')` | `"owner" IN (SELECT jsonb_array_elements_text(COALESCE(NULLIF(current_setting('app.keys', true), ''), '[]')::jsonb))` |
+| `whereInSessionList('owner', 'app.more', 'app.keys')` | the same with `COALESCE(NULLIF(current_setting('app.more', true), ''), NULLIF(current_setting('app.keys', true), ''), '[]')::jsonb` |
 | `whereInSessionRecords({ type: 'owner_type', id: 'owner_id' }, 'app.principals', { tenant: 't1' })` | `("owner_type", "owner_id") IN (SELECT e->>'type', e->>'id' FROM jsonb_array_elements(...) AS e WHERE e->>'tenant' = ?)` |
 | `whereMemberOfRole('app_ops')` | `pg_has_role(?, 'MEMBER')` |
 | `wherePolicyExists('invoices', { permissive: true, except: ['p'] })` | `EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = ?::regclass AND polpermissive AND polname NOT IN (?))` |
 
-An unset or empty setting matches no row in the first, third and fourth condition. A list setting that is not valid JSON fails the statement with `DataException`.
+An unset or empty setting, and fallback, matches no row in the column, list and record conditions. A list setting that is not valid JSON fails the statement with `DataException`.
 
 ### Locks
 
