@@ -68,7 +68,7 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 3. `revoke` also publishes the [tag](../authn/16-credential-changes.md#tags) `authn:key:<kid>` on the message bus, also when the key was already revoked. Inside your own transaction on the key table's connection, the publish, and a second eviction of the kid, happen after that transaction commits; a revoke that rolls back publishes nothing. If the publish fails after the commit (it is logged), or the process stops between the commit and the publish, other processes accept the key until their cache entry expires: at most `authn.keys.cache.ttlSeconds`. The revocation itself stays committed, and `revoke` still answers `true`. Every tag the bus delivers evicts: `authn:key:<kid>` that kid, `authn:identity:<type>:<id>` every key of that owner, `authn:all` every key. So does a gap of the bus.
 4. A read that an eviction overtook stores nothing.
 
-Without a transport package the message bus reaches this process only (decision D9): a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, the one that runs `authn:key-revoke` included, it usually stops within the delay of the transport.
+Without a transport package the message bus reaches this process only: a key revoked by `authn:key-revoke` or by another node stops working here within `ttlSeconds`. With [a transport](../authn/16-credential-changes.md#how-it-works) in both processes, the one that runs `authn:key-revoke` included, it usually stops within the delay of the transport.
 
 `CachedKeyStore` is exported, and passes `runKeyStoreConformance` over `MemoryKeyStore` and `OrmKeyStore`.
 
