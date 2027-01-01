@@ -4068,7 +4068,7 @@
   },
   "packages/http/src/responses.ts": {
     "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 4
+      "count": 1
     },
     "promise/always-return": {
       "count": 4
