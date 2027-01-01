@@ -54,11 +54,6 @@ type Verification = { readonly s: AuthenticationStrategy; readonly outcome: Stra
 
 const NO_PEEK_WARNING = 'DefaultAuthnService: the throttle has no peek(), so token and key requests count before verify and a client with many parallel requests on a valid credential gets throttled';
 
-interface Linking {
-  readonly jit: boolean;
-  readonly byVerifiedEmail: boolean;
-}
-
 interface Found {
   readonly id: IdentityRef | null;
   readonly link?: ExternalSubject;
@@ -199,7 +194,7 @@ export class DefaultAuthnService extends AuthnService {
   protected AuditLog: Log;
 
   @Config('authn.linking')
-  protected Linking!: Linking;
+  protected Linking!: ExternalLinkingSwitches;
 
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
