@@ -4,7 +4,7 @@ import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spi
 import type { Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
 import { config } from '../app.js';
-import { LaneClient, expectFailureBody } from '../suites/mfa-enrolment.js';
+import { LaneClient, expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 
 import { PORTS, ROUTES, bootBehaviourApp, httpHarness, laneHttpHarness, shutdownBehaviourApp, supports } from './harness.js';
 import { LANE_RP, webauthnLane } from './webauthn-harness.js';
@@ -131,7 +131,11 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     const challenge = async (c: LaneClient, body?: object) => (await c.send({ method: 'POST', path: '/auth/passkeys/challenge', ...(body ? { body } : {}) })).body as Ceremony<SoftRequestOptions>;
     const stepUpChallenge = (c: LaneClient) => challenge(c, { purpose: 'mfa' });
     const authnOf = async (c: LaneClient) => ((await c.send({ method: 'GET', path: h.http!.probePath })).body as ProbeBody).principal?.authn;
-    const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv: true }) });
+    const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator, uv = true) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv }) });
+    const passkeyLogin = async (c: LaneClient, key: SoftAuthenticator, uv: boolean) => {
+      const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key, uv) });
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+    };
     const stepUp = (c: LaneClient, answer: unknown) => c.send({ method: 'POST', path: '/auth/mfa/step-up', body: { step: 'webauthn', code: JSON.stringify(answer) } });
 
     it('the challenge allows the keys of the session identity, and its answer steps the session up', async () => {
@@ -171,12 +175,25 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
       const { c, key } = await signedIn('passkey-again@example.test');
       const before = await authnOf(c);
-      const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key) });
-      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      await passkeyLogin(c, key, true);
       const after = await authnOf(c);
       expect(after).to.include({ method: 'webauthn', assurance: 'aal2' });
+      expect(after).to.have.property('mfaAt');
       expect(new Date(after!.authenticatedAt).getTime()).to.be.greaterThan(new Date(before!.authenticatedAt).getTime());
     });
+
+    for (const uv of [false, true]) {
+      it(`a session of a passkey login ${uv ? 'with' : 'without'} user verification gets no step-up challenge, and the same key does not step it up`, async () => {
+        const { c, key } = await signedIn(`passkey-twice-${uv}@example.test`);
+        const prepared = await stepUpChallenge(c);
+        await passkeyLogin(c, key, uv);
+        const before = await authnOf(c);
+        expect(before).to.include({ method: 'webauthn', assurance: uv ? 'aal2' : 'aal1' });
+        expectRefused(await c.send({ method: 'POST', path: '/auth/passkeys/challenge', body: { purpose: 'mfa' } }), 403, 'same_factor');
+        expectFailureBody(await stepUp(c, signed(prepared, key)));
+        expect(await authnOf(c)).to.deep.eq(before);
+      });
+    }
   });
 
   runAuthnBehaviour(['A34'], httpHarness, { title: 'authn-http: A34 step-up', facets: ['A34/http'], claim: ['A34/http'] });

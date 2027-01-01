@@ -84,7 +84,7 @@ The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.
-- **An identity enrolled in no MFA step passes `FreshMfa` only right after a passkey login that verified the user.** Put it on routes whose callers must have a second factor, and [force the enrolment](../authn/recipes/03-require-a-second-factor.md).
+- **`FreshMfa` proves a second factor only for an identity that is enrolled in one.** An identity enrolled in no MFA step can enrol one with a recent login or the password, answer it and pass. A passkey login that verified the user passes too. [Force the enrolment](../authn/recipes/03-require-a-second-factor.md), so that the owner of the account enrols at the next login.
 - `FreshAuth` and `FreshMfa` validate `maxAgeSeconds` in the constructor: a value that is not an integer `>= 1` fails at route registration.
 
 ## Best practices

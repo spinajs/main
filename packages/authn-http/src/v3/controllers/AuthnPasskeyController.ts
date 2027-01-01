@@ -10,7 +10,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { keyManager } from '../../keys/fields.js';
-import { notFound } from '../../policies/v3/errors.js';
+import { notFound, refused } from '../../policies/v3/errors.js';
 import { serviceRegistered } from '../../policies/v3/groups.js';
 import { assertRequiredMfa, freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { ownSession } from '../../policies/v3/session-state.js';
@@ -22,7 +22,7 @@ import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
 import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
-import { completeLogin, contextOf } from '../routes.js';
+import { completeLogin, contextOf, secondSteps } from '../routes.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
@@ -43,6 +43,9 @@ export class PasskeyRoutesOn extends serviceRegistered(PasskeyService, 'the pass
 const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options }, { Headers: [NO_STORE] });
 
 const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
+
+/** The method of a passkey login and the name of its MFA step. */
+const PASSKEY_FACTOR = 'webauthn';
 
 const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found', message: 'No such passkey' }, { Headers: [NO_STORE] });
 
@@ -80,13 +83,14 @@ export class AuthnPasskeyController extends BaseController {
    * Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active
    * session. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the
    * credentials of the session's own identity and logs nobody in; its answer goes as the step code to POST
-   * /auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session).
+   * /auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session). A session that began with a passkey
+   * gets none: its second factor is another one, or it signs in with the passkey again.
    * Answers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After
    * when refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.
    * @returns {AuthnPasskeyCeremony} The challenge and the options for navigator.credentials.get()
    * @response 400 {AuthnError} invalid_purpose
    * @response 401 {AuthnUnauthorized} `mfa` without a session
-   * @response 403 {AuthnError} impersonating: `mfa` during an impersonation
+   * @response 403 {AuthnError} impersonating: `mfa` during an impersonation; same_factor: the session signed in with a passkey
    * @security []
    */
   @Post('auth/passkeys/challenge')
@@ -97,6 +101,7 @@ export class AuthnPasskeyController extends BaseController {
     const passkeys = await this.passkeys();
     const mfa = (body as AuthnPasskeyChallengeBody | null)?.purpose === 'mfa' || client.session?.handle.state === 'pending';
     const session = mfa ? ownSession(client.session) : undefined;
+    if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
     const ctx = contextOf(client, 'login', session?.handle);
     const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
     if (ip) {

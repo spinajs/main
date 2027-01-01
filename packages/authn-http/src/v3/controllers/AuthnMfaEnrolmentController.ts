@@ -91,7 +91,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
-    const session = ownSession(client);
+    const session = enrollingSession(client);
     await assertRequiredMfa(this.Container, session);
     const reauth = await reauthOf(this.Container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
@@ -120,7 +120,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ code: uniformFailure }, unknownField))
   public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @ClientContext() client: AuthnClientContext) {
-    const session = ownSession(client);
+    const session = enrollingSession(client);
     let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
     try {
       result = await this.MfaEnrolment!.confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
@@ -188,7 +188,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
 }
 
 /** The caller's session, active or pending; the policies have chosen which. */
-function ownSession(client: AuthnClientContext): Session {
+function enrollingSession(client: AuthnClientContext): Session {
   const session = client.session;
   if (!session) throw unauthenticated('this route needs a session');
   return session;

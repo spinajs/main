@@ -17,6 +17,8 @@ Over HTTP, the client asks `POST /auth/passkeys/challenge` with its session cook
 
 The challenge is bound to the identity of the session and has the purpose `mfa`. `verify` refuses a challenge of another identity and one from an anonymous login; `POST /auth/passkeys/login` refuses an `mfa` challenge. An impersonation gets 403 `impersonating`.
 
+A session that signed in with a passkey gets 403 `same_factor` and no challenge: the key is [the factor of its login](../authn/04-mfa-policy-and-steps.md#the-factor-of-the-login), a second key included. To renew `mfaAt` the user signs in with the passkey again, with user verification, or steps up with another factor.
+
 ## Recovery codes
 
 Confirmation issues `authn.webauthn.recoveryCodes` codes (`XXXX-XXXX-XXXX-XXXX`), stored as SHA-256. With the ORM store they share authn-orm's `authn_recovery_code` set with the TOTP step: confirming either step replaces it. `verifyRecovery` is single use; `regenerateRecoveryCodes` voids the old set and throws `WebAuthnNotEnrolled` without a credential. `disable` removes every credential and the codes. Codes are made and read by the functions of `@spinajs/authn-orm/recovery-codes`, which `@spinajs/authn-webauthn` re-exports; see [Recovery code format](../authn-orm/05-mfa-store.md#recovery-code-format).

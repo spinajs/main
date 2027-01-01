@@ -1556,7 +1556,7 @@
           "Authentication"
         ],
         "summary": "Step up the active session",
-        "description": "Body `{ step?, code }`: `step` is an MFA step the identity is enrolled in, or `recovery` for a recovery code.\n\n**Policies applied:**\n- [`ActiveSessionOnly`](#policy-activesessiononly) — 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session.",
+        "description": "Body `{ step?, code }`: `step` is an MFA step the identity is enrolled in, or `recovery` for a recovery code. The\nfactor the session signed in with is refused as a wrong code: a step-up needs another one.\n\n**Policies applied:**\n- [`ActiveSessionOnly`](#policy-activesessiononly) — 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session.",
         "responses": {
           "200": {
             "description": "The principal summary of the session at aal2",
@@ -1636,7 +1636,7 @@
           "Authentication"
         ],
         "summary": "Send the code of an MFA step",
-        "description": "Body `{ step? }`: asks a step that delivers its code out of band, such as the email code, to send it to the session's\nown identity: the pending step (as in `mfa/verify`), or for an active session, before `mfa/step-up`, an enrolled one.\n202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the answer tells\nnothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.\n\n**Policies applied:**\n- [`OwnSessionOnly`](#policy-ownsessiononly) — `ownSession` as a policy.",
+        "description": "Body `{ step? }`: asks a step that delivers its code out of band, such as the email code, to send it to the session's\nown identity: the pending step (as in `mfa/verify`), or for an active session, before `mfa/step-up`, an enrolled one.\n202 `{ Ok: true }` whether or not a step sends anything and whether or not the send worked, so the answer tells\nnothing about the account; a step with no `challenge` needs none. Repeats are throttled by the step.\n\n**Policies applied:**\n- [`OwnSessionOnly`](#policy-ownsessiononly) — 401 without a session, 403 `impersonating` for an impersonation: the routes that challenge the caller's own second factor.",
         "responses": {
           "202": {
             "description": "Always { Ok: true }",
@@ -2144,7 +2144,7 @@
           "Authentication"
         ],
         "summary": "Passkey challenge",
-        "description": "Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active\nsession. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the\ncredentials of the session's own identity and logs nobody in; its answer goes as the step code to POST\n/auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session).\nAnswers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After\nwhen refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)",
+        "description": "Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active\nsession. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the\ncredentials of the session's own identity and logs nobody in; its answer goes as the step code to POST\n/auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session). A session that began with a passkey\ngets none: its second factor is another one, or it signs in with the passkey again.\nAnswers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After\nwhen refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.\n\n**Policies applied:**\n- [`PasskeyRoutesOn`](#policy-passkeyrouteson) (controller)",
         "responses": {
           "200": {
             "description": "The challenge and the options for navigator.credentials.get()",
@@ -2177,7 +2177,7 @@
             }
           },
           "403": {
-            "description": "impersonating: `mfa` during an impersonation",
+            "description": "impersonating: `mfa` during an impersonation; same_factor: the session signed in with a passkey",
             "content": {
               "application/json": {
                 "schema": {
