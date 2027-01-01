@@ -198,7 +198,7 @@ A list route answers its rows as a plain JSON array and its paging data in respo
 | --- | --- | --- |
 | `X-Total-Count` | `total`: the rows the list matches before paging | only when `total` is given |
 | `Content-Range` | `items <first>-<last>/<total>`, counted from 0, such as `items 50-99/1234`. A page without rows, past the end or of an empty list: `items */1234`, `items */0` | not sent |
-| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing on the last page |
+| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1; only `next` when they are longer than 2048 characters together. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing on the last page |
 | `Vary` | `Accept` joins the fields already there | the same |
 
 ```ts sample
@@ -250,6 +250,8 @@ Vary: Accept
 `CursorOk` writes the cursor into the parameter `after`. Pass `param` for another name, such as `cursor`, the name in `CursorQuery`.
 
 - **Link targets.** A link is the path and query of the request with the page changed: `</orders?...>`. It has no host, so no `Host` or `X-Forwarded-*` value reaches it, and a client resolves it against the URL it called. Behind a proxy that strips a path prefix, the link lacks that prefix.
+- **A long query gets `next` alone.** The links of `PagedOk` repeat the query up to four times, and with a long filter the response headers would pass the 4 KB that nginx reads by default, which it answers with a 502. So when the links are longer than 2048 characters together, the reply leaves out `first`, `prev` and `last`. `next` is always sent when more rows follow, in both replies, so a client can follow it to the end of the list. It finds the other pages from `X-Total-Count`.
+- **Links repeat the filter values,** an e-mail address included. A proxy that logs response headers needs the same care as one that logs request addresses.
 - **Credentials stay out of links.** Proxies log response headers, so a query key that contains `token`, `secret`, `password`, `signature`, `apikey` or `api_key`, in any case, is left out. A filter named like that, such as `tokenId`, is left out too, and a client that follows the link gets rows that filter no longer limits: give it another name. Only query keys are checked. The path is repeated as it is, so keep secrets out of the path of a list route.
 - **`Link` of `@Deprecated`.** The deprecation link and the page links go out together.
 - **Own `Vary` and `Link`.** The reply sets both, so a `Vary` or `Link` in its `IResponseOptions.Headers` is lost. Add `Vary` fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.

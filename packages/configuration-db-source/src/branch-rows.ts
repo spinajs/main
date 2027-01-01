@@ -31,6 +31,6 @@ export function wellScoped<T extends { Slug: string; Scope?: unknown }>(rows: re
   });
 }
 
-function warnDropped(row: { Slug: string; Scope?: unknown }, reason: string): void {
+export function warnDropped(row: { Slug: string; Scope?: unknown }, reason: string): void {
   InternalLogger.warn({ scope: row.Scope, slug: row.Slug, reason }, 'Configuration row ${slug} (${scope}) is ignored: ${reason}', 'configuration-db-source');
 }

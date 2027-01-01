@@ -232,8 +232,8 @@ export async function runHookedAction<A extends ActionName, R>(hooks: Hooks, act
 
 /**
  * `authn.admin.credentials`: an administrator acts on another user's credentials, through authn-http's credential admin
- * routes or users-http's admin routes that end a user's sessions or change its login. `actor` is the caller's
- * principal, its authn facts included, so a CredentialAdminRule can judge it.
+ * routes or users-http's admin routes that end a user's sessions, change its login or hand out its invitation link.
+ * `actor` is the caller's principal, its authn facts included, so a CredentialAdminRule can judge it.
  */
 export interface CredentialAdminInput {
   readonly actor: Principal;

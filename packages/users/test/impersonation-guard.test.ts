@@ -168,7 +168,8 @@ describe('AuthzImpersonationGuard (users DB, root authz host)', function () {
   it('builds the target as the session will carry it: the actor’s authn facts and session, impersonator set, no ceiling', async () => {
     const factory = new RecordingFactory(await DI.resolve(UserPrincipalFactory));
     const actorRef = await user('support');
-    const actor = await signedIn(actorRef);
+    const mfaAt = new Date(FACTS.authenticatedAt.getTime() + 60_000);
+    const actor = await signedIn(actorRef, { ...FACTS, mfaAt });
     const target = await user('member');
 
     expect(await new AuthzImpersonationGuard({ principals: factory }).allowed(actor, target)).to.deep.eq({ ok: true });
@@ -176,7 +177,7 @@ describe('AuthzImpersonationGuard (users DB, root authz host)', function () {
     expect(factory.calls).to.have.length(1);
     const [call] = factory.calls;
     expect(call.id).to.deep.eq(target);
-    expect(call.facts).to.deep.eq({ method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['totp'], authenticatedAt: FACTS.authenticatedAt, sessionHandle: 'h-actor', impersonator: { type: 'user', id: actorRef.id } });
+    expect(call.facts).to.deep.eq({ method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['totp'], authenticatedAt: FACTS.authenticatedAt, mfaAt, sessionHandle: 'h-actor', impersonator: { type: 'user', id: actorRef.id } });
     expect(call.extra).to.deep.eq({});
     expect(call.principal).to.not.have.property('ceiling');
     expect(call.principal!.source).to.eq('session');

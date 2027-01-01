@@ -19,6 +19,8 @@ export interface IPasswordMail {
   readonly code?: string;
   /** The page that redeems the secret, or ''. */
   readonly url: string;
+  /** `url` with the secret and the address in it, ready to send; '' for a mail that shows the secret instead. */
+  readonly link: string;
   readonly ttlSeconds: number;
   /** Overrides `email.password.lang`. */
   readonly lang?: string;
@@ -30,17 +32,6 @@ export interface EmailPasswordMailerDeps {
   readonly options?: PasswordMailConfiguration;
   /** `email.defaultConnection` */
   readonly defaultConnection?: string;
-}
-
-/** `base` with the `token` and `email` query parameters the redemption page reads. */
-function resetUrl(base: string, secret: string, email: string): string {
-  if (!base) {
-    return '';
-  }
-  const url = new URL(base);
-  url.searchParams.set('token', secret);
-  url.searchParams.set('email', email);
-  return url.toString();
 }
 
 /**
@@ -71,16 +62,16 @@ export class EmailPasswordMailer {
       if (!address) {
         throw new InvalidArgument('the recipient has no email address');
       }
-      // A code is typed, not followed: it has no link, whatever url the mail was given. A mail without a secret links to
-      // the page as it is.
-      const link = mail.purpose === 'code' ? '' : mail.secret ? resetUrl(mail.url, mail.secret, address) : mail.url;
-      if (link && mail.secret) {
-        secrets.push(link);
+      if (mail.url && !mail.link && mail.purpose !== 'code') {
+        throw new InvalidArgument('it has no link to its page: the url of the page has to be an absolute URL');
+      }
+      if (mail.link && mail.secret) {
+        secrets.push(mail.link);
       }
       if (mail.code && mail.code !== mail.secret) {
         secrets.push(mail.code);
       }
-      const email = this.compose(mail, address, link, secrets);
+      const email = this.compose(mail, address, mail.link, secrets);
       const service = this.Deps ? this.Deps.email : await DI.resolve(EmailService);
       await service.send(email);
     } catch (err) {

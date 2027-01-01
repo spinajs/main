@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
-import { DbMfaStore, mfaKeyFrom } from '@spinajs/authn-orm';
-import { mfaKeyRingFrom } from '../../src/cipher/index.js';
+import { DbMfaStore } from '@spinajs/authn-orm';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpOpts } from './support/totp-defaults.js';
@@ -34,7 +34,7 @@ describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
     await clearMfaTables(db.driver);
     clock = new FakeClock(START);
     clock.install();
-    step = new TotpMfaStep({ store: new DbMfaSecretStore(new DbMfaStore()), keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(), identities: null });
+    step = new TotpMfaStep({ store: new DbMfaSecretStore(new DbMfaStore()), keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
   });
 
   afterEach(() => {
@@ -49,7 +49,7 @@ describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
     const checkRow = async (when: string) => {
       const rows = (await rawQuery(db.driver, 'SELECT * FROM authn_mfa')) as Record<string, unknown>[];
       assert.strictEqual(rows.length, 1, when);
-      assert.strictEqual(rows[0].key_id, mfaKeyFrom(KEY).keyId, when);
+      assert.strictEqual(rows[0].key_id, cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey').currentKeyId, when);
       const text = JSON.stringify(rows);
       for (const form of forms) {
         assert.ok(!text.includes(form), `${when}: the row holds the seed as ${form}`);

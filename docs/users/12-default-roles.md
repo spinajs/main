@@ -6,7 +6,7 @@
 
 1. `create(data, roles?)` normalizes `roles` with `roleList()`. A non-empty result is used as is.
 2. Otherwise it reads `authz.rbac.defaultRoles` (no roles when unset), de-duplicated. The authz-rbac schema refuses a value that is not a list of role names.
-3. The roles are dry-run, then granted at GLOBAL to `user:<Uuid>` through `AuthzAdmin` (see [User actions](03-user-actions.md#createdata-roles-actor--system)).
+3. The roles are dry-run, then granted at GLOBAL to `user:<Uuid>` through `AuthzAdmin` (see [User actions](03-user-actions.md#createdata-roles-actor--system-opts)).
 
 At boot:
 

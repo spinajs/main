@@ -11,10 +11,14 @@ Look for the helper before writing it: `graphify query "<what it does>"`, then `
 | Kind | Import |
 | --- | --- |
 | Guards, objects, strings, arrays, JSON, dates, durations, IP/CIDR, env, async, `sleep`, `TimeSpan`, `filePathOfUrl`, `importIfInstalled`, `@SystemTask` | `@spinajs/util` |
-| Hashes, HMAC, base64url, random tokens, constant-time compare, `signWebhook` | `@spinajs/util/crypto` (Node only) |
-| Error message, class, code, crash checks | `@spinajs/exceptions` |
+| Hashes, HMAC, base64url, random tokens, constant-time compare, `signWebhook`, encryption with key rotation (`cipherKeyRingFrom`) | `@spinajs/util/crypto` (Node only) |
+| Error message, class, code, crash checks (`errorMessage`, `errorClassOf`, `errorCode`, `isCrash`) | `@spinajs/exceptions` |
+| Class name of a value or a class: `getTypeName` | `@spinajs/di` |
 | `isModelClass`, `rowsAffected`, `toSingleLine` | `@spinajs/orm` |
 | `lib/` paths in `config/*.ts` | `packageLibDir` / `packageLibDirs`, not a local `dir()` |
+
+The lint rule `repo/no-helper-copies` rejects the usual form of a copy of `errorMessage`. Nothing finds the others: when
+you write or review a file, look up every local function in it, not only the changed ones.
 
 ## Adding one
 
@@ -45,5 +49,7 @@ or in `exceptions`.
 
 - `isPlainObject` accepts class instances; prototype check: `isStrictPlainObject`; arrays too: `isObjectLike`.
 - `quote` JSON-quotes strings only. `compareStrings` is code-unit order, not locale.
+- `getTypeName` throws on `null`, `undefined` and an object without a `constructor` (`Object.create(null)`), and returns a
+  string as it is, so the content of an `unknown` value can land in an error text.
 - `errorMessage` gives `[object Object]` for non-Error objects. `onceAsync` does not cache a rejection.
 - `truncate` counts the suffix. `decodeB64url` returns `null`, never throws.

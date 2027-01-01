@@ -4,6 +4,9 @@ import { insertNotes } from './notes.js';
 
 /** The import names of docs/codemods/04-removed-names.md, which says what to write instead. */
 const REMOVED_NAMES: Record<string, string> = {
+  '@spinajs/authn-orm': 'MfaKey decryptMfaSecret encryptMfaSecret mfaKeyFrom',
+  '@spinajs/authn-orm/cipher': 'MfaKey decryptMfaSecret encryptMfaSecret mfaKeyFrom',
+  '@spinajs/authn-totp': 'MfaEncryptionKeyOptions MfaKeyRing mfaKeyRingFrom',
   '@spinajs/cli': 'CommanderArgument ExecutableCommandOptions Help HookEvent OptionValueSource OptionValues OutputConfiguration ParseOptions createArgument createCommand createOption',
   '@spinajs/configuration': 'IFrameworkVersion _cfg _service merge mergeArrays service',
   '@spinajs/configuration-common': 'IFrameworkVersion',

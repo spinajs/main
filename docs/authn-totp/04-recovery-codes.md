@@ -28,7 +28,7 @@ Recovery codes let a user who lost the authenticator device finish a login. `Tot
 5. Otherwise it issues a new set, voids the old one and returns `{ ok: true, recoveryCodes }`.
 6. Every outcome except `no_session` is audited as `mfa.enrol` with `data.recoveryCodes = 'regenerated'`; a success adds `data.count`. The contract has no event type of its own for regeneration.
 
-Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it.
+Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it, for a session with a [recent second factor](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity). The service does not check that: code of your own asks `FreshAuthCheck.lacksRecentMfa` first.
 
 ## Configuration
 

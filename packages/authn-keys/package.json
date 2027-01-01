@@ -11,12 +11,19 @@
     "./schemas": {
       "types": "./lib/schema.d.ts",
       "import": "./lib/schema.js"
+    },
+    "./signer": {
+      "types": "./lib/signer.d.ts",
+      "import": "./lib/signer.js"
     }
   },
   "typesVersions": {
     "*": {
       "schemas": [
         "lib/schema.d.ts"
+      ],
+      "signer": [
+        "lib/signer.d.ts"
       ]
     }
   },
