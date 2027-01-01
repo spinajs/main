@@ -6,10 +6,10 @@ import { KeyChallengeService } from '../challenge/service.js';
 import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, usableKey } from './keys.js';
 
 /**
- * Challenge-response login for CLIs that want a session (design §22.10): `POST /auth/keys/challenge` gives a
+ * Challenge-response login for CLIs that want a session: `POST /auth/keys/challenge` gives a
  * challenge for a kid, the client signs `spinajs-key-login:<nonce>:<audience>` with that key, and `POST /auth/keys/login` sends
- * `{ keyId, challengeId, signature }`. The signing input names this service (lane notes D6). The challenge is redeemed only after the signature holds, so a wrong signature
- * burns nothing (the throttle counts it).
+ * `{ keyId, challengeId, signature }`. The signing input names this service. The challenge is redeemed only after
+ * the signature holds, so a wrong signature burns nothing (the throttle counts it).
  */
 @Injectable(AuthenticationStrategy)
 export class KeyChallengeStrategy extends KeyStrategy {

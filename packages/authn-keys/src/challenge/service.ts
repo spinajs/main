@@ -15,20 +15,6 @@ const RID_BYTES = 12;
 /** `<rid>.<nonce>`. The SecretStore keeps only a hash of the nonce, so the id has to bring the nonce back. */
 const ID = /^([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22,512})$/;
 
-/** `rid` keeps the purpose of one challenge within authn_secret.purpose (varchar 32). */
-const secretPurpose = (rid: string): string => `key-challenge:${rid}`;
-
-function readId(id: unknown): { rid: string; nonce: string } | null {
-  const match = typeof id === 'string' ? ID.exec(id) : null;
-  return match && { rid: match[1], nonce: match[2] };
-}
-
-/**
- * Whom the challenge is stored for. A login name that is not a kid still gets a challenge of the same shape (A02),
- * stored under a digest so anonymous input never becomes a long identity id.
- */
-const identityOf = (req: KeyChallengeRequest): IdentityRef => (req.purpose === 'register' ? req.owner : { type: 'key', id: isValidKid(req.kid) ? req.kid : sha256(req.kid) });
-
 /** Challenges that a key answers with a signature: for the proof of a new key, and for a login. Each is good for one answer. */
 @Injectable()
 export class KeyChallengeService {
@@ -56,9 +42,9 @@ export class KeyChallengeService {
     this.requireAudience();
     const { ttlSeconds } = this.Options;
     const rid = randomBytes(RID_BYTES).toString('base64url');
-    const nonce = await this.Secrets.issue(identityOf(req), secretPurpose(rid), ttlSeconds);
+    const nonce = await this.Secrets.issue(this.identityOf(req), this.secretPurpose(rid), ttlSeconds);
     const id = `${rid}.${nonce}`;
-    if (!readId(id)) {
+    if (!this.readId(id)) {
       throw new UnexpectedServerError('the SecretStore must issue base64url secrets of at least 128 bits for key challenges');
     }
     return Object.freeze({ id, nonce, expiresAt: new Date(now.getTime() + ttlSeconds * 1000) });
@@ -66,18 +52,40 @@ export class KeyChallengeService {
 
   /** The bytes a key signs to answer the challenge `id`; null for an id this service never gives, or without an audience. */
   public signingInput(purpose: ChallengePurpose, id: unknown): Buffer | null {
-    const read = readId(id);
-    return read && this.audience !== null ? challengeSigningInput(read, purpose, this.audience) : null;
+    const read = this.readId(id);
+    return read && this.inputOf(purpose, read.nonce);
   }
 
   /** Whether `signature` is the key's answer to the challenge `id` issued for `req`. Only a right answer uses the challenge up. */
   public async redeem(req: KeyChallengeRequest, key: KeyMaterial, id: unknown, signature: unknown): Promise<boolean> {
-    const read = readId(id);
-    const input = this.signingInput(req.purpose, id);
+    const read = this.readId(id);
+    const input = read && this.inputOf(req.purpose, read.nonce);
     const raw = decodeB64url(signature);
     if (!read || !input || !raw || !verifySignature(key, input, raw)) {
       return false;
     }
-    return this.Secrets.redeem(identityOf(req), secretPurpose(read.rid), read.nonce);
+    return this.Secrets.redeem(this.identityOf(req), this.secretPurpose(read.rid), read.nonce);
+  }
+
+  private readId(id: unknown): { rid: string; nonce: string } | null {
+    const match = typeof id === 'string' ? ID.exec(id) : null;
+    return match && { rid: match[1], nonce: match[2] };
+  }
+
+  private inputOf(purpose: ChallengePurpose, nonce: string): Buffer | null {
+    return this.audience === null ? null : challengeSigningInput({ nonce }, purpose, this.audience);
+  }
+
+  /** `rid` keeps the purpose of one challenge within authn_secret.purpose (varchar 32). */
+  private secretPurpose(rid: string): string {
+    return `key-challenge:${rid}`;
+  }
+
+  /**
+   * Whom the challenge is stored for. A login name that is not a kid still gets a challenge of the same shape, stored
+   * under a digest so anonymous input never becomes a long identity id.
+   */
+  private identityOf(req: KeyChallengeRequest): IdentityRef {
+    return req.purpose === 'register' ? req.owner : { type: 'key', id: isValidKid(req.kid) ? req.kid : sha256(req.kid) };
   }
 }
