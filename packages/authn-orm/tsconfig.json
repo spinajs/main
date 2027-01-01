@@ -49,6 +49,9 @@
     },
     {
       "path": "../testing/tsconfig.json"
+    },
+    {
+      "path": "../testing-orm/tsconfig.json"
     }
   ]
 }
