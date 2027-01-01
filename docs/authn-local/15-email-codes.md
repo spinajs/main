@@ -70,7 +70,7 @@ await step.confirmEnrolment(identity, codeFromTheMail);
 
 - The code mail needs the `authn/code.mjml` template and a `PasswordMailer`. Without a mailer nothing is sent and the request is audited with reason `no_mailer`.
 - Login codes are asked for in the `reset` throttle flow under `code:` keys: the first request is free and a repeat inside the backoff is refused, so the mail address cannot be flooded.
-- Second-factor codes (`challenge`, `beginEnrolment`) are asked for in the `mfa` throttle flow, on the keys wrong codes count on: three attempts are free, then the wait doubles from 1 second to 5 minutes, and a right code clears it. A refused `challenge` sends nothing and the route still answers 202.
+- Second-factor codes (`challenge`, `beginEnrolment`) are asked for in the `mfa` throttle flow, on the account key that wrong codes count on too, and not on the client address: three attempts are free, then the wait doubles from 1 second to 5 minutes, and a right code clears it. A refused `challenge` sends nothing and the route still answers 202.
 - A login code and a second-factor code are the same secret: the newest request voids the other code.
 - A mailed code proves access to the mailbox, as the password reset does. Use TOTP or a security key where the second factor must not depend on the mailbox.
 - A mail address that was never verified cannot enrol, and a code login never mails an address the store marks unverified. Without that, someone who registered an account with another person's address could receive that person's login.
