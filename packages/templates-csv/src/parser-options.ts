@@ -1,5 +1,6 @@
-// the last four are the full-width forms of = + - @, which Excel can read the same way
-const FORMULA_START = /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/;
+// The last four are the full-width forms of = + - @, which Excel can read the same way. A plain negative number runs
+// nothing, and a database driver hands over a DECIMAL as text: with the prefix it would drop out of a sum.
+const FORMULA_START = /^(?!-\d+(?:\.\d+)?$)[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/;
 
 /** json2csv options from `templates.csv`; formulas are escaped when `escapeFormulas` is set or the caller forces it. */
 export function parserOptions(config: Record<string, unknown> | undefined, forceEscape = false): Record<string, unknown> {

@@ -72,9 +72,9 @@ describe('CsvTabularRenderer', () => {
     });
 
     it('escapes text a spreadsheet would run as a formula, without escapeFormulas set', async () => {
-      const csv = await render(app(), [{ key: 'V', label: '@V' }], [{ V: '=1+1' }, { V: '\uFF1D1' }, { V: -2 }]);
+      const csv = await render(app(), [{ key: 'V', label: '@V' }], [{ V: '=1+1' }, { V: '\uFF1D1' }, { V: '-1|x' }, { V: -2 }, { V: '-120.50' }]);
 
-      expect(csv).to.eq(`"'@V"\n"'=1+1"\n"'\uFF1D1"\n-2`);
+      expect(csv).to.eq(`"'@V"\n"'=1+1"\n"'\uFF1D1"\n"'-1|x"\n-2\n"-120.50"`);
     });
 
     it('writes dates as ISO text, objects as JSON and a missing value as an empty cell', async () => {
