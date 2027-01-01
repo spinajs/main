@@ -153,8 +153,8 @@ describe('anonymous routes with an ip throttle', () => {
     const USER = { type: 'user', id: 'u1' };
     const SESSIONS: Record<string, object | undefined> = {
       'no session': undefined,
-      'a pending session': { handle: { state: 'pending' }, identity: USER },
-      'an active session': { handle: { state: 'active' }, identity: USER },
+      'a pending session': { handle: { state: 'pending' }, identity: USER, facts: { method: 'password' } },
+      'an active session': { handle: { state: 'active' }, identity: USER, facts: { method: 'password' } },
       'an impersonation': { handle: { state: 'active' }, identity: USER, impersonator: { type: 'user', id: 'admin' } },
     };
     const challengeOf = (w: ReturnType<typeof world>, session: string, body: object) => callRoute(w.controller, 'challenge', request(body, SESSIONS[session] ? { AuthnSession: SESSIONS[session] } : {}));
