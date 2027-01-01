@@ -4,6 +4,8 @@ import { Config, Configuration } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import '@spinajs/authn-http/register-schema';
 import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
+import { parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
+import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { appEnvOf } from '@spinajs/authn-session';
 import { publicOriginOf } from '@spinajs/authn-http';
@@ -76,6 +78,26 @@ export class OidcProviders extends AsyncService {
         'authn-oidc: provider ${provider} builds its redirect_uri (and the default post_logout_redirect_uri) from the request Host; set authn.http.publicOrigin or authn.oidc.providers.${provider}.redirectUri',
       );
     }
+  }
+
+  /**
+   * `origin` is where browsers reach the app: `authn.http.publicOrigin`, else the request's own origin, `ownOrigin`. That
+   * one follows the proxy trust of the request and is undefined for a `Host` that is no origin. A forged but well-formed
+   * `Host` passes: the redirect URIs registered at the provider, or `authn.http.publicOrigin`, guard against it.
+   */
+  public originsOf(req: Request): { readonly origin: string | undefined; readonly ownOrigin: string | undefined } {
+    const ownOrigin = parseOrigin(requestOrigin(req, requestProxyTrust(req)));
+    const configured = publicOriginOf(this.PublicOrigin);
+    const origin = configured ?? ownOrigin;
+    if (origin?.startsWith('http:') && !isDevOrTestEnv(this.env)) {
+      this.Log.warnOnce(
+        'authn-oidc.http-origin',
+        configured === undefined
+          ? 'authn-oidc: the default redirect_uri has an http origin; set authn.http.publicOrigin, or behind a TLS proxy authn.http.trustProxy (or http.trustProxy), or the provider redirectUri'
+          : 'authn-oidc: authn.http.publicOrigin is an http origin, and so is the default redirect_uri; set it to the https origin the browser uses',
+      );
+    }
+    return { origin, ownOrigin };
   }
 
   public strategies(): ReadonlyMap<string, OidcStrategy> {

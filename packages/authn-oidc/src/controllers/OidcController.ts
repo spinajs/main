@@ -47,7 +47,7 @@ export class OidcController extends BaseController {
 
   @Get(':provider/callback')
   @OidcRateLimit('callback')
-  public async callback(@Param(PROVIDER) provider: string, @QueryObject() query: OidcCallbackQueryDto, @FlowRequest({ flowCookie: true }) request: OidcRequest) {
+  public async callback(@Param(PROVIDER) provider: string, @QueryObject() query: OidcCallbackQueryDto, @FlowRequest() request: OidcRequest) {
     return this.Login.callback(provider, query, request);
   }
 

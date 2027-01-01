@@ -56,7 +56,7 @@ Any other key under `logout` fails validation. Register the `post_logout_redirec
 - The redirect leaves the app, so an XHR logout must follow `endSession` itself. A form post follows the `303` on its own.
 - Only a navigation request is redirected: a logout from a script that ignores `endSession` leaves the IdP session alive.
 - `Clear-Site-Data: "cache", "cookies", "storage"` applies to the app's origin, not the provider's.
-- A `Host` or trusted `X-Forwarded-Host` that gives no valid origin (a path, credentials, a bad port, nothing, more than 2048 characters) still ends the provider session, without `post_logout_redirect_uri`. The app session is already revoked, so the logout is never refused.
+- A `Host` or trusted `X-Forwarded-Host` that gives no valid origin (a path, credentials, a bad port, nothing) still ends the provider session, without `post_logout_redirect_uri`. The app session is already revoked, so the logout is never refused.
 
 ## Related
 
