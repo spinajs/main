@@ -579,7 +579,7 @@ export class DefaultAdminGuard extends AdminGuard {
 
   /** The deny reaches `who`: it names it, its wildcard, or a set `who` is a member of. */
   private async deniedTo(call: Call, who: PrincipalRef, d: Denial): Promise<boolean> {
-    if (isSetSubject(d.subject)) return (await this.setMembers(call, d.subject.set, who)).length > 0;
+    if (isSetSubject(d.subject)) return (await this.setsOf(call, who)).has(subjectKeyOf(d.subject));
     return sameSubject(d.subject, who);
   }
 
