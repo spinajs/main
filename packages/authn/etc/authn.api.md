@@ -1252,7 +1252,10 @@ export declare abstract class SessionIssuer {
             steps: readonly string[];
         };
     }): Promise<SessionHandle>;
-    /** Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). */
+    /**
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
+     * for an unknown or expired session and for an id that is not a non-empty string.
+     */
     abstract restore(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
     abstract rotate(h: SessionHandle): Promise<SessionHandle>;

@@ -12,7 +12,6 @@ import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
 import type { AuthenticationResult, AuthnContext, AuthnFailure, Credentials, ExternalSubject, IdentityRef, StrategyOutcome } from '../contracts/credentials.js';
 import { errorClass, isRef } from '../support/guards.js';
-import { restoreHandle, statusRefusal } from '../support/identity.js';
 import { throttleIp } from '../support/ip-key.js';
 import { IdentityStore } from '../contracts/identity.js';
 import { IdentityLinkStore } from '../contracts/link.js';
@@ -31,6 +30,7 @@ import type { AuthnEventBody } from '../audit/authn-audit.js';
 import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
 import { RECOVERY_STEP } from '../flow/default-mfa-policy.js';
 import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
+import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
 import { canPeek } from '../throttle/peek.js';
 import { timedThrottle } from '../throttle/timing.js';
@@ -168,6 +168,9 @@ export class DefaultAuthnService extends AuthnService {
 
   @Autoinject(IdentityStore, { check: true })
   protected Identities: IdentityStore;
+
+  @Autoinject(IdentityStatusCheck)
+  protected Status: IdentityStatusCheck;
 
   @Autoinject(PrincipalFactory, { check: true })
   protected Principals: PrincipalFactory;
@@ -313,7 +316,7 @@ export class DefaultAuthnService extends AuthnService {
   }
 
   public async completeMfa(pending: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
-    const stored = await restoreHandle(this.Sessions, pending);
+    const stored = await this.Sessions.restore(pending.id);
     if (!stored || stored.handle.state !== 'pending') {
       await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'not_pending' });
       return fail('invalid_credentials');
@@ -352,7 +355,7 @@ export class DefaultAuthnService extends AuthnService {
     // An account banned or deleted between the two steps must not get in.
     let refused: string | null;
     try {
-      refused = await statusRefusal(this.Identities, id);
+      refused = await this.Status.refusal(id);
       if (refused) await this.Sessions.revoke(stored.handle);
     } catch (err) {
       await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'store_error', data: { error: errorClass(err) }, ...about });
@@ -385,7 +388,7 @@ export class DefaultAuthnService extends AuthnService {
   }
 
   public async reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean> {
-    const stored = await restoreHandle(this.Sessions, session);
+    const stored = await this.Sessions.restore(session.id);
     if (!stored || stored.handle.state !== 'active') {
       await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason: 'not_active' });
       return false;
@@ -429,7 +432,7 @@ export class DefaultAuthnService extends AuthnService {
       if (v === null) reason = 'unsupported_credentials';
       else if ('broken' in v) [reason, data] = [v.broken, v.data];
       else if (!v.outcome.ok) reason = v.outcome.reason;
-      else reason = (await this.isSessionIdentity(v.outcome, id)) ? await statusRefusal(this.Identities, id) : 'other_identity';
+      else reason = (await this.isSessionIdentity(v.outcome, id)) ? await this.Status.refusal(id) : 'other_identity';
       if (reason === null) await this.Throttle.succeed(keys, 'reauth');
     } catch (err) {
       [reason, data] = ['store_error', { error: errorClass(err) }];
@@ -443,7 +446,7 @@ export class DefaultAuthnService extends AuthnService {
   }
 
   public async stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
-    const stored = await restoreHandle(this.Sessions, session);
+    const stored = await this.Sessions.restore(session.id);
     if (!stored || stored.handle.state !== 'active') {
       await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'not_active' });
       return fail('invalid_credentials');
@@ -557,7 +560,7 @@ export class DefaultAuthnService extends AuthnService {
     // Service and agent identities authenticate per request only (D12).
     if (s.interactive && id.type !== 'user') return this.refuse(ctx, s, 'non_user_session', 'invalid_credentials', { identity: id });
     // A token or key is no login: only a login method is held to authn.login.requireVerifiedAddress.
-    const refused = await statusRefusal(this.Identities, r.delegation?.onBehalfOf ?? id, { requireVerifiedAddress: s.interactive && this.RequireVerifiedAddress });
+    const refused = await this.Status.refusal(r.delegation?.onBehalfOf ?? id, { requireVerifiedAddress: s.interactive && this.RequireVerifiedAddress });
     if (refused) return this.refuse(ctx, s, refused, refused === 'unverified_address' ? 'unverified_address' : 'invalid_credentials', { identity: id });
     if (!s.interactive || !this.Hooks.has('authn.login.identified')) return this.admit(s, r, id, found, keys, ctx, clean, r.attributes);
     const identity = id;
@@ -689,7 +692,7 @@ export class DefaultAuthnService extends AuthnService {
   private async statusRefused(ctx: AuthnContext, handle: SessionHandle, about: MfaAbout): Promise<boolean> {
     let refused: string | null;
     try {
-      refused = await statusRefusal(this.Identities, about.identity);
+      refused = await this.Status.refusal(about.identity);
       if (refused) await this.Sessions.revoke(handle);
     } catch (err) {
       await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'store_error', data: { error: errorClass(err) }, ...about });

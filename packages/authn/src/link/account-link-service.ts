@@ -6,17 +6,17 @@ import { isNonEmptyString, isPlainObject, KeyedMutex } from '@spinajs/util';
 
 import type { AuthnContext, Credentials, ExternalSubject, IdentityRef } from '../contracts/credentials.js';
 import { errorClass } from '../support/guards.js';
-import { restoreHandle, statusRefusal } from '../support/identity.js';
 import { KeyRegistry } from '../contracts/keys.js';
 import type { KeyRecord } from '../contracts/keys.js';
 import { IdentityLinkStore } from '../contracts/link.js';
 import type { IdentityLink } from '../contracts/link.js';
-import { IdentityStore, PasswordCredentialStore } from '../contracts/identity.js';
+import { PasswordCredentialStore } from '../contracts/identity.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import { hookRefusalOf, hookView } from '../hooks.js';
+import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 
 type Refused = { readonly ok: false };
 
@@ -58,8 +58,8 @@ export class AccountLinkService extends AsyncService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 
-  @Autoinject(IdentityStore, { check: true })
-  protected Identities: IdentityStore;
+  @Autoinject(IdentityStatusCheck)
+  protected Status: IdentityStatusCheck;
 
   @Autoinject(PasswordCredentialStore, { optional: true })
   protected Passwords: PasswordCredentialStore | undefined;
@@ -135,13 +135,13 @@ export class AccountLinkService extends AsyncService {
 
   /** The session's identity, and the audit reason when it may not change its links. */
   private async guard(session: SessionHandle, ctx: AuthnContext, reauth?: Credentials): Promise<Guarded> {
-    const stored = await restoreHandle(this.Sessions, session);
+    const stored = await this.Sessions.restore(session.id);
     if (!stored || stored.handle.state !== 'active') return { refused: 'not_active' };
     const holder: Holder = { identity: stored.identity, ...(isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {}) };
     if (ctx.purpose !== 'link') return { holder, refused: 'wrong_purpose' };
     // An impersonator acting as the target must not attach a login of their own to it.
     if (stored.facts.impersonator !== undefined) return { holder, refused: 'impersonating' };
-    const status = await statusRefusal(this.Identities, holder.identity);
+    const status = await this.Status.refusal(holder.identity);
     if (status) return { holder, refused: status };
     if (!(await this.Fresh.check(session, { ...ctx, purpose: 'reauth' }, reauth))) return { holder, refused: 'not_fresh' };
     return { holder };
