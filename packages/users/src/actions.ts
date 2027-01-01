@@ -24,7 +24,6 @@ import { SYSTEM, currentPrincipal } from '@spinajs/authz';
 import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
 import { NOTHING_PENDING, pendingEmailOf, restorePendingEmail, storePendingEmail, userWithMetadata } from './identity/pending-email.js';
 import { runAsSystem } from './system.js';
-import { hookCopy } from '@spinajs/authn/hooks';
 import { actorView, ownValues, runUserAction, userView } from './hooks.js';
 import type { EmailChangeResult, UserDraft, UsersCreateData } from './hooks.js';
 
@@ -102,7 +101,7 @@ function hookedEntries(changed: unknown, own: { key: string; value: any }[]): { 
   if (!Array.isArray(changed) || !changed.every((m) => _.isPlainObject(m) && typeof (m as { key?: unknown }).key === 'string')) {
     throw new InvalidArgument('Metadata entries must be { key, value } objects', 'meta');
   }
-  const entries = (changed as { key: string; value: unknown }[]).map((m) => own.find((o) => _.isEqual(m, hookCopy(o))) ?? { key: m.key, value: m.value });
+  const entries = (changed as { key: string; value: unknown }[]).map((m) => own.find((o) => _.isEqual(m, o)) ?? { key: m.key, value: m.value });
   assertNoProtectedMetadata(Object.fromEntries(entries.map((m) => [m.key, m.value])));
   return entries;
 }

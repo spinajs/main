@@ -12,7 +12,6 @@ import type { Principal } from '@spinajs/authz';
 
 import { NO_PASSWORD, USER_COMMON_METADATA, User, UserAlreadyExists, UserBanned, UserIdentityRegistrar, UserRestored } from '../../src/index.js';
 import type { UserDraft, UsersCreateInput, UsersCreateOutput } from '../../src/index.js';
-import { actorView } from '../../src/hooks.js';
 import { activate, ban, create, deactivate, deleteUser, expirePassword, restoreUser, setUserMeta, unban, updateUser } from '../../src/actions.js';
 import { globalRolesOf } from '../support/authz-host.js';
 import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
@@ -350,11 +349,15 @@ describe('users actions on action hooks (HOOK-4)', function () {
       });
     }
 
-    it('a nested attribute is frozen in the view and is a copy of the actor s own', () => {
+    it('a nested attribute is frozen in the view and is a copy of the actor s own', async () => {
       const team = { lead: { name: 'ann' }, tags: ['a'] };
-      const view = actorView({ type: 'user', id: 'u1', authenticated: true, source: 'session', attributes: { team } });
+      const { actor } = await signedInAdmin();
+      const hook = new ScriptedActionHook();
+      await withHook(hook, async () => {
+        await deactivate(await storedUser((await seedUser({ login: 'deactivated-by-team' })).user.Uuid), { ...actor, attributes: { team } });
+      });
 
-      const seen = view.attributes.team as typeof team;
+      const seen = (hook.calls('users.deactivate')[0].input as { actor: Principal }).actor.attributes.team as typeof team;
       expect(seen).to.deep.eq(team);
       expect(seen).to.not.eq(team);
       expect(Object.isFrozen(seen)).to.eq(true);
