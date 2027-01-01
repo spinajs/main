@@ -2,13 +2,14 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
-import type { Harness, HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
+import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, logLines, sessionSetCookie } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
+import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
@@ -37,7 +38,7 @@ let users = 0;
 
 /** The routes over authn-keys' DefaultKeyRegistry and KeyChallengeStrategy, authn-session and N1 (the behaviour harness's app). */
 export function keyRoutesSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
   const open = async (over: Record<string, unknown> = {}) => {
     await h?.dispose?.();
@@ -114,7 +115,7 @@ export function keyRoutesSuite(): void {
 
   const probe = async (c: Client) => body<{ principal: { id: string; type: string } | null }>(await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` })).principal;
 
-  const keyEvents = (type: 'key.register' | 'key.revoke') => laneEvents.filter((e) => e.type === type);
+  const keyEvents = (type: 'key.register' | 'key.revoke') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => h.keys!.list({ type: 'user', id: owner.id });
 
   function expectEntry(entry: unknown): asserts entry is Entry {
@@ -289,7 +290,7 @@ export function keyRoutesSuite(): void {
         expectBadRequest(await register(c, { jwk: 'jwk', proof: FAKE_PROOF }), 'invalid_key');
         expectFailureBody(await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF, reauthPassword: 42 }));
       });
-      expect(laneEvents.filter((e) => e.type === 'reauth')).to.deep.eq([]);
+      expect(h.recorded.filter((e) => e.type === 'reauth')).to.deep.eq([]);
     });
 
     it('a key login with an unknown or a mistyped field fails as a wrong signature does', async () => {
@@ -659,7 +660,7 @@ export function keyRoutesSuite(): void {
       expect(res.status).to.eq(200);
       // Ed25519 signatures are deterministic: this is the signature the login sent.
       const loginSignature = await sign(ch, 'login', kp);
-      const seen = { logs: logLines().join('\n'), laneEvents: JSON.stringify(laneEvents), events: JSON.stringify(h.events!.all()) };
+      const seen = { logs: logLines().join('\n'), recorded: JSON.stringify(h.recorded), events: JSON.stringify(h.events!.all()) };
       const secrets = { registerNonce: reg.nonce, registerId: reg.id, registerSignature: regSignature, loginNonce: ch.nonce, loginId: ch.id, loginSignature, password: u.password };
       for (const [where, text] of Object.entries(seen)) for (const [name, value] of Object.entries(secrets)) expect(text, `${name} in ${where}`).to.not.include(value);
     });

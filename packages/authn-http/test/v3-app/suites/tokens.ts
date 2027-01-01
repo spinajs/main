@@ -2,14 +2,15 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 
 import { expiryOf } from '../../../src/token/fields.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
+import { n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -34,7 +35,7 @@ let users = 0;
 
 /** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and N1 (the behaviour harness's app). */
 export function tokenRoutesSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
     h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'lane', clock: new FakeClock(), config });
@@ -81,7 +82,7 @@ export function tokenRoutesSuite(): void {
     return body<{ principal: { id: string; ceiling?: { roles?: string[] } } | null }>(res).principal;
   };
 
-  const tokenEvents = (type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update') => laneEvents.filter((e) => e.type === type);
+  const tokenEvents = (type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => (await h.tokens!.list(owner)).length;
 
   function expectEntry(entry: unknown): asserts entry is Entry {
@@ -132,7 +133,7 @@ export function tokenRoutesSuite(): void {
       const seen = {
         answers: others.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`).join('\n'),
         logs: logLines().join('\n'),
-        laneEvents: JSON.stringify(laneEvents),
+        recorded: JSON.stringify(h.recorded),
         events: JSON.stringify(h.events!.all()),
       };
       expect(tokenEvents('token.create'), 'authn-token audited the creation').to.have.length(1);
@@ -245,7 +246,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       expectBadRequest(await create(c, valid({ profile: 'editor' })), 'invalid_scope');
-      laneTokenProfiles(['editor']);
+      h.offerTokenProfiles(['editor']);
       const res = await create(c, valid({ profile: 'editor' }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(body<{ Token: Entry }>(res).Token.Profile).to.eq('editor');

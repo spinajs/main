@@ -6,8 +6,8 @@ import type { Facet, Harness, HttpResponse, ProbeBody, SoftCreationOptions, Soft
 import { Client } from '../app.js';
 import { expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 
-import { ROUTES, httpHarness, laneHttpHarness } from './harness.js';
-import { LANE_RP, webauthnLane } from './webauthn-harness.js';
+import { ROUTES, httpHarness } from './harness.js';
+import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
 
 const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26', 'A31'] as const;
 
@@ -26,14 +26,14 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
 
   runAuthnBehaviour([...RULES], httpHarness, { title: 'authn-http: plan list (N8a task 8)', claim: FACETS.filter((f) => !PARTLY_PENDING.includes(f)), facets: FACETS });
 
-  runAuthnBehaviour(['A33'], laneHttpHarness(webauthnLane), { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
+  runAuthnBehaviour(['A33'], passkeyHarness, { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
 
   describe('passkey routes: input the DTOs refuse (V2)', function () {
     this.timeout(60000);
     let h: Harness;
 
     beforeEach(async () => {
-      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
     });
 
     afterEach(async () => {
@@ -69,7 +69,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     let h: Harness;
 
     beforeEach(async () => {
-      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {

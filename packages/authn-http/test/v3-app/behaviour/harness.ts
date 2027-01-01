@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
@@ -13,7 +12,7 @@ import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionProvider } fro
 import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
-import { configurationOf } from '@spinajs/testing';
+import { configurationOf, createTestApp } from '@spinajs/testing';
 import { getOwnPath } from '@spinajs/util';
 
 import { resetAuthnProbeHits } from '../../v3/probe.js';
@@ -225,82 +224,76 @@ function bootPort(): BootPort {
         },
         { ...(given.http ? { http: given.http } : {}), ...(given.authn ? { authn: given.authn } : {}) } as Record<string, unknown>,
       );
-      const child: IContainer = DI.RootContainer.child();
+      const app = await createTestApp({ scope: 'child', bootstrap: false, configuration: configurationOf(values, spec.env ?? given.env) });
       try {
-        child.register(configurationOf(values, spec.env ?? given.env)).as(Configuration);
-        await child.resolve(Configuration);
         const { checkAuthnConfig } = await import('@spinajs/authn/boot');
-        return await checkAuthnConfig(child);
+        return await checkAuthnConfig(app.container);
       } finally {
-        await child.dispose();
+        await app.dispose();
       }
     },
   };
 }
 
-/**
- * What a lane puts over this harness (behaviour/n8b-harness.ts): its strategy list, config, route builders and ports,
- * around the same app and fakes.
- */
-export interface HarnessLane {
+/** What an extension adds to one case. */
+export interface CaseExtension<P extends object> {
+  /** Over the registrations of harness.ts. */
+  register(c: IContainer): void;
+  /** Once the server runs: kit ports over those of harness.ts, and what the suites read beside them. */
+  ports(): Promise<Partial<Harness> & P>;
+  /** First on dispose. */
+  close?(): Promise<void>;
+}
+
+/** What a harness puts over this one, around the same app and fakes. */
+export interface HarnessExtension<P extends object> {
   /** authn.strategies of every case, in place of STRATEGIES. */
   readonly strategies: readonly StrategyEntry[];
-  /** Config keys the lane applies, over SUPPORTED_CONFIG. */
-  readonly supportedConfig: readonly string[];
+  /** Config keys a case may set, beside SUPPORTED_CONFIG. */
+  readonly supportedConfig?: readonly string[];
   /** Over ROUTES. */
   readonly routes: Partial<HttpRoutes>;
   /** Set below the case's config, by dotted path. */
   readonly config: Readonly<Record<string, unknown>>;
-  /** Imports the lane's packages, before the app boots: see loadTokenModules. */
-  load(): Promise<void>;
-  /** The lane's registrations in the app of a case. */
-  register(c: IContainer): void;
-  /** Per case, once the database is migrated, before the server starts; may replace fakes. */
-  open?(ctx: HarnessContext, fakes: AppFakes): Promise<void>;
-  /** The lane's ports over the N8a ones; a port set to undefined is removed. */
-  ports(base: Harness, fakes: AppFakes): Promise<Partial<Harness>>;
-  /** Per case, first on dispose, also when the app did not start. */
-  close?(): Promise<void>;
+  /** Imports the packages, which has to happen before the app boots (see loadTokenModules), and sets up one case. */
+  open(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExtension<P>>;
 }
 
-/** A HarnessFactory for runAuthnBehaviour; `over` sets any key of the configuration last, by dotted path. */
-export type LaneHarnessFactory = (ctx: HarnessContext, over?: Readonly<Record<string, unknown>>) => Promise<Harness>;
+/** The harness with `extension` over it; `over` sets any key of the configuration last, by dotted path. */
+export const harnessWith =
+  <P extends object>(extension: HarnessExtension<P>) =>
+  (ctx: HarnessContext, over?: Readonly<Record<string, unknown>>): Promise<Harness & P> =>
+    buildHarness(ctx, extension, over);
 
-export const httpHarness: HarnessFactory = (ctx) => buildHarness(ctx);
+export const httpHarness: HarnessFactory = harnessWith({ strategies: STRATEGIES, routes: {}, config: {}, open: async () => ({ register: () => undefined, ports: async () => ({}) }) });
 
-/** httpHarness with `lane` over it. */
-export const laneHttpHarness =
-  (lane: HarnessLane): LaneHarnessFactory =>
-  (ctx, over) =>
-    buildHarness(ctx, lane, over);
-
-async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Readonly<Record<string, unknown>> = {}): Promise<Harness> {
-  const leaves = checkSupported(ctx.config, lane ? [...SUPPORTED_CONFIG, ...lane.supportedConfig] : SUPPORTED_CONFIG);
+async function buildHarness<P extends object>(ctx: HarnessContext, extension: HarnessExtension<P>, over: Readonly<Record<string, unknown>> = {}): Promise<Harness & P> {
+  const leaves = checkSupported(ctx.config, [...SUPPORTED_CONFIG, ...(extension.supportedConfig ?? [])]);
   const fakes = freshFakes();
   // The hooks runner reads its hooks once, so a case adds its own through this one.
   const kitHooks = new KitActionHooks();
+  await loadTokenModules();
+  const added = await extension.open(ctx, fakes);
   const savedAppEnv = process.env.APP_ENV;
   const release = async () => {
     try {
-      await lane?.close?.();
+      await added.close?.();
     } finally {
       await stopApp();
       if (savedAppEnv === undefined) delete process.env.APP_ENV;
       else process.env.APP_ENV = savedAppEnv;
     }
   };
-  await loadTokenModules();
-  await lane?.load();
   try {
     await bootApp({
       fakes,
-      config: { db: DB_CONFIG, ...lane?.config, ...caseConfig(ctx.config, leaves, lane?.strategies ?? STRATEGIES), ...over },
+      config: { db: DB_CONFIG, ...extension.config, ...caseConfig(ctx.config, leaves, extension.strategies), ...over },
       register(c) {
         bind(c, AuthenticationStrategy, 'V3KitAttributedLogin', () => fakes.attributedLogin);
         bind(c, AuthenticationStrategy, 'V3KitAttributedRequest', () => fakes.attributedRequest);
         bind(c, ActionHook, 'V3KitActionHooks', () => kitHooks);
         c.register(SqliteOrmDriver).as('orm-driver-sqlite');
-        lane?.register(c);
+        added.register(c);
       },
     });
     await migrateDb();
@@ -310,7 +303,6 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
       process.env.APP_ENV = ctx.config.env;
     }
     resetAuthnProbeHits();
-    await lane?.open?.(ctx, fakes);
     await startServer();
 
     const service = await DI.resolve(AuthnService);
@@ -321,9 +313,9 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
     const endFor = async (id: IdentityRef) => {
       await (await impersonation()).endFor(id);
     };
-    const http: HttpPort = { ...appHttp(), routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES };
+    const http: HttpPort = { ...appHttp(), routes: { ...ROUTES, ...extension.routes } };
 
-    const h: Harness = {
+    return {
       service,
       seed: {
         // C1's users always have an email, and inline re-authentication names the identity by it (fresh-auth.ts).
@@ -365,14 +357,8 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
       http,
       hooks: kitHooks,
       dispose: release,
+      ...(await added.ports()),
     };
-    if (lane) {
-      const over = await lane.ports(h, fakes);
-      const out = { ...h, ...over } as Record<string, unknown>;
-      for (const [name, port] of Object.entries(over)) if (port === undefined) delete out[name];
-      return out as Harness;
-    }
-    return h;
   } catch (e) {
     await release();
     throw e;
