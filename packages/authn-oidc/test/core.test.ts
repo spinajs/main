@@ -204,17 +204,12 @@ describe('authn-oidc under the core service', function () {
     expect(calls[0][2]).to.eq(0, 'no session exists while the hook runs');
   });
 
-  it('the controller boots and a login starts where the AuthnService cannot be built; the callback needs it', async () => {
+  it('the controller does not boot where the AuthnService cannot be built', async () => {
     const c = await open({ jit: false, byVerifiedEmail: false });
     c.child.register((): AuthnService => {
       throw new Error('no IdentityStore');
     }).as(AuthnService);
-    expect(await c.child.resolve(OidcController)).to.be.instanceOf(OidcController);
-    const login = await c.child.resolve(OidcLogin);
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
-    expect(begun.status).to.eq(302);
-    const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-1' } });
-    const error = await login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() }).catch((e: unknown) => e);
+    const error = await (async () => c.child.resolve(OidcController))().catch((e: unknown) => e);
     expect(String(error)).to.contain('no IdentityStore');
   });
 

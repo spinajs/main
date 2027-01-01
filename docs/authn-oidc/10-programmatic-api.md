@@ -7,7 +7,7 @@ The routes are a thin express layer over services and classes that do not know e
 The layers, from the outside in:
 
 1. `OidcController` (not exported) maps express to an `OidcRequest` and an `OidcAnswer` back to express.
-2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `SessionIssuer` and the identity stores, and takes `AuthnService` and `AccountLinkService` when a request needs them.
+2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `AuthnService`, `SessionIssuer` and the identity stores, and takes `AccountLinkService` when a request needs it.
 3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `verifyLink()`, `linkingFor()`, `throttleKeys()`.
 4. `OidcProvider` is one configured IdP at run time: `endpoints()`, `begin()`, `complete()`. It owns one `OidcDiscovery` and one `OidcJwks`.
 5. Pure functions do each step: the flow cookie, the authorization URL, the token exchange, the ID token checks, userinfo and the claims mapping.
@@ -70,7 +70,7 @@ The route schemas of `OidcController` (the `:provider` pattern, the closed begin
 
 - **The core flow still runs.** `OidcLogin.callback()` calls `AuthnService.authenticate()`, so the strategy must be listed in `authn.strategies`, and throttling, audit, linking and hooks apply.
 - **One `OidcProvider` per provider.** A new instance per request resets the discovery and JWKS caches and their refresh limits.
-- **`OidcLogin` never throws for a client error.** Every failure is an `OidcAnswer`; unexpected errors go to the `authn-oidc` log with the error class only. An `AuthnService` that cannot be built is thrown by the first callback.
+- **`OidcLogin` never throws for a client error.** Every failure is an `OidcAnswer`; unexpected errors go to the `authn-oidc` log with the error class only.
 
 ## Best practices
 

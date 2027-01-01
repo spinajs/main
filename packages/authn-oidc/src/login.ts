@@ -1,4 +1,4 @@
-import { Autoinject, LazyInject, PerChildInstance } from '@spinajs/di';
+import { Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
@@ -93,9 +93,8 @@ export class OidcLogin {
   @Autoinject(IdentityStore, { optional: true })
   protected Identities: IdentityStore | undefined;
 
-  // Lazy, both: they build their checked neighbours, which an app that scans the OIDC controller may lack.
-  @LazyInject(AuthnService)
-  protected Service: AuthnService | Promise<AuthnService>;
+  @Autoinject(AuthnService)
+  protected Service: AuthnService;
 
   @LazyInject(AccountLinkService)
   protected Linker: AccountLinkService | Promise<AccountLinkService>;
@@ -118,10 +117,9 @@ export class OidcLogin {
     if (flow?.m === 'link') return this.linkCallback(strategy, flow, credentials, req);
     if (flow?.m === 'reauth') return this.reauthCallback(strategy, flow, credentials, capture, req);
 
-    const service = await this.Service;
     let result: AuthenticationResult;
     try {
-      result = await service.authenticate(credentials, { ...req.ctx, purpose: 'login' });
+      result = await this.Service.authenticate(credentials, { ...req.ctx, purpose: 'login' });
     } catch (err) {
       this.Log.error({ provider, errorName: errorClassOf(err) }, 'authn-oidc: the login with provider ${provider} failed unexpectedly: ${errorName}');
       return this.failure(req);
@@ -176,10 +174,9 @@ export class OidcLogin {
     const session = req.session;
     if (!session || session.state !== 'active' || flow.h !== sessionBindingOf(session.id)) return this.failure(req);
     const ctx: AuthnContext = { ...req.ctx, purpose: 'reauth', session };
-    const service = await this.Service;
     let next: SessionHandle;
     try {
-      if (!(await service.reauthenticate(session, credentials, ctx))) return this.failure(req);
+      if (!(await this.Service.reauthenticate(session, credentials, ctx))) return this.failure(req);
       next = await this.Sessions.reissue(session, { authenticatedAt: ctx.now });
     } catch (err) {
       this.Log.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');
