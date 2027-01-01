@@ -19,8 +19,8 @@ link appears:
   `list(identity)`, `link(identity, external)` and `unlink(id)`. The pair
   `(provider, subject)` is unique. authn-orm's `DbIdentityLinkStore` keeps
   them in `authn_identity`.
-- `linkingSwitchesOf(strategy, external)` and the `ExternalLinkingStrategy`
-  interface: the per-provider login switches described below.
+- `linkingFor(external)`, an optional method of `AuthenticationStrategy`: the
+  per-provider login switches described below.
 
 Refusals answer `{ ok: false }` only, so the answer never tells whether a
 subject is linked to someone else. The reason goes to the audit event
@@ -109,7 +109,6 @@ external login may do on its own:
 
 A login links only when this global switch and the strategy's own switch for
 that provider are both on (an OIDC provider's `linking`, a JWT issuer's
-`linking.jit`). A strategy exposes its switches with `linkingFor(external)`
-(`ExternalLinkingStrategy`); `linkingSwitchesOf` reads it and answers off for
-a strategy that has none, answers anything but booleans or throws. Turning
-JIT on for one provider never opens another.
+`linking.jit`). A strategy exposes its switches with `linkingFor(external)`.
+Both are off for a strategy that has none, answers anything but booleans or
+throws. Turning JIT on for one provider never opens another.

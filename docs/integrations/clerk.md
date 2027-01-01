@@ -34,7 +34,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
    import { verifyToken } from '@clerk/backend';
    import { TokenVerificationError, TokenVerificationErrorReason } from '@clerk/backend/errors';
    import { AuthenticationStrategy } from '@spinajs/authn';
-   import type { AuthnContext, CredentialSelector, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn';
+   import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn';
    import { Config, InvalidConfiguration } from '@spinajs/configuration';
    import { Injectable } from '@spinajs/di';
 
@@ -51,7 +51,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
    }
 
    @Injectable(AuthenticationStrategy)
-   export class ClerkStrategy extends AuthenticationStrategy implements CredentialSelector {
+   export class ClerkStrategy extends AuthenticationStrategy {
      readonly name = 'clerk';
      readonly kinds = ['bearer'];
      readonly interactive = false;
@@ -116,7 +116,7 @@ Let Clerk run sign-up and sign-in in the frontend, and accept its session tokens
 ## Variations
 
 - **No network on verify.** Pass `jwtKey` (the PEM public key from the Clerk Dashboard) instead of `secretKey`; `verifyToken` then checks the signature locally.
-- **Provision unknown users.** Implement `linkingFor(external)` from `ExternalLinkingStrategy` and answer `{ jit: true, byVerifiedEmail: false }`, and turn on `authn.linking.jit`.
+- **Provision unknown users.** Implement `linkingFor(external)` and answer `{ jit: true, byVerifiedEmail: false }`, and turn on `authn.linking.jit`.
 - **Roles from Clerk.** Copy claims you configured in the Clerk session token template into `attributes` of the outcome; they reach `Principal.attributes`.
 
 ## Pitfalls

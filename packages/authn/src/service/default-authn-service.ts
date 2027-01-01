@@ -23,7 +23,7 @@ import { AuthnService, PrincipalFactory } from '../contracts/service.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
-import type { AuthenticationStrategy } from '../contracts/strategy.js';
+import type { AuthenticationStrategy, ExternalLinkingSwitches } from '../contracts/strategy.js';
 import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
 import type { BackoffParams, ThrottleKey } from '../contracts/throttle.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
@@ -31,7 +31,6 @@ import type { AuthnEventBody } from '../audit/authn-audit.js';
 import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
 import { RECOVERY_STEP } from '../flow/default-mfa-policy.js';
 import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
-import { linkingSwitchesOf } from '../link/switches.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
 import { canPeek } from '../throttle/peek.js';
 import { timedThrottle } from '../throttle/timing.js';
@@ -54,11 +53,6 @@ type Verified = Extract<StrategyOutcome, { ok: true }>;
 type Verification = { readonly s: AuthenticationStrategy; readonly outcome: StrategyOutcome } | { readonly s: AuthenticationStrategy; readonly broken: 'strategy_error' | 'strategy_contract'; readonly data?: Readonly<Record<string, unknown>> } | null;
 
 const NO_PEEK_WARNING = 'DefaultAuthnService: the throttle has no peek(), so token and key requests count before verify and a client with many parallel requests on a valid credential gets throttled';
-
-interface Linking {
-  readonly jit: boolean;
-  readonly byVerifiedEmail: boolean;
-}
 
 interface Found {
   readonly id: IdentityRef | null;
@@ -197,7 +191,7 @@ export class DefaultAuthnService extends AuthnService {
   protected AuditLog: Log;
 
   @Config('authn.linking')
-  protected Linking!: Linking;
+  protected Linking!: ExternalLinkingSwitches;
 
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
@@ -722,7 +716,7 @@ export class DefaultAuthnService extends AuthnService {
     const found = await this.Links.find(external.provider, external.subject);
     if (found) return { id: found.identity };
     const global = { jit: this.Linking.jit, byVerifiedEmail: this.Linking.byVerifiedEmail };
-    const own = global.jit || global.byVerifiedEmail ? linkingSwitchesOf(s, external) : { jit: false, byVerifiedEmail: false };
+    const own = global.jit || global.byVerifiedEmail ? this.linkingOf(s, external) : { jit: false, byVerifiedEmail: false };
     if (global.byVerifiedEmail && own.byVerifiedEmail && external.emailVerified === true && isNonEmptyString(external.email)) {
       // findByLogin also matches login names; only the identity's own stored email may decide.
       const id = await this.Identities.findByLogin(external.email);
@@ -732,6 +726,16 @@ export class DefaultAuthnService extends AuthnService {
       return { id: await this.Identities.provision(external), link: external, provisioned: true };
     }
     return { id: null };
+  }
+
+  /** Off when the strategy has no switches, answers anything but booleans, or throws. */
+  private linkingOf(s: AuthenticationStrategy, external: ExternalSubject): ExternalLinkingSwitches {
+    try {
+      const own = s.linkingFor?.(external);
+      return { jit: own?.jit === true, byVerifiedEmail: own?.byVerifiedEmail === true };
+    } catch {
+      return { jit: false, byVerifiedEmail: false };
+    }
   }
 
   private async link(ctx: AuthnContext, s: AuthenticationStrategy, id: IdentityRef, external: ExternalSubject): Promise<void> {
