@@ -126,19 +126,32 @@ child.register(() => hooks).as(ActionHook);
 
 A lane wires the port in one of two ways:
 
-- Hand the service a runner over the hook alone: `await kitHooks([hook])`, passed as the `hooks` option of a service built with `new` (`DefaultKeyRegistry` in `@spinajs/authn-keys`), or registered as `Hooks` in the child container that builds the service (`DbTokenService` in `@spinajs/authn-token`). Return the same `hook` as `flowHooks`.
+- Build the service in a child container that knows this hook: register the hook as an `ActionHook` (`DefaultKeyRegistry` in `@spinajs/authn-keys`), or register a runner over the hook alone, `await kitHooks([hook])`, as `Hooks` (`DbTokenService` in `@spinajs/authn-token`). Return the same `hook` as `flowHooks`.
 - A service that resolves `Hooks` from DI (`LocalPasswordService` in `@spinajs/authn-local`): register a subclass of `ScriptedActionHook` as an `ActionHook` before the suite, and return `DI.resolve(<subclass>)` as `flowHooks`. Uncache it with the other per-case types, so each case starts with a fresh hook and a fresh runner.
 
 ```ts
-import { DefaultKeyRegistry, MemoryKeyStore } from '@spinajs/authn-keys';
-import { ScriptedActionHook, kitHooks, runAuthnBehaviour } from '@spinajs/authn-testing';
+import { AuthnThrottle, KeyRegistry, SecretStore } from '@spinajs/authn/contracts';
+import { KeyStore, MemoryKeyStore } from '@spinajs/authn-keys';
+import { ScriptedActionHook, runAuthnBehaviour } from '@spinajs/authn-testing';
+import { ActionHook } from '@spinajs/hooks';
+import { createTestApp } from '@spinajs/testing';
 
 runAuthnBehaviour(
   ['A38'],
   async (ctx) => {
     const hook = new ScriptedActionHook();
-    const keys = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets, throttle, audit, options, hooks: await kitHooks([hook]) });
-    return { keys, flowHooks: hook };
+    const app = await createTestApp({
+      scope: 'child',
+      bootstrap: false,
+      config: { authn },
+      register: (container) => {
+        container.register(MemoryKeyStore).as(KeyStore);
+        container.register(() => secrets).as(SecretStore);
+        container.register(() => throttle).as(AuthnThrottle);
+        container.register(() => hook).as(ActionHook);
+      },
+    });
+    return { keys: await app.resolve(KeyRegistry), flowHooks: hook, dispose: () => app.dispose() };
   },
   { title: 'key hooks', facets: ['A38/keys'], claim: ['A38/keys'] },
 );
