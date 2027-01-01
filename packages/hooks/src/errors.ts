@@ -13,3 +13,6 @@ export class ActionHookFailed extends Exception {
     super(`${hook} failed on ${action}: ${reason}`);
   }
 }
+
+/** The two errors a run throws of its own, as `RunOptions.onRefused` gets them. */
+export type RunRefusal = ActionRefused | ActionHookFailed;

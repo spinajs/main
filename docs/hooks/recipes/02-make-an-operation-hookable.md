@@ -148,8 +148,8 @@ sequenceDiagram
 ## How it works
 
 - `run()` looks up the hooks that match the action, cached per action name. With none, it returns `impl(input)` at once with the same object and builds no context.
-- `before` hooks get a shallow copy of the input. After each one the runner puts back the keys that are not mutable, so the next hook sees what your `impl` will see.
-- `impl` gets `{ ...input, ...mutable keys of ctx.input }`. A hook that sets `ownerId` or `plan` changes nothing.
+- `before` hooks get a deep copy of the input, frozen except for the mutable keys. After each one the runner puts back the keys that are not mutable, so the next hook sees what your `impl` will see.
+- `impl` gets your own `input` with the mutable keys taken from `ctx.input`. A hook that sets `ownerId` or `plan` changes nothing.
 - `ActionRefused` comes from `ctx.refuse`. `ActionHookFailed` carries `hook` (the class name) and `reason`: `'error'`, `'timeout'` or `'depth'`. An error thrown by `impl` is not wrapped: the `failed` hooks see it and it is rethrown.
 - With `refusable: false`, a refusal or an error in a `before` hook is logged on the `hooks` log and `impl` runs anyway.
 
@@ -163,7 +163,7 @@ See [Declaring actions](../02-declaring-actions.md) for the full contract and th
 
 ## Pitfalls
 
-- **Nested data is shared.** Only top-level keys are protected. A hook can still change an object inside a non-mutable key by reference. Pass plain copies of objects you rely on, and re-check inside `impl`.
+- **A class instance is shared.** Hooks get copies of plain data, but a class instance inside the input, such as an ORM model, is passed as it is, and a hook can change it. Pass plain data, and re-check inside `impl`.
 - **Do not let a hook widen the operation.** Declare in `mutable` only keys you check again inside `impl`, and run your access checks before `Hooks.run`.
 - **Call `run` once per operation, around all of it.** Two runs for one operation make hooks fire twice and split `ctx.bag` between them.
 - **Keep secrets out of the input.** Every hook sees the input, so leave out plaintext passwords and key material. The runner never logs the input, but a hook may.

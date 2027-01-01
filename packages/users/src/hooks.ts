@@ -144,7 +144,7 @@ export function actorView(p: Principal): ActorView {
  * the mutable keys a hook changed (copies, to check again) and nothing for the keys it left alone, so the action keeps
  * using its own values for those; it never reads what the hooks were handed.
  */
-export async function runUserAction<A extends ActionName, R>(action: A, input: () => InputOf<A>, impl: (changed: Partial<InputOf<A>>) => Promise<R>, opts: RunOptions<A> & { readonly output: (result: R) => OutputOf<A> }): Promise<R> {
+export async function runUserAction<A extends ActionName, R>(action: A, input: () => InputOf<A>, impl: (changed: Partial<InputOf<A>>) => Promise<R>, opts: Omit<RunOptions<A, R>, 'onRefused'> & { readonly output: (result: R) => OutputOf<A> }): Promise<R> {
   const hooks = await DI.resolve<Hooks>(Hooks);
   if (!hooks.has(action)) return impl({});
 

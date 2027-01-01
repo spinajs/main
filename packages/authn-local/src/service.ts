@@ -933,7 +933,7 @@ export class LocalPasswordService extends PasswordService {
   }
 
   /** Hooks get copies of `input` and of the result; without hooks (a service built with deps and no `hooks`), `impl` runs alone. */
-  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> }): Promise<R> {
+  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: Omit<RunOptions<A, R>, 'onRefused'>): Promise<R> {
     const hooks = this.Deps ? (this.Deps.hooks ?? null) : this.Hooks;
     return hooks ? runHookedAction(hooks, action, input, impl, opts) : impl(input);
   }

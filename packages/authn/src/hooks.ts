@@ -212,7 +212,7 @@ export function hookView<T>(value: T): T {
  * caller its own result. Without a matching hook, `impl` runs on `input` and nothing is copied. `impl` reads the keys
  * it does not declare mutable from its own captured values, never from the merged input.
  */
-export async function runHookedAction<A extends ActionName, R>(hooks: Hooks, action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> }): Promise<R> {
+export async function runHookedAction<A extends ActionName, R>(hooks: Hooks, action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: Omit<RunOptions<A, R>, 'onRefused'>): Promise<R> {
   if (!hooks.has(action)) return impl(input);
   const mutable = new Set<PropertyKey>(opts.mutable as readonly PropertyKey[]);
   const copies = Object.fromEntries(Object.entries(input as object).map(([k, v]) => [k, mutable.has(k) ? hookCopy(v) : hookView(v)])) as InputOf<A>;
@@ -225,7 +225,7 @@ export async function runHookedAction<A extends ActionName, R>(hooks: Hooks, act
       result = r;
       return hookView(opts.output ? opts.output(r) : (r as unknown as OutputOf<A>));
     },
-    opts,
+    { mutable: opts.mutable, refusable: opts.refusable },
   );
   return result as R;
 }
