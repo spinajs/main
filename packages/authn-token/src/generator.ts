@@ -1,5 +1,4 @@
-import { randomBytes } from 'crypto';
-import { sha256 } from '@spinajs/util/crypto';
+import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
@@ -30,7 +29,7 @@ export class SecureRandomTokenProvider extends AccessTokenGenerationProvider {
   protected Length: number;
 
   public async generate(): Promise<IGeneratedToken> {
-    const plaintext = `${this.Prefix}${randomBytes(this.Length).toString('base64url')}`;
+    const plaintext = `${this.Prefix}${randomToken(this.Length)}`;
     return { Plaintext: plaintext, Hash: this.hash(plaintext) };
   }
 
