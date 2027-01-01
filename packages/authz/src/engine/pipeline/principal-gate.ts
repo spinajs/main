@@ -2,7 +2,7 @@ import { FALSE } from '../../contracts/filter.js';
 import type { DenyReason } from '../../contracts/decision.js';
 import { SYSTEM, UNATTENDED } from '../../contracts/principal.js';
 import type { Principal, PrincipalRef } from '../../contracts/principal.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { NO_FIELDS, NO_ROLES, UNATTENDED_REF } from '../types.js';
 import type { Gate, Outcome, Parties } from '../types.js';
 
@@ -17,7 +17,7 @@ export function principalGate(p: unknown, companions: 'allow' | 'refuse'): Gate 
   let type: unknown;
   let id: unknown;
   try {
-    if (!isObject(p)) return unattended(UNATTENDED_REF);
+    if (!isObjectLike(p)) return unattended(UNATTENDED_REF);
     // Read once: a getter must not pass the gate as one type and reach the decision as another.
     type = p.type;
     id = p.id;
@@ -36,7 +36,7 @@ function carriesCompanions(p: unknown): boolean {
   const seen = new Set<unknown>();
   let cur = p;
   try {
-    for (let hops = 0; isObject(cur) && !seen.has(cur); hops++) {
+    for (let hops = 0; isObjectLike(cur) && !seen.has(cur); hops++) {
       if (hops > MAX_CHAIN) return true;
       seen.add(cur);
       const companions = cur.companions;

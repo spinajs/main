@@ -1,17 +1,16 @@
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI, IContainer } from '@spinajs/di';
 import { Connection, ConnectionLifecycle, extractModelDescriptor, Migration, Model, ModelBase, Orm, OrmDriver, OrmException, OrmMigration, PendingMigrationsException, Primary, resolveMigrationTool } from '@spinajs/orm';
 import { expect } from 'chai';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import _ from 'lodash';
 import 'mocha';
 import * as sinon from 'sinon';
 import '@spinajs/log';
 
 import { SqliteOrmDriver } from '../src/index.js';
-import { mergeArrays } from './util.js';
 
 const CONNECTION = 'sqlite-strict';
 
@@ -25,20 +24,14 @@ class StrictSqliteConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          ...(strictSetting === undefined ? {} : { StrictTableCheck: strictSetting }),
-          Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: CONNECTION, Migration: { Table: 'orm_migrations_strict' } }],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: {
+        ...(strictSetting === undefined ? {} : { StrictTableCheck: strictSetting }),
+        Connections: [{ Driver: 'orm-driver-sqlite', Filename: dbFile, Name: CONNECTION, Migration: { Table: 'orm_migrations_strict' } }],
       },
-      mergeArrays,
-    );
+    };
   }
 }
 

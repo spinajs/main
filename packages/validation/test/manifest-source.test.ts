@@ -2,23 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { Ajv as AjvClass } from 'ajv';
-import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration, registerManifest, registerManifestSettings } from '@spinajs/configuration';
 import { MANIFEST_VERSION, type Manifest } from '@spinajs/manifest';
-import '@spinajs/log';
 
-import { ManifestSchemaSource, manifestSchemaKey, manifestValidatorOf, prepareManifestSchemas } from '../src/manifest-source.js';
+import { manifestSchemaKey, manifestValidatorOf, prepareManifestSchemas } from '../src/manifest-source.js';
 import { ValidationFailed } from '../src/exceptions/index.js';
-import { DataValidator } from '../src/validator.js';
-
-class QuietConfiguration extends FrameworkConfiguration {
-  protected onLoad() {
-    return {
-      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-      validation: { allErrors: true, coerceTypes: true, useDefaults: true, messages: false },
-    };
-  }
-}
 
 const closed = (properties: Record<string, unknown>, required: string[] = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false });
 
@@ -179,6 +166,8 @@ describe('manifest schemas', function () {
       'spinajs/app/Modern': { $schema: 'https://json-schema.org/draft/2020-12/schema', ...closed({ a: { type: 'string' } }) },
       'spinajs/app/UsesBad': closed({ bad: { $ref: 'spinajs/app/Bad' } }),
       'spinajs/app/UsesUsesBad': closed({ inner: { $ref: 'spinajs/app/UsesBad' } }),
+      'spinajs/app/Folder': closed({ files: { type: 'array', items: { $ref: 'spinajs/app/File' } }, bad: { $ref: 'spinajs/app/Bad' } }, []),
+      'spinajs/app/File': closed({ parent: { $ref: 'spinajs/app/Folder' }, size: { type: 'number' } }, []),
     });
 
     it('still validates every schema that does not reference them', () => {
@@ -195,6 +184,15 @@ describe('manifest schemas', function () {
       expect(() => validators.validator('spinajs/app/UsesBad', { coerce: false })).to.throw(/^schema spinajs\/app\/UsesBad references spinajs\/app\/Bad, which is not a valid JSON Schema$/);
       expect(() => validators.validator('spinajs/app/UsesUsesBad', { coerce: false, openRoot: true })).to.throw(/^schema spinajs\/app\/UsesUsesBad references spinajs\/app\/Bad, which is not a valid JSON Schema$/);
     });
+
+    it('refuses both schemas of a cycle that references one, whichever is asked for first', () => {
+      for (const order of [['Folder', 'File'], ['File', 'Folder']]) {
+        const validators = manifestValidatorOf({ ...broken });
+        for (const name of order) {
+          expect(() => validators.validator(`spinajs/app/${name}`, { coerce: false }), order.join()).to.throw(`schema spinajs/app/${name} references spinajs/app/Bad, which is not a valid JSON Schema`);
+        }
+      }
+    });
   });
 
   it('checks each manifest schema against the meta-schema once per Ajv instance', () => {
@@ -208,44 +206,5 @@ describe('manifest schemas', function () {
     } finally {
       validateSchema.restore();
     }
-  });
-
-  describe('ManifestSchemaSource', () => {
-    afterEach(() => {
-      DI.clearCache();
-    });
-
-    it('loads nothing without a manifest decision', async () => {
-      const child = DI.child({ isolateSingletons: true });
-      expect(await child.resolve(ManifestSchemaSource).Load()).to.deep.equal([]);
-    });
-
-    it('loads nothing in off mode', async () => {
-      const child = DI.child({ isolateSingletons: true });
-      registerManifest(child, manifest);
-      registerManifestSettings(child, { mode: 'off', path: 'app.manifest.json' });
-      expect(await child.resolve(ManifestSchemaSource).Load()).to.deep.equal([]);
-    });
-
-    it('loads the prepared schemas of the effective manifest', async () => {
-      const child = DI.child({ isolateSingletons: true });
-      registerManifest(child, manifest);
-      registerManifestSettings(child, { mode: 'prefer', path: 'app.manifest.json' });
-      const loaded = await child.resolve(ManifestSchemaSource).Load();
-      expect(loaded.map((s) => s.schema.$id)).to.include(manifestSchemaKey('spinajs/app/Item'));
-    });
-
-    it('lets DataValidator validate against them by manifestSchemaKey', async () => {
-      const child = DI.child({ isolateSingletons: true });
-      child.register(QuietConfiguration).as(Configuration);
-      // The configuration source decides the switch while Configuration resolves; the test decides it after.
-      await child.resolve(Configuration);
-      registerManifest(child, manifest);
-      registerManifestSettings(child, { mode: 'prefer', path: 'app.manifest.json' });
-
-      const validator = await child.resolve(DataValidator);
-      expect(() => validator.validate(manifestSchemaKey('spinajs/app/Both'), { name: 'a', count: 1 })).to.not.throw();
-      expect(() => validator.validate(manifestSchemaKey('spinajs/app/Both'), { name: 'a', count: 1, extra: true })).to.throw(ValidationFailed);
-    });
   });
 });

@@ -5,6 +5,7 @@
  *   docker compose --profile test up -d mssql mssql-init
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Orm, UniqueViolation } from '@spinajs/orm';
@@ -25,15 +26,15 @@ const SERVER = { Host: 'localhost', Port: 1433, User: 'sa', Password: 'yourStron
 const DATABASE = `tq_02_split_${randomUUID().slice(0, 8)}`;
 
 class SplitServerConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
-    this.Config.db = {
-      ...(this.Config.db as object),
-      Migration: { Startup: false },
-      StrictTableCheck: false,
-      DefaultConnection: 'mssql-split',
-      Connections: [{ Driver: 'orm-driver-mssql', Name: 'mssql-split', Host: SERVER.Host, User: SERVER.User, Password: SERVER.Password, Database: DATABASE, Options: { TrustServerCertificate: true, Schema: 'dbo' } }],
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: {
+        Migration: { Startup: false },
+        StrictTableCheck: false,
+        DefaultConnection: 'mssql-split',
+        Connections: [{ Driver: 'orm-driver-mssql', Name: 'mssql-split', Host: SERVER.Host, User: SERVER.User, Password: SERVER.Password, Database: DATABASE, Options: { TrustServerCertificate: true, Schema: 'dbo' } }],
+      },
     };
   }
 }

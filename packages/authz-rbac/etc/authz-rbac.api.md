@@ -286,6 +286,8 @@ export declare abstract class AssignmentStore {
     abstract holders(role: string, scope: ResourceRef, at: Date): Promise<readonly AssignmentSubject[]>;
     /** Expired rows too. AdminGuard and the RBAC write handlers resolve id-only commands (assignment.revoke, tags, expiry) with it. */
     abstract byId(id: string): Promise<Assignment | null>;
+    /** The roles `subject` itself holds at exactly `scope`, each once; neither subject sets nor other scopes count. */
+    rolesAt(subject: PrincipalRef, scope: ResourceRef, at: Date): Promise<readonly string[]>;
     /**
      * True when a read made now would run inside an ORM transaction on this store's connection; absent = unknown.
      * `false` lets concurrent first checks share one `forSubjects` read; `true` keeps the rows out of the

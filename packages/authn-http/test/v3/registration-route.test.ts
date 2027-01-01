@@ -16,7 +16,8 @@ import { IdentityRegistrarRegistered } from '../../src/policies/v3/groups.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { callRoute } from '../support/route-call.js';
-import { fakeContainer, readingFrom } from '@spinajs/testing';
+import { fakeContainer } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const ROUTE = 'auth/register';
 const IP = '192.0.2.7';
@@ -140,11 +141,11 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
   const warnings: unknown[] = [];
-  const mail = readingFrom(new RegistrationMailHook(), fakeContainer(config));
+  const mail = bindConfigurationContainer(new RegistrationMailHook(), fakeContainer(config));
   Object.assign(mail, { Container: container });
   Object.defineProperty(mail, 'Log', { value: { warn: (...args: unknown[]) => void warnings.push(args) } });
   const hooks = await kitHooks([...(opts.mail === false ? [] : [mail]), ...(opts.hooks ?? [])]);
-  const controller = readingFrom(new AuthnRegistrationController(), fakeContainer(config));
+  const controller = bindConfigurationContainer(new AuthnRegistrationController(), fakeContainer(config));
   Object.assign(controller, { Container: container, Hooks: hooks });
   Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
 

@@ -1,3 +1,4 @@
+import { parseDuration } from '@spinajs/util';
 import type { Manifest, PersonalDataEntry } from './types.js';
 
 export interface PersonalDataChange { kind: 'added' | 'removed' | 'changed'; id: string; breaking: false; widening?: true; detail: string }
@@ -18,16 +19,16 @@ const shown = ([, of, absent]: Facet, entry: PersonalDataEntry): string => of(en
 
 const keyOf = (e: PersonalDataEntry): string => (e.subject === true ? `subject ${e.model}` : e.column === undefined ? `model ${e.model}` : `column ${e.model}.${e.column}`);
 
-const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 const YEARS = /^\s*(\d+)\s*y\s*$/i;
-const DURATION = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d|w)\s*$/i;
 
-/** The grammar `@spinajs/privacy` reads a retention with (`parseDuration` of `@spinajs/durable` plus whole years of 365 days); manifest depends on neither. */
+/** Read as `@spinajs/privacy` reads a retention: `parseDuration`, which stops at weeks, plus whole years of 365 days. */
 function retentionMs(value: string): number | undefined {
   const years = YEARS.exec(value);
-  if (years) return Number(years[1]) * 365 * UNIT_MS.d;
-  const m = DURATION.exec(value);
-  return m ? Math.round(parseFloat(m[1]) * UNIT_MS[m[2].toLowerCase()]) : undefined;
+  try {
+    return parseDuration(years ? `${Number(years[1]) * 365}d` : value);
+  } catch {
+    return undefined;
+  }
 }
 
 function retentionLoosened(before: string | undefined, after: string | undefined): boolean {

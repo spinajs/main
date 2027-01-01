@@ -70,6 +70,13 @@ export interface ISupportedFeature {
 
   /** Its `OnDuplicateQueryCompiler` honours `whenSame()`. Unset reads as false. */
   upsertGuard?: boolean;
+
+  /**
+   * Which unique keys can turn its upsert into an update: `target` only the columns `onDuplicate()` names, `anyUnique`
+   * every unique key of the table, whatever `onDuplicate()` names. Unset: the write capture checks both.
+   */
+  upsertConflict?: 'target' | 'anyUnique';
+
   /** Sends `SessionSettings` as transaction-local settings when a transaction begins. Unset reads as false. */
   sessionSettings?: boolean;
 
@@ -445,6 +452,9 @@ export interface IDriverOptions {
     // path to private key for ssh connection
     PrivateKey: string;
     User: string;
+
+    /** The only host key to accept, as `ssh-keygen -lf` prints it: `SHA256:…`. Unset, every key is accepted with a warning. */
+    HostFingerprint?: string;
   };
 
   Migration?: {
@@ -482,19 +492,14 @@ export interface IDriverOptions {
       Enabled?: boolean;
 
       /**
-       * Ms to wait for the lock before failing. Default 30_000. A session lock ( postgres, mysql,
-       * mssql ) that finds a crashed run's lock-table row unrefreshed waits for it up to 10.5 s past
-       * this, so a shorter value still takes that row over. Against a live holder that still refreshes
-       * its row it fails at that holder's next refresh, up to 5 s past this.
+       * Ms to wait for the lock before failing. Default 30_000.
        */
       Timeout?: number;
 
       /**
        * Ms after which a lock-table row counts as stale and is stolen. Default 600_000. The holder
-       * refreshes its row every StaleAfter / 3, so only a dead holder goes stale. A row written under
-       * a session lock is taken over by the next holder of that lock once it goes 10 s unrefreshed,
-       * whatever its age. A session lock also takes its intervals from this: it refreshes its row
-       * every min(StaleAfter / 3, 5 s) and queries its session every min(StaleAfter / 3, 30 s).
+       * refreshes its row every StaleAfter / 3, so only a dead holder goes stale. A session lock
+       * ( postgres, mysql, mssql ) writes no row; it queries its session every min(StaleAfter / 3, 30 s).
        */
       StaleAfter?: number;
 
@@ -515,12 +520,6 @@ export interface IDriverOptions {
    * Example: SELECT $users$.Name FROM users as $users$
    */
   AliasSeparator?: string;
-
-  /**
-   * Is this connection default. Later can be referenced under 'default' name
-   * eg. @Connection('default')
-   */
-  DefaultConnection?: boolean;
 }
 
 /** How long a connection added with `Orm.addConnection()` lives. */
@@ -587,9 +586,6 @@ export interface IValueConverterDescriptor {
 }
 
 /**
- * Describes model, used internally
- */
-/**
  * How a primary key column gets its value.
  * - `auto`     — the database assigns it ( identity / auto-increment column ). Default.
  * - `uuid`     — generated client-side immediately before insert, so the value is known
@@ -610,6 +606,7 @@ export interface ModelOptions {
 /** What `@Column` states about a column: the manifest's `ColumnSqlSpec` without the analyzer's `inferred`. */
 export type ColumnSpec = Partial<Omit<ColumnSqlSpec, 'inferred'>>;
 
+/** Describes model, used internally */
 export interface IModelDescriptor {
   /**
    * Primary key column names, in declaration order. Empty when the model has no @Primary().
@@ -671,9 +668,7 @@ export interface IModelDescriptor {
    */
   Converters: Map<string, IValueConverterDescriptor>;
 
-  /**
-   * List of unique columns ( UNIQUE constraint )
-   */
+  /** Properties declared with `@JunctionTable()` */
   JunctionModelProperties: IJunctionProperty[];
 
   /**
@@ -885,8 +880,6 @@ export interface IRelationDescriptor {
    */
   Mapper?: (owner: ModelBase, data: ModelBase[]) => ModelBase | ModelBase[];
 
-  JoinMode?: 'LeftJoin' | 'RightJoin';
-
   /**
    * Is this relation recursive ? Used for hierarchical / paren one-to-one relations
    */
@@ -936,19 +929,6 @@ export interface IModelStatic extends Constructor<ModelBase<unknown>> {
   whereExists<T extends typeof ModelBase>(query: ISelectQueryBuilder<T>): ISelectQueryBuilder<Array<InstanceType<T>>>;
   whereNotExists<R extends typeof ModelBase, T extends typeof ModelBase>(relation: string, func: WhereFunction<InstanceType<R>>): ISelectQueryBuilder<Array<InstanceType<T>>>;
   whereNotExists<T extends typeof ModelBase>(query: ISelectQueryBuilder<T>): ISelectQueryBuilder<Array<InstanceType<T>>>;
-
-  /**
-   * Gets schema for filter columns of this model
-   */
-  filterSchema(): object;
-
-  /**
-   * Get list of filterable columns
-   */
-  filterColumns(): {
-    column: string;
-    operators: string[];
-  };
 }
 
 export interface IModelBase {
@@ -970,6 +950,9 @@ export interface IModelBase {
 
   /** Captures the current column values as the diff baseline. */
   takeSnapshot(): void;
+
+  /** Records `value` as the baseline of column `name`. */
+  snapshotColumn(name: string, value: unknown): void;
 
   /** Captures relation `name`'s current member primary keys into the baseline. */
   snapshotRelation(name: string): void;
@@ -1048,8 +1031,7 @@ export interface IModelBase {
 
   /**
    *
-   * Shorthand for inserting model when no primary key exists, or update
-   * its value in db if primary key is set
+   * Updates the row with this model's key; inserts a new model without a key or without a row.
    */
   insertOrUpdate(): Promise<IUpdateResult>;
 
@@ -1557,12 +1539,6 @@ export interface ITypedColumnsBuilder<T> extends IColumnsBuilder, IOrderByBuilde
   groupBy<C extends ColumnRef<Unbox<T>>>(expression: RawQuery | LiteralColumn<Unbox<T>, C>): this;
 }
 
-/**
- * Dummy abstract class for allowing to add extensions for builder via declaration merging & mixins
- */
-//@ts-ignore
-export interface ISelectBuilderExtensions<T> { }
-
 export interface IJoinBuilder {
   JoinStatements: IQueryStatement[];
 
@@ -1841,11 +1817,6 @@ export interface IJoinCompiler {
  */
 @NewInstance()
 export abstract class SelectQueryCompiler implements IQueryCompiler {
-  public abstract compile(): ICompilerOutput;
-}
-
-@NewInstance()
-export abstract class JoinQueryCompiler implements IQueryCompiler {
   public abstract compile(): ICompilerOutput;
 }
 
@@ -2318,7 +2289,7 @@ export interface IJoinStatementOptions<R = ModelBase> {
 
   /**
    * Source model - model that is creating this join
-   * If not using builder or raw query
+   * If not using builder or raw query. It wins over the alias of `builder`: a join that starts from a table joined before
    */
   sourceTableAlias?: string;
   /**
@@ -2349,7 +2320,7 @@ export interface IJoinStatementOptions<R = ModelBase> {
 
   /**
    *
-   * Optional callback to modify whole join query builder
+   * Optional callback to modify whole join query builder; runs with or without `callback`
    *
    * @param this callback context is select query builder for this join
    * @returns
@@ -2368,11 +2339,6 @@ export interface IJoinStatementOptions<R = ModelBase> {
   // the parent FROM they would filter parent rows - an INNER JOIN there drops every parent
   // whose relation misses, exactly what a relation constraint must never do.
   nestedJoins?: IQueryStatement[];
-}
-
-export interface ITransaction {
-  commit(): Promise<void>;
-  rollback(): Promise<void>;
 }
 
 /**
@@ -2396,11 +2362,8 @@ export interface ITransactionOptions {
  */
 export interface IIdentityMap {
   get(model: Constructor<ModelBase>, pk: unknown): ModelBase | undefined;
-  has(model: Constructor<ModelBase>, pk: unknown): boolean;
   /** Registers `model`, returning the canonical instance for its identity. */
   add(model: ModelBase): ModelBase;
-  readonly Size: number;
-  clear(): void;
 }
 
 /**
@@ -2475,23 +2438,4 @@ export interface SqlFragment<R = unknown> {
   readonly sql: string;
   readonly bindings: readonly unknown[];
   readonly __row?: R;
-}
-
-/** Options of `deleteChunked`. */
-export interface DeleteChunkedOptions {
-  /** Extra condition every delete also checks. */
-  readonly where?: WhereFunction<unknown>;
-  /** Values per statement; default `IN_CHUNK`, or fewer when the driver binds fewer. */
-  readonly size?: number;
-}
-
-/** Options of `purgeBatch`. */
-export interface PurgeBatchOptions {
-  readonly table: string;
-  /** A unique column: the batch is selected by it, ordered by it, and deleted by it. */
-  readonly key: string;
-  /** The rows to purge; checked again by the delete, so a row that stopped matching in between stays. */
-  readonly where: WhereFunction<unknown>;
-  /** Default 500. */
-  readonly limit?: number;
 }

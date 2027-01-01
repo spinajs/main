@@ -8,7 +8,7 @@ import { Ok } from '../src/response-methods/ok.js';
 
 async function run(entries: { name: string; dur?: number; desc?: string }[]): Promise<string> {
   const mw = new ServerTiming();
-  const req = { storage: { serverTiming: entries } } as unknown as sRequest;
+  const req = { storage: { responseStart: new Date(), serverTiming: entries } } as unknown as sRequest;
   const res = { locals: {}, setHeader: sinon.stub() };
   const ctx = { req, res: res as never, storage: req.storage };
 

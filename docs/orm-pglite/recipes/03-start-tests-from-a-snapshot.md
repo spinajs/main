@@ -129,7 +129,7 @@ describe('countries', () => {
 
 ## See also
 
-- [`@spinajs/orm-pglite`: Snapshots](../README.md#snapshots)
+- [`@spinajs/orm-pglite`: Snapshots](../03-snapshots-and-shared-instances.md#snapshots)
 - [Test databases](../../testing-orm/01-test-databases.md)
 - [Migrations: Tests](../../orm/10-migrations.md#tests)
 - [Develop on PostgreSQL without a server](01-develop-without-a-postgres-server.md)

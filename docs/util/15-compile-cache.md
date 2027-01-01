@@ -12,9 +12,9 @@ flushCompileCache();
 
 | Function | Behaviour |
 | --- | --- |
-| `enableCompileCache()` | Turns the cache on in `compileCacheDir()` for every module loaded after the call. Leaves it off without a word when that is `undefined`, when the dir cannot be created, or on Node 22.0 |
+| `enableCompileCache(host?)` | Turns the cache on in `compileCacheDir()` for every module loaded after the call. Leaves it off without a word when that is `undefined`, when the dir cannot be created, or on Node 22.0 |
 | `flushCompileCache()` | Writes what the cache holds so far. A server calls it once it listens: Node writes the cache at exit, which a server stopped by a signal never reaches. No-op before Node 22.10 |
-| `compileCacheDir(host?)` | The dir, created when missing, or `undefined` for "leave it off". `host` (`env`, `platform`, `homedir`, `uid`) defaults to the running process |
+| `compileCacheDir(host?)` | The dir, created when missing, or `undefined` for "leave it off". `host` (a `CompileCacheHost`: `env`, `platform`, `homedir`, `uid`) defaults to the running process; a test passes its own |
 
 ## Which dir
 
@@ -35,3 +35,7 @@ Node accepts any cache entry whose source length and hash match, and it opens th
 Node's own default, `<os temp dir>/node-compile-cache`, fails these checks by design: on Linux every user shares it. The default `~/.cache` passes them on a usual system (`/` and `/home` belong to root with mode `755`, the home dir to the user). A home dir or `~/.cache` that the user's group can write to, as with umask `002`, leaves the cache off.
 
 On Windows nothing is checked: the dir is created and used. What keeps it private is the ACL of the user profile, which grants access to the user, `SYSTEM` and the Administrators only, so `LOCALAPPDATA` must point at a per-user dir. One pointed at a shared dir such as `C:\Users\Public` is used as it is.
+
+## Related
+
+- [Running the CLI](../cli/01-running-the-cli.md): where the `spinajs` bin turns the cache on.

@@ -1,9 +1,8 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import '@spinajs/cache-orm';
-import { CacheStore, MemoryCacheStore } from '@spinajs/cache';
 import { Cacheable } from '@spinajs/cache-orm';
-import { DI, Injectable, NewInstance } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { Connection, Migration, MigrationTransactionMode, Model, ModelBase, Orm, OrmMigration, Primary } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -11,15 +10,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import '../../src/orm/index.js';
 import { SILENT_LOGGER } from './server.js';
-
-/** Never answers a versions read, as the store of the same name in reads.test.ts. */
-@NewInstance()
-@Injectable(CacheStore)
-export class HangingVersionsStore extends MemoryCacheStore {
-  public override versions(): Promise<readonly string[]> {
-    return new Promise(() => undefined);
-  }
-}
+import { HangingVersionsStore } from './stores.js';
 
 @Connection('main')
 @Model('tag_customer')
@@ -83,7 +74,7 @@ const ORM_CONFIG = {
     DefaultConnection: 'main',
     Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'main', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } }],
   },
-  cache: { ttlJitter: 0, bus: 'InProcessTagBus', caches: { default: {}, hanging: { store: HangingVersionsStore.name } } },
+  cache: { ttlJitter: 0, caches: { default: {}, hanging: { store: HangingVersionsStore.name } } },
 };
 
 export async function bootOrmApp(): Promise<TestApp> {

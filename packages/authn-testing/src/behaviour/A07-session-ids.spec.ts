@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { AppEnv } from '../harness/config.js';
-import { sha256hex } from '../helpers/crypto.js';
+import { sha256 } from '@spinajs/util/crypto';
 import { idBits } from '../helpers/ids.js';
 import { ALICE, factsAal1, in4xx, routes, seedUser, send, sessionCookieOf, sessionJar } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
@@ -36,7 +36,7 @@ export const A07: AuthnRule = defineRule('A07', 'session ids are strong, hashed 
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
       const keys = await h.sessionStorage.storedKeys();
-      assert.ok(keys.includes(sha256hex(h1.id)), 'the storage key is sha256(id)');
+      assert.ok(keys.includes(sha256(h1.id)), 'the storage key is sha256(id)');
       assert.ok(!keys.some((x) => x.includes(h1.id)), 'no storage key holds the raw id');
     },
   }),
@@ -47,7 +47,7 @@ export const A07: AuthnRule = defineRule('A07', 'session ids are strong, hashed 
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
-      assert.strictEqual(await h.sessions.restore(sha256hex(h1.id)), null);
+      assert.strictEqual(await h.sessions.restore(sha256(h1.id)), null);
     },
   }),
   defineCase({
@@ -75,7 +75,7 @@ export const A07: AuthnRule = defineRule('A07', 'session ids are strong, hashed 
       const cur = (await h.sessions.list(a, { current: h1 })).find((x) => x.current);
       assert.ok(r && cur, 'restored and listed as current');
       assert.strictEqual(cur.handle, r.facts.sessionHandle);
-      assert.ok(cur.handle !== h1.id && cur.handle !== sha256hex(h1.id), 'the handle is neither the id nor sha256(id)');
+      assert.ok(cur.handle !== h1.id && cur.handle !== sha256(h1.id), 'the handle is neither the id nor sha256(id)');
     },
   }),
   table(ENVS, (env) =>

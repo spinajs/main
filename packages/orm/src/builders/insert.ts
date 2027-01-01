@@ -12,7 +12,6 @@ import type { OrmDriver } from '../driver.js';
 import type { ModelBulkOperation } from '../model-hooks.js';
 import { extractModelDescriptor } from '../descriptor.js';
 import { pkColumns } from '../primary-keys.js';
-import { adoptStatements } from '../explain/execution.js';
 import { RawQuery } from './raw.js';
 import { QueryBuilder } from './base.js';
 import { ColumnsBuilder } from './columns.js';
@@ -296,8 +295,9 @@ export class InsertQueryBuilder extends QueryBuilder<IUpdateResult> {
     const run = async () => {
       const results: unknown[] = [];
       for (const chunk of chunks) {
+        // the statements of every chunk belong to the builder the caller holds
+        chunk.Executed = this.Executed ??= [];
         results.push(await this._driver.execute(chunk));
-        adoptStatements(this, chunk);
       }
 
       return mergeInsertResults(results) as IUpdateResult;

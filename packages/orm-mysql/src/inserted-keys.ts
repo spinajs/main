@@ -1,9 +1,8 @@
-import { extractModelDescriptor, pkColumns, pkGeneration } from '@spinajs/orm';
+import { extractModelDescriptor, generatedKeyColumn } from '@spinajs/orm';
 import type { DbServerResponse, InsertQueryBuilder } from '@spinajs/orm';
+import { isObjectLike } from '@spinajs/util';
 
 type InsertedKey = Record<string, unknown>;
-
-const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 /**
  * Turns on the session tracker for `auto_increment_increment`, then sets the step to itself so that this statement's OK
@@ -14,9 +13,9 @@ export const TRACK_AUTO_INCREMENT_STEP =
   "SET SESSION session_track_system_variables = IF(@@SESSION.session_track_system_variables = '*', '*', CONCAT_WS(',', NULLIF(@@SESSION.session_track_system_variables, ''), 'auto_increment_increment')), auto_increment_increment = @@SESSION.auto_increment_increment";
 
 function stepOfPacket(packet: unknown): number | null | undefined {
-  if (!isObject(packet) || !('stateChanges' in packet) || !isObject(packet.stateChanges)) return undefined;
+  if (!isObjectLike(packet) || !('stateChanges' in packet) || !isObjectLike(packet.stateChanges)) return undefined;
   const changes = packet.stateChanges;
-  if (!('systemVariables' in changes) || !isObject(changes.systemVariables) || !('auto_increment_increment' in changes.systemVariables)) return undefined;
+  if (!('systemVariables' in changes) || !isObjectLike(changes.systemVariables) || !('auto_increment_increment' in changes.systemVariables)) return undefined;
   const step = Number(changes.systemVariables.auto_increment_increment);
   return Number.isSafeInteger(step) && step > 0 ? step : null;
 }
@@ -31,16 +30,14 @@ export function reportedAutoIncrementStep(results: unknown): number | null | und
 }
 
 function autoIncrementStepOf(response: unknown): number | undefined {
-  if (!isObject(response) || !('AutoIncrementStep' in response)) return undefined;
+  if (!isObjectLike(response) || !('AutoIncrementStep' in response)) return undefined;
   const step = response.AutoIncrementStep;
   return typeof step === 'number' && Number.isSafeInteger(step) && step > 0 ? step : undefined;
 }
 
 function identityColumn(insert: InsertQueryBuilder): string | undefined {
   const descriptor = insert.Model === undefined ? null : extractModelDescriptor(insert.Model);
-  const pk = descriptor ? pkColumns(descriptor) : [];
-  if (!descriptor || pk.length !== 1 || pkGeneration(descriptor, pk[0]) !== 'auto') return undefined;
-  return descriptor.Columns.find((c) => c.Name === pk[0])?.AutoIncrement === true ? pk[0] : undefined;
+  return descriptor ? generatedKeyColumn(descriptor)?.Name : undefined;
 }
 
 // Measured on MySQL 8.4: INSERT and INSERT IGNORE count 1 for the inserted row and 0 for a skipped one; REPLACE 1 plus

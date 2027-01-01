@@ -11,10 +11,19 @@ import {
   IConfigurable,
   ConfigVar,
   CONFIGURATION_SOURCES,
+  BRANCHES_KEY,
 } from '@spinajs/configuration-common';
 import { Autoinject, Class, Container, Injectable } from '@spinajs/di';
 
-import { mergeConfig, mergeInto, mapObject } from './util-common.js';
+import { mergeConfig, mergeInto, wrapLazyTree } from './util-common.js';
+
+const readLazily = (obj: Record<string, unknown>) =>
+  new Proxy(obj, {
+    get: (o, prop: string) => {
+      const value = o[prop];
+      return value instanceof ConfigVar ? value.get() : value;
+    },
+  });
 
 /**
  * Browser variant of FrameworkConfiguration.
@@ -49,7 +58,17 @@ export class BrowserFrameworkConfiguration extends Configuration {
   }
 
   public get<T>(path: string[] | string, defaultValue?: T): T {
-    return _.get(this.Config, path, defaultValue) as T;
+    const value = _.get(this.Config, path, defaultValue) as T;
+    return value === null && defaultValue !== undefined && defaultValue !== null && this.isLazy(path) ? defaultValue : value;
+  }
+
+  private isLazy(path: string[] | string): boolean {
+    const segments = _.toPath(path);
+    const parent: unknown = segments.length === 1 ? this.Config : _.get(this.Config, segments.slice(0, -1));
+    // `_.get()` also finds a key that holds a dot, which has no parent object of its own.
+    if (typeof parent !== 'object' || parent === null) return false;
+    // The proxy of load() traps reads only, so the descriptor still holds the ConfigVar.
+    return Object.getOwnPropertyDescriptor(parent, segments[segments.length - 1])?.value instanceof ConfigVar;
   }
 
   public set(path: string[] | string, value: unknown) {
@@ -57,7 +76,8 @@ export class BrowserFrameworkConfiguration extends Configuration {
   }
 
   public merge(path: string[] | string, value: unknown) {
-    mergeInto(this.get(path), value);
+    // `_.get()` also finds inherited keys: `__proto__` would hand out Object.prototype to write into.
+    if (_.has(this.Config, path)) mergeInto(this.get(path), value);
   }
 
   public async resolve(): Promise<void> {
@@ -67,8 +87,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
     // Unlike the Node version we do NOT require a source to be present — a
     // browser app may configure entirely through the `__configuration__` seam.
     if (this.Container.hasRegistered(ConfigurationSource)) {
-      this.Sources = this.Container.resolve(Array.ofType(ConfigurationSource));
-      this.Sources.sort((a, b) => (a.Order < b.Order ? -1 : a.Order > b.Order ? 1 : 0));
+      this.Sources = _.sortBy(this.Container.resolve(Array.ofType(ConfigurationSource)), 'Order');
     } else {
       this.Sources = [];
     }
@@ -84,7 +103,7 @@ export class BrowserFrameworkConfiguration extends Configuration {
     this.Sources.push(source);
 
     if (sCfg) {
-      mergeConfig(this.Config, sCfg, 'replace');
+      mergeConfig(this.Config, _.omit(sCfg, BRANCHES_KEY), 'replace');
     }
   }
 
@@ -108,31 +127,9 @@ export class BrowserFrameworkConfiguration extends Configuration {
     }
 
     mergeConfig(this.Config, this.onLoad(), 'replace');
+    Reflect.deleteProperty(this.Config, BRANCHES_KEY);
 
-    /**
-     * Each object in config replace with proxy to handle lazy ConfigVars.
-     */
-    const proxyFunc = (obj: any) => {
-      const haveProtoVals = Object.values(obj).some((v) => v instanceof ConfigVar);
-
-      if (!haveProtoVals) {
-        return obj;
-      }
-
-      return new Proxy(obj, {
-        get: (o, prop) => {
-          if (o[prop] instanceof ConfigVar) {
-            return o[prop].get();
-          }
-          return o[prop];
-        },
-      });
-    };
-
-    this.Config = proxyFunc({
-      system: { ...(this.Config.system as {}) },
-      ...mapObject(_.omit(this.Config, ['system']), proxyFunc),
-    });
+    this.Config = wrapLazyTree(this.Config, readLazily);
   }
 
   protected onLoad(): unknown {

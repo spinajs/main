@@ -95,7 +95,7 @@ export default {
 
 - **Test against the dialect you deploy.** Each driver spells SQL its own way: quotes, `LIMIT`, set membership, `Wrapper.Date()`. A string that matches on SQLite can fail on MySQL.
 - **`toDB()` does not execute.** Query middleware hooks that run at execution (`beforeQueryExecution`, `afterQueryExecution`) do not run, so a condition one of them adds is missing from the output. Hooks that run when the builder is created (`afterQueryCreation`) are included.
-- **A schema builder compiles to several statements.** `toDB()` on `createTable()` or `alterTable()` returns an array; `execute()` sends the entries one by one, in order.
+- **A schema builder compiles to several statements.** `toDB()` on `createTable()` or `alterTable()` returns an array; `SqlDriver.execute()` sends the entries one by one, in order.
 - **The log rule needs a target that exists.** `Console` is the default target; with your own `logger.targets`, name one of them.
 
 ## See also
@@ -104,4 +104,4 @@ export default {
 - [`SqlDriver`](../01-sql-driver.md)
 - [Adding a new SQL dialect: test the dialect without a server](../07-adding-a-sql-dialect.md#test-the-dialect-without-a-server)
 - [Logging configuration and rules](../../log/02-configuration-and-rules.md)
-- [Refuse a DELETE without WHERE](02-refuse-a-delete-without-where.md)
+- [Add a WHERE condition the builder does not have](02-add-a-where-condition-the-builder-does-not-have.md)

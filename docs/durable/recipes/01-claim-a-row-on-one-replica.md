@@ -47,14 +47,14 @@ export class CreateExportJobs_2026_12_13_09_00_00 extends OrmMigration {
 }
 ```
 
-2. Scan for free rows and claim one. The scan already read each row's epoch, so `claimObserved()` skips the extra read that `claim()` does. `extraWhere` re-checks the status inside the same `UPDATE`, so a row another replica finished between the scan and the claim is not taken.
+2. Scan for free rows and claim one. `free(now)` is the condition the claim itself checks. The scan already read each row's epoch, so `claimObserved()` skips the extra read that `claim()` does. `extraWhere` re-checks the status inside the same `UPDATE`, so a row another replica finished between the scan and the claim is not taken.
 3. Write the result with `fenced()` in the `WHERE`, check the affected-row count, then `release()` the row.
 
 ```ts sample
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { DbClock, RowLease } from '@spinajs/durable';
-import { Orm, type IUpdateResult, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
+import { Orm, rowsAffected, type OrmDriver } from '@spinajs/orm';
 
 export const REPLICA_ID = `exporter-${randomUUID()}`;
 export const LEASE_MS = 60_000;
@@ -80,9 +80,7 @@ export async function claimNextExport(): Promise<ClaimedJob | null> {
     .columns(['Id', 'ClaimEpoch'])
     .where('Status', 'pending')
     .where('DueAt', '<=', now)
-    .where(function (this: IWhereBuilder<unknown>) {
-      this.whereNull('ClaimedBy').orWhere('ClaimedUntil', '<', now);
-    })
+    .where(lease.free(now))
     .take(20)) as Array<{ Id: string; ClaimEpoch: number }>;
 
   for (const row of free) {
@@ -98,8 +96,8 @@ export async function completeExport(job: ClaimedJob): Promise<boolean> {
   const lease = new RowLease(driver);
   const target = { table: 'export_jobs', key: { Id: job.id } };
 
-  const written = (await driver.update().in('export_jobs').update({ Status: 'done' }).where(lease.fenced(target, REPLICA_ID, job.epoch))) as IUpdateResult;
-  if (written.RowsAffected !== 1) {
+  const written = await driver.update().in('export_jobs').update({ Status: 'done' }).where(lease.fenced(target, REPLICA_ID, job.epoch));
+  if (rowsAffected(written) !== 1) {
     // Another replica claimed the row after our lease ran out: its run owns the outcome.
     return false;
   }
@@ -132,7 +130,7 @@ sequenceDiagram
 3. `release()` clears the owner and the expiry and keeps the epoch, so the next claim moves past it.
 4. `now` comes from `DbClock`: every replica compares expiries against the same database time, not against its own clock. `sync()` reads the database time once and keeps the offset; `now()` adds that offset to local time without a query.
 
-See [`RowLease`](../README.md#rowlease) and [What it provides](../README.md#what-it-provides).
+See [`RowLease`](../README.md#rowlease) and [Database time](../README.md#database-time).
 
 ## Variations
 

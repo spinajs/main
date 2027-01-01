@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { authzChangeTag, authzDecisionTag, changeBusTags, readAuthzChangeTag } from '../src/index.js';
 
-describe('authz tags on the tag bus', () => {
+describe('authz tags on the message bus', () => {
   it('writes a change tag and a decision tag under authz:<domain>:, with * for no domain or one that is no domain name', () => {
     expect(authzChangeTag('fs', 'subject:user:alice')).to.eq('authz:fs:change:subject:user:alice');
     expect(authzDecisionTag('fs', 'scope:doc:1')).to.eq('authz:fs:scope:doc:1');

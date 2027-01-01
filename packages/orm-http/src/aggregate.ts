@@ -1,7 +1,8 @@
 import { Injectable } from '@spinajs/di';
 import { ColumnMethodStatement, ColumnMethods, IModelDescriptor, SelectQueryBuilder, SelectQueryExtension, extractModelDescriptor } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
+import { throwInvalidArgument } from './invalid.js';
 import { AggregateFunction, IAggregateColumns, IAggregateMeasure, IAggregateRequest } from './interfaces.js';
 
 export const MAX_AGGREGATE_ROWS = 1000;
@@ -17,10 +18,6 @@ const METHODS: Record<AggregateFunction, ColumnMethods> = {
   max: ColumnMethods.MAX,
   count: ColumnMethods.COUNT,
 };
-
-function refuse(field: string, message: string): never {
-  throw new InvalidArgument(message, field);
-}
 
 /** What `model` lets a request group and measure; empty for a builder without a model. */
 export function aggregateColumnsOf(model: IModelDescriptor | null | undefined): IAggregateColumns {
@@ -81,17 +78,17 @@ export function aggregateSchemaFor(columns: IAggregateColumns) {
 /** Adds each group column to `names`, the result keys seen so far. */
 function checkGroupBy(groupBy: unknown, columns: IAggregateColumns, names: Set<string>): void {
   if (!Array.isArray(groupBy) || groupBy.length > MAX_GROUP_COLUMNS) {
-    refuse('groupBy', `groupBy is a list of at most ${MAX_GROUP_COLUMNS} columns`);
+    throwInvalidArgument('groupBy', `groupBy is a list of at most ${MAX_GROUP_COLUMNS} columns`);
   }
 
   const requested: unknown[] = groupBy;
   for (const column of requested) {
     if (typeof column !== 'string' || !columns.groupable.includes(column)) {
       const groupable = columns.groupable.length > 0 ? `Groupable columns are: ${columns.groupable.join(', ')}` : 'The model has no @Groupable column';
-      refuse('groupBy', `Cannot group by ${JSON.stringify(column)}. ${groupable}`);
+      throwInvalidArgument('groupBy', `Cannot group by ${JSON.stringify(column)}. ${groupable}`);
     }
     if (names.has(column)) {
-      refuse('groupBy', `groupBy names ${column} twice`);
+      throwInvalidArgument('groupBy', `groupBy names ${column} twice`);
     }
     names.add(column);
   }
@@ -100,22 +97,22 @@ function checkGroupBy(groupBy: unknown, columns: IAggregateColumns, names: Set<s
 /** Adds the measure's name to `names`, the result keys seen so far. */
 function checkMeasureName(measure: IAggregateMeasure | undefined, names: Set<string>): void {
   if (!measure || typeof measure.name !== 'string' || !NAME.test(measure.name)) {
-    refuse('name', `A measure name is a letter or underscore followed by letters, digits or underscores, got ${JSON.stringify(measure?.name)}`);
+    throwInvalidArgument('name', `A measure name is a letter or underscore followed by letters, digits or underscores, got ${JSON.stringify(measure?.name)}`);
   }
   const { name } = measure;
   if (names.has(name)) {
-    refuse('name', `The name ${name} is used by two results`);
+    throwInvalidArgument('name', `The name ${name} is used by two results`);
   }
   names.add(name);
 }
 
 function checkMeasure({ name, fn, column }: IAggregateMeasure, columns: IAggregateColumns): void {
   if (!FUNCTIONS.includes(fn)) {
-    refuse('fn', `Unknown aggregate function ${JSON.stringify(fn)}. Functions are: ${FUNCTIONS.join(', ')}`);
+    throwInvalidArgument('fn', `Unknown aggregate function ${JSON.stringify(fn)}. Functions are: ${FUNCTIONS.join(', ')}`);
   }
   if (column === undefined || column === null) {
     if (fn !== 'count') {
-      refuse('column', `Measure ${name} needs a column; only count works without one`);
+      throwInvalidArgument('column', `Measure ${name} needs a column; only count works without one`);
     }
     return;
   }
@@ -124,16 +121,16 @@ function checkMeasure({ name, fn, column }: IAggregateMeasure, columns: IAggrega
   const countable = fn === 'count' && typeof column === 'string' && (columns.groupable.includes(column) || column in columns.aggregatable);
   if (!allowed && !countable) {
     const none = columns.groupable.length === 0 && Object.keys(columns.aggregatable).length === 0;
-    refuse('column', `Function ${fn} is not allowed on column ${JSON.stringify(column)}${none ? ': the model has no @Groupable or @Aggregatable column, so only a count of rows is allowed' : ''}`);
+    throwInvalidArgument('column', `Function ${fn} is not allowed on column ${JSON.stringify(column)}${none ? ': the model has no @Groupable or @Aggregatable column, so only a count of rows is allowed' : ''}`);
   }
 }
 
 function check(spec: IAggregateRequest, columns: IAggregateColumns): void {
   if (!spec || !Array.isArray(spec.measures) || spec.measures.length === 0) {
-    refuse('measures', 'An aggregate request needs at least one measure');
+    throwInvalidArgument('measures', 'An aggregate request needs at least one measure');
   }
   if (spec.measures.length > MAX_MEASURES) {
-    refuse('measures', `An aggregate request may hold ${MAX_MEASURES} measures, got ${spec.measures.length}`);
+    throwInvalidArgument('measures', `An aggregate request may hold ${MAX_MEASURES} measures, got ${spec.measures.length}`);
   }
 
   const names = new Set<string>();
@@ -148,12 +145,12 @@ function check(spec: IAggregateRequest, columns: IAggregateColumns): void {
 function checkOrderAndLimit(spec: IAggregateRequest, names: Set<string>): void {
   for (const sort of spec.order ?? []) {
     if (!sort?.column || !names.has(sort.column)) {
-      refuse('order', `An aggregate is ordered by its group columns or measure names, got ${JSON.stringify(sort?.column)}`);
+      throwInvalidArgument('order', `An aggregate is ordered by its group columns or measure names, got ${JSON.stringify(sort?.column)}`);
     }
   }
 
   if (spec.limit !== undefined && (!Number.isSafeInteger(spec.limit) || spec.limit < 1)) {
-    refuse('limit', `limit must be an integer >= 1, got ${JSON.stringify(spec.limit)}`);
+    throwInvalidArgument('limit', `limit must be an integer >= 1, got ${JSON.stringify(spec.limit)}`);
   }
 }
 
@@ -184,7 +181,7 @@ export function aggregateQuery(this: QueryBuilder, spec: IAggregateRequest, colu
   }
 
   for (const { column, order } of spec.order ?? []) {
-    query.order(column ?? refuse('order', 'An aggregate sort needs a column'), order);
+    query.order(column ?? throwInvalidArgument('order', 'An aggregate sort needs a column'), order);
   }
 
   query.take(Math.min(spec.limit ?? MAX_AGGREGATE_ROWS, MAX_AGGREGATE_ROWS));

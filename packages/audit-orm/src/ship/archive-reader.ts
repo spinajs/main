@@ -3,13 +3,12 @@ import type { AuditFilter, AuditPage, AuditSubject, StoredAuditEvent, TrailConfi
 import { Injectable } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
 
-import { findConnection } from '../rows.js';
+import { driverName } from '../rows.js';
 import { TableAuditReader } from '../table-reader.js';
 import { archiveDriver } from './archive.js';
 
 // The shipper files events under the driver's own name; a trail or a caller may name an alias of it, such as `default`.
-const named = (connection: string): string => findConnection(connection)?.Options.Name ?? connection;
-const withSource = (trail: TrailConfig): TrailConfig => ({ ...trail, connection: named(trail.connection) });
+const withSource = (trail: TrailConfig): TrailConfig => ({ ...trail, connection: driverName(trail.connection) });
 
 /**
  * Reads a shipping trail's archive table on its archive connection; `source` selects the connection the events were
@@ -26,7 +25,7 @@ export class ArchiveAuditReader extends TableAuditReader {
   }
 
   override list(trail: TrailConfig, filter: AuditFilter, by?: 'seq' | 'at'): Promise<readonly StoredAuditEvent[]> {
-    return super.list(withSource(trail), filter.source === undefined ? filter : { ...filter, source: named(filter.source) }, by);
+    return super.list(withSource(trail), filter.source === undefined ? filter : { ...filter, source: driverName(filter.source) }, by);
   }
 
   /**
@@ -38,7 +37,7 @@ export class ArchiveAuditReader extends TableAuditReader {
       yield* super.listEach(trail, filter);
       return;
     }
-    const own = named(trail.connection);
+    const own = driverName(trail.connection);
     const sources = await this.sources(trail, filter);
     if (sources.includes(own)) yield* super.listEach(trail, filter);
     for (const source of sources) {
@@ -59,18 +58,18 @@ export class ArchiveAuditReader extends TableAuditReader {
   }
 
   override redact(trail: TrailConfig, subject: AuditSubject, source?: string): Promise<number> {
-    return super.redact(trail, subject, source === undefined ? undefined : named(source));
+    return super.redact(trail, subject, source === undefined ? undefined : driverName(source));
   }
 
   override redactDataSubject(trail: TrailConfig, dataSubject: string, source?: string): Promise<number> {
-    return super.redactDataSubject(trail, dataSubject, source === undefined ? undefined : named(source));
+    return super.redactDataSubject(trail, dataSubject, source === undefined ? undefined : driverName(source));
   }
 
   override redactSubjects(trail: TrailConfig, type: string, ids: readonly string[], source?: string): Promise<ReadonlyMap<string, number>> {
-    return super.redactSubjects(trail, type, ids, source === undefined ? undefined : named(source));
+    return super.redactSubjects(trail, type, ids, source === undefined ? undefined : driverName(source));
   }
 
   override prune(trail: TrailConfig, before: Date, source?: string): Promise<number> {
-    return super.prune(trail, before, source === undefined ? undefined : named(source));
+    return super.prune(trail, before, source === undefined ? undefined : driverName(source));
   }
 }

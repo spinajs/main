@@ -1,4 +1,5 @@
-import { ajvEqual, ajvMultipleOf, formatPredicate, maxCodePoints, minCodePoints } from '../formats/index.js';
+import { hasType } from '../formats/data-type.js';
+import { ajvMultipleOf, formatPredicate, jsonEqual, maxCodePoints, minCodePoints } from '../formats/index.js';
 import type { MockIssue } from './errors.js';
 import { parsePattern } from './pattern.js';
 
@@ -91,15 +92,6 @@ export function resolveRef(schemas: MockSchemas, ref: string, base: string): { s
   return typeof node === 'boolean' || isObject(node) ? { schema: node, base: name } : undefined;
 }
 
-export function hasType(value: unknown, type: string): boolean {
-  if (type === 'integer') return Number.isInteger(value);
-  if (type === 'number') return typeof value === 'number' && Number.isFinite(value);
-  if (type === 'null') return value === null;
-  if (type === 'array') return Array.isArray(value);
-  if (type === 'object') return isObject(value);
-  return typeof value === type;
-}
-
 function fitsString(value: string, node: Json): boolean {
   if (typeof node.minLength === 'number' && !minCodePoints(node.minLength)(value)) return false;
   if (typeof node.maxLength === 'number' && !maxCodePoints(node.maxLength)(value)) return false;
@@ -120,9 +112,9 @@ function fitsNumber(value: number, node: Json): boolean {
 /** Whether a value satisfies the scalar keywords of one node (type, const, enum, string and number checks), as Ajv checks them. */
 export function fitsNode(value: unknown, node: Json): boolean {
   const types = typesOf(node);
-  if (types && !types.some((t) => hasType(value, t))) return false;
-  if ('const' in node && !ajvEqual(value, node.const)) return false;
-  if (Array.isArray(node.enum) && !node.enum.some((member) => ajvEqual(value, member))) return false;
+  if (types && !types.some((t) => hasType(t, value))) return false;
+  if ('const' in node && !jsonEqual(value, node.const)) return false;
+  if (Array.isArray(node.enum) && !node.enum.some((member) => jsonEqual(value, member))) return false;
   if (typeof value === 'string') return fitsString(value, node);
   if (typeof value === 'number') return fitsNumber(value, node);
   return true;
@@ -181,7 +173,7 @@ interface Shape {
 function disjoint(a: Shape, b: Shape): boolean {
   const overlap = (x: string, y: string) => x === y || (x === 'integer' && y === 'number') || (x === 'number' && y === 'integer');
   if (a.types && b.types && !a.types.some((x) => b.types!.some((y) => overlap(x, y)))) return true;
-  return [...a.tags].some(([name, values]) => b.tags.has(name) && !values.some((v) => b.tags.get(name)!.some((w) => ajvEqual(v, w))));
+  return [...a.tags].some(([name, values]) => b.tags.has(name) && !values.some((v) => b.tags.get(name)!.some((w) => jsonEqual(v, w))));
 }
 
 /** Walks one schema without following `$ref`s; a schema is unsupported when any schema it reaches has a local issue. */

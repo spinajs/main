@@ -3,6 +3,7 @@ import type { ColumnFamily, ColumnSqlSpec, ModelIndex } from '@spinajs/manifest'
 import { DateTime } from 'luxon';
 import { RawQuery } from '../builders/raw.js';
 import type { IColumnDescriptor } from '../interfaces.js';
+import { toSingleLine } from '../helpers.js';
 import { indexName } from './diff.js';
 import { autoIncrementOf, nullsNotDistinctOf } from './target.js';
 import type { SchemaChange, TargetColumn, TargetForeignKey, TargetTable } from './types.js';
@@ -81,6 +82,8 @@ function defaultChain(value: ColumnSqlSpec['default'], verbatim = false): Column
   return [{ name: 'default', args: [] }, { name: 'raw', args: [{ raw: value.raw }] }];
 }
 
+const keptUnsigned = (family: ColumnFamily, from?: IColumnDescriptor): boolean => from?.Unsigned === true && ['integer', 'bigint', 'decimal', 'float'].includes(family);
+
 /** The live default as a spec default; drivers report an expression default as a `RawQuery`. */
 function liveDefault(from: IColumnDescriptor): ColumnSqlSpec['default'] {
   const value: unknown = from.DefaultValue;
@@ -106,7 +109,7 @@ export function columnCall(column: TargetColumn, mode: ColumnMode, from?: IColum
   // an inferred spec states no nullability (amendment 7), so the live column decides
   flag('notNull', keep && sql.inferred ? !keep.Nullable : !column.nullable);
   flag('unique', (sql.unique ?? keep?.Unique === true) && !column.primary);
-  flag('unsigned', sql.unsigned ?? keep?.Unsigned);
+  flag('unsigned', sql.unsigned ?? keptUnsigned(sql.family, keep));
   const kept = keep && sql.default === undefined ? liveDefault(keep) : undefined;
   chain.push(...defaultChain(kept ?? sql.default, kept !== undefined));
   return { method: type.method, args: [column.name, ...type.args], chain };
@@ -121,9 +124,6 @@ const ESCAPES = new Map([
 
 // \p{Zl} and \p{Zp} are U+2028 and U+2029, which end a line in JavaScript source too.
 const quote = (text: string): string => `'${text.replace(/[\\'\n\r\p{Zl}\p{Zp}]/gu, (c) => ESCAPES.get(c) ?? `\\u${c.charCodeAt(0).toString(16)}`)}'`;
-
-// A line terminator in a live name would end the comment and turn the rest into code.
-const commentText = (text: string): string => text.replace(/[\r\n\p{Zl}\p{Zp}]/gu, ' ');
 
 function renderArg(arg: CallArg): string {
   if (typeof arg === 'string') return quote(arg);
@@ -229,8 +229,8 @@ export function planMigration(changes: SchemaChange[]): PlannedStep[] {
 
 function renderPlanned(planned: PlannedStep, allowDestructive: boolean): string[] {
   const lines = renderStep(planned.step);
-  if (!planned.destructive) return planned.reason ? [`// ${commentText(planned.reason)}`, ...lines] : lines;
-  const marker = `// DESTRUCTIVE: ${commentText(planned.reason ?? planned.step.kind)}`;
+  if (!planned.destructive) return planned.reason ? [`// ${toSingleLine(planned.reason)}`, ...lines] : lines;
+  const marker = `// DESTRUCTIVE: ${toSingleLine(planned.reason ?? planned.step.kind)}`;
   return allowDestructive ? [marker, ...lines] : [`${marker} (pass --allow-destructive to run it)`, ...lines.map((l) => `// ${l}`)];
 }
 

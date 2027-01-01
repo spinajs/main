@@ -4,12 +4,12 @@
  *   docker compose --profile test up -d mssql mssql-init
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
 import { Connection, HasMany, Model, ModelBase, Orm, Primary, QueryContext, Relation } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import _ from 'lodash';
 import 'mocha';
 import sinon from 'sinon';
 
@@ -27,16 +27,11 @@ const SERVER = {
 };
 
 class StreamMsSqlConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    _.mergeWith(
-      this.Config,
-      {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-        db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql', Name: 'mssql-stream', ...SERVER, Options: { ...SERVER.Options, Schema: 'dbo' } }] },
-      },
-      (target: unknown, source: unknown) => (Array.isArray(target) ? target.concat(source) : undefined),
-    );
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+      db: { StrictTableCheck: false, Connections: [{ Driver: 'orm-driver-mssql', Name: 'mssql-stream', ...SERVER, Options: { ...SERVER.Options, Schema: 'dbo' } }] },
+    };
   }
 }
 

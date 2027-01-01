@@ -20,6 +20,7 @@ spinajs migrate-status --json
 4 migration(s): 1 applied, 1 pending, 0 rolled back, 1 interrupted, 1 failed, 0 with a checksum mismatch
 
 Pending, in the order migrate-up applies them:
+  BackfillTotals_2026_10_03_09_00_00 ( reporting )
   AddRevenueView_2026_10_04_09_00_00 ( reporting )
 ```
 
@@ -47,7 +48,7 @@ Pending, in the order migrate-up applies them:
 }
 ```
 
-`appliedAt` is `null` for any entry that is not applied. `pending` is sorted by the migration timestamp, the order `migrate-up` applies them in across connections.
+`appliedAt` is `null` for any entry that is not applied. `pending` holds rolled-back and interrupted migrations too, sorted by the migration timestamp, the order `migrate-up` applies them in across connections.
 
 After the summary, the command prints an explanation and two `migrate-resolve` invocations for each failed and each interrupted migration.
 
@@ -78,7 +79,7 @@ After the summary, the command prints an explanation and two `migrate-resolve` i
 | 4 | `rolledBack` | `rolled-back` | none | no; the next `migrate-up` runs it | `1` |
 | 5 | none of the above | `pending` | none | no | `1` |
 
-The row shapes behind each flag are in [Migrations: migration states](../orm/10-migrations.md#migration-states). `rolled-back` appears only after `migrate-resolve --rolled-back`; `migrate-down` deletes the row, so the migration reads as `pending`.
+The row shapes behind each flag are in [Migrations: migration states](../orm/31-running-migrations.md#migration-states). `rolled-back` appears only after `migrate-resolve --rolled-back`; `migrate-down` deletes the row, so the migration reads as `pending`.
 
 The summary splits `pending` from the runner into `pending` (never run), `rolled back` and `interrupted`; the three are disjoint. A failed entry is never counted as pending.
 
@@ -96,7 +97,7 @@ A checksum mismatch alone does not set exit code `1`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MigrateStatusCommand` | Class token `MigrateStatusCommand`, singleton; also under `'__cli_command__'`. Resolved lazily by `Cli` when `migrate-status` runs | `MigrateStatusCommand` | none shipped | `DI.register(MySub).as(MigrateStatusCommand)`; override `state(entry)` for the STATE column, `printTable(entries, pending)` for the whole table, `toJson(entry)` for the `--json` entries, `explainFailed(failed)` and `explainInterrupted(interrupted)` for the guidance printed below the table. See [Customizing commands](08-customizing-commands.md) |
+| `MigrateStatusCommand` | Class token `MigrateStatusCommand`, singleton. Resolved lazily by `Cli` when `migrate-status` runs | `MigrateStatusCommand` | none shipped | `DI.register(MySub).as(MigrateStatusCommand)`; override `state(entry)` for the STATE column, `printTable(entries, pending)` for the whole table, `toJson(entry)` for the `--json` entries, `explainFailed(failed)` and `explainInterrupted(interrupted)` for the guidance printed below the table. See [Customizing commands](08-customizing-commands.md) |
 
 ### `MigrateStatusCommand`: point operators at your runbook
 
@@ -132,6 +133,7 @@ The table is printed by the protected `printTable()` and each `--json` entry is 
 - **Migrations for another environment are not listed.** The ORM drops them at discovery; see [Migrations: environments](../orm/10-migrations.md#environments).
 - **Migrations on unconfigured connections are not listed.** `migrate-up --name` reports those separately.
 - **`INTERRUPTED` is the opposite warning to `FAILED`.** It blocks nothing, and the next `migrate-up` re-runs the migration from the top. Under the default `Transaction.Mode: None`, non-idempotent data changes get applied twice.
+- **An `INTERRUPTED` migration can still be running.** On postgres, mysql and mssql the lock ends with its connection. When that connection breaks during a long migration, this command says `INTERRUPTED` while the first run still works, and a `migrate-up` then starts that same migration again from the top. Look for the first process before you start another run.
 - **With `Migration.Lock.Enabled: false`, every open row reads as interrupted**, including one a live run holds.
 - **A string `startedAt` is printed as is.** A dialect that returns timestamps as strings does not break the interrupted report.
 
@@ -172,5 +174,5 @@ spinajs migrate-status --env production > migrate-status.txt || {
 ## Related
 
 - [Resolving failed migrations](04-resolving-failed-migrations.md): what to do with a `FAILED` or `INTERRUPTED` line.
-- [Migrations: status and resolve](../orm/10-migrations.md#status-and-resolve): the runner side.
+- [Migrations: status and resolve](../orm/31-running-migrations.md#status-and-resolve): the runner side.
 - [Running the CLI: exit codes](../cli/01-running-the-cli.md#exit-codes): how the bin turns `process.exitCode` into the process exit code.

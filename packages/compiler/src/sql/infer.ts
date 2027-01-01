@@ -1,6 +1,7 @@
 import type { ColumnFamily, Diagnostic, SqlDialectProfile, SqlRowColumn } from '@spinajs/manifest';
+import { arrayOrEmpty } from '@spinajs/util';
 import type { SqlNode } from './parse.js';
-import { asArray, asNode, lookupColumn, nameKey, nameOf, type Scope, type Source, type TableInfo } from './resolve.js';
+import { asNode, lookupColumn, nameKey, nameOf, type Scope, type Source, type TableInfo } from './resolve.js';
 
 interface Problem { code: string; severity: Diagnostic['severity']; message: string }
 
@@ -83,10 +84,10 @@ function columnType(node: SqlNode, scope: Scope, ctx: InferContext): Typed {
   return { ts: found.column.ts, nullable: found.column.nullable || found.source.nullable, ...(family ? { family } : {}) };
 }
 
-function argsOf(node: SqlNode): unknown[] {
+function argsOf(node: SqlNode): readonly unknown[] {
   const args = asNode(node.args);
   if (!args) return [];
-  return args.type === 'expr_list' ? asArray(args.value) : [args.expr];
+  return args.type === 'expr_list' ? arrayOrEmpty(args.value) : [args.expr];
 }
 
 function aggregateType(node: SqlNode, scope: Scope, ctx: InferContext): Typed {
@@ -117,7 +118,7 @@ function caseType(node: SqlNode, scope: Scope, ctx: InferContext): Typed {
   typeOf(node.expr, scope, ctx);
   const results: Typed[] = [];
   let hasElse = false;
-  for (const branch of asArray(node.args).map(asNode)) {
+  for (const branch of arrayOrEmpty(node.args).map(asNode)) {
     if (!branch) continue;
     if (branch.type === 'else') hasElse = true;
     else typeOf(branch.cond, scope, ctx);
@@ -194,7 +195,7 @@ function fromItem(item: SqlNode, ctx: InferContext, parent: Scope | undefined): 
 
 function fromSources(from: unknown, ctx: InferContext, parent: Scope | undefined): Scope {
   const scope: Scope = { sources: [], parent };
-  const items = asArray(from).map(asNode).filter((i): i is SqlNode => !!i);
+  const items = arrayOrEmpty(from).map(asNode).filter((i): i is SqlNode => !!i);
   for (const item of items) {
     const source = fromItem(item, ctx, parent);
     if (!source) continue;
@@ -234,7 +235,7 @@ function selectItem(item: SqlNode, expr: SqlNode, scope: Scope, ctx: InferContex
 
 function projection(list: unknown, scope: Scope, ctx: InferContext): InferredRow | 'unknown' {
   let row: InferredRow | 'unknown' = { columns: [], open: false };
-  const items = list === '*' ? [{ expr: { type: 'column_ref', column: '*' } }] : asArray(list);
+  const items = list === '*' ? [{ expr: { type: 'column_ref', column: '*' } }] : arrayOrEmpty(list);
   for (const item of items.map(asNode)) {
     const expr = asNode(item?.expr);
     if (item && expr) row = merge(row, selectItem(item, expr, scope, ctx));
@@ -251,13 +252,13 @@ function visitClauses(node: SqlNode, scope: Scope, ctx: InferContext, row: Infer
     const name = node?.type === 'column_ref' && !node.table ? nameOf(node.column) : undefined;
     if (!name || !aliases.has(nameKey(name))) typeOf(value, scope, ctx);
   };
-  asArray(asNode(node.groupby)?.columns ?? node.groupby).forEach(outputOrTable);
+  arrayOrEmpty(asNode(node.groupby)?.columns ?? node.groupby).forEach(outputOrTable);
   outputOrTable(node.having);
-  asArray(node.orderby).forEach((o) => outputOrTable(asNode(o)?.expr));
+  arrayOrEmpty(node.orderby).forEach((o) => outputOrTable(asNode(o)?.expr));
 }
 
 function registerCtes(node: SqlNode, ctx: InferContext, parent: Scope | undefined): void {
-  for (const cte of asArray(node.with).map(asNode)) {
+  for (const cte of arrayOrEmpty(node.with).map(asNode)) {
     const name = cte && nameOf(cte.name);
     const stmt = cte && asNode(cte.stmt);
     const body = stmt && statementOf(stmt);
@@ -283,9 +284,9 @@ function returningRow(node: SqlNode, scope: Scope, ctx: InferContext): InferredR
 /** SQL006 from the AST (A6). A grammar that rejects the statement itself never gets here; `analyzeSql` reports the same message from `valuesRow`. */
 function visitValues(node: SqlNode, scope: Scope, ctx: InferContext, columnCount: number): void {
   const values = asNode(node.values);
-  const rows = values?.type === 'values' ? asArray(values.values) : [];
+  const rows = values?.type === 'values' ? arrayOrEmpty(values.values) : [];
   rows.forEach((row, i) => {
-    const items = asArray(asNode(row)?.value);
+    const items = arrayOrEmpty(asNode(row)?.value);
     items.forEach((v) => typeOf(v, scope, ctx));
     if (!ctx.listParameters && columnCount > 0 && items.length !== columnCount && !ctx.problems.some((p) => p.code === 'SQL006')) {
       report(ctx, 'SQL006', 'error', `INSERT column list and VALUES row ${i + 1} differ in length`);
@@ -296,14 +297,14 @@ function visitValues(node: SqlNode, scope: Scope, ctx: InferContext, columnCount
 }
 
 function targetScope(tables: unknown, ctx: InferContext, parent: Scope | undefined): Scope {
-  const target = asArray(tables).map(asNode).find((t): t is SqlNode => !!t);
+  const target = arrayOrEmpty(tables).map(asNode).find((t): t is SqlNode => !!t);
   const source = target && tableSource(target, ctx);
   return { sources: source ? [source] : [], parent };
 }
 
 function insertRow(node: SqlNode, ctx: InferContext, parent: Scope | undefined): InferredRow | 'unknown' {
   const scope = targetScope(node.table, ctx, parent);
-  const columns = asArray(node.columns).map(nameOf).filter((c): c is string => !!c);
+  const columns = arrayOrEmpty(node.columns).map(nameOf).filter((c): c is string => !!c);
   for (const column of columns) typeOf({ type: 'column_ref', table: scope.sources[0]?.alias, column }, scope, ctx);
   visitValues(node, scope, ctx, columns.length);
   return returningRow(node, scope, ctx);
@@ -312,7 +313,7 @@ function insertRow(node: SqlNode, ctx: InferContext, parent: Scope | undefined):
 function updateRow(node: SqlNode, ctx: InferContext, parent: Scope | undefined): InferredRow | 'unknown' {
   const scope = targetScope(node.table, ctx, parent);
   if (node.from) scope.sources.push(...fromSources(node.from, ctx, parent).sources);
-  for (const item of asArray(node.set).map(asNode)) {
+  for (const item of arrayOrEmpty(node.set).map(asNode)) {
     const column = item && nameOf(item.column);
     if (column) typeOf({ type: 'column_ref', table: scope.sources[0]?.alias, column }, scope, ctx);
     typeOf(item?.value, scope, ctx);

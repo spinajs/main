@@ -146,11 +146,11 @@ afterEach(async () => {
 ## How it works
 
 - A child container sees every root registration and can override any key for itself. With `isolateSingletons: true` it also owns every singleton resolved through it, so `CheckoutService` is built in the scope with the scope's `FakeGateway`, while the root keeps its own. See [Child containers](../05-child-containers.md#which-container-owns-an-instance).
-- `snapshot()` copies the container's registrations, values, cache and listeners. `restore()` waits for resolves in flight, disposes the children and services created since the snapshot, then puts the copy back in one step. See the `snapshot()` row in [Child containers](../05-child-containers.md#container-api).
+- `snapshot()` copies the container's registrations, values, cache and listeners. `restore()` waits for resolves in flight, disposes the children and services created since the snapshot, then puts the copy back in one step. See [Snapshot and restore](../05-child-containers.md#snapshot-and-restore).
 
 ## Variations
 
-- **Check the wiring.** `scope.describe()` lists what the scope itself registered, with each implementation's lifetime, injections and whether it is built:
+- **Check the wiring.** `scope.describe()` lists what the scope itself registered, with each implementation's lifetime, injections and whether it is built ([Inspecting a container](../17-inspecting-a-container.md)):
 
   ```ts
   const gateway = scope.describe().services.find((s) => s.token === 'PaymentGateway');
@@ -158,7 +158,7 @@ afterEach(async () => {
   ```
 
 - **A one-off fake.** Register a factory: `scope.register(() => ({ charge: async () => 'ok' })).as(PaymentGateway)`. Factory results are not cached, so each resolve gets a new object.
-- **Rebuild one service.** `DI.uncache(Clock)` drops the cached instance, so the next resolve builds it again.
+- **Rebuild one service.** `DI.uncache(SystemClock)` drops the cached instance, so the next resolve builds it again. Pass the class that was built: `DI.uncache(Clock)` leaves the `SystemClock` instance in place.
 - **Fail on a missing registration.** `DI.resolve(Contract, true)` throws `Type <Name> is not registered at container` instead of building the abstract class.
 
 ## Pitfalls

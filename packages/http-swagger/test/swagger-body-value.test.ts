@@ -59,7 +59,6 @@ function bodySchema(RuntimeType: unknown, Name: string, Options?: { required?: b
   const route: IRoute = {
     Path: 'orders',
     Type: RouteType.POST,
-    InternalType: RouteType.POST,
     Method: 'create',
     Parameters: new Map([[0, param]]),
     Middlewares: [],

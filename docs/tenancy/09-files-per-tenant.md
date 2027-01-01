@@ -46,9 +46,11 @@ A tenant provider is an entry of `fs.providers`; `tenancy` holds no file keys. E
 | --- | --- | --- | --- |
 | `fs.providers[].service` | string | | `'fsTenant'` (or the name of a subclass of `fsTenant`) |
 | `fs.providers[].name` | string | required | The name the application uses: `getFs('uploads')` |
-| `fs.providers[].provider` | provider name | required | The backend that holds every tenant's files under their prefixes |
+| `fs.providers[].provider` | provider name, not empty | required | The backend that holds every tenant's files under their prefixes |
 | `fs.providers[]` of `fsTenant`: `prefix` | string with `${tenant}` once | `'tenants/${tenant}/'` | Where a tenant's files live on the backend; relative, no `.` or `..` segment, no backslash. A missing final `/` is added |
-| `fs.providers[]` of `fsTenant`: `dedicated` | `{ [tenantId]: providerName }` | `{}` | The tenants that have a provider of their own; their files go there, without a prefix |
+| `fs.providers[]` of `fsTenant`: `dedicated` | `{ [tenantId]: providerName }` | none | The tenants that have a provider of their own; their files go there, without a prefix. A key is a tenant id (`a-z`, `0-9`, `_`, `-`, 1 to 64 characters), a value is not empty |
+
+The types and the names are checked by the [options schema](../configuration/06-schema-validation.md#options-schemas) of `fsTenant`: an entry that breaks it fails the boot with `InvalidConfiguration`, which names the entry and the key. A key the schema does not know is logged as a warning. The rules of `prefix` are checked by the provider itself, with `InvalidOption`.
 
 A full configuration that boots:
 
@@ -83,17 +85,41 @@ export async function saveLogo(tenant: string, data: Buffer): Promise<void> {
 }
 ```
 
+A subclass of `fsTenant` inherits the schema and declares only what it adds. All boot checks of this page hold for it too:
+
+```ts sample
+import { OptionsSchema } from '@spinajs/configuration';
+import { Injectable, PerInstanceCheck } from '@spinajs/di';
+import { fsTenant } from '@spinajs/tenancy/fs';
+
+@Injectable('fs')
+@PerInstanceCheck()
+@OptionsSchema({
+  type: 'object',
+  properties: {
+    prefix: { type: 'string', default: 'archive/${tenant}/' },
+    retentionDays: { type: 'integer', minimum: 1, default: 365 },
+  },
+})
+export class fsTenantArchive extends fsTenant {}
+
+// config: { service: 'fsTenantArchive', name: 'archive', provider: 'archive-shared', retentionDays: 30 }
+```
+
+Code that builds an `fsTenant` itself (`DI.resolve(fsTenant, [options])`) passes the options through `checkOptions(fsTenant, options)` first. Without that call only the rules of `prefix` are checked.
+
 A dedicated provider that is not in `fs.providers` does not fail the boot: every action of its tenant on the tenant provider throws `InvalidOption` (`… names the provider "…", which is not configured`).
 
 The tenant provider's `ReadOnly` answers for the provider the current tenant's files are on: inside a tenant scope, the dedicated provider's when the tenant has one (`true` when that name is not configured), else the backend's; outside a tenant scope, the backend's. So a guard that refuses writes on a read-only provider refuses them for a tenant whose dedicated provider is read-only, and lets a tenant with a writable dedicated provider write under a read-only backend.
 
 ## Refused configurations
 
-Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason.
+Every tenant provider checks the whole `fs.providers` configuration when it is created, so a configuration on this list fails the boot with `InvalidOption`. The message names the provider and the reason. A class registered over the one an entry names (`DI.register(MyFs).as(fsNative)`) counts as the class of that entry. Entries are read as the configuration holds them: a `basePath` that the options schema or the constructor of your own `fsNative` subclass fills in is not seen, so write `basePath` in the entry of every provider that holds tenants' files.
 
 | Configuration | Why |
 | --- | --- |
 | A `prefix` without `${tenant}`, with it twice, absolute, with a backslash or with a `.` / `..` segment | it could leave the tenant's folder |
+| A `dedicated` tenant whose provider name is `null`, eg. from a `ConfigVar` that is not set | the tenant's files would go to the shared backend |
 | Providers that hold tenants' files and share storage (see the next section) | one tenant would reach another's files |
 | A tenant provider, or a provider on top of one, with `authz.fs.<name>.mode` `audit` or `enforce` | the file ACL has no tenant; see [Not together with file ACLs](#not-together-with-file-acls) |
 | A tenant provider, or a provider on top of one (at any depth), that `upload.fs.temp`, `upload.fs.files`, `email.templateFs` or a `logger.targets[].options.fs` / `archiveFs` names, that is a temporary file system (`fsTemp`, or a subclass of it under a service name of its own) or the backend of one, or whose name starts with `__fs_` | the framework reads and writes it outside any tenant scope; see [Framework providers](#framework-providers) |
@@ -187,6 +213,8 @@ Importing `@spinajs/tenancy/fs` also registers what the [tenant lifecycle](../te
 - `FsTenantExportStore` writes an export (`lifecycle.export(id, { fs, path })`) to a file provider. It refuses with `ResourceDuplicated` a path that holds anything (a finished export, the files of one that stopped, or a file) and takes a folder that does not exist or is empty. It refuses with `InvalidArgument` a path that is not relative or not spelled one way (`..`, `.`, `\`, a leading or trailing `/`, an empty segment), or that names a folder in another case than it is listed (`Docs/final` where `docs` exists). Inside the tenant's scope a tenant provider keeps the export in the tenant's own files.
 - `TenantFilesPart` (part `files`, order 300) works through each tenant provider inside the tenant's scope, so it reaches only the tenant's prefix or its dedicated provider. The export gets every file the tenant has there under `files/<provider>/`; the export's own folder is left out when it lies in the tenant's files, also when the export names a wrapper over the tenant provider (an `fsSizeLimited` on `uploads`, say). A kept export written through such a wrapper is kept the same way. A deletion removes those files from the shared backend and from the tenant's dedicated provider alike. The folders of the tenant's exports kept with `keepExport: true` stay, and the tenant's root folder stays, empty.
 
+Both resolve `fsService` when nothing has, as in a `spinajs` run. `fsService` starts every provider of `fs.providers` or none, so one that cannot start stops the deletion at `part:files`, also when it is not a tenant provider. In the CLI that is a provider whose package is not imported there; see [Bridges in the CLI](../tenancy-orm/09-admin-cli.md#bridges-in-the-cli).
+
 A read-only tenant provider of the tenant (a read-only dedicated provider, say) stops the deletion at the part `files` with `InvalidOperation` until it is writable. A symbolic link in the tenant's files that leads out of them (planted outside the fs API) stops the export with `InvalidArgument`, and the deletion too when the link sits at the top of the tenant's files or beside a kept export; a link inside a folder the deletion removes whole is removed without being followed. Files another provider wrote by its own name are not the tenant's and are not touched.
 
 ## Moving existing files
@@ -221,7 +249,7 @@ For a tenant with a dedicated provider, move its files to that provider instead 
 - A path is checked when the action starts. A link swapped in on its path afterwards, a hard link to another tenant's file, or a link inside a folder an action walks (an uploaded folder, a zip or copy of a folder) is not seen. A hard link to a tenant's file planted in a free folder of a provider that holds no tenant's files is not seen either. Planting any of these takes write access to the host's disk outside the fs API (the fs API creates no links: `unzipper` writes no link entries).
 - Temporary paths (`tmppath()`) are the backend's own: a file name at the backend's root. A write through the tenant provider to a `tmppath()` path lands under the tenant's prefix, not at that path. A local file the application writes at a tenant provider's `tmppath()` lies outside the tenant's own files, so inside a tenant an `upload()` from it is refused with `InvalidArgument` (point 8). Stage files in the operating system's temp folder instead.
 - `zip()` on the tenant provider with no destination writes into the tenant's own root. An archive written to a provider that holds no tenant's files (the `zip()` helper defaults to `fs-temp`) is readable by every tenant that knows its name, so leave its name to `tmpname()`.
-- **A backend that is not local keeps temporary copies that every tenant shares.** `fsS3` and `fsFTP` download a file into a local temporary provider under a generated name: `fsS3` into `fs-temp-s3` (shipped as an `fsTemp` on `<os temp>/spinajs-fs-temp-s3`, cleaned every hour, files older than one day removed), `fsFTP` into `fs-temp`. `download()` leaves its copy there and returns its local path. `read()`, a copy or move to another provider, `zip()` and `unzip()` remove their copies when they are done, and so do `append()` of `fsS3` and `hash()` and `metadata()` of `fsFTP`, which download too. The temporary provider holds no tenant's files as far as the checks of this page can tell, so inside any tenant nothing refuses it: code that hands a tenant the name of another tenant's copy lets it read that copy, and an `upload()` from such a copy is not refused. So:
+- **A backend that is not local keeps temporary copies that every tenant shares.** `fsS3` and `fsFTP` download a file into a local temporary provider under a generated name: `fsS3` into `fs-temp-s3` (shipped as an `fsTemp` on `<os temp>/spinajs-fs-temp-s3`, cleaned every hour, files older than one day removed), `fsFTP` into `fs-temp`. `download()` leaves its copy there and returns its local path. A copy or move to another provider, `zip()` and `unzip()` remove their copies when they are done, and so do `append()` of `fsS3` and `read()`, `hash()` and `metadata()` of `fsFTP`, which download too. The temporary provider holds no tenant's files as far as the checks of this page can tell, so inside any tenant nothing refuses it: code that hands a tenant the name of another tenant's copy lets it read that copy, and an `upload()` from such a copy is not refused. So:
   - never pass `fs-temp-s3` or `fs-temp` a name or path that a tenant chose, and never return a `download()` path to a client;
   - remove a `download()` copy as soon as you are done with it;
   - keep the cleanup age of the temporary provider short (its `maxFileAge` in its `fs.providers` entry), and keep its directory out of every other provider.

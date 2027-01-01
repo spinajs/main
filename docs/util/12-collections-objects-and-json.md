@@ -1,6 +1,6 @@
 # Collections, objects and JSON
 
-Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`, `Set` and `Date` or sorts keys. All are plain functions with no state and no Node.js imports.
+Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`, `Set` and `Date` or sorts keys. All are plain functions with no state.
 
 ## How it works
 
@@ -12,16 +12,16 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `chunk(arr, size)` | Consecutive slices of at most `size` | Takes a `readonly` array. Throws `Error('chunk size must be >= 1')` |
 | `unique(arr)` | Duplicates removed, first occurrence kept | `Set` equality (`SameValueZero`) |
 | `uniqueBy(arr, keyFn)` | Duplicates by `keyFn(item)` removed, first kept | Like lodash `uniqBy` |
-| `groupBy(arr, keyFn)` | `Map<K, T[]>`, keys in first-seen order | `keyFn(item, index)` |
 | `sortedUnique(items, compare?)` | A sorted copy without elements that compare equal to their predecessor | Takes any iterable. Default order is `<` / `>` (code units for strings); pass `compareCodePoints` for code-point order |
+| `arrayOrEmpty(v)` | `v` when it is an array, otherwise `[]` | Typed `readonly`; for a malformed or absent list that should contribute nothing |
+| `stringItems(v, fallback = [])` | The string elements of an array | Other elements are dropped; `fallback` when `v` is not an array |
 
 ### `Map` get-or-create
 
 | Function | Behaviour |
 | --- | --- |
 | `tryGetHash(map, key, onMissing)` | Async: when `key` is missing, awaits `onMissing()`, stores and returns the value |
-| `tryGetHashSync(map, key, onMissing)` | Synchronous variant |
-| `getOrInsert(map, key, factory)` | Same as `tryGetHashSync` |
+| `getOrInsert(map, key, factory)` | Synchronous variant |
 
 ### Objects
 
@@ -37,11 +37,11 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `withoutOwnPath(from, path)` | A copy of `from` without the value at `path`; a path that is not there gives a shallow copy. A one-segment list is a literal key: `withoutOwnPath(settings, ['mail.from'])` removes the own key `'mail.from'`. Throws like `withOwnPath` |
 | `unsafeKeyIn(value)` | The first own unsafe key at any depth of objects and arrays, or `undefined`: `unsafeKeyIn(JSON.parse('{"a":{"__proto__":{}}}'))` gives `'__proto__'`. Cycles are walked once |
 | `isPathPrefix(prefix, path)` | Whether the segment list `prefix` leads `path`; equal lists and `[]` count: `isPathPrefix(['a'], ['a', 'b'])` is `true` |
-| `copyPlainData(v, { maxDepth = 32, maxValues = 10_000 })` | A deep copy of primitives, arrays, Dates (any realm) and strict plain objects; unsafe keys dropped. Throws `TypeError` on a cycle or a non-data value (Map, class instance, function, symbol) and `RangeError` past a limit |
-| `deepEqual(a, b, { maxWork = 10_000, maxDepth = 64 })` | Bounded structural equality of plain data; see [Important behaviour](#important-behaviour) |
-| `deepMerge(base, over, { arrays = 'replace' })` | A new object: strict plain objects merge recursively, `undefined` in `over` keeps the base value, anything else replaces. `arrays: 'concat'` appends `over` items to base items, as configuration files merge. Unsafe keys dropped; throws `TypeError` on a cycle |
 | `deepFreeze(v, { skipDates? })` | Freezes `v` and everything reachable through own enumerable properties, in place, and returns `v`. Buffers and typed arrays stay mutable; with `skipDates: true` Dates do too |
+| `omitUndefined(value)` | A shallow copy without the own keys whose value is `undefined`, so `'key' in copy` sees only what was set |
 | `frozenCopy(v, maxDepth = 16)` | A frozen deep copy of plain data. `Date`s are copied and their setters throw. Values nested deeper than `maxDepth` become `undefined` |
+
+To copy a value use `structuredClone`, to compare two use `isDeepStrictEqual` of `node:util`, and to merge objects use `mergeWith` of lodash. Without a customizer, `mergeWith` mixes arrays by position; a customizer that returns an array as it is shares it with the input, so return `_.cloneDeep()` of it.
 
 ### JSON with `Map`, `Set` and `Date`
 
@@ -54,6 +54,9 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `safeParse<T>(text, fallback)` | `jsonParse`, but returns `fallback` for invalid JSON or a non-string input |
 | `stableStringify(value)` | `JSON.stringify` with object keys sorted by code unit, so key order does not change the text; a stable input for a hash or cache key. A top-level `undefined` gives `'null'`; throws `TypeError` on a cycle or a `bigint` |
 | `jsonValue<T>(value)` | `value` as a JSON round trip gives it back, as a JSON column or body holds it: `toJSON` called, a Date as its ISO string, `undefined` keys dropped. Throws `TypeError` naming the path where JSON would change or refuse the value: `jsonValue({ mail: { retries: NaN } })` throws `jsonValue: NaN at mail.retries is not a JSON number`. Also a bigint, a cycle, and a top-level `undefined`, function or symbol |
+| `tryStringify(value)` | `JSON.stringify`, but `undefined` instead of an exception for a cycle or a BigInt |
+| `escapeJsonPointer(segment)` | One key as a JSON Pointer reference token (RFC 6901): `~` becomes `~0`, `/` becomes `~1` |
+| `unescapeJsonPointer(segment)` | The key a reference token names: `~1` becomes `/`, then `~0` becomes `~` |
 
 `ICustomDataType` is the tagged shape `{ dataType: string; value: any }`.
 
@@ -98,7 +101,6 @@ console.log(back.balances.get('ann'), back.tags.has('vip'));
 
 - `reviver` converts **any** object with `dataType: 'Map'`, `'Set'` or `'Date'`, including your own data that happens to use that field name.
 - `JSON.stringify` calls `toJSON()` before the replacer, so `replacer` reads a Date from the holder (`this`). Called as a plain function (`replacer(key, value)`, no holder) it cannot see the Date, which stays an ISO string. A `TimeSpan` always reaches it as a string and comes back as a string.
-- `deepEqual` compares primitives by `Object.is` (`0` and `-0` differ), Dates by time, and arrays and plain objects by own enumerable data properties with equal key sets (`{ x: undefined }` is not `{}`); both sides must share a prototype. A Map, Set, typed array, boxed primitive or class instance is equal only to itself. It never runs a getter (a Proxy still runs its traps) and answers `false` past `maxWork` or `maxDepth`.
 - `deepFreeze` does not freeze `Map` or `Set` contents: they are not own enumerable properties.
 - `frozenCopy` turns a `Map`, `Set`, typed array or class instance into a plain object of its own enumerable properties; a `Map` or `Set` becomes `{}`. Its `Readonly<T>` type is only true for plain data.
 - A frozen copy's `Date` blocks its setters, but `Date.prototype.setTime.call(d, 0)` still changes it.
@@ -125,7 +127,7 @@ const user = await getOrInsert(userLoads, id, () => db.loadUser(id));
 ### Group, de-duplicate and batch records for an import
 
 ```ts sample
-import { chunk, frozenCopy, getOrInsert, groupBy, jsonParse, jsonStringify, safeParse, uniqueBy } from '@spinajs/util';
+import { chunk, frozenCopy, getOrInsert, jsonParse, jsonStringify, safeParse, uniqueBy } from '@spinajs/util';
 
 type Row = { email: string; team: string; joined: Date };
 
@@ -136,7 +138,7 @@ const raw: Row[] = [
 ];
 
 const rows = uniqueBy(raw, (r) => r.email);
-const byTeam = groupBy(rows, (r) => r.team);
+const byTeam = Map.groupBy(rows, (r) => r.team);
 const batches = chunk(rows, 500);
 
 const loads = new Map<string, Promise<number>>();
@@ -151,4 +153,4 @@ teamSize('core').then((n) => console.log(n, snapshot, jsonParse<{ seen: Set<stri
 ## Related
 
 - [Strings, functions and type guards](13-strings-functions-and-type-guards.md): `memoize`, `once`, `isDefined` and other small helpers.
-- [Async combinators](04-async-combinators.md): `_batch` and `_to_array`, the chainable counterparts of `chunk` and `toArray`.
+- [Limited concurrency](04-async-combinators.md): process the batches of `chunk` a few at a time.

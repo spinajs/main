@@ -1,0 +1,41 @@
+---
+import Button from '../../components/ui/Button.astro';
+import Hero from '../../components/ui/Hero.astro';
+import Actions from '../Actions.astro';
+import { docs, github } from '../links.ts';
+import Lockup from '../Lockup.astro';
+---
+
+<Hero title="TypeScript backend." soft="Every layer included." art="product">
+  <div slot="logo" class="logo"><Lockup on="dark" /></div>
+  <Fragment slot="lead">One ecosystem for Node.js backends: HTTP and sockets, ORM, authentication and authorization, queues, audit trail and observability, built to fit together. Stop wiring libraries that were never meant to meet, and ship the product instead.</Fragment>
+  <Actions>
+    <Button href={docs.href} filled marker large>Read the documentation</Button>
+    <Button href={github.href} marker large>View on GitHub</Button>
+  </Actions>
+</Hero>
+
+<style>
+  .logo {
+    padding-bottom: 2.25rem;
+    font-size: 0.6rem;
+  }
+
+  @media not (min-width: 50rem) {
+    .logo > :global(.lockup) {
+      flex-direction: column;
+      align-items: flex-start;
+      row-gap: 0.625em;
+    }
+
+    .logo :global(.by) {
+      margin-inline-start: 0.75rem;
+    }
+  }
+
+  @media (min-width: 50rem) {
+    .logo {
+      font-size: 1rem;
+    }
+  }
+</style>

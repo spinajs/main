@@ -3,7 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { AuthzConfigError, AuthzDomains, DefaultAuthzDomains, authzStorage, compileFieldGlobs, filterObject, redact, subtractFieldGlobs } from '@spinajs/authz';
 import type { Decision } from '@spinajs/authz';
 import { BadRequest } from '@spinajs/exceptions';
-import { isPlainObject } from '@spinajs/util';
+import { isObjectLike, isPlainObject } from '@spinajs/util';
 import { ArgInputFilter, DataTransformer, RouteMiddleware, withProblemFields } from '@spinajs/http';
 import type { IController, IMiddlewareContext, IReplyContext, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import type * as express from 'express';
@@ -37,16 +37,14 @@ export function decisionFields(authz: unknown, domains: AuthzDomains, decision: 
   return { read: without(decision?.fields.read ?? ['*']), write: without(decision?.fields.write ?? ['*']), writeMode, neverRead };
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object';
-
 /** Dotted leaf paths present in `before` (JSON-shaped) and missing from `after`; array elements share their array's path. */
 function removedPaths(before: unknown, after: unknown, prefix = ''): string[] {
   const out: string[] = [];
   for (const key of Object.keys(before as object)) {
     const value = (before as Record<string, unknown>)[key];
     const path = Array.isArray(before) ? prefix : prefix === '' ? key : `${prefix}.${key}`;
-    const kept = isObject(after) && Object.hasOwn(after, key) ? after[key] : undefined;
-    if (isObject(value) && Object.keys(value).length > 0) out.push(...removedPaths(value, kept, path));
+    const kept = isObjectLike(after) && Object.hasOwn(after, key) ? after[key] : undefined;
+    if (isObjectLike(value) && Object.keys(value).length > 0) out.push(...removedPaths(value, kept, path));
     else if (kept === undefined) out.push(path);
   }
   return [...new Set(out)];
@@ -82,7 +80,7 @@ export class AuthzInputFieldFilter extends ArgInputFilter {
 
     // A list holding anything but records is a field of the record, checked by the parameter name (a client
     // must not turn ['admin'] into a record list by adding {}). Objects and lists of records are records.
-    const field = !isObject(input) || PRIMITIVES.has((parameter.RuntimeType as { name?: string } | undefined)?.name ?? '') || (Array.isArray(input) && (input.length === 0 || input.some((v) => !isPlainObject(v))));
+    const field = !isObjectLike(input) || PRIMITIVES.has((parameter.RuntimeType as { name?: string } | undefined)?.name ?? '') || (Array.isArray(input) && (input.length === 0 || input.some((v) => !isPlainObject(v))));
     if (field) {
       if (compileFieldGlobs(write).allows(parameter.Name)) return input;
       if (writeMode === 'reject') throw notWritable([parameter.Name]);
@@ -98,7 +96,7 @@ export class AuthzInputFieldFilter extends ArgInputFilter {
 }
 
 function readable(authz: unknown, domains: AuthzDomains, data: unknown, decision: Decision | undefined, domain: string | undefined): unknown {
-  if ((!decision && domain === undefined) || !isObject(data)) return data;
+  if ((!decision && domain === undefined) || !isObjectLike(data)) return data;
   // read is already without neverRead; a row's own set is not, so redact() subtracts it once more.
   const { read, neverRead } = decisionFields(authz, domains, decision, decision?.domain ?? domain);
   return redact(data, { read, neverRead });

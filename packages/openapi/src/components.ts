@@ -1,3 +1,5 @@
+import { isPlainObject } from '@spinajs/util';
+
 export type JsonSchema = Record<string, unknown>;
 
 export interface ComponentRegistry {
@@ -26,10 +28,6 @@ export function slugify(id: string): string {
     .split('/')
     .pop()!
     .replace(/[^A-Za-z0-9_]/g, '_');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 interface Scope {
@@ -61,10 +59,10 @@ export function createComponentRegistry(manifestSchemas: Record<string, unknown>
   }
 
   function defsOf(source: unknown): [string, string, unknown][] {
-    if (!isRecord(source)) return [];
+    if (!isPlainObject(source)) return [];
     return DEF_KEYS.flatMap((kind) => {
       const defs = source[kind];
-      return isRecord(defs) ? Object.entries(defs).map(([key, def]): [string, string, unknown] => [kind, key, def]) : [];
+      return isPlainObject(defs) ? Object.entries(defs).map(([key, def]): [string, string, unknown] => [kind, key, def]) : [];
     });
   }
 
@@ -103,7 +101,7 @@ export function createComponentRegistry(manifestSchemas: Record<string, unknown>
     out.prefixItems = (source.items as unknown[]).map((item, i) => rewrite(item, scope, `${pointer}/items/${i}`));
     const extra = source.additionalItems;
     if (extra === false) out.items = false;
-    else if (isRecord(extra)) out.items = rewrite(extra, scope, `${pointer}/additionalItems`);
+    else if (isPlainObject(extra)) out.items = rewrite(extra, scope, `${pointer}/additionalItems`);
   }
 
   function rewriteDependencies(deps: Record<string, unknown>, out: Record<string, unknown>, scope: Scope, pointer: string): void {
@@ -119,15 +117,15 @@ export function createComponentRegistry(manifestSchemas: Record<string, unknown>
     if (key === '$ref' && typeof value === 'string') out[key] = resolveRef(value, scope, pointer);
     else if (key === '$id' || key === '$schema' || key === 'additionalItems' || key.startsWith('x-') || (DEF_KEYS as readonly string[]).includes(key)) return;
     else if (key === 'items' && Array.isArray(value)) rewriteTuple(source, out, scope, pointer);
-    else if (key === 'dependencies' && isRecord(value)) rewriteDependencies(value, out, scope, pointer);
+    else if (key === 'dependencies' && isPlainObject(value)) rewriteDependencies(value, out, scope, pointer);
     else if (OPAQUE.has(key)) out[key] = structuredClone(value);
-    else if (NAME_MAPS.has(key) && isRecord(value)) out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, rewrite(child, scope, `${here}/${name}`)]));
+    else if (NAME_MAPS.has(key) && isPlainObject(value)) out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, rewrite(child, scope, `${here}/${name}`)]));
     else out[key] = rewrite(value, scope, here);
   }
 
   function rewrite(schema: unknown, scope: Scope, pointer: string): unknown {
     if (Array.isArray(schema)) return schema.map((item, i) => rewrite(item, scope, `${pointer}/${i}`));
-    if (!isRecord(schema)) return schema;
+    if (!isPlainObject(schema)) return schema;
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(schema)) rewriteEntry(key, value, schema, out, scope, pointer);
     return out;
@@ -151,7 +149,7 @@ export function createComponentRegistry(manifestSchemas: Record<string, unknown>
     },
     refOrInline(id) {
       const body = Object.hasOwn(manifestSchemas, id) ? manifestSchemas[id] : undefined;
-      if (body === undefined || (isRecord(body) && body.type === 'object')) return { $ref: registry.ref(id) };
+      if (body === undefined || (isPlainObject(body) && body.type === 'object')) return { $ref: registry.ref(id) };
       hoistDefs(id);
       return rewrite(body, scopeFor(id), '');
     },

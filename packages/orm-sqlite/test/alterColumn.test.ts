@@ -132,6 +132,18 @@ describe('Sqlite alter column', function () {
     await expect(connection().insert().into('alter_pk').values({ Key: 'k', UserId: 2 })).to.be.rejectedWith(ResourceDuplicated);
   });
 
+  it('adds a column and renames the table in one alterTable()', async () => {
+    await connection()
+      .schema()
+      .alterTable('alter_test', (table) => {
+        table.rename('alter_renamed');
+        table.int('Counter');
+      });
+
+    await connection().insert().into('alter_renamed').values({ Status: 'a', Counter: 2 });
+    expect(await connection().select().from('alter_renamed')).to.deep.equal([{ Id: 1, Status: 'a', Counter: 2 }]);
+  });
+
   it('modify refuses a builder that also adds, drops or renames', async () => {
     await expect(
       connection().schema().alterTable('alter_test', (table) => {

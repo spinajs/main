@@ -4,8 +4,9 @@ import 'mocha';
 import '@spinajs/log';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { ModelBase } from '@spinajs/orm';
+import { DI } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
-import { ruleFor } from '../src/rules.js';
+import { AUDIT_DATA_CONFIGURATION_SCHEMA, ruleFor } from '../src/rules.js';
 import type { DataRule } from '../src/rules.js';
 
 chai.use(chaiAsPromised);
@@ -38,6 +39,20 @@ describe('audit.data.rules', function () {
       expect(() => app.config.set('audit.data.rules', [{ models: '*', trail: ' ' }])).to.throw(InvalidConfiguration);
       expect(() => app.config.set('audit.data.rules', [{ models: ['Invoice'], trial: 'billing' }])).to.throw(InvalidConfiguration);
       expect(app.config.get('audit.data.rules')).to.deep.eq([]);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it('registers the schema at import, and DI.clearCache() keeps it', () => {
+    DI.clearCache();
+    expect(DI.get(Array.ofType('__configurationSchema__'))).to.include(AUDIT_DATA_CONFIGURATION_SCHEMA);
+  });
+
+  it('defaults to no rule and a warning for unknown keys', async () => {
+    const app = await createTestApp({ config: { logger: SILENT } });
+    try {
+      expect(app.config.get('audit.data')).to.deep.eq({ rules: [], onUnknownKeys: 'warn' });
     } finally {
       await app.dispose();
     }

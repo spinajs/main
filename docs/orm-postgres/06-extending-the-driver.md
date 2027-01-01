@@ -6,7 +6,7 @@ Change how PostgreSQL connections behave without forking the package: subclass `
 
 1. **Subclass.** `class MyDriver extends PostgresOrmDriver`, decorated `@Injectable('<driver string>')` and `@NewInstance()`. `@Injectable` registers the class in the root container under that string when the module is imported.
 2. **Override `resolve()`.** Call `super.resolve()` first. It runs, in order, `OrmDriver.resolve()` (logger, child container `this.Container`, model converters), `SqlDriver.resolve()` (shared `Sql*` classes) and `PostgresOrmDriver.resolve()` (PostgreSQL classes). Then register your classes: `this.Container.register(MyCompiler).as(<token>)`. The container returns the last registration of a token, so yours wins.
-3. **Override methods.** `poolConfig()`, `connect()`, `executeOnDb()`, `isRetryableError()`, `supportedFeatures()`, the transaction primitives and `ResponseSchemaTypes` are all overridable. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `PostgresCatalogReader` and register it in `resolve()`, see [Catalog reader: custom implementation](#catalog-reader-custom-implementation).
+3. **Override methods.** `poolConfig()`, `connect()`, `executeOnDb()`, `isTransportError()`, `supportedFeatures()`, the transaction primitives and `ResponseSchemaTypes` are all overridable. The catalog reads (`schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()`) are not driver methods: subclass `PostgresCatalogReader` and register it in `resolve()`, see [Catalog reader: custom implementation](#catalog-reader-custom-implementation).
 4. **Select it.** `Orm.createConnections()` resolves each entry's `Driver` string:
    - a new string (`'orm-driver-postgres-tls'`) applies the subclass only to entries that name it;
    - the stock string (`@Injectable('orm-driver-postgres')` on the subclass, or `DI.register(MyDriver).as('orm-driver-postgres')` before `Orm` resolves) applies it to every PostgreSQL connection.
@@ -32,7 +32,7 @@ sequenceDiagram
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `db.Connections[].Driver` | `string` | required | `orm-driver-postgres` or any string a subclass is registered under | Selects the driver class for that connection. |
-| `db.Connections[].Options.*` | `any` | | | Free-form; `PostgresOrmDriver` reads only `Schema`. A subclass can read its own keys from `this.Options.Options`. |
+| `db.Connections[].Options.*` | `any` | | | Free-form; `PostgresOrmDriver` reads only `Schema` and `CancelAbandonedStatements`. A subclass can read its own keys from `this.Options.Options`. |
 
 ```ts
 export default {
@@ -64,30 +64,42 @@ Overridable members:
 | `disconnect()` | public | ends the pool | release extra resources |
 | `executeOnDb(stmt, params, context)` | public | `this.Lifecycle.withReconnect()` around `_executeOnDbOnce()` | add tracing, routing or statement rewriting |
 | `_executeOnDbOnce(stmt, params, context)` | protected | one attempt on the transaction client or a pooled client | change how one attempt runs |
-| `isRetryableError(err)` | public | `false` in a transaction; transport codes; PostgreSQL connection SQLSTATEs | retry more codes |
+| `executeStreamOnDb(stmt, params, { batchSize })` | public | a `pg-cursor` on a pooled client of its own | read a stream another way; see [Streaming rows](01-connection-and-pooling.md#streaming-rows) |
+| `cancelAbandoned(client)` | protected | sends a CancelRequest for a statement that got no answer | reach the server through a proxy or over TLS |
+| `explain(sql, bindings)` | public | `EXPLAIN (FORMAT JSON)`, normalized by `normalizePostgresPlan()` | add planner options |
+| `openDedicatedClient(applicationName?)` | public | a `pg.Client` outside the pool | change how the migration lock connects |
+| `schemas()`, `optionsForSchemas(schemas, options?)` | public | the configured search path; the options of a connection on other schemas | place schemas differently |
+| `isTransportError(err)` | protected | transport codes; PostgreSQL connection SQLSTATEs. `isRetryableError(err)` asks it outside a transaction only | retry more codes |
 | `ping()` | public | `SELECT 1` without retry | probe something else (a replica lag check) |
-| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, sessionSettings: true, tableIndexes: true, tableForeignKeys: true }` | declare `events: true` after registering event compilers |
+| `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, upsertConflict: 'target', sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | declare `events: true` after registering event compilers |
 | `PostgresTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode: extend `PostgresTransactions` and register it `.as(Transactions)` after `super.resolve()` |
 | `MaxBindings` | public readonly field | `65535` parameters per statement | lower it for a proxy with a smaller limit |
 | `poolMetrics()` | public | `pg.Pool` counters | report a different pool |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | see [Transactions](02-transactions.md) | add per-transaction settings |
 | `SupportedIsolationLevels` | public readonly field | all four levels | restrict levels |
-| `ResponseSchemaTypes` | public readonly field | `decimal`, `numeric`, `bigint` → `string` | declare more string-typed columns |
+| `ResponseSchemaTypes` | public readonly field | `decimal`, `numeric`, `bigint` → `string`; `timestamptz` → `string` in `date-time` format | declare more string-typed columns |
 
 ### What the driver registers
 
-`PostgresOrmDriver.resolve()` registers these in the connection's child container, after `SqlDriver.resolve()`. Every class here is `@NewInstance()` unless noted: a fresh instance per resolve, constructed with the builder that asks for it.
+`PostgresOrmDriver.resolve()` registers these in the connection's child container, after `SqlDriver.resolve()`. Every class here is `@NewInstance()`: a fresh instance per resolve, constructed with the builder that asks for it. The exceptions are `ServerResponseMapper`, `SqlExpressions`, `DatetimeValueConverter` and `JsonValueConverter`: without a lifetime decorator, each is a singleton of the connection.
 
 | Token | Registered class | Origin | Page |
 | --- | --- | --- | --- |
 | `IdentifierQuoter` | `DoubleQuoteIdentifierQuoter` | this package | [Quoting and parameters](05-quoting-and-parameters.md) |
 | `LiteralQuoter` | `PostgresLiteralQuoter` | this package | [Quoting and parameters](05-quoting-and-parameters.md) |
-| `ServerResponseMapper` | `PostgresServerResponseMapper` (no lifetime decorator: singleton) | this package | [Queries and inserts](03-queries-and-inserts.md#postgresserverresponsemapper-custom-implementation) |
+| `ServerResponseMapper` | `PostgresServerResponseMapper` | this package | [Queries and inserts](03-queries-and-inserts.md#postgresserverresponsemapper-custom-implementation) |
 | `TableExistsCompiler` | `PostgresTableExistsCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md) |
+| `SchemaExistsCompiler`, `TablesInCompiler` | `PostgresSchemaExistsCompiler`, `PostgresTablesInCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
+| `SchemaOperations`, `TableKeyOperations` | `PostgresSchemaOperations`, `PostgresTableKeyOperations` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#services-and-extension-points) |
+| `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | `PostgresCreatePolicyCompiler`, `PostgresDropPolicyCompiler`, `PostgresRowSecurityCompiler` | this package | [Row security](08-row-security-session-settings-and-locks.md#policies) |
+| `SessionSettingsQueryCompiler` | `PostgresSessionSettingsCompiler` | this package | [Session settings](08-row-security-session-settings-and-locks.md#session-settings) |
+| `SessionSettingStatement`, `RoleMembershipStatement`, `PolicyExistsStatement` | `PostgresSessionSettingStatement`, `PostgresRoleMembershipStatement`, `PostgresPolicyExistsStatement` | this package | [Conditions](08-row-security-session-settings-and-locks.md#conditions) |
+| `Transactions` | `PostgresTransactions` (`lockTableShared()`) | this package | [Locks](08-row-security-session-settings-and-locks.md#locks) |
+| `MigrationLock` | `PostgresMigrationLock`; PGlite removes it and keeps the lock table | this package | [Migration lock](01-connection-and-pooling.md#migration-lock) |
 | `CatalogReader` | `PostgresCatalogReader`: `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
 | `LimitQueryCompiler` | `PostgresLimitQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |
 | `InsertQueryCompiler` | `PostgresInsertQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |
-| `OnDuplicateQueryCompiler` | `PostgresOnDuplicateQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md#upsert) |
+| `OnDuplicateQueryCompiler` | `SqlOnConflictQueryCompiler` | `@spinajs/orm-sql` | [Queries and inserts](03-queries-and-inserts.md#upsert) |
 | `ColumnQueryCompiler` | `PostgresColumnQueryCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#column-types) |
 | `AlterColumnQueryCompiler` | `PostgresAlterColumnQueryCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#altering-a-table) |
 | `CreateDatabaseCompiler` | `PostgresCreateDatabaseQueryCompiler` | this package | [Schema DDL](04-schema-ddl-and-reflection.md) |
@@ -99,15 +111,11 @@ Overridable members:
 | `InStatement` | `PostgresInStatement` | this package | [Queries and inserts](03-queries-and-inserts.md#select) |
 | `ClockQueryCompiler` | `PostgresClockQueryCompiler` (PGlite inherits it) | this package | [Queries and inserts](03-queries-and-inserts.md#select) |
 | `DatetimeValueConverter` | `PostgresDatetimeValueConverter` | this package | [Queries and inserts](03-queries-and-inserts.md#datetime-values) |
-| `JsonValueConverter` | `PostgresJsonValueConverter` | this package | [Queries and inserts](03-queries-and-inserts.md#datetime-values) |
 | `DropDatabaseCompiler` | `SqlDropDatabaseQueryCompiler` | shared, claimed | |
 | `TruncateTableQueryCompiler` | `SqlTruncateTableQueryCompiler` | shared, claimed | |
 | `AlterTableQueryCompiler` | `SqlAlterTableQueryCompiler` | shared, claimed | |
 | `IndexQueryCompiler` | `PostgresIndexQueryCompiler` (`DROP INDEX` without a table) | this package | [Schema DDL](04-schema-ddl-and-reflection.md#altering-a-table) |
 | `SqlExpressions` | `PostgresSqlExpressions` | this package | [SQL helpers](../orm/17-sql-helpers.md#dialect-expressions) |
-| `EventQueryCompiler` | `UnsupportedEventQueryCompiler` (throws) | shared | [Customizing dialect compilers](07-customizing-dialect-compilers.md#schedule-jobs-with-pg_cron) |
-| `DropEventQueryCompiler` | `UnsupportedDropEventQueryCompiler` (throws) | shared | |
-| `TableCloneQueryCompiler` | `PostgresTableCloneQueryCompiler` (throws `MethodNotImplemented`) | this package | [Schema DDL](04-schema-ddl-and-reflection.md) |
 
 Everything else (the other statements, select, update and delete compilers, foreign-key compilers, the other value converters, `DateWrapper` and `TextWrapper`) comes from `SqlDriver.resolve()` unchanged; see [What `SqlDriver.resolve()` registers](../orm-sql/01-sql-driver.md#what-sqldriverresolve-registers).
 
@@ -164,7 +172,7 @@ export class CommentingPostgresCatalog extends PostgresCatalogReader {
     }
 
     const comments = (await this.driver.executeOnDb(
-      'SELECT a.attname AS name, col_description(a.attrelid, a.attnum) AS comment FROM pg_attribute a WHERE a.attrelid = to_regclass(?) AND a.attnum > 0',
+      'SELECT a.attname AS name, col_description(a.attrelid, a.attnum) AS comment FROM pg_attribute a WHERE a.attrelid = to_regclass(quote_ident(?)) AND a.attnum > 0',
       [name],
       QueryContext.Select,
     )) as Array<{ name: string; comment: string | null }>;
@@ -194,15 +202,15 @@ export class CommentingPostgresDriver extends PostgresOrmDriver {
 - A registration made before `super.resolve()` is overwritten. Register after it.
 - A replacement compiler is resolved with the same constructor arguments as the class it replaces. Keep its constructor signature, and its `@Inject(Container)` decorator when the original has one.
 - `PostgresAlterColumnQueryCompiler._modify()` resolves `ColumnQueryCompiler` and calls `typeExpression()` and `defaultExpression()` on it. A `ColumnQueryCompiler` replacement must extend `PostgresColumnQueryCompiler`, or `modify()` fails.
-- `connect()` is called again by every reconnect (`Lifecycle.withReconnect()` and failed health probes). The base `connect()` ends the previous `Pool` first; an override that builds its own pool must do the same.
-- Other packages detect the PostgreSQL dialect on their own. `@spinajs/authz-orm` matches the exact driver string `orm-driver-postgres`, so a subclass under a new string is rejected there; `@spinajs/authn-orm` walks the class chain for `PostgresOrmDriver`, so a subclass is recognised. Register the subclass under `orm-driver-postgres` when those packages use the connection.
+- `connect()` is called again by every reconnect (`Lifecycle.withReconnect()` and failed health probes). The base `connect()` opens the new `Pool` first and ends the previous one once nobody waits for a client of it; an override that builds its own pool must end the one it replaces, and call `Lifecycle.setState(ConnectionState.Connected)` when the link is proven.
+- `@spinajs/authz-orm` chooses the locks of an ancestor rebuild by the driver string `orm-driver-postgres`. For a subclass under a new string it takes a weaker lock without a timeout, and two rebuilds at once can deadlock. Register the subclass under `orm-driver-postgres` when that package uses the connection.
 
 ## Best practices
 
 - Name a per-connection subclass's string after the change (`orm-driver-postgres-tls`), and keep `orm-driver-postgres` for the stock behaviour.
 - Replace one token per concern, extending the class registered today, so the dialect's other fixes stay.
 - Assert the registration in a test: `expect(driver.Container.resolve(LiteralQuoter)).to.be.instanceOf(MyQuoter)`.
-- Keep the in-transaction guard in any `isRetryableError()` override: a replayed statement would run outside the transaction.
+- Add codes in `isTransportError()`, not in `isRetryableError()`, which refuses a replay inside a transaction: the statement would run outside it.
 
 ## Patterns and antipatterns
 
@@ -226,10 +234,9 @@ public isRetryableError(err: unknown) {
   return (err as any)?.inner?.code === '53300' || super.isRetryableError(err);
 }
 
-// Do: the base check returns false inside a transaction; keep that guard for your codes too
-public isRetryableError(err: unknown) {
-  if (super.isRetryableError(err)) return true;
-  return !this.Transactions.Current && (err as any)?.inner?.code === '53300';
+// Do: isRetryableError() asks this only outside a transaction
+protected isTransportError(err: unknown) {
+  return super.isTransportError(err) || someCause(err, (e) => e.code === '53300');
 }
 ```
 
@@ -266,32 +273,14 @@ SQLSTATE `53300` (`too_many_connections`) is raised while a client connects, bef
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
+import { someCause } from '@spinajs/exceptions';
 import { PostgresOrmDriver } from '@spinajs/orm-postgres';
-
-const EXTRA_RETRYABLE = new Set(['53300']);
 
 @Injectable('orm-driver-postgres')
 @NewInstance()
 export class PatientPostgresOrmDriver extends PostgresOrmDriver {
-  public isRetryableError(err: unknown): boolean {
-    if (super.isRetryableError(err)) {
-      return true;
-    }
-
-    // the base check already said no inside a transaction; keep that answer
-    if (this.Transactions.Current) {
-      return false;
-    }
-
-    let current = err as { code?: unknown; inner?: unknown; cause?: unknown } | undefined;
-    for (let depth = 0; current && depth < 5; depth++) {
-      if (typeof current.code === 'string' && EXTRA_RETRYABLE.has(current.code)) {
-        return true;
-      }
-      current = (current.inner ?? current.cause) as typeof current;
-    }
-
-    return false;
+  protected isTransportError(err: unknown): boolean {
+    return super.isTransportError(err) || someCause(err, (e) => e.code === '53300');
   }
 }
 ```
@@ -345,4 +334,4 @@ To run model queries against it, register it under a test string (`DI.register(R
 - [Extending an existing dialect](../orm-sql/08-extending-an-existing-dialect.md): the same mechanism across all SQL dialects.
 - [Adding a new SQL dialect](../orm-sql/07-adding-a-sql-dialect.md): the full driver contract, for comparison.
 - [Customizing dialect compilers](07-customizing-dialect-compilers.md): the compilers you register from `resolve()`.
-- [Connection and pooling](01-connection-and-pooling.md): what the stock `connect()` and retry logic do.
+- [Connection](01-connection-and-pooling.md): what the stock `connect()` and retry logic do.

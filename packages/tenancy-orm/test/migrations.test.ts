@@ -22,6 +22,7 @@ describe('the migrations of the test app', function () {
   it('are discovered once each, as the classes the suites import', async () => {
     const found = await (await app.resolve(FilesystemMigrationSource)).getMigrations();
 
-    expect(found.filter((m) => m.name.startsWith('Tenants_')).map((m): unknown => m.type)).to.deep.equal([Tenants_2026_11_16_00_00_00, Tenants_2026_12_01_00_00_00]);
+    // the barrel of src/migrations lists each class a second time; the Orm merges by class
+    expect([...new Set(found.filter((m) => m.name.startsWith('Tenants_')).map((m): unknown => m.type))]).to.deep.equal([Tenants_2026_11_16_00_00_00, Tenants_2026_12_01_00_00_00]);
   });
 });

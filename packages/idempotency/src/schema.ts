@@ -1,7 +1,7 @@
 import { registerConfigurationSchemaAtImport } from '@spinajs/configuration';
+import { POSITIVE_DURATION_PATTERN } from '@spinajs/util';
 
-// parseDuration's grammar (durable/src/duration.ts), units case-insensitive; the lookahead refuses a zero amount
-const DURATION = { type: 'string', pattern: '^\\s*(?=\\d*\\.?\\d*[1-9])\\d+(\\.\\d+)?\\s*([mM][sS]|[sSmMhHdDwW])\\s*$' };
+const DURATION = { type: 'string', pattern: POSITIVE_DURATION_PATTERN };
 const MILLISECONDS = { type: 'integer', minimum: 1 };
 
 /** The `idempotency` module (docs/idempotency/README.md); Ajv fills the defaults and refuses a wrong value at boot. */
@@ -18,5 +18,4 @@ export const IDEMPOTENCY_CONFIGURATION_SCHEMA = {
   },
 };
 
-// The http gate imports this package with import(), after the Configuration resolved: too late for a Bootstrapper.
 registerConfigurationSchemaAtImport(IDEMPOTENCY_CONFIGURATION_SCHEMA);

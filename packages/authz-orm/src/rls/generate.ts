@@ -1,5 +1,6 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import type { AuthorizationModel, ModelListPlan, PermissionDef, PlanTerm, ResourceType } from '@spinajs/authz';
+import { errorMessage } from '@spinajs/exceptions';
 import type { CreatePolicyQueryBuilder, ICompilerOutput, IWhereBuilder, OrmDriver } from '@spinajs/orm';
 
 import type { PlanTermCompiler, RlsPlanSource, RlsRow } from '../plan/index.js';
@@ -52,8 +53,6 @@ const COMMANDS = [
 
 const ALL: ModelListPlan = Object.freeze({ kind: 'all' });
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 /** What one policy could not render: an error under `rls: true`, a widening under `'partial'` (permit side TRUE, deny side dropped). */
 class Findings {
   constructor(
@@ -82,7 +81,7 @@ async function modelPlans(input: RlsGenerateInput, def: PermissionDef, type: Res
       if (source === undefined) throw new Error('no RlsPlanSource');
       plans.push(await source.plan(model, def, type));
     } catch (e) {
-      f.opaque(`model '${model.name}' (${message(e)})`, 'permit');
+      f.opaque(`model '${model.name}' (${errorMessage(e)})`, 'permit');
       if (f.partial) plans.push(ALL);
     }
   }

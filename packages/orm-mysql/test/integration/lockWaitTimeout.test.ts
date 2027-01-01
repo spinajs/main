@@ -5,6 +5,7 @@
  * Connection settings come from ORM_TEST_MYSQL_* (see README). The test creates and drops its own database.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { ConnectionState, OrmException, QueryContext } from '@spinajs/orm';
 import '@spinajs/log';
@@ -38,9 +39,10 @@ function reachable(): Promise<boolean> {
 }
 
 class QuietConf extends FrameworkConfiguration {
-  public async resolve(): Promise<void> {
-    await super.resolve();
-    this.Config.logger = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] };
+  protected onLoad(): IConfigLike {
+    return {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
+    };
   }
 }
 

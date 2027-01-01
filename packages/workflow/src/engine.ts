@@ -1,30 +1,28 @@
-import { randomBytes } from 'node:crypto';
-import { hostname } from 'node:os';
 import { SpanStatusCode } from '@opentelemetry/api';
 import { Config } from '@spinajs/configuration';
-import { AsyncService, Autoinject, DI, Injectable, PerInstanceCheck, type IInstanceCheck } from '@spinajs/di';
-import { Clock, DbClock, FaultInjector, Heartbeat, RowLease } from '@spinajs/durable';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { AsyncService, Autoinject, Container, Injectable, LazyInject, PerInstanceCheck, type IContainer, type IInstanceCheck } from '@spinajs/di';
+import { Clock, DbClock, FaultInjector, Heartbeat, PROCESS_REPLICA_ID } from '@spinajs/durable';
+import { InvalidArgument, isCrash } from '@spinajs/exceptions';
+import { LogContext } from '@spinajs/log';
 import { Log, Logger } from '@spinajs/log-common';
-import { concat, Orm, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
+import { concat, outer, type ISelectQueryBuilder, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 import { outboxConfig, outboxTargets, type IQueueOutboxConfig } from '@spinajs/queue';
-import { ActivationContext, type CompensationResult, type Park } from './context.js';
+import { WorkflowConnection } from './connection.js';
+import { ActivationContext, type ActivationInit, type CompensationResult, type Park } from './context.js';
 import { isTerminal, type SerializedError, type WorkflowStatus } from './contract.js';
-import { isCrash, LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
-import { missingVersions } from './health.js';
+import { LeaseLostError, NonDeterminismError, serializeError, WorkflowOutboxNotConfigured, type AbortReason } from './errors.js';
 import { identifierProblem } from './identifier.js';
 import { Journal } from './journal.js';
-import { instanceSnapshot, tellWorkflowListeners } from './lifecycle.js';
-import { safeStringify } from './json.js';
+import { instanceSnapshot, WorkflowLifecycle } from './lifecycle.js';
+import { tryStringify } from '@spinajs/util';
 import { WorkflowEventModel } from './models/WorkflowEventModel.js';
 import { WorkflowInstanceModel } from './models/WorkflowInstanceModel.js';
 import { WorkflowStepModel } from './models/WorkflowStepModel.js';
 import { WorkflowRegistry, type RegisteredWorkflow } from './registry.js';
-import { workflowDriver } from './sql.js';
 import { InstanceStore } from './store.js';
 import { instanceRef, WorkflowTenancy } from './tenancy.js';
 import { withActivationSpan } from './tracing.js';
-import { resolveWorkflowConfig, type WorkflowConfig } from './workflow-config.js';
+import type { WorkflowConfig } from './workflow-config.js';
 
 export interface WorkflowEngineOptions {
   replicaId?: string;
@@ -56,20 +54,6 @@ const UNCOMPENSATED = new Set<string>([INTERRUPTION_REASON.nondeterminism, 'comp
 /** Every instance `Reason` the engine writes itself; any other is the text a caller gave `WorkflowService.cancel()`. */
 export const WORKFLOW_ENGINE_REASONS: ReadonlySet<string> = new Set([...Object.values(INTERRUPTION_REASON), 'error', 'compensation-failed', 'cancelled']);
 
-let processReplicaId: string | undefined;
-
-/** Fits `ClaimedBy` (64 characters): the host name is cut to 40. */
-export function defaultReplicaId(): string {
-  processReplicaId ??= `${hostname().trim().slice(0, 40)}:${process.pid}:${randomBytes(3).toString('hex')}`;
-  return processReplicaId;
-}
-
-function leaseFree(now: number) {
-  return function (this: IWhereBuilder<unknown>) {
-    this.whereNull('ClaimedBy').orWhere('ClaimedUntil', '<', now);
-  };
-}
-
 function registeredVersions(defs: RegisteredWorkflow[]) {
   return function (this: IWhereBuilder<unknown>) {
     defs.forEach((d, i) => {
@@ -92,15 +76,18 @@ function dueNow(now: number) {
 }
 
 /**
- * One replica's loop body. `tick()` claims due instances with a fenced row lease and runs their
- * activations to the end before it resolves; when the next tick happens is the driver's business
- * (`WorkflowWorker`, or the simulation harness).
+ * One replica's engine. `claimDue()` claims due instances with a fenced row lease and starts their activations; when
+ * the next claim happens is the driver's business (`WorkflowWorker`). `tick()` also waits for them, for a caller that
+ * drives the engine step by step (a test, the simulation harness).
  */
 @PerInstanceCheck()
 @Injectable()
 export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   @Logger('WORKFLOW')
   protected Log: Log;
+
+  @Autoinject(Container)
+  protected Container: IContainer;
 
   @Autoinject(WorkflowRegistry)
   protected Registry: WorkflowRegistry;
@@ -114,19 +101,29 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   @Autoinject(FaultInjector)
   protected Faults: FaultInjector;
 
-  @Config('workflow', { defaultValue: {} })
-  protected RawConfig: Partial<WorkflowConfig>;
+  @Autoinject(WorkflowConnection)
+  protected Connection: WorkflowConnection;
+
+  @Autoinject(WorkflowLifecycle)
+  protected Lifecycle: WorkflowLifecycle;
+
+  @LazyInject(WorkflowTenancy)
+  protected Tenancy: WorkflowTenancy;
+
+  @Config('workflow')
+  protected Section: WorkflowConfig;
 
   @Config('queue.outbox')
-  protected RawOutbox: Partial<IQueueOutboxConfig> | undefined;
+  protected RawOutbox: IQueueOutboxConfig;
 
   protected outboxReady = false;
 
   public readonly replicaId: string;
+  /** A copy taken once: an activation may outlive the container, whose `@Config` then throws. */
   protected config: WorkflowConfig;
   protected store: InstanceStore;
   protected active = new Map<string, Activation>();
-  /** Set by a crash during the current tick: no further claims. */
+  /** Set by a crash: no further claims until the next `tick()`. */
   protected crashed = false;
   protected stopping = false;
   protected stopped?: Promise<void>;
@@ -135,60 +132,65 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   constructor(public readonly Options: WorkflowEngineOptions = {}) {
     super();
-    this.replicaId = Options.replicaId ?? defaultReplicaId();
+    this.replicaId = Options.replicaId ?? PROCESS_REPLICA_ID;
     const problem = identifierProblem(this.replicaId, MAX_REPLICA_ID);
     if (problem) throw new InvalidArgument(`workflow replicaId ${problem}`);
   }
 
   public __checkInstance__(creationOptions: unknown[]): boolean {
     const other = (creationOptions?.[0] ?? {}) as WorkflowEngineOptions;
-    return (other.replicaId ?? defaultReplicaId()) === this.replicaId;
+    return (other.replicaId ?? PROCESS_REPLICA_ID) === this.replicaId;
   }
 
   public async resolve(): Promise<void> {
-    const driver = await workflowDriver();
-    this.config = this.clampConcurrency(resolveWorkflowConfig(this.RawConfig), driver);
-    this.store = new InstanceStore(new RowLease(driver), this.replicaId);
-    this.outboxReady = await this.outboxCovers(driver);
+    const driver = this.Connection.root;
+    this.config = this.clampConcurrency({ ...this.Section }, driver);
+    this.store = this.Container.resolve(InstanceStore, [this.replicaId]);
+    this.outboxReady = this.outboxCovers(driver);
     if (!this.outboxReady && this.config.outbox === 'required') throw new WorkflowOutboxNotConfigured();
     await this.Clock.sync();
     await super.resolve();
   }
 
   /**
-   * Read through the outbox's own functions: the default of `queue.outbox.connections` lives only there, and a
-   * connection is matched by its driver, because `workflow` is an alias of a connection the outbox names differently.
+   * Read through the outbox's own functions, and a connection is matched by its driver, because `workflow` is an alias
+   * of a connection the outbox names differently.
    */
-  protected async outboxCovers(driver: OrmDriver): Promise<boolean> {
+  protected outboxCovers(driver: OrmDriver): boolean {
     const outbox = outboxConfig(this.RawOutbox);
     if (!outbox.enabled) return false;
-    return outboxTargets(await DI.resolve(Orm), outbox.connections).some((target) => target.driver === driver);
+    return outboxTargets(this.Connection.Orm, outbox.connections).some((target) => target.driver === driver);
   }
 
   /** One transaction at a time (SQLite): a transactional step would block every other activation's heartbeat on this replica. */
   protected clampConcurrency(config: WorkflowConfig, driver: OrmDriver): WorkflowConfig {
     if (config.concurrency <= 1 || driver.supportedFeatures().concurrentTransactions !== false) return config;
-    this.warn(
-      `workflow.concurrency ${config.concurrency} clamped to 1: the '${driver.Options.Driver}' driver runs one transaction at a time, and a transactional step would stall every other activation's heartbeat`,
+    this.Log.warn(
+      { concurrency: config.concurrency, driver: driver.Options.Driver },
+      "workflow.concurrency ${concurrency} clamped to 1: the '${driver}' driver runs one transaction at a time, and a transactional step would stall every other activation's heartbeat",
     );
     return { ...config, concurrency: 1 };
   }
 
-  protected warn(message: string): void {
-    this.Log.warn(message);
-  }
-
   /** Rejects with the first crash of an activation, once every activation settled: the replica is dead (crash contract). */
   public async tick(): Promise<void> {
-    if (this.stopping) return;
+    this.crashed = false;
+    const crash = (await Promise.allSettled(await this.claimDue())).find((r) => r.status === 'rejected');
+    if (crash) throw crash.reason;
+  }
+
+  /**
+   * Fills the free slots with due instances and answers one promise per activation it started; each rejects only with
+   * a crash. Two calls must not overlap: both would count the same free slots.
+   */
+  public async claimDue(): Promise<Promise<void>[]> {
+    const launched: Promise<void>[] = [];
+    if (this.stopping || this.crashed || this.active.size >= this.config.concurrency) return launched;
     const now = await this.Clock.sync();
     await this.warnMissingVersions(now);
     const defs = this.Registry.all();
-    const free = this.config.concurrency - this.active.size;
-    if (free <= 0 || defs.length === 0) return;
-    this.crashed = false;
-    const launched: Promise<void>[] = [];
-    for (const row of await this.dueInstances(now, defs, free)) {
+    if (defs.length === 0) return launched;
+    for (const row of await this.dueInstances(now, defs, this.config.concurrency - this.active.size)) {
       if (this.stopping || this.crashed || this.active.size >= this.config.concurrency) break;
       if (this.active.has(row.Id)) continue;
       const claim = await this.store.lease.claim(this.store.target(row.Id), this.replicaId, this.config.leaseTtl, now, { Status: row.Status, WakeAt: row.WakeAt });
@@ -202,8 +204,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       }
       launched.push(this.launch(row.Id, claim.epoch, now));
     }
-    const crash = (await Promise.allSettled(launched)).find((r) => r.status === 'rejected');
-    if (crash) throw crash.reason;
+    return launched;
   }
 
   /** Aborts every activation as `shutdown` and waits for them at most `workflow.shutdownGrace`; later ticks do nothing. */
@@ -216,9 +217,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const running = [...this.active.values()];
     for (const a of running) a.abort('shutdown');
     if (running.length === 0) return;
-    const ac = new AbortController();
-    await Promise.race([Promise.allSettled(running.map((a) => a.done)), this.Timers.sleep(this.config?.shutdownGrace ?? 0, ac.signal)]);
-    ac.abort();
+    await this.Timers.settleWithin(Promise.allSettled(running.map((a) => a.done)), this.config?.shutdownGrace ?? 0);
   }
 
   public async dispose(): Promise<void> {
@@ -227,12 +226,12 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   /** D5: an instance of an unregistered version stays untouched, so it is reported again once per `leaseTtl`. */
   protected async warnMissingVersions(now: number): Promise<void> {
-    for (const m of await missingVersions(this.Registry)) {
+    for (const m of await this.Registry.missing()) {
       const key = `${m.workflow}#${m.version}`;
       const last = this.warnedAt.get(key);
       if (last !== undefined && now - last < this.config.leaseTtl) continue;
       this.warnedAt.set(key, now);
-      this.warn(`workflow '${m.workflow}' version ${m.version} is not registered; ${m.instances} unfinished instance(s) stay untouched`);
+      this.Log.warn({ ...m }, "workflow '${workflow}' version ${version} is not registered; ${instances} unfinished instance(s) stay untouched");
     }
   }
 
@@ -243,7 +242,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   protected async dueInstances(now: number, defs: RegisteredWorkflow[], limit: number): Promise<WorkflowInstanceModel[]> {
     const signalled = await this.signalledInstances(now, defs, Math.max(1, Math.floor(limit / 4)));
     const seen = new Set(signalled.map((r) => r.Id));
-    const timed = WorkflowInstanceModel.query().onPrimary().whereIn('Status', DUE_STATUSES).where(leaseFree(now)).where(registeredVersions(defs)).where(dueNow(now));
+    const timed = WorkflowInstanceModel.query().onPrimary().whereIn('Status', DUE_STATUSES).where(this.store.lease.free(now)).where(registeredVersions(defs)).where(dueNow(now));
     // in SQL, not skipped after the read: due instances of a tenant would otherwise take every slot of the limit
     if (!this.entersTenants()) timed.whereNull('Tenant');
     const rows = await timed.orderBy('UpdatedAt').take(limit);
@@ -270,7 +269,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const query = WorkflowInstanceModel.query()
       .onPrimary()
       .where('Status', 'waiting')
-      .where(leaseFree(now))
+      .where(this.store.lease.free(now))
       .where(registeredVersions(defs))
       .where(function () {
         this.whereExist(named).orWhere(function () {
@@ -283,7 +282,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
 
   /** False in a process without `@spinajs/tenancy/workflow`: an instance of a tenant waits for a replica that can enter it. */
   protected entersTenants(): boolean {
-    return DI.resolve(WorkflowTenancy).entersActivations();
+    return this.Tenancy.entersActivations();
   }
 
   /** Rejects only with a crash; any other error of the engine's own is logged. */
@@ -297,9 +296,11 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     const done = this.activate(instanceId, epoch, claimedAt, { run: run.signal, compensation: compensation.signal }, abort)
       .catch((err: unknown) => {
         if (isCrash(err)) throw err;
-        this.Log.error(err as Error, `workflow instance ${instanceId}: activation failed inside the engine`);
+        this.Log.error({ instanceId, error: err }, 'workflow instance ${instanceId}: activation failed inside the engine');
       })
       .finally(() => this.active.delete(instanceId));
+    // a crash may come while claimDue() still claims the next row, before its caller has this promise
+    done.catch(() => undefined);
     this.active.set(instanceId, { abort, done });
     return done;
   }
@@ -318,7 +319,9 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       await this.store.release(instanceId, epoch);
       return;
     }
-    return DI.resolve(WorkflowTenancy).aroundActivation(instanceRef(row), () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort));
+    const run = () => this.activateRow(instanceId, row, definition, epoch, claimedAt, signals, abort);
+    // inside aroundActivation(), which may start an empty store
+    return this.Tenancy.aroundActivation(instanceRef(row), () => LogContext.with({ instanceId, workflow: row.Workflow, version: row.Version }, run));
   }
 
   /** One activation of a loaded instance, inside its tenant: the span, the run pass and every compensation. */
@@ -338,28 +341,25 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       // replay run() only to collect the compensations of the steps already taken (D6)
       const expired = deadline !== null && this.Clock.now() >= deadline;
       const collect = row.Status === 'compensating' || (journal.compensable().length > 0 && (row.CancelRequested ? this.config.compensateOnCancel : expired));
-      const ctx = new ActivationContext({
+      const init: ActivationInit = {
         instance: row,
         definition,
         journal,
         store: this.store,
         epoch,
-        clock: this.Clock,
-        faults: this.Faults,
         config: this.config,
         signal: collect ? signals.compensation : signals.run,
-        log: this.Log,
         outboxReady: this.outboxReady,
         deadline: collect ? null : deadline,
         mode: collect ? 'collect' : 'run',
         onLeaseLost: () => abort('lease-lost'),
         onCrash: () => this.crashAll(),
-        onJournalFailed: (err, what) => {
-          this.Log.error(err as Error, `workflow instance ${instanceId}: ${what ?? 'a journal row could not be written'}; the activation is abandoned and replays later`);
+        onJournalFailed: (err, what = 'a journal row could not be written', fields) => {
+          this.Log.error({ ...fields, instanceId, error: err }, `workflow instance \${instanceId}: ${what}; the activation is abandoned and replays later`);
           abort('journal-failed');
         },
-        timers: this.Timers,
-      });
+      };
+      const ctx = this.Container.resolve(ActivationContext, [init]);
       const heartbeat = this.heartbeat(ctx, claimedAt, abort);
       signals.compensation.addEventListener(
         'abort',
@@ -450,7 +450,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   /** Marks the instance compensating, so a crash resumes the pass, then runs it. */
   protected async compensation(row: WorkflowInstanceModel, ctx: ActivationContext, original: Patch, signals: Signals): Promise<Decision> {
     // a step the deadline or a cancel aborted may still commit: collect it, then refuse what commits later
-    if (ctx.mode === 'run' && signals.run.aborted) await this.bounded(ctx.drain(), this.config.compensationTimeout);
+    if (ctx.mode === 'run' && signals.run.aborted) await this.Timers.settleWithin(ctx.drain(), this.config.compensationTimeout);
     ctx.seal();
     if (signals.compensation.aborted) return { kind: 'release' };
     const missing = ctx.missingCompensations();
@@ -501,13 +501,13 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
   }
 
   protected async execute(ctx: ActivationContext, definition: RegisteredWorkflow, signal: AbortSignal): Promise<Outcome> {
-    const workflow = await Promise.resolve(DI.resolve(definition.target));
+    const workflow = await Promise.resolve(this.Container.resolve(definition.target));
     // a synchronous throw from run() is a rejected run like any other
     const work = new Promise<unknown>((resolve) => resolve(ctx.enter(() => workflow.run(ctx))));
     ctx.observe(work);
     const outcome = await this.settle(work, signal, ctx.suspended, ctx.mode === 'run');
     if (outcome.kind === 'error' && isCrash(outcome.error)) ctx.crash(outcome.error);
-    if (signal.aborted) await this.bounded(ctx.drain());
+    if (signal.aborted) await this.Timers.settleWithin(ctx.drain(), this.config.shutdownGrace);
     else await ctx.drain();
     return outcome;
   }
@@ -533,12 +533,6 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
     return late ?? { kind: 'aborted' };
   }
 
-  protected async bounded(work: Promise<unknown>, ms = this.config.shutdownGrace): Promise<void> {
-    const ac = new AbortController();
-    await Promise.race([work.catch(() => undefined), this.Timers.sleep(ms, ac.signal)]);
-    ac.abort();
-  }
-
   protected heartbeat(ctx: ActivationContext, claimedAt: number, abort: (reason: AbortReason) => void): Heartbeat {
     const { instanceId, epoch } = ctx;
     const target = this.store.target(instanceId);
@@ -562,7 +556,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       onCancel: () => abort('cancelled'),
       onError: (err) => {
         if (isCrash(err)) ctx.crash(err);
-        else this.Log.warn(err as Error, `workflow instance ${instanceId}: lease renewal failed`);
+        else this.Log.warn({ instanceId, error: err }, 'workflow instance ${instanceId}: lease renewal failed');
       },
     });
   }
@@ -582,9 +576,9 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       await this.store.release(row.Id, ctx.epoch);
     } catch (err) {
       if (!(err instanceof LeaseLostError)) throw err;
-      this.warn(`workflow instance ${row.Id}: the lease was lost before the activation was recorded`);
+      this.Log.warn({ instanceId: row.Id, error: err }, 'workflow instance ${instanceId}: the lease was lost before the activation was recorded');
     }
-    if (ended) await tellWorkflowListeners({ type: 'instance.finished', instance: instanceSnapshot(row), ...ended }, this.Log);
+    if (ended) await this.Lifecycle.tell({ type: 'instance.finished', instance: instanceSnapshot(row), ...ended });
   }
 
   /** A cancel() that landed while this activation parked set WakeAt, which the park just overwrote. */
@@ -624,7 +618,7 @@ export class WorkflowEngine extends AsyncService implements IInstanceCheck {
       const error = new NonDeterminismError(`the run ended without asking for '${unvisited.slice(0, 3).join("', '")}', which the journal recorded`);
       return this.failed(INTERRUPTION_REASON.nondeterminism, serializeError(error), now);
     }
-    const json = value === undefined ? 'null' : safeStringify(value);
+    const json = value === undefined ? 'null' : tryStringify(value);
     if (json === undefined) return this.failed('error', { name: 'WorkflowResultInvalid', message: 'the workflow returned a value that is not JSON-serializable' }, now);
     const bytes = Buffer.byteLength(json);
     if (bytes > this.config.maxStepResultBytes) {

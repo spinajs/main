@@ -6,13 +6,13 @@ import {
   DbClock,
   FakeClock,
   LeaseStore,
-  resolveSchedulerConfig,
   RunContext,
   RunEventWriter,
   RunExecutor,
   RunStepModel,
   ScheduledTask,
 } from '../src/index.js';
+import { shippedSchedulerConfig } from './support/config.js';
 import { bootTestEnv, waitFor } from './support/env.js';
 import { deferred, getRun, journal, makeDef, queuedRun, seedSchedules } from './support/fixtures.js';
 
@@ -209,7 +209,7 @@ describe('RunContext flush bookkeeping', () => {
       events: DI.resolve(RunEventWriter),
       clock: DI.resolve(DbClock),
       log: DI.resolve(Log, ['SCHEDULER']),
-      config: resolveSchedulerConfig({}),
+      config: shippedSchedulerConfig(),
       saveCheckpoint: () => Promise.resolve(true),
     });
   });

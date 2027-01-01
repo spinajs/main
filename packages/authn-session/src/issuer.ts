@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
@@ -11,7 +12,7 @@ import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
-import { SessionExpirationProvider, SessionProvider } from './contracts.js';
+import { SessionExpirationProvider, SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
 import { refMatches } from './match.js';
@@ -65,7 +66,6 @@ function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
 /** Typed row members. */
 const REFUSED_KEYS = new Set(['Subject', 'State', 'Impersonator']);
 
-const DEFAULT_TOUCH_THRESHOLD_MS = 60_000;
 const MAX_RAW_ID_LENGTH = 128;
 const HANDLE_DOMAIN = 'spinajs:authn-session:handle\0';
 
@@ -78,12 +78,10 @@ interface StoredFacts {
   external?: { provider: string; sid?: string };
 }
 
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-
-export const storageKeyOf = (rawId: string): string => sha256hex(rawId);
+export const storageKeyOf = (rawId: string): string => sha256(rawId);
 
 /** ISession.ExternalKey of a session issued from `provider` with IdP session id `sid`. */
-const externalKeyOf = (provider: string, sid: string): string => sha256hex(`${provider}\0${sid}`);
+const externalKeyOf = (provider: string, sid: string): string => sha256(`${provider}\0${sid}`);
 
 const MAX_EXTERNAL_LENGTH = 255;
 
@@ -106,7 +104,7 @@ const keyOf = (h: SessionHandle | undefined): string | null => {
 };
 
 /** The listed handle: one-way from the storage key, never the key or the raw id. */
-export const sessionHandleOf = (storageKey: string): string => sha256hex(HANDLE_DOMAIN + storageKey);
+export const sessionHandleOf = (storageKey: string): string => sha256(HANDLE_DOMAIN + storageKey);
 
 const ref = (r: IdentityRef | PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
@@ -302,7 +300,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
     const session = await this.need(h);
     session.Data.set(key, value);
     // touch is the store's update-only write, so a revocation since the read stays in force.
-    await this.Store.touch(session);
+    await this.Store.touch(session, key);
     if (!(await this.Store.restore(session.SessionId))) {
       throw new InvalidOperation('Unknown or expired session');
     }
@@ -410,16 +408,20 @@ export class DefaultSessionIssuer extends SessionIssuer {
     if (!seenMoved && !this.expiryMoves(session, threshold)) {
       return;
     }
-    if (seenMoved) {
-      session.Data.set(LAST_SEEN_KEY, now);
+    // Also when only the expiry moves: the changed entry tells parallel renewals that this one was written.
+    session.Data.set(LAST_SEEN_KEY, now);
+    try {
+      await this.Store.touch(session, LAST_SEEN_KEY);
+    } catch (err) {
+      // The session is live and the next request renews it, so a lost renewal is no reason to fail this one.
+      if (!(err instanceof SessionWriteConflict)) {
+        throw err;
+      }
     }
-    await this.Store.touch(session);
   }
 
   private touchThresholdMs(): number {
-    const seconds: unknown = this.TouchThresholdSeconds;
-    // A value set past the schema falls back to the default rather than writing on every request or never.
-    return typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : DEFAULT_TOUCH_THRESHOLD_MS;
+    return this.TouchThresholdSeconds * 1000;
   }
 
   /** Asks the configured strategy; an issuer built without one (by hand, in tests) writes as before. */

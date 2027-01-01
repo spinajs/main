@@ -21,6 +21,9 @@ export type DocRoute = Omit<DocFileInfo, 'title'>;
 
 export const GENERAL_PACKAGE = 'general';
 
+/** The id of `docs/README.md`, served at `/docs/`: `/` is for the product page. */
+export const HOME_ID = 'docs';
+
 const INDEX_FILE = 'README.md';
 const MARKDOWN_EXTENSION = '.md';
 const NUMBER_PREFIX = /^\d+-/;
@@ -36,11 +39,11 @@ export function routeOf(sourcePath: string): DocRoute {
     throw new Error(`Not a Markdown path relative to docs/: ${sourcePath}`);
   }
   const idSegments = fileName === INDEX_FILE ? folders : [...folders, fileName.slice(0, -MARKDOWN_EXTENSION.length)];
-  const id = idSegments.length === 0 ? 'index' : idSegments.join('/');
+  const id = idSegments.length === 0 ? HOME_ID : idSegments.join('/');
   return {
     sourcePath,
     id,
-    url: idSegments.length === 0 ? '/' : `/${id}/`,
+    url: `/${id}/`,
     rawUrl: `/${sourcePath}`,
     package: folders[0] ?? GENERAL_PACKAGE,
   };

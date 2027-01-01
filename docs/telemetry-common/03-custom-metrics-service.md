@@ -20,7 +20,7 @@ Every consumer in the monorepo resolves `Metrics` by its DI key, so one registra
 | Member | Called by | Override to |
 | --- | --- | --- |
 | `constructor()` | DI, once per singleton | Configure `this.registry` (default labels), or set `this.registry` to a registry you build |
-| `defineMetrics(prefix, defs)` | Every package that publishes metrics | Enforce a naming rule, add buckets, log definitions; call `super.defineMetrics()` to keep the build |
+| `defineMetrics(prefix, defs)` | Every package that publishes metrics, each time it records | Enforce a naming rule, add buckets, log definitions; call `super.defineMetrics()` to keep the build |
 | `collectDefault()` | `TelemetryBootstrapper` when `telemetry.collectDefaultMetrics` is `true` | Pass prom-client options (`prefix`, `gcDurationBuckets`) |
 | `render()` | `GET /metrics`, your scrape handler | Merge other registries, filter output |
 | `contentType()` | `GET /metrics`, your scrape handler | Match a changed `render()` format |
@@ -31,19 +31,18 @@ Every consumer in the monorepo resolves `Metrics` by its DI key, so one registra
 
 Register the replacement **at import time, before anything resolves `Metrics`**. Put it in a module the app imports before bootstrap: `TelemetryBootstrapper` resolves `Metrics` while bootstrappers run.
 
-A registration made after the first resolve splits the app in two: `DI.get(Metrics)` keeps returning the old instance until something calls `DI.resolve(Metrics)`, which builds your class with a new, empty registry. Metric sets already defined stay in the old registry and stop rendering.
+A registration made after the first resolve splits the app in two. The container drops the old instance, and the next resolve builds your class with a new, empty registry. Code that already holds the old instance, such as `MetricsController` or a metric set built from it, keeps using the old registry, so part of the metrics is missing from every render.
 
-Register in the root container. A `child.register(MyMetrics).as(Metrics)` is invisible to `ormMetrics()`, `socketMetrics()` and the telemetry middleware, which read the root `DI`.
+Register in the root container. A `child.register(MyMetrics).as(Metrics)` is invisible to `ormMetrics()`, `socketMetrics()` and `schedulerMetrics()`, which read the root `DI`, and to the telemetry middleware and `PromMetricSink`, which are singletons of the root. A child made with `isolateSingletons` builds its own middleware and sink.
 
 ```ts sample
 import { DI, Injectable } from '@spinajs/di';
 import { Metrics, MetricDef, MetricMap } from '@spinajs/telemetry-common';
 
 // One registry for the whole app, labelled with the service and the host,
-// with collectDefault() safe to call twice and prefixes owned by one package each.
+// with each prefix owned by one metric set.
 @Injectable(Metrics)
 export class AppMetrics extends Metrics {
-  protected defaultsCollected = false;
   protected prefixOwners = new Map<string, string>();
 
   constructor() {
@@ -65,36 +64,27 @@ export class AppMetrics extends Metrics {
     this.prefixOwners.set(prefix, names);
     return super.defineMetrics(prefix, defs);
   }
-
-  public collectDefault(): void {
-    if (this.defaultsCollected) return;
-    super.collectDefault();
-    this.defaultsCollected = true;
-  }
 }
 
 const metrics = DI.resolve(Metrics);
-metrics.collectDefault();
-metrics.collectDefault();
-
 metrics.defineMetrics('billing', [{ name: 'invoices_total', help: 'Invoices issued', type: 'counter' }]);
 
 console.log(metrics instanceof AppMetrics, DI.get(Metrics) === metrics);
 // true true
 ```
 
-`defineMetrics()` with the same definitions again still passes the guard, so the rebuild used in tests keeps working.
+`defineMetrics()` with the same definitions again passes the guard. It has to: packages call it each time they record.
 
 ### Extending instead of replacing
 
-Override only what you change and call `super` for the rest. The default `defineMetrics()` keeps its rebuild-on-duplicate rule, the private registry and the metric construction. Every consumer receives your subclass through the `Metrics` type, so new public methods are visible only to code that resolves your class by its own name.
+Override only what you change and call `super` for the rest. The default `defineMetrics()` keeps its rule for a name that exists, the private registry and the metric construction. Every consumer receives your subclass through the `Metrics` type, so new public methods are visible only to code that resolves your class by its own name.
 
 ## Important behaviour
 
 - **The last registration wins.** Two `@Injectable(Metrics)` subclasses in one app: import order decides which one every consumer gets.
 - **Late registration splits the registry.** See the warning above; it is the most common failure when replacing `Metrics`.
 - **`DI.clearCache()` rebuilds your class.** The next resolve creates a new instance of your subclass with a fresh registry; state in fields (eg. `defaultsCollected`) resets with it.
-- **Consumers depend on the public members.** A class that is not a subclass must implement `defineMetrics()`, `collectDefault()`, `render()`, `contentType()` and `getRegistry()` with the same signatures, because packages call them through the `Metrics` type.
+- **Consumers depend on the public members.** A class that is not a subclass must implement `defineMetrics()`, `collectDefault()`, `render()`, `contentType()` and `getRegistry()` with the same signatures, because packages call them through the `Metrics` type. A second `defineMetrics()` call with the same definitions must return the same metrics.
 
 ## Best practices
 

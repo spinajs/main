@@ -21,18 +21,17 @@ Who may act **as** another user (impersonation) or **on** another user's credent
 `AuthzCredentialAdminRule` extends `CredentialAdminRule` of `@spinajs/authn/hooks` and registers with `@Injectable(ActionHook)` on import. It is the first before hook of `authn.admin.credentials` (order `-1000`). Its `before` asks `allowed()` and refuses with the answer's code. authn-http's credential admin routes run that action, and so do users-http's admin routes that end a user's sessions or change its login. `actor` is the caller's whole principal, as a frozen copy.
 
 1. The same `forbidden` pre-checks as step 1 above.
-2. `authz.credentials.permission` (default `users:credentials`) must be a non-empty string, or it throws `AuthzConfigError`; the actor must hold it at GLOBAL in the access domain, or `forbidden`.
+2. The actor must hold `authz.credentials.permission` (default `users:credentials`; the schema refuses an empty or non-string value at boot) at GLOBAL in the access domain, or `forbidden`.
 3. `AuthzTargetGuard.checkIdentity(actor, target)`: the target is judged on its rights with `UserPrincipalFactory.rightsPrincipalOf()`, so an inactive or banned account still counts by its roles. An unknown or soft-deleted target gives `not_found`.
 4. Every `action` (`password-reset`, `mfa-reset`, `sessions`, `tokens`) gets the same answer.
 5. Any other error, such as an identity store that is down or `AuthzConfigError`, fails the action closed: the runner turns it into `ActionHookFailed`, and the routes answer 403 `hook_error`.
 
 ### `AuthzTargetGuard.check(actor, target)`
 
-1. `authz.impersonation.protectedRoles` must be a list, or it throws `AuthzConfigError`.
-2. The access domain's container must register its **own** `RbacService`, or it throws `AuthzConfigError` (a child domain does not fall back to the parent's model).
-3. With a non-empty protected list, it collects every role the target holds at any scope (directly or through a subject set, without its sign-in or role-switch ceiling) and every role those reach by `extends`, a higher ladder rank or `implies`. A protected role among them gives `protected_role`.
-4. `AuthzService.covers(actor, target, GLOBAL)` must hold: the actor's combined GLOBAL permission set, every model and ABAC included, strictly contains the target's. Otherwise `escalation`.
-5. Otherwise `{ ok: true }`.
+1. The access domain's container must register its **own** `RbacService`, or it throws `AuthzConfigError` (a child domain does not fall back to the parent's model).
+2. With a non-empty protected list, it collects every role the target holds at any scope (directly or through a subject set, without its sign-in or role-switch ceiling) and every role those reach by `extends`, a higher ladder rank or `implies`. A protected role among them gives `protected_role`.
+3. `AuthzService.covers(actor, target, GLOBAL)` must hold: the actor's combined GLOBAL permission set, every model and ABAC included, strictly contains the target's. Otherwise `escalation`.
+4. Otherwise `{ ok: true }`.
 
 ```mermaid
 sequenceDiagram
@@ -83,7 +82,7 @@ export default {
 | Impersonation start check | `ActionHook` on `authn.impersonation.start`, registered on import | `ImpersonationGuardStartHook`: asks the registered `ImpersonationGuard` | your own before hook on the action | Replace the guard rather than the hook: the hook asks whichever guard is registered, and the guard also decides every later request. |
 | Credential admin rule | an `ActionHook` class (`@Injectable(ActionHook)`), singleton; authn-http's route gate looks for a `CredentialAdminRule` class | `AuthzCredentialAdminRule` | your rule; none: credential admin routes answer 404, users-http's admin routes 403 `forbidden` | Subclass and narrow per `action`; pass `{ targets }` to `super()`. To replace the shipped rule, `DI.unregister(AuthzCredentialAdminRule)`, then register your class as an `ActionHook`; register a class, not a factory. A rule that only narrows can be added beside the shipped one: every rule must allow. `DI.unregister(AuthzCredentialAdminRule)` alone turns the routes off. |
 | Target rule | not in DI; the guard and the rule each do `new AuthzTargetGuard()` unless given `opts.targets` | `AuthzTargetGuard` | your subclass | Subclass and override `check()`; hand it to the guard and the rule through their constructor options. Its own option `users` picks the `UserPrincipalFactory` for `checkIdentity()`. |
-| Config schemas | `Bootstrapper` list: `RbacBootstrapper` (`authz.http.access`), `CredentialAdminConfigBootstrapper` (`authz.credentials`) | | | Both also register at import; nothing to replace. |
+| Config schemas of `authz.http.access` and `authz.credentials` | registered at import | | | Nothing to replace. |
 
 ### Custom target rule: never act across tenants
 

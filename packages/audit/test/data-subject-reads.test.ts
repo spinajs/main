@@ -240,6 +240,7 @@ describe('audit().trail data subjects', function () {
     await boot(SECRET);
     await record([order('1', 'users:42'), order('2', 'users:7')], 'hashed');
     const hash = auditHash('users:42');
+    expect(hash).to.eq('YDfULqinuGsEorB2czjMWb0KCO199vFlvUql8ZQMOOk');
     const trail = audit().trail('hashed');
     expect((await trail.about('users:42')).map((e) => [e.subject?.id, e.dataSubject])).to.deep.eq([['1', hash]]);
     expect(await trail.forgetDataSubject('users:42')).to.eq(1);

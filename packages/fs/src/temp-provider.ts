@@ -1,7 +1,9 @@
-import { DI, Injectable, PerInstanceCheck, ResolveException } from '@spinajs/di';
+import { OptionsSchema } from '@spinajs/configuration';
+import { DI, Injectable, PerInstanceCheck } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { IFsTempOptions } from './interfaces.js';
-import { MaxAgeTempCleanupStrategy, TempCleanupStrategy } from './temp-cleanup-strategy.js';
+import { FS_TEMP_OPTIONS_SCHEMA } from './schemas/provider-options.js';
+import { TempCleanupStrategy } from './temp-cleanup-strategy.js';
 import { fsWrapper } from './wrapper-provider.js';
 
 /**
@@ -17,6 +19,7 @@ import { fsWrapper } from './wrapper-provider.js';
  */
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema(FS_TEMP_OPTIONS_SCHEMA)
 export class fsTemp extends fsWrapper<IFsTempOptions> {
   @Logger('fs')
   protected Logger: Log;
@@ -34,17 +37,7 @@ export class fsTemp extends fsWrapper<IFsTempOptions> {
   public override async resolve() {
     await super.resolve();
 
-    const strategies = DI.RootContainer.Registry.getTypes(TempCleanupStrategy);
-    const strategyName = this.Options.cleanupStrategy ?? MaxAgeTempCleanupStrategy.name;
-    const strategyType = strategies.find((x) => x.name === strategyName);
-
-    if (!strategyType) {
-      throw new ResolveException(
-        `Temp cleanup strategy ${strategyName} not registered, make sure it is imported and registered in DI container`,
-      );
-    }
-
-    this.CleanupStrategy = await DI.resolve<TempCleanupStrategy>(strategyType);
+    this.CleanupStrategy = await DI.RootContainer.resolveNamed(TempCleanupStrategy, this.Options.cleanupStrategy);
 
     if (!this.Options.cleanup) {
       this.Logger.info(
@@ -58,7 +51,7 @@ export class fsTemp extends fsWrapper<IFsTempOptions> {
       {
         fsName: this.Options.name,
         backend: this.Options.provider,
-        strategy: strategyName,
+        strategy: this.Options.cleanupStrategy,
         interval: this.Options.cleanupInterval,
         cron: this.Options.cleanupCronExpression,
         maxFileAge: this.Options.maxFileAge,
@@ -72,5 +65,6 @@ export class fsTemp extends fsWrapper<IFsTempOptions> {
   public async dispose(): Promise<void> {
     // backend fs is a separately registered provider - do not dispose it here
     this.CleanupStrategy?.stop();
+    await this.CleanupStrategy?.idle();
   }
 }

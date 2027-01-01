@@ -51,6 +51,8 @@ A failed attempt follows the schedule's rules: it is retried under its `retry` p
 - with no tenant scope: the global schedules and their runs only; a tenant's run answers `RunNotFound`;
 - across all tenants (`runAcrossTenants(reason, …)`, `--all-tenants "<reason>"`): every instance and run.
 
+Over HTTP the answer also decides which role counts: `@spinajs/scheduler-http` checks `scheduler:*` at `tenant:<id>` inside a tenant, so a role held at `tenant:acme` operates acme's instances only.
+
 ## When a tenant is deleted
 
 The same import registers `TenantSchedulerPart`, a data part of the tenant's deletion (part `scheduler`, order 20, before the data parts): it removes the tenant's schedule instances and runs, with their attempts, steps and journal, through `deleteScheduleTenantRows` of `@spinajs/scheduler`. From that step on no instance of the tenant is due and no queued run of it fails its attempts. The final pass of the deletion runs it again and counts what it removed, so an instance or run another replica wrote meanwhile goes too, and so do the attempts, steps and journal rows a run still in flight wrote after its run was deleted. A process that runs deletions imports `@spinajs/tenancy/scheduler` like a loop process (see [export and deletion](../tenancy-orm/08-export-and-delete.md#what-a-deletion-leaves)).

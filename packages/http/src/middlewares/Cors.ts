@@ -8,6 +8,7 @@ import { Logger, Log } from '@spinajs/log';
 import { FIELD_NAME_PATTERN } from '../headers.js';
 import { HTTP_STATUS_CODE, Response, ServerMiddleware } from '../interfaces.js';
 import type { IController, IMiddlewareContext, IReplyContext, IRoute } from '../interfaces.js';
+import { _setHeaders } from '../responses.js';
 import { RouteIndex } from '../route-index.js';
 
 const ALLOWED_METHODS = 'GET,HEAD,PUT,PATCH,POST,DELETE';
@@ -144,9 +145,7 @@ class PreflightResponse extends Response<null> {
 
   public execute(_req: express.Request, res: express.Response): Promise<void> {
     res.statusCode = this.statusCode;
-    for (const header of this.headers) {
-      res.setHeader(header.Name, header.Value);
-    }
+    _setHeaders(res, { Headers: [...this.headers] });
     res.setHeader('Content-Length', '0');
     res.end();
     return Promise.resolve();
@@ -181,8 +180,8 @@ export class CorsMiddleware extends ServerMiddleware {
   @Config('http.cors')
   protected Cors: { origins?: readonly string[] | null; exposedHeaders?: unknown; allowedHeaders?: unknown } | boolean | null | undefined;
 
-  @Config('http.cors.allowRoutePolicies', { defaultValue: true })
-  protected AllowRoutePolicies: unknown;
+  @Config('http.cors.allowRoutePolicies')
+  protected AllowRoutePolicies: boolean | undefined;
 
   @Logger('http')
   protected Log!: Log;
@@ -244,22 +243,24 @@ export class CorsMiddleware extends ServerMiddleware {
     if (allowance.credentials) res.setHeader('Access-Control-Allow-Credentials', 'true');
 
     const headers = this.corsHeaders();
-    if (preflight) {
-      res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
-      const requested = req.headers['access-control-request-headers'];
-      if (headers.allowed) {
-        res.setHeader('Access-Control-Allow-Headers', headers.allowed);
-      } else if (requested) {
-        res.vary('Access-Control-Request-Headers');
-        const echoed = withoutProxyHeaders(requested, isFieldName);
-        if (echoed) res.setHeader('Access-Control-Allow-Headers', echoed);
-      }
-      if (policy.maxAge !== undefined) res.setHeader('Access-Control-Max-Age', policy.maxAge);
-      return new PreflightResponse();
-    }
+    if (preflight) return this.answerPreflight({ req, res }, policy, headers.allowed);
 
     if (headers.exposed) res.setHeader('Access-Control-Expose-Headers', headers.exposed);
     return undefined;
+  }
+
+  private answerPreflight({ req, res }: Pick<IMiddlewareContext, 'req' | 'res'>, policy: ICorsPolicy, allowedHeaders: string | undefined): Response {
+    res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
+    const requested = req.headers['access-control-request-headers'];
+    if (allowedHeaders) {
+      res.setHeader('Access-Control-Allow-Headers', allowedHeaders);
+    } else if (requested) {
+      res.vary('Access-Control-Request-Headers');
+      const echoed = withoutProxyHeaders(requested, isFieldName);
+      if (echoed) res.setHeader('Access-Control-Allow-Headers', echoed);
+    }
+    if (policy.maxAge !== undefined) res.setHeader('Access-Control-Max-Age', policy.maxAge);
+    return new PreflightResponse();
   }
 
   /** A framework reply of a `@Cors` route: its policy replaces the global answer `onBefore` gave. */

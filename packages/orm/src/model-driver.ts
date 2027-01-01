@@ -1,4 +1,5 @@
 import { DI } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
 
 import { extractModelDescriptor } from './descriptor.js';
 import { OrmDriver } from './driver.js';
@@ -6,7 +7,7 @@ import { ConnectionMismatch, NotAnOrmDriver, OrmConnectionMissing, OrmException,
 import type { ModelBase } from './model.js';
 import { ORM_CONNECTION } from './tokens.js';
 
-function connectionDriver(name: string, model?: typeof ModelBase): OrmDriver {
+function connectionDriver(name: string, model?: Class<ModelBase>): OrmDriver {
   const prefix = model ? `${model.name}: ` : '';
   if (!DI.check(ORM_CONNECTION)) throw new OrmNotResolved(`${prefix}the Orm has not created its connections yet; inject or resolve the Orm first`);
 
@@ -21,7 +22,7 @@ export function ormConnection(name: string): OrmDriver {
 }
 
 /** The driver `model`'s queries run on; a transaction open on it is the one they join. */
-export function modelDriver(model: typeof ModelBase): OrmDriver {
+export function modelDriver(model: Class<ModelBase>): OrmDriver {
   const descriptor = extractModelDescriptor(model);
   if (!descriptor) throw new OrmException(`${model.name} has no model descriptor; decorate it with @Model`);
   return connectionDriver(descriptor.Connection!, model);

@@ -176,17 +176,18 @@ export class InvoicesController extends BaseController {
 
 ### Check which tenant a request names, in a test
 
-`tenantResolvers()` and `resolveTenant()` take any `TenantRequestSource`, so a test can ask the default chain about a host without a server. It needs the configuration and the tenant registry of a booted container.
+`tenantResolvers()` and `resolveTenant()` take any `TenantRequestSource`, so a test can ask the configured chain about a host without a server. It needs the configuration and the tenant registry of a booted container.
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { TENANCY_DEFAULTS } from '@spinajs/tenancy';
+import { Configuration } from '@spinajs/configuration';
 import { resolveTenant, tenantResolvers } from '@spinajs/tenancy-http';
 import type { TenantRequestSource } from '@spinajs/tenancy-http';
 
 export async function tenantOfHost(host: string): Promise<string | undefined> {
   const source: TenantRequestSource = { host, headers: {}, params: {}, principal: undefined, session: undefined };
-  const chain = await tenantResolvers(TENANCY_DEFAULTS.http.resolvers, DI.RootContainer);
+  const names = (await DI.resolve(Configuration)).get<string[]>('tenancy.http.resolvers');
+  const chain = await tenantResolvers(names, DI.RootContainer);
   return (await resolveTenant(chain, source))?.id;
 }
 ```

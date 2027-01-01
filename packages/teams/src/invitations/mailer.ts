@@ -1,8 +1,9 @@
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
-import { EmailService, redactText } from '@spinajs/email';
+import { EmailService } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
-import { IOFail, InvalidOperation } from '@spinajs/exceptions';
+import { errorMessage, IOFail, InvalidOperation } from '@spinajs/exceptions';
+import { redactError } from '@spinajs/util';
 
 import { InvitationMailer } from '../api.js';
 import type { InvitationMail } from '../api.js';
@@ -11,7 +12,7 @@ import { TEAMS_DEFAULTS } from '../schema.js';
 /** `teams.invitations` keys the mailer reads. */
 export interface InvitationMailOptions {
   readonly template?: string;
-  readonly subject?: string;
+  readonly subject: string;
   /** The page that accepts; the token is added as `?token=`. */
   readonly url?: string;
   readonly connection?: string;
@@ -19,7 +20,7 @@ export interface InvitationMailOptions {
 
 export interface EmailInvitationMailerDeps {
   readonly email: EmailService;
-  readonly options?: InvitationMailOptions;
+  readonly options?: Partial<InvitationMailOptions>;
   readonly defaultConnection?: string;
 }
 
@@ -36,7 +37,7 @@ function acceptUrl(base: string | undefined, token: string): string {
  */
 @Injectable(InvitationMailer)
 export class EmailInvitationMailer extends InvitationMailer {
-  @Config('teams.invitations', { defaultValue: {} })
+  @Config('teams.invitations')
   protected Options: InvitationMailOptions;
 
   @Config('email.defaultConnection')
@@ -48,7 +49,8 @@ export class EmailInvitationMailer extends InvitationMailer {
   }
 
   async send(mail: InvitationMail): Promise<void> {
-    const options = (this.Deps ? this.Deps.options : this.Options) ?? {};
+    // Built with deps, the mailer reads no configuration, so the schema default subject is not there.
+    const options = this.Deps ? { subject: TEAMS_DEFAULTS.subject, ...this.Deps.options } : this.Options;
     const link = acceptUrl(options.url, mail.token);
     const secrets = link ? [mail.token, link] : [mail.token];
     try {
@@ -58,7 +60,7 @@ export class EmailInvitationMailer extends InvitationMailer {
       await service.send(this.compose(mail, options, connection, link, secrets));
     } catch (err) {
       // No cause: anything hanging off the original error may hold the token.
-      throw new IOFail(`The invitation mail was not sent: ${redactText(err instanceof Error ? err.message : String(err), secrets)}`);
+      throw new IOFail(`The invitation mail was not sent: ${errorMessage(redactError(err, secrets))}`);
     }
   }
 
@@ -68,7 +70,7 @@ export class EmailInvitationMailer extends InvitationMailer {
     return {
       to: [mail.to],
       connection,
-      subject: options.subject || TEAMS_DEFAULTS.subject,
+      subject: options.subject,
       tag: 'teams-invitation',
       model: { Team: mail.team.name, TeamSlug: mail.team.slug, Group: mail.group?.name ?? '', Role: mail.role, Token: mail.token, AcceptUrl: link, ExpiresAt: mail.expiresAt.toISOString(), Email: mail.to },
       redact: [...secrets],

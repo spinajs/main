@@ -10,7 +10,7 @@ import type { Principal } from '@spinajs/authz';
 
 import { USER_COMMON_METADATA, User, UserIsBanned, UserMetadataBase } from '../src/index.js';
 import { UserPasswordExpired } from '../src/events/UserPasswordExpired.js';
-import { _set_user_meta, activate, ban, create, deactivate, deleteUser, expirePassword, revokeUserTokens, setUserMeta } from '../src/actions.js';
+import { activate, ban, create, deactivate, deleteUser, expirePassword, revokeUserTokens, setUserMeta } from '../src/actions.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
 import { passwordCalls, resetPasswordCalls } from './support/password-service.js';
 import { testHasher } from './support/hasher.js';
@@ -236,13 +236,12 @@ describe('users lifecycle over authn (plan C1 task 11)', function () {
   });
 
   describe('SEC1: setUserMeta and the dehydrated user', () => {
-    it('setUserMeta and _set_user_meta refuse reserved keys and globs', async () => {
+    it('setUserMeta refuses reserved keys and globs', async () => {
       const u = await storedUser(TEST_USER_UUID);
 
       for (const key of ['user:pwd_reset:token', '2FA:enabled', 'user:ban:is_banned', 'user:invite:pending', 'user:*']) {
         await expect(setUserMeta(u, key, 'x'), key).to.be.rejectedWith(InvalidArgument);
         await expect(setUserMeta(u, [{ key, value: 'x' }]), key).to.be.rejectedWith(InvalidArgument);
-        await expect(_set_user_meta(key, 'x')(u), key).to.be.rejectedWith(InvalidArgument);
       }
       expect(await metadataKeys(u.Id)).to.not.include('user:pwd_reset:token');
 

@@ -8,7 +8,7 @@ import { replacer as baseReplacer, reviver as baseReviver, ICustomDataType } fro
  * Persistent session stores (db / dynamodb / redis) use this pair so the
  * `replacer` used on write and the `reviver` used on read are symmetric and
  * structural types survive the round-trip:
- *  - `Map` / `Set` via the shared @spinajs/util replacer/reviver,
+ *  - `Map` / `Set` / `Date` via the shared @spinajs/util replacer/reviver,
  *  - luxon `DateTime` via a tagged wrapper.
  *
  * The in-memory store keeps live objects and does not use this codec.
@@ -26,7 +26,8 @@ function sessionReplacer(this: Record<string, unknown>, key: string, value: unkn
   if (raw instanceof DateTime) {
     return { dataType: DATETIME_TAG, value: raw.toISO() };
   }
-  return baseReplacer(key, value);
+  // Needs the holder as well: the Date arrives here already turned into a string by its toJSON.
+  return baseReplacer.call(this, key, value);
 }
 
 /**
@@ -39,60 +40,9 @@ function sessionReviver(key: string, value: ICustomDataType | unknown): unknown 
   return baseReviver(key, value as ICustomDataType);
 }
 
-const MAP_TAG = 'Map';
-const SET_TAG = 'Set';
-
-/**
- * {@link sessionReviver} for an already-parsed object graph (a MySQL `json` column comes back parsed), walked bottom-up
- * like `JSON.parse`; `defineProperty` keeps a literal `__proto__` key an own property. Live Map/Set/DateTime pass through.
- */
-function reviveSessionValue(value: unknown): unknown {
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
-
-  if (Array.isArray(value)) {
-    return value.map(reviveSessionValue);
-  }
-
-  // already-materialized structural types - nothing to rebuild
-  if (value instanceof Map || value instanceof Set || DateTime.isDateTime(value)) {
-    return value;
-  }
-
-  const tag = (value as ICustomDataType).dataType;
-
-  if (tag === DATETIME_TAG) {
-    return DateTime.fromISO((value as ICustomDataType).value as string);
-  }
-
-  if (tag === MAP_TAG) {
-    const entries = ((value as ICustomDataType).value ?? []) as [unknown, unknown][];
-    return new Map(entries.map(([k, v]) => [reviveSessionValue(k), reviveSessionValue(v)] as [unknown, unknown]));
-  }
-
-  if (tag === SET_TAG) {
-    const members = ((value as ICustomDataType).value ?? []) as unknown[];
-    return new Set(members.map(reviveSessionValue));
-  }
-
-  const out: Record<string, unknown> = {};
-
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    Object.defineProperty(out, k, {
-      value: reviveSessionValue(v),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-
-  return out;
-}
-
 /**
  * Serializes a session `Data` map to a JSON string, preserving `Map` / `Set` /
- * `DateTime` values.
+ * `Date` / `DateTime` values.
  *
  * @param data - the session data map
  */
@@ -107,17 +57,10 @@ export function encodeSessionData(data: Map<string, unknown>): string {
  * @throws `InvalidArgument` when `data` is neither a string nor a non-null object
  */
 export function decodeSessionData(data: string | unknown): Map<string, unknown> {
-  if (typeof data === 'string') {
-    const parsed = JSON.parse(data, sessionReviver);
-
-    return parsed instanceof Map ? (parsed as Map<string, unknown>) : new Map<string, unknown>();
+  if (typeof data !== 'string' && (data === null || typeof data !== 'object')) {
+    throw new InvalidArgument(`Cannot decode session data: expected a JSON string or an already-parsed object, got ${data === null ? 'null' : typeof data}`, 'data');
   }
 
-  if (data !== null && typeof data === 'object') {
-    const revived = reviveSessionValue(data);
-
-    return revived instanceof Map ? (revived as Map<string, unknown>) : new Map<string, unknown>();
-  }
-
-  throw new InvalidArgument(`Cannot decode session data: expected a JSON string or an already-parsed object, got ${data === null ? 'null' : typeof data}`, 'data');
+  const parsed: unknown = JSON.parse(typeof data === 'string' ? data : JSON.stringify(data), sessionReviver);
+  return parsed instanceof Map ? (parsed as Map<string, unknown>) : new Map<string, unknown>();
 }

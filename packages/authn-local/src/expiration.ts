@@ -1,7 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { PasswordCredentialStore, PasswordService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -69,10 +68,6 @@ export class PasswordExpirationJob {
       return { idle: 'disabled', expired: 0, skipped: 0, failed: 0 };
     }
     const maxAgeDays = this.Deps ? (this.Deps.maxAgeDays ?? AUTHN_LOCAL_DEFAULTS.expiration.maxAgeDays) : this.MaxAgeDays;
-    // A zero or negative age would expire every password at once (and NaN none), so it must stop the run, not pass the schema's word.
-    if (typeof maxAgeDays !== 'number' || !Number.isFinite(maxAgeDays) || maxAgeDays <= 0) {
-      throw new InvalidOption(`authn.local.expiration.maxAgeDays must be a positive number of days, got ${String(maxAgeDays)}`);
-    }
 
     const ages = await this.ages();
     if (!ages) {

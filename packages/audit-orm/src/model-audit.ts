@@ -4,7 +4,7 @@ import type { Constructor } from '@spinajs/di';
 import { extendModel, extractModelDescriptor, unextendModel } from '@spinajs/orm';
 import type { ModelBase, ModelBaseClass, ModelMembers } from '@spinajs/orm';
 
-import { auditConnection, findConnection } from './rows.js';
+import { auditConnection, driverName } from './rows.js';
 import { TableAuditReader } from './table-reader.js';
 
 /** What `Model.audit(trail?)` returns on a model marked `@Auditable()`, and `auditOf(Model, trail?)` on any model. */
@@ -77,9 +77,6 @@ function missingKey(key: unknown): boolean {
   const parts: readonly unknown[] = key;
   return parts.length === 0 || parts.some((part) => part === null || part === undefined);
 }
-
-// Aliases such as `default` name the same driver as its own name.
-const driverName = (connection: string): string => findConnection(connection)?.Options.Name ?? connection;
 
 async function holdsTable(trail: TrailConfig, connection: string): Promise<boolean> {
   // An archive keeps every source in one table on its own connection; a source that wrote nothing reads as empty.

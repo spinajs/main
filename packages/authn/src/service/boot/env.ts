@@ -1,5 +1,4 @@
 import { DI } from '@spinajs/di';
-import { normalizeEnvironment } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { THROTTLE_FLOWS } from '../../contracts/throttle.js';
@@ -35,12 +34,6 @@ export function authnAppEnv(config: AuthnConfigSource): string | undefined {
   return authnEnvFellBack(config) ? undefined : resolvedAppEnv(config);
 }
 
-/** Only development and test relax the secret checks; any other env, an absent one included, is strict (as authn-session). */
-export function isLenientAuthnEnv(env: string | undefined): boolean {
-  const normalized = normalizeEnvironment(env);
-  return normalized === 'dev' || normalized === 'test';
-}
-
 /**
  * True when the configuration resolved development and no env source names development (SR-16): authnAppEnv then
  * answers undefined and authn treats the deployment as production. The sources are those Configuration.load reads:
@@ -62,15 +55,14 @@ const refuse = (path: string, rule: string): never => {
 function checkBackoff(p: unknown, at: string): void {
   if (typeof p !== 'object' || p === null) refuse(at, 'must be { free, baseDelayMs, maxDelayMs }');
   const b = p as Record<string, unknown>;
-  for (const [key, min] of [['free', 0], ['baseDelayMs', 0], ['maxDelayMs', 1]] as const) {
+  for (const [key, min] of [['free', 0], ['baseDelayMs', 1], ['maxDelayMs', 1]] as const) {
     if (!atLeast(b[key], min)) refuse(`${at}.${key}`, `must be an integer of at least ${min}`);
   }
 }
 
 /**
- * The schema's throttle ranges, for limits that never went through it (constructor params, a runtime
- * Configuration.set before the first use): a NaN delay, a zero maxDelayMs or a zero resetAfterSeconds switches the
- * backoff off. Throws InvalidOption naming the key.
+ * The schema's throttle ranges, for limits that never go through it (constructor params): a zero or NaN delay, a zero
+ * maxDelayMs or a zero resetAfterSeconds switches the backoff off. Throws InvalidOption naming the key.
  */
 export function checkThrottleParams(params: ThrottleParams): void {
   const flows = params as unknown as Record<string, unknown> | null | undefined;
@@ -85,7 +77,7 @@ export function checkThrottleParams(params: ThrottleParams): void {
   if (!atLeast(params.resetAfterSeconds, 1)) refuse('resetAfterSeconds', 'must be an integer of at least 1');
 }
 
-/** A NaN or infinite row cap never fills, so the memory throttle would grow without bound. */
+/** A NaN or infinite row cap of a constructor option never fills, so the memory throttle would grow without bound. */
 export function checkThrottleMaxRows(maxRows: unknown): void {
   if (!atLeast(maxRows, 1)) refuse('maxRows', 'must be a positive integer');
 }

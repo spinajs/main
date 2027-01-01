@@ -2,10 +2,22 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { cache } from '@spinajs/cache';
+import { AsyncService, Injectable, Singleton } from '@spinajs/di';
+import { FakeRedis } from '@spinajs/redis/testing';
+import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { RedisCacheConnection, RedisCacheStore } from '../src/index.js';
+import { RedisCacheConnection } from '../src/index.js';
 import { versionKey } from '../src/keys.js';
-import { HOUR, mockApp, settle } from './support.js';
+import { mockApp, openStore } from './support.js';
+
+@Singleton()
+@Injectable()
+class InvalidatesAtTheEnd extends AsyncService {
+  public override async dispose(): Promise<void> {
+    await cache('shared').invalidate(['any:t']);
+    await super.dispose();
+  }
+}
 
 describe('RedisCacheStore in a cache', () => {
   let app: TestApp;
@@ -26,12 +38,20 @@ describe('RedisCacheStore in a cache', () => {
     expect(runs).to.eq(1);
   });
 
+  // Processes of two versions share these keys during a deployment.
+  it('stores an entry and the versions of its tags under fixed key names', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    await cache('shared').set('user:1', 7, { ttl: '1m', tags: ['any:user', 'a,b'] });
+    const { client } = await app.resolve(RedisCacheConnection);
+    expect((await client.keys('*')).sort()).to.deep.eq(['cache:e:shared//user:1', 'cache:v:a%2Cb', 'cache:v:any%3Auser']);
+  });
+
   it("strict: a tiered cache over Redis sees another process's bump at once", async () => {
     app = await mockApp({ caches: { shared: { store: 'TieredCacheStore', lower: 'RedisCacheStore', consistency: 'strict' } } });
     await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
     expect(await cache('shared').get('k')).to.eq(7);
-    const elsewhere = new RedisCacheStore().useConnection(await app.resolve(RedisCacheConnection), HOUR);
-    await elsewhere.bump([{ tag: 'any:t', version: 'elsewhere' }]);
+    const elsewhere = await openStore(app);
+    await elsewhere.bump(['any:t']);
     expect(await cache('shared').get('k')).to.eq(undefined);
   });
 
@@ -43,10 +63,25 @@ describe('RedisCacheStore in a cache', () => {
     expect(await cache('shared').get('k')).to.eq(undefined);
   });
 
+  it('wrap computes the value soon when Redis takes the connection and never answers', async () => {
+    const fake = new FakeRedis();
+    await fake.open();
+    try {
+      fake.rule = (name) => (name === 'evalsha' ? '' : undefined);
+      app = await createTestApp({ config: { cache: { redis: { host: '127.0.0.1', port: fake.port, commandTimeout: 200 }, caches: { shared: { store: 'RedisCacheStore' } } } } });
+      const start = performance.now();
+      expect(await cache('shared').wrap('k', { ttl: '1m', tags: ['any:t'] }, async () => 'fresh')).to.eq('fresh');
+      // It waits for two commands: about 400 ms here, and 1000 ms with the default commandTimeout of 500.
+      expect(performance.now() - start).to.be.lessThan(900);
+    } finally {
+      await fake.close();
+    }
+  });
+
   // Fails when an invalidation reaches only the caches this process has read or written.
   it('a process that never read through the cache still invalidates it in Redis', async () => {
     app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
-    const elsewhere = new RedisCacheStore().useConnection(await app.resolve(RedisCacheConnection), HOUR);
+    const elsewhere = await openStore(app);
     await elsewhere.set('k', { value: new Uint8Array([1]), tags: ['any:t'], versions: await elsewhere.versions(['any:t']), storedAt: Date.now(), ttlMs: 60_000, swrMs: 0 });
     await cache('shared').invalidate(['any:t']);
     expect((await elsewhere.get('k'))?.valid).to.not.eq(true);
@@ -62,10 +97,21 @@ describe('RedisCacheStore in a cache', () => {
     const before = await connection.client.get(tagKey);
     const refuse = sinon.stub(connection.client, 'evalsha').rejects(new Error('connection lost'));
     await cache('shared').invalidate(['any:t']);
-    // The bus echo applies the bump again a few microtasks later; it must be refused too, or it alone would move the tag.
-    await settle();
     refuse.restore();
     expect(await cache('shared').get('k')).to.eq(undefined);
     expect(await connection.client.get(tagKey)).to.not.eq(before);
+  });
+
+  it('a service resolved after the connection can still invalidate in its dispose()', async () => {
+    app = await mockApp({ caches: { shared: { store: 'RedisCacheStore' } } });
+    const { client, keyPrefix } = await app.resolve(RedisCacheConnection);
+    const tagKey = versionKey(keyPrefix, 'any:t');
+    await cache('shared').set('k', 7, { ttl: '1m', tags: ['any:t'] });
+    const before = await client.get(tagKey);
+    const other = client.duplicate();
+    await app.resolve(InvalidatesAtTheEnd);
+    await app.dispose();
+    expect(await other.get(tagKey)).to.be.a('string').and.not.eq(before);
+    other.disconnect();
   });
 });

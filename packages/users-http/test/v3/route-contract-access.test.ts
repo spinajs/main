@@ -11,6 +11,9 @@ import { accessDescriptorOf, ACCESS_CLASS, AccessPolicy } from '@spinajs/authz-h
 import type { IAccessRule } from '@spinajs/authz-http';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '@spinajs/authn-http';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, IControllerDescriptor, IRoute, RouteType } from '@spinajs/http';
+import { migrateTestDatabase } from '@spinajs/orm/testing';
+// Registers the driver TestConfiguration names.
+import '@spinajs/orm-sqlite';
 
 import { Users } from '../../src/admin/controllers/Users/Users.js';
 import { Security } from '../../src/admin/controllers/Users/Security.js';
@@ -51,6 +54,7 @@ describe('users-http v3: admin route contract', function () {
     owned.begin();
     DI.register(TestConfiguration).as(Configuration);
     await DI.resolve(Configuration);
+    await migrateTestDatabase();
 
     controllers = [
       { name: 'Users', instance: await DI.resolve(Users) },

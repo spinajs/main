@@ -1,13 +1,15 @@
 import * as chai from 'chai';
 import 'mocha';
 import { randomUUID } from 'node:crypto';
+import sinon from 'sinon';
 
 import { AccessDenied, AuthzAdminFailure, AuthzConfigError } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceNotFound } from '@spinajs/exceptions';
+import { DateTime } from 'luxon';
 
-import { DefaultInvitationService, GroupService, InvitationService, TeamService } from '../../src/index.js';
+import { DefaultInvitationService, Group, GroupService, InvitationRefused, InvitationService, TeamInvitation, TeamService } from '../../src/index.js';
 import type { TeamView } from '../../src/index.js';
 import { INVITATION_SECRET, teamsStack } from '../support/stack.js';
 import type { TeamsStack } from '../support/stack.js';
@@ -99,6 +101,28 @@ describe('InvitationService: create, list, revoke, resend', function () {
     expect(revoked?.revokedAt).to.be.instanceOf(Date);
   });
 
+  it('refuses to resend a revoked, expired or used-up invitation and mails nothing', async () => {
+    const { owner, team } = await ownedTeam();
+    const invite = async () => (await invitations.create(owner, { teamId: team.id, role: 'team.member', email: 'gus@example.com' })).invitation.id;
+    const resendRefusal = async (id: string) => {
+      const e = await failure(invitations.resend(owner, team.id, id));
+      expect(e).to.be.instanceOf(InvitationRefused);
+      return (e as InvitationRefused).code;
+    };
+    const revoked = await invite();
+    await invitations.revoke(owner, team.id, revoked);
+    const expired = await invite();
+    await TeamInvitation.update({ expires_at: DateTime.now().minus({ hours: 1 }) }).where('id', expired);
+    const { invitation, token } = await invitations.create(owner, { teamId: team.id, role: 'team.member', email: 'gus@example.com' });
+    await invitations.accept(person('gus', { email: 'gus@example.com', emailVerified: true }), token);
+
+    const before = stack.mailer.sent.length;
+    expect(await resendRefusal(revoked)).to.equal('revoked');
+    expect(await resendRefusal(expired)).to.equal('expired');
+    expect(await resendRefusal(invitation.id)).to.equal('used_up');
+    expect(stack.mailer.sent).to.have.length(before);
+  });
+
   it('refuses email invitations while the app registered no VerifiedEmailSource; links still work', async () => {
     const { owner, team } = await ownedTeam();
     class NoEmailSource extends DefaultInvitationService {
@@ -124,6 +148,21 @@ describe('InvitationService: create, list, revoke, resend', function () {
     await teams.deleteTeam(owner, team.id);
     await teams.purgeTeam(owner, team.id);
     expect(await stack.rows('team_invitations', { id: intoTeam.invitation.id })).to.deep.equal([]);
+  });
+
+  it('a group that could not be deleted keeps its invitations and their uses', async () => {
+    const { owner, team } = await ownedTeam();
+    const group = await groups.createGroup(owner, team.id, { slug: slug('g'), name: 'G' });
+    const { invitation, token } = await invitations.create(owner, { teamId: team.id, groupId: group.id, role: 'group.member' });
+    await invitations.accept(person('u'), token);
+    const destroy = sinon.stub(Group.prototype, 'destroy').rejects(new Error('test: the delete failed'));
+    try {
+      expect((await failure(groups.deleteGroup(owner, group.id))).message).to.equal('test: the delete failed');
+    } finally {
+      destroy.restore();
+    }
+    expect(await stack.rows('team_invitations', { id: invitation.id })).to.have.length(1);
+    expect(await stack.rows('team_invitation_uses', { invitation_id: invitation.id })).to.have.length(1);
   });
 
   it('a failed mail leaves no invitation; no secret, no invitation', async () => {

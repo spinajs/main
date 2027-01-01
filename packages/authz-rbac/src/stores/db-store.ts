@@ -51,11 +51,6 @@ export abstract class DbRbacStore {
   }
 }
 
-/** A store built on {@link withDbRbacStore}. */
-export function isDbRbacStore(store: unknown): store is DbRbacStore {
-  return typeof store === 'object' && store !== null && 'storageProblem' in store && typeof store.storageProblem === 'function';
-}
-
 /**
  * `Base` with the {@link DbRbacStore} methods. Each DB store already extends its own port, so the
  * methods are copied onto an intermediate class instead of inherited; a class-expression mixin

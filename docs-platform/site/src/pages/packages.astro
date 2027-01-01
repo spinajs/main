@@ -1,0 +1,392 @@
+---
+/** Every package by area, from the tables of docs/README.md. */
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { INDEX_SOURCE, parseIndexGroups } from '@docs-platform/model/index-groups';
+import { getEntry } from 'astro:content';
+import PackageRows from '../components/PackageRows.astro';
+import FilterRow from '../components/ui/FilterRow.astro';
+import Hero from '../components/ui/Hero.astro';
+import Icon from '../components/ui/Icon.astro';
+import { countPackages, KIND_LABELS, kindCounts, packageAreas, toolsLast } from '../content/package-index.ts';
+import { TAB_LABELS } from '../navigation/tabs.ts';
+
+/** The first areas show their first rows, the others are folded. */
+const OPEN_AREAS = 3;
+const OPEN_ROWS = 8;
+
+const areas = packageAreas(parseIndexGroups((await getEntry('raw', INDEX_SOURCE))?.body ?? ''));
+const total = countPackages(areas);
+const kinds = kindCounts(areas).map(({ kind, count }) => ({ value: kind, label: KIND_LABELS[kind], count }));
+const ordered = toolsLast(areas);
+const openAreas = ordered.slice(0, OPEN_AREAS).map((area) => ({ ...area, first: area.packages.slice(0, OPEN_ROWS), more: area.packages.slice(OPEN_ROWS) }));
+const foldedAreas = ordered.slice(OPEN_AREAS);
+---
+
+{/* Not in the search: each package page says the same and more. */}
+<StarlightPage frontmatter={{ title: TAB_LABELS.packages, template: 'splash', pagefind: false }}>
+  <div class="top not-content">
+    <Hero label={TAB_LABELS.packages} title={`${total} packages.`} soft="Install only what you use.">
+      <Fragment slot="lead">Install each package on its own, under <code>@spinajs</code>. Core packages define a service; drivers and integrations plug into it through the container.</Fragment>
+      <FilterRow param="kind" unit="packages" options={kinds} count={total} placeholder="Filter by name or description">
+        <label class="sort">
+          Sort
+          <select autocomplete="off">
+            <option value="area">By area</option>
+            <option value="name">By name</option>
+          </select>
+          <Icon name="caret-down" />
+        </label>
+      </FilterRow>
+    </Hero>
+  </div>
+  <div class="body not-content">
+    <nav aria-labelledby="areas-label">
+      <h2 id="areas-label">Areas</h2>
+      <ul role="list">
+        <li>
+          <a href="/packages/" aria-current="page">All packages <span class="count">{total}</span></a>
+        </li>
+        {
+          areas.map(({ id, label, packages }) => (
+            <li>
+              <a href={`#${id}`}>
+                {label} <span class="count" data-filter-count={id}>{packages.length}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+    <div class="areas">
+      <ul class="by-name" role="list" aria-label="Packages by name"></ul>
+      {
+        openAreas.map(({ id, label, description, packages, first, more }) => (
+          <section id={id} data-filter-group>
+            <div class="head">
+              <h2>{label}</h2>
+              <span class="count" data-filter-count={id}>{packages.length}</span>
+              {description && <p>{description}</p>}
+            </div>
+            <PackageRows packages={first} />
+            {more.length > 0 && (
+              <details class="more">
+                <summary>
+                  <span class="closed">Show {more.length} more</span>
+                  <span class="opened">Show fewer</span>
+                  <Icon name="caret-down" />
+                </summary>
+                <PackageRows packages={more} />
+              </details>
+            )}
+          </section>
+        ))
+      }
+      {
+        foldedAreas.length > 0 && (
+          <div>
+            {foldedAreas.map(({ id, label, description, packages }) => (
+              <details id={id} class="folded" data-filter-group>
+                <summary>
+                  <h2>{label}</h2>
+                  <span class="count" data-filter-count={id}>{packages.length}</span>
+                  <Icon name="caret-down" />
+                </summary>
+                {description && <p>{description}</p>}
+                <PackageRows packages={packages} />
+              </details>
+            ))}
+          </div>
+        )
+      }
+    </div>
+  </div>
+</StarlightPage>
+
+<script>
+  import { initPackageList } from '../scripts/package-list.ts';
+
+  const list = document.querySelector<HTMLElement>('.areas');
+  const sort = document.querySelector<HTMLSelectElement>('.sort select');
+  if (list !== null && sort !== null) initPackageList(list, sort);
+</script>
+
+<style>
+  .top {
+    border-bottom: var(--docs-border);
+  }
+
+  .sort {
+    display: flex;
+    align-items: center;
+    height: 2.5rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+  }
+
+  select {
+    height: 100%;
+    margin: 0;
+    padding-inline: 0.5rem 1.25rem;
+    border: 0;
+    background-color: var(--docs-bg);
+    color: var(--docs-text);
+    font: var(--docs-type-small);
+    appearance: none;
+    cursor: pointer;
+  }
+
+  .sort > :global(svg) {
+    margin-inline-start: -1.125rem;
+    pointer-events: none;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    margin: 0;
+  }
+
+  li::before {
+    content: none;
+  }
+
+  .count {
+    color: var(--docs-text-soft);
+    font: var(--docs-type-chip);
+  }
+
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    padding: 1.5rem var(--docs-landing-pad-x) 3rem;
+  }
+
+  .body:not(:has([data-filter]:not([hidden]))) {
+    display: none;
+  }
+
+  nav h2 {
+    margin-bottom: 0.75rem;
+    color: var(--docs-text-soft);
+    font: var(--docs-type-label);
+    letter-spacing: var(--docs-tracking-label);
+    text-transform: uppercase;
+  }
+
+  nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+  }
+
+  nav a {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-block: 0.25rem;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+    text-decoration: none;
+  }
+
+  nav a:is(:hover, [aria-current]) {
+    color: var(--docs-text);
+  }
+
+  .areas {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3rem;
+    align-content: start;
+  }
+
+  .by-name {
+    border-bottom: var(--docs-border);
+  }
+
+  .by-name:empty,
+  .more:not(:has([data-filter]:not([hidden]))) {
+    display: none;
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    padding-bottom: 1rem;
+  }
+
+  h2 {
+    color: var(--docs-text);
+    font: var(--docs-type-title-lg);
+    letter-spacing: var(--docs-tracking-title-lg);
+  }
+
+  .areas p {
+    flex-basis: 100%;
+    color: var(--docs-text-muted);
+    font: var(--docs-type-small);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* The button stays below the rows, also when they are open. */
+  .more {
+    position: relative;
+    padding-bottom: 2.25rem;
+  }
+
+  .more > summary {
+    position: absolute;
+    bottom: 0;
+    gap: 0.5rem;
+    height: 1.5rem;
+    color: var(--docs-link);
+    font: var(--docs-type-small-link);
+  }
+
+  .more > summary:hover {
+    text-decoration: underline;
+  }
+
+  .more[open] .closed,
+  .more:not([open]) .opened {
+    display: none;
+  }
+
+  .more[open] > summary > :global(svg) {
+    transform: scaleY(-1);
+  }
+
+  .more > :global(.rows > .row:first-child) {
+    border-top: 0;
+  }
+
+  /* While the filter is in use, every row that is left shows. */
+  .top:has([data-active]) + .body .more {
+    padding-bottom: 0;
+
+    > summary {
+      display: none;
+    }
+  }
+
+  .folded {
+    margin-bottom: -1px;
+    border-block: var(--docs-border);
+  }
+
+  .folded > summary {
+    gap: 0.75rem;
+    min-height: 3.875rem;
+  }
+
+  .folded h2 {
+    font: var(--docs-type-title-sm);
+    letter-spacing: 0;
+  }
+
+  .folded > summary > :global(svg) {
+    margin-inline: auto 0.5rem;
+    color: var(--docs-text-soft);
+    transform: rotate(-90deg);
+  }
+
+  .folded[open] > summary > :global(svg) {
+    transform: none;
+  }
+
+  .folded > summary:hover > :global(svg) {
+    color: var(--docs-text);
+  }
+
+  .folded > p {
+    padding-bottom: 1rem;
+  }
+
+  .folded[open] {
+    padding-bottom: 1.5rem;
+  }
+
+  .folded > :global(.rows) {
+    border-bottom: 0;
+  }
+
+  @media (min-width: 50rem) {
+    .top > :global(.hero) {
+      padding-block: 4rem 2.5rem;
+    }
+
+    .top :global(.filter) {
+      margin-top: 0.5rem;
+    }
+  }
+
+  @media (min-width: 72rem) {
+    .body {
+      grid-template-columns: 20rem minmax(0, 1fr);
+      gap: 0;
+      max-width: 90rem;
+      margin-inline: auto;
+      padding: 0;
+    }
+
+    nav {
+      position: sticky;
+      top: var(--sl-nav-height);
+      align-self: start;
+      max-height: calc(100vh - var(--sl-nav-height));
+      padding: 2rem 1.25rem 2rem 2rem;
+      overflow-y: auto;
+    }
+
+    nav ul {
+      display: grid;
+      gap: 0.125rem;
+    }
+
+    nav a {
+      padding: 0.3125rem 0.75rem;
+    }
+
+    nav a[aria-current] {
+      background-color: var(--docs-selected);
+      box-shadow: inset 2px 0 var(--docs-accent-ui);
+    }
+
+    nav h2 {
+      margin-bottom: 0.625rem;
+      padding-inline: 0.75rem;
+    }
+
+    .areas {
+      padding: 2.5rem 2.5rem 5rem 3.5rem;
+      border-inline-start: var(--docs-border);
+    }
+  }
+
+  @media (min-width: 90rem) {
+    .sort {
+      margin-inline-start: auto;
+    }
+
+    .areas {
+      padding-inline-end: 5rem;
+    }
+  }
+</style>

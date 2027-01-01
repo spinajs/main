@@ -9,11 +9,10 @@ import {
   DbClock,
   FakeClock,
   NonRetryableError,
-  resolveSchedulerConfig,
   RunAbortedError,
-  SCHEDULER_DEFAULTS,
   ScheduleValidationError,
 } from '../src/index.js';
+import { applySchedulerSchema } from './support/config.js';
 import { bootTestEnv, disposeTestEnv } from './support/env.js';
 
 chai.use(chaiAsPromised);
@@ -21,14 +20,12 @@ chai.use(chaiAsPromised);
 const connection = (name: string) => DI.get(Orm)!.Connections.get(name)!;
 
 describe('scheduler config', () => {
-  it('fills defaults and deep-merges nested blocks', () => {
-    const cfg = resolveSchedulerConfig({ tick: 500, retention: { runs: '10d' } as never });
-    expect(cfg.tick).to.eq(500);
-    expect(cfg.leaseTtl).to.eq(60_000);
-    expect(cfg.retention.runs).to.eq('10d');
-    expect(cfg.retention.logs).to.eq(SCHEDULER_DEFAULTS.retention.logs);
-    expect(cfg.events.pollInterval).to.eq(1000);
-    expect(resolveSchedulerConfig(undefined)).to.deep.eq(SCHEDULER_DEFAULTS);
+  it('fills the defaults of a partial section, nested blocks included', async () => {
+    await bootTestEnv();
+    const { ok, value } = await applySchedulerSchema({ tick: 500, retention: { runs: '10d' } });
+    expect(ok).to.eq(true);
+    expect(value).to.deep.include({ tick: 500, leaseTtl: 60_000, events: { pollInterval: 1000 } });
+    expect(value.retention).to.deep.eq({ enabled: true, schedule: '30 3 * * *', runs: '10d', logs: '7d', errors: '90d' });
   });
 
   it('error classes carry their data', () => {

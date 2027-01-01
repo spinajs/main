@@ -4,19 +4,20 @@ import { ROOT_CONTEXT, TraceFlags, context, isSpanContextValid, propagation, tra
 import type { ProxyTracerProvider, SpanContext, TracerProvider } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { resourceFromAttributes } from '@opentelemetry/resources';
+import type { Resource } from '@opentelemetry/resources';
 import { AlwaysOffSampler, AlwaysOnSampler, BasicTracerProvider, ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base';
 import type { Sampler } from '@opentelemetry/sdk-trace-base';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
-import { Autoinject, Bootstrapper, Container, Injectable } from '@spinajs/di';
+import { Autoinject, Bootstrapper, Container, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Configuration, registerConfigurationSchema } from '@spinajs/configuration';
+import { Config, Configuration } from '@spinajs/configuration';
 
 import { TRACER_NAME } from './api.js';
 import { HubSampler, SpanProcessorHub } from './hub.js';
-import { DEFAULT_TRACING_OPTIONS, FALLBACK_SERVICE_NAME } from './options.js';
+import { FALLBACK_SERVICE_NAME } from './options.js';
 import type { TracingOptions } from './options.js';
 import { W3C_PROPAGATOR } from './propagator.js';
-import { TRACING_CONFIGURATION_SCHEMA } from './schemas/tracing.configuration.js';
+import './schemas/tracing.configuration.js';
 
 export interface TracingState {
   owner: 'spinajs' | 'external' | 'none';
@@ -57,7 +58,7 @@ function hasExternalProvider(): boolean {
 }
 
 function delegateSampler(sampler: TracingOptions['sampler']): Sampler {
-  const ratio = sampler.ratio ?? 1;
+  const { ratio } = sampler;
   switch (sampler.type) {
     case 'always':
       return new AlwaysOnSampler();
@@ -68,6 +69,10 @@ function delegateSampler(sampler: TracingOptions['sampler']): Sampler {
     default:
       return new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(ratio) });
   }
+}
+
+function resourceOf(options: Pick<TracingOptions, 'serviceName' | 'resourceAttributes'>): Resource {
+  return resourceFromAttributes({ [ATTR_SERVICE_NAME]: options.serviceName, ...options.resourceAttributes });
 }
 
 export function tracingState(): TracingState {
@@ -84,7 +89,7 @@ export function ensureTracing(options: TracingOptions): TracingState {
 
   const hub = new SpanProcessorHub();
   const created = new BasicTracerProvider({
-    resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: options.serviceName, ...options.resourceAttributes }),
+    resource: resourceOf(options),
     sampler: new HubSampler(hub, delegateSampler(options.sampler)),
     spanProcessors: [hub],
   });
@@ -119,22 +124,52 @@ export async function resetTracingState(): Promise<void> {
   await owned?.shutdown();
 }
 
-function appPackageName(): string | undefined {
-  try {
-    const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { name?: unknown };
-    return typeof pkg.name === 'string' && pkg.name !== '' ? pkg.name : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/**
+ * Tracing as `tracing.*` configures it. One per container, as a child container can have its own Configuration; the
+ * provider it starts is one per process.
+ */
+@PerChildInstance()
+@Injectable()
+export class Tracing {
+  @Config('tracing.enabled')
+  protected Enabled!: boolean;
 
-export function readTracingOptions(cfg: Configuration): TracingOptions {
-  return {
-    enabled: cfg.get<boolean>('tracing.enabled', DEFAULT_TRACING_OPTIONS.enabled),
-    serviceName: cfg.get<string | undefined>('tracing.serviceName', undefined) ?? appPackageName() ?? FALLBACK_SERVICE_NAME,
-    resourceAttributes: cfg.get<Record<string, string>>('tracing.resourceAttributes', {}),
-    sampler: cfg.get<TracingOptions['sampler']>('tracing.sampler', DEFAULT_TRACING_OPTIONS.sampler),
-  };
+  @Config('tracing.serviceName')
+  protected ServiceName?: string;
+
+  @Config('tracing.resourceAttributes')
+  protected ResourceAttributes!: TracingOptions['resourceAttributes'];
+
+  @Config('tracing.sampler')
+  protected Sampler!: TracingOptions['sampler'];
+
+  /** The resource of the spans, for the other signals of this service. */
+  public get Resource(): Resource {
+    return resourceOf(this.Options);
+  }
+
+  /** Starts tracing unless it is off, running or owned by another SDK, and returns its state. Needs a resolved Configuration. */
+  public ensure(): TracingState {
+    return ensureTracing(this.Options);
+  }
+
+  protected get Options(): TracingOptions {
+    return {
+      enabled: this.Enabled,
+      serviceName: this.ServiceName ?? this.appPackageName() ?? FALLBACK_SERVICE_NAME,
+      resourceAttributes: this.ResourceAttributes,
+      sampler: this.Sampler,
+    };
+  }
+
+  private appPackageName(): string | undefined {
+    try {
+      const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { name?: unknown };
+      return typeof pkg.name === 'string' && pkg.name !== '' ? pkg.name : undefined;
+    } catch {
+      return undefined;
+    }
+  }
 }
 
 @Injectable(Bootstrapper)
@@ -143,17 +178,12 @@ export class TracingBootstrapper extends Bootstrapper {
   protected Container!: IContainer;
 
   public bootstrap(): void {
-    // The schema and the listener go to the same container: a child-scope app resolves its own Configuration.
-    registerConfigurationSchema(TRACING_CONFIGURATION_SCHEMA, this.Container);
-
-    // Bootstrappers run before Configuration resolves (cli.ts, createTestApp), so the provider waits for it.
-    const configuration = this.Container.isResolved(Configuration) ? this.Container.get(Configuration) : null;
-    if (configuration) {
-      ensureTracing(readTracingOptions(configuration));
+    // Bootstrappers run before Configuration resolves (cli.ts, createTestApp), so the provider waits for it, in the
+    // container of this bootstrapper only: a child-scope app resolves its own Configuration, also beside a running app.
+    if (this.Container.isResolved(Configuration, false)) {
+      this.Container.resolve(Tracing).ensure();
       return;
     }
-    this.Container.once('di.resolved.Configuration', (_container: unknown, resolved: unknown) => {
-      ensureTracing(readTracingOptions(resolved as Configuration));
-    });
+    this.Container.once('di.resolved.Configuration', () => this.Container.resolve(Tracing).ensure());
   }
 }

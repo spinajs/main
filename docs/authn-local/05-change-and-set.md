@@ -44,15 +44,18 @@ sequenceDiagram
   S-->>H: changed + rotated session
 ```
 
-### `set(id, newPassword, ctx, { actor? })`
+### `set(id, newPassword, ctx, { actor?, newIdentity? })`
 
 1. `LocalPasswordPolicy.check(newPassword)`. A violation answers `{ status: 'rejected', violations }` and stores nothing.
 
-   The `authn.password.set` [action hooks](16-action-hooks.md) run around steps 2 to 5. A refusal hashes the password once, as a set does, stores nothing and answers `{ status: 'refused', code }`.
-2. The hash is written unconditionally.
-3. `SessionIssuer.revokeAll(id, { includeImpersonations: true })` ends every session.
-4. Unless `authn.local.reset.revokeTokens` is `false`, `TokenService.revokeAllFor(id, ctx, { actor })` revokes every API and agent token. With no `TokenService` registered there is nothing to revoke.
-5. It answers `{ status: 'set' }`.
+   The `authn.password.set` [action hooks](16-action-hooks.md) run around steps 2 to 6. A refusal hashes the password once, as a set does, stores nothing and answers `{ status: 'refused', code }`.
+2. When the process cannot end the sessions or tokens, it throws `InvalidOperation` and stores nothing. See [Sessions and tokens that cannot be ended](11-password-service.md#sessions-and-tokens-that-cannot-be-ended).
+3. The hash is written unconditionally.
+4. `SessionIssuer.revokeAll(id, { includeImpersonations: true })` ends every session.
+5. Unless `authn.local.reset.revokeTokens` is `false`, `TokenService.revokeAllFor(id, ctx, { actor })` revokes every API and agent token. Without `@spinajs/authn-token` or another `TokenService` there is nothing to revoke.
+6. It answers `{ status: 'set' }`.
+
+With `newIdentity: true`, as `@spinajs/users` passes it for an account it has just created, steps 2, 4 and 5 are skipped.
 
 `@spinajs/users` calls `set()` when it creates an account with a password, and [`authn:password`](10-cli-commands.md) calls it with the actor `CLI_ACTOR`, `{ type: 'system', id: 'cli' }`.
 

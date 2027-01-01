@@ -2,6 +2,7 @@ import { eventDigest, payloadHash } from '@spinajs/audit';
 import type { StoredAuditEvent } from '@spinajs/audit';
 import { instantFromDb } from '@spinajs/orm';
 import type { OrmDriver, SelectQueryBuilder } from '@spinajs/orm';
+import { asNonEmptyString } from '@spinajs/util';
 
 import { rowsOf, toStored } from '../rows.js';
 import type { AuditRow } from '../rows.js';
@@ -24,16 +25,14 @@ export interface AuditSeal {
 
 export const SEAL_PAGE_SIZE = 200;
 
-const text = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
-
 /** The `data_hash` a row of a trail table carries; undefined for a row stored without one. */
 export function storedHash(row: AuditRow): string | undefined {
-  return text(row.data_hash);
+  return asNonEmptyString(row.data_hash);
 }
 
 /** What a seal takes of one row. A row written by something other than storedColumns carries no data_hash: it is sealed with the hash of the payload it holds. */
 export function rowDigest(row: AuditRow, stored: StoredAuditEvent = toStored(row)): string {
-  return eventDigest({ ...stored, source: text(row.source) }, storedHash(row) ?? payloadHash(stored.data));
+  return eventDigest({ ...stored, source: asNonEmptyString(row.source) }, storedHash(row) ?? payloadHash(stored.data));
 }
 
 function toSeal(row: AuditRow): AuditSeal {
@@ -42,10 +41,10 @@ function toSeal(row: AuditRow): AuditSeal {
     fromSeq: Number(row.from_seq),
     toSeq: Number(row.to_seq),
     count: Number(row.event_count),
-    eventsHash: text(row.events_hash) ?? '',
-    hash: text(row.hash) ?? '',
-    previousHash: text(row.previous_hash) ?? null,
-    keyId: text(row.key_id),
+    eventsHash: asNonEmptyString(row.events_hash) ?? '',
+    hash: asNonEmptyString(row.hash) ?? '',
+    previousHash: asNonEmptyString(row.previous_hash) ?? null,
+    keyId: asNonEmptyString(row.key_id),
     // Compared in JavaScript, never in SQL; an unreadable time is an invalid date, which retention treats as too young.
     sealedAt: instantFromDb(row.sealed_at)?.toJSDate() ?? new Date(Number.NaN),
     pruned: row.pruned_at !== null && row.pruned_at !== undefined,

@@ -29,6 +29,8 @@ The middleware learns the server's state from the `http.server.listening` and `h
 | `http.maintenance.allow` | `string[]` | `[]` | paths starting with `/` | Path prefixes answered as usual. Include `http.controllers.route.prefix`. |
 | `http.maintenance.message` | `string` | `'The service is down for maintenance, try again later'` | non-empty | The error message of the maintenance 503. |
 
+The section's type is `IMaintenanceConfiguration`.
+
 ```ts
 export default {
   http: {

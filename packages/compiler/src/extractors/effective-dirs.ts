@@ -2,7 +2,7 @@ import { ts } from '@spinajs/compiler-api';
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { matchesMigrationGlob, matchesScanGlob, type Diagnostic, type MountedBy, type NotExported, type ScanFile, type SourceRef } from '@spinajs/manifest';
-import { compareCodeUnits } from '../sort.js';
+import { compareStrings } from '@spinajs/util';
 import { DIR_SECTIONS, type DirSection } from './declared-dirs.js';
 import { EmittedModules } from './emitted-modules.js';
 
@@ -142,7 +142,7 @@ export function discoveredBy({ effectiveDirs, defaultDirs = {}, requireAppDirs, 
       const sourceDirs = effectiveDirs[key]?.length ? mapped(key) : (defaultDirs[key] ?? []).flatMap((d) => sourceDirsOf(d, layout));
       const scanned = sources.files.filter((f) => inSectionGlob(section, builtName(f.fileName)) && sourceDirs.some((d) => below(d, resolve(f.fileName)) !== undefined));
       const reached = reachedBy(section, scanned);
-      const searched = [...new Set(sourceDirs.map((d) => shown(d, layout.root)))].sort(compareCodeUnits).join(', ');
+      const searched = [...new Set(sourceDirs.map((d) => shown(d, layout.root)))].sort(compareStrings).join(', ');
       const verb = READ_FROM_EXPORTS.has(section) ? 'exports' : 'imports';
       const missing = searched ? `no file under ${searched} (system.dirs.${key}) ${verb} it` : `system.dirs.${key} names no source folder of this app`;
 

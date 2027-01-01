@@ -187,3 +187,22 @@ function writeStable(value: unknown, key: string, path: Set<object>): string | u
     path.delete(v);
   }
 }
+
+/** `JSON.stringify` that answers `undefined` instead of throwing ( a cycle, a BigInt ); also `undefined` for a value JSON has no form for. */
+export function tryStringify(v: unknown): string | undefined {
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A key as one JSON Pointer reference token ( RFC 6901 ): `~` becomes `~0`, `/` becomes `~1`. */
+export function escapeJsonPointer(segment: string | number): string {
+  return String(segment).replace(/~/g, '~0').replace(/\//g, '~1');
+}
+
+/** A JSON Pointer reference token as the key it names ( RFC 6901 ): `~1` becomes `/`, then `~0` becomes `~`. */
+export function unescapeJsonPointer(segment: string): string {
+  return segment.replace(/~1/g, '/').replace(/~0/g, '~');
+}

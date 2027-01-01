@@ -14,8 +14,7 @@ Move slow work (a report, a PDF, an import) out of the request: the web process 
 - A `queue` ORM connection, or an alias that points `queue` at your database, with the queue migrations applied (`npx spinajs migrate-up`). See [Job tracking](../03-job-tracking.md#configuration).
 - A connection in `queue.connections`. Without one, the shipped default sends every message to `BlackHoleQueueClient`, which drops it.
 
-```ts
-// config/queue.ts
+```ts title="config/queue.ts"
 export default {
   db: { Aliases: { queue: 'main' } },
   queue: {
@@ -45,6 +44,7 @@ export default {
 
 ```ts sample
 import { Autoinject, DI, Injectable } from '@spinajs/di';
+import { Orm } from '@spinajs/orm';
 import { Job, JobModel, JobProgressCallback, JOB_TERMINAL_STATUSES, QueueJob, QueueService } from '@spinajs/queue';
 
 @Injectable()
@@ -78,6 +78,8 @@ export class MonthlyReportJob extends QueueJob {
 
 // worker process
 export async function startReportWorker() {
+  // before the queue service, so that the database closes after the last jobs
+  await DI.resolve(Orm);
   const queue = await DI.resolve(QueueService);
   await queue.consume(MonthlyReportJob);
 }
@@ -124,7 +126,7 @@ sequenceDiagram
   Web->>Db: JobModel.query().byJobId(jobId)
 ```
 
-- `emit()` never touches the database. It sets `JobId` (a UUID) and hands the message to the transport.
+- `emit()` writes no job row. It sets `JobId` (a UUID) and hands the message to the transport.
 - The worker builds a fresh `MonthlyReportJob` with `DI.resolve()`, copies the message onto it, and owns the row: `created`, `executing`, then `success`, `retrying` or `dead`.
 - Progress writes are throttled: a call with a `phase` or `message` is always saved, a bare percentage only after it rose by `queue.progress.minDelta` (5) or after `queue.progress.minInterval` (1000 ms).
 - A redelivery of a job that already finished is skipped (`queue.deduplicate`, on by default).
@@ -143,7 +145,7 @@ Full flow and the table schema: [Job tracking](../03-job-tracking.md). Emit and 
 
 - **A missing row is not an error.** The row appears only when a worker receives the job. Show "queued" until then.
 - **Emits vanish with the default config.** `queue.default` is `black-hole` until you configure a connection, and `emit()` still resolves.
-- **The static `emit(values, options)` needs a full `IMessageOptions` as `options`.** Put single options such as `ScheduleDelay` or `RetryCount` into `values`.
+- **`RetryCount` goes into `values`.** The second argument of `emit(values, options)` takes only persistence, priority and scheduling (`IMessageOptions`).
 - **`Result` is stored as JSON.** Return a file path or an id, not a buffer or a large document.
 - **Do not retry inside `execute()`.** Throw instead: the failed attempt is recorded and the transport retries with backoff; see [Retry failed jobs](03-retry-and-dead-letter.md).
 

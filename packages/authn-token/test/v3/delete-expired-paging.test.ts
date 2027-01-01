@@ -35,7 +35,7 @@ describe('DbTokenService.deleteExpired paging', function () {
   });
 
   beforeEach(async () => {
-    await v3Connection().del().from(TABLE);
+    await v3Connection().del().from(TABLE).where(true);
   });
 
   afterEach(() => {

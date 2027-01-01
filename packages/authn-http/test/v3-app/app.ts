@@ -163,7 +163,7 @@ export function useFakes(fakes: AppFakes = shared): void {
 /** A named factory (registries look services up by the registration's name) answering with the current fake. */
 export function bind(base: Class<unknown> | (abstract new (...args: never[]) => unknown), name: string, value: () => unknown): void {
   const factory = { [name]: () => value() }[name];
-  DI.register(factory).as(base as Class<unknown>);
+  DI.register(factory).as(base);
 }
 
 let wired = false;
@@ -256,7 +256,7 @@ export async function releaseHttpServer(): Promise<void> {
   await DI.get(HttpServer)?.stop();
   DI.uncache(HttpServer);
   DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type as Class<BaseController>);
+  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type);
   DI.uncache(BaseController);
 }
 

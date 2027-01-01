@@ -1,6 +1,7 @@
 import { GLOBAL } from '@spinajs/authz';
 import { AUTHZ_POLICY_TABLE, DB_POLICY_STORE_NAME } from '@spinajs/authz-abac';
 import { instantFromDb } from '@spinajs/orm';
+import { isPlainObject } from '@spinajs/util';
 
 const JSON_COLUMNS = ['permissions', 'resource_types', 'principal_types', 'actor_types', 'condition', 'fields'] as const;
 
@@ -8,8 +9,6 @@ type Row = Readonly<Record<string, unknown>>;
 
 /** The policy `recordToPolicy` gives for the same row, or why the image holds none. */
 export type PolicyOfRow = { readonly policy: Readonly<Record<string, unknown>> } | { readonly unreadable: string };
-
-const isRow = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function parsed(text: string): { readonly value: unknown } | undefined {
   try {
@@ -51,7 +50,7 @@ const optional = (key: string, v: unknown): Record<string, unknown> => (v === un
 
 /** A row image of `authz_policy` as the policy `loadPolicy` checks: the rules of `recordToPolicy`, over raw column values. */
 export function policyOfRow(image: unknown): PolicyOfRow {
-  if (!isRow(image)) return { unreadable: `${AUTHZ_POLICY_TABLE}: a row image is not an object` };
+  if (!isPlainObject(image)) return { unreadable: `${AUTHZ_POLICY_TABLE}: a row image is not an object` };
   const json: Record<string, unknown> = {};
   for (const column of JSON_COLUMNS) {
     const v = jsonOf(image, column);

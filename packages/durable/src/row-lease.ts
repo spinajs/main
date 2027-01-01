@@ -1,4 +1,4 @@
-import type { IUpdateResult, IWhereBuilder, OrmDriver } from '@spinajs/orm';
+import { rowsAffected, type IWhereBuilder, type OrmDriver } from '@spinajs/orm';
 
 export interface RowLeaseColumns {
   owner: string;
@@ -12,8 +12,6 @@ export interface RowLeaseTarget {
 }
 
 const DEFAULT_COLUMNS: RowLeaseColumns = { owner: 'ClaimedBy', until: 'ClaimedUntil', epoch: 'ClaimEpoch' };
-
-const affected = (r: unknown) => (r as IUpdateResult | undefined)?.RowsAffected ?? 0;
 
 function whereEquals(builder: IWhereBuilder<unknown>, conditions: Record<string, unknown>): void {
   for (const [column, value] of Object.entries(conditions)) {
@@ -57,10 +55,8 @@ export class RowLease {
       .where(function (this: IWhereBuilder<unknown>) {
         whereEquals(this, { ...extraWhere, ...target.key, [c.epoch]: observed });
       })
-      .where(function (this: IWhereBuilder<unknown>) {
-        this.whereNull(c.owner).orWhere(c.until, '<', now);
-      });
-    return affected(r) === 1 ? { epoch: observed + 1 } : null;
+      .where(this.free(now));
+    return rowsAffected(r) === 1 ? { epoch: observed + 1 } : null;
   }
 
   public async renew(target: RowLeaseTarget, owner: string, epoch: number, ttlMs: number, now: number): Promise<boolean> {
@@ -69,7 +65,7 @@ export class RowLease {
       .in(target.table)
       .update({ [this.columns.until]: now + ttlMs })
       .where(this.fenced(target, owner, epoch));
-    return affected(r) === 1;
+    return rowsAffected(r) === 1;
   }
 
   /** Clears the owner and the expiry; the epoch is kept, so the next claim still moves past it. */
@@ -79,7 +75,15 @@ export class RowLease {
       .in(target.table)
       .update({ [this.columns.owner]: null, [this.columns.until]: null })
       .where(this.fenced(target, owner, epoch));
-    return affected(r) === 1;
+    return rowsAffected(r) === 1;
+  }
+
+  /** The condition a claim puts on the row: no owner, or a lease that has ended. For a scan that looks for rows to claim. */
+  public free(now: number): (this: IWhereBuilder<unknown>) => void {
+    const { owner, until } = this.columns;
+    return function () {
+      this.whereNull(owner).orWhere(until, '<', now);
+    };
   }
 
   /** Equality conditions for a write that must commit only while `owner` holds `epoch`. */

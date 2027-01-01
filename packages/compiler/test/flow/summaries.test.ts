@@ -2,12 +2,12 @@ import { expect } from 'chai';
 import ts from 'typescript';
 import { createMarkerReader, readPluginList } from '@spinajs/compiler-api';
 import { CallGraph } from '../../src/flow/call-graph.js';
-import { createProgramFromTsconfig } from '../../src/program.js';
+import { fixtureProgram } from '../helpers/fixture-programs.js';
 import { summarize } from '../../src/flow/summaries.js';
 import type { FunctionLike } from '../../src/flow/call-graph.js';
 
 describe('flow: summarize', () => {
-  const loaded = createProgramFromTsconfig('test/fixtures/authz-flow/tsconfig.json');
+  const loaded = fixtureProgram('authz-flow');
   const markers = createMarkerReader(loaded.checker, readPluginList('test/fixtures/authz-flow'));
   const graph = new CallGraph(loaded.program, loaded.sourceFiles);
 

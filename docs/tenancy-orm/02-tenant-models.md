@@ -27,7 +27,7 @@ share one table and a tenant column tells the rows apart.
    (`TenantRequired` otherwise); other
    statements get no tenant predicate, but an update that writes the tenant column, or sets a key that is no declared
    column of the model, still throws `InvalidOperation`.
-9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert.
+9. Before the ORM converts a model instance for an insert (`create()`, `getOrCreate()`, `new Model().insert()`, `Model.insert(instance)`, `save()`), `TenantInsertHook`, a `ModelHook` of `@spinajs/orm` with `order = -100`, applies step 7 and 8 to the instance: in a tenant scope it sets an empty tenant column to the tenant and throws `TenantMismatch` for another tenant's id; with no scope it throws `TenantRequired`; in the all-tenants scope the instance must name its tenant. The middleware then checks the statement as for any insert. `getOrCreate(null, data)` looks the row up before that: when the unique key of the model includes the tenant column, `data` has to name the tenant, also inside a tenant scope, or the call throws `InvalidArgument`. On MySQL a tenant column that is part of the primary key is not reported as missing: always pass it.
 10. `TenantJoinMiddleware` (a `QueryMiddleware`, `order = 80`, registered with `when: forQueries({ methods: [SELECT] })`)
    is asked for every table a select joins, each time its SQL is built. For a tenant table, joined through its tenant
    model or by its name, it adds
@@ -60,7 +60,7 @@ confines them first, and the second pass adds nothing.
 - A sub-query that ran on its own before it was attached, is used twice, or is cloned after it was confined gets the
   condition once: a builder whose conditions already end in the `AND <column> = '<tenant>'` this middleware added for
   the current tenant is not confined again; the same condition written by the caller is not taken for it. A query that is attached cannot run on its own
-  ([Query builder](../orm/05-query-builder.md#important-behaviour)).
+  ([Filtering](../orm/28-filtering.md#important-behaviour)).
 - On a connection with tenant settings a sub-query counts as a statement of the transaction: one in another scope than
   the statement around it throws `TenantSwitchDenied` inside a transaction.
 
@@ -164,7 +164,8 @@ already confined.
 
 `TenantModels` tells which models are tenant models, for tooling and other packages. It is a singleton registered in
 the root container, so `DI.resolve(TenantModels)` and the container of a query (`query.Container.resolve(TenantModels)`)
-return the same instance. A child container created with `isolateSingletons: true` builds an instance of its own.
+return the same instance. A child container created with `isolateSingletons: true` builds an instance of its own,
+which reads the Orm of that container and refuses a declared class which that Orm does not list.
 
 | Member | Returns |
 | --- | --- |
@@ -176,8 +177,8 @@ return the same instance. A child container created with `isolateSingletons: tru
 | `all()` | One entry per ORM model that is or descends from a tenant model and has its own table; throws as `of()` does |
 | `rlsModels()` | The model classes of `all()` whose tables carry [row level security](06-row-level-security.md) |
 
-`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm, and throw
-`InvalidOperation` when a declared class maps a table and is [not a model of the Orm](#decorators); `has()`, `of()` and
+`Any`, `ofTable()`, `all()` and `rlsModels()` read the models of the Orm, indexed once per Orm and again when a class was
+declared since, and throw `InvalidOperation` when a declared class maps a table and is [not a model of the Orm](#decorators); `has()`, `of()` and
 `isolationOf()` answer for any class. The `tenancy.orm` defaults are read from the application's `Configuration` on
 every call, so use the service once the Configuration is resolved. To change the answers in tests, register a subclass
 in its place before it is first resolved: `DI.register(MyTenantModels).as(TenantModels)`.
@@ -206,7 +207,7 @@ runs inside a tenant on a connection of that tenant. The rules below are for row
 | an update that writes or increments the tenant column. On a model: any key that is no declared column of the model is refused too. Without a model: the tenant column in another letter case, with accents, characters a collation may ignore or surrounding spaces | `InvalidOperation`, in every scope, also when the update does not go through the model |
 | an update with no condition | `InvalidOperation` inside a tenant; write `.where(true)` to update every row of the tenant |
 | an insert or update of a tenant table that sets a foreign key to a tenant model (declared by a `@BelongsTo` on the written model or a `@HasMany` on the target) to a value that names no row of the written row's tenant: a row of another tenant, or no row at all (`InvoiceTag.insert({ tag_id: <a tag of t2> })` inside `t1`) | `TenantMismatch`, in every scope, with or without a model, through `update(data)` too. In the all-tenants scope the tenant is the inserted row's, or for an update that of each row it changes. `NULL` is not checked. A raw SQL value for such a key, and an `increment()` of it, are refused with `InvalidOperation` |
-| `@Tenant({ isolation: 'schema' })` | `NotSupported`: schema placements are not available yet |
+| `@Tenant({ isolation: 'schema' })` on a connection that cannot serve [schema mode](05-schema-mode.md#which-connections-serve-schema-mode): MySQL, MSSQL, SQLite, or PGlite without `Options.Shared` | `NotSupported` (`TEN006`) |
 | a statement marked with `query.Context.unconfined`: the reads of an audit trail that answer a state from every scope's events (orm-history's `asOf`, `latest`, `latestBefore` and its coverage, replay-orm's history reads, a trail read with `allScopes: true`) | `NotSupported` inside a tenant, also with no tenant model registered and for such a select embedded in another statement: those reads need the rows of every tenant; allowed with no scope and inside `runAcrossTenants(reason)` |
 
 `archive()` writes `@Archived` and the instance's pending changes (every column for an instance never loaded or saved); call it inside the row's tenant.
@@ -383,8 +384,11 @@ collation treats as the tenant column is not caught there.
 - A builder executes once: awaiting it again returns the first result, in whatever scope, with no query and no
   middleware.
 - A model instance gets the tenant column set before the ORM converts it, so it holds the tenant id after the insert and reads clean. A plain object (`Model.insert({...})`) gets the column from the middleware and is not changed.
-- `relation.update()` and `relation.sync()` of a one-to-many list write their changed members as upserts, so on a tenant
-  target model they throw `NotSupported` inside a tenant. A many-to-many list inserts an unsaved member the same way.
+- `relation.update()` and `relation.sync()` of a one-to-many list write a new member that carries a key value as an
+  upsert, so on a tenant target model they throw `NotSupported` for it inside a tenant. A new member without a key is a
+  plain insert and a changed loaded one an update; both are written. A many-to-many list writes every new
+  member as a plain insert, unless its key names a stored row: that row is only linked. Inside a tenant this lookup sees
+  the rows of that tenant; a member whose key is not among them is inserted, and the insert fails when the key is taken.
 - A many-to-many list's `update()` and `sync()` write the link of a saved member as a plain insert on the junction
   model, so a tenant junction model gets the tenant column from the middleware: inside a tenant the link is written for
   that tenant, also when the member is linked only in another tenant (that tenant's row is left as it is). Junction data
@@ -403,7 +407,7 @@ collation treats as the tenant column is not caught there.
     by text (`COLLATE NOCASE`, trailing spaces) is refused the same way, unless the statement writes one tenant and the
     row is of that tenant.
   - The update half carries `whenSame(<tenant column>)`: the driver applies it only to a row of the written row's
-    tenant (see [onDuplicate](../orm/05-query-builder.md#guarded-upserts)). A row of another tenant written after that
+    tenant (see [onDuplicate](../orm/29-insert-update-and-delete.md#guarded-upserts)). A row of another tenant written after that
     select keeps every column; the upsert then changes nothing for that row and reports no error. The tenant column
     itself is never updated.
   - On MySQL an `onDuplicate()` without columns conflicts on any unique key, so no select is made and a conflict with

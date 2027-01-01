@@ -19,17 +19,17 @@ Point a named `fs` provider at one drive: a SharePoint document library shared b
 
 1. Keep the three credentials outside the config file. Read them from the environment, one variable each:
 
-```sh
+```dotenv
 ONEDRIVE_TENANT_ID=<tenant-id>
 ONEDRIVE_CLIENT_ID=<application-client-id>
 ONEDRIVE_CLIENT_SECRET=<client-secret-value>
 SHAREPOINT_DRIVE_ID=<drive-id>
 ```
 
-2. Subclass `fsOneDrive`. The base class builds the credential and the Graph client but requests no token at boot, so a wrong secret shows up only on the first Graph call. The subclass makes that call in `resolve()`: it fetches the drive itself. It also adds a `user` key, so one class serves a library (`drive`) and a user's OneDrive (`user`).
+2. Subclass `fsOneDrive`. The base class builds the credential and the Graph client but requests no token at boot, so a wrong secret shows up only on the first Graph call. The subclass makes that call in `resolve()`: it fetches the drive itself. It also adds a `user` key, declared with `@OptionsSchema()`, so one class serves a library (`drive`) and a user's OneDrive (`user`).
 
 ```ts sample
-import { InvalidConfiguration } from '@spinajs/configuration';
+import { InvalidConfiguration, OptionsSchema } from '@spinajs/configuration';
 import { Injectable, PerInstanceCheck } from '@spinajs/di';
 import { fsOneDrive, IOnedriveConfig } from '@spinajs/fs-onedrive';
 
@@ -40,6 +40,7 @@ export interface IDriveConfig extends IOnedriveConfig {
 
 @Injectable('fs')
 @PerInstanceCheck()
+@OptionsSchema({ type: 'object', properties: { user: { type: 'string' } } })
 export class fsGraphDrive extends fsOneDrive {
   constructor(public Options: IDriveConfig) {
     super(Options);
@@ -53,7 +54,7 @@ export class fsGraphDrive extends fsOneDrive {
     }
 
     const drive: { id: string; driveType: string } = await this.Client.api(this.driveRoot()).select('id,driveType').get();
-    this.Logger.info(`OneDrive provider ${this.Name} connected to ${drive.driveType} drive ${drive.id}`);
+    this.Logger.info({ provider: this.Name, type: drive.driveType, drive: drive.id }, 'OneDrive provider ${provider} connected to ${type} drive ${drive}');
   }
 
   protected driveRoot(): string {
@@ -113,8 +114,8 @@ export async function listContracts(): Promise<string[]> {
 ## How it works
 
 1. `fsService.resolve()` reads `fs.providers` and finds the class whose name equals `service` (`'fsGraphDrive'`) among the types registered under `fs`.
-2. `DI.resolve(fsGraphDrive, [entry])` creates one instance per `name` (`@PerInstanceCheck()`) and stores the entry in `Options`.
-3. `fsOneDrive.resolve()` creates a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret` (an empty one throws here) and a Graph `Client` whose auth provider asks the credential for a token on every request.
+2. The entry is checked against the options schemas of `fsOneDrive` and `fsGraphDrive`: an empty `tenantId`, `clientId` or `clientSecret` throws `InvalidConfiguration` here. `DI.resolve(fsGraphDrive, [options])` then creates one instance per `name` (`@PerInstanceCheck()`) and stores the checked copy in `Options`.
+3. `fsOneDrive.resolve()` creates a `ClientSecretCredential` from `tenantId`, `clientId` and `clientSecret` and a Graph `Client` whose auth provider asks the credential for a token on every request.
 4. The subclass then calls `GET /drives/{drive}` or `GET /users/{user}/drive`. That first request fetches the token, so a wrong tenant, client id or secret fails here, and so do a missing permission and an unknown drive or user.
 5. `fsService.resolve()` awaits each provider in turn, so the error stops the boot.
 
@@ -125,7 +126,7 @@ The configuration keys, the boot flow and the members a subclass can use are in 
 - **Do not block the boot on Graph.** Catch the error in `resolve()` and log it with `this.Logger.error(...)`. The app starts while Graph is down, and the first file call fails instead.
 - **A national cloud.** The config section `fs.onedrive` (`aad_endpoint`, `graph_endpoint`) moves the sign-in host and the Graph host of every OneDrive provider in the app, but the token scope stays `https://graph.microsoft.com/.default` until your subclass redeclares `GRAPH_SCOPE`: see [Change the Graph cloud or token](../02-extending-the-provider.md#change-the-graph-cloud-or-token), which also shows how providers of one app use different clouds.
 - **Secrets from a vault.** Instead of environment variables, resolve `clientSecret` through a configuration protocol: see [Keep secrets out of config files](../../configuration/recipes/03-keep-secrets-out-of-files.md).
-- **Log Graph traffic.** `debug: true` on an entry turns on `debugLogging` of the Graph client for that provider.
+- **Log Graph traffic.** `debug: true` on an entry logs the URL of every Graph request of that provider to the `fs-onedrive` logger at `debug`. The URLs hold file names.
 
 ## Pitfalls
 

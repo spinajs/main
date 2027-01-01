@@ -1,3 +1,4 @@
+import { isPlainObject } from '@spinajs/util';
 import { AuthzConfigError } from '@spinajs/authz';
 import type { AuthorizationModel, ModelListPlan, PermissionDef, Principal, ResourceType } from '@spinajs/authz';
 import { PlanTermCompiler, RlsPlanSource, RlsSubjectKeys } from '@spinajs/authz-orm/plan';
@@ -56,8 +57,6 @@ export function rebacRlsExpr(schema: NamespaceSchema, t: ResourceType, name: str
   return named(t, name, budget);
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 function refuse(path: string, what: string): never {
   throw new AuthzConfigError(`${REBAC_RLS_PLAN_OP}: ${path} ${what}`);
 }
@@ -68,7 +67,7 @@ function text(v: unknown, path: string): string {
 }
 
 function fields(v: unknown, keys: readonly string[], path: string): Record<string, unknown> {
-  if (!isRecord(v)) refuse(path, 'must be an object');
+  if (!isPlainObject(v)) refuse(path, 'must be an object');
   for (const k of Object.keys(v)) if (!keys.includes(k)) refuse(`${path}.${k}`, 'is not a known key');
   return v;
 }
@@ -87,7 +86,7 @@ function list(v: unknown, path: string): RebacRlsExpr[] {
 export function parseRebacRlsExpr(args: unknown, path = ''): RebacRlsExpr {
   const here = path === '' ? 'args' : path;
   const at = (key: string): string => (path === '' ? key : `${path}.${key}`);
-  if (!isRecord(args)) refuse(here, 'must be an object');
+  if (!isPlainObject(args)) refuse(here, 'must be an object');
   const entries = Object.entries(args);
   if (entries.length !== 1) refuse(here, 'must have exactly one of tuples, arrow, any, all');
   const [[kind, value]] = entries;

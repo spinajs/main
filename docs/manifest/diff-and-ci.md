@@ -17,9 +17,9 @@ spinajs manifest:diff base.manifest.json head.manifest.json --fail-on breaking -
 | `<base>`, `<head>` | required | Manifest files. Each is read and validated; a file that fails validation, or whose `manifestVersion` is not the supported one (2), makes the command throw |
 | `--format <format>` | `markdown` | `markdown` renders the report below; `json` prints the diff object |
 | `--fail-on <level>` | none | `breaking`: exit code 1 when the diff holds a breaking change. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration (see [Exit codes](#exit-codes)). Without it the exit code is `0` whatever the diff holds |
-| `-o, --out <path>` | stdout | Write the report to a file. The bin also logs to stdout, so a script that reads the report should always use `--out` |
+| `-o, --out <path>` | stdout | Write the report to a file; missing folders are created. The bin also logs to stdout, so a script that reads the report should always use `--out` |
 
-Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](README.md#the-apps-own-classes).
+Both manifests are cut down to what the runtime loads before they are compared (the same cut `generate:openapi` and `generate:client` make): an entry with `mountedBy` is left out. A route that only a registration serves, and that you move out of the scanned directories, therefore shows as a removed route. See [The app's own classes](05-the-apps-own-classes.md).
 
 ## Output
 
@@ -61,9 +61,28 @@ Result: **BREAKING** (5 breaking of 6 changes)
 
 This is the snapshot `packages/manifest/test/__snapshots__/breaking.md`, rendered from the `app-basic` fixture and an edited copy of it.
 
-The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
+The verdict line is one of `no changes`, `non-breaking (<n> changes)` or `**BREAKING** (<b> breaking of <n> changes)`. The sections appear in this order, and only when they have changes: `routes`, `permissions`, `authz`, `schemas`, `config`, `migrations`, `models`, `services`, `commands`, `socket`, `workflows`, `tenancy`, `cache`, `personalData`. The [`authz permissions`](#authz-permissions) table comes last. Rows are sorted by id, then by change kind, by code unit, so two runs over the same pair of manifests give the same text. A `|` in a detail is escaped.
 
-`--format json` prints `{ "base": "<hash>", "head": "<hash>", "changes": [...], "breaking": <boolean> }` with two-space indentation. A change is `{ "section", "kind", "id", "breaking", "detail"? }`; `kind` is `added`, `removed` or `changed`.
+Between the verdict and the hashes the report can hold three more lines:
+
+| Line | When |
+| --- | --- |
+| `Access: widened, or a widening could not be ruled out (see authz)` | A row of `authz` or of the permission table widens access, or that table is incomplete |
+| `Personal data: a declaration was removed or loosened (see personalData)` | A row of `personalData` widens |
+| `> **Warning:** base and head were built by different compilers ...` | The two manifests record a different `compilerVersion`, or only one records it |
+
+`--format json` prints the `ManifestDiff` object with two-space indentation:
+
+| Member | Content |
+| --- | --- |
+| `base`, `head` | The two hashes in full |
+| `changes` | `{ "section", "kind", "id", "breaking", "widening"?, "detail"? }` each; `kind` is `added`, `removed` or `changed` |
+| `breaking` | Whether anything in the diff is breaking |
+| `widening` | `true` when a change widens access or loosens personal-data protection, or that cannot be ruled out; absent otherwise |
+| `authz` | The rows, note and gap of the permission table; absent when both sides have the same policy IR, or neither has one |
+| `warnings` | The warnings above; absent when there are none |
+
+The same object comes from `diffManifest()` in a script ([Compare two manifests](03-tools-over-a-manifest.md#compare-two-manifests)).
 
 The hashes are each manifest's `hash` field, the value `hashManifest` computes and `spinajs build` prints. Once the pull request is deployed, `GET /telemetry/health` reports the hash of the manifest the app booted from in `manifest.hash`: it starts with the 12 characters after `->`, or equals `head` in JSON, when production runs what was reviewed. See [Check what runs](deploying.md#check-what-runs).
 
@@ -93,7 +112,7 @@ A parameter is identified by where it travels (query key, header, whole body), s
 
 ### Pagination
 
-A route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` carries `pagination` (see [`RouteEntry.pagination`](README.md#route-pagination)). A generated client pages through the route by it, so the routes section compares it too:
+A route that returns the `@spinajs/http` `Page<T>` or `CursorPage<T>` carries `pagination` (see [`RouteEntry.pagination`](07-recorded-facts.md#route-pagination)). A generated client pages through the route by it, so the routes section compares it too:
 
 | Change | Breaking | Detail |
 | --- | --- | --- |
@@ -147,7 +166,7 @@ Types are compared structurally through the schemas the build derived, following
 
 ### Permissions
 
-The `permissions` section compares what each route requires: its `@Access` permissions, those of its controller, and its policies.
+The `permissions` section compares what each route requires: its `@Access` permissions, those of its controller, and its policies. The permissions of one `@Access` are one requirement, because any of them is enough: `note:read OR note:write`.
 
 | Change | Breaking |
 | --- | --- |
@@ -163,6 +182,7 @@ A route that is served only by a registration (an entry with `mountedBy`) is com
 | --- | --- | --- |
 | `config` | A configuration module removed | A changed configuration schema is `config schema changed`, non-breaking |
 | `migrations` | A migration removed | A changed connection, environment or file is non-breaking |
+| `models` | A table or column removed; a column made NOT NULL; an explicit column family changed; a smaller length, precision or scale | A row is one table, `<connection>:<table>`, with the columns of every model on it. An added column, or one made nullable, is non-breaking |
 | `schemas` | never | Informational. A schema that changed shows as `schema changed`; the route or socket entry that uses it carries the verdict |
 | `services` | never | Registration, lifetime or `async` changed |
 | `commands` | never | CLI command options or arguments changed |
@@ -173,7 +193,7 @@ Socket changes are reported, not classified. Review them by hand.
 
 ### Tenancy
 
-The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy facts](README.md#tenancy-facts)). It also compares `tenancyDefaults`, the `tenancy.orm` values the build recorded. Its rows are for a reviewer; two of them can be breaking. A manifest without the section is compared as one whose entry points all have no scope, so turning tenancy on for every route shows each route as `tenancy changed from none to required`, and turning it off shows the reverse.
+The `tenancy` section compares the manifest `tenancy` sections (see [Tenancy facts](07-recorded-facts.md#tenancy-facts)). It also compares `tenancyDefaults`, the `tenancy.orm` values the build recorded. Its rows are for a reviewer; two of them can be breaking. A manifest without the section is compared as one whose entry points all have no scope, so turning tenancy on for every route shows each route as `tenancy changed from none to required`, and turning it off shows the reverse.
 
 | Row | Id | Breaking | Detail |
 | --- | --- | --- | --- |
@@ -191,14 +211,14 @@ An escape is matched by its file, its model and its reason, not by its line: mov
 
 ### Authz
 
-The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure: `(note:read AND note:write) OR (note:audit)`, an access policy's options object after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards. `isOpenAccess(groups)` of `@spinajs/manifest` applies the same reading to one entry point: it is open with no group, or with one group of open declarations alone; an empty group is ignored, as the route builder drops it.
+The `authz` section compares the manifest `authz` sections: entry-point access, access resources, `spinajs-authz-ignore` comments and the policy hash. An entry point is keyed `<kind> <id>` (`socket-command notes.add`). Its access is printed with its OR/AND structure. The permissions of one `@Access` or `@SocketAccess` are alternatives, `(note:read OR note:write)`; the policies of one group are all required, `(note:read AND OwnerPolicy)`; groups are alternatives again. An access policy's options object stands after its permissions (`(note:read {"allowAnonymous":true})`). `Public` and `AllowAnonymous` are open declarations, not guards. `isOpenAccess(groups)` of `@spinajs/manifest` applies the same reading to one entry point: it is open with no group, or with one group of open declarations alone; an empty group is ignored, as the route builder drops it.
 
 | Row | Breaking | Widening |
 | --- | --- | --- |
 | An unguarded entry point gets a guard, or anonymous callers stop reaching it | yes | no |
-| A guard removed, a requirement dropped or swapped (`note:admin` to `note:read`), an alternative added, a literal resource changed | no | yes |
+| A guard removed, a requirement dropped or swapped (`note:admin` to `note:read`), a permission added to an `@Access` or `@SocketAccess` list, another alternative added, a literal resource changed | no | yes |
 | Anonymous callers start reaching the entry point (`allowAnonymous: true`, `@AllowAnonymous`) | no | yes |
-| A requirement added, an alternative removed (whoever passes now passed before) | no | no |
+| A requirement added, a permission taken off a list, another alternative removed (whoever passes now passed before) | no | no |
 | An access resource removed: its lists stop being filtered | no | yes |
 | An access resource added, an ignore comment added or removed, the policy hash changed | no | no |
 
@@ -223,7 +243,7 @@ A row whose rating dropped (`always` to `never`) reads `narrowing (breaking for 
 
 ### Cache
 
-The `cache` section compares the `cacheModels` of the two manifests (see [Cache facts](README.md#cache-facts)) and the cache declarations of each route: the `CacheControl`, `NoStore` and `@ResponseCache` references of its controller and of the route itself, printed with their literal arguments (`?` when the build could not read them). Its rows are for a reviewer and are never breaking: a cache declaration changes where a client's answer comes from, not what it may send or receive.
+The `cache` section compares the `cacheModels` of the two manifests (see [Cache facts](07-recorded-facts.md#cache-facts)) and the cache declarations of each route: the `CacheControl`, `NoStore` and `@ResponseCache` references of its controller and of the route itself, printed with their literal arguments (`?` when the build could not read them). Its rows are for a reviewer and are never breaking: a cache declaration changes where a client's answer comes from, not what it may send or receive.
 
 | Row | Id | Breaking | Detail |
 | --- | --- | --- | --- |
@@ -237,7 +257,7 @@ A route that becomes `public` or `shared` deserves the reviewer's look: `spinajs
 
 ### Personal data
 
-The `personalData` section compares the personal-data declarations of `@spinajs/privacy` (see [Personal data](README.md#personal-data)). An entry is keyed `subject <model>` (a data subject), `model <model>` (`@PersonalData.Model`) or `column <model>.<column>`. No row is breaking: a declaration changes what export, erasure and retention reach, not what a client may send. A row that removes or loosens a declaration is a widening: it reads `(widening)` after its detail, the report gains the line `Personal data: a declaration was removed or loosened (see personalData)`, and `--fail-on widening` fails.
+The `personalData` section compares the personal-data declarations of `@spinajs/privacy` (see [Personal data](07-recorded-facts.md#personal-data)). An entry is keyed `subject <model>` (a data subject), `model <model>` (`@PersonalData.Model`) or `column <model>.<column>`. No row is breaking: a declaration changes what export, erasure and retention reach, not what a client may send. A row that removes or loosens a declaration is a widening: it reads `(widening)` after its detail, the report gains the line `Personal data: a declaration was removed or loosened (see personalData)`, and `--fail-on widening` fails.
 
 | Row | Id | Widening | Detail |
 | --- | --- | --- | --- |
@@ -249,6 +269,14 @@ The `personalData` section compares the personal-data declarations of `@spinajs/
 A changed row is a widening when `erase` goes from `delete` to `blank` (an absent `erase` is `blank`), when `retention` is removed or becomes longer, when `retentionFrom` changes (the diff cannot tell whether the new column starts the period later), or when `category` becomes `credential` (an Art. 15 export leaves such a column out). Retentions are compared in the grammar `@spinajs/privacy` reads: a number with `ms`, `s`, `m`, `h`, `d` or `w` (decimals allowed), or whole years `<n>y` of 365 days, so `90d` to `2160h` is no widening. Any other form, such as `P2Y`, cannot be compared and counts as a widening. An option the build could not read as a literal is absent from the manifest (`CMP001`), so it compares as not declared: an unreadable head retention counts as removed.
 
 A removed model also removes its declarations: each shows as a widening removal next to the model's own row in `models`.
+
+## Inherited routes and compiler upgrades
+
+`manifest:diff` (`diffManifest`) matches routes by `METHOD fullPath`. A route a controller inherits is an ordinary route of that controller, so a change in its base, such as a new required field in the body type the subclass binds, shows on the subclass's path, and a class `@Access` a subclass adds shows on each inherited route. A controller a subclass replaces with an unconditional `DI.register(Sub).as(Base)` is left out, as the runtime mounts only the subclass. The subclass is kept even when it lives outside `system.dirs`, because the runtime serves it in the slot of the base the manifest loads. This is a static guess that assumes the module holding the registration runs; if nothing imports that module, the base serves instead.
+
+A registration inside a `Bootstrapper`'s `bootstrap()`, any other function, a loop, a `try` or behind an `if` counts as conditional, since only a boot decides it: both controllers are kept, so on a path both serve `generate:openapi` fails with `duplicate operation` and `spinajs doctor` reports HTTP001. Register an override at module top level.
+
+The first diff after upgrading to a compiler that records inherited routes shows them as added, and the routes of a subclass without its own `@BasePath`, recorded before under its class name, as removed and added under the inherited path. When base and head record different `compilerVersion` values, or only one records it, the report carries a warning: under the result line in Markdown, in `warnings` in JSON. Rebuild the base manifest with the new compiler to compare like with like.
 
 ## Exit codes
 
@@ -365,4 +393,4 @@ Notes on the drift check:
 - [Command reference](../cli/08-command-reference.md): every option of `build`, `doctor`, `manifest:diff` and the generators.
 - [spinajs doctor](../compiler/doctor.md): the rules and formats behind the `doctor` step.
 - [Deploying a manifest-built app](deploying.md): the image build and the environment variables.
-- [What is new in 4.x](../whats-new-4.0.md#ci): the short form of the CI recipe.
+- [Tooling](../tooling.md#in-ci): a whole workflow file, with the tests.

@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { InvalidArgument } from '@spinajs/exceptions';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 import { DateTime } from 'luxon';
@@ -26,9 +24,6 @@ export function checkedMs(value: unknown, label: string): number {
   }
   return ms;
 }
-
-/** @internal Hex SHA-256 of the UTF-8 bytes. */
-export const sha256hex = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 
 /** @internal A string of at most `max` characters (code points), or `InvalidArgument`; never truncated. */
 export function checkedText(value: unknown, max: number, label: string, allowEmpty = false): string {

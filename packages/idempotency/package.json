@@ -29,16 +29,13 @@
   },
   "scripts": {
     "build": "npm run clean && npm run compile",
-    "compile": "tsc -b tsconfig.build.json",
-    "rimraf": "./node_modules/rimraf/bin.js",
-    "clean": "rimraf lib/ && rimraf tsconfig.tsbuildinfo",
+    "compile": "node ../../node_modules/typescript-7/lib/tsc.js -b tsconfig.build.json",
+    "clean": "rimraf lib/",
     "pretest": "npm run compile",
     "test": "ts-mocha -p tsconfig.json --exit \"test/**/*.test.ts\"",
     "coverage": "c8 npm run test",
     "format": "prettier --write \"src/**/*.ts\"",
-    "lint": "cd ../.. && npm run lint -- packages/idempotency",
-    "preversion": "npm run lint",
-    "version": "npm run format && git add -A src"
+    "lint": "cd ../.. && npm run lint -- packages/idempotency"
   },
   "files": [
     "lib/**/*"
@@ -65,7 +62,8 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
-    "@spinajs/principal": "3.0.23"
+    "@spinajs/principal": "3.0.23",
+    "@spinajs/util": "3.0.23"
   },
   "peerDependencies": {
     "mocha": ">=10"
@@ -79,7 +77,8 @@
     "@spinajs/orm-mysql": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",
-    "@spinajs/testing": "3.0.23"
+    "@spinajs/testing": "3.0.23",
+    "mocha": "^10.2.0"
   },
   "spinajs": {
     "manifest": "lib/manifest.fragment.json"

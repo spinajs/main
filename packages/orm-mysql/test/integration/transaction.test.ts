@@ -15,6 +15,7 @@
  * that pooled connections come back.
  */
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
@@ -24,7 +25,6 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import '@spinajs/log';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import _ from 'lodash';
 import 'mocha';
 
 import { MySqlOrmDriver } from '../../src/index.js';
@@ -52,35 +52,29 @@ export class IntegrationConf extends FrameworkConfiguration {
     this.Sources = [];
   }
 
-  public async resolve(): Promise<void> {
-    await super.resolve();
-
-    _.mergeWith(
-      this.Config,
-      {
-        logger: {
-          targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-          rules: [{ name: '*', level: 'error', target: 'Empty' }],
-        },
-        db: {
-          Migration: { Startup: false },
-          Connections: [
-            {
-              Driver: 'orm-driver-mysql',
-              Name: 'mysql',
-              Host: HOST,
-              Port: PORT,
-              User: USER,
-              Password: PASSWORD,
-              Database: DATABASE,
-              Pool: { Max: POOL_LIMIT },
-              Migration: { Table: 'orm_migrations_integration' },
-            },
-          ],
-        },
+  protected onLoad(): IConfigLike {
+    return {
+      logger: {
+        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
+        rules: [{ name: '*', level: 'error', target: 'Empty' }],
       },
-      (target: any, source: any) => (_.isArray(target) ? target.concat(source) : undefined),
-    );
+      db: {
+        Migration: { Startup: false },
+        Connections: [
+          {
+            Driver: 'orm-driver-mysql',
+            Name: 'mysql',
+            Host: HOST,
+            Port: PORT,
+            User: USER,
+            Password: PASSWORD,
+            Database: DATABASE,
+            Pool: { Max: POOL_LIMIT },
+            Migration: { Table: 'orm_migrations_integration' },
+          },
+        ],
+      },
+    };
   }
 }
 

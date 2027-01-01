@@ -1,11 +1,11 @@
 import { Ajv, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
-import { Autoinject, Container, Injectable, type IContainer } from '@spinajs/di';
-import { addKeywordPluginsOnUse, effectiveManifestOf } from '@spinajs/configuration';
+import { addKeywordPluginsOnUse } from '@spinajs/configuration';
 import type { Manifest } from '@spinajs/manifest';
+import { isPlainObject, unescapeJsonPointer } from '@spinajs/util';
 import { ValidationFailed, type IValidationError } from './exceptions/index.js';
 import { addSpinajsFormats } from './formats.js';
-import { SchemaSource, type ISchema, type ISchemaObject } from './types.js';
+import type { ISchemaObject } from './types.js';
 import { addSafeKeywords, dropNonFiniteDuplicates, isTooDeep, nonFiniteErrors, TOO_DEEP_ERROR } from './keywords.js';
 
 type Json = Record<string, unknown>;
@@ -13,17 +13,16 @@ type Json = Record<string, unknown>;
 /** Manifest ids are relative ('spinajs/pkg/Name'); Ajv would resolve a relative $ref against the $id of the schema holding it. */
 const BASE = 'https://manifest.spinajs.invalid/';
 
-/** The key a manifest schema is registered under, in `DataValidator` and in the manifest validators. */
+/** The absolute `$id` that {@link prepareManifestSchemas} gives a manifest schema. */
 export const manifestSchemaKey = (id: string): string => `${BASE}${id}`;
 const manifestId = (key: string): string => (key.startsWith(BASE) ? key.slice(BASE.length) : key);
 
 // Keys of these hold schemas by name, so a property called `x-foo` or `$ref` is data, not a keyword.
 const NAMED_SCHEMAS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
 
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isPartial = (schema: unknown): boolean => isObject(schema) && schema['x-explicit'] === 'partial';
+const isPartial = (schema: unknown): boolean => isPlainObject(schema) && schema['x-explicit'] === 'partial';
 // An `allOf` node with its own `additionalProperties: false` accepts only its own `properties`, as a prepared intersection does.
-const isClosedObject = (schema: Json): boolean => schema.additionalProperties === false && isObject(schema.properties) && !schema.anyOf && !schema.oneOf;
+const isClosedObject = (schema: Json): boolean => schema.additionalProperties === false && isPlainObject(schema.properties) && !schema.anyOf && !schema.oneOf;
 
 function opened(schema: Json): Json {
   const copy = { ...schema };
@@ -32,14 +31,6 @@ function opened(schema: Json): Json {
   return copy;
 }
 
-/**
- * Turns manifest schemas into what Ajv validates requests with:
- * - `x-*` keywords are dropped and `$ref`s to manifest ids made absolute;
- * - an `x-explicit: 'partial'` schema accepts anything: the analyzer could not read the explicit `@Schema`, and the
- *   runtime one, which validates that class on its own, may accept more than the class shape;
- * - the compiler derives `A & B` as an `allOf` of two closed objects, which no input satisfies. Each closed member is
- *   opened and the intersection closed over the union of their property names; with an open member it stays open.
- */
 const PROTO = '__proto__';
 
 /**
@@ -55,17 +46,25 @@ export class UnenforceableSchema extends Error {
 
 const namesProto = (list: unknown): boolean => Array.isArray(list) && list.includes(PROTO);
 // A JSON pointer segment unescapes `~1` and `~0`; `/a~1__proto__` names `a/__proto__`, not `__proto__`.
-const pointsAtProto = (pointer: unknown): boolean => typeof pointer === 'string' && pointer.split('/').some((segment) => segment.replace(/~1/g, '/').replace(/~0/g, '~') === PROTO);
+const pointsAtProto = (pointer: unknown): boolean => typeof pointer === 'string' && pointer.split('/').some((segment) => unescapeJsonPointer(segment) === PROTO);
 
 const declaresProto = (schema: Json): boolean =>
-  (isObject(schema.properties) && Object.hasOwn(schema.properties, PROTO)) ||
+  (isPlainObject(schema.properties) && Object.hasOwn(schema.properties, PROTO)) ||
   namesProto(schema.required) ||
-  (isObject(schema.dependencies) && (Object.hasOwn(schema.dependencies, PROTO) || Object.values(schema.dependencies).some(namesProto))) ||
+  (isPlainObject(schema.dependencies) && (Object.hasOwn(schema.dependencies, PROTO) || Object.values(schema.dependencies).some(namesProto))) ||
   namesProto(schema.anyRequired) ||
   namesProto(schema.oneRequired) ||
   namesProto(schema.prohibited) ||
   (Array.isArray(schema.deepRequired) && schema.deepRequired.some(pointsAtProto));
 
+/**
+ * Turns manifest schemas into what Ajv validates requests with:
+ * - `x-*` keywords are dropped and `$ref`s to manifest ids made absolute;
+ * - an `x-explicit: 'partial'` schema accepts anything: the analyzer could not read the explicit `@Schema`, and the
+ *   runtime one, which validates that class on its own, may accept more than the class shape;
+ * - the compiler derives `A & B` as an `allOf` of two closed objects, which no input satisfies. Each closed member is
+ *   opened and the intersection closed over the union of their property names; with an open member it stays open.
+ */
 class ManifestSchemaPreparer {
   protected prepared = new Map<string, Json>();
   protected inProgress = new Set<string>();
@@ -95,7 +94,7 @@ class ManifestSchemaPreparer {
 
   protected prepare(value: unknown, named = false): unknown {
     if (Array.isArray(value)) return value.map((item) => this.prepare(item));
-    if (!isObject(value)) return value;
+    if (!isPlainObject(value)) return value;
 
     const copy: Json = {};
     for (const [key, child] of Object.entries(value)) {
@@ -113,7 +112,7 @@ class ManifestSchemaPreparer {
 
   /** What an `allOf` member validates against: the schema it references, or itself. */
   protected target(member: unknown): Json | undefined {
-    if (!isObject(member)) return undefined;
+    if (!isPlainObject(member)) return undefined;
     if (typeof member.$ref !== 'string' || Object.keys(member).length !== 1) return member;
 
     const id = manifestId(member.$ref);
@@ -138,7 +137,7 @@ class ManifestSchemaPreparer {
     if (!allClosed) {
       return { ...node, allOf };
     }
-    const properties = { ...(isObject(node.properties) ? node.properties : {}), ...Object.fromEntries([...names].map((name) => [name, true])) };
+    const properties = { ...(isPlainObject(node.properties) ? node.properties : {}), ...Object.fromEntries([...names].map((name) => [name, true])) };
     return { ...node, allOf, properties, additionalProperties: false };
   }
 }
@@ -146,7 +145,7 @@ class ManifestSchemaPreparer {
 /** Whether `schema`, or a subschema of it, declares a property named `__proto__`. */
 function containsProto(value: unknown, named = false): boolean {
   if (Array.isArray(value)) return value.some((item) => containsProto(item));
-  if (!isObject(value)) return false;
+  if (!isPlainObject(value)) return false;
   if (!named && declaresProto(value)) return true;
   return Object.entries(value).some(([key, child]) => (named || !key.startsWith('x-')) && containsProto(child, !named && NAMED_SCHEMAS.has(key)));
 }
@@ -180,9 +179,6 @@ export interface ManifestValidationOptions {
 
 /** Throws `ValidationFailed` for invalid data; may coerce `data` in place. */
 export type ManifestDataValidator = (data: unknown) => void;
-
-// The CJS plugin is callable at runtime, while its types describe the module namespace.
-const withFormats = addFormats as unknown as (ajv: Ajv) => Ajv;
 
 const invalidSchema = (id: string): Error => new Error(`schema ${id} is not a valid JSON Schema`);
 
@@ -218,7 +214,7 @@ export class ManifestValidator {
    */
   public closedRootProperties(id: string): readonly string[] | undefined {
     const schema = this.schemas.get(manifestSchemaKey(id));
-    if (!schema || schema.additionalProperties !== false || !isObject(schema.properties) || schema.patternProperties !== undefined) {
+    if (!schema || schema.additionalProperties !== false || !isPlainObject(schema.properties) || schema.patternProperties !== undefined) {
       return undefined;
     }
     return Object.keys(schema.properties);
@@ -242,6 +238,8 @@ export class ManifestValidator {
     try {
       validate = options.openRoot && schema.additionalProperties === false ? ajv.compile(opened(schema)) : ajv.getSchema(schema.$id);
     } catch (error) {
+      // Of a `$ref` cycle Ajv keeps the schemas compiled before the failure, and they call the one that was not.
+      this.instances.delete(options.coerce);
       throw this.compileFailure(id, error);
     }
     if (!validate) {
@@ -290,7 +288,7 @@ export class ManifestValidator {
       // `$data` and the keyword plugins as in DataValidator: the closure of a derived argument holds the published body
       // of an explicit `@Schema` class, whose `prohibited`, `range` or `$merge` would otherwise be skipped, and whose
       // `$data` limit would make Ajv refuse the whole argument. `verbose` lets `sanitizeError` find a `$data` rule.
-      ajv = addSpinajsFormats(withFormats(new Ajv({ strict: false, strictNumbers: true, allErrors: true, messages: false, $data: true, verbose: true, coerceTypes: coerce ? 'array' : false })));
+      ajv = addSpinajsFormats(addFormats.default(new Ajv({ strict: false, strictNumbers: true, allErrors: true, messages: false, $data: true, verbose: true, coerceTypes: coerce ? 'array' : false })));
       // Before the plugin hook, as in DataValidator.createAjv(): a code keyword added after it installs every plugin.
       addSafeKeywords(ajv, { uniqueItemProperties: true });
       addKeywordPluginsOnUse(ajv);
@@ -325,19 +323,4 @@ export function manifestValidatorOf(manifest: Manifest): ManifestValidator {
     VALIDATORS.set(manifest, validator);
   }
   return validator;
-}
-
-/**
- * Registers the schemas of the effective manifest in `DataValidator`, under {@link manifestSchemaKey}. Nothing without
- * a manifest or in `off` mode.
- */
-@Injectable(SchemaSource)
-export class ManifestSchemaSource extends SchemaSource {
-  @Autoinject(Container)
-  protected Container: IContainer;
-
-  public Load(): Promise<ISchema[]> {
-    const manifest = effectiveManifestOf(this.Container)?.manifest;
-    return Promise.resolve(manifest ? prepareManifestSchemas(manifest).map((schema) => ({ schema, file: 'manifest' })) : []);
-  }
 }

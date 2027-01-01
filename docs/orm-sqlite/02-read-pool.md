@@ -32,6 +32,12 @@ sequenceDiagram
   D->>W: BEGIN, then all(sql) on the writer
 ```
 
+### Streams
+
+`stream()` steps one prepared statement on a read handle when `supportedFeatures().streaming` is `true`: at least one read handle is open, and the file was in WAL mode when `connect()` read `PRAGMA journal_mode`. The loop body can write through the writer meanwhile. The statement holds its read handle's snapshot until the loop ends or breaks.
+
+Without WAL, or without read handles (`:memory:`, `Pool.Max: 1`), `stream()` pages by keyset instead, which needs `order()` on a model with a primary key. A model-less builder fails with `StreamNotSupported` there, and so does `driver.executeStreamOnDb()` whenever the read would go to the writer. See [Streams](../orm/20-streams.md) for the API and [Serve reads in parallel](recipes/03-serve-reads-in-parallel.md) for switching a file to WAL.
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
@@ -72,33 +78,38 @@ export class ReportingConfiguration extends FrameworkConfiguration {
 
 ### Handle routing: custom implementation
 
-Override `usesWriter()` when some reads must see the writer's state: tables `ATTACH`ed on the writer, `TEMP` tables, or data a bulk job writes in many small autocommit steps. Call `super.usesWriter()` for every other case, so transactions keep their guarantee. A read sent to the writer this way also waits at the writer gate while another async path has a transaction open, so it never sees that transaction's uncommitted rows.
+Override `usesWriter()` when some reads must see the writer's state: tables `ATTACH`ed on the writer, or `TEMP` tables. Call `super.usesWriter()` for every other case, so transactions keep their guarantee. A read sent to the writer this way also waits at the writer gate while another async path has a transaction open, so it never sees that transaction's uncommitted rows.
 
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { QueryContext } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
-/** Sends every read to the writer while a nightly import runs, so readers never see a half-imported batch from another handle. */
-@Injectable('orm-driver-sqlite-import-aware')
+/** Sends every read to the writer while an archive file is attached: the read handles do not see it. */
+@Injectable('orm-driver-sqlite-archive-aware')
 @NewInstance()
-export class ImportAwareSqliteDriver extends SqliteOrmDriver {
-  public ImportRunning = false;
+export class ArchiveAwareSqliteDriver extends SqliteOrmDriver {
+  private archiveAttached = false;
 
   protected usesWriter(queryContext: QueryContext): boolean {
-    return this.ImportRunning || super.usesWriter(queryContext);
+    return this.archiveAttached || super.usesWriter(queryContext);
+  }
+
+  /** One archive at a time: a second call fails while the first runs. */
+  public async withArchive<T>(filename: string, read: () => Promise<T>): Promise<T> {
+    await this.executeOnDb('ATTACH DATABASE ? AS archive', [filename], QueryContext.Schema);
+    this.archiveAttached = true;
+    try {
+      return await read();
+    } finally {
+      this.archiveAttached = false;
+      await this.executeOnDb('DETACH DATABASE archive', [], QueryContext.Schema);
+    }
   }
 }
 
-export async function nightlyImport(driver: ImportAwareSqliteDriver, rows: Array<{ Sku: string; Qty: number }>) {
-  driver.ImportRunning = true;
-  try {
-    for (const row of rows) {
-      await driver.insert().into('stock').values(row);
-    }
-  } finally {
-    driver.ImportRunning = false;
-  }
+export async function ordersOfYear(driver: ArchiveAwareSqliteDriver, year: number) {
+  return await driver.withArchive(`./data/orders-${year}.sqlite`, async () => await driver.select().from('orders').database('archive'));
 }
 ```
 
@@ -125,7 +136,7 @@ export class WaitingReadersSqliteDriver extends SqliteOrmDriver {
 ## Important behaviour
 
 - Only `QueryContext.Select` goes to a read handle. `Upsert` and `InsertReturning`, which also read rows, stay on the writer.
-- `tableInfo()` runs its `PRAGMA` queries as `Select`, so outside a transaction they use read handles too.
+- `tableInfo()`, `tableIndexes()` and `tableForeignKeys()` read `SELECT * FROM pragma_table_info(?, ?)` and the like as `Select`, so outside a transaction they use read handles too. This form sees a schema change of the writer at once. A `PRAGMA index_list`, `index_info` or `foreign_key_list` of your own on a read handle can still answer from the schema that handle parsed earlier: use the `SELECT` form, or run it in a transaction.
 - Read handles see only committed data. A write made on the writer outside a transaction waits for any open transaction, then autocommits before it resolves, so a later read sees it.
 - Read handles do not share the writer's connection state: `ATTACH DATABASE`, `TEMP` tables and per-connection `PRAGMA`s set through `schema().raw()` apply to the writer only; a connection whose `Database` names such a schema warns at connect.
 - Handles open with `OPEN_READONLY` and no `OPEN_CREATE`. The writer opens first and creates the file.
@@ -174,6 +185,6 @@ export async function assertReadPool(expected: number) {
 
 ## Related
 
-- [Connection and driver](01-connection.md): `connect()`, `executeOnDb()` and the other overridable members.
+- [Connection](01-connection.md): `connect()`, `executeOnDb()` and the other overridable members.
 - [Transactions](03-transactions.md): why everything inside a transaction stays on the writer.
 - [Observability and resilience](../orm/13-observability-and-resilience.md): the `orm_pool_size` gauge fed by `poolMetrics()`.

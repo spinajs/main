@@ -1,4 +1,5 @@
-import { createHash, sign } from 'node:crypto';
+import { sign } from 'node:crypto';
+import { sha256 } from '@spinajs/util/crypto';
 import type { SignedRequest } from '@spinajs/authn/contracts';
 import type { KitKeyPair } from '../harness/index.js';
 
@@ -16,7 +17,7 @@ export interface HttpSigParams {
 
 /** RFC 9530: 'sha-256=:<base64>:'. */
 export function contentDigest(body: Uint8Array): string {
-  return `sha-256=:${createHash('sha256').update(body).digest('base64')}:`;
+  return `sha-256=:${sha256(body, 'buffer').toString('base64')}:`;
 }
 
 function componentValue(req: { method: string; targetUri: string; headers: Record<string, string> }, name: string): string {

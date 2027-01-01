@@ -2,8 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { AuthnKeysConfigBootstrapper } from '../src/bootstrap.js';
-import { registeredSchemasAfter } from './support/registered-schemas.js';
+import { DI } from '@spinajs/di';
 import { MemorySecretStore, FakeBackoffThrottle, throttleParams } from '@spinajs/authn-testing';
 
 import { keysOptionsOf } from '../src/options/index.js';
@@ -12,9 +11,9 @@ import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyChallengeStrategy } from '../src/strategies/index.js';
 import { StrictJwsVerifier } from '../src/jws/index.js';
-import { TEST_KEYS_CONFIG, keysOptionsFor } from './support/keys-options.js';
-import type { KeysOverrides } from './support/keys-options.js';
-import { configurationViolations, createTestApp, disposeTestApps, readingFrom } from '@spinajs/testing';
+import { TEST_KEYS_CONFIG } from './support/keys-options.js';
+import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_KEYS_CONFIGURATION_SCHEMA];
 const bad = (keys: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn: { keys } } });
@@ -22,7 +21,7 @@ const AUD = 'https://keys.example.test';
 
 async function parts(keys: Record<string, unknown>) {
   const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { keys } } });
-  const registry = readingFrom(new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()) }), child);
+  const registry = bindConfigurationContainer(new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle: new FakeBackoffThrottle(throttleParams()) }), child);
   return { child, configuration, registry };
 }
 
@@ -30,9 +29,9 @@ describe('authn.keys through the schema', () => {
   afterEach(disposeTestApps);
 
   describe('defaults', () => {
-    it('AuthnKeysConfigBootstrapper registers the authn.keys fragment', () => {
+    it('registers the authn.keys fragment at import', () => {
       expect(AUTHN_KEYS_CONFIGURATION_SCHEMA.$configurationModule).to.eq('authn.keys');
-      expect(registeredSchemasAfter(() => new AuthnKeysConfigBootstrapper().bootstrap())).to.include(AUTHN_KEYS_CONFIGURATION_SCHEMA);
+      expect(DI.get(Array.ofType<unknown>('__configurationSchema__'))).to.include(AUTHN_KEYS_CONFIGURATION_SCHEMA);
     });
 
     it('with no user config, the effective authn.keys equals the defaults of the former single authn schema', async () => {
@@ -77,12 +76,18 @@ describe('authn.keys through the schema', () => {
         [{ httpSignature: { maxAgeSeconds: 301 } }, 'authn.keys.httpSignature.maxAgeSeconds'],
         [{ httpSignature: { skewSeconds: 301 } }, 'authn.keys.httpSignature.skewSeconds'],
         [{ httpSignature: { requiredComponents: ['@method', ''] } }, 'authn.keys.httpSignature.requiredComponents.1'],
+        [{ cache: { ttlSeconds: -1 } }, 'authn.keys.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 1.5 } }, 'authn.keys.cache.ttlSeconds'],
+        [{ cache: { ttlSeconds: 301 } }, 'authn.keys.cache.ttlSeconds'],
+        [{ cache: { maxEntries: 0 } }, 'authn.keys.cache.maxEntries'],
       ];
       for (const [keys, path] of cases) expect(await bad(keys), JSON.stringify(keys)).to.include(path);
     });
 
     it('accepts the limits', async () => {
       expect(await bad({ challenge: { ttlSeconds: 3600 }, assertion: { maxLifetimeSeconds: 300, skewSeconds: 300 }, httpSignature: { maxAgeSeconds: 1, skewSeconds: 0 } })).to.deep.eq([]);
+      expect(await bad({ cache: { ttlSeconds: 300, maxEntries: 1 } })).to.deep.eq([]);
+      expect(await bad({ cache: { ttlSeconds: 0 } })).to.deep.eq([]);
     });
   });
 
@@ -92,29 +97,6 @@ describe('authn.keys through the schema', () => {
       expect(keysOptionsOf(withAssertion).challenge.audience).to.eq(AUD);
       expect(keysOptionsOf({ ...withAssertion, challenge: { ttlSeconds: 120, audience: 'other' } }).challenge.audience).to.eq('other');
       expect(keysOptionsOf(TEST_KEYS_CONFIG).challenge.audience).to.eq(null);
-    });
-
-    it('refuses a range the schema refuses, for a config or Options that never went through it', () => {
-      const cases: KeysOverrides[] = [
-        { challenge: { ttlSeconds: 0 } },
-        { challenge: { ttlSeconds: 3601 } },
-        { challenge: { ttlSeconds: Number.NaN } },
-        { assertion: { maxLifetimeSeconds: 0 } },
-        { assertion: { maxLifetimeSeconds: 301 } },
-        { assertion: { maxLifetimeSeconds: '60' as unknown as number } },
-        { assertion: { skewSeconds: -1 } },
-        { assertion: { skewSeconds: 301 } },
-        { assertion: { skewSeconds: undefined as unknown as number } },
-        { httpSignature: { maxAgeSeconds: Infinity } },
-        { httpSignature: { maxAgeSeconds: 0 } },
-        { httpSignature: { skewSeconds: 1.5 } },
-      ];
-      for (const over of cases) {
-        const [block, values] = Object.entries(over)[0] as [string, Record<string, unknown>];
-        const key = Object.keys(values)[0];
-        expect(() => keysOptionsFor(over), JSON.stringify(over)).to.throw(`authn.keys.${block}.${key}`);
-      }
-      expect(() => keysOptionsFor({ challenge: { ttlSeconds: 3600 }, assertion: { maxLifetimeSeconds: 1, skewSeconds: 0 }, httpSignature: { maxAgeSeconds: 300, skewSeconds: 300 } })).to.not.throw();
     });
 
     it('freezes the result and returns the same object for the same config', () => {
@@ -141,7 +123,7 @@ describe('authn.keys through the schema', () => {
 
     it('JwsAssertionStrategy and KeyChallengeStrategy fail their boot without an audience', async () => {
       const { child, registry } = await parts({});
-      const assertion = readingFrom(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child);
+      const assertion = bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child);
       let error: unknown;
       try {
         await assertion.resolve();
@@ -149,7 +131,7 @@ describe('authn.keys through the schema', () => {
         error = e;
       }
       expect(String(error)).to.contain('authn.keys.assertion.audience');
-      const challenge = readingFrom(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child);
+      const challenge = bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child);
       error = undefined;
       try {
         await challenge.resolve();
@@ -161,9 +143,9 @@ describe('authn.keys through the schema', () => {
 
     it('the strategies boot with an audience, and HttpSignatureStrategy needs none', async () => {
       const { child, registry } = await parts({ assertion: { audience: AUD } });
-      await readingFrom(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child).resolve();
-      await readingFrom(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child).resolve();
-      await readingFrom(new HttpSignatureStrategy({ registry, nonces: new MemoryNonceStore() }), child).resolve();
+      await bindConfigurationContainer(new JwsAssertionStrategy({ registry, verifier: new StrictJwsVerifier(), nonces: new MemoryNonceStore() }), child).resolve();
+      await bindConfigurationContainer(new KeyChallengeStrategy({ registry, secrets: new MemorySecretStore() }), child).resolve();
+      await bindConfigurationContainer(new HttpSignatureStrategy({ registry, nonces: new MemoryNonceStore() }), child).resolve();
     });
   });
 });

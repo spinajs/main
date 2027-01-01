@@ -15,7 +15,7 @@
 | `Type` | abstract getter | `'pdf'` | Engine name for `Templates.compileToFile()` |
 | `Extension` | abstract getter | `'.pdf'` | Extension `Templates.renderToFile()` matches, and the suffix replaced by `.pug` |
 | `performRender(page, filePath)` | abstract method | `page.pdf(...)` | The output step |
-| `instanceOptions` | getter, default `undefined` | `pdfOptions` | Only when instances carry options; add `@PerInstanceCheck()` then |
+| `instanceOptions` | getter, default `undefined` | `pdfOptions` | Only when instances carry options; add `@PerInstanceCheck()` then, since the base class does not have it |
 | `render()` | method | throws `NotSupported` | Override only if the format has a string form |
 
 ## Services and extension points
@@ -29,8 +29,8 @@
 
 An audit trail needs the document as Chromium saw it, with images, fonts and styles inlined. This renderer writes an MHTML archive through the DevTools protocol, from the same Pug templates as the PDFs.
 
-```ts sample
-// src/pdf/mhtml-renderer.ts, imported at app start
+```ts sample title="src/pdf/mhtml-renderer.ts"
+// Imported at app start
 import { writeFile } from 'fs/promises';
 import { Config } from '@spinajs/configuration';
 import { DI, Injectable } from '@spinajs/di';
@@ -79,7 +79,7 @@ export async function issueInvoice(invoice: { number: string; total: number }): 
 - A renderer without constructor options needs no `@PerInstanceCheck()`: the default singleton lifetime fits, and `instanceOptions` stays `undefined`.
 - Each renderer instance has its own pooled Chromium. `PdfRenderer` and `MhtmlRenderer` above run two browsers; both close on `DI.dispose()`.
 - Two renderers with the same `Extension` cannot both serve `Templates.renderToFile()`: the one registered first wins. Pick a unique extension, or `DI.unregister()` the other.
-- Template mode always compiles `<name>.pug`; the base adds `__http_template_port__` and `__http_template_address__` to the model.
+- A template path with your `Extension` compiles the `.pug` file next to it; a path with a registered text engine's extension is compiled as it is. The base adds `__http_template_port__` and `__http_template_address__` to the model.
 - `render()` rejects with `NotSupported` unless you override it, so `Templates.render('x.mhtml')` fails.
 
 ## Best practices
@@ -89,7 +89,7 @@ export async function issueInvoice(invoice: { number: string; total: number }): 
 
 ## Related
 
-- [Customizing the PDF renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override): every hook the base calls.
+- [Extending the renderer](06-customizing-the-pdf-renderer.md#hooks-you-can-override): every hook the base calls.
 - [`@spinajs/templates-puppeteer`](../templates-puppeteer/README.md): the base class, `BrowserPool`, `LocalAssetServer` and `RenderProgressReporter`.
 - [`@spinajs/templates-image`](../templates-image/README.md): the screenshot renderer built on the same base.
 - [`@spinajs/templates`](../templates/README.md): the `TemplateRenderer` contract and engine lookup.

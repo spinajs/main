@@ -2,24 +2,22 @@
 
 A `@spinajs/log` target that batches log entries and pushes them to Grafana Loki over HTTP (`POST /loki/api/v1/push`), with retry, a bounded buffer and a drop hook for fallbacks.
 
-It does **not** query Loki, create Loki tenants or ship a Promtail-style file tailer. It only pushes entries your loggers write. The package and DI names use the spelling `Graphana`.
-
 ## Install
 
 ```sh
 npm install @spinajs/log-source-graphana-loki
 ```
 
-Import the package once (for its side effect) so its target class registers in DI under `GraphanaLogTarget`.
+Import the package once (for its side effect) so its target class registers in DI under `GraphanaLogTarget`. The package and DI names use the spelling `Graphana`.
 
 ## Features
 
 | Feature | What it does |
 | --- | --- |
-| [Loki target](01-loki-target.md) | The `GraphanaLogTarget` log target: config, labels, stream grouping, the push request. |
-| [Delivery, retry and buffering](02-delivery-and-retry.md) | Batching, retry with backoff and `Retry-After`, the buffer cap, drop hook and flushing. |
-| [Extending the Loki target](03-extending-the-loki-target.md) | Subclass or replace `GraphanaLokiLogTarget`: custom HTTP client, retry policy, payload, instance identity. |
-| [Recipes](recipes/README.md) | Task-first guides: ship logs to Loki or Grafana Cloud with cheap labels, keep logs when Loki is down. |
+| [Loki target](01-loki-target.md) | Send log entries to Loki: set the host, credentials, labels and line layout |
+| [Delivery, retry and buffering](02-delivery-and-retry.md) | See when a batch is sent, retried, kept or dropped, and catch what is dropped |
+| [Extending the Loki target](03-extending-the-loki-target.md) | Write a subclass that adds headers, retries differently or redacts the payload |
+| [Recipes](recipes/README.md) | Step-by-step guides: cheap labels, Grafana Cloud, keeping logs when Loki is down |
 
 ## Quick start
 
@@ -62,6 +60,10 @@ async function main() {
 
 void main();
 ```
+
+## Not in this package
+
+It does not query Loki, create Loki tenants or read log files as Promtail does. It only pushes the entries your loggers write.
 
 ## Related packages
 

@@ -71,7 +71,7 @@ describe('authz:replay', () => {
     process.exitCode = undefined;
   });
 
-  const run = async (opts: Record<string, unknown> = {}, id = ID, busyWaitMs?: number): Promise<void> => {
+  const run = async (opts: Record<string, unknown> = {}, id = ID, busyWaitMs = 1000): Promise<void> => {
     const cmd = Object.assign(new TestCommand(), { Container: DI.RootContainer, Replay: replay, RetryMs: 1, BusyWaitMs: busyWaitMs });
     await cmd.execute(id, opts);
     out.push(...cmd.lines);

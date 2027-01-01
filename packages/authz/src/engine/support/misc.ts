@@ -6,7 +6,7 @@ import { resourceKey } from '../../contracts/resource.js';
 import { principalState } from '../cache-key.js';
 import { normalizeVote } from '../combinators.js';
 import type { ModelContext } from '../context.js';
-import { isObject } from '../internal/util.js';
+import { isObjectLike } from '@spinajs/util';
 import { deepFreeze, validDate } from '../vote.js';
 import { NO_FIELDS, byName } from '../types.js';
 import type { Nested, RequestScope, Run } from '../types.js';
@@ -111,7 +111,7 @@ export function refShaped(v: object): ResourceRef | undefined {
 export function capabilitiesOf(model: AuthorizationModel): { readonly effects?: unknown; readonly residuals?: unknown } {
   try {
     const caps: unknown = model.capabilities;
-    return isObject(caps) ? { effects: caps.effects, residuals: caps.residuals } : {};
+    return isObjectLike(caps) ? { effects: caps.effects, residuals: caps.residuals } : {};
   } catch {
     return {};
   }
