@@ -1,13 +1,13 @@
-import { Autoinject, Injectable } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, KeyAlgorithm, SignedRequest, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { digestMatches, lowerCaseHeaders, signatureBase } from '../httpsig/base.js';
 import { parseByteSequenceDictionary, parseSignatureInput } from '../httpsig/fields.js';
 import type { SignatureInput } from '../httpsig/fields.js';
-import { nonceKey } from './nonce-key.js';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
+import { MAX_CREDENTIAL_LENGTH } from './keys.js';
+import { SingleUseKeyStrategy } from './single-use.js';
 
 /** RFC 9421 algorithm names; the `alg` parameter is optional and, when sent, must name the key's algorithm. */
 const ALG_PARAM: Readonly<Record<string, KeyAlgorithm>> = { ed25519: 'EdDSA', 'ecdsa-p256-sha256': 'ES256' };
@@ -35,7 +35,7 @@ const isRequest = (r: unknown): r is SignedRequest => {
  * at most `maxAgeSeconds` after it, a single-use `nonce` and `keyid`; `alg` optional. Any label is accepted.
  */
 @Injectable(AuthenticationStrategy)
-export class HttpSignatureStrategy extends KeyStrategy {
+export class HttpSignatureStrategy extends SingleUseKeyStrategy {
   readonly name = 'keys-httpsig';
   readonly kinds = ['http-signature'];
   readonly interactive = false;
@@ -43,23 +43,11 @@ export class HttpSignatureStrategy extends KeyStrategy {
   @Config('authn.keys.httpSignature')
   protected Options: { readonly maxAgeSeconds: number; readonly skewSeconds: number; readonly requiredComponents: readonly string[] };
 
-  @Autoinject(NonceStore, { optional: true })
-  protected Nonces: NonceStore | undefined;
-
-  protected get nonces(): NonceStore {
-    return requireNonceStore(this.Nonces, this.name);
-  }
-
-  public async resolve(): Promise<void> {
-    void this.nonces;
-    await super.resolve();
-  }
-
   throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
     const req = c.kind === 'http-signature' && isRequest(c.request) ? c.request : null;
     const input = req ? lowerCaseHeaders(req.headers)['signature-input'] : undefined;
     const keyid = typeof input === 'string' && input.length <= MAX_CREDENTIAL_LENGTH ? parseSignatureInput(input)?.params.get('keyid') : undefined;
-    return keyThrottleKeys(typeof keyid === 'string' ? keyid : null, ctx);
+    return this.throttleKeysOf(typeof keyid === 'string' ? keyid : null, ctx);
   }
 
   /** Everything that needs no key: the headers' form, the parameters, coverage, the digest and the time window. */
@@ -106,30 +94,30 @@ export class HttpSignatureStrategy extends KeyStrategy {
 
   async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     if (c.kind !== 'http-signature') {
-      return failure('unsupported_credentials');
+      return this.failure('unsupported_credentials');
     }
     if (!isRequest(c.request)) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     const req = c.request;
     const checked = this.check(req, ctx);
     const base = checked ? signatureBase(req, checked.input) : null;
     if (!checked || base === null) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     const data = Buffer.from(base, 'utf8');
-    const found = await usableKey(this.Registry, checked.kid, ctx);
+    const found = await this.usableKey(checked.kid, ctx);
     if (!found.key) {
       this.unknownKeyWork(found.alg ?? checked.alg ?? 'EdDSA', data, checked.signature);
-      return failure(found.reason);
+      return this.failure(found.reason);
     }
     const key = found.key;
     if ((checked.alg !== undefined && checked.alg !== key.alg) || !this.Signatures.verify(key, data, checked.signature)) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     const expiresAt = new Date((checked.expires + this.Options.skewSeconds) * 1000);
-    if (!ctx.acceptedAt && !(await this.nonces.claim(nonceKey('sig', key.kid, checked.nonce), expiresAt, ctx.now))) {
-      return failure('invalid_credentials');
+    if (!(await this.claimOnce('sig', key, checked.nonce, expiresAt, ctx))) {
+      return this.failure('invalid_credentials');
     }
     return this.success(key, 'http-signature', ctx);
   }

@@ -12,7 +12,7 @@ import { thumbprint } from '../src/jwk/index.js';
 import { AuthnKey } from '../src/models/AuthnKey.js';
 import { OrmKeyStore } from '../src/registry/index.js';
 import { isUsableKey } from '../src/registry/registry.js';
-import { usableKey } from '../src/strategies/keys.js';
+import { HttpSignatureStrategy } from '../src/strategies/index.js';
 import { bootSqlite, clearKeys } from './db.js';
 import { keysApp } from './support/keys-app.js';
 
@@ -177,11 +177,16 @@ describe('OrmKeyStore', () => {
       const key = await seed(store, 'k-9');
       await write('k-9', 'created_at', 'not a date');
       const warn = warnings();
-      const { registry } = await keysApp({ keys: { cache: { ttlSeconds: 0 } } }, { store });
+      class Lookup extends HttpSignatureStrategy {
+        public find(kid: string) {
+          return this.usableKey(kid, { now: new Date(), purpose: 'request' });
+        }
+      }
+      const app = await keysApp({ keys: { cache: { ttlSeconds: 0 } } }, { store });
 
       const read = await store.get('k-9');
       assert.ok(read && Number.isNaN(read.createdAt.getTime()));
-      assert.deepStrictEqual(await usableKey(registry, 'k-9', { now: new Date(), purpose: 'request' }), { key: null, reason: 'expired', alg: 'ES256' });
+      assert.deepStrictEqual(await (await app.resolve(Lookup)).find('k-9'), { key: null, reason: 'expired', alg: 'ES256' });
       assert.match(keyLine((await store.listByOwner(OWNER))[0]), /created unreadable/);
 
       // get, the registry's get and listByOwner: one warning each, naming the kid and no key material

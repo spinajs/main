@@ -37,7 +37,7 @@ The answer is the raw 64-byte signature as unpadded base64url: Ed25519, or ECDSA
 
 1. Another credential kind returns `unsupported_credentials`.
 2. `keyId`, `challengeId` and `signature` must be strings, together at most 8,192 characters. Else `invalid_credentials`.
-3. `KeyChallengeService.signingInput('login', challengeId)` reads `<rid>.<nonce>` and builds the signed bytes. `usableKey(registry, keyId, ctx)` reads the key and refuses a revoked or expired one.
+3. `KeyChallengeService.signingInput('login', challengeId)` reads `<rid>.<nonce>` and builds the signed bytes. `usableKey(keyId, ctx)` reads the key and refuses a revoked or expired one.
 4. No usable key, or an unreadable id: the strategy runs one dummy verification (`unknownKeyWork`) and returns `invalid_credentials`, `revoked` or `expired`. Only audit sees the difference.
 5. `KeyChallengeService.redeem({ purpose: 'login', kid: keyId }, key, challengeId, signature)` checks the signature with the key's own algorithm. A bad signature returns `invalid_credentials` and redeems nothing.
 6. When it holds, `SecretStore.redeem({ type: 'key', id: keyId }, 'key-challenge:<rid>', nonce)` uses the challenge up. A used, expired or foreign challenge returns `invalid_credentials`.
