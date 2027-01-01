@@ -3,7 +3,7 @@ import type * as express from 'express';
 import { HTTP_STATUS_CODE } from '../interfaces.js';
 import type { IDocumentedAnswer, IDocumentedHeader, Response } from '../interfaces.js';
 import { RawJsonResponse } from '../response-methods/rawJson.js';
-import type { IThrottleHit } from './Throttle.js';
+import type { ThrottleWindow } from '@spinajs/throttle';
 
 const TOO_MANY_REQUESTS_BODY = Object.freeze({ error: Object.freeze({ code: 'E_TOO_MANY_REQUESTS', message: 'Too many requests, try again later' }) });
 
@@ -59,21 +59,21 @@ export function tooManyRequestsDoc(closed: boolean, headers: boolean): IDocument
 }
 
 /** Seconds until the window of `hit` resets, at least 1. */
-export const retryAfterSeconds = (hit: IThrottleHit): number => Math.max(1, Math.ceil((hit.resetAt - Date.now()) / 1000));
+export const retryAfterSeconds = (hit: ThrottleWindow): number => Math.max(1, Math.ceil((hit.resetAt - Date.now()) / 1000));
 
-export function setRateLimitHeaders(res: express.Response, limit: number, hit: IThrottleHit): void {
+export function setRateLimitHeaders(res: express.Response, limit: number, hit: ThrottleWindow): void {
   res.set('X-RateLimit-Limit', String(limit));
   res.set('X-RateLimit-Remaining', String(Math.max(0, limit - hit.count)));
   res.set('X-RateLimit-Reset', String(Math.ceil(hit.resetAt / 1000)));
 }
 
 /** Over `limit`, the 429 answer carrying its own `Retry-After`; nothing is set on `res`. */
-export function quietRateLimitAnswer(limit: number, hit: IThrottleHit): Response | undefined {
+export function quietRateLimitAnswer(limit: number, hit: ThrottleWindow): Response | undefined {
   return hit.count > limit ? tooManyRequests().setHeader('Retry-After', String(retryAfterSeconds(hit))) : undefined;
 }
 
 /** Sets the `X-RateLimit-*` headers for `hit`; over `limit`, also `Retry-After`, and returns the 429 answer. */
-export function rateLimitAnswer(res: express.Response, limit: number, hit: IThrottleHit): Response | undefined {
+export function rateLimitAnswer(res: express.Response, limit: number, hit: ThrottleWindow): Response | undefined {
   setRateLimitHeaders(res, limit, hit);
 
   if (hit.count > limit) {

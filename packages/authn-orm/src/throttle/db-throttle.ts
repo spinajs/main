@@ -2,6 +2,7 @@ import { AuthnThrottle } from '@spinajs/authn/contracts';
 import { authnAppEnv, checkThrottleParams } from '@spinajs/authn/env';
 import type { AuthnConfigSource } from '@spinajs/authn/env';
 import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
+import type { AuthnThrottleStore } from '@spinajs/authn/store-throttle';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
@@ -10,7 +11,6 @@ import { Orm } from '@spinajs/orm';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { isNonEmptyString } from '@spinajs/util';
-import type { ThrottleStore } from '@spinajs/util';
 import { hmacSha256, processSecret } from '@spinajs/util/crypto';
 
 import { checkedMs } from '../support/sql.js';
@@ -103,7 +103,7 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
     return this.dbStore().purge(nowMs);
   }
 
-  protected async store(): Promise<ThrottleStore> {
+  protected async store(): Promise<AuthnThrottleStore> {
     return this.dbStore();
   }
 

@@ -1,18 +1,21 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Throttle } from '@spinajs/util';
-import type { ThrottleFlowRules, ThrottleStore } from '@spinajs/util';
+import { Throttle } from '@spinajs/throttle';
+import type { ThrottleFlowRules, ThrottleOptions } from '@spinajs/throttle';
 
 import { AuthnThrottle, THROTTLE_FLOWS } from '../contracts/throttle.js';
 import type { BackoffParams, PeekVerdict, ThrottleFlow, ThrottleKey, ThrottleParams } from '../contracts/throttle.js';
 import type { AuthnContext } from '../contracts/credentials.js';
 import type { PeekableThrottle } from './peek.js';
 
+/** The part of a `ThrottleStore` that the growing waits use. */
+export type AuthnThrottleStore = ThrottleOptions['store'];
+
 type Verdict = Awaited<ReturnType<AuthnThrottle['attempt']>>;
 
 /**
- * An `AuthnThrottle` over a util `Throttle`: the flow rules come from `ThrottleParams` and are the same for every store;
- * a subclass supplies the params, the `ThrottleStore` and the key ids. Side-effect free, also as
- * `@spinajs/authn/store-throttle`.
+ * An `AuthnThrottle` over a `Throttle`: the flow rules come from `ThrottleParams` and are the same for every store;
+ * a subclass supplies the params, the store and the key ids. Also as `@spinajs/authn/store-throttle`, which registers
+ * no `AuthnThrottle`.
  *
  * `ctx.now` and the flow are checked before the params are read or the store is built.
  */
@@ -23,9 +26,9 @@ export abstract class StoreAuthnThrottle extends AuthnThrottle implements Peekab
   private throttle: Promise<Throttle> | undefined;
 
   /** Built lazily, once. */
-  protected abstract store(): Promise<ThrottleStore>;
+  protected abstract store(): Promise<AuthnThrottleStore>;
 
-  /** Stores keep this id, never the plain key value (SR-19). */
+  /** A store whose rows outlive the process must not keep the plain key value (SR-19): hash it here or in the store. */
   protected abstract keyId(flow: ThrottleFlow, key: ThrottleKey): string;
 
   /** Prefixes the error messages. */
@@ -40,13 +43,10 @@ export abstract class StoreAuthnThrottle extends AuthnThrottle implements Peekab
     return throttle.attempt(keys, flow, nowMs);
   }
 
-  /** Refuses as `attempt` would for a delay, counting nothing; clean only when the store says so. */
+  /** Refuses as `attempt` would for a delay, counting nothing. */
   public async peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<PeekVerdict> {
     const nowMs = this.nowMs(ctx, 'peek');
-    const verdict = await (await this.throttled(flow)).peek(keys, flow, nowMs);
-    if (!verdict.allowed) return verdict;
-    // util's Throttle hands back the store's own verdict, which a store such as DbThrottleStore extends with `clean`.
-    return { allowed: true, clean: (verdict as { readonly clean?: unknown }).clean === true };
+    return (await this.throttled(flow)).peek(keys, flow, nowMs);
   }
 
   public async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void> {

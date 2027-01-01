@@ -31,7 +31,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 ### Attempt, `attempt(keys, flow, ctx)`
 
 1. `StoreAuthnThrottle.attempt()` (from `@spinajs/authn`) checks the flow and `ctx.now`. `DbAuthnThrottle.nowMs()` accepts only a valid `Date` between the years 1000 and 9999; anything else throws `InvalidArgument`. `DbAuthnThrottle.checkKeys()` throws `InvalidArgument` for any key whose `value` is not a string, whether the flow uses that kind or not.
-2. The util `Throttle` turns the keys into gate ids and counted ids with `DbAuthnThrottle.rowKey(flow, key)`: base64url of HMAC-SHA256(hash key, `flow|kind|value`).
+2. `Throttle` turns the keys into gate ids and counted ids with `DbAuthnThrottle.rowKey(flow, key)`: base64url of HMAC-SHA256(hash key, `flow|kind|value`).
 3. Every 64th `DbThrottleStore.attempt()` of the store instance first runs `purge()`.
 4. It reads the gate rows that delay now. If any does, it refuses with the longest wait and counts nothing.
 5. It claims each gate in id order with a compare-and-set: an `UPDATE` that matches the attempt count it read, or an `INSERT` for a new key. A stale row (idle for `resetAfterMs` and delaying nobody) counts as zero and is taken over.
@@ -160,7 +160,7 @@ The rows live in `authn_throttle`, through the `AuthnThrottle` model. See [Model
 | `store()`, `keyId()`, `checkKeys()`, `nowMs()`, `throttleName` | protected | `StoreAuthnThrottle` seams; see [`packages/authn/src/throttle/README.md`](../../packages/authn/src/throttle/README.md). |
 | `ConfiguredParams`, `ConfiguredHashSecret`, `Log` | protected | `@Config('authn.throttle')`, `@Config('authn.audit.hashKey.secret')`, `@Logger('authn-orm')`. |
 
-`DbThrottleStore` has the public `ThrottleStore` methods `attempt`, `peek`, `succeed` and `purge(nowMs)`. Its protected `claimKey`, `writeLive`, `insertOrTakeStale` and `undo` are marked `@internal`: they are test seams for interleaving or failing statements, and their parameter types (`StoreTimes`, `ClaimState`, `ClaimWrite`) are not exported from the package entry.
+`DbThrottleStore` has the `ThrottleStore` methods for growing waits, `attempt`, `peek` and `succeed`, and `purge(nowMs)`. It is not registered as a `ThrottleStore`: rate limits do not count in it. Its protected `claimKey`, `writeLive`, `insertOrTakeStale` and `undo` are marked `@internal`: they are test seams for interleaving or failing statements, and their parameter types (`StoreTimes`, `ClaimState`, `ClaimWrite`) are not exported from the package entry.
 
 ### Throttle: custom implementation
 
@@ -171,7 +171,7 @@ import { DbAuthnThrottle, DbThrottleStore } from '@spinajs/authn-orm';
 import type { DbThrottleStoreOptions } from '@spinajs/authn-orm';
 import { AuthnThrottle } from '@spinajs/authn/contracts';
 import { Injectable, PerChildInstance } from '@spinajs/di';
-import type { KeyedBackoffVerdict, ThrottleGate } from '@spinajs/util';
+import type { KeyedBackoffVerdict, ThrottleGate } from '@spinajs/throttle';
 
 /** Reports every refused attempt; the counting stays the base store's. */
 class ReportingThrottleStore extends DbThrottleStore {
@@ -280,6 +280,6 @@ export async function retryAfterSixthAttempt(login: string): Promise<number> {
 
 - [`@spinajs/authn` Throttling](../authn/05-throttling.md): key kinds, the backoff formula, per-request strategies and the `account-ip` rule.
 - [`@spinajs/authn-local`](../authn-local/README.md), [`@spinajs/authn-totp`](../authn-totp/README.md), [`@spinajs/authn-keys`](../authn-keys/README.md): the strategy packages that count into this throttle.
-- [`@spinajs/util` throttle](../util/10-throttle.md) and [custom throttle stores](../util/11-custom-throttle-stores.md): the `ThrottleStore` contract `DbThrottleStore` implements.
+- [`@spinajs/throttle`](../throttle/README.md): the [contract](../throttle/03-throttle-stores.md#the-contract) whose growing waits `DbThrottleStore` implements.
 - [Models and schema](07-models-and-schema.md): the `AuthnThrottle` model, the `default` connection and driver gaps.
 - [Login history](06-audit-sink.md): authentication events are recorded by `@spinajs/audit-authn`. `authn.audit.hashKey.secret` keys only the throttle rows; recorded events are hashed with `audit.hashKey.secret`.

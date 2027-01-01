@@ -1,19 +1,18 @@
-import { createHmac, randomBytes } from 'node:crypto';
-
 import { Injectable, Singleton } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
-import { MemoryThrottleStore, deepFreeze } from '@spinajs/util';
-import type { KeyedBackoff, ThrottleStore } from '@spinajs/util';
+import { KeyedBackoff, MemoryThrottleStore } from '@spinajs/throttle';
+import type { KeyedBackoffOptions } from '@spinajs/throttle';
+import { deepFreeze } from '@spinajs/util';
 
-import { AuthnThrottle, THROTTLE_FLOWS, backoffDelayMs } from '../contracts/throttle.js';
-import type { AuthnContext } from '../contracts/credentials.js';
-import type { BackoffParams, PeekVerdict, ThrottleFlow, ThrottleKey, ThrottleParams } from '../contracts/throttle.js';
+import { AuthnThrottle, backoffDelayMs } from '../contracts/throttle.js';
+import type { BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '../contracts/throttle.js';
 import { checkThrottleMaxRows, checkThrottleParams } from '../service/boot/env.js';
 import { DEFAULT_THROTTLE_MAX_ROWS } from './params.js';
 import type { ThrottleConfig } from './params.js';
 import { StoreAuthnThrottle } from './store-throttle.js';
+import type { AuthnThrottleStore } from './store-throttle.js';
 
 export interface MemoryThrottleOptions {
   /** Overrides `authn.throttle.maxRows`. */
@@ -25,10 +24,21 @@ interface Loaded {
   readonly maxRows: number;
 }
 
+/** Tables with the limits of `authn.throttle`, not of `throttle`. */
+class FlowTables extends MemoryThrottleStore {
+  constructor(private readonly limits: Omit<KeyedBackoffOptions, 'onFull'>, private readonly onFull: (flow: ThrottleFlow) => void) {
+    super();
+  }
+
+  protected override createTable(flow: string): KeyedBackoff {
+    return new KeyedBackoff({ ...this.limits, onFull: () => this.onFull(flow as ThrottleFlow) });
+  }
+}
+
 /**
  * Backoff per key, never a lock (A05, A06, H31), for a single app instance. `attempt` checks every gating key and
  * claims the slot with no `await` in between, so parallel attempts are atomic. Rows are keyed by an HMAC of
- * `flow|kind|value` under a random per-instance secret (D7).
+ * `flow|kind|value` under a random secret of the store (D7).
  *
  * Capacity: each flow has its own table of at most `maxRows` rows (schema default 1,000,000; a fresh login
  * attempt adds 3, 4 with `global`), so traffic in one flow never evicts another flow's rows. Each attempt sweeps a
@@ -47,7 +57,6 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
   protected Log: Log;
 
   private memoryStore: MemoryThrottleStore | undefined;
-  private readonly secret = randomBytes(32);
   private loaded: Loaded | undefined;
 
   /** DI passes nothing and the limits come from `authn.throttle`; tests pass complete, trusted params. */
@@ -79,34 +88,22 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
     return this.loaded;
   }
 
-  protected async store(): Promise<ThrottleStore> {
+  protected async store(): Promise<AuthnThrottleStore> {
     return this.tables;
-  }
-
-  /** Clean when no live row holds a key that a success lowers by or clears; reading rows here costs nothing. */
-  public override async peek(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<PeekVerdict> {
-    const verdict = await super.peek(keys, flow, ctx);
-    if (!verdict.allowed) return verdict;
-    const onSuccess = this.rules(this.params)[flow].onSuccess;
-    const touched = new Set([...(onSuccess?.clear ?? []), ...(onSuccess?.lower ?? []).map((l) => l.by)]);
-    const limiter = this.tables.limiter(flow);
-    const nowMs = ctx.now.getTime();
-    return { allowed: true, clean: !keys.some((k) => touched.has(k.kind) && limiter.row(this.keyId(flow, k), nowMs) !== undefined) };
   }
 
   /** The flow's table, a read/patch seam for tests: overriding it to return another one does not steer the throttle. */
   protected limiter(flow: ThrottleFlow): KeyedBackoff {
-    return this.tables.limiter(flow);
+    return this.tables.table(flow);
+  }
+
+  /** What the tables hold instead of `keyId`. */
+  protected rowKey(id: string): string {
+    return this.tables.rowKey(id);
   }
 
   private get tables(): MemoryThrottleStore {
-    this.memoryStore ??= new MemoryThrottleStore({
-      flows: THROTTLE_FLOWS,
-      maxRows: this.maxRows,
-      resetAfterMs: this.params.resetAfterSeconds * 1000,
-      delay: (p, n) => this.delayMs(p, n),
-      onFull: (flow) => this.reportFull(flow as ThrottleFlow),
-    });
+    this.memoryStore ??= new FlowTables({ maxRows: this.maxRows, resetAfterMs: this.params.resetAfterSeconds * 1000, delay: (p, n) => this.delayMs(p, n) }, (flow) => this.reportFull(flow));
     return this.memoryStore;
   }
 
@@ -115,7 +112,7 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
   }
 
   protected keyId(flow: ThrottleFlow, k: ThrottleKey): string {
-    return createHmac('sha256', this.secret).update(`${flow}|${k.kind}|${k.value}`).digest('base64url');
+    return `${flow}|${k.kind}|${k.value}`;
   }
 
   /** Once per full episode of a flow's table, again on the next scan when it throws; names no key. */

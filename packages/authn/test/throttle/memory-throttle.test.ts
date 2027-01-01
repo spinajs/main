@@ -7,7 +7,7 @@ import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/excep
 import { ALICE, BOB, CAROL, DAVE, DEFAULT_THROTTLE, FakeClock, IP_A, IP_B, attackerIp, backoffSchedule, burst, expectAllowed, expectRefused, pwKeys, runThrottleConformance, throttleParams, walkBackoff } from '@spinajs/authn-testing';
 import type { ThrottleParams as KitParams } from '@spinajs/authn-testing';
 
-import type { KeyedBackoff } from '@spinajs/util';
+import type { KeyedBackoff } from '@spinajs/throttle';
 
 import { AuthnThrottle, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, backoffDelayMs } from '../../src/index.js';
 import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
@@ -26,7 +26,7 @@ class Probe extends MemoryAuthnThrottle {
   reported = 0;
   private sweeping = true;
   has(flow: ThrottleFlow, k: ThrottleKey): boolean {
-    return this.limiter(flow).row(this.keyId(flow, k)) !== undefined;
+    return this.limiter(flow).row(this.rowKey(this.keyId(flow, k))) !== undefined;
   }
   /** Leaves freeing rows to eviction alone: no limiter sweeps, in any flow. */
   noSweep(): this {

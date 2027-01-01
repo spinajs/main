@@ -5,13 +5,13 @@ import { DI } from '@spinajs/di';
 import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { Intl } from '@spinajs/intl';
-import { DataValidator } from '@spinajs/validation';
-import type { IContainer } from '@spinajs/di';
+import { MemoryThrottleStore, ThrottleStore } from '@spinajs/throttle';
+import type { Class } from '@spinajs/di';
 import type { TestApp } from '@spinajs/testing';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
 
 import { httpApp, req, TestConfiguration } from './common.js';
-import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, Controllers, Get, HttpServer, MemoryThrottleStore, Ok, Post, RateLimit, RateLimitMiddleware, RawJsonResponse, ThrottleMiddleware, ThrottleStore, configuredRateLimit, documentedAnswer, rateLimitSchema, rateLimitsSchema, resolveRouteMiddlewares } from '../src/index.js';
+import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, Controllers, Get, HttpServer, Ok, Post, RateLimit, RateLimitMiddleware, RawJsonResponse, ThrottleMiddleware, configuredRateLimit, documentedAnswer, rateLimitSchema, rateLimitsSchema, resolveRouteMiddlewares } from '../src/index.js';
 import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, IRouteMiddlewareDoc, IThrottleRule, RateLimitDefaults, RateLimitSchemaOptions, RouteMiddleware } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import httpConfig from '../src/config/http.js';
@@ -34,25 +34,20 @@ const ROUTE = { Type: 'post', Method: 'login' } as unknown as IRoute;
 
 const descriptorOf = (type: object) => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, (type as { prototype: object }).prototype) as IControllerDescriptor;
 const routeMiddlewaresOf = (type: object, method: string) => descriptorOf(type).Routes.get(method)!.Middlewares;
-/** A middleware built with `new` gets what its @Autoinject properties would, from `container`. */
-async function wired<T extends RateLimitMiddleware>(mw: T, container: IContainer): Promise<T> {
-  bindConfigurationContainer(mw, container);
-  Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });
-  return mw;
-}
+const memoryStore = () => bindConfigurationContainer(new MemoryThrottleStore(), fakeContainer({ 'throttle.maxRows': 1000 }));
 
 async function makeMiddleware(options: { limit: number; windowSeconds: number; by?: 'ip' | 'principal' }, config: Record<string, unknown> = {}, store?: ThrottleStore): Promise<RateLimitMiddleware> {
-  const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config });
-  const mw = await wired(new RateLimitMiddleware(options.limit, options.windowSeconds, options.by), container);
-  Object.defineProperty(mw, 'Store', { value: store ?? new MemoryThrottleStore() });
-  return mw;
+  return limiter(RateLimitMiddleware, [options.limit, options.windowSeconds, options.by], config, store);
 }
 
 async function makeObjectMiddleware(options: IRateLimitOptions, config: Record<string, unknown> = {}, store?: ThrottleStore): Promise<RateLimitMiddleware> {
+  return limiter(RateLimitMiddleware, [options], config, store);
+}
+
+async function limiter(type: Class<RateLimitMiddleware>, args: unknown[], config: Record<string, unknown> = {}, store?: ThrottleStore): Promise<RateLimitMiddleware> {
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config });
-  const mw = await wired(new RateLimitMiddleware(options), container);
-  Object.defineProperty(mw, 'Store', { value: store ?? new MemoryThrottleStore() });
-  Object.defineProperty(mw, 'Configuration', { value: await container.resolve(Configuration) });
+  const mw = await container.resolve(type, args);
+  if (store) Object.defineProperty(mw, 'Store', { value: store });
   return mw;
 }
 
@@ -342,8 +337,8 @@ async function mountedDocs(app: TestApp, type: object): Promise<Map<string, (IRo
   return docs;
 }
 
-class BrokenStore extends ThrottleStore {
-  public increment(): Promise<never> {
+class BrokenStore extends MemoryThrottleStore {
+  public override increment(): Promise<never> {
     return Promise.reject(new Error('store down'));
   }
 }
@@ -398,7 +393,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('counts a principal under its type, escaped, and its id', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const mw = await registered(await makeMiddleware({ limit: 5, windowSeconds: 60, by: 'principal' }, {}, store));
       await run(mw, { realIp: '1.2.3.4', Principal: { ...user('u:1'), type: 'a:b%' } });
@@ -529,7 +524,7 @@ describe('RateLimitMiddleware', () => {
 
   describe('the options object', () => {
     it('takes inline numbers and counts on the key the positional form uses', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const mw = await registered(await makeObjectMiddleware({ limit: 1, windowSeconds: 60 }, {}, store));
 
@@ -543,7 +538,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('reads the numbers from config over the default, the default when the key is unset', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const options = { config: 'http.test.rateLimit.login', default: { limit: 5, windowSeconds: 60 } };
       const configured = await registered(await makeObjectMiddleware(options, { http: { test: { rateLimit: { login: { limit: 1, by: 'principal' } } } } }, store));
@@ -619,7 +614,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('is not mounted when the config key is false, and does nothing if registered anyway', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const mw = await makeObjectMiddleware({ config: 'http.test.rateLimit.login', default: { limit: 1, windowSeconds: 60 } }, { http: { test: { rateLimit: { login: false } } } }, store);
 
@@ -686,12 +681,10 @@ describe('RateLimitMiddleware', () => {
       class Forgetful extends RateLimitMiddleware {
         public override onRegister(): void {}
       }
-      const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [HTTP_CONFIGURATION_SCHEMA], config: {} });
-      const mw = await wired(new Forgetful(1, 60), container);
-      Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
+      const mw = await limiter(Forgetful, [1, 60]);
 
       expect(mw.isEnabled(ROUTE, CONTROLLER)).to.eq(true);
-      mw.onRegister();
+      mw.onRegister(ROUTE, '/auth/login');
       for (let i = 0; i < 2; i++) expect(((await run(mw)).error as Error)?.message).to.contain('super.onRegister');
     });
 
@@ -737,7 +730,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('answers a closed route (limit 0) with `answer`, counting nothing', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const mw = await registered(await makeObjectMiddleware({ limit: 0, windowSeconds: 60, answer: uniformAnswer, headers: false }, {}, store));
 
@@ -748,7 +741,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('counts on the key(ctx) of the request, under the route key, and falls back to `by` when it gives none', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const key = sinon.spy((ctx: { storage: { session?: string } }) => ctx.storage.session);
       const mw = await registered(await makeObjectMiddleware({ limit: 1, windowSeconds: 60, key: key as unknown as IRateLimitOptions['key'] }, {}, store));
@@ -823,7 +816,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('keeps a counter per route, per limit and window, apart from ThrottleMiddleware rules in the same store', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const login = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login');
       const other = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/other');
       const sameRouteGet = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, store), '/auth/login', { Type: 'get' } as unknown as IRoute);
@@ -832,11 +825,11 @@ describe('RateLimitMiddleware', () => {
       for (const mw of [login, other, sameRouteGet, hourly]) expect((await run(mw)).passed).to.eq(true);
       for (const mw of [login, other, sameRouteGet, hourly]) expect((await run(mw)).status).to.eq(429);
       // a ThrottleMiddleware key is `<ip>:<rule path>:<methods>`
-      expect(store.increment('1.2.3.4:/auth/login:POST', 60).count).to.eq(1);
+      expect((await store.increment('1.2.3.4:/auth/login:POST', 60)).count).to.eq(1);
     });
 
     it('closes the route with a limit of 0: 429 without a Retry-After or reset, and no store write', async () => {
-      const store = new MemoryThrottleStore();
+      const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
       const mw = await registered(await makeMiddleware({ limit: 0, windowSeconds: 60 }, {}, store));
 
@@ -852,7 +845,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('hands a counter store failure to the error handler', async () => {
-      const broken = { increment: () => Promise.reject(new Error('store down')) } as unknown as ThrottleStore;
+      const broken = Object.assign(new MemoryThrottleStore(), { increment: () => Promise.reject(new Error('store down')) });
       const mw = await registered(await makeMiddleware({ limit: 1, windowSeconds: 60 }, {}, broken));
 
       expect(((await run(mw)).error as Error).message).to.eq('store down');

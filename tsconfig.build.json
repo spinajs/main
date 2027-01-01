@@ -71,6 +71,9 @@
       "path": "packages/fs-s3/tsconfig.build.json"
     },
     {
+      "path": "packages/throttle/tsconfig.build.json"
+    },
+    {
       "path": "packages/http/tsconfig.build.json"
     },
     {

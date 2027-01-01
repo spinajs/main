@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import { FrameworkConfiguration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { fsService } from '@spinajs/fs';
-import { BaseController, BasePath, Controllers, Get, HttpServer, IdempotencyScopePart, MemoryThrottleStore, Ok, RateLimit, ServerMiddleware, ThrottleStore, idempotencyScopeParts } from '@spinajs/http';
+import { BaseController, BasePath, Controllers, Get, HttpServer, IdempotencyScopePart, Ok, RateLimit, ServerMiddleware, idempotencyScopeParts } from '@spinajs/http';
 import type { IMiddlewareContext } from '@spinajs/http';
 import { TENANCY_CONFIGURATION_SCHEMA } from '@spinajs/tenancy';
 import type { MemoryTenantRegistry } from '@spinajs/tenancy';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
+import { MemoryThrottleStore, ThrottleStore } from '@spinajs/throttle';
 import { AllTenants, NoTenant } from '../src/index.js';
 import { seedTenants, tenancyHttpApp } from './support/source.js';
 

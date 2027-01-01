@@ -4,22 +4,22 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'mocha';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import type { KeyedBackoffVerdict, ThrottleFlowRules, ThrottleGate, ThrottleLower, ThrottleStore } from '@spinajs/util';
+import type { KeyedBackoffVerdict, ThrottleFlowRules, ThrottleGate, ThrottleLower, ThrottlePeekVerdict } from '@spinajs/throttle';
 
 import { DEFAULT_THROTTLE_PARAMS, StoreAuthnThrottle } from '../../src/index.js';
-import type { AuthnContext, BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
+import type { AuthnContext, AuthnThrottleStore, BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '../../src/index.js';
 
 type Call = { op: string; flow: string; gates?: readonly ThrottleGate[]; counted?: readonly string[]; lower?: readonly ThrottleLower[]; clear?: readonly string[]; nowMs: number };
 
-class RecordingStore implements ThrottleStore {
+class RecordingStore implements AuthnThrottleStore {
   readonly calls: Call[] = [];
   async attempt(flow: string, gates: readonly ThrottleGate[], counted: readonly string[], nowMs: number): Promise<KeyedBackoffVerdict> {
     this.calls.push({ op: 'attempt', flow, gates, counted, nowMs });
     return { allowed: false, retryAfterSeconds: 3 };
   }
-  async peek(flow: string, gates: readonly ThrottleGate[], nowMs: number): Promise<KeyedBackoffVerdict> {
+  async peek(flow: string, gates: readonly ThrottleGate[], nowMs: number): Promise<ThrottlePeekVerdict> {
     this.calls.push({ op: 'peek', flow, gates, nowMs });
-    return { allowed: true };
+    return { allowed: true, clean: false };
   }
   async succeed(flow: string, lower: readonly ThrottleLower[], clear: readonly string[], nowMs: number): Promise<void> {
     this.calls.push({ op: 'succeed', flow, lower, clear, nowMs });
@@ -35,7 +35,7 @@ class Recording extends StoreAuthnThrottle {
   table(): Record<ThrottleFlow, ThrottleFlowRules> {
     return this.rules(this.params);
   }
-  protected async store(): Promise<ThrottleStore> {
+  protected async store(): Promise<AuthnThrottleStore> {
     this.stores++;
     return this.recording;
   }
@@ -99,7 +99,7 @@ describe('StoreAuthnThrottle', () => {
       const t = new Recording(PARAMS);
       const now = new Date('2026-10-01T12:00:00.000Z');
       assert.deepStrictEqual(await t.attempt(keys, 'login', ctx(now)), { allowed: false, retryAfterSeconds: 3 });
-      assert.deepStrictEqual(await t.peek(keys, 'mfa', ctx(now)), { allowed: true, clean: false }, 'a store that does not report clean is not clean');
+      assert.deepStrictEqual(await t.peek(keys, 'mfa', ctx(now)), { allowed: true, clean: false });
       assert.deepStrictEqual(t.recording.calls, [
         { op: 'attempt', flow: 'login', gates: [{ id: 'login:account:alice', backoff: ACCOUNT }, { id: 'login:ip:192.0.2.1', backoff: IP }], counted: ['login:account-ip:alice|192.0.2.1'], nowMs: now.getTime() },
         { op: 'peek', flow: 'mfa', gates: [{ id: 'mfa:account:alice', backoff: ACCOUNT }, { id: 'mfa:ip:192.0.2.1', backoff: IP }], nowMs: now.getTime() },
@@ -109,7 +109,7 @@ describe('StoreAuthnThrottle', () => {
     it('passes on the clean a store reports with its peek verdict', async () => {
       const t = new Recording(PARAMS);
       for (const clean of [true, false]) {
-        t.recording.peek = async () => ({ allowed: true, clean }) as KeyedBackoffVerdict;
+        t.recording.peek = async () => ({ allowed: true, clean });
         assert.deepStrictEqual(await t.peek(keys, 'login', ctx(new Date())), { allowed: true, clean });
       }
       t.recording.peek = async () => ({ allowed: false, retryAfterSeconds: 4 });
@@ -143,7 +143,7 @@ describe('StoreAuthnThrottle', () => {
     it('does not cache a failed store build: the next call builds again', async () => {
       class Flaky extends Recording {
         failures = 1;
-        protected override async store(): Promise<ThrottleStore> {
+        protected override async store(): Promise<AuthnThrottleStore> {
           if (this.failures-- > 0) throw new InvalidOperation('store down');
           return super.store();
         }
@@ -161,7 +161,7 @@ describe('StoreAuthnThrottle', () => {
           if (fail) throw new InvalidOperation('params unavailable');
           return PARAMS;
         }
-        protected async store(): Promise<ThrottleStore> {
+        protected async store(): Promise<AuthnThrottleStore> {
           return new RecordingStore();
         }
         protected keyId(flow: ThrottleFlow, key: ThrottleKey): string {
@@ -228,7 +228,7 @@ class Unconfigured extends StoreAuthnThrottle {
     this.reads++;
     throw new InvalidOperation('authn.throttle is unset');
   }
-  protected async store(): Promise<ThrottleStore> {
+  protected async store(): Promise<AuthnThrottleStore> {
     this.stores++;
     return new RecordingStore();
   }

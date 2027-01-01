@@ -1,15 +1,6 @@
 import { InvalidArgument } from '@spinajs/exceptions';
-
-export interface BackoffParams {
-  readonly free: number;
-  readonly baseDelayMs: number;
-  readonly maxDelayMs: number;
-}
-
-/** The wait after counted attempt n (1-based): 0 until n reaches free, then min(baseDelayMs × 2^(n − free), maxDelayMs). */
-export function backoffDelayMs(p: BackoffParams, n: number): number {
-  return n < p.free ? 0 : Math.min(p.baseDelayMs * 2 ** (n - p.free), p.maxDelayMs);
-}
+import { backoffDelayMs } from '@spinajs/util';
+import type { BackoffParams } from '@spinajs/util';
 
 /** `KeyedBackoffOptions.sweepBatch` when unset. */
 export const DEFAULT_SWEEP_BATCH = 8;

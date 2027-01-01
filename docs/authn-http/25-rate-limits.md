@@ -33,7 +33,7 @@ No limit ships on `POST /auth/tokens/revoke` (its IP throttle already counts eve
 
 - The limit is an `'outer'` route middleware: it runs after the policy gate and before `@BotCheck`, the IP throttle
   gate, the body validation and the action. A refused request costs no bot verifier call, no authn throttle read (a
-  `DbAuthnThrottle` query) and no password hash; it costs one increment in the http `ThrottleStore`.
+  `DbAuthnThrottle` query) and no password hash; it costs one increment in the `ThrottleStore`.
 - A refused client gets the **same answer** the route's IP throttle gives, with the same status, body and headers:
   the uniform 401 login failure body with `Retry-After` on the credential routes (A02), the route's 429 `throttled`
   body with `Retry-After` elsewhere. The `Retry-After` value differs (the rest of the window here, the backoff
@@ -53,7 +53,7 @@ No limit ships on `POST /auth/tokens/revoke` (its IP throttle already counts eve
   can open one pending session per successful login (itself 30 a minute per address), so one address can ask for up
   to about 900 such challenges a minute. A coarse `http.throttle` rule on `/auth` caps the address as a whole.
 - The routes that need a session have limits of their own: [Rate limits of the routes with a session](26-session-route-rate-limits.md).
-- Counters live in the `ThrottleStore` of `@spinajs/http`: `MemoryThrottleStore` counts per process. Behind several
+- Counters live in the `ThrottleStore` of `@spinajs/throttle`: `MemoryThrottleStore` counts per process. Behind several
   instances, register a shared store, or each instance allows the full limit.
 - The address is `req.storage.realIp`, the same client address the authn throttle counts: `authn.http.trustProxy`,
   else `http.trustProxy` ([one client address](../http/17-client-ip-and-trust-proxy.md#one-client-address-with-authn)).

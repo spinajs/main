@@ -1,6 +1,6 @@
 # `@spinajs/util`
 
-Small building blocks for Node.js code: argument checks, assertions, a `TimeSpan`, retries and circuit breakers, throttling, caches, crypto, and helpers for arrays, JSON, strings and functions. You build its classes with `new`, without a container.
+Small building blocks for Node.js code: argument checks, assertions, a `TimeSpan`, retries and circuit breakers, caches, crypto, and helpers for arrays, JSON, strings and functions. You build its classes with `new`, without a container.
 
 ## Install
 
@@ -26,9 +26,6 @@ npm install @spinajs/util
 | [Process helpers](06-process-helpers.md) | Wait with a timeout, shut down gracefully, read typed environment variables |
 | [Resilience pipeline](07-resilience-pipeline.md) | Retry, timeout, fallback, circuit breaker, hedging and a concurrency limit for any call |
 | [Custom resilience strategies](08-custom-resilience-strategies.md) | Add your own strategy, hook into the built-in ones, share one pipeline through DI |
-| [Keyed backoff](09-keyed-backoff.md) | Make repeated attempts per account, IP or token wait longer, in the memory of one process |
-| [Throttle](10-throttle.md) | Slow down logins and similar flows by account and IP together, and forgive on success |
-| [Custom throttle stores](11-custom-throttle-stores.md) | Write a store that shares throttle rows between app instances, for example in Redis or SQL |
 
 ### Data
 
@@ -47,7 +44,7 @@ npm install @spinajs/util
 | [Endpoints in logs](16-endpoints-in-logs.md) | Log a server address without its credentials; refuse a host with a URL, port or password |
 | [Compile cache](15-compile-cache.md) | Start faster: reuse compiled modules through Node's cache in a per-user folder |
 | [System tasks](18-system-tasks.md) | State why a schedule, CLI command or queue job runs as `SYSTEM`, without a user |
-| [Recipes](recipes/README.md) | Step-by-step guides, from settings checked at startup to login throttling and shutdown |
+| [Recipes](recipes/README.md) | Step-by-step guides, from settings checked at startup to shutdown and stored secrets |
 
 ## Quick start
 
@@ -95,4 +92,4 @@ The crypto helpers live in the subpath `@spinajs/util/crypto`; the root never lo
 - [`@spinajs/di`](../di/README.md): uses `isPromise` and `uniqueBy`; register a shared util instance there as a value or a singleton.
 - [`@spinajs/log`](../log/README.md): `RetryingTarget` wraps a log target in a resilience pipeline.
 - [`@spinajs/email-smtp-transport`](../email-smtp-transport/README.md), [`@spinajs/queue-amqp-transport`](../queue-amqp-transport/README.md), [`@spinajs/queue-stomp-transport`](../queue-stomp-transport/README.md), [`@spinajs/log-source-graphana-loki`](../log-source-graphana-loki/README.md): build their retry and timeout around sends with `ResiliencePipelineBuilder`.
-- [`@spinajs/authn`](../authn/README.md): builds its login throttles on `KeyedBackoff`, `Throttle` and `MemoryThrottleStore`; `@spinajs/authn-orm` ships `DbThrottleStore`, a SQL `ThrottleStore`.
+- [`@spinajs/throttle`](../throttle/README.md): growing waits per account and address, and the store of request limits.
