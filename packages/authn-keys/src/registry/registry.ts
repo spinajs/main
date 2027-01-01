@@ -67,8 +67,8 @@ function isCeiling(v: unknown): v is Ceiling {
 export const isUsableKey = (key: KeyRecord, now: Date): boolean => !key.revokedAt && !Number.isNaN(key.createdAt.getTime()) && (!key.expiresAt || now.getTime() < key.expiresAt.getTime());
 
 /**
- * KeyRegistry over a KeyStore (lane notes D7, D12). The store is wrapped in a
- * {@link CachedKeyStore} unless `authn.keys.cache.ttlSeconds` is 0.
+ * KeyRegistry over a KeyStore. The store is wrapped in a {@link CachedKeyStore} unless
+ * `authn.keys.cache.ttlSeconds` is 0.
  */
 @Injectable(KeyRegistry)
 export class DefaultKeyRegistry extends KeyRegistry {
