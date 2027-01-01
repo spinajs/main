@@ -18,7 +18,7 @@
    - A `user` key needs `reg.proof`: a signature by the new key over a `register` challenge issued to the same user. `proofHolds()` verifies it and then redeems the challenge. Failure returns `invalid_proof`. See [Challenge login](04-challenge-login.md).
    - A `service` or `agent` key needs `reg.actor`, a `PrincipalRef` whose `<type>:<id>` fits 100 characters. It is stored as `createdBy`. Without one, `register` throws `InvalidArgument`.
 5. The registry builds the key record, then runs the `authn.key.register` [action hooks](11-action-hooks.md). A refusal returns `{ ok: false, code: 'refused', refusal }`.
-6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`.
+6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`. In a transaction of your own on PostgreSQL that also [aborts the transaction](03-key-store.md#important-behaviour).
 7. The registry publishes a `key.register` success event and returns `{ ok: true, key }`.
 
 Every refusal in steps 3-6 publishes a `key.register` failure event with the code as `reason`; a hook refusal's reason is `hook:<code>` or `hook_error`.
@@ -155,7 +155,7 @@ The collaborators are `@Autoinject` properties of `DefaultKeyRegistry`, so the s
 - A failed proof redeems nothing: the challenge stays usable until it expires.
 - `revoke` is owner-bound: an `authn-http` caller can only revoke its own keys, and gets the same 404 for a foreign kid as for an unknown one.
 - A strategy stamps a key only when its `lastUsedAt` is a minute old or more, so the column can lag by up to a minute. It reads `lastUsedAt` from the record that `byId` gave it: requests of one key that arrive together when a stamp is due each write one, and another process writes one more while it still serves an older record from its [key cache](#key-cache).
-- A `touch` that throws is logged by the strategy and never fails the login.
+- A `touch` that throws is logged by the strategy and never fails the login. The next request with that key tries it again, so while the table takes no writes, each request of a key whose stamp is due logs one error. A read replica that lags has the same effect without the error: each request stamps once more until the replica has the new value.
 - Events carry no key material: `key.register` has `kid`, `thumbprint` and `alg`; `key.revoke` has `kid`.
 - `register` and `challenge` throw `InvalidArgument` for a malformed owner or request, and a service or agent registration throws without an `actor`. These are bugs in the caller, never credential failures.
 - `challenge` throws `InvalidOption` when neither audience is set, and `UnexpectedServerError` when the `SecretStore` issues a secret that is not base64url of at least 128 bits.
