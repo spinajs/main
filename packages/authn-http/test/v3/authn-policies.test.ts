@@ -48,7 +48,7 @@ class PolicySuiteConfiguration extends TestConfiguration {
           { name: 'local', service: 'PolicySuitePasswordStrategy' },
           { name: 'token', service: 'PolicySuiteTokenStrategy' },
         ],
-        mfa: { policy: { service: 'PolicySuiteMfaPolicy' } },
+        mfa: { policy: { service: 'PolicySuiteMfaPolicy' }, steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
         freshAuth: { maxAgeSeconds: 300 },
       },
     };
