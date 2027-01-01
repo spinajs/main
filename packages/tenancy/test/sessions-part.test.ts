@@ -107,6 +107,18 @@ describe('the sessions part of a deletion', function () {
     }
   });
 
+  it('names the missing issuer when no session package is imported', async () => {
+    DI.unregister(DefaultSessionIssuer);
+    DI.uncache(SessionIssuer);
+    try {
+      const refused = await failureOf(runInTenant('acme', () => new TenantSessionsPart().purge(context('acme', 'deleting'))));
+      expect(refused).to.be.instanceOf(Error).with.property('message').that.includes('SessionIssuer is not registered');
+    } finally {
+      DI.register(DefaultSessionIssuer).as(SessionIssuer);
+      DI.uncache(SessionIssuer);
+    }
+  });
+
   it('stops the deletion at this part when the store fails to end the sessions', async () => {
     const store = await DI.resolve(MemorySessionStore);
     const inAcme = await runInTenant('acme', () => issuer.issue(alice, signedIn()));
