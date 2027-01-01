@@ -39,10 +39,9 @@ container. It resolves these neighbours when it starts:
 | Neighbour | How | If missing |
 | --- | --- | --- |
 | `SessionIssuer` | `resolve(T, true)` | boot fails |
-| `IdentityStore` | `resolve(T, true)` | boot fails |
 | `PrincipalFactory` | `resolve(T, true)` | boot fails |
 | `ImpersonationGuard` | `resolveOptional(T)` | every `start` is refused (`no_guard`); the HTTP routes answer 404 |
-| `FreshAuthCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself |
+| `FreshAuthCheck`, `IdentityStatusCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself; `IdentityStatusCheck` needs an `IdentityStore` |
 
 Register a guard in the app (or import `@spinajs/users`) to turn impersonation
 on.
