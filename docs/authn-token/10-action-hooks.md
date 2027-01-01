@@ -6,7 +6,7 @@
 
 1. The method runs the checks that need no hook first: `create` checks `ctx.now` and, with a `profile`, the [profile policy](09-token-profile-policy.md), so a hook sees only a profile the policy allows; `revoke` answers `false` for an empty `id`; `rotate` checks `ctx.now` and `graceSeconds` (`InvalidArgument`).
 2. `create` reads `ctx.now` and parses what the caller asked for (`kind`, `roles`, `scope`, `profile`) before any hook runs.
-3. The method calls `runHookedAction` (`@spinajs/authn/hooks`). With no matching hook (`Hooks.has(action)` is false), it runs alone and copies nothing.
+3. The method calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md). With no matching hook the action runs alone and copies nothing.
 4. The `before` hooks run. They may replace `opts` of a create or an update, or refuse with `ctx.refuse(code)`.
 5. The action runs on its own values and on the `opts` the hooks left; every check runs again on that `opts` (see [What a hook may change](#what-a-hook-may-change)).
 6. The `after` hooks see the input and the output, failure results included.
@@ -57,7 +57,7 @@ The `/user/tokens` routes of [`@spinajs/authn-http`](../authn-http/23-action-hoo
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), a mutable key a plain copy (`hookCopy`), and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
+- **Hooks get copies.** Each input key is a frozen copy, a mutable key a plain copy, and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **A create's clock and limits are read before its hooks run.** A hook cannot move `ctx.now`, and with it the TTL caps, nor change the request it is held to.
 - **A self-revocation always completes.** `authn.token.selfRevoke` runs with `refusable: false`; past `hooks.maxDepth` it runs without its hooks.
 - **Hooks that ran before a refusing one keep their effects.** Write `before` hooks that are safe to run twice.
@@ -116,4 +116,4 @@ export class TokenFreeze extends ActionHook<'authn.token.rotate' | 'authn.token.
 - [Issuing and revoking tokens](01-token-service.md): the methods these actions wrap.
 - [`@spinajs/authn-http` action hooks](../authn-http/23-action-hooks.md): the route answers.
 - [Writing a hook](../hooks/01-writing-a-hook.md): the hook contract, ordering, timeouts and the depth limit.
-- [`@spinajs/authn` action hooks](../authn/14-action-hooks.md): `hookView`, `hookCopy` and `hookRefusalOf`.
+- [`@spinajs/authn` action hooks](../authn/14-action-hooks.md): `hookFailure` and `hookRefusalOf`.

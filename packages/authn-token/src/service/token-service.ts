@@ -6,7 +6,7 @@ import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError 
 import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _finite, _gte, _integer, _is_number, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
@@ -98,9 +98,9 @@ export class DbTokenService extends TokenService {
     // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
     const asked = this.Limits.asked(opts, profile);
     try {
-      return await runHookedAction(this.Hooks, 'authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
+      return await this.Hooks.run('authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
         mutable: ['opts'],
-        output: (r) => (r.ok ? { ok: true as const, token: r.token } : r),
+        output: (r: TokenCreateResult) => (r.ok ? { ok: true as const, token: r.token } : r),
       });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.create', ctx, 'token.create', owner);
@@ -183,7 +183,7 @@ export class DbTokenService extends TokenService {
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      return await runHookedAction(this.Hooks, 'authn.token.revoke', { owner, id, ...actor, ctx }, () => this.revokeOwn(owner, id, ctx, opts?.actor), { mutable: [] });
+      return await this.Hooks.run('authn.token.revoke', { owner, id, ...actor, ctx }, () => this.revokeOwn(owner, id, ctx, opts?.actor), { mutable: [] });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.revoke', ctx, 'token.revoke', owner, opts?.actor, { token: id });
       throw err;
@@ -207,9 +207,9 @@ export class DbTokenService extends TokenService {
     _check_arg(_is_number(_integer(), _between(0, MAX_GRACE_SECONDS, new InvalidArgument(`graceSeconds must be a whole number of seconds from 0 to ${MAX_GRACE_SECONDS}`))))(graceSeconds, 'graceSeconds');
 
     try {
-      return await runHookedAction(this.Hooks, 'authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
+      return await this.Hooks.run('authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
         mutable: [],
-        output: (r) => (r.ok ? { ok: true as const, token: r.token } : r),
+        output: (r: TokenRotateResult) => (r.ok ? { ok: true as const, token: r.token } : r),
       });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.rotate', ctx, 'token.rotate', owner, undefined, { token: id });
@@ -248,7 +248,7 @@ export class DbTokenService extends TokenService {
   public async update(owner: IdentityRef, id: string, change: TokenUpdate, ctx: AuthnContext): Promise<TokenUpdateResult> {
     try {
       // The narrowing check runs inside, on what the hooks left.
-      return await runHookedAction(this.Hooks, 'authn.token.update', { owner, id, opts: change, ctx }, (input) => this.updateNow(owner, id, input.opts, ctx), { mutable: ['opts'] });
+      return await this.Hooks.run('authn.token.update', { owner, id, opts: change, ctx }, (input) => this.updateNow(owner, id, input.opts, ctx), { mutable: ['opts'] });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.update', ctx, 'token.update', owner, undefined, { token: id });
       throw err;
@@ -350,7 +350,7 @@ export class DbTokenService extends TokenService {
 
   /** A credential's holder revoking it is never refused: its hooks only observe. */
   public async revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean> {
-    return runHookedAction(this.Hooks, 'authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
+    return this.Hooks.run('authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
   }
 
   protected async revokeByPlaintextNow(raw: string, ctx: AuthnContext): Promise<boolean> {
