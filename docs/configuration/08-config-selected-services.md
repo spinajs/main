@@ -23,7 +23,7 @@ An implementation's **name** is its class name, or the function name of a factor
 4. An unset or `''` value takes `options.default`:
    - a string: that name;
    - a subclass of `Type`: its class name;
-   - any other function: a picker, called with the registered names, that returns a name or `undefined`.
+   - any other function: a picker, called with the registered names, that returns a name or `undefined`. A factory without a name and a value (`asValue`) are not among them, so with one of those registered it throws `InvalidOption` instead of choosing another.
    No default, or a picker that returns `undefined`, throws `InvalidOption`; with `optional: true` it gives `undefined` instead (the decorator injects `undefined`). An unknown name still throws.
 5. `container.getRegisteredNames(Type)` lists the names registered across the lineage. A name not in it throws `InvalidOption('<path> "<name>": no <Type> is registered under that name (registered: ...)')`.
 6. `container.resolveNamed(Type, name)` resolves the registration nearest to the container; its lifetime applies.

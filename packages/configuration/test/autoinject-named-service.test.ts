@@ -99,6 +99,20 @@ describe('config-named service', () => {
     expect(e!.message).to.equal('car.engine is not set and no Engine is the default among those registered ("FastEngine", "SlowEngine"); name one');
   });
 
+  it('refuses to ask a picker while a registration has no name, unless the config names one', async () => {
+    const pick = (names: readonly string[]) => names[0];
+    for (const register of [(c: IContainer) => void c.register(() => new SlowEngine()).as(Engine), (c: IContainer) => void c.register(new SlowEngine()).asValue(Engine.name)]) {
+      const c = child(root);
+      register(c);
+      const e = await failure(named(c.child(), { default: pick }));
+      expect(e).to.be.instanceOf(InvalidOption);
+      expect(e!.message).to.contain('car.engine is not set, and a Engine is registered as a value or a factory without a name');
+      const set = child(root, 'FastEngine');
+      register(set);
+      expect((await named(set, { default: pick })).run()).to.equal('fast');
+    }
+  });
+
   it('treats a function declaration as a picker, not a class', async () => {
     function pickSlow(names: readonly string[]) {
       return names.find((n) => n.startsWith('Slow'));

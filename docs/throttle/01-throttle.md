@@ -97,7 +97,8 @@ const throttle = new Throttle({
 
 ## Best practices
 
-- Give every flow its own name and rules; one table per flow means a flood on sign-up cannot evict login rows.
+- Give every flow a name that is unique in the application, such as `customer-login`. All users of a store share its rows: a second service with a flow `login` adds to the same counts, and its success lowers them.
+- Give every flow its own rules; one table per flow means a flood on sign-up cannot evict login rows.
 - Pass `nowMs` from one clock read per request, so `attempt` and a later `succeed` agree.
 - Call `succeed` only after the whole flow succeeded (password and MFA), and `attempt` before you verify the credential, so a refused attempt costs no hashing.
 - In a cluster use a shared store; `MemoryThrottleStore` limits each instance separately.

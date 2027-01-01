@@ -111,8 +111,8 @@ Boot never falls back to memory: in an app with several instances each would cou
 Write a throttle over a store the shipped ones do not cover, such as the [shared store](../throttle/03-throttle-stores.md#write-a-shared-store) your rate limits count in. `StoreAuthnThrottle` (also at `@spinajs/authn/store-throttle`, which registers no `AuthnThrottle`) supplies the flow rules; you supply:
 
 - `params`: the `ThrottleParams`, read once.
-- `store()`: the `AuthnThrottleStore`, the part of a `ThrottleStore` that growing waits use, built lazily, once. A failed build is retried on the next call. It must forget a key after `params.resetAfterSeconds`; a store picked by `throttle.service` takes that from `throttle.resetAfterSeconds`, so set both alike.
-- `keyId(flow, key)`: an id that includes the flow. Every `ThrottleStore` hashes it.
+- `store()`: a `ThrottleStore`, of which growing waits use `attempt`, `peek` and `succeed`, built lazily, once. A failed build is retried on the next call. It must forget a key after `params.resetAfterSeconds`; a store picked by `throttle.service` takes that from `throttle.resetAfterSeconds`, so set both alike.
+- `keyId(flow, key)`: an id that includes the flow, and `authn` when other services use the store too. A `ThrottleStore` of `@spinajs/throttle` hashes it; the `DbThrottleStore` of `@spinajs/authn-orm` does not, so hash it here for that one.
 
 You may override `rules(params)`, `checkKeys`, `nowMs` and `throttleName`.
 
@@ -120,7 +120,7 @@ You may override `rules(params)`, `checkKeys`, `nowMs` and `throttleName`.
 import { Injectable, Singleton } from '@spinajs/di';
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { AuthnThrottle, StoreAuthnThrottle } from '@spinajs/authn';
-import type { AuthnThrottleStore, ThrottleConfig, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn';
+import type { ThrottleConfig, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn';
 import { THROTTLE_STORE, ThrottleStore } from '@spinajs/throttle';
 
 @Singleton()
@@ -137,12 +137,12 @@ export class SharedAuthnThrottle extends StoreAuthnThrottle {
     return params;
   }
 
-  protected async store(): Promise<AuthnThrottleStore> {
+  protected async store(): Promise<ThrottleStore> {
     return this.Store;
   }
 
   protected keyId(flow: ThrottleFlow, key: ThrottleKey): string {
-    return `${flow}|${key.kind}|${key.value}`;
+    return `authn.${flow}|${key.kind}|${key.value}`;
   }
 }
 ```
