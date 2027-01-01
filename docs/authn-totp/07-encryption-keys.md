@@ -37,7 +37,7 @@ export default config;
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Key ring | not in DI; one per `TotpMfaStep`, built on first use | `cipherKeyRingFrom` over `authn.mfa.encryptionKey` | none | Pass `keys` in `TotpMfaStepDeps`; see [Wiring and testing](09-wiring-and-testing.md). |
+| Key ring | not in DI; one per `TotpMfaStep`, built on first use | `cipherKeyRingFrom` over `authn.mfa.encryptionKey` | none | Set `authn.mfa.encryptionKey`, in a test too; see [Wiring and testing](09-wiring-and-testing.md). |
 
 ## Important behaviour
 

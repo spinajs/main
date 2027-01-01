@@ -9,10 +9,10 @@ import { DbAuthnThrottle } from '@spinajs/authn-orm';
 import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import { TotpMfaStep } from '../../src/step/index.js';
-import { totpOpts } from './support/totp-defaults.js';
+import type { TotpMfaStep } from '../../src/step/index.js';
+import { totpStep } from './support/totp-app.js';
 import { TotpService } from '../../src/service/index.js';
 import { MfaReset } from '../../src/cli/index.js';
 import * as pkg from '../../src/index.js';
@@ -22,7 +22,6 @@ import { Generate2FaQrCode } from '../../src/cli/Generate2FaQrCode.js';
 
 const text = (first: unknown, template?: string): string => (typeof first === 'string' ? first : renderTemplate(template ?? '', first as Record<string, unknown>));
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 
 type Lines = { success: string[]; info: string[]; warn: string[] };
 
@@ -50,13 +49,13 @@ describe('v3 cli: authn:mfa-reset', () => {
     return { provisioning, recoveryCodes: recoveryCodes ?? [] };
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clock = new FakeClock(new Date('2026-10-04T10:00:00Z'));
     clock.install();
     identities = new FakeIdentityStore();
     alice = identities.add({ login: 'alice', email: 'alice@example.com' });
     store = new MemoryMfaSecretStore();
-    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+    step = await totpStep({ store });
     events = new RecordingEventListener();
     const sessions = new MemorySessionIssuer();
     const throttle = new FakeBackoffThrottle(throttleParams());
@@ -64,8 +63,9 @@ describe('v3 cli: authn:mfa-reset', () => {
     service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64 });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   it('resets an enrolled account, prints the success line and records the CLI as actor', async () => {

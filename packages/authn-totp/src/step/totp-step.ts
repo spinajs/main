@@ -19,31 +19,14 @@ import type { TotpOptions } from './options.js';
 /** RFC 4226 recommends at least 160 bits. */
 const SECRET_BYTES = 20;
 
-/** Left out, a dependency comes from DI; `identities: null` means none. */
-export interface TotpMfaStepDeps {
-  readonly store?: MfaSecretStore;
-  readonly keys?: CipherKeyRing;
-  readonly options?: TotpOptions;
-  readonly identities?: IdentityStore | null;
-}
-
-interface Resolved {
-  readonly store: MfaSecretStore;
-  readonly keys: CipherKeyRing;
-  readonly options: TotpOptions;
-  readonly identities: IdentityStore | null;
-}
-
 /**
- * TOTP (RFC 6238) on `otpauth`. Secrets are stored AES-256-GCM encrypted with their key id (SR-09); each accepted
- * code spends its time step and every older one (A10, SR-15).
+ * TOTP (RFC 6238) on `otpauth`. Secrets are stored AES-256-GCM encrypted with their key id; each accepted code spends its
+ * time step and every older one.
  */
 @Injectable(MfaStep)
 export class TotpMfaStep extends MfaStep {
   readonly name = 'totp';
   readonly storesSecrets = true;
-
-  private resolved: Resolved | null = null;
 
   @Config('authn.mfa.totp')
   protected TotpConfig: TotpOptions;
@@ -57,9 +40,7 @@ export class TotpMfaStep extends MfaStep {
   @Autoinject(IdentityStore, { optional: true })
   protected IdentityStore: IdentityStore | undefined;
 
-  constructor(private readonly given: TotpMfaStepDeps = {}) {
-    super();
-  }
+  private keyRing: CipherKeyRing | undefined;
 
   async enrolled(id: IdentityRef): Promise<boolean> {
     return (await this.enrolment(id)) === 'confirmed';
@@ -67,18 +48,17 @@ export class TotpMfaStep extends MfaStep {
 
   /** For admin resets and diagnostics; never exposes the secret. */
   async enrolment(id: IdentityRef): Promise<'none' | 'pending' | 'confirmed'> {
-    const { store } = await this.deps();
-    const row = await store.get(id, this.name);
+    const row = await this.store().get(id, this.name);
     return !row ? 'none' : row.confirmedAt ? 'confirmed' : 'pending';
   }
 
   /** Throws `TotpAlreadyEnrolled` when the identity is enrolled. */
   async beginEnrolment(id: IdentityRef): Promise<{ provisioning: string }> {
     identityKey(id);
-    const { store, keys, options } = await this.deps();
+    const store = this.store();
     const secret = new OTPAuth.Secret({ size: SECRET_BYTES }).base32;
-    const { enc, keyId } = keys.encrypt(this.cipherContext(id), secret);
-    const totp = totpOf(secret, { ...options, label: await this.label(id) });
+    const { enc, keyId } = this.keys().encrypt(this.cipherContext(id), secret);
+    const totp = totpOf(secret, { ...this.TotpConfig, label: await this.label(id) });
     // Only the conditional put protects a confirmation that completes meanwhile; this check just fails early.
     if ((await store.get(id, this.name))?.confirmedAt || !(await store.put(id, this.name, enc, keyId))) {
       throw new TotpAlreadyEnrolled('TOTP is already enrolled for this identity; disable it first');
@@ -92,7 +72,7 @@ export class TotpMfaStep extends MfaStep {
    * the codes failed, and `TotpEnrolmentChanged` when a begin replaced the secret.
    */
   async confirmEnrolment(id: IdentityRef, response: string): Promise<{ recoveryCodes?: readonly string[] }> {
-    const { store, options } = await this.deps();
+    const store = this.store();
     const row = await store.get(id, this.name);
     if (!row) {
       throw new TotpNotBegun('no pending TOTP enrolment for this identity');
@@ -100,7 +80,7 @@ export class TotpMfaStep extends MfaStep {
     if (row.confirmedAt) {
       throw new TotpAlreadyEnrolled('TOTP is already confirmed for this identity');
     }
-    const token = this.normalise(response, options);
+    const token = this.normalise(response);
     const timeStep = token === null ? null : await this.match(id, row, token);
     if (timeStep === null || !(await store.acceptStep(id, this.name, timeStep))) {
       throw new TotpInvalidCode('the TOTP code does not match');
@@ -123,8 +103,8 @@ export class TotpMfaStep extends MfaStep {
   }
 
   async verify(id: IdentityRef, response: string): Promise<boolean> {
-    const { store, options } = await this.deps();
-    const token = this.normalise(response, options);
+    const store = this.store();
+    const token = this.normalise(response);
     if (token === null) {
       return false;
     }
@@ -138,7 +118,7 @@ export class TotpMfaStep extends MfaStep {
 
   /** Takes a recovery code only; single use. */
   async verifyRecovery(id: IdentityRef, code: string): Promise<boolean> {
-    const { store } = await this.deps();
+    const store = this.store();
     const normalised = normaliseRecoveryCode(code);
     if (normalised === null || !(await this.enrolled(id))) {
       return false;
@@ -155,32 +135,31 @@ export class TotpMfaStep extends MfaStep {
   }
 
   async disable(id: IdentityRef): Promise<void> {
-    const { store } = await this.deps();
+    const store = this.store();
     await store.remove(id, this.name);
     await store.removeRecoveryCodes(id);
   }
 
   /** Replaces the identity's codes with a fresh set and returns it in the shown form. */
   private async issueRecoveryCodes(id: IdentityRef): Promise<readonly string[]> {
-    const { store, options } = await this.deps();
-    const codes = newRecoveryCodeSet(options.recoveryCodes);
-    await store.replaceRecoveryCodes(id, codes);
+    const codes = newRecoveryCodeSet(this.TotpConfig.recoveryCodes);
+    await this.store().replaceRecoveryCodes(id, codes);
     return Object.freeze(codes.map(showRecoveryCode));
   }
 
   /** The time step `token` belongs to, or null when it matches none inside the window. */
   private async match(id: IdentityRef, row: MfaRecord, token: string): Promise<number | null> {
-    const { keys, options } = await this.deps();
     let secret: string;
     try {
-      secret = keys.decrypt(this.cipherContext(id), row.secretEnc, row.keyId);
+      secret = this.keys().decrypt(this.cipherContext(id), row.secretEnc, row.keyId);
     } catch (err) {
       // A wrong key or a damaged row is a server fault, never a wrong code.
       throw new UnexpectedServerError(`TotpMfaStep: the stored TOTP secret does not decrypt (key id ${JSON.stringify(row.keyId)})`, err);
     }
+    const { period, window } = this.TotpConfig;
     const timestamp = Date.now();
-    const delta = totpOf(secret, { ...options, label: '' }).validate({ token, timestamp, window: options.window });
-    return delta === null ? null : OTPAuth.TOTP.counter({ period: options.period, timestamp }) + delta;
+    const delta = totpOf(secret, { ...this.TotpConfig, label: '' }).validate({ token, timestamp, window });
+    return delta === null ? null : OTPAuth.TOTP.counter({ period, timestamp }) + delta;
   }
 
   /** Stored rows are bound to this text. The step name has no "|", so it names exactly one identity and step. */
@@ -189,32 +168,29 @@ export class TotpMfaStep extends MfaStep {
   }
 
   /** Exactly `digits` ASCII digits once whitespace is gone, so a recovery code never reaches the store. */
-  private normalise(response: unknown, options: TotpOptions): string | null {
+  private normalise(response: unknown): string | null {
     if (typeof response !== 'string') {
       return null;
     }
     const token = response.replace(/\s+/g, '');
-    return token.length === options.digits && /^[0-9]+$/.test(token) ? token : null;
+    return token.length === this.TotpConfig.digits && /^[0-9]+$/.test(token) ? token : null;
   }
 
   private async label(id: IdentityRef): Promise<string> {
-    const { identities } = await this.deps();
-    const shown = identities ? await identities.display(id) : null;
+    const shown = await this.IdentityStore?.display(id);
     return shown?.email || shown?.name || id.id;
   }
 
-  private async deps(): Promise<Resolved> {
-    if (this.resolved) {
-      return this.resolved;
-    }
-    const store = this.given.store ?? this.MfaSecretStore;
-    if (!store) {
+  private keys(): CipherKeyRing {
+    return (this.keyRing ??= cipherKeyRingFrom(this.EncryptionKey, 'authn.mfa.encryptionKey'));
+  }
+
+  /** Every call goes through here first, so the step refuses as a whole without a store or a key. */
+  private store(): MfaSecretStore {
+    if (!this.MfaSecretStore) {
       throw new InvalidOperation('TotpMfaStep: no MfaSecretStore is registered; import "@spinajs/authn-totp/db" (DbMfaSecretStore) or register another MfaSecretStore');
     }
-    const keys = this.given.keys ?? cipherKeyRingFrom(this.EncryptionKey, 'authn.mfa.encryptionKey');
-    const options = this.given.options ?? this.TotpConfig;
-    const identities = this.given.identities !== undefined ? this.given.identities : (this.IdentityStore ?? null);
-    this.resolved = { store, keys, options, identities };
-    return this.resolved;
+    this.keys();
+    return this.MfaSecretStore;
   }
 }

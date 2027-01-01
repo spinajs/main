@@ -1,9 +1,6 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
-import type { ConfigurationSource, IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
@@ -12,14 +9,12 @@ import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
 import type { MfaRecord } from '../../src/store/index.js';
-import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpMfaStep, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
-import type { TotpOptions } from '../../src/step/index.js';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../src/schema.js';
-import { TOTP_DEFAULTS, totpOpts } from './support/totp-defaults.js';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import type { TotpMfaStep } from '../../src/step/index.js';
+import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
+import { KEY, totpStep } from './support/totp-app.js';
+import type { TotpAppOptions } from './support/totp-app.js';
+import { disposeTestApps } from '@spinajs/testing';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const SECOND = 1000;
 const START = new Date('2026-10-04T10:00:00Z');
@@ -100,35 +95,11 @@ class InterleavingStore extends MemoryMfaSecretStore {
   }
 }
 
-class StubConfiguration extends Configuration {
-  static data: Record<string, unknown> = {};
-
-  get RootConfig(): IConfigLike {
-    return StubConfiguration.data as IConfigLike;
-  }
-
-  get<T>(path: string[] | string, defaultValue?: T): T {
-    let cur: unknown = StubConfiguration.data;
-    for (const seg of Array.isArray(path) ? path : path.split('.')) {
-      cur = cur !== null && typeof cur === 'object' ? (cur as Record<string, unknown>)[seg] : undefined;
-    }
-    return (cur === undefined ? defaultValue : cur) as T;
-  }
-
-  set(): void {}
-  merge(): void {}
-  async mergeSource(_source: Class<ConfigurationSource>): Promise<void> {}
-  async load(): Promise<void> {}
-  protected onLoad(): unknown {
-    return undefined;
-  }
-}
-
 describe('v3 step: TotpMfaStep', () => {
   let clock: FakeClock;
   let store: MemoryMfaSecretStore;
 
-  const make = (over: { totp?: Partial<TotpOptions>; identities?: IdentityStore; store?: MemoryMfaSecretStore } = {}) => new TotpMfaStep({ store: over.store ?? store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(over.totp), identities: over.identities ?? null });
+  const make = (over: TotpAppOptions = {}) => totpStep({ store, ...over });
 
   /** Begins and confirms, returning the provisioning URI; leaves the clock at START. */
   async function enrol(step: TotpMfaStep): Promise<string> {
@@ -143,19 +114,20 @@ describe('v3 step: TotpMfaStep', () => {
     store = new MemoryMfaSecretStore();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
-  it("is the MfaStep 'totp' and stores secrets", () => {
-    const step = make();
+  it("is the MfaStep 'totp' and stores secrets", async () => {
+    const step = await make();
     assert.ok(step instanceof MfaStep);
     assert.strictEqual(step.name, 'totp');
     assert.strictEqual(step.storesSecrets, true);
   });
 
   it('SR-09 TOTP secret encrypted at rest', async () => {
-    const step = make();
+    const step = await make();
     const keyId = cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey').currentKeyId;
     const check = (row: MfaRecord | null, secret: string, when: string) => {
       assert.ok(row, when);
@@ -175,7 +147,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('SR-15 a code is accepted once', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
@@ -184,7 +156,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('SR-15 a code from an older time step is refused after a newer one', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     clock.tick(60 * SECOND);
     const now = clock.now();
@@ -196,7 +168,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('accepts a code of the previous step inside the window, a code outside it never', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     clock.tick(90 * SECOND);
     const now = clock.now().getTime();
@@ -206,7 +178,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('strips whitespace from a code', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
@@ -214,7 +186,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('enrolled is false before confirmation and true after', async () => {
-    const step = make();
+    const step = await make();
     assert.strictEqual(await step.enrolled(ALICE), false);
     const { provisioning } = await step.beginEnrolment(ALICE);
     assert.strictEqual(await step.enrolled(ALICE), false);
@@ -223,7 +195,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('begin refuses when enrolled', async () => {
-    const step = make();
+    const step = await make();
     await enrol(step);
     const before = await store.get(ALICE, 'totp');
     await assert.rejects(step.beginEnrolment(ALICE), InvalidOperation);
@@ -231,7 +203,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('begin replaces a pending secret', async () => {
-    const step = make();
+    const step = await make();
     const first = await step.beginEnrolment(ALICE);
     const second = await step.beginEnrolment(ALICE);
     assert.notStrictEqual(parseOtpauth(first.provisioning).secret, parseOtpauth(second.provisioning).secret);
@@ -241,7 +213,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('confirm with a wrong code throws InvalidArgument and stays pending', async () => {
-    const step = make();
+    const step = await make();
     const { provisioning } = await step.beginEnrolment(ALICE);
     const right = totpFromProvisioning(provisioning, clock.now());
     const wrong = right === '000000' ? '111111' : '000000';
@@ -256,7 +228,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('confirm without begin or after confirmation throws InvalidOperation', async () => {
-    const step = make();
+    const step = await make();
     await assert.rejects(step.confirmEnrolment(ALICE, '123456'), InvalidOperation);
     const provisioning = await enrol(step);
     clock.tick(30 * SECOND);
@@ -264,7 +236,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('confirm consumes its time step', async () => {
-    const step = make();
+    const step = await make();
     const { provisioning } = await step.beginEnrolment(ALICE);
     const code = totpFromProvisioning(provisioning, clock.now());
     await step.confirmEnrolment(ALICE, code);
@@ -272,7 +244,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('verify refuses a begun but unconfirmed enrolment and does not spend the code', async () => {
-    const step = make();
+    const step = await make();
     const { provisioning } = await step.beginEnrolment(ALICE);
     const code = totpFromProvisioning(provisioning, clock.now());
     assert.strictEqual(await step.verify(ALICE, code), false);
@@ -281,12 +253,12 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('verify is false without an enrolment', async () => {
-    assert.strictEqual(await make().verify(ALICE, '123456'), false);
+    assert.strictEqual(await (await make()).verify(ALICE, '123456'), false);
   });
 
   it('verify refuses non-digit or wrong-length input without touching the store', async () => {
     const counting = new CountingStore();
-    const step = make({ store: counting });
+    const step = await make({ store: counting });
     const provisioning = await enrol(step);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
@@ -299,7 +271,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('disable removes the enrolment', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
@@ -311,7 +283,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('the provisioning URI carries issuer, label, algorithm, digits and period', async () => {
-    const step = make({ totp: { issuer: 'Acme', algorithm: 'SHA256', digits: 8, period: 60 }, identities: new Identities({ email: 'alice@example.com', name: 'Alice' }) });
+    const step = await make({ totp: { issuer: 'Acme', algorithm: 'SHA256', digits: 8, period: 60 }, identities: new Identities({ email: 'alice@example.com', name: 'Alice' }) });
     const { provisioning } = await step.beginEnrolment(ALICE);
     const url = new URL(provisioning);
     assert.strictEqual(url.protocol, 'otpauth:');
@@ -327,14 +299,14 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('labels with the name without an email, and with the id without an identity store', async () => {
-    const named = await make({ identities: new Identities({ name: 'Alice' }) }).beginEnrolment(ALICE);
+    const named = await (await make({ identities: new Identities({ name: 'Alice' }) })).beginEnrolment(ALICE);
     assert.strictEqual(decodeURIComponent(new URL(named.provisioning).pathname), '/SpinaJS:Alice');
-    const bare = await make({ store: new MemoryMfaSecretStore() }).beginEnrolment(ALICE);
+    const bare = await (await make({ store: new MemoryMfaSecretStore() })).beginEnrolment(ALICE);
     assert.strictEqual(decodeURIComponent(new URL(bare.provisioning).pathname), `/SpinaJS:${ALICE.id}`);
   });
 
   it('a row that does not decrypt is a server fault, not a wrong code', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     const row = (await store.get(ALICE, 'totp'))!;
     const parts = row.secretEnc.split('.');
@@ -358,7 +330,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('SR-15 two parallel verifies of one code give one success', async () => {
-    const step = make();
+    const step = await make();
     const provisioning = await enrol(step);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
@@ -368,7 +340,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('confirm fails closed when a begin replaces the secret before its time step is spent', async () => {
     const racing = new InterleavingStore();
-    const step = make({ store: racing });
+    const step = await make({ store: racing });
     const { provisioning } = await step.beginEnrolment(ALICE);
     const s1 = (await racing.get(ALICE, 'totp'))!.secretEnc;
     racing.arm('acceptStep', () => step.beginEnrolment(ALICE));
@@ -381,7 +353,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('confirm fails closed when a begin replaces the secret before it is confirmed', async () => {
     const racing = new InterleavingStore();
-    const step = make({ store: racing });
+    const step = await make({ store: racing });
     const { provisioning } = await step.beginEnrolment(ALICE);
     const s1 = (await racing.get(ALICE, 'totp'))!.secretEnc;
     racing.arm('confirm', () => step.beginEnrolment(ALICE));
@@ -394,7 +366,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('a stalled confirm never removes an enrolment another confirm completed', async () => {
     const racing = new InterleavingStore();
-    const step = make({ store: racing });
+    const step = await make({ store: racing });
     const first = await step.beginEnrolment(ALICE);
     clock.tick(30 * SECOND);
     let second: { recoveryCodes?: readonly string[] } = {};
@@ -414,7 +386,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('a double confirm with codes of two time steps succeeds once and issues one set', async () => {
-    const step = make();
+    const step = await make();
     const { provisioning } = await step.beginEnrolment(ALICE);
     clock.tick(30 * SECOND);
     const now = clock.now().getTime();
@@ -435,7 +407,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('a begin whose put lands after a confirmation leaves the enrolment intact', async () => {
     const racing = new InterleavingStore();
-    const step = make({ store: racing });
+    const step = await make({ store: racing });
     const { provisioning } = await step.beginEnrolment(ALICE);
     const hold = racing.holdPut();
     const late = step.beginEnrolment(ALICE);
@@ -450,7 +422,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('a confirm that loses to one of the same secret says the enrolment is confirmed', async () => {
     const racing = new InterleavingStore();
-    const step = make({ store: racing });
+    const step = await make({ store: racing });
     const { provisioning } = await step.beginEnrolment(ALICE);
     clock.tick(30 * SECOND);
     const now = clock.now().getTime();
@@ -464,7 +436,7 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('names its refusals with distinct errors', async () => {
-    const step = make();
+    const step = await make();
     await assert.rejects(step.confirmEnrolment(ALICE, '123456'), TotpNotBegun);
     const { provisioning } = await step.beginEnrolment(ALICE);
     const right = totpFromProvisioning(provisioning, clock.now());
@@ -480,103 +452,40 @@ describe('v3 step: TotpMfaStep', () => {
   it('refuses to work when no store is registered', async () => {
     // Store tests in this run import @spinajs/authn-totp/db, which registers DbMfaSecretStore.
     DI.unregister(DbMfaSecretStore);
-    DI.clearCache();
     try {
-      const step = new TotpMfaStep({ keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+      const step = await totpStep();
       await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-totp/db'));
       await assert.rejects(step.verify(ALICE, '123456'), /MfaSecretStore/);
     } finally {
       DI.register(DbMfaSecretStore).as(MfaSecretStore);
-      DI.clearCache();
     }
   });
 
-  it('refuses to work without an encryption key', async () => {
-    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_TOTP_CONFIGURATION_SCHEMA], config: {} });
-    const step = bindConfigurationContainer(new TotpMfaStep({ store, options: totpOpts(), identities: null }), child);
-    try {
-      await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOption && /authn\.mfa\.encryptionKey/.test(e.message));
-    } finally {
-      await disposeTestApps();
+  it('refuses every call without an encryption key, also one that decrypts nothing', async () => {
+    await enrol(await make());
+    const before = await store.get(ALICE, 'totp');
+    const step = await make({ encryptionKey: { secret: null } });
+    const calls: [string, () => Promise<unknown>][] = [
+      ['beginEnrolment', () => step.beginEnrolment(ALICE)],
+      ['confirmEnrolment', () => step.confirmEnrolment(ALICE, '123456')],
+      ['enrolled', () => step.enrolled(ALICE)],
+      ['enrolment', () => step.enrolment(ALICE)],
+      ['verify', () => step.verify(ALICE, 'not a code')],
+      ['verifyRecovery', () => step.verifyRecovery(ALICE, 'not a code')],
+      ['regenerateRecoveryCodes', () => step.regenerateRecoveryCodes(ALICE)],
+      ['disable', () => step.disable(ALICE)],
+    ];
+    for (const [name, call] of calls) {
+      await assert.rejects(call, (e: Error) => e instanceof InvalidOption && e.message.includes('authn.mfa.encryptionKey.secret'), name);
     }
-    assert.strictEqual(await store.get(ALICE, 'totp'), null);
+    assert.deepStrictEqual(await store.get(ALICE, 'totp'), before);
   });
 
   it('decrypts a row written under a previous key after rotation', async () => {
     const OLD = 'ff'.repeat(32);
-    const before = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: OLD }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
-    const { provisioning } = await before.beginEnrolment(ALICE);
-    await before.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now()));
-    const after = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY, previous: [OLD] }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+    const provisioning = await enrol(await make({ encryptionKey: { secret: OLD } }));
+    const after = await make({ encryptionKey: { secret: KEY, previous: [OLD] } });
     clock.tick(30 * SECOND);
     assert.strictEqual(await after.verify(ALICE, totpFromProvisioning(provisioning, clock.now())), true);
-  });
-});
-
-describe('v3 step: TotpMfaStep through DI', () => {
-  // Keeps the step away from whatever IdentityStore other files in this run registered.
-  class NoIdentities extends Identities {
-    constructor() {
-      super({});
-    }
-  }
-
-  const DI_KEY = 'ab'.repeat(32);
-  let clock: FakeClock;
-
-  before(async () => {
-    DI.clearCache();
-    StubConfiguration.data = { authn: { mfa: { totp: { ...TOTP_DEFAULTS, issuer: 'Acme', digits: 8 }, encryptionKey: { secret: DI_KEY } } } };
-    DI.register(StubConfiguration).as(Configuration);
-    DI.register(MemoryMfaSecretStore).as(MfaSecretStore);
-    DI.register(NoIdentities).as(IdentityStore);
-    await DI.resolve(Configuration);
-  });
-
-  after(() => {
-    DI.unregister(StubConfiguration);
-    DI.unregister(MemoryMfaSecretStore);
-    DI.unregister(NoIdentities);
-    DI.clearCache();
-  });
-
-  beforeEach(() => {
-    clock = new FakeClock(START);
-    clock.install();
-  });
-
-  afterEach(() => {
-    clock.uninstall();
-  });
-
-  it('reads authn.mfa.totp and authn.mfa.encryptionKey and uses the registered store', async () => {
-    const steps = await DI.resolve(Array.ofType(MfaStep));
-    const step = steps.find((s) => s.name === 'totp');
-    assert.ok(step instanceof TotpMfaStep);
-    const { provisioning } = await step.beginEnrolment(ALICE);
-    const p = parseOtpauth(provisioning);
-    assert.strictEqual(p.digits, 8);
-    assert.strictEqual(new URL(provisioning).searchParams.get('issuer'), 'Acme');
-    const store = await DI.resolve(MfaSecretStore);
-    assert.ok(store instanceof MemoryMfaSecretStore);
-    assert.strictEqual((await store.get(ALICE, 'totp'))?.keyId, cipherKeyRingFrom({ secret: DI_KEY }, 'authn.mfa.encryptionKey').currentKeyId);
-    await step.confirmEnrolment(ALICE, totp(p.secret, clock.now(), p));
-    clock.tick(30 * SECOND);
-    assert.strictEqual(await step.verify(ALICE, totp(p.secret, clock.now(), p)), true);
-  });
-
-  it('refuses to work when no store is registered', async () => {
-    DI.unregister(MemoryMfaSecretStore);
-    DI.unregister(DbMfaSecretStore);
-    DI.clearCache();
-    try {
-      const steps = await DI.resolve(Array.ofType(MfaStep));
-      const step = steps.find((s) => s.name === 'totp') as TotpMfaStep;
-      await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-totp/db'));
-    } finally {
-      DI.register(MemoryMfaSecretStore).as(MfaSecretStore);
-      DI.register(DbMfaSecretStore).as(MfaSecretStore);
-      DI.clearCache();
-    }
   });
 });

@@ -6,7 +6,7 @@
 
 1. `MfaSecretStore` is an abstract class. No implementation is registered by the root entry.
 2. `import '@spinajs/authn-totp/db'` loads `DbMfaSecretStore`, decorated `@PerChildInstance()` and `@Injectable(MfaSecretStore)`. It injects `DbMfaStore` of `@spinajs/authn-orm` and passes each call on to it.
-3. `TotpMfaStep` resolves `MfaSecretStore` on first use (optional injection). With none registered, its first call throws `InvalidOperation` naming `MfaSecretStore` and `@spinajs/authn-totp/db`.
+3. `TotpMfaStep` injects `MfaSecretStore` (optional). With none registered, each call throws `InvalidOperation` naming `MfaSecretStore` and `@spinajs/authn-totp/db`.
 4. Every store keys rows by `identityKey(id)` of `@spinajs/authn-orm/identity` (`<type>:<id>`) and the step name (`totp`). Stores never encrypt or decrypt: they keep the cipher text `TotpMfaStep` hands them.
 
 ### The contract
@@ -35,7 +35,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Secret store | `MfaSecretStore`; `DbMfaSecretStore` is `@PerChildInstance()` | none; `DbMfaSecretStore` after `import '@spinajs/authn-totp/db'` | `MemoryMfaSecretStore` (in process, not registered) | `DI.register(MyStore).as(MfaSecretStore)` after the `/db` import and before the first TOTP call; or subclass `DbMfaSecretStore`. |
+| Secret store | `MfaSecretStore`; `DbMfaSecretStore` is `@PerChildInstance()` | none; `DbMfaSecretStore` after `import '@spinajs/authn-totp/db'` | `MemoryMfaSecretStore` (in process, not registered) | `DI.register(MyStore).as(MfaSecretStore)` after the `/db` import and before the first resolve; or subclass `DbMfaSecretStore`. |
 | DB backend | `DbMfaStore` of `@spinajs/authn-orm`, `@PerChildInstance()` | `DbMfaStore` | | Replace it in `@spinajs/authn-orm`, or pass one to `new DbMfaSecretStore(db)`. |
 
 ### `DbMfaSecretStore`
@@ -54,7 +54,7 @@
 
 ### Secret store: custom implementation
 
-Replace the store to keep secrets elsewhere, or subclass `DbMfaSecretStore` to add behaviour around a call. Keep `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` atomic: replay protection, race-safe enrolment and single-use codes rely on them. Register the class after `import '@spinajs/authn-totp/db'`, before the first TOTP call.
+Replace the store to keep secrets elsewhere, or subclass `DbMfaSecretStore` to add behaviour around a call. Keep `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` atomic: replay protection, race-safe enrolment and single-use codes rely on them. Register the class after `import '@spinajs/authn-totp/db'`, before the first resolve.
 
 ```ts sample
 import { MfaSecretStore } from '@spinajs/authn-totp';
@@ -83,7 +83,7 @@ DI.register(AlertingMfaSecretStore).as(MfaSecretStore);
 ## Important behaviour
 
 - Importing `@spinajs/authn-totp/db` loads all of `@spinajs/authn-orm`, with its migration, `DbAuthnThrottle` and other DB stores. The root entry does not.
-- `MfaSecretStore` is resolved once per `TotpMfaStep` instance and kept. Register a replacement before the first TOTP call.
+- `MfaSecretStore` is injected when `TotpMfaStep` is built. Register a replacement before that, at the top of the app.
 - The cipher text is bound to `<identity>|<step>`. Build the identity exactly as stored (`{ type: 'user', id: <users.Uuid> }`); another spelling does not decrypt.
 - On MySQL and MSSQL the default collations ignore case in the identity column; see [MFA store](../authn-orm/05-mfa-store.md).
 
@@ -111,20 +111,24 @@ if (row && (row.lastStep === null || row.lastStep < timeStep)) {
 ### Unit-test an enrolment against the memory store
 
 ```ts sample
-import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { MemoryMfaSecretStore, MfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
+import { createTestApp } from '@spinajs/testing';
+import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
-export async function enrolTestUser(): Promise<{ store: MemoryMfaSecretStore; provisioning: string }> {
-  const store = new MemoryMfaSecretStore();
-  const step = new TotpMfaStep({
-    store,
-    keys: cipherKeyRingFrom({ secret: randomBytes(32).toString('hex') }, 'authn.mfa.encryptionKey'),
-    options: { issuer: 'Acme Test', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 },
-    identities: null,
+export async function enrolmentStaysPendingUntilConfirmed(): Promise<void> {
+  const app = await createTestApp({
+    config: { authn: { mfa: { encryptionKey: { secret: randomBytes(32).toString('hex') } } } },
+    register: (container) => container.register(MemoryMfaSecretStore).as(MfaSecretStore),
   });
-  const { provisioning } = await step.beginEnrolment({ type: 'user', id: '7f1c9a2e-0d4b-4c1e-9a55-2b8f3c6d1e40' });
-  return { store, provisioning };
+  try {
+    const jane = { type: 'user', id: '7f1c9a2e-0d4b-4c1e-9a55-2b8f3c6d1e40' };
+    const step = await app.resolve(TotpMfaStep);
+    await step.beginEnrolment(jane);
+    assert.equal(await step.enrolment(jane), 'pending');
+  } finally {
+    await app.dispose();
+  }
 }
 ```
 
@@ -132,4 +136,4 @@ export async function enrolTestUser(): Promise<{ store: MemoryMfaSecretStore; pr
 
 - [`@spinajs/authn-orm` MFA store](../authn-orm/05-mfa-store.md): `DbMfaStore`, the tables and the SQL behind each call.
 - [Encryption keys](07-encryption-keys.md): what produces `secretEnc` and `keyId`.
-- [Wiring and testing](09-wiring-and-testing.md): passing a store to `TotpMfaStep` directly.
+- [Wiring and testing](09-wiring-and-testing.md): where `TotpMfaStep` gets its store.

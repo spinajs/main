@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, FakeMfaStep, FakeStrategy, fakeSeedPort, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
-import { cipherKeyRingFrom } from '@spinajs/util/crypto';
+import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import { TotpMfaStep } from '../../src/step/index.js';
-import { totpOpts } from './support/totp-defaults.js';
+import type { TotpMfaStep } from '../../src/step/index.js';
+import { totpStep } from './support/totp-app.js';
 import { TotpService } from '../../src/service/index.js';
 
-const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 const SECOND = 1000;
 const PASSWORD = 'correct horse battery staple';
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
@@ -95,7 +94,7 @@ describe('v3 service: TotpService', () => {
     throttle = new CountingThrottle(throttleParams());
     events = new RecordingEventListener();
     store = new HookStore();
-    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
+    step = await totpStep({ store });
     authn = new CountingAuthn({
       strategies: [FakeStrategy.password({ identities, passwords })],
       throttle,
@@ -111,8 +110,9 @@ describe('v3 service: TotpService', () => {
     service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64 });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   describe('begin', () => {

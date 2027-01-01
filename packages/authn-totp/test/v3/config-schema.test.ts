@@ -8,11 +8,11 @@ import shipped from '../../src/config/authn-totp.js';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { InvalidOption } from '@spinajs/exceptions';
 
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { TotpService } from '../../src/service/index.js';
+import { totpStep } from './support/totp-app.js';
 import { TOTP_DEFAULTS } from './support/totp-defaults.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -109,24 +109,10 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
 
   describe('through @Config', () => {
     it('TotpMfaStep builds its options and key ring from the booted configuration', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { totp: { issuer: 'Acme', digits: 8 }, encryptionKey: { secret: KEY } } } } });
-      const step = bindConfigurationContainer(new TotpMfaStep({ store: new MemoryMfaSecretStore(), identities: null }), child);
+      const step = await totpStep({ store: new MemoryMfaSecretStore(), totp: { issuer: 'Acme', digits: 8 } });
       const { provisioning } = await step.beginEnrolment({ type: 'user', id: 'u1' });
       expect(new URL(provisioning).searchParams.get('issuer')).to.eq('Acme');
       expect(new URL(provisioning).searchParams.get('digits')).to.eq('8');
-    });
-
-    it('TotpMfaStep refuses to work when no encryption key is set', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      const step = bindConfigurationContainer(new TotpMfaStep({ store: new MemoryMfaSecretStore(), identities: null }), child);
-      let error: unknown;
-      try {
-        await step.beginEnrolment({ type: 'user', id: 'u1' });
-      } catch (e) {
-        error = e;
-      }
-      expect(error).to.be.instanceOf(InvalidOption);
-      expect(String(error)).to.contain('authn.mfa.encryptionKey.secret');
     });
 
     it('TotpService reads the fresh-auth lifetime and lets deps override it', async () => {
@@ -158,8 +144,8 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
 
     it('TotpService, the registered MfaEnrolmentService, is enabled while the steps list TotpMfaStep itself and an encryption key is set', async () => {
       expect(DI.getRegisteredTypes(MfaEnrolmentService)).to.include(TotpService);
-      const step = new TotpMfaStep({ store: new MemoryMfaSecretStore(), identities: null });
-      const subclass = new (class SpecTotpMfaStep extends TotpMfaStep {})({ store: new MemoryMfaSecretStore(), identities: null });
+      const step = new TotpMfaStep();
+      const subclass = new (class SpecTotpMfaStep extends TotpMfaStep {})();
       const other = new FakeMfaStep({ name: 'totp' });
       const keyed = bindConfigurationContainer(new TotpService(), (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { mfa: { encryptionKey: { secret: KEY } } } } })).container);
       expect(keyed).to.be.instanceOf(MfaEnrolmentService);
