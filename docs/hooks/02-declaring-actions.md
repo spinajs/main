@@ -38,7 +38,7 @@ Hooks.run(action, input, impl, { mutable, refusable, output, onRefused })
 | `impl` | `(input) => Promise<output>`. It receives the caller's own values, and the hooks' values for the mutable keys. |
 | `opts.mutable` | The input keys a `before` hook may change. `[]` for none. Later `before` hooks see the other keys unchanged. |
 | `opts.refusable` | Default `true`. `false`: a refusal or an error in `before` is logged and `impl` runs anyway. Past `hooks.maxDepth` it is logged and runs without its hooks. |
-| `opts.output` | `(result) => output`. Makes what `after` hooks see from a result that holds more than they may see. The caller gets the result of `impl`. |
+| `opts.output` | `(result) => output`. Makes what `after` hooks see from a result that holds more than they may see. It runs once per `after` hook and not at all without one, so it must have no side effects. The caller gets the result of `impl`. |
 | `opts.onRefused` | `(error) => result`. Answers a run that a `before` hook of this action stopped, in place of the error. See [Mapping errors](#mapping-errors). |
 
 ### The zero-cost path

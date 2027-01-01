@@ -14,7 +14,7 @@ import { NO_PASSWORD, USER_COMMON_METADATA, User, UserAlreadyExists, UserBanned,
 import type { UserDraft, UsersCreateInput, UsersCreateOutput } from '../../src/index.js';
 import { activate, ban, create, deactivate, deleteUser, expirePassword, restoreUser, setUserMeta, unban, updateUser } from '../../src/actions.js';
 import { globalRolesOf } from '../support/authz-host.js';
-import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
+import { TestPasswordService, passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { RecordingSessionIssuer, registerRecordingSessionIssuer } from '../support/session-issuer.js';
 import { RecordingTokenService, registerRecordingTokenService } from '../support/token-service.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, seedUser, storedUser } from '../support/users-db.js';
@@ -236,6 +236,23 @@ describe('users actions on action hooks (HOOK-4)', function () {
       });
 
       const { User: u } = await withHook(hook, () => create({ Email: 'meta@spinajs.pl', Login: 'meta-changed', Password: PASSWORD, Metadata: { 'user:locale': 'pl' } }));
+
+      expect((await storedUser(u.Uuid)).Metadata['user:locale']).to.eq('de');
+    });
+
+    it('metadata a hook changes after it ran does not reach the row', async () => {
+      const kept: Record<string, unknown> = { 'user:locale': 'de' };
+      const hook = new ScriptedActionHook();
+      hook.tamper('users.create', (input) => {
+        input.data.Metadata = kept;
+      });
+      // create() sets the password after the checks of what the hook left, and before it writes the metadata.
+      sinon.stub(TestPasswordService.prototype, 'set').callsFake(() => {
+        kept['user:locale'] = 'fr';
+        return Promise.resolve({ status: 'set' });
+      });
+
+      const { User: u } = await withHook(hook, () => create({ Email: 'meta-kept@spinajs.pl', Login: 'meta-kept', Password: PASSWORD }));
 
       expect((await storedUser(u.Uuid)).Metadata['user:locale']).to.eq('de');
     });
