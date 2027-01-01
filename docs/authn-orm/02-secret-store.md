@@ -8,7 +8,7 @@ Callers resolve the `SecretStore` port of `@spinajs/authn`; this package registe
 
 | Caller | Purpose | When it calls |
 | --- | --- | --- |
-| `LocalPasswordService` ([`@spinajs/authn-local`](../authn-local/README.md)) | `reset`, `invite` | `issue` right before the reset or invite mail goes out; `redeemReset` always runs two `redeem` calls, `reset` then `invite`, on a throwaway identity where none is due, so the timing does not tell a pending invite from a missing login. |
+| `LocalPasswordService` ([`@spinajs/authn-local`](../authn-local/README.md)) | `reset`, `invite` | `issue` right before the reset or invite mail goes out, or when `inviteLink()` makes an invitation link; `redeemReset` always runs two `redeem` calls, `reset` then `invite`, on a throwaway identity where none is due, so the timing does not tell a pending invite from a missing login. |
 | `EmailCodes` ([`@spinajs/authn-local`](../authn-local/15-email-codes.md)) | `email-code`, `email-code-try-1` to `-5` | `issue` with a chosen `value` when the code mail is delivered; six `redeem` calls for every code a user enters. |
 | `KeyRegistry` ([`@spinajs/authn-keys`](../authn-keys/README.md)) | `key-challenge:<rid>` | `issue` when a client requests a register or login challenge; `redeem` when the signed challenge comes back. |
 | Key challenge strategy ([`@spinajs/authn-keys`](../authn-keys/README.md)) | `key-challenge:<rid>` | Login step 3 of [How a login runs](../authn/01-authentication-flow.md): `redeem` after the signature over the challenge verifies. |
@@ -135,7 +135,7 @@ export class KnownPurposeSecretStore extends DbSecretStore {
 const raw = await secrets.issue(user, 'reset', 3600);
 log.info(`issued reset secret ${raw}`);
 
-// Do: hand the raw secret to the mail and nowhere else
+// Do: hand the raw secret to the mail and nowhere else (the one exception is authn-local's inviteLink(), which answers it once)
 const raw = await secrets.issue(user, 'reset', 3600);
 await mailer.sendResetLink(user, raw);
 ```

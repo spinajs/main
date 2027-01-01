@@ -4,7 +4,7 @@ import { Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { errorClassOf, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { isValidField, loginField, secretField } from '@spinajs/authn/schemas';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
@@ -19,6 +19,7 @@ import type {
   CodeRequestResult,
   IdentityRef,
   IdentityStatus,
+  InviteLink,
   PasswordChangeResult,
   PasswordExpiry,
   PasswordPolicy,
@@ -40,6 +41,7 @@ import { EMAIL_CODE_PURPOSE, EmailCodes } from './email-code/codes.js';
 import { throwaway } from './throwaway.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { PasswordMailer } from './mailer.js';
+import type { PasswordMail } from './mailer.js';
 import { AuthnMailDispatcher } from './mail/contracts.js';
 import type { AuthnMailPurpose, AuthnMailRequest } from './mail/contracts.js';
 import { InlineAuthnMailDispatcher } from './mail/inline.js';
@@ -134,6 +136,18 @@ function parseVerifySecret(secret: string): { id: IdentityRef; raw: string } | n
     return null;
   }
 }
+
+/** `base` with the `token` and `email` query parameters the redemption page reads; '' when `base` is no absolute URL. */
+function linkOf(base: string, secret: string, email: string): string {
+  if (!URL.canParse(base)) return '';
+  const url = new URL(base);
+  url.searchParams.set('token', secret);
+  url.searchParams.set('email', email);
+  return url.toString();
+}
+
+/** What a mail carries: the secret, the page that redeems it and the link made of both. */
+type IssuedSecret = Pick<PasswordMail, 'secret' | 'url' | 'link' | 'code'>;
 
 /** Local password flows (A04, A13, A30). With `deps` the container is not used at all. */
 @Injectable(PasswordService)
@@ -472,6 +486,69 @@ export class LocalPasswordService extends PasswordService {
     });
   }
 
+  /** An admin action like `invite`, for an account whose owner gets no mail. The mail skips the dispatcher: a queued one could not hold this secret. */
+  public async inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
+    const actor = opts?.actor ? { actor: opts.actor } : {};
+    const event = { type: 'password.reset.request', identity: id, ...actor } as const;
+    const data = { purpose: 'invite', via: 'link' };
+    // Before the secret is issued, which voids the link handed out before.
+    this.assertInviteLinkUrl();
+    const status = await (await this.identities()).status(id);
+    if (!eligible(status) || status.invitePending !== true) {
+      await this.audit(ctx, { ...event, outcome: 'failure', reason: 'status', data });
+      throw new InvalidArgument('The account does not wait for an invitation', 'id');
+    }
+
+    try {
+      return await this.runHooked('authn.password.invite', { id, ...actor, ctx }, () => this.inviteLinkNow(id, ctx, opts), { mutable: [], output: () => undefined });
+    } catch (err) {
+      const refusal = hookRefusalOf(err, 'authn.password.invite');
+      if (refusal) {
+        await this.audit(ctx, { ...event, outcome: 'failure', reason: refusal.reason, data });
+      }
+      throw err;
+    }
+  }
+
+  /** Throws, naming the key, when `inviteLink` has no page to link to. For a caller that writes something before it asks for the link. */
+  public assertInviteLinkUrl(): void {
+    if (!URL.canParse(this.resetUrl())) {
+      throw new InvalidOperation('An invitation link needs authn.local.reset.url: the absolute URL of the page that sets the password');
+    }
+  }
+
+  protected async inviteLinkNow(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef; readonly mail?: boolean }): Promise<InviteLink> {
+    const ttlSeconds = this.inviteTtlSeconds();
+    const to = await this.recipient(id, 'invite');
+    if (!to.email) {
+      throw new InvalidArgument('The account has no email address, which an invitation link names', 'id');
+    }
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+    const issued = await this.issueTo(id, 'invite', ttlSeconds, to.email);
+    if (!issued) {
+      throw new InvalidOperation('The address of the account changed while its invitation link was made; ask for the link again');
+    }
+    const mailed = opts?.mail === true && (await this.mailInviteLink({ identity: id, purpose: 'invite', to, ...issued, ttlSeconds }));
+    await this.audit(ctx, { type: 'password.reset.request', outcome: 'success', identity: id, ...(opts?.actor ? { actor: opts.actor } : {}), data: { purpose: 'invite', via: 'link', mailed } });
+    return { url: issued.link, expiresAt, mailed };
+  }
+
+  /** The caller holds the link already, so a mail failure is logged and not thrown. */
+  protected async mailInviteLink(mail: PasswordMail): Promise<boolean> {
+    const mailer = await this.mailer();
+    if (!mailer) {
+      this.warnNoMailer(mail.identity, mail.purpose);
+      return false;
+    }
+    try {
+      await mailer.send(mail);
+      return true;
+    } catch (err) {
+      this.log().warn({ identityType: mail.identity.type, identityId: mail.identity.id, errorName: errorClassOf(err) }, 'The invite mail for ${identityType} ${identityId} was not sent: ${errorName}');
+      return false;
+    }
+  }
+
   /** Counts first; an identity that cannot verify or is verified already gets no mail and the same answer. */
   public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
     const gate = await this.throttle().attempt([verifyKey(id)], 'reset', ctx);
@@ -754,15 +831,23 @@ export class LocalPasswordService extends PasswordService {
       this.log().warn(log, 'The ${purpose} mail for ${identityType} ${identityId} was not sent: the identity has no email address');
       return false;
     }
-    const issued = await this.issueFor(id, purpose, ttlSeconds, to.email);
-    // A change of the address voids the secrets issued before it; this one may have been issued after it, for the old address.
-    if (issued.secret && (await this.recipient(id, purpose)).email !== to.email) {
-      await this.spend(id, purpose, issued.secret, to.email);
+    const issued = await this.issueTo(id, purpose, ttlSeconds, to.email);
+    if (!issued) {
       this.log().warn(log, 'The ${purpose} mail for ${identityType} ${identityId} is dropped: the address changed while it was prepared');
       return false;
     }
     await mailer.send({ identity: id, purpose, to, ...issued, ttlSeconds, ...(request.lang ? { lang: request.lang } : {}) });
     return true;
+  }
+
+  /** `issueFor`, or null when the address changed meanwhile: that voids only the secrets issued before the change, and this one may be later. */
+  protected async issueTo(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<IssuedSecret | null> {
+    const issued = await this.issueFor(id, purpose, ttlSeconds, address);
+    if (issued.secret && (await this.recipient(id, purpose)).email !== address) {
+      await this.spend(id, purpose, issued.secret, address);
+      return null;
+    }
+    return issued;
   }
 
   /** Redeems a secret nobody was mailed. Issuing another would void it too, but also a newer one, mailed to the new address. */
@@ -780,14 +865,15 @@ export class LocalPasswordService extends PasswordService {
   }
 
   /** The secret to mail for `purpose` with the page that redeems it; a code has no page, an account-exists mail no secret. */
-  protected async issueFor(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<{ secret: string; url: string; code?: string }> {
+  protected async issueFor(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<IssuedSecret> {
     if (purpose === 'code') {
       const code = await new EmailCodes(await this.secrets()).issue(id, ttlSeconds);
-      return { secret: code, code, url: '' };
+      return { secret: code, code, url: '', link: '' };
     }
-    if (purpose === 'account-exists') return { secret: '', url: this.resetUrl() };
+    if (purpose === 'account-exists') return { secret: '', url: this.resetUrl(), link: this.resetUrl() };
     const raw = await (await this.secrets()).issue(id, secretPurpose(purpose, address), ttlSeconds);
-    return redeemedByVerify(purpose) ? { secret: verifySecretOf(id, raw), url: this.verifyUrl() } : { secret: raw, url: this.resetUrl() };
+    const { secret, url } = redeemedByVerify(purpose) ? { secret: verifySecretOf(id, raw), url: this.verifyUrl() } : { secret: raw, url: this.resetUrl() };
+    return { secret, url, link: linkOf(url, secret, address) };
   }
 
   /**
