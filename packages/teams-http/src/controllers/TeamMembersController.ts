@@ -1,14 +1,14 @@
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, OnError, Paged, PagedOk, Param, Patch, Post, Query } from '@spinajs/http';
 import { TeamService, parseSubjectLabel } from '@spinajs/teams';
 import '../schemas/provider.js';
 
-import { done, membersJson } from '../http/answers.js';
+import { done, memberJson } from '../http/answers.js';
 import { teamsErrorResponse } from '../http/errors.js';
 import { TEAM } from '../http/refs.js';
-import { pageOf, pageQuery, sizeQuery } from '../http/request.js';
+import { pageOf, pageQuery, sizeQuery, TEAMS_PAGE_LINKS } from '../http/request.js';
 import { AddTeamMemberBody, SetRoleBody } from '../schemas/bodies.js';
 
 /**
@@ -28,7 +28,7 @@ export class TeamMembersController extends BaseController {
    * @param team The team id
    * @param page Page number from 0 (default 0)
    * @param size Page size, 1 to 200 (default 50)
-   * @response 200 {TeamsMemberPage} One page of members
+   * @response 200 {TeamsMember[]} One page of members; the total is in `X-Total-Count`
    * @response 400 Bad request: a query parameter does not match its schema
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 Forbidden: no `team:read` at the team
@@ -36,8 +36,11 @@ export class TeamMembersController extends BaseController {
    */
   @Get(':team/members')
   @Access('team:read', { resource: TEAM })
+  @Paged()
   public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
-    return new Ok(membersJson(await this.Teams.members(caller, team, pageOf(page, size))));
+    const window = pageOf(page, size);
+    const { items, total } = await this.Teams.members(caller, team, window);
+    return new PagedOk(items.map(memberJson), { total, ...window, links: TEAMS_PAGE_LINKS });
   }
 
   /**

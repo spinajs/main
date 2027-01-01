@@ -2,7 +2,7 @@ import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { Autoinject } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Param, Patch, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Paged, PagedOk, Param, Patch, Post, Query } from '@spinajs/http';
 import { TeamService } from '@spinajs/teams';
 import '../schemas/provider.js';
 import { TeamsRateLimit } from '../rate-limits.js';
@@ -10,7 +10,7 @@ import { TeamsRateLimit } from '../rate-limits.js';
 import { done } from '../http/answers.js';
 import { teamsErrorResponse } from '../http/errors.js';
 import { PARENT_TEAM, TEAM } from '../http/refs.js';
-import { definedOnly, pageOf, pageQuery, sizeQuery } from '../http/request.js';
+import { definedOnly, pageOf, pageQuery, sizeQuery, TEAMS_PAGE_LINKS } from '../http/request.js';
 import { parseUser } from '../http/subjects.js';
 import { CreateTeamBody, MoveTeamBody, TransferTeamBody, UpdateTeamBody } from '../schemas/bodies.js';
 
@@ -32,17 +32,20 @@ export class TeamsController extends BaseController {
    * @param root `true`: only root teams (not with parentId)
    * @param page Page number from 0 (default 0)
    * @param size Page size, 1 to 200 (default 50)
-   * @response 200 {TeamsTeamPage} One page of teams
+   * @response 200 {TeamsTeam[]} One page of teams; the total is in `X-Total-Count`
    * @response 400 Bad request: a query parameter does not match its schema, or {TeamsError} invalid_request (root with parentId)
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 Forbidden: the caller can read no team
    */
   @Get('/')
   @Access('team:read')
+  @Paged()
   public async list(@CurrentPrincipal() caller: Principal, @Query({ type: 'string', minLength: 1 }) parentId?: string, @Query() root?: boolean, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
     if (root && parentId !== undefined) throw new InvalidArgument('root and parentId exclude each other', 'root');
     const parent = root ? { parentId: null } : parentId !== undefined ? { parentId } : {};
-    return new Ok(await this.Teams.listTeams(caller, { ...parent, page: pageOf(page, size) }));
+    const window = pageOf(page, size);
+    const { items, total } = await this.Teams.listTeams(caller, { ...parent, page: window });
+    return new PagedOk(items, { total, ...window, links: TEAMS_PAGE_LINKS });
   }
 
   /**
