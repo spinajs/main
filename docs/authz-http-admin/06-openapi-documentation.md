@@ -5,7 +5,7 @@ The package documents its routes for `@spinajs/http-swagger` from the same DTOs 
 ## How it works
 
 1. Importing the package registers `AuthzAdminSchemaProvider` as a `SchemaProvider`. Its `getSchema(typeName)` answers the names in `AUTHZ_ADMIN_SCHEMAS` (answers and errors), `AuthzAdminBatch` over the registered command sources, and `undefined` for any other.
-2. http-swagger reads the controller's JSDoc and route table. Every operation is tagged `Authz admin`, with a summary and a description. The `@response` tags name `AuthzAdminResults`, `AuthzAdminPage` and `AuthzAdminError`, which the provider resolves. A `@Body()` DTO becomes the inline `requestBody` schema; a `@Param()` schema the path parameter schema.
+2. http-swagger reads the controller's JSDoc and route table. Every operation is tagged `Authz admin`, with a summary and a description. The `@response` tags name `AuthzAdminResults` and `AuthzAdminError`, which the provider resolves; a list route answers an array of objects, with the headers `@Paged()` documents. A `@Body()` DTO becomes the inline `requestBody` schema; a `@Param()` schema the path parameter schema.
 3. You call `describeAuthzAdminDocument(doc)` on the built document. It reads the controller's route table, finds each operation by method and path suffix, so a route prefix does not matter (`basePath` is the value of `authz.http.admin.basePath` when the app moved the routes; it defaults to `authz`), and:
    - adds the answer schemas and `AuthzAdminBatch` under `components.schemas`, keeping one that already exists;
    - sets the body of `POST /authz/commands` (`@AdminBatch()`) to `$ref: AuthzAdminBatch`, and the attribute bodies (`@AdminBody()`) to their DTO schema;
@@ -33,7 +33,7 @@ The package documents its routes for `@spinajs/http-swagger` from the same DTOs 
 | `AuthzAssignmentsQuery`, `AuthzHoldersQuery`, `AuthzListQuery`, `AuthzOffsetListQuery`, `AuthzWriteOptionsQuery` | Query DTOs of the list routes and of the single-command write routes. |
 | `ID_PARAM`, `TYPE_PARAM` | Schemas of the `:id` and `:type` path parameters. |
 | `AuthzAdminResults`, `AuthzCommandResult` | The answer of a write and one of its entries. |
-| `AuthzAdminPage`, `AuthzAdminAttributes` | The answer of a list, and a scope's attributes. |
+| `AuthzAdminAttributes` | A scope's attributes. |
 | `AuthzAdminError` | The body of a refused request, with every error code and its status. |
 | `COMMAND_KINDS`, `commandSchemas` | The 19 built-in command kinds (authz-rbac, authz-abac and the core) and a schema for each. |
 | `ruleBody`, `policyBody` | A rule as `rule.put` takes it, a policy as `policy.put` takes it. |
