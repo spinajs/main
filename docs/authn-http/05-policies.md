@@ -47,7 +47,7 @@ An inline `reauthPassword` counts for that request only. [`POST /auth/reauth`](0
 
 `FreshMfa` refuses the same callers as steps 1 to 3 above, then tests `principal.authn.mfaAt` with [`isMfaFresh`](../authn/09-fresh-authentication.md#a-recent-second-factor). It reads no code from the request. On 403 `fresh_mfa_required` the client asks for the second factor, sends it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries.
 
-`MfaSatisfied` asks whether a second factor was ever passed in this session, `FreshMfa` whether one was passed a moment ago. A passkey login that verified the user counts for both. A strategy that reports `aal2` without the time of the second factor passes `MfaSatisfied`, and `FreshMfa` asks for a step.
+`MfaSatisfied` asks whether a second factor was ever passed in this session or whether the policy requires none, `FreshMfa` whether one was passed a moment ago. A passkey login that verified the user counts for both. A strategy that reports `aal2` without the time of the second factor passes `MfaSatisfied`, and `FreshMfa` asks for a step.
 
 ## Configuration
 
@@ -73,7 +73,7 @@ Both keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.
-- **`FreshMfa` proves a second factor only for an identity that is enrolled in one.** An identity enrolled in no MFA step can enrol one with a recent login or the password, answer it and pass. A passkey login that verified the user passes too. [Force the enrolment](../authn/recipes/03-require-a-second-factor.md), so that the owner of the account enrols at the next login.
+- **`FreshMfa` tests the factor the identity is enrolled in.** A passkey login that verified the user passes too. A first enrolment needs a recent login or the password. [Force the enrolment](../authn/recipes/03-require-a-second-factor.md), so that the owner enrols at the next login.
 - `FreshAuth` and `FreshMfa` validate `maxAgeSeconds` in the constructor: a value that is not an integer `>= 1` fails at route registration.
 
 ## Best practices

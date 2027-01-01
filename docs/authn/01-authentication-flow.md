@@ -87,7 +87,7 @@ sequenceDiagram
 3. The policy is asked again with `MfaPolicy.required`: the session does not keep the steps it was issued with. The required steps are alternatives; passing any one is enough.
 4. The step must be one of the required steps and the identity must be enrolled in it. Then `MfaStep.verify(identity, response)`. With step `recovery` (`RECOVERY_STEP`), the first enrolled step that has `verifyRecovery` checks the code.
 5. The identity status is read again. An identity banned, deactivated or deleted between the two steps gets no session, and the pending session is revoked.
-6. `SessionIssuer.elevate(pending, { assurance: 'aal2', mfa: [step] })` turns the session active and rotates its id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
+6. `SessionIssuer.elevate(pending, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now })` turns the session active and rotates its id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
 7. The `authn.session.start` [action hooks](14-action-hooks.md#authnsessionstart) run on the elevated session (`kind: 'mfa'`), as in step 12 of a login. A refusal revokes it and answers `invalid_credentials`, audited as a `login` failure.
 8. `mfa.verify` and `login` successes are audited. The result is a `success` with the new session.
 
@@ -108,7 +108,7 @@ sequenceDiagram
   S->>M: required(identity, facts)
   S->>St: enrolled(identity), verify(identity, code)
   S->>I: status(identity)
-  S->>SI: elevate(pending, {assurance:'aal2', mfa:[step]})
+  S->>SI: elevate(pending, {assurance:'aal2', mfa:[step], mfaAt:ctx.now})
   S->>T: succeed(identity keys, 'mfa')
   S-->>H: success {session}
   H-->>C: new session cookie
@@ -122,7 +122,7 @@ An `aal1` session meets a route behind `MfaSatisfied`: its login method needed n
 2. `AuthnThrottle.attempt(keys, 'mfa', ctx)` counts the attempt with the identity keys, as in `completeMfa`. The `authn.session.stepUp` [action hooks](14-action-hooks.md) run around the steps below; a refusal answers as a wrong code does, with no reissue.
 3. The step must be one of `MfaPolicy.steps()` that the identity is enrolled in, whatever its login method. With step `recovery`, the first enrolled step that has `verifyRecovery` checks the code, which works once.
 4. The identity status is read again. A banned, deactivated or deleted identity gets nothing, and its session is revoked.
-5. `SessionIssuer.reissue(session, { assurance: 'aal2', mfa: [step] })` moves the session and its data to a new id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
+5. `SessionIssuer.reissue(session, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now })` moves the session and its data to a new id. `AuthnThrottle.succeed(keys, 'mfa')` resets the keys.
 6. `mfa.verify` and `session.rotate` (reason `step_up`) successes are audited. The result is a `success` with the new session.
 
 ### Re-authentication: `reauthenticate`
