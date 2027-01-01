@@ -26,3 +26,8 @@ export function generateKeyPair(alg: KeyAlgorithm): KitKeyPair {
   const publicJwk: PublicJwk = alg === 'EdDSA' ? { kty: 'OKP', crv: 'Ed25519', x: jwk.x as string } : { kty: 'EC', crv: 'P-256', x: jwk.x as string, y: jwk.y as string };
   return { alg, publicJwk, privateKey: pair.privateKey, kid: thumbprint(publicJwk) };
 }
+
+/** The public key as a JWK Set lists it. */
+export function jwkOf(k: KitKeyPair): PublicJwk & { kid: string; alg: KeyAlgorithm; use: 'sig' } {
+  return { ...k.publicJwk, kid: k.kid, alg: k.alg, use: 'sig' };
+}

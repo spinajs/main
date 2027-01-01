@@ -1,4 +1,4 @@
-import type { BackoffParams, ThrottleParams } from '@spinajs/authn/contracts';
+import type { BackoffParams, KeyAlgorithm, PublicJwk, ThrottleParams } from '@spinajs/authn/contracts';
 
 export type AppEnv = 'development' | 'test' | 'production' | 'staging';
 
@@ -7,7 +7,9 @@ type DeepPartial<T> = { readonly [K in keyof T]?: T[K] extends readonly unknown[
 export interface JwtIssuerOverride {
   issuer: string;
   audience: string;
-  jwksUri: string;
+  /** One of `jwksUri` and `keys`. */
+  jwksUri?: string;
+  keys?: readonly (PublicJwk & { kid: string; alg: KeyAlgorithm })[];
   algorithms: readonly string[];
   clockSkewSeconds: number;
   subjectClaim: 'sub';
