@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { Bootstrapper, DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
+import { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -28,7 +28,7 @@ import {
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
+import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import { configurationOf } from '@spinajs/testing';
@@ -36,7 +36,7 @@ import { getOwnPath } from '@spinajs/util';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
-import { appOrigin, appPort, bind, bootApp, releaseHttpServer, startServer, stopApp, switchHooksOn, useFakes } from '../app.js';
+import { appOrigin, appPort, bind, bootApp, releaseHttpServer, startServer, stopApp } from '../app.js';
 import type { AppFakes } from '../app.js';
 
 /**
@@ -93,13 +93,6 @@ const kitHooks = new KitActionHooks();
 interface CaseFakes extends AppFakes {
   attributedLogin: FakeStrategy;
   attributedRequest: FakeStrategy;
-}
-
-let kit: CaseFakes | null = null;
-
-function kitFakes(): CaseFakes {
-  if (!kit) throw new Error('no behaviour case is running');
-  return kit;
 }
 
 // The kit's attributed credentials carry the identity to authenticate (AttributedPort), as in N1's core harness.
@@ -271,6 +264,9 @@ function freshFakes(): CaseFakes {
   };
 }
 
+/** What the app's registrations answer with; each case puts its own fakes in. */
+const kit = freshFakes();
+
 /** The harness database: sqlite in memory, also the Orm's 'default' connection. */
 export function tokenDb(): OrmDriver {
   const connection = DI.get(Orm)?.Connections.get(DB_CONNECTION);
@@ -288,7 +284,6 @@ export async function insertUserRow(uuid: string): Promise<void> {
 
 /** In-memory sqlite with authn-token's migrations and the columns of the users table it reads (no @spinajs/users). */
 async function bootTokenDb(): Promise<void> {
-  for (const file of TOKEN_MODULES) await import(new URL(file, TOKEN_LIB).href);
   // users' bootstrapper registers on import, and this harness runs without @spinajs/users.
   const users = (DI.getRegisteredTypes(Bootstrapper) ?? []).some((t) => t.name === 'RbacBootstrapper');
   const stores = DI.getRegisteredTypes(SessionProvider) ?? [];
@@ -317,45 +312,31 @@ async function bootTokenDb(): Promise<void> {
 }
 
 let booted = false;
-let registered = false;
 
 /**
  * Once per suite, before the first case (outside the kit's FakeClock). A later suite may boot again after
- * shutdownBehaviourApp, on a fresh database; `beforeDb` runs before the database boots, so the migrations it imports
- * run on startup.
+ * shutdownBehaviourApp, on a fresh database; `beforeDb` runs before the app boots: what it registers outlives the
+ * app, and the migrations it imports run on startup.
  */
 export async function bootBehaviourApp(opts: { beforeDb?: () => Promise<void> } = {}): Promise<void> {
   if (booted) return;
-  await bootApp();
-  await switchHooksOn();
-  if (!registered) {
-    registered = true;
-    bind(AuthenticationStrategy, 'V3KitAttributedLogin', () => kitFakes().attributedLogin);
-    bind(AuthenticationStrategy, 'V3KitAttributedRequest', () => kitFakes().attributedRequest);
-    bind(ActionHook, 'V3KitActionHooks', () => kitHooks);
-    // The boot may have resolved the runner already, without the hook above.
-    DI.uncache(DefaultHooks);
-    DI.uncache(Hooks);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-  }
+  // A module registers on its first import only, and stopApp() drops what an app's life added.
+  for (const file of TOKEN_MODULES) await import(new URL(file, TOKEN_LIB).href);
   await opts.beforeDb?.();
+  await bootApp({
+    fakes: kit,
+    register(c) {
+      bind(c, AuthenticationStrategy, 'V3KitAttributedLogin', () => kit.attributedLogin);
+      bind(c, AuthenticationStrategy, 'V3KitAttributedRequest', () => kit.attributedRequest);
+      bind(c, ActionHook, 'V3KitActionHooks', () => kitHooks);
+      c.register(SqliteOrmDriver).as('orm-driver-sqlite');
+    },
+  });
   await bootTokenDb();
   booted = true;
 }
 
 export async function shutdownBehaviourApp(): Promise<void> {
-  await releaseHttpServer();
-  useFakes();
-  kit = null;
-  await uncacheCaseServices();
-  await DI.get(Orm)?.dispose();
-  DI.uncache(Orm);
-  DI.uncache(OrmMigrator);
-  DI.uncache(OrmMigrationGuard);
-  // authn-token's owner resolver holds the Orm it was built with.
-  const tokens = (await import(new URL('service/index.js', TOKEN_LIB).href)) as Record<'TokenOwnerResolver' | 'UsersTableTokenOwnerResolver', Class<unknown>>;
-  DI.uncache(tokens.UsersTableTokenOwnerResolver);
-  DI.uncache(tokens.TokenOwnerResolver);
   await stopApp();
   booted = false;
 }
@@ -497,8 +478,6 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
       if (opened) await lane?.close();
     } finally {
       if (started) await releaseHttpServer();
-      useFakes();
-      kit = null;
       await uncacheCaseServices();
       undoConfig();
     }
@@ -507,8 +486,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     kitHooks.clear();
     const { MemoryAuthnThrottle, AuthnImpersonationService } = await import('@spinajs/authn');
     fakes.throttle = new MemoryAuthnThrottle();
-    kit = fakes;
-    useFakes(fakes);
+    Object.assign(kit, fakes);
     await uncacheCaseServices();
     await tokenDb().del().from('rbac_access_tokens').where(true);
     resetAuthnProbeHits();

@@ -813,15 +813,12 @@
           "Keys"
         ],
         "summary": "JSON Web Key Set",
-        "description": "`{ keys: [...] }`: every key the signer holds, so a key rotated in is published before it signs and a key\nkept through the token lifetime still verifies. Public members only, cacheable for five minutes.\n\n**Policies applied:**\n- [`JwsSignerRegistered`](#policy-jwssignerregistered) (controller)",
+        "description": "`{ keys: [...] }`: every key the signer holds, so a key rotated in is published before it signs and a key\nkept through the token lifetime still verifies. Public members only, cacheable for five minutes.",
         "responses": {
           "200": {
             "description": "Successful response"
           }
-        },
-        "x-policies": [
-          "JwsSignerRegistered"
-        ]
+        }
       }
     },
     "/user/keys": {

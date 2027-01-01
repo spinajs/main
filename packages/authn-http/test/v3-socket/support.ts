@@ -1,13 +1,15 @@
 import { io } from 'socket.io-client';
 import type { Socket as ClientSocket } from 'socket.io-client';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
-import { PROTOCOL_VERSION, SYSTEM_EVENTS, SocketDispatcher, SocketHandlerRegistry, SocketHub, SocketPrincipalGuard, SocketServer, WIRE_EVENTS } from '@spinajs/http-socket';
+import { PROTOCOL_VERSION, SYSTEM_EVENTS, SocketServer, WIRE_EVENTS } from '@spinajs/http-socket';
 import type { CommandReply, CommandRequest, EventFrame, SocketError } from '@spinajs/http-socket';
 
 import { appOrigin, config, cookieName } from '../v3-app/app.js';
 
-/** Attaches a SocketServer to the running v3 app's http server ( HttpServerHost ); `revalidateMs` short enough to wait out. */
+/**
+ * Attaches a SocketServer to the running v3 app's http server ( HttpServerHost ), which stopApp() closes with the app;
+ * `revalidateMs` short enough to wait out.
+ */
 export async function startSockets(revalidateMs: number): Promise<void> {
   const cfg = config();
   if (cfg.get('http.socket.path') === undefined) {
@@ -17,14 +19,6 @@ export async function startSockets(revalidateMs: number): Promise<void> {
   // the probes' `who` commands answer any caller; the policies under test sit on the other commands
   cfg.set(['http', 'socket', 'access', 'default'], 'allow');
   await DI.resolve(SocketServer);
-}
-
-/** Closes the socket server and forgets its singletons, so the next suite starts one on a fresh app. */
-export async function stopSockets(): Promise<void> {
-  await DI.get(SocketServer)?.dispose();
-  for (const type of [SocketServer, SocketHub, SocketDispatcher, SocketPrincipalGuard, SocketHandlerRegistry] as Class<unknown>[]) {
-    DI.uncache(type);
-  }
 }
 
 export interface SocketOptions {

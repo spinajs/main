@@ -12,8 +12,8 @@ import { AuthnCredentialSource, BaseSocketController, Command, Connection, Socke
 import type { ISocketHandshake } from '@spinajs/http-socket';
 
 import { SessionSocketPrincipalSource } from '../../src/socket/index.js';
-import { Client, clearLog, cookieName, events, guard, identities, logLines, loggedIn, loggedInAal2, roles, seedUser, signed, startApp, step, stopApp, switchHooksOn, tokens, useFakes } from '../v3-app/app.js';
-import { closeSockets, command, connected, disconnectNotice, refusalOf, resultOf, socketTo, startSockets, stopSockets } from './support.js';
+import { Client, clearLog, cookieName, events, guard, identities, logLines, loggedIn, loggedInAal2, roles, seedUser, signed, startApp, step, stopApp, tokens } from '../v3-app/app.js';
+import { closeSockets, command, connected, disconnectNotice, refusalOf, resultOf, socketTo, startSockets } from './support.js';
 import type { SocketOptions } from './support.js';
 
 @SocketController('sess')
@@ -115,15 +115,12 @@ describe('@spinajs/authn-http/socket: session cookie source (G6)', function () {
   this.timeout(60000);
 
   before(async () => {
-    useFakes();
     await startApp();
-    await switchHooksOn();
     await startSockets(REVALIDATE_MS);
   });
 
   after(async () => {
     closeSockets();
-    await stopSockets();
     await stopApp();
   });
 

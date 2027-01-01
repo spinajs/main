@@ -4,7 +4,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
-import { Client, bind, loggedIn, rebuildServer, seedUser, step, tokens } from '../app.js';
+import { Client, bind, loggedIn, seedUser, startApp, step, stopApp, tokens } from '../app.js';
 import type { Res } from '../app.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -81,10 +81,8 @@ function expectInvalidSecret(res: Res): void {
 
 /** The routes over a recording PasswordService that offers verification. */
 export function verificationRoutesSuite(): void {
-  before(async () => {
-    bind(PasswordService, 'V3AppVerifyingPasswordService', () => fake);
-    await rebuildServer();
-  });
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppVerifyingPasswordService', () => fake) }));
+  after(stopApp);
 
   beforeEach(() => fake.reset());
 

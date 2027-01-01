@@ -1,15 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { RealIp, ServerMiddleware, parseTrustProxy } from '@spinajs/http';
+import { RealIp, parseTrustProxy } from '@spinajs/http';
 import type { ProxyTrust } from '@spinajs/http';
 import { BaseSocketController, Command, Connection, SocketConnection, SocketController } from '@spinajs/http-socket';
 
-import { AuthnRealIp, ClientIp } from '../../src/middleware/client-ip.js';
+import { AuthnRealIp } from '../../src/middleware/client-ip.js';
 import { AUTHN_PROBE_PATH } from '../v3/probe.js';
-import { Client, config, releaseHttpServer, startApp, startServer, stopApp, useFakes } from '../v3-app/app.js';
-import { closeSockets, command, connected, resultOf, socketTo, startSockets, stopSockets } from './support.js';
+import { Client, bootApp, startApp, stopApp } from '../v3-app/app.js';
+import { closeSockets, command, connected, resultOf, socketTo, startSockets } from './support.js';
 
 const CLIENT = '203.0.113.7';
 const LOOPBACK = /^(127\.0\.0\.1|::1)$/;
@@ -29,26 +28,10 @@ class AppRealIp extends AuthnRealIp {
   }
 }
 
-/** The instances that parsed the trust once, and the middleware list HttpServer holds them in. */
-function forgetRealIp(): void {
-  for (const type of [RealIp, AuthnRealIp, AppRealIp, ClientIp] as Class<unknown>[]) DI.uncache(type);
-  DI.uncache(ServerMiddleware);
-  // Resolving the list records the class RealIp led to under ServerMiddleware; a later override would run beside it.
-  DI.RootContainer.Registry.unregister(ServerMiddleware, AuthnRealIp);
-}
+const trust = (authnTrust: unknown, httpTrust: unknown) => ({ 'authn.http.trustProxy': authnTrust, 'http.trustProxy': httpTrust });
 
-function setTrust(authnTrust: unknown, httpTrust: unknown): void {
-  config().set(['authn', 'http', 'trustProxy'], authnTrust);
-  config().set(['http', 'trustProxy'], httpTrust);
-}
-
-async function restart(authnTrust: unknown, httpTrust: unknown): Promise<void> {
-  closeSockets();
-  await stopSockets();
-  await releaseHttpServer();
-  forgetRealIp();
-  setTrust(authnTrust, httpTrust);
-  await startServer();
+async function start(authnTrust: unknown, httpTrust: unknown, realIp?: Class<RealIp>): Promise<void> {
+  await startApp({ config: trust(authnTrust, httpTrust), register: (c) => realIp && c.register(realIp).as(RealIp) });
   await startSockets(60000);
 }
 
@@ -66,27 +49,13 @@ async function requestAddress(): Promise<string | null> {
 describe('@spinajs/authn-http/socket: a socket gets the client address AuthnRealIp gives a request', function () {
   this.timeout(60000);
 
-  before(async () => {
-    useFakes();
-    await startApp();
-  });
-
-  afterEach(() => {
-    DI.unregister(AppRealIp);
-  });
-
-  after(async () => {
+  afterEach(async () => {
     closeSockets();
-    await stopSockets();
-    await releaseHttpServer();
-    forgetRealIp();
-    setTrust(undefined, undefined);
     await stopApp();
   });
 
   it('an app RealIp over AuthnRealIp gives the socket and the request one client, whatever the settings say', async () => {
-    DI.register(AppRealIp).as(RealIp);
-    await restart(0, 0);
+    await start(0, 0, AppRealIp);
 
     const address = await socketAddress();
     expect(address).to.equal(CLIENT);
@@ -94,7 +63,7 @@ describe('@spinajs/authn-http/socket: a socket gets the client address AuthnReal
   });
 
   it('authn.http.trustProxy wins over http.trustProxy', async () => {
-    await restart([], 'loopback');
+    await start([], 'loopback');
 
     const address = await socketAddress();
     expect(address).to.match(LOOPBACK);
@@ -102,7 +71,7 @@ describe('@spinajs/authn-http/socket: a socket gets the client address AuthnReal
   });
 
   it('authn.http.trustProxy: false does not fall back to http.trustProxy', async () => {
-    await restart(false, 'loopback');
+    await start(false, 'loopback');
 
     const address = await socketAddress();
     expect(address).to.match(LOOPBACK);
@@ -110,18 +79,15 @@ describe('@spinajs/authn-http/socket: a socket gets the client address AuthnReal
   });
 
   it('a null authn.http.trustProxy falls back to http.trustProxy', async () => {
-    await restart(null, 1);
+    await start(null, 1);
 
     expect(await socketAddress()).to.equal(CLIENT);
     expect(await requestAddress()).to.equal(CLIENT);
   });
 
   it('refuses to start the socket server with a bad authn.http.trustProxy entry', async () => {
-    closeSockets();
-    await stopSockets();
-    forgetRealIp();
     // Passes the schema, which judges IPv6 by its characters only.
-    setTrust(['fe80:::1'], undefined);
+    await bootApp({ config: trust(['fe80:::1'], undefined) });
 
     const failure = await startSockets(60000).then(
       () => undefined,
