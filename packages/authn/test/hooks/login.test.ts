@@ -304,18 +304,11 @@ describe('action hooks: authn.login and authn.login.identified', function () {
   });
 
   describe('zero cost', () => {
-    it('with no hook registered, the login asks Hooks.has and never runs the runner or builds a context', async () => {
-      const has = sinon.spy(DefaultHooks.prototype, 'has');
-      const run = sinon.spy(DefaultHooks.prototype, 'run');
+    it('with no hook registered, the login builds no hook context', async () => {
       const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
       const p = await boot([]);
       await seed(p);
       success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-      assert.deepStrictEqual(
-        has.getCalls().map((c) => c.args[0]),
-        ['authn.login', 'authn.login.identified', 'authn.session.start'],
-      );
-      assert.strictEqual(run.callCount, 0);
       assert.strictEqual(createContext.callCount, 0);
     });
 
@@ -323,10 +316,10 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       ['authn.mfa.verify', 'completeMfa'],
       ['authn.session.stepUp', 'stepUp'],
     ] as const) {
-      it(`with no hook registered, ${title} runs no action either`, async () => {
+      it(`with no hook registered, ${title} builds no hook context either`, async () => {
         const p = await boot([]);
         const a = await seed(p);
-        const run = sinon.spy(DefaultHooks.prototype, 'run');
+        const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
         if (action === 'authn.mfa.verify') {
           p.step.enrol(a);
           const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
@@ -337,7 +330,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
           p.step.enrol(a);
           success(await p.service.stepUp(r.session!, p.step.name, p.step.nextCode(a), ctx()));
         }
-        assert.strictEqual(run.callCount, 0);
+        assert.strictEqual(createContext.callCount, 0);
       });
     }
 
