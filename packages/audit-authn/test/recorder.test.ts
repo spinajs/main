@@ -6,9 +6,10 @@ import { MemoryAuditStore } from '@spinajs/audit/testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { AuthnListenerFailed } from '@spinajs/authn/contracts';
 import type { AuthnEvent } from '@spinajs/authn/contracts';
+import { Configuration } from '@spinajs/configuration';
 import '@spinajs/log';
 import type { MemoryTarget } from '@spinajs/log';
-import { createTestApp } from '@spinajs/testing';
+import { configurationOf, createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 // No Bootstrapper runs here, and the @spinajs/authn root registers its schema only in one.
@@ -158,6 +159,23 @@ describe('AuthnAuditRecorder', function () {
       const data = JSON.parse(String(line.data)) as Record<string, unknown>;
       assert.deepStrictEqual([data.strategy, data.userAgent, data.detail], ['local', undefined, undefined]);
     }
+  });
+
+  it('records for a child container into the trail of its own configuration', async () => {
+    const { container } = await appWith('logins');
+    await container.resolve(AuthnAuditRecorder);
+    const child = container.child();
+    try {
+      child.register(configurationOf({ audit: { trails: TRAILS, authn: { trail: 'ip_hashed' } } })).as(Configuration);
+      await child.resolve(Configuration);
+      const audit = await child.resolve(AuthnAudit);
+      await audit.publish(event());
+      await audit.settled();
+    } finally {
+      await child.dispose();
+    }
+
+    assert.deepStrictEqual([MemoryAuditStore.events('ip_hashed').length, MemoryAuditStore.events('logins').length], [1, 0]);
   });
 
   for (const trail of ['nope', 'unstored']) {

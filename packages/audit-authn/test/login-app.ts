@@ -1,4 +1,4 @@
-import { AuthenticationStrategy, AuthnService, IdentityStore, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnAudit, AuthnService, IdentityStore, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
 import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 import type { IContainer } from '@spinajs/di';
 import '@spinajs/log';
@@ -16,6 +16,8 @@ export interface LoginApp {
   readonly sessions: MemorySessionIssuer;
   /** What the loggers of the app wrote, oldest first. */
   logs(): readonly ILogEntry[];
+  /** Settles when the recorder wrote what it buffered. */
+  settled(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -44,5 +46,6 @@ export async function createLoginApp(audit: Record<string, unknown>): Promise<Lo
     resolve: [AuthnService],
   });
   const target = await app.resolve<MemoryTarget>('MemoryTarget');
-  return { service: await app.resolve(AuthnService), identities, passwords, sessions, logs: () => target.getRecords(), dispose: () => app.dispose() };
+  const events = await app.resolve(AuthnAudit);
+  return { service: await app.resolve(AuthnService), identities, passwords, sessions, logs: () => target.getRecords(), settled: () => events.settled(), dispose: () => app.dispose() };
 }

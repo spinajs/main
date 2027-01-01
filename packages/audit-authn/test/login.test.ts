@@ -65,3 +65,25 @@ describe('a login on a rejecting security trail', function () {
     assert.deepStrictEqual(MemoryAuditStore.events('strict'), []);
   });
 });
+
+describe('a login on the shipped configuration', function () {
+  this.timeout(60_000);
+
+  it('a wrong password leaves one line on the security log, without the login', async () => {
+    const app = await createLoginApp({});
+    try {
+      await fakeSeedPort(app.identities, app.passwords).user({ login: LOGIN, password: 'right' });
+      assert.strictEqual((await app.service.authenticate(pw('wrong'), ctx())).status, 'failure');
+      await app.settled();
+
+      const lines = app.logs().filter(({ Variables: v }) => v.logger === 'audit.security');
+      assert.deepStrictEqual(
+        lines.map(({ Variables: v }) => [v.kind, v.action, v.outcome]),
+        [['security', 'login', 'failed']],
+      );
+      assert.ok(!JSON.stringify(lines).includes(LOGIN));
+    } finally {
+      await app.dispose();
+    }
+  });
+});

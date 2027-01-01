@@ -7,7 +7,7 @@ const MAX_USER_AGENT = 255;
 // What the authentication log never carried.
 const LOG_OMIT: readonly string[] = ['data.userAgent', 'data.detail'];
 
-// SR-19: a value holding `@` may be an email. Free text with one is never written, an id with one is hashed in a log.
+// A value holding `@` may be an email. Free text with one is never written, an id with one is hashed in a log.
 const mayBeEmail = (value: unknown): boolean => String(value).includes('@');
 const noEmail = (value: string): string => (mayBeEmail(value) ? '?' : value);
 
