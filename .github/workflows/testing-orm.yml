@@ -1,0 +1,85 @@
+name: testing-orm
+
+# testServerDatabase() of @spinajs/testing-orm against the MySQL and PostgreSQL this job starts. Its tests skip themselves
+# without a server; the REQUIRED variables and --forbid-pending turn that into a failure.
+
+on:
+  push:
+    branches: [v4]
+    paths:
+      - 'packages/orm-mysql/**'
+      - 'packages/orm-postgres/**'
+      - 'packages/testing/**'
+      - 'packages/testing-orm/**'
+      - '.github/workflows/testing-orm.yml'
+  pull_request:
+    paths:
+      - 'packages/orm-mysql/**'
+      - 'packages/orm-postgres/**'
+      - 'packages/testing/**'
+      - 'packages/testing-orm/**'
+      - '.github/workflows/testing-orm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testing-orm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: test
+        ports:
+          - 13306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: install
+        run: npm ci
+
+      # The tests import the drivers, which load from lib.
+      - name: build testing-orm and the drivers
+        run: node node_modules/typescript-7/lib/tsc.js -b packages/testing-orm/tsconfig.build.json
+
+      - name: server database suite
+        working-directory: packages/testing-orm
+        env:
+          ORM_TEST_POSTGRES_PORT: '15432'
+          ORM_TEST_POSTGRES_REQUIRED: '1'
+          ORM_TEST_MYSQL_PORT: '13306'
+          ORM_TEST_MYSQL_REQUIRED: '1'
+        run: npx mocha --no-config -n loader=ts-node/esm --timeout 60000 --exit --forbid-pending test/server-database.test.ts

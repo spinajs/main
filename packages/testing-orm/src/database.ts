@@ -51,7 +51,7 @@ export interface TestDatabase {
    * `{ seed: false }` applies without the seeds.
    */
   migrate(container: IContainer, options?: IMigrateTestDatabaseOptions): Promise<Orm>;
-  /** `schema`: drops the schema; call it after the app that used it is disposed. Otherwise nothing is left to clean. */
+  /** Drops the schema, or the database on a server; call it after the app that used it is disposed. Otherwise nothing is left to clean. */
   dispose(): Promise<void>;
 }
 
@@ -96,7 +96,7 @@ export async function createTestDatabase(options: TestDatabaseOptions = {}): Pro
   return { config: { Driver: PGLITE, Name: connection, Options: { LoadDataDir: template } }, migrate: migrateIn, dispose: () => Promise.resolve() };
 }
 
-async function migrateIn(container: IContainer, options?: IMigrateTestDatabaseOptions): Promise<Orm> {
+export async function migrateIn(container: IContainer, options?: IMigrateTestDatabaseOptions): Promise<Orm> {
   return (await migrateTestDatabase(container, options)).orm;
 }
 

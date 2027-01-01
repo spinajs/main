@@ -45,6 +45,43 @@ at that moment (with their `data()` seeds) and dumps the database to a tarball; 
 copy (about 0.3–0.7 s). `migrate()` finds those applied and runs only migrations registered later. `configuration` gives that first boot the
 app's own configuration, for seeds that read it; one template is built per configuration class.
 
+## On a real server
+
+Row locks between sessions, timeouts and MySQL need a server. `testServerDatabase()` creates a database on one and returns
+the same `TestDatabase`, or `undefined` when the server cannot be reached:
+
+```ts
+import { testServerDatabase, type TestDatabase } from '@spinajs/testing-orm';
+
+let db: TestDatabase;
+
+before(async function () {
+  const created = await testServerDatabase({ server: 'postgres' });   // or 'mysql'
+  if (!created) {
+    return this.skip();
+  }
+
+  db = created;
+});
+
+after(() => db?.dispose());                      // drops the database
+```
+
+Install the driver: `@spinajs/orm-postgres` and `@spinajs/orm-mysql` are optional peer dependencies. `connection` and
+`migrate` work as for `createTestDatabase()`. For more connection settings copy the entry:
+`{ ...db.config, Options: { Schema: 'app' } }`. On PostgreSQL the database has `jit` off, which `@spinajs/authz-orm`
+expects.
+
+| Variable | PostgreSQL (`ORM_TEST_POSTGRES_…`) | MySQL (`ORM_TEST_MYSQL_…`) |
+|---|---|---|
+| `…_HOST` | `127.0.0.1` | `127.0.0.1` |
+| `…_PORT` | `15432` | `13306` |
+| `…_USER`, `…_PASSWORD` | `postgres`, `postgres` | `root`, `root` |
+| `…_REQUIRED` | `1`: an unreachable server is an error instead of `undefined` | the same |
+
+Set `…_REQUIRED` in CI, or a job whose server did not start skips its suites and passes. The user must be allowed to
+create databases. A test process that is killed leaves its database behind: its name starts with `tdb_`.
+
 ## Speed
 
 The program's target was a migrated database in under 100 ms. On a Windows dev box PGlite itself takes about 2 s to

@@ -17,6 +17,7 @@ Take the smallest boot that reaches the code:
 | Two apps at once | `createTestApp({ scope: 'child' })` | `testing/recipes/03-apps-side-by-side.md` |
 | Defaults or schema of a configuration | `configurationOf`, `configurationViolations` | `testing/recipes/02-test-configuration-schema.md` |
 | A fresh database and rows | `createTestDatabase`, `defineFactory` of `@spinajs/testing-orm` | `testing-orm/01-test-databases.md` |
+| A fresh database on a PostgreSQL or MySQL server | `testServerDatabase` of `@spinajs/testing-orm` | `testing-orm/01-test-databases.md` |
 | The schema of a database you configured yourself | `migrateTestDatabase()` of `@spinajs/orm/testing` | `orm/10-migrations.md` |
 | A request without a network | `http.port` `0`, start `HttpServer`, `fetch` its address on `127.0.0.1` | `recipes/10-test-the-app.md` |
 | Replies checked against their types | `contractTesting: true` | `testing/02-contract-tests.md` |
