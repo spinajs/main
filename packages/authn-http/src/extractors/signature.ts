@@ -30,17 +30,9 @@ export class HttpSignatureExtractor extends CredentialExtractor {
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
 
-  private memo: { readonly raw: string | null | undefined; readonly origin: string | undefined } | undefined;
-
-  protected get origin(): string | undefined {
-    const raw = this.PublicOrigin;
-    if (this.memo === undefined || this.memo.raw !== raw) this.memo = { raw, origin: publicOriginOf(raw) };
-    return this.memo.origin;
-  }
-
   public extract(req: SignedRequest): Credentials | null {
     if (typeof req.headers.signature !== 'string' || typeof req.headers['signature-input'] !== 'string' || !req.targetUri.startsWith('/')) return null;
-    const origin = this.origin;
+    const origin = publicOriginOf(this.PublicOrigin);
     if (origin === undefined) return null;
     return { kind: 'http-signature', request: { method: req.method, targetUri: `${origin}${req.targetUri}`, headers: req.headers, ...(req.body !== undefined ? { body: req.body } : {}) } };
   }

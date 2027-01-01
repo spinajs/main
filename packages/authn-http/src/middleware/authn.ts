@@ -26,7 +26,7 @@ import '../hooks.js';
 
 const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;
 
-function bodyOf(req: Request): Uint8Array | undefined {
+function signedBytesOf(req: Request): Uint8Array | undefined {
   const raw = (req as { rawBody?: unknown }).rawBody;
   if (raw instanceof Uint8Array) return raw;
   const length = req.headers['content-length'];
@@ -64,7 +64,7 @@ export class AuthnMiddleware extends ServerMiddleware {
   protected HookRequests: boolean;
 
   @Config('authn.token.headerName')
-  protected ApiKeyHeader: string | undefined;
+  protected ApiKeyHeader: string;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
@@ -129,7 +129,6 @@ export class AuthnMiddleware extends ServerMiddleware {
     // An active session without a principal has ended (revoked or expired) or gives nothing, so no route may act on it.
     else if (session?.handle.state === 'active') req.storage.AuthnSession = null;
 
-    // Only `=== true`: a malformed value set past the schema must not put a hook on every request.
     if (this.HookRequests) await this.hookRequest(req, principal);
   }
 
@@ -194,7 +193,7 @@ export class AuthnMiddleware extends ServerMiddleware {
       headers: normalizeHeaders(req),
       // Only the signature extractor reads it, so a request without signature headers draws no random bytes.
       get body() {
-        if (body === null) body = bodyOf(req);
+        if (body === null) body = signedBytesOf(req);
         return body;
       },
     };
@@ -207,7 +206,7 @@ export class AuthnMiddleware extends ServerMiddleware {
 
   /** Authorization, Proxy-Authorization and `authn.token.headerName`. */
   protected singletonHeaders(): readonly string[] {
-    return typeof this.ApiKeyHeader === 'string' ? [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader] : SINGLETON_CREDENTIAL_HEADERS;
+    return [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader];
   }
 
   protected async principalOf(req: Request, credentials: Credentials | null, ctx: AuthnContext): Promise<Principal | null> {
