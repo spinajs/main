@@ -10,6 +10,7 @@ import { OIDC_PRESETS } from '../src/presets.js';
 import { flowCookieName } from '../src/flow/cookie.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './support/fake-idp.js';
 import { ENV, world } from './support/world.js';
+import { locationOf } from './support/responses.js';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'discovery');
 const recorded = (name: string): Record<string, unknown> => JSON.parse(readFileSync(join(DIR, `${name}.json`), 'utf8')) as Record<string, unknown>;
@@ -50,8 +51,8 @@ describe('authn-oidc presets', () => {
         const alice = w.identities.add({ login: 'alice@example.test' });
         await w.links.link(alice, { provider: 'oidc:corp', subject: 'sub-1' });
         const { begun, done } = await w.roundTrip({ claims: { sub: 'sub-1', email: 'alice@example.test', email_verified: true, name: 'Alice', groups: ['eng'] } }, { withIss: true });
-        expect(begun.location!.startsWith(recorded(id).authorization_endpoint as string)).to.eq(true);
-        expect(done.status, JSON.stringify(done)).to.eq(303);
+        expect(locationOf(begun)!.startsWith(recorded(id).authorization_endpoint as string)).to.eq(true);
+        expect(done.statusCode, JSON.stringify(done)).to.eq(303);
         const external = w.hook.calls[0][1];
         expect(external.subject).to.eq('sub-1');
         const preset = OIDC_PRESETS[id as keyof typeof OIDC_PRESETS];
@@ -66,8 +67,8 @@ describe('authn-oidc presets', () => {
     const w = await world({ idp, provider: { preset: 'google' } });
     const alice = w.identities.add({ login: 'alice@example.test' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'g-1' });
-    expect((await w.roundTrip({ claims: { sub: 'g-1' }, override: { iss: 'accounts.google.com' } })).done.status).to.eq(303);
-    expect((await w.roundTrip({ claims: { sub: 'g-1' }, override: { iss: 'https://accounts.google.com/' } })).done.status).to.eq(401);
+    expect((await w.roundTrip({ claims: { sub: 'g-1' }, override: { iss: 'accounts.google.com' } })).done.statusCode).to.eq(303);
+    expect((await w.roundTrip({ claims: { sub: 'g-1' }, override: { iss: 'https://accounts.google.com/' } })).done.statusCode).to.eq(401);
   });
 
   it('entra never counts its email as verified, even with byVerifiedEmail on', async () => {
@@ -75,7 +76,7 @@ describe('authn-oidc presets', () => {
     const w = await world({ idp, provider: { preset: 'entra', tenant: TENANT, linking: { byVerifiedEmail: true } }, linking: { jit: false, byVerifiedEmail: true } });
     w.identities.add({ login: 'victim@example.test', email: 'victim@example.test' });
     const { done } = await w.roundTrip({ claims: { sub: 'attacker', email: 'victim@example.test', email_verified: true } });
-    expect(done.status).to.eq(401);
+    expect(done.statusCode).to.eq(401);
   });
 
   it("entra refuses a token of another tenant's issuer", async () => {
@@ -84,7 +85,7 @@ describe('authn-oidc presets', () => {
     const alice = w.identities.add({ login: 'alice@example.test' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'e-1' });
     const other = 'https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0';
-    expect((await w.roundTrip({ claims: { sub: 'e-1' }, override: { iss: other } })).done.status).to.eq(401);
+    expect((await w.roundTrip({ claims: { sub: 'e-1' }, override: { iss: other } })).done.statusCode).to.eq(401);
   });
 
   it('keycloak advertises RFC 9207, so a callback without iss fails', async () => {
@@ -92,8 +93,8 @@ describe('authn-oidc presets', () => {
     const w = await world({ idp, provider: PRESET_CONFIGS.keycloak });
     const alice = w.identities.add({ login: 'alice@example.test' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'k-1' });
-    expect((await w.roundTrip({ claims: { sub: 'k-1' } })).done.status).to.eq(401);
-    expect((await w.roundTrip({ claims: { sub: 'k-1' } }, { withIss: true })).done.status).to.eq(303);
+    expect((await w.roundTrip({ claims: { sub: 'k-1' } })).done.statusCode).to.eq(401);
+    expect((await w.roundTrip({ claims: { sub: 'k-1' } }, { withIss: true })).done.statusCode).to.eq(303);
   });
 
   describe('github (plain OAuth2)', () => {
@@ -112,9 +113,9 @@ describe('authn-oidc presets', () => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: '583231' });
       const { begun, done } = await w.roundTrip({ claims: { id: 583231, login: 'octocat', email: 'octo@example.test', name: 'The Octocat' } }, { authorizationEndpoint: resolved.authorization });
-      expect(done.status, JSON.stringify(done)).to.eq(303);
-      expect(new URL(begun.location!).searchParams.has('nonce')).to.eq(false);
-      expect(new URL(begun.location!).searchParams.get('scope')).to.eq('read:user user:email');
+      expect(done.statusCode, JSON.stringify(done)).to.eq(303);
+      expect(new URL(locationOf(begun)!).searchParams.has('nonce')).to.eq(false);
+      expect(new URL(locationOf(begun)!).searchParams.get('scope')).to.eq('read:user user:email');
       expect(idp.requests.map((r) => r.url)).to.deep.eq([resolved.token, resolved.userinfo]);
       expect(idp.requests[0].form).to.include({ client_id: FAKE_CLIENT_ID, client_secret: FAKE_CLIENT_SECRET });
       const external = w.hook.calls[0][1];
@@ -126,14 +127,14 @@ describe('authn-oidc presets', () => {
       const { w, resolved } = await githubWorld();
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'octocat' });
-      expect((await w.roundTrip({ claims: { id: 999, login: 'octocat' } }, { authorizationEndpoint: resolved.authorization })).done.status).to.eq(401);
+      expect((await w.roundTrip({ claims: { id: 999, login: 'octocat' } }, { authorizationEndpoint: resolved.authorization })).done.statusCode).to.eq(401);
     });
 
     it('uses the Enterprise Server endpoints of its host', async () => {
       const { w, idp, resolved } = await githubWorld('github.corp.example');
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
-      expect((await w.roundTrip({ claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization })).done.status).to.eq(303);
+      expect((await w.roundTrip({ claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization })).done.statusCode).to.eq(303);
       expect(idp.requests.map((r) => r.url)).to.deep.eq(['https://github.corp.example/login/oauth/access_token', 'https://github.corp.example/api/v3/user']);
     });
 
@@ -144,7 +145,7 @@ describe('authn-oidc presets', () => {
         await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
         const { query, done } = await w.roundTrip({ claims: { id: 7 } }, { withIss: true, authorizationEndpoint: resolved.authorization });
         expect(query.iss).to.eq(`https://${host ?? 'github.com'}/login/oauth`);
-        expect(done.status, JSON.stringify(done)).to.eq(303);
+        expect(done.statusCode, JSON.stringify(done)).to.eq(303);
       });
     }
 
@@ -153,8 +154,8 @@ describe('authn-oidc presets', () => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
       const begun = await w.login.begin('corp', w.request());
-      const query = { ...idp.authorize(begun.location!, { claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization }), iss: 'https://github.corp.example/login/oauth' };
-      expect((await w.login.callback('corp', w.request(query, { [flowCookieName(ENV)]: w.flowOf(begun) }))).status).to.eq(401);
+      const query = { ...idp.authorize(locationOf(begun)!, { claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization }), iss: 'https://github.corp.example/login/oauth' };
+      expect((await w.login.callback('corp', w.request(query, { [flowCookieName(ENV)]: w.flowOf(begun) }))).statusCode).to.eq(401);
       expect(idp.requests).to.deep.eq([]);
     });
   });

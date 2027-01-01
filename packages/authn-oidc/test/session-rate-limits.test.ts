@@ -9,6 +9,7 @@ import { DataValidator } from '@spinajs/validation';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/index.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { OidcThrottledResponse } from '../src/rate-limits.js';
+import { headerOf } from './support/responses.js';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 
 const SCHEMAS = [AUTHN_OIDC_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -141,8 +142,8 @@ describe('authn-oidc: the limits of link and reauth', function () {
       const throttled = refused.answer as OidcThrottledResponse;
       expect(throttled.retryAfterSeconds).to.be.within(1, DEFAULTS[name].windowSeconds);
       const fetched = throttled.answerFor(request({ accept: 'application/json' }), undefined, undefined);
-      expect([fetched.status, fetched.body, fetched.headers]).to.deep.eq([401, AUTHN_FAILURE_BODY, { 'retry-after': String(throttled.retryAfterSeconds) }]);
-      expect(throttled.answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined, undefined).status).to.eq(303);
+      expect([fetched.statusCode, fetched.data, headerOf(fetched, 'Retry-After')]).to.deep.eq([401, AUTHN_FAILURE_BODY, String(throttled.retryAfterSeconds)]);
+      expect(throttled.answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined, undefined).statusCode).to.eq(303);
       expect(refused.set).to.deep.eq({});
       expect((await m.hit(signedIn(BOB))).passed).to.eq(true);
     });

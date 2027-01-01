@@ -31,7 +31,7 @@ const APP_PROCESS = `
     const response = await controller.begin('corp', {}, request);
     const { OidcProviders } = await import('./lib/providers.js');
     const providers = await DI.resolve(OidcProviders);
-    console.log(JSON.stringify({ status: response.answer.status, providers: providers.options.providers.size, redirects: providers.options.redirects }));
+    console.log(JSON.stringify({ status: response.statusCode, providers: providers.options.providers.size, redirects: providers.options.redirects }));
   } catch (e) {
     console.log(JSON.stringify({ error: e.constructor.name, message: e.message, paths: (e.violations ?? []).map((v) => v.path) }));
   }

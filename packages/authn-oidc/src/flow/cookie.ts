@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { _is_string, _max_length, _non_empty, _reg_match, _try_check_arg } from '@spinajs/util';
 import { encodeB64url, sha256 } from '@spinajs/util/crypto';
+import type { ICookie } from '@spinajs/http';
 
 import { checkedUrl, isPlainObject } from '../support.js';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
@@ -135,28 +136,21 @@ export function stateClaim(f: OidcFlow, state: string): { key: string; expiresAt
   return { key: `oidc-state:${sha256(state)}`, expiresAt: new Date((f.t + OIDC_FLOW_TTL_SECONDS) * 1000) };
 }
 
-export interface FlowCookie {
-  readonly Name: string;
-  readonly Value: string;
-  /** express cookie options; maxAge in ms. */
-  readonly Options: Readonly<Record<string, unknown>>;
-}
-
 /** `__Host-` and Secure unless the env is development or test, as the session cookie. */
 export function flowCookieName(env: string | undefined): string {
   return isDevOrTestEnv(env) ? OIDC_FLOW_COOKIE_BASE_NAME : `__Host-${OIDC_FLOW_COOKIE_BASE_NAME}`;
 }
 
-function options(env: string | undefined, maxAgeMs: number): Record<string, unknown> {
+function options(env: string | undefined, maxAgeMs: number): ICookie['Options'] {
   // Lax, not Strict: the callback is a cross-site top-level GET from the provider, which Strict would send without it.
   // domain undefined overrides a domain from http.cookie.options, which a __Host- cookie must not carry.
   return { httpOnly: true, secure: !isDevOrTestEnv(env), sameSite: 'lax', path: '/', domain: undefined, maxAge: maxAgeMs, signed: false };
 }
 
-export function flowCookie(f: OidcFlow, env: string | undefined): FlowCookie {
+export function flowCookie(f: OidcFlow, env: string | undefined): ICookie {
   return { Name: flowCookieName(env), Value: encodeFlow(f), Options: options(env, OIDC_FLOW_TTL_SECONDS * 1000) };
 }
 
-export function clearFlowCookie(env: string | undefined): FlowCookie {
+export function clearFlowCookie(env: string | undefined): ICookie {
   return { Name: flowCookieName(env), Value: '', Options: options(env, 0) };
 }

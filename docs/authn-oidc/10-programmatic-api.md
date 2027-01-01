@@ -1,12 +1,12 @@
 # Programmatic API
 
-The routes are a thin express layer over services and classes that do not know express. Use them to serve OIDC from your own controller, to test a provider config, or to build tools. Most apps need none of this: the [login flow](01-login-flow.md) runs on configuration alone.
+The routes are a thin controller over services and classes you can use on their own. Use them to serve OIDC from your own controller, to test a provider config, or to build tools. Most apps need none of this: the [login flow](01-login-flow.md) runs on configuration alone.
 
 ## How it works
 
 The layers, from the outside in:
 
-1. `OidcController` (not exported) maps express to an `OidcRequest` and an `OidcAnswer` back to express.
+1. `OidcController` (not exported) builds an `OidcRequest` from route arguments and returns the response `OidcLogin` gives.
 2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `SessionIssuer` and the identity stores, and takes `AuthnService` and `AccountLinkService` when a request needs them.
 3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `verifyLink()`, `linkingFor()`, `throttleKeys()`.
 4. `OidcProvider` is one configured IdP at run time: `endpoints()`, `begin()`, `complete()`. It owns one `OidcDiscovery` and one `OidcJwks`.
@@ -30,15 +30,15 @@ The layers, from the outside in:
 | Registration | `OidcBootstrapper`, `OidcProviders`, `registerOidcStrategies`, `providerNamesOf`, `OidcStrategyName` |
 | Strategy | `OidcStrategy`, `OidcStrategyDeps`, `OidcCallbackPayload` |
 | Provider runtime | `OidcProvider`, `OidcStateStore`, `OidcEndpointSet`, `OidcCallbackQuery` |
-| Routes | `OidcLogin`, `OidcRequest`, `OidcAnswer`, `requestOrigin`, `checkedRequestOrigin`, `OIDC_ORIGIN_HEADER_MAX`, `OriginFacts` |
-| Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `FlowCookie`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
+| Routes | `OidcLogin`, `OidcRequest`, `requestOrigin`, `checkedRequestOrigin`, `OIDC_ORIGIN_HEADER_MAX`, `OriginFacts` |
+| Flow cookie | `OidcFlow`, `OidcFlowSecrets`, `newFlow`, `flowSecrets`, `encodeFlow`, `decodeFlow`, `flowIsLive`, `stateClaim`, `flowCookie`, `clearFlowCookie`, `flowCookieName`, `sessionBindingOf`, `codeChallengeOf`, `appPathOrNull`, `OIDC_FLOW_TTL_SECONDS`, `OIDC_FLOW_FUTURE_SKEW_SECONDS`, `OIDC_FLOW_COOKIE_BASE_NAME`, `OIDC_FLOW_COOKIE_MAX_LENGTH` |
 | Authorization request | `authorizationUrl`, `AuthorizationRequest` |
 | Tokens | `exchangeCode`, `CodeExchange`, `OidcTokenSet`, `validateIdToken`, `IdTokenRules`, `IdTokenClaims`, `atHashOf`, `fetchUserinfo`, `OidcSigningAlgorithm`, `OIDC_SIGNING_ALGORITHMS` ([Security guarantees](09-security.md)) |
 | HTTP, discovery, keys | `OidcHttpClient`, `FetchOidcHttpClient`, `OidcHttpHeaders`, `OidcHttpResponse`, `OIDC_HTTP_TIMEOUT_MS`, `OIDC_HTTP_MAX_BODY_BYTES`, `OidcDiscovery`, `OidcProviderMetadata`, `discoveryUrlOf`, `DISCOVERY_MAX_AGE_MS`, `DISCOVERY_RETRY_MS`, `OidcJwks`, `JwksUriSource`, `JWKS_MAX_AGE_MS`, `JWKS_REFRESH_MS` ([Provider HTTP client](08-http-client.md)) |
 
 ### Serving the routes from your own controller
 
-Inject `OidcLogin`. Its methods return an `OidcAnswer`: a status, an optional `location`, cookies to set, and a JSON `body` or an `html` page. Your layer sends it as is, with `Cache-Control: no-store`.
+Inject `OidcLogin`. Its methods return a `Response` of `@spinajs/http` with its cookies and `Cache-Control: no-store`. Return it from your action.
 
 ```ts
 /** The routes of this app are under `/sso`. */
@@ -50,7 +50,7 @@ export class SsoLogin extends OidcLogin {
 }
 
 // In the controller, with `@Autoinject(OidcLogin) protected Login: OidcLogin`:
-const answer = await this.Login.callback('corp', {
+return this.Login.callback('corp', {
   origin: 'https://app.example.com',
   cookies: req.cookies,
   query: req.query,
@@ -70,7 +70,7 @@ The route schemas of `OidcController` (the `:provider` pattern, the closed begin
 
 - **The core flow still runs.** `OidcLogin.callback()` calls `AuthnService.authenticate()`, so the strategy must be listed in `authn.strategies`, and throttling, audit, linking and hooks apply.
 - **One `OidcProvider` per provider.** A new instance per request resets the discovery and JWKS caches and their refresh limits.
-- **`OidcLogin` never throws for a client error.** Every failure is an `OidcAnswer`; unexpected errors go to the `authn-oidc` log with the error class only. An `AuthnService` that cannot be built is thrown by the first callback.
+- **`OidcLogin` never throws for a client error.** Every failure is a response; unexpected errors go to the `authn-oidc` log with the error class only. An `AuthnService` that cannot be built is thrown by the first callback.
 
 ## Best practices
 

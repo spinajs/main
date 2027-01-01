@@ -5,6 +5,7 @@ import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
+import type { Response } from '@spinajs/http';
 
 import { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProviders } from '../../src/providers.js';
@@ -12,7 +13,8 @@ import { OidcLogin } from '../../src/login.js';
 import { oidcApp, provide } from './oidc-app.js';
 import { recordingLog } from './recording-log.js';
 import { hooksOf } from './hooks.js';
-import type { OidcAnswer, OidcRequest } from '../../src/login.js';
+import { locationOf } from './responses.js';
+import type { OidcRequest } from '../../src/login.js';
 import { flowCookieName } from '../../src/flow/cookie.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
@@ -96,12 +98,12 @@ export async function world(o: WorldOptions = {}) {
   Object.defineProperty(login, 'Log', { value: recordingLog(logged) });
   const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'login', ip: '192.0.2.10' });
   const request = (query: OidcRequest['query'] = {}, cookies: Record<string, string> = {}, navigation = false): OidcRequest => ({ origin: ORIGIN, cookies, query, navigation, ctx: ctx() });
-  const flowOf = (a: OidcAnswer): string => a.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value;
+  const flowOf = (a: Response): string => a.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value;
 
   /** begin, play the IdP, callback; returns both answers. */
   async function roundTrip(l: FakeLogin, opts: { withIss?: boolean; returnTo?: string; navigation?: boolean; authorizationEndpoint?: string } = {}) {
     const begun = await login.begin(name, request(opts.returnTo ? { returnTo: opts.returnTo } : {}));
-    const query = idp.authorize(begun.location!, l, { withIss: opts.withIss, authorizationEndpoint: opts.authorizationEndpoint });
+    const query = idp.authorize(locationOf(begun)!, l, { withIss: opts.withIss, authorizationEndpoint: opts.authorizationEndpoint });
     const done = await login.callback(name, request(query, { [flowCookieName(ENV)]: flowOf(begun) }, opts.navigation));
     return { begun, query, done, flow: flowOf(begun) };
   }
