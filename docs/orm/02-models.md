@@ -93,6 +93,7 @@ sequenceDiagram
 | `Hidden` | `string[]` | `@Hidden()` | Properties `dehydrate()` never emits. |
 | `Guarded` | `string[]` | `@Guarded()` | Columns and relations `fill()` does not take from application data. |
 | `Sortable` | `string[]` (optional) | `@Sortable()` | Columns a request may sort by. |
+| `ComputedProperties` | `Map<string, IComputedProperty>` | feature packages | Properties besides the columns, by name. See [Computed properties](#computed-properties). |
 | `Schema` | `any` | `Orm.reloadTableInfo()` | JSON schema of what a client may send. |
 | `ResponseSchema` | `any` (optional) | `Orm.reloadTableInfo()` | JSON schema of what a read returns. |
 
@@ -306,6 +307,38 @@ updateModelDescriptor(Invoice, (d) => {
   d.TableName = 'invoices';
 });
 ```
+
+### Computed properties
+
+`descriptor.ComputedProperties` holds properties a package answers for a model besides its columns. An entry is an
+`IComputedProperty`:
+
+| Member | Role |
+| --- | --- |
+| `schema` | The JSON schema of the property. It goes into the request and the response schema of the model, never as `required`. |
+| `dehydrate(model)` | The value `dehydrate()`, `dehydrateWithRelations()` and `toJSON()` put under the name. `undefined` leaves the property out. |
+
+A decorator adds the entry. `displayName` then appears in every answer that carries the model:
+
+```ts sample
+import { extractDecoratorDescriptor, IModelDescriptor, ModelBase } from '@spinajs/orm';
+
+export function DisplayName(of: (model: ModelBase) => string | undefined) {
+  return extractDecoratorDescriptor((model: IModelDescriptor) => {
+    model.ComputedProperties.set('displayName', { schema: { type: 'string' }, dehydrate: of });
+  });
+}
+```
+
+- The schemas are built when the Orm reads the tables, so add the entry in a decorator, not after the boot.
+- `dehydrate(model)` is synchronous: load its data first. Return `undefined` for a row whose data is not loaded.
+- Do not use the name of a relation: `dehydrate()` and `toJSON()` would answer the computed value,
+  `dehydrateWithRelations()` and the model schema the relation.
+- A column of the same name wins, also when it is NULL or skipped. `omit`, `@Hidden()`, `skipNull` and `skipEmptyArray`
+  apply as to columns; `@Guarded()` does not.
+- `fill()` and `toSql()` do not read the entries: a value a client sends for one is dropped unless a
+  `ModelInputHydrator` takes it, see [Converters and hydration](04-converters-and-hydration.md).
+- A subclass gets a copy of the map. An entry it adds stays out of the parent.
 
 ## Important behaviour
 
