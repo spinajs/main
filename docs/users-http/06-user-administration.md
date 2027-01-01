@@ -6,7 +6,7 @@ The `Users` controller is the administrative API for accounts at `/users`: list 
 
 | Method | Path | Permission | Extra checks | Answer |
 | --- | --- | --- | --- | --- |
-| `GET` | `/users` | `users:read` on every user | | `User[]`, header `X-Total-Count` |
+| `GET` | `/users` | `users:read` on every user | | `User[]`, headers `X-Total-Count`, `Content-Range` and `Link` |
 | `GET` | `/users/roles` | `users:read` (any grant) | a signed-in user caller | `string[]`: roles the caller may grant |
 | `GET` | `/users/:uuid` | `users:read` on that row | | `User` |
 | `GET` | `/users/byLogin/:login` | `users:read` on that row | | `User` |
@@ -46,6 +46,17 @@ A caller whose `users:read` grant reads only some fields may filter only by thos
 - `user:niceName` needs `Metadata.Value` (`Metadata` covers it), the field that shows the value with `include=Metadata`.
 
 The list sorts by `CreatedAt` by default, for every caller, so any caller may also ask for that sort.
+
+The body is the plain array of users. The paging data travels in the headers of a [`PagedOk` reply](../http/10-responses.md#list-replies): the total of the filtered list in `X-Total-Count`, the range of the page in `Content-Range`, and the first, previous, next and last page in `Link`. A link repeats the filter, the sort and the page size of the request, with `pagination` URL-encoded; a long filter gets only the `next` link, see [List replies](../http/10-responses.md#list-replies). Its target is a path without a host: resolve it against the address you called, `new URL(target, res.url)`. Behind a proxy that strips a path prefix it lacks that prefix.
+
+```http
+GET /users?pagination={"limit":2,"page":1}
+
+HTTP/1.1 200 OK
+X-Total-Count: 5
+Content-Range: items 2-3/5
+Link: </users?pagination=%7B%22limit%22%3A2%2C%22page%22%3A0%7D>; rel="first", </users?pagination=%7B%22limit%22%3A2%2C%22page%22%3A0%7D>; rel="prev", </users?pagination=%7B%22limit%22%3A2%2C%22page%22%3A2%7D>; rel="next", </users?pagination=%7B%22limit%22%3A2%2C%22page%22%3A2%7D>; rel="last"
+```
 
 ## How it works
 

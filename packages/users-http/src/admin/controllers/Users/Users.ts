@@ -3,7 +3,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, jsonPageLinks, Ok, Paged, PagedOk, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { errorClassOf, InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
@@ -287,8 +287,8 @@ export class Users extends BaseController {
   /**
    * List users (admin)
    * Returns a paginated, sortable, filterable list of all users. Supports optional inclusion
-   * of related Metadata. The total user count (matching current filters) is returned in the
-   * X-Total-Count response header.
+   * of related Metadata. The total user count (matching current filters) is returned in
+   * X-Total-Count, the range of the page in Content-Range and the other pages in Link.
    * Filterable fields: Uuid (eq), Email (eq, like), Login (eq, like), CreatedAt (eq, gte, lte, lt, gt),
    * LastLoginAt and DeletedAt (eq, gte, lte, lt, gt, isnull, notnull), IsActive (eq),
    * Role (eq, neq, in-set: holds any of the listed roles at GLOBAL, nin-set: holds none of them),
@@ -307,6 +307,7 @@ export class Users extends BaseController {
    * @response 403 Forbidden — no `users:read` on every user (a conditional grant does not list)
    */
   @Get('/')
+  @Paged()
   @UsersRateLimit('list')
   @Access('users:read', { fields: 'filter' })
   public async list(
@@ -327,6 +328,7 @@ export class Users extends BaseController {
     // to 10 while skip fell back to 0 — so any request that sent a page but no
     // limit silently got page 0 whatever it asked for.
     const limit = Math.min(pagination?.limit || DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+    const offset = limit * (pagination?.page ?? 0);
 
     // Soft-deleted accounts are hidden by every model query, so a DeletedAt
     // condition could otherwise only ever match nothing.
@@ -350,7 +352,7 @@ export class Users extends BaseController {
       )
       .populate(include)
       .take(limit)
-      .skip(limit * (pagination?.page ?? 0))
+      .skip(offset)
       .order(sort.column, sort.order)
       .filter(filter?.filters ?? [], filter?.op, USER_FILTER);
 
@@ -366,20 +368,9 @@ export class Users extends BaseController {
     // requireEveryUser decided for every row; the application's user model may be an @AccessResource.
     const [result, count] = await runAsSystem('users-http-list', async () => [await query, await countQuery.selectCount()] as const);
 
-    return new Ok(
-      result.map((x) =>
-        x.dehydrateWithRelations({
-          dateTimeFormat: 'iso',
-        }),
-      ),
-      {
-        Headers: [
-          {
-            Name: 'X-Total-Count',
-            Value: count,
-          },
-        ],
-      },
+    return new PagedOk(
+      result.map((x) => x.dehydrateWithRelations({ dateTimeFormat: 'iso' })),
+      { total: count, offset, limit, links: jsonPageLinks('pagination') },
     );
   }
 

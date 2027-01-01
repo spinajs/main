@@ -53,7 +53,7 @@ role grants through `users:*`.
 
 | Method   | Path                                          | Permission     | What it does                                              |
 | -------- | --------------------------------------------- | -------------- | --------------------------------------------------------- |
-| `GET`    | `/users`                                      | `users:read`   | Paginated, filterable, sortable list. `X-Total-Count` header |
+| `GET`    | `/users`                                      | `users:read`   | Paginated, filterable, sortable list. Headers `X-Total-Count`, `Content-Range` and `Link` |
 | `GET`    | `/users/roles`                                | `users:read`   | Roles the caller is allowed to assign                     |
 | `GET`    | `/users/:uuid`                                | `users:read`   | One account                                               |
 | `GET`    | `/users/byLogin/:login`                       | `users:read`   | One account, addressed by login                           |
