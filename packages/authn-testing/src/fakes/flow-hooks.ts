@@ -5,7 +5,9 @@ import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks, matches } 
 import type { ActionName, AfterContext, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook } from '@spinajs/hooks/testing';
 import { configurationOf } from '@spinajs/testing';
-import type { FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
+
+/** Assigned onto the before input; a function gets a copy of it. Only the keys the action declares mutable reach it. */
+export type FlowHookPatch = Readonly<Record<string, unknown>> | ((input: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>);
 
 /** Writes into what a hook is handed, in place, as a careless hook might. */
 export type FlowHookWrite = (value: Record<string, any>) => void;
@@ -15,8 +17,11 @@ type Script = { readonly pattern: string } & ({ readonly kind: 'refuse'; readonl
 /** What a scripted `fail` throws; the runner turns it into ActionHookFailed with reason 'error'. */
 export class ScriptedHookFailure extends Error {}
 
-/** A recorder on every action that also refuses, fails or changes the input as the case scripts it. */
-export class ScriptedActionHook extends RecordingActionHook implements FlowHooksPort {
+/**
+ * A recorder on every action that also refuses, fails or changes the input as the case scripts it. A pattern is what
+ * ActionHook takes: an action, a prefix glob ('authn.token.*') or '*'.
+ */
+export class ScriptedActionHook extends RecordingActionHook {
   private readonly writes: string[] = [];
   private scripts: Script[] = [];
 

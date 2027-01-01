@@ -115,6 +115,7 @@ async function resetSecret(x: Awaited<ReturnType<typeof setup>>): Promise<string
 }
 
 const phases = (hook: ScriptedActionHook, action: string) => hook.calls.filter((c) => c.action === action).map((c) => c.phase);
+const inputOf = (hook: ScriptedActionHook, action: string) => hook.calls.find((c) => c.action === action)?.input as object;
 const afterOf = (hook: ScriptedActionHook, action: string) => hook.calls.filter((c) => c.action === action).find((c) => c.phase === 'after')?.output;
 
 describe('LocalPasswordService action hooks', function () {
@@ -175,6 +176,15 @@ describe('LocalPasswordService action hooks', function () {
       expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       expect(await x.mailsOf('reset')).to.have.length(0);
       expect(x.audited('password.reset.request', `hook:${CODE}`)).to.equal(true);
+      expect(inputOf(x.hook, 'authn.password.reset.request'), 'names no identity').to.have.all.keys('ctx', 'login');
+    });
+
+    it('requestReset mails the login the caller asked for when a hook changes it: the key is not mutable', async () => {
+      const x = await setup();
+      x.identities.add({ login: 'bob@example.com', email: 'bob@example.com' });
+      x.hook.mutate('authn.password.reset.request', { login: 'bob@example.com' });
+      expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect((await x.mailsOf('reset')).map((m) => m.identity.id)).to.deep.equal([x.alice.id]);
     });
 
     it('requestReset answers the same for an unknown login when refused', async () => {
@@ -214,7 +224,7 @@ describe('LocalPasswordService action hooks', function () {
       expect(phases(x.hook, 'authn.password.expire')).to.deep.equal(['before', 'before', 'after']);
     });
 
-    it('requestVerification answers { status: accepted } with no mail; redeemVerification answers invalid', async () => {
+    it('requestVerification answers { status: accepted } with no mail; redeemVerification answers invalid and leaves the secret unspent', async () => {
       const x = await setup();
       x.identities.setStatus(x.alice, { addressVerified: false });
       // Another identity: the refused request already counted in the throttle, which runs before the hooks.
@@ -230,6 +240,9 @@ describe('LocalPasswordService action hooks', function () {
       expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
       expect(x.verifier.marked).to.deep.equal([]);
       expect(x.audited('address.verify', `hook:${CODE}`)).to.equal(true);
+      expect(inputOf(x.hook, 'authn.address.verify'), 'names no identity').to.have.all.keys('ctx');
+      x.hook.reset();
+      expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'verified' });
     });
   });
 
@@ -287,6 +300,7 @@ describe('LocalPasswordService action hooks', function () {
       const secret = await resetSecret(x);
       await x.service.redeemReset(LOGIN, secret, NEW, ctx());
 
+      expect(inputOf(x.hook, 'authn.password.change')).to.have.all.keys('ctx', 'id', 'session');
       const calls = x.hook.calls.filter((c) => c.action.startsWith('authn.password.'));
       expect(new Set(calls.map((c) => c.action))).to.deep.equal(new Set(['authn.password.change', 'authn.password.set', 'authn.password.reset.request', 'authn.password.reset.redeem']));
       for (const call of calls) {

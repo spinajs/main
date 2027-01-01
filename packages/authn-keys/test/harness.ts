@@ -2,11 +2,10 @@ import { KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DbNonceStore } from '@spinajs/authn-orm';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, generateKeyPair } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, UnsupportedConfig, fakeSeedPort, generateKeyPair } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, KitKeyPair } from '@spinajs/authn-testing';
 import { createTestAuthn } from '@spinajs/authn-testing/core';
 import type { TestAuthn } from '@spinajs/authn-testing/core';
-import { ActionHook } from '@spinajs/hooks';
 import { signChallenge } from '../src/challenge/index.js';
 import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
 import type { PrivateJwk } from '../src/jws/index.js';
@@ -50,15 +49,13 @@ export interface KeysParts extends TestAuthn {
   readonly registry: KeyRegistry;
   readonly verifier: StrictJwsVerifier;
   readonly strategies: readonly AuthenticationStrategy[];
-  /** Present when the parts were built with hooks. */
-  readonly hook?: ScriptedActionHook;
 }
 
 /**
- * The login service over the strategies, the registry and the verifier of this package. With `hooks`, one
- * ScriptedActionHook runs on every action. The file that calls this disposes the apps (`disposeTestApps`).
+ * The login service over the strategies, the registry and the verifier of this package. The file that calls this
+ * disposes the apps (`disposeTestApps`).
  */
-export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks = false): Promise<KeysParts> {
+export async function keysParts(config: ConfigOverrides, kind: StoreKind): Promise<KeysParts> {
   checkConfig(config);
   const assertion = { audience: KIT_AUDIENCE, ...config.authn?.keys?.assertion };
   if (kind === 'sqlite') {
@@ -69,7 +66,6 @@ export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks 
   const nonces = kind === 'sqlite' ? new DbNonceStore() : new MemoryNonceStore();
   const secrets = new MemorySecretStore();
   const identities = new FakeIdentityStore();
-  const hook = hooks ? new ScriptedActionHook() : undefined;
 
   const authn = await createTestAuthn({
     strategies: [
@@ -83,7 +79,6 @@ export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks 
       container.register(() => store).as(KeyStore);
       container.register(() => nonces).as(NonceStore);
       container.register(() => secrets).as(SecretStore);
-      if (hook) container.register(() => hook).as(ActionHook);
     },
   });
   const { container } = authn;
@@ -97,12 +92,11 @@ export async function keysParts(config: ConfigOverrides, kind: StoreKind, hooks 
     registry: await container.resolve(KeyRegistry),
     verifier: await container.resolve(StrictJwsVerifier),
     strategies: [await container.resolve(JwsAssertionStrategy), await container.resolve(HttpSignatureStrategy), await container.resolve(KeyChallengeStrategy)],
-    ...(hook ? { hook } : {}),
   };
 }
 
-export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory', hooks = false): Promise<Harness> {
-  const p = await keysParts(ctx.config, kind, hooks);
+export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory'): Promise<Harness> {
+  const p = await keysParts(ctx.config, kind);
   return {
     service: p.service,
     seed: fakeSeedPort(p.identities, new MemoryPasswordCredentialStore()),
@@ -114,7 +108,6 @@ export async function keysHarness(ctx: HarnessContext, kind: StoreKind = 'memory
     keyProofs: { sign: async (challenge, purpose, key) => signChallenge(challenge, purpose, KIT_AUDIENCE, key.privateKey, key.alg) },
     assertion: { audience: KIT_AUDIENCE, issuerOf: assertionIssuer },
     jws: { verifier: p.verifier, signer: new LocalJwsSigner([privateJwkOf(generateKeyPair('EdDSA'))]) },
-    ...(p.hook ? { flowHooks: p.hook } : {}),
     dispose: p.dispose,
   };
 }

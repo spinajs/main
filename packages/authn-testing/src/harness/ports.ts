@@ -1,6 +1,5 @@
 import type { KeyObject } from 'node:crypto';
 import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, ThrottleParams, TokenService } from '@spinajs/authn/contracts';
-import type { RecordingActionHook } from '@spinajs/hooks/testing';
 import type { PrincipalOfCall } from '../fakes/principals.js';
 import type { ConfigOverrides, AppEnv } from './config.js';
 import type { HttpPort, HttpRoutes } from './http.js';
@@ -52,8 +51,6 @@ export interface Harness {
   readonly webauthn?: WebAuthnPort;
   readonly registrar?: IdentityRegistrar;
   readonly http?: HttpPort;
-  /** One ActionHook on every action, registered before the lane's Hooks runner boots (A38). */
-  readonly flowHooks?: FlowHooksPort;
   dispose?(): Promise<void>;
 }
 
@@ -266,19 +263,4 @@ export interface ActorsPort {
 export interface WebAuthnPort {
   readonly rpId: string;
   readonly origin: string;
-}
-
-/** Assigned onto the before input; a function gets a copy of it. Only the keys the action declares mutable reach it. */
-export type FlowHookPatch = Readonly<Record<string, unknown>> | ((input: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>);
-
-/** Patterns as ActionHook takes them: an action, a prefix glob ('authn.token.*') or '*'. Scripts apply to later before calls. */
-export interface FlowHooksPort {
-  /** Every phase seen so far, in order. */
-  readonly calls: RecordingActionHook['calls'];
-  refuse(pattern: string, code: string): void;
-  /** The before hook throws something other than a refusal: the action answers as for ActionHookFailed. */
-  fail(pattern: string): void;
-  mutate(pattern: string, patch: FlowHookPatch): void;
-  /** Forgets the calls and the scripts. */
-  reset(): void;
 }

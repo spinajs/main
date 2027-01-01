@@ -3,7 +3,6 @@ import type { Class, IContainer } from '@spinajs/di';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import type { ActionHook } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
@@ -17,9 +16,8 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly auditor?: AuthnAuditor;
   /** Otherwise the registered MessageBus. */
   readonly bus?: MessageBus;
-  /** Otherwise a runner of a TokenProfileHook over the service's TokenProfilePolicy and `extraHooks`. */
+  /** Otherwise a runner of a TokenProfileHook over the service's TokenProfilePolicy. */
   readonly hooks?: Hooks;
-  readonly extraHooks?: readonly ActionHook[];
   readonly type?: Class<T>;
 }
 
@@ -38,7 +36,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   if (bus) {
     child.register(() => bus).as(MessageBus);
   }
-  const hooks = doubles.hooks ?? (await kitHooks([profileHookIn(child), ...(doubles.extraHooks ?? [])]));
+  const hooks = doubles.hooks ?? (await kitHooks([profileHookIn(child)]));
   child.register(() => hooks).as(Hooks);
   // Registered in the child too: DI builds a type in the container that registered it.
   child.register(type).as(type);

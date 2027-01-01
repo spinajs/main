@@ -118,6 +118,13 @@ describe('DbTokenService action hooks', function () {
       expect(Math.floor(t.record.expiresAt.getTime() / 1000)).to.equal(Math.floor(expiresAt.getTime() / 1000));
     });
 
+    it('a create that throws runs the failed hooks once and rethrows', async () => {
+      const err = await rejection(tokens.create({ type: 'user', id: 'never-added' }, opts(), ctx()));
+      expect(err).to.be.instanceOf(Error);
+      expect(hook.calls.filter((c) => c.action === 'authn.token.create').map((c) => c.phase)).to.deep.equal(['before', 'failed']);
+      expect(hook.calls.at(-1)?.error).to.equal(err);
+    });
+
     it('after hooks see the record but never the plaintext', async () => {
       const a = await owner();
       const t = await pat(a);
