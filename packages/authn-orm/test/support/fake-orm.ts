@@ -10,7 +10,7 @@ import type { Recording } from './fake-drivers.js';
 
 const DRIVERS = { mysql: FakeMySql, mssql: FakeMsSql };
 
-/** The tables of the models as the migration creates them: the Orm attaches converters only to columns it finds there. */
+/** The tables of the models as the migration creates them: the Orm attaches converters only to columns it finds there. The type names are those of SQLite. */
 async function migratedTables(): Promise<DescribedTables> {
   const db = await bootSqlite();
   try {
