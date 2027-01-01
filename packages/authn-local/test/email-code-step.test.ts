@@ -13,10 +13,10 @@ const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new In
 const SIX_DIGITS = /^\d{6}$/;
 
 async function stepSetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
-  const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over }, recording);
-  x.identities.setStatus(x.alice, { addressVerified: true });
   const marks = new MemoryMfaEnrolmentMarks();
-  const step = new EmailCodeMfaStep({ secrets: x.secrets, identities: x.identities, marks, passwords: x.service });
+  const x = await setup({ marks, ...(backoff ? over : { throttle: new RecordingThrottle(), ...over }) }, recording);
+  x.identities.setStatus(x.alice, { addressVerified: true });
+  const step = await x.app.resolve(EmailCodeMfaStep);
   return { ...x, marks, step };
 }
 

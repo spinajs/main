@@ -1,18 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AsyncService, Autoinject, DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
+import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
-import { disposeTestApps } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, Argon2PasswordHasherOptions, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordStrategy, LocalPasswordStrategyLog } from '../src/strategy.js';
+import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
+import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
+import { LocalPasswordStrategy } from '../src/strategy.js';
 import { startLocal } from './support/local-app.js';
-import { logLine } from './support/recording-log.js';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
 const LOGIN = 'alice@example.com';
@@ -22,13 +20,6 @@ const CTX: AuthnContext = { now: new Date('2026-10-03T12:00:00Z'), purpose: 'log
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 
 const pw = (login: unknown, password: unknown): Credentials => ({ kind: 'password', login, password }) as Credentials;
-
-class RecordingLog implements LocalPasswordStrategyLog {
-  public readonly lines: string[] = [];
-  public warn(...args: unknown[]): void {
-    this.lines.push(logLine(...args));
-  }
-}
 
 class StoreDownError extends Error {
   public name = 'StoreDownError';
@@ -52,21 +43,18 @@ class FailingPasswordStore extends MemoryPasswordCredentialStore {
   }
 }
 
-async function setup(hasherOptions: Argon2PasswordHasherOptions = {}) {
+async function setup(local: Record<string, unknown> = {}) {
   const identities = new FakeIdentityStore();
   const passwords = new FailingPasswordStore();
-  const hasher = new Argon2PasswordHasher(hasherOptions);
-  const log = new RecordingLog();
-  const strategy = new LocalPasswordStrategy({ identities, passwords, hasher, log });
-  const runsBeforeResolve = hasher.stats.runs;
-  await strategy.resolve();
-  const dummyRuns = hasher.stats.runs - runsBeforeResolve;
+  const { app, hasher, warnings } = await startLocal({ identities, passwords, local });
+  const strategy = await app.resolve(LocalPasswordStrategy);
+  const dummyRuns = hasher.stats.runs;
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(PASSWORD));
   passwords.writes.length = 0;
   passwords.gets.length = 0;
   passwords.sets.length = 0;
-  return { identities, passwords, hasher, log, strategy, alice, dummyRuns };
+  return { identities, passwords, hasher, warnings, strategy, alice, dummyRuns };
 }
 
 async function runs(hasher: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
@@ -85,6 +73,7 @@ const median3 = (xs: number[]) => [...xs].sort((a, b) => a - b)[1];
 
 describe('LocalPasswordStrategy', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('is the interactive local password strategy', async () => {
     const { strategy } = await setup();
@@ -224,15 +213,15 @@ describe('LocalPasswordStrategy', function () {
     });
 
     it('a failure to store the rehash does not fail the login and logs no secret', async () => {
-      const { strategy, passwords, hasher, log, alice } = await setup();
+      const { strategy, passwords, hasher, warnings, alice } = await setup();
       const old = await hasher.hashWith(PASSWORD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 }, pepper: null });
       await passwords.set(alice, old);
       passwords.failSet = true;
 
       expect(await strategy.verify(pw(LOGIN, PASSWORD), CTX)).to.deep.equal({ ok: true, identity: alice, method: 'password' });
       expect(await passwords.get(alice)).to.equal(old);
-      expect(log.lines).to.have.length(1);
-      const line = log.lines[0];
+      expect(warnings).to.have.length(1);
+      const line = warnings[0];
       expect(line).to.contain('"errorName":"StoreDownError"');
       expect(line).to.not.contain('bindings');
       expect(line).to.not.contain(PASSWORD);
@@ -242,8 +231,6 @@ describe('LocalPasswordStrategy', function () {
   });
 
   describe('rehash racing a credential change (A30)', () => {
-    afterEach(disposeTestApps);
-
     const OLD = 'Old-Password-1';
     const NEW = 'New-Password-2';
 
@@ -492,171 +479,25 @@ describe('LocalPasswordStrategy', function () {
   });
 });
 
-class StrategyTestConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-      authn: { local: { hasher: { maxConcurrent: 2 }, pepper: PEPPER } },
-    };
-  }
-}
-
-describe('LocalPasswordStrategy DI wiring', function () {
-  this.timeout(60_000);
-
-  before(async () => {
-    DI.register(StrategyTestConfiguration).as(Configuration);
-    DI.register(FakeIdentityStore).as(IdentityStore);
-    DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
-    await DI.resolve(Configuration);
-  });
-
-  after(() => {
-    DI.unregister(StrategyTestConfiguration);
-    DI.unregister(FakeIdentityStore);
-    DI.unregister(MemoryPasswordCredentialStore);
-    DI.uncache(Configuration);
-    DI.uncache(IdentityStore);
-    DI.uncache(PasswordCredentialStore);
-    DI.uncache(PasswordHasher);
-    DI.uncache(Argon2PasswordHasher);
-    DI.uncache(LocalPasswordPolicy);
-    DI.uncache(LocalPasswordStrategy);
-    DI.uncache(FakeIdentityStore);
-    DI.uncache(MemoryPasswordCredentialStore);
-  });
-
-  it('resolves the hasher at boot and takes the stores from the container', async () => {
-    const strategy = await DI.resolve(LocalPasswordStrategy);
-    const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-    expect(hasher.stats.runs, 'dummy hash made at boot').to.be.at.least(1);
-    await Promise.all(Array.from({ length: 3 }, () => hasher.hash(PASSWORD)));
-    expect(hasher.stats.peak).to.equal(2);
-
-    const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
-    const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-    const alice = identities.add({ login: LOGIN });
-    await passwords.set(alice, await hasher.hashWith(PASSWORD, { pepper: null }));
-
-    expect(await strategy.verify(pw(LOGIN, PASSWORD), CTX)).to.deep.equal({ ok: true, identity: alice, method: 'password' });
-    expect((await passwords.get(alice))!.startsWith('$sp3$')).to.equal(true);
-  });
-  it('awaits stores whose backend boots asynchronously', async () => {
-    const seen: string[] = [];
-    const sharedIdentities = new FakeIdentityStore();
-    const sharedPasswords = new MemoryPasswordCredentialStore();
-
-    class StrategyBootBackend extends AsyncService {
-      public booted = false;
-      public async resolve(): Promise<void> {
-        await new Promise((res) => setTimeout(res, 5));
-        this.booted = true;
-      }
-    }
-
-    class StrategyBootingIdentityStore extends FakeIdentityStore {
-      @Autoinject(StrategyBootBackend)
-      protected backend: StrategyBootBackend;
-
-      public async findByLogin(login: string) {
-        seen.push(this.backend.booted ? 'identities booted' : 'identities not booted');
-        return sharedIdentities.findByLogin(login);
-      }
-    }
-
-    class StrategyBootingPasswordStore extends MemoryPasswordCredentialStore {
-      @Autoinject(StrategyBootBackend)
-      protected backend: StrategyBootBackend;
-
-      public async get(id: IdentityRef): Promise<string | null> {
-        seen.push(this.backend.booted ? 'passwords booted' : 'passwords not booted');
-        return sharedPasswords.get(id);
-      }
-    }
-
-    DI.unregister(FakeIdentityStore);
-    DI.unregister(MemoryPasswordCredentialStore);
-    DI.register(StrategyBootingIdentityStore).as(IdentityStore);
-    DI.register(StrategyBootingPasswordStore).as(PasswordCredentialStore);
-    DI.uncache(IdentityStore);
-    DI.uncache(PasswordCredentialStore);
-    DI.uncache(LocalPasswordStrategy);
-    try {
-      const strategy = await DI.resolve(LocalPasswordStrategy);
-      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const alice = sharedIdentities.add({ login: LOGIN });
-      await sharedPasswords.set(alice, await hasher.hashWith(PASSWORD, { pepper: null }));
-
-      expect(await strategy.verify(pw(LOGIN, PASSWORD), CTX)).to.deep.equal({ ok: true, identity: alice, method: 'password' });
-      expect(seen).to.deep.equal(['identities booted', 'passwords booted']);
-    } finally {
-      DI.unregister(StrategyBootingIdentityStore);
-      DI.uncache(StrategyBootingIdentityStore);
-      DI.uncache(StrategyBootingPasswordStore);
-      DI.unregister(StrategyBootingPasswordStore);
-      DI.register(FakeIdentityStore).as(IdentityStore);
-      DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
-      DI.uncache(StrategyBootBackend);
-      DI.uncache(IdentityStore);
-      DI.uncache(PasswordCredentialStore);
-      DI.uncache(LocalPasswordStrategy);
-    }
-  });
-});
-
-/** Holds a policy rule that strict ajv refuses (no ajv-formats) and the hasher limit the strategy needs first, so nothing else can fail before it. */
-class StrategyBadPolicyConfiguration extends Configuration {
-  private readonly values = { authn: { local: { hasher: { maxConcurrent: 2 }, policy: { rule: { type: 'string', format: 'email' } } } } };
-  public get RootConfig() {
-    return { ...this.values, onConfigLoad: () => undefined };
-  }
-  public get<T>(path: string[] | string, defaultValue?: T): T {
-    let node: unknown = this.values;
-    for (const p of Array.isArray(path) ? path : path.split('.')) {
-      if (node === null || typeof node !== 'object' || !(p in node)) {
-        return defaultValue as T;
-      }
-      node = (node as Record<string, unknown>)[p];
-    }
-    return node as T;
-  }
-  public set(): void {}
-  public merge(): void {}
-  public async mergeSource(): Promise<void> {}
-  public async load(): Promise<void> {}
-  protected onLoad(): unknown {
-    return {};
-  }
-}
-
 describe('LocalPasswordStrategy boot checks', function () {
   this.timeout(60_000);
-
-  before(async () => {
-    DI.register(StrategyBadPolicyConfiguration).as(Configuration);
-    await DI.resolve(Configuration);
-    DI.uncache(LocalPasswordPolicy);
-    DI.uncache(LocalPasswordStrategy);
-  });
-
-  after(() => {
-    DI.unregister(StrategyBadPolicyConfiguration);
-    DI.uncache(StrategyBadPolicyConfiguration);
-    DI.uncache(Configuration);
-    DI.uncache(PasswordHasher);
-    DI.uncache(Argon2PasswordHasher);
-    DI.uncache(LocalPasswordPolicy);
-    DI.uncache(AuthenticationStrategy);
-    DI.uncache(LocalPasswordStrategy);
-  });
+  afterEach(disposeTestApps);
 
   it('a policy rule that does not compile fails the strategy at boot', async () => {
+    const app = await createTestApp({
+      scope: 'child',
+      bootstrap: false,
+      schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
+      // Strict ajv refuses a format it does not know.
+      config: { authn: { local: { policy: { rule: { type: 'string', format: 'email' } } } } },
+      register: (c) => {
+        c.register(() => new FakeIdentityStore()).as(IdentityStore);
+        c.register(() => new MemoryPasswordCredentialStore()).as(PasswordCredentialStore);
+      },
+    });
     let error: unknown;
     try {
-      await DI.resolve(LocalPasswordStrategy);
+      await app.resolve(LocalPasswordStrategy);
     } catch (e) {
       error = e;
     }

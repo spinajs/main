@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { RateLimiterRejectedException } from '@spinajs/util';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
@@ -15,16 +14,6 @@ const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentia
 const BUSY: StrategyOutcome = { ok: false, reason: 'throttled', retryAfterSeconds: 1 };
 
 const isPasswordKind = (c: Credentials) => c !== null && typeof c === 'object' && c.kind === 'password';
-
-/** The part of `Log` the strategy uses. */
-export type LocalPasswordStrategyLog = Pick<Log, 'warn'>;
-
-export interface LocalPasswordStrategyDeps {
-  readonly identities: IdentityStore;
-  readonly passwords: PasswordCredentialStore;
-  readonly hasher: PasswordHasher;
-  readonly log?: LocalPasswordStrategyLog;
-}
 
 /** The throttle's account key for a login (D7); never the raw login as typed. */
 export function normalizeLogin(login: string): string {
@@ -67,25 +56,6 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
   @Autoinject(PasswordCredentialStore)
   protected Passwords: PasswordCredentialStore;
 
-  private _hasher?: PasswordHasher;
-
-  /** With `deps` nothing is taken from the container, so a test can build one without it. */
-  constructor(protected readonly Deps?: LocalPasswordStrategyDeps) {
-    super();
-  }
-
-  /** The injected hasher made its dummy hash at boot (D4). */
-  public async resolve(): Promise<void> {
-    if (this.Deps) {
-      // A hasher handed in by a test is not resolved by DI.
-      this._hasher = this.Deps.hasher;
-      await this._hasher.resolve();
-    } else {
-      this._hasher = this.Hasher;
-    }
-    await super.resolve();
-  }
-
   /** The account key only: the core builds the `account-ip` key itself and drops one a strategy sends. */
   public throttleKeys(c: Credentials, _ctx: AuthnContext): readonly ThrottleKey[] {
     const login = c !== null && typeof c === 'object' && c.kind === 'password' ? (c as { login: unknown }).login : undefined;
@@ -95,39 +65,37 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
     return [{ kind: 'account', value: normalizeLogin(login) }];
   }
 
-  public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
-    try {
-      return await this.check(c, ctx);
-    } catch (err) {
-      if (err instanceof RateLimiterRejectedException) {
-        return BUSY;
-      }
-      throw err;
-    }
-  }
-
-  protected async check(c: Credentials, _ctx: AuthnContext): Promise<StrategyOutcome> {
-    const hasher = await this.hasher();
+  public async verify(c: Credentials, _ctx: AuthnContext): Promise<StrategyOutcome> {
     const fields = passwordFields(c);
 
     // An empty password keeps the dummy verify cheap for an over-long input; the work is the same argon2 verify.
     if (!fields || !isLoginLength(fields.password) || !isValidField(loginField, fields.login)) {
-      await hasher.verify(null, '');
+      if ((await this.matches(null, '')) === null) return BUSY;
       return isPasswordKind(c) ? INVALID : UNSUPPORTED;
     }
 
-    const id = await (await this.identities()).findByLogin(fields.login);
+    const id = await this.Identities.findByLogin(fields.login);
     // An unknown login still reads the store, for a fresh ref no cache can know, so its work matches a known one (A02).
-    const stored = await (await this.passwords()).get(id ?? { type: 'user', id: randomUUID() });
-    if (!(await hasher.verify(stored, fields.password)) || !id || stored === null) {
-      return INVALID;
-    }
+    const stored = await this.Passwords.get(id ?? { type: 'user', id: randomUUID() });
+    const matched = await this.matches(stored, fields.password);
+    if (matched === null) return BUSY;
+    if (!matched || !id || stored === null) return INVALID;
 
-    if (hasher.needsRehash(stored)) {
-      await this.rehash(hasher, id, fields.password, stored);
+    if (this.Hasher.needsRehash(stored)) {
+      await this.rehash(this.Hasher, id, fields.password, stored);
     }
 
     return { ok: true, identity: id, method: 'password' };
+  }
+
+  /** null: the hasher is busy. Only its own refusal counts: a store may throw the same error, and that is a failure. */
+  private async matches(stored: string | null, password: string): Promise<boolean | null> {
+    try {
+      return await this.Hasher.verify(stored, password);
+    } catch (err) {
+      if (err instanceof RateLimiterRejectedException) return null;
+      throw err;
+    }
   }
 
   protected async rehash(hasher: PasswordHasher, id: IdentityRef, password: string, verified: string): Promise<void> {
@@ -135,27 +103,10 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
       const fresh = await hasher.hash(password);
       // Only over the verified hash: a reset, set, change or expiry that stored a new value meanwhile must not get the old
       // password written back over it (A30). A lost race leaves the newer value and needs no retry.
-      await (await this.passwords()).set(id, fresh, verified);
+      await this.Passwords.set(id, fresh, verified);
     } catch (err) {
       // The name only: some ORM errors carry the query bindings, i.e. the new hash, in their message.
-      this.log().warn({ identityType: id.type, identityId: id.id, errorName: (err as Error)?.name ?? typeof err }, 'Could not store the rehashed password of ${identityType} ${identityId}: ${errorName}');
+      this.Log.warn({ identityType: id.type, identityId: id.id, errorName: (err as Error)?.name ?? typeof err }, 'Could not store the rehashed password of ${identityType} ${identityId}: ${errorName}');
     }
-  }
-
-  protected async hasher(): Promise<PasswordHasher> {
-    if (!this._hasher) throw new InvalidOperation('LocalPasswordStrategy is not resolved');
-    return this._hasher;
-  }
-
-  protected async identities(): Promise<IdentityStore> {
-    return this.Deps?.identities ?? this.Identities;
-  }
-
-  protected async passwords(): Promise<PasswordCredentialStore> {
-    return this.Deps?.passwords ?? this.Passwords;
-  }
-
-  protected log(): LocalPasswordStrategyLog {
-    return this.Deps ? (this.Deps.log ?? { warn: () => undefined }) : this.Log;
   }
 }

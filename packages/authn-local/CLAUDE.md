@@ -59,7 +59,7 @@ From `packages/authn-local`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-queue` and `shared-helpers`. Do not copy or extend them:
-`Deps` and `Options` constructor arguments and their accessors, `defaults.ts`, `AuditLog`,
+`Options` constructor arguments and their accessors, `defaults.ts`, `AuditLog`,
 `authnMailDeliveryOf`, `new EmailCodes()`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the `authn-mail` route.
 
 `Argon2PasswordHasher` and `LocalPasswordPolicy` are documented for use with `new`.

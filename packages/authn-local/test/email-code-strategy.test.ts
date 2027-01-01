@@ -17,7 +17,7 @@ const INVALID = { ok: false, reason: 'invalid_credentials' };
 async function strategySetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
   const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over }, recording);
   x.identities.setStatus(x.alice, { addressVerified: true });
-  const strategy = new EmailCodeStrategy({ identities: x.identities, secrets: x.secrets });
+  const strategy = await x.app.resolve(EmailCodeStrategy);
   return { ...x, strategy };
 }
 

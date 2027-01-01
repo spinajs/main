@@ -319,7 +319,7 @@
       "count": 2
     },
     "promise/param-names": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/authn-local/test/support/recording-log.ts": {

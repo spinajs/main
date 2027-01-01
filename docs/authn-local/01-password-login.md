@@ -83,13 +83,13 @@ The login throttle is `authn.throttle.login`, MFA is `authn.mfa.*`; see the [aut
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Login strategy | `AuthenticationStrategy`, singleton, `@Injectable(AuthenticationStrategy)` on import; selected by class name from `authn.strategies` | `LocalPasswordStrategy` | none shipped | Subclass, register it with `@Injectable(AuthenticationStrategy)`, and list the subclass name under `service` with `name: 'local'`. Override the protected `rehash()`, `identities()`, `passwords()` or `log()`. |
+| Login strategy | `AuthenticationStrategy`, singleton, `@Injectable(AuthenticationStrategy)` on import; selected by class name from `authn.strategies` | `LocalPasswordStrategy` | none shipped | Subclass, register it with `@Injectable(AuthenticationStrategy)`, and list the subclass name under `service` with `name: 'local'`. Override the protected `rehash()`. The collaborators are the injected `Identities`, `Passwords`, `Hasher` and `Log`; to change one, register yours for its contract. |
 | Hasher | `PasswordHasher`, injected with `@Autoinject` | `Argon2PasswordHasher` | your `PasswordHasher` | See [Password hashing](02-password-hashing.md#services-and-extension-points). |
 | Identity lookup | `IdentityStore`, injected with `@Autoinject` | `UserIdentityStore` from `@spinajs/users` | your `IdentityStore` | See [`@spinajs/users`](../users/07-identity-and-password-stores.md). |
 | Stored hash | `PasswordCredentialStore`, injected with `@Autoinject` | `UserPasswordStore` from `@spinajs/users` | your `PasswordCredentialStore` | See [`@spinajs/users`](../users/07-identity-and-password-stores.md). `set()` must support the compare-and-set of `expected`. |
 | Policy | `LocalPasswordPolicy`, injected with `@Autoinject` | `LocalPasswordPolicy` | | Injected only so a bad `authn.local.policy` fails at boot; the login does not use it. |
 
-`LocalPasswordStrategy.resolve()` waits for the hasher, so the hasher's dummy hash is made at boot, before the first login.
+Resolving the strategy resolves its hasher first, so the hasher's dummy hash is made at boot, before the first login.
 
 ### Login strategy: custom implementation
 
@@ -115,7 +115,7 @@ export class CountingPasswordStrategy extends LocalPasswordStrategy {
 // config/authn.ts: authn.strategies: [{ name: 'local', service: 'CountingPasswordStrategy' }]
 ```
 
-For a test without a container, pass the collaborators to the constructor and call `resolve()`: `new LocalPasswordStrategy({ identities, passwords, hasher, log })`. With these `Deps` the strategy takes nothing from the container.
+In a test, register your fakes and resolve the strategy from the test app, as [Password service](11-password-service.md#in-a-test) shows for the service.
 
 ## Important behaviour
 
@@ -141,7 +141,7 @@ For a test without a container, pass the collaborators to the constructor and ca
 ```ts
 // Don't: answering early for an unknown login makes it measurably faster than a wrong password.
 public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
-  const id = await this.identities().findByLogin(login);
+  const id = await this.Identities.findByLogin(login);
   if (!id) return { ok: false, reason: 'invalid_credentials' };
   // ...
 }
