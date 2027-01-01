@@ -60,7 +60,7 @@ See [Fresh authentication](../09-fresh-authentication.md) and [Step-up of an act
 - **Over HTTP.** `@spinajs/authn-http` has both as route policies: `@Policy([FreshAuth, MfaSatisfied], 600)`. `FreshAuth` takes the password from the body field `reauthPassword`; `MfaSatisfied` answers 403 `mfa_required`, and the client calls `POST /auth/mfa/step-up`. See [Policies](../../authn-http/05-policies.md).
 - **Make one re-authentication last.** `POST /auth/reauth` (password) or `GET /auth/oidc/:provider/reauth` (OIDC users) reissue the session with a fresh `authenticatedAt`, so the next sensitive actions pass for `maxAgeSeconds` without the password.
 - **Check a principal without a session.** `isFresh(principal.authn, new Date(), 300)` is the pure age test. A per-request credential always looks fresh, so use it for session principals only.
-- **Decide in authorization.** Conditions can read `principal.authn.assurance` and `principal.authn.authenticatedAt`, so the rule lives next to the permission instead of in each route.
+- **Decide in authorization.** Conditions can read `principal.authn.assurance`, `principal.authn.authenticatedAt` and `principal.authn.mfaAt`, so the rule lives next to the permission instead of in each route.
 
 ## Pitfalls
 

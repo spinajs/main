@@ -17,6 +17,9 @@ session handle. The HTTP layer wraps it in a route policy.
   included. A time after `now`, an invalid time and any impersonation are
   not fresh. A `maxAgeSeconds` that is not a positive finite number throws
   `InvalidArgument`.
+- `isMfaFresh(facts, now, maxAgeSeconds)`: the same test on `mfaAt`, the time
+  an MFA step was last verified. False without one: `authenticatedAt` never
+  stands in for it. The `FreshMfa` policy in `@spinajs/authn-http` uses it.
 - The `FreshAuth` policy in `@spinajs/authn-http`
   (`policies/v3/fresh-auth.ts`), for routes:
   `@Policy(FreshAuth)` or `@Policy(FreshAuth, 600)` for a stricter window.

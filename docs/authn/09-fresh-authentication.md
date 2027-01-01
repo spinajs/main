@@ -21,6 +21,17 @@ A route can make a re-authentication last: after `reauthenticate` succeeds, `Ses
 
 `isFresh(facts, now, maxAgeSeconds)` is the pure age test, also usable on `principal.authn`. It is `true` when `authenticatedAt` lies within `maxAgeSeconds` before `now`, the boundary included. A time after `now`, an invalid time and any impersonation are not fresh. A `maxAgeSeconds` that is not a positive finite number throws `InvalidArgument`.
 
+### A recent second factor
+
+`isMfaFresh(facts, now, maxAgeSeconds)` is the same test on `facts.mfaAt`, the time a second factor was last verified. `AuthnService.completeMfa` and `AuthnService.stepUp` set it, with a recovery code too, and so does a passkey login whose authenticator verified the user (`mfaAt` of the [strategy outcome](03-strategies.md#the-authenticationstrategy-contract)); a password re-authentication leaves it as it is. Without `mfaAt` the answer is `false`, however recent the login is:
+
+- a login through an external provider, also one that asked for a second factor: that may have been hours ago;
+- a passkey login without user verification;
+- a session stored by a release without `mfaAt`;
+- a per-request credential, such as a token or a key.
+
+To pass, the user answers a step again through `AuthnService.stepUp` (`POST /auth/mfa/step-up`). An identity enrolled in no step enrols one first; with a passkey it can also sign in again. The test covers the factor the identity is enrolled in. A first enrolment needs a recent login or the password. [Force the enrolment](recipes/03-require-a-second-factor.md), so that the owner enrols at the next login. `@spinajs/authn-http` wraps the test in the [`FreshMfa` route policy](../authn-http/05-policies.md#a-recent-second-factor).
+
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
@@ -68,6 +79,6 @@ export async function guarded(check: FreshAuthCheck, session: SessionHandle, ctx
 ## Related
 
 - [Authentication flow](01-authentication-flow.md#re-authentication-reauthenticate): what `reauthenticate` checks.
-- [`@spinajs/authn-http`](../authn-http/README.md): the `FreshAuth` policy, the `reauthPassword` body field and [`POST /auth/reauth`](../authn-http/08-login-logout-and-mfa-routes.md#post-authreauth).
+- [`@spinajs/authn-http`](../authn-http/README.md): the `FreshAuth` and `FreshMfa` policies, the `reauthPassword` body field and [`POST /auth/reauth`](../authn-http/08-login-logout-and-mfa-routes.md#post-authreauth).
 - [OIDC login flow](../authn-oidc/01-login-flow.md#re-authentication-get-authoidcproviderreauth): re-authentication through the provider.
 - [Account linking](10-account-linking.md) and [Impersonation](11-impersonation-and-active-role.md): both call `FreshAuthCheck`.
