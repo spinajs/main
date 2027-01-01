@@ -48,13 +48,12 @@ async function setup(local: Record<string, unknown> = {}) {
   const passwords = new FailingPasswordStore();
   const { app, hasher, warnings } = await startLocal({ identities, passwords, local });
   const strategy = await app.resolve(LocalPasswordStrategy);
-  const dummyRuns = hasher.stats.runs;
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(PASSWORD));
   passwords.writes.length = 0;
   passwords.gets.length = 0;
   passwords.sets.length = 0;
-  return { identities, passwords, hasher, warnings, strategy, alice, dummyRuns };
+  return { identities, passwords, hasher, warnings, strategy, alice };
 }
 
 async function runs(hasher: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
@@ -436,9 +435,49 @@ describe('LocalPasswordStrategy', function () {
       expect(passwords.gets).to.deep.equal([alice]);
     });
 
-    it('the dummy hash is made at resolve, before any verify (D4)', async () => {
-      const { dummyRuns } = await setup();
-      expect(dummyRuns).to.be.at.least(1);
+    it('resolving the strategy makes the dummy hash, so the first unknown login costs what a known one does', async () => {
+      const order: string[] = [];
+      const hashers: Argon2PasswordHasher[] = [];
+      class WatchedHasher extends Argon2PasswordHasher {
+        public async resolve(): Promise<void> {
+          await super.resolve();
+          hashers.push(this);
+        }
+        public async verify(stored: string | null, password: string): Promise<boolean> {
+          order.push('verify');
+          return super.verify(stored, password);
+        }
+      }
+      class WatchedStore extends MemoryPasswordCredentialStore {
+        public async get(id: IdentityRef): Promise<string | null> {
+          order.push('get');
+          return super.get(id);
+        }
+      }
+      const identities = new FakeIdentityStore();
+      const passwords = new WatchedStore();
+      const app = await createTestApp({
+        scope: 'child',
+        bootstrap: false,
+        schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
+        config: { authn: { local: {} } },
+        register: (c) => {
+          c.register(() => identities).as(IdentityStore);
+          c.register(() => passwords).as(PasswordCredentialStore);
+          c.register(WatchedHasher).as(PasswordHasher);
+        },
+      });
+
+      const strategy = await app.resolve(LocalPasswordStrategy);
+      expect(hashers).to.have.length(1);
+      expect(hashers[0].stats.runs, 'the dummy hash').to.equal(1);
+
+      expect(await runs(hashers[0], () => strategy.verify(pw('bob@example.com', PASSWORD), CTX))).to.equal(1);
+      const unknown = order.splice(0);
+      const alice = identities.add({ login: LOGIN });
+      await passwords.set(alice, await hashers[0].hash(PASSWORD));
+      expect(await runs(hashers[0], () => strategy.verify(pw(LOGIN, 'Wrong-Horse-9'), CTX))).to.equal(1);
+      expect(unknown).to.deep.equal(['get', 'verify']).and.to.deep.equal(order);
     });
 
     it('every failing path costs exactly one argon2 verify; success adds a rehash only when needed', async () => {

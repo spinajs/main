@@ -1,6 +1,7 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { PasswordCredentialStore, PasswordService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
@@ -70,7 +71,7 @@ export class PasswordExpirationJob {
       } catch (err) {
         counts.failed++;
         // The name only: a store error may carry the hash in its message.
-        this.Log.warn({ identityType: id.type, identityId: id.id, errorName: (err as Error)?.name ?? typeof err }, 'Could not expire the password of ${identityType} ${identityId}: ${errorName}');
+        this.Log.warn({ identityType: id.type, identityId: id.id, errorName: errorClassOf(err) }, 'Could not expire the password of ${identityType} ${identityId}: ${errorName}');
       }
     }
     return counts;

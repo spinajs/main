@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { RateLimiterRejectedException } from '@spinajs/util';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
@@ -82,7 +83,7 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
     if (!matched || !id || stored === null) return INVALID;
 
     if (this.Hasher.needsRehash(stored)) {
-      await this.rehash(this.Hasher, id, fields.password, stored);
+      await this.rehash(id, fields.password, stored);
     }
 
     return { ok: true, identity: id, method: 'password' };
@@ -98,15 +99,15 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
     }
   }
 
-  protected async rehash(hasher: PasswordHasher, id: IdentityRef, password: string, verified: string): Promise<void> {
+  protected async rehash(id: IdentityRef, password: string, verified: string): Promise<void> {
     try {
-      const fresh = await hasher.hash(password);
+      const fresh = await this.Hasher.hash(password);
       // Only over the verified hash: a reset, set, change or expiry that stored a new value meanwhile must not get the old
       // password written back over it (A30). A lost race leaves the newer value and needs no retry.
       await this.Passwords.set(id, fresh, verified);
     } catch (err) {
       // The name only: some ORM errors carry the query bindings, i.e. the new hash, in their message.
-      this.Log.warn({ identityType: id.type, identityId: id.id, errorName: (err as Error)?.name ?? typeof err }, 'Could not store the rehashed password of ${identityType} ${identityId}: ${errorName}');
+      this.Log.warn({ identityType: id.type, identityId: id.id, errorName: errorClassOf(err) }, 'Could not store the rehashed password of ${identityType} ${identityId}: ${errorName}');
     }
   }
 }
