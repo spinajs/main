@@ -184,7 +184,7 @@ export class AuthnCredentialAdminController extends BaseController {
 
   /** Fresh auth: its answer when it refuses, or what the effect needs. */
   protected async admit(principal: Principal, ctx: AuthnContext, client: AuthnClientContext, uuid: string, reauthPassword: string | undefined): Promise<Admitted> {
-    const fresh = await freshAuthOrAnswer(this._container, client, reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, reauthPassword);
     if ('answer' in fresh) return fresh;
     const target: IdentityRef = { type: 'user', id: uuid };
     return { principal, actor: { type: principal.type, id: principal.id }, target, ctx };

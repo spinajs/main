@@ -6,7 +6,7 @@ import { Config } from '@spinajs/configuration';
 import { AuthnAudit, FreshAuthCheck, isFresh, isMfaFresh } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
 import { AuthnService, IdentityStore, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
-import type { AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
 import { _check_arg, _gte, _integer, _is_number, isPlainObject } from '@spinajs/util';
 
 import { clientOf } from '../../v3/client.js';
@@ -38,9 +38,9 @@ export function takeReauthPassword(req: Request): unknown {
 /**
  * The password credentials of the session's identity, or null after auditing why there are none: a password over
  * PASSWORD_HARD_CAP, or an identity without a login (a store defect that looks like a wrong password). Core never sees
- * these attempts, so it cannot audit them.
+ * these attempts, so it cannot audit them. `ctx` has the purpose 'reauth'.
  */
-export async function reauthCredentials(container: IContainer, client: AuthnClientContext, session: Session, password: string): Promise<Credentials | null> {
+export async function reauthCredentials(container: IContainer, ctx: AuthnContext, session: Session, password: string): Promise<Credentials | null> {
   let reason = 'password_too_long';
   if (password.length <= PASSWORD_HARD_CAP) {
     // The principal carries no login. IdentityStore.findByLogin takes an email, so display's email is one; reauthenticate
@@ -50,7 +50,7 @@ export async function reauthCredentials(container: IContainer, client: AuthnClie
     reason = 'no_login';
   }
   const { sessionHandle } = session.facts;
-  await (await container.resolve(AuthnAudit)).publishIn(contextOf(client, 'reauth', session.handle), { type: 'reauth', outcome: 'failure', reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+  await (await container.resolve(AuthnAudit)).publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
   return null;
 }
 
@@ -65,7 +65,8 @@ export async function reauthCredentials(container: IContainer, client: AuthnClie
  * credentials it verified, or null when the session was fresh without them.
  */
 export async function assertFreshAuth(container: IContainer, req: Request, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
-  return await freshAuthOf(container, clientOf(req), maxAgeSeconds, password);
+  const client = clientOf(req);
+  return await freshAuthOf(container, client, contextOf(client, 'reauth', client.session?.handle), maxAgeSeconds, password);
 }
 
 /** The caller's active session and its facts, or the refusal of a caller that can never be fresh. */
@@ -90,17 +91,19 @@ export async function assertRequiredMfa(container: IContainer, session: Session)
 }
 
 /** assertFreshAuth for the caller of a route handler. */
-export async function freshAuthOf(container: IContainer, client: AuthnClientContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
+export async function freshAuthOf(container: IContainer, client: AuthnClientContext, request: AuthnContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
   const { authn, session } = ownSessionOf(client);
 
   const check = await container.resolve(FreshAuthCheck);
   const maxAge = maxAgeSeconds ?? check.maxAgeSeconds;
-  const ctx = contextOf(client, 'reauth', session.handle);
+  // The time of the request: with a later one the audit puts the action before the password that allowed it, and the
+  // throttle refuses a second check of the password.
+  const ctx: AuthnContext = { ...request, purpose: 'reauth' };
   if (await check.needsMfa(session.identity, authn, ctx.now, maxAge)) throw freshMfaRequired();
   if (isFresh(authn, ctx.now, maxAge)) return null;
 
   if (typeof password !== 'string' || password === '') throw refused('fresh_auth_required', 'this route needs a recent login or the password');
-  const credentials = await reauthCredentials(container, client, session, password);
+  const credentials = await reauthCredentials(container, ctx, session, password);
   if (!credentials) throw authnFailed();
   // Not FreshAuthCheck.check: it applies the configured age, not the one of the route.
   if (!(await (await container.resolve(AuthnService)).reauthenticate(session.handle, credentials, ctx))) throw authnFailed();
@@ -112,9 +115,9 @@ export async function freshAuthOf(container: IContainer, client: AuthnClientCont
  * failure answer, since the thrown error's body carries a stack outside production. In the handler, not as a FreshAuth
  * policy: http runs every policy of a route at once, so the policy would verify a password while a gate answers 404.
  */
-export async function freshAuthOrAnswer(container: IContainer, client: AuthnClientContext, password: unknown): Promise<{ credentials: Credentials | null } | { answer: Unauthorized }> {
+export async function freshAuthOrAnswer(container: IContainer, client: AuthnClientContext, ctx: AuthnContext, password: unknown): Promise<{ credentials: Credentials | null } | { answer: Unauthorized }> {
   try {
-    return { credentials: await freshAuthOf(container, client, undefined, password) };
+    return { credentials: await freshAuthOf(container, client, ctx, undefined, password) };
   } catch (err) {
     if (isAuthnFailed(err)) return { answer: authnFailureResponse() };
     throw err;
@@ -146,7 +149,7 @@ export class FreshAuth extends BasePolicy {
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    await freshAuthOf(this.Container, clientOf(req), this.maxAgeSeconds, takeReauthPassword(req));
+    await assertFreshAuth(this.Container, req, this.maxAgeSeconds, takeReauthPassword(req));
   }
 }
 

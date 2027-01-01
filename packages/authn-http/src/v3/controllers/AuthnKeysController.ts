@@ -104,7 +104,7 @@ export class AuthnKeysController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
-    const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = keyRequestOf(body, new Date());
     if ('answer' in parsed) return parsed.answer;

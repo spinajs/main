@@ -4,7 +4,7 @@ import type { Unauthorized } from '@spinajs/http';
 import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
+import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
@@ -12,7 +12,6 @@ import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
-import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -46,11 +45,11 @@ export class AuthnReauthController extends BaseController {
   @AuthnSessionRateLimit('reauth', { answer: throttledPassword })
   @Policy(ActiveSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext): Promise<Ok | Unauthorized> {
+  public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext): Promise<Ok | Unauthorized> {
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
     // Audits an over-long password itself; the core never sees it.
-    const credentials = await reauthCredentials(this._container, client, session, body.password);
+    const credentials = await reauthCredentials(this._container, ctx, session, body.password);
     if (!credentials) return authnFailureResponse();
 
     const authn = await this.Authn;

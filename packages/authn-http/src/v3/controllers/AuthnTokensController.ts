@@ -90,7 +90,7 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
   public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
-    const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = tokenRequestOf(body);
     if ('answer' in parsed) return parsed.answer;
@@ -149,7 +149,7 @@ export class AuthnTokensController extends BaseController {
   // The body last: route args are extracted from the last parameter on, so the body is checked before the id, as before.
   public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
     const input = body as AuthnTokenRotateBody | null;
-    const fresh = await freshAuthOrAnswer(this._container, client, input?.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, input?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const grace = input?.graceSeconds;
 
