@@ -51,7 +51,7 @@ describe('MemorySessionIssuer', () => {
     assert.deepEqual(r?.identity, A);
     assert.equal(r?.handle.id, h.id);
     assert.equal(await s.restore(sha(h.id)), null);
-    assert.equal(await s.restore('unknown'), null);
+    for (const bad of ['unknown', '', 42, undefined]) assert.equal(await s.restore(bad as string), null);
   });
 
   it('puts the one-way handle in facts and the list', async () => {
