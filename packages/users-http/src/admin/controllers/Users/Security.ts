@@ -12,6 +12,7 @@ import { Schema } from '@spinajs/validation';
 
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
 import '../../../services/account-disable-hook.js';
+import { ReauthPasswordDto } from '../../../dto/reauth-password-dto.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
 import { userActor } from '../../../services/actor.js';
@@ -116,7 +117,7 @@ export class Security extends BaseController {
   @Post('deactivate/:user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async deactivateUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Req() req: Request) {
+  public async deactivateUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Req() req: Request, @Body() _body?: ReauthPasswordDto) {
     const by = userActor(caller);
     const stale = await freshAuthRefusal(req, this);
     if (stale) {
@@ -240,7 +241,7 @@ export class Security extends BaseController {
   @Del('sessions/:user/:handle')
   @UsersRateLimit('security')
   @Access('users:update', { also: SESSION_CALLER })
-  public async revokeSession(@Req() req: Request, @CurrentPrincipal() caller: Principal, @Param() user: string, @Param() handle: string) {
+  public async revokeSession(@Req() req: Request, @CurrentPrincipal() caller: Principal, @Param() user: string, @Param() handle: string, @Body() _body?: ReauthPasswordDto) {
     const by = userActor(caller);
     const issuer = await sessionIssuer();
 

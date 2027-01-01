@@ -17,6 +17,7 @@ import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
 import '../../../dto/invite-link-schema.js';
+import { ReauthPasswordDto } from '../../../dto/reauth-password-dto.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { AccountGuard } from '../../../services/AccountGuard.js';
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
@@ -684,7 +685,7 @@ export class Users extends BaseController {
   @Del(':user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async removeUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Req() req: Request) {
+  public async removeUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Req() req: Request, @Body() _body?: ReauthPasswordDto) {
     const by = userActor(caller);
     const stale = await freshAuthRefusal(req, this);
     if (stale) {
