@@ -6,7 +6,7 @@ import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import type { JwsVerifier, NonceStore, AuthnContext, KeyChallenge, KeyOwner, KeyRegistration } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
-import { challengeSecretPurpose, parseChallengeId, signChallenge } from '../src/challenge/index.js';
+import { signChallenge } from '../src/challenge/index.js';
 import { keysApp } from './support/keys-app.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
@@ -130,8 +130,7 @@ describe('DefaultKeyRegistry', () => {
     const bad = { challengeId: ch.id, signature: signChallenge(ch, 'register', AUD, generateKeyPair('EdDSA').privateKey, 'EdDSA') };
     assert.deepStrictEqual(await w.registry.register(userReg(kp, bad), w.ctx()), { ok: false, code: 'invalid_proof' });
     assert.ok((await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, ch)), w.ctx())).ok);
-    const parsed = parseChallengeId(ch.id)!;
-    assert.strictEqual(await w.secrets.redeem(ALICE, challengeSecretPurpose(parsed.rid), parsed.nonce), false, 'redeemed');
+    assert.strictEqual(await w.secrets.redeem(ALICE, `key-challenge:${ch.id.split('.')[0]}`, ch.nonce), false, 'redeemed');
   });
 
   it('challenge ids are <rid>.<nonce>, every challenge stands alone and the purpose fits varchar(32)', async () => {
@@ -141,11 +140,14 @@ describe('DefaultKeyRegistry', () => {
     const l = await w.registry.challenge({ purpose: 'login', kid: 'k' }, w.ctx());
     assert.ok(l.ok);
     for (const c of [a, b, l.challenge]) {
-      const p = parseChallengeId(c.id)!;
-      assert.strictEqual(p.nonce, c.nonce);
-      assert.ok(challengeSecretPurpose(p.rid).length <= 32);
+      assert.match(c.id, /^[A-Za-z0-9_-]{16}\./);
+      assert.strictEqual(c.id.slice(17), c.nonce);
       assert.strictEqual(c.expiresAt.getTime(), w.clock.now().getTime() + 120_000);
     }
+    assert.deepStrictEqual(
+      w.secrets.rows().map((row) => row.purpose),
+      [a, b, l.challenge].map((c) => `key-challenge:${c.id.slice(0, 16)}`),
+    );
     const kp = generateKeyPair('EdDSA');
     assert.ok((await w.registry.register(userReg(kp, await w.proofFor(kp, ALICE, a)), w.ctx())).ok, 'the first challenge survives the second');
   });
@@ -202,7 +204,10 @@ describe('DefaultKeyRegistry', () => {
     const noAudience = await world({});
     await assert.rejects(noAudience.registry.challenge({ purpose: 'register', owner: ALICE }, noAudience.ctx()), /audience/);
     const kp = generateKeyPair('EdDSA');
-    assert.deepStrictEqual(await noAudience.registry.register(userReg(kp, { challengeId: 'x', signature: 'y' }), noAudience.ctx()), { ok: false, code: 'invalid_proof' });
+    const ch = await (await world()).challenge();
+    for (const proof of [{ challengeId: 'x', signature: 'y' }, { challengeId: ch.id, signature: signChallenge(ch, 'register', AUD, kp.privateKey, kp.alg) }]) {
+      assert.deepStrictEqual(await noAudience.registry.register(userReg(kp, proof), noAudience.ctx()), { ok: false, code: 'invalid_proof' });
+    }
     class ColonSecrets extends MemorySecretStore {
       async issue(identity: Parameters<MemorySecretStore['issue']>[0], purpose: string, ttl: number): Promise<string> {
         await super.issue(identity, purpose, ttl);

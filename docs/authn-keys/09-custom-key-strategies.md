@@ -17,7 +17,7 @@ A key strategy follows the steps the shipped ones do:
 
 `throttleKeys(credentials, ctx)` returns `keyThrottleKeys(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
 
-`KeyStrategy` extends `AuthenticationStrategy`. It reads `authn.keys` through `@Config` and has the `KeyRegistry` (`this.Registry`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Secrets` (`KeyChallengeStrategy`). No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
+`KeyStrategy` extends `AuthenticationStrategy`. It reads `authn.keys` through `@Config` and has the `KeyRegistry` (`this.Registry`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Challenges` (`KeyChallengeStrategy`). No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
 
 | Helper | Signature | Purpose |
 | --- | --- | --- |
@@ -26,7 +26,6 @@ A key strategy follows the steps the shipped ones do:
 | `failure` | `(reason) => StrategyOutcome` | `{ ok: false, reason }` |
 | `keyThrottleKeys` | `(kid \| null, ctx) => ThrottleKey[]` | Throttle keys from a kid |
 | `assertionIssuer` | `(owner) => string` | `<type>:<id>`, the `iss` of an assertion |
-| `loginChallengeIdentity` | `(kid) => IdentityRef` | The `SecretStore` identity of a login challenge |
 | `MAX_CREDENTIAL_LENGTH` | `8192` | Input cap before parsing |
 
 The protected members of the shipped strategies:
@@ -36,7 +35,7 @@ The protected members of the shipped strategies:
 | `success(key, method, ctx)` | `KeyStrategy` | Change the success outcome or the last-use stamp |
 | `unknownKeyWork(alg, data, signature)` | `KeyStrategy` | Change the equal-time work for an unusable key; keep its cost equal to a real verification |
 | `check(req, ctx)` | `HttpSignatureStrategy` | Add rules that need no key; return `null` to refuse |
-| `audience` | `JwsAssertionStrategy`, `KeyChallengeStrategy` | Read the audience from elsewhere; `resolve()` reads it at boot |
+| `audience` | `JwsAssertionStrategy` | Read the audience from elsewhere; `resolve()` reads it at boot |
 | `options` | `KeyStrategy` | Read `KeysOptions` from elsewhere |
 
 ## Configuration

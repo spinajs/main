@@ -1,10 +1,8 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { AuthenticationStrategy, SecretStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { InvalidOption } from '@spinajs/exceptions';
-import { challengeSecretPurpose, challengeSigningInput, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
 import { decodeB64url } from '@spinajs/util/crypto';
-import { loginChallengeIdentity } from '../registry/registry.js';
+import { KeyChallengeService } from '../challenge/service.js';
 import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, usableKey } from './keys.js';
 
 /**
@@ -19,19 +17,11 @@ export class KeyChallengeStrategy extends KeyStrategy {
   readonly kinds = ['key-challenge'];
   readonly interactive = true;
 
-  @Autoinject(SecretStore)
-  protected Secrets: SecretStore;
-
-  protected get audience(): string {
-    const audience = this.options.challenge.audience;
-    if (audience === null) {
-      throw new InvalidOption('authn.keys.challenge.audience (or authn.keys.assertion.audience) must be set for key challenge logins');
-    }
-    return audience;
-  }
+  @Autoinject(KeyChallengeService)
+  protected Challenges: KeyChallengeService;
 
   public async resolve(): Promise<void> {
-    void this.audience;
+    this.Challenges.requireAudience();
     await super.resolve();
   }
 
@@ -47,16 +37,13 @@ export class KeyChallengeStrategy extends KeyStrategy {
     if (typeof keyId !== 'string' || typeof signature !== 'string' || typeof challengeId !== 'string' || keyId.length + challengeId.length + signature.length > MAX_CREDENTIAL_LENGTH) {
       return failure('invalid_credentials');
     }
-    const parsed = parseChallengeId(challengeId);
+    const input = this.Challenges.signingInput('login', challengeId);
     const found = await usableKey(this.Registry, keyId, ctx);
-    if (!found.key || !parsed) {
-      this.unknownKeyWork((found.key ? found.key.alg : found.alg) ?? 'EdDSA', challengeSigningInput({ nonce: parsed?.nonce ?? '' }, 'login', this.audience), decodeB64url(signature) ?? Buffer.alloc(0));
+    if (!found.key || !input) {
+      this.unknownKeyWork((found.key ? found.key.alg : found.alg) ?? 'EdDSA', input ?? Buffer.alloc(0), decodeB64url(signature) ?? Buffer.alloc(0));
       return failure(found.key ? 'invalid_credentials' : found.reason);
     }
-    if (!verifyChallengeSignature(found.key, parsed.nonce, 'login', this.audience, signature)) {
-      return failure('invalid_credentials');
-    }
-    if (!(await this.Secrets.redeem(loginChallengeIdentity(keyId), challengeSecretPurpose(parsed.rid), parsed.nonce))) {
+    if (!(await this.Challenges.redeem({ purpose: 'login', kid: keyId }, found.key, challengeId, signature))) {
       return failure('invalid_credentials');
     }
     return this.success(found.key, 'key-challenge', ctx);

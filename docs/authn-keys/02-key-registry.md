@@ -107,7 +107,7 @@ The registry stores keys through `KeyStore`. The `authn_key` table is in [Key st
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton; also registered as `DefaultKeyRegistry` | `DefaultKeyRegistry`; `@Autoinject` properties for `KeyStore`, `SecretStore`, `AuthnThrottle`, `AuthnAudit`, `MessageBus` and `Hooks` | none | Subclass `DefaultKeyRegistry`, decorate it `@Injectable(KeyRegistry)`, and import it after `@spinajs/authn-keys` |
+| Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton; also registered as `DefaultKeyRegistry` | `DefaultKeyRegistry`; `@Autoinject` properties for `KeyStore`, [`KeyChallengeService`](04-challenge-login.md#services-and-extension-points), `AuthnThrottle`, `AuthnAudit`, `MessageBus` and `Hooks` | none | Subclass `DefaultKeyRegistry`, decorate it `@Injectable(KeyRegistry)`, and import it after `@spinajs/authn-keys` |
 
 Override points of `DefaultKeyRegistry`:
 
