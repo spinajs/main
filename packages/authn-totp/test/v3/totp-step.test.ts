@@ -8,9 +8,8 @@ import type { IdentityRef, IdentityStatus, MfaRecord } from '@spinajs/authn/cont
 import { base32Decode, FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import type { TotpMfaStep } from '../../src/step/index.js';
-import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
-import { KEY, totpStep } from './support/totp-app.js';
+import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpMfaStep, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
+import { KEY, totpApp, totpStep } from './support/totp-app.js';
 import type { TotpAppOptions } from './support/totp-app.js';
 import { disposeTestApps } from '@spinajs/testing';
 
@@ -458,6 +457,27 @@ describe('v3 step: TotpMfaStep', () => {
     } finally {
       DI.register(DbMfaStore).as(MfaSecretStore);
     }
+  });
+
+  it('a child container uses a store of its own when it registers the step too', async () => {
+    const parent = (await totpApp({ store })).container;
+    const begin = async (own: MemoryMfaSecretStore, withStep: boolean) => {
+      const child = parent.child();
+      child.register(() => own).as(MfaSecretStore);
+      if (withStep) child.register(TotpMfaStep).as(MfaStep);
+      // As TotpService takes it from its list of steps.
+      const steps = await child.resolve(Array.ofType(MfaStep));
+      await steps.find((s) => s instanceof TotpMfaStep)!.beginEnrolment(ALICE);
+    };
+    const withStep = new MemoryMfaSecretStore();
+    await begin(withStep, true);
+    assert.ok(await withStep.get(ALICE, 'totp'));
+    assert.strictEqual(await store.get(ALICE, 'totp'), null);
+
+    const storeOnly = new MemoryMfaSecretStore();
+    await begin(storeOnly, false);
+    assert.strictEqual(await storeOnly.get(ALICE, 'totp'), null, 'the step of the parent keeps the store of the parent');
+    assert.ok(await store.get(ALICE, 'totp'));
   });
 
   it('refuses every call without an encryption key, also one that decrypts nothing', async () => {

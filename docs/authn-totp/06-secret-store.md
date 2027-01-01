@@ -75,6 +75,7 @@ DI.register(AlertingMfaSecretStore).as(DbMfaStore);
 
 - Importing `@spinajs/authn-orm` also registers its migration, `DbAuthnThrottle` and other DB stores. Importing `@spinajs/authn-totp` does not.
 - `MfaSecretStore` is injected when `TotpMfaStep` is built. Register a replacement before that, at the top of the app.
+- Register the store in the root container: `TotpMfaStep` is a singleton of the root and uses the store of the root. For a store of its own in a child container, register `TotpMfaStep` as `MfaStep` and the store in that child; a subclass of `DbMfaStore` goes there under `MfaSecretStore` and `DbMfaStore`.
 - The cipher text is bound to `<identity>|<step>`. Build the identity exactly as stored (`{ type: 'user', id: <users.Uuid> }`); another spelling does not decrypt.
 - On MySQL and MSSQL the default collations ignore case in the identity column; see [MFA store](../authn-orm/05-mfa-store.md).
 

@@ -179,8 +179,7 @@ export class DbMfaStore extends MfaSecretStore {
   }
 }
 
-// A store that the application registered before this import stays: taking its place would make each enrolled user look
-// as if they had no second factor.
+// A store that the application registered before this import stays in use.
 if (!DI.hasImplementation(MfaSecretStore)) {
   DI.register(DbMfaStore).as(MfaSecretStore);
 }
