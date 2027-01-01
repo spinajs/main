@@ -3,7 +3,8 @@ import { RelationName } from '@spinajs/orm';
 import { Aggregate, Include } from '../../src/decorators.js';
 import { FromModel } from '../../src/index.js';
 import { IAggregateRequest } from '../../src/interfaces.js';
-import { SortingDTO } from '../../src/dto.js';
+import { SEARCH_QUERY, SortingDTO } from '../../src/dto.js';
+import { readList } from '../../src/list.js';
 import { readAggregateRows } from '../../src/aggregate.js';
 import { Customer, Order } from '../list-fixture.js';
 
@@ -37,6 +38,11 @@ export class ListQueries extends BaseController {
     }
     const rows = await query;
     return new Ok(rows.map((row) => row.dehydrateWithRelations()));
+  }
+
+  @Get('search')
+  public async search(@Query(SEARCH_QUERY) search?: string) {
+    return new Ok((await readList(Order, { search })).rows);
   }
 
   @Post('orders')

@@ -28,6 +28,7 @@ Importing the package is enough. Its classes register themselves with DI on impo
 | [Model statics and builder extension](10-model-statics-and-builder-extension.md) | `MODEL_STATIC_MIXINS`, `SelectQueryBuilder.prototype.filter`, the `@spinajs/orm` type augmentation; add your own statics |
 | [Aggregates](11-aggregates.md) | `@Groupable`, `@Aggregatable`, `@Aggregate`, `SelectQueryBuilder.aggregate()`, `readAggregateRows`: grouped sums, averages, minimums, maximums and counts |
 | [Lists and includes](12-lists-and-includes.md) | `readList`: one page, its total and its aggregates; `@Includable`, `@Include`, `readInclude`; `ListResponseDTO`, `listResponseSchema` |
+| [Search](13-search.md) | `@Searchable`, `SEARCH_QUERY`, `IListRequest.search`: one text matched against the columns you mark, case ignored |
 
 ## Quick start
 

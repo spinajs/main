@@ -17,6 +17,9 @@ declare module '@spinajs/orm' {
     /** Relations a request may load through `include`; absent means the model does not restrict `@FromModel`. */
     IncludableRelations?: Set<string>;
 
+    /** Columns a list's `search` text is matched against (`@Searchable`). */
+    SearchableColumns?: Set<string>;
+
     /** Group levels a filter request may nest (`@FilterGroupDepth`); absent means 1. */
     FilterGroupDepth?: number;
   }

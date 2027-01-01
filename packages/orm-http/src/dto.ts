@@ -64,6 +64,11 @@ export class KeysetPaginationDTO {
   }
 }
 
+export const MAX_SEARCH_LENGTH = 200;
+
+/** Schema of a list's search text: `@Query(SEARCH_QUERY) search?: string`. */
+export const SEARCH_QUERY = { type: 'string', maxLength: MAX_SEARCH_LENGTH };
+
 /** `?sorting={"by":[{"column":"dueDate","order":"DESC"}]}`: earlier entries win. An object, so the query parameter is one JSON value. */
 @Schema({
   type: 'object',
