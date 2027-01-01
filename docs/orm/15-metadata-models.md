@@ -62,12 +62,14 @@ back according to `Type`.
 | Luxon `DateTime` | `datetime` | ISO 8601 in UTC | a `DateTime` in UTC |
 | `null`, `undefined` | `string` | `null` / `undefined` as is | as is |
 | object or array | `json` | `JSON.stringify()` | `JSON.parse()` |
-| `number` | `number` | `toString()` | `parseInt(value, 10)` |
+| integer `number` | `number` | `toString()` | `parseInt(value, 10)` |
+| fractional `number` | `float` | `toString()` | `parseFloat(value)` |
 | `boolean` | `boolean` | `'true'` / `'false'` | `value === 'true'` |
 | `string` | `string` | as is | as is |
 
-The converter also reads `float` (`parseFloat`), `date` and `time` rows. The setter never assigns
-those types; set `Type` on the row yourself.
+The converter also reads `date` and `time` rows as a `DateTime`. The setter never assigns those types:
+set `Type` yourself, after `Value`. Assigning `Value` again makes `Type` `datetime` in memory, and the stored `Type` can
+stay `date` or `time`, so set `Type` after each assignment.
 
 ## Decorators
 
@@ -158,7 +160,6 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
   `newsletter:topics` but not `newsletter`.
 - Keys that are names on the list (`length`, `push`, `filter`, `find`, `sync`, `update`, `delete`,
   `populate`, `Owner`, `Relation`, ...) and numeric keys never reach the metadata rows.
-- A fractional number gets `Type = 'number'` and reads back through `parseInt`, so `1.5` returns `1`.
 - The skip check uses `===`, so an equal copy of an object or `DateTime` is assigned again.
 - `owner.attach(row)` adds a new row to every relation of the owner whose target is the row class.
 - `delete(key)` rejects an empty key, and does nothing when no row matches.
@@ -168,7 +169,6 @@ export class DeviceMetadata extends MetadataModel<DeviceMetadata> {
 - Add a unique index on `(foreignKey, Key)`. `sync()` and `update()` look up a stored row by key before
   they insert; the index stops two requests that do so at the same time from storing the key twice.
 - Namespace keys with a prefix (`newsletter:`, `billing:`) so one glob reads or clears a group.
-- Store fractional numbers as strings, or set `Type = 'float'` on the row after assigning `Value`.
 - Give each row class its own `@Model()`. A row class without it cannot be created.
 
 ## Patterns and antipatterns
@@ -184,18 +184,6 @@ const customer = await Customer.getOrFail(customerId);
 await customer.Metadata.populate();
 customer.Metadata['newsletter:opt-in'] = true;
 await customer.Metadata.sync();
-```
-
-```ts
-// Don't: Type becomes 'number' and the value reads back as 4
-customer.Metadata['billing:discount-rate'] = 4.5;
-
-// Do
-customer.Metadata['billing:discount-rate'] = 4.5;
-const row = customer.Metadata.find((m) => m.Key === 'billing:discount-rate');
-if (row) {
-  row.Type = 'float';
-}
 ```
 
 ## Examples
