@@ -23,7 +23,7 @@
 3. A row without readable authentication facts answers `null`.
 4. An active session is refreshed, unless the call runs inside `peekingSessions()`. The refresh is one `SessionProvider.touch()`, which renews the expiration through the strategy and writes the last-seen time. It runs only when the last-seen time is `authn.session.touchThresholdSeconds` (default 60) old, or when the strategy would move the expiry by at least that much, move it back, or make it unreadable (an invalid `DateTime`). Otherwise the restore writes nothing. A pending session is never refreshed.
 5. A session that `SessionProvider.isExpired()` finds expired after the renewal (a renewal capped at `Creation + maxLifetime` lands in the past once `maxLifetime` was lowered) is deleted and the answer is `null`.
-6. `resolveSession()` builds the class registered as `Session` (see [Custom session class](08-custom-session-class.md)) from the handle, the identity, the facts and the public data. The facts carry `sessionHandle`, a one-way value from the storage key (see [Revocation and the session list](02-revocation-and-session-list.md#handles)).
+6. The issuer builds the class registered as `Session` (see [Custom session class](08-custom-session-class.md)) from the handle, the identity, the facts and the public data. The facts carry `sessionHandle`, a one-way value from the storage key (see [Revocation and the session list](02-revocation-and-session-list.md#handles)).
 
 ```mermaid
 sequenceDiagram
@@ -88,7 +88,7 @@ authn: {
 | --- | --- | --- | --- | --- |
 | Session issuer | `SessionIssuer` (from `@spinajs/authn/contracts`), registered by `@Injectable(SessionIssuer)` on import; `@PerChildInstance()`: one per container, so a child container builds its own issuer, which reads that container's `authn.session` (store, `pendingTtlSeconds`) | `DefaultSessionIssuer` | `MemorySessionIssuer` of `@spinajs/authn-testing` for tests | Subclass and register as `SessionIssuer`: [Extending the session issuer](09-extending-the-session-issuer.md) |
 | Store | `SessionProvider`, picked by name from `authn.session.service` through `@AutoinjectService` | `MemorySessionStore` | `DbSessionStore`, `RedisSessionStore`, `DynamoDbSessionProvider` | [Session stores](04-session-stores.md), [Writing a session store](05-writing-a-session-store.md) |
-| Restored session | `Session` (from `@spinajs/authn/contracts`), built per restore by `resolveSession()` | `Session` | Your subclass | [Custom session class](08-custom-session-class.md) |
+| Restored session | `Session` (from `@spinajs/authn/contracts`), built per restore | `Session` | Your subclass | [Custom session class](08-custom-session-class.md) |
 
 Exports used with the issuer:
 

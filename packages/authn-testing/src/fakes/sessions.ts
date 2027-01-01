@@ -2,8 +2,8 @@ import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { SessionIssuer, resolveSession, sameRef } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
+import { Session, SessionIssuer, sameRef } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, PrincipalRef, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
 import type { SessionStoragePort } from '../harness/ports.js';
 
 export interface MemorySessionOptions {
@@ -116,7 +116,7 @@ export class MemorySessionIssuer extends SessionIssuer {
       row.lastSeen = now;
       row.expiresAt = Math.min(now + this.idleMs, row.creation + this.absoluteMs);
     }
-    return resolveSession(this.container, { handle: { id: rawId, state: row.state }, identity: row.subject, facts: row.facts, data: row.data });
+    return this.container.resolve(Session, [{ handle: { id: rawId, state: row.state }, identity: row.subject, facts: row.facts, data: row.data }]);
   }
 
   async rotate(h: SessionHandle): Promise<SessionHandle> {

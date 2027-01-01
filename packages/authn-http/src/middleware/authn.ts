@@ -10,7 +10,7 @@ import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, normalizeHeaders, repeatedHeader, withProblemFields } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
-import { CredentialExtractor, SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
+import { CredentialExtractor, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Principal, Session, SignedRequest } from '@spinajs/authn/contracts';
 import { PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, assertSessionCookieSecret, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -171,8 +171,7 @@ export class AuthnMiddleware extends ServerMiddleware {
 
     const restored = await this.Sessions.restore(id);
     if (!restored) warnNoLiveSession(this.Log, id, req.storage.ClientIp);
-    // An issuer outside TypeScript may hand back a plain object; the typed reads need a Session.
-    return restored ? resolveSession(this.Container, restored) : restored;
+    return restored;
   }
 
   /**
