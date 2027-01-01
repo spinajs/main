@@ -5,7 +5,8 @@ import { encodeFlow, flowSecrets, sessionBindingOf } from '../src/flow/cookie.js
 import type { OidcFlow } from '../src/flow/cookie.js';
 import { OidcHttpClient } from '../src/http/client.js';
 import type { OidcHttpHeaders, OidcHttpResponse } from '../src/http/client.js';
-import { exchangeCode } from '../src/token/exchange.js';
+import { providerRequests } from './support/provider-requests.js';
+import { disposeTestApps } from '@spinajs/testing';
 
 const FLOW: OidcFlow = Object.freeze({ v: 1, p: 'corp', s: 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE', t: 1790000000, r: '/app', u: 'https://app.example.test/cb', m: 'login' });
 
@@ -21,6 +22,8 @@ class RecordingHttp extends OidcHttpClient {
 }
 
 describe('authn-oidc hash vectors', () => {
+  afterEach(disposeTestApps);
+
   it('sessionBindingOf keeps its fixed output', () => {
     expect(sessionBindingOf('raw-session')).to.eq('5324142225a608e80372b028cf938c6b1d01aaad4c5978a8958c70b288d6fcf6');
   });
@@ -40,7 +43,8 @@ describe('authn-oidc hash vectors', () => {
 
   it('exchangeCode form-encodes the client credentials before the Basic encoding', async () => {
     const http = new RecordingHttp();
-    await exchangeCode(http, { endpoint: 'https://idp.example.test/token', clientId: 'cl ient+&é', clientSecret: 'se:cret/ü~*', auth: 'client_secret_basic', code: 'c', redirectUri: 'https://app.example.test/cb', codeVerifier: 'v', idToken: false });
+    const provider = await providerRequests(http, { preset: 'github', tokenEndpointAuth: 'client_secret_basic', clientId: 'cl ient+&é', clientSecret: { secret: 'se:cret/ü~*' } });
+    await provider.exchangeCode('https://idp.example.test/token', { code: 'c', redirectUri: 'https://app.example.test/cb', codeVerifier: 'v' });
     expect(http.headers.authorization).to.eq('Basic Y2wraWVudCUyQiUyNiVDMyVBOTpzZSUzQWNyZXQlMkYlQzMlQkMlN0Uq');
   });
 });

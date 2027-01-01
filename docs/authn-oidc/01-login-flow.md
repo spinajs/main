@@ -27,9 +27,9 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
    - `NonceStore.claim()` accepts the state as its first use, before any call to the provider;
    - the query carries no `error`, and a non-empty `code`;
    - the RFC 9207 `iss`, when sent, equals the provider's issuer (GitHub: `https://<host>/login/oauth`), and is present when discovery advertises `authorization_response_iss_parameter_supported`.
-6. `exchangeCode()` posts the code, the redirect URI of the flow and the PKCE verifier to the token endpoint. See [Token exchange](#token-exchange).
+6. `OidcProvider` posts the code, the redirect URI of the flow and the PKCE verifier to the token endpoint. See [Token exchange](#token-exchange).
 7. `validateIdToken()` checks the ID token. See [Security guarantees](09-security.md#id-token-checks).
-8. `fetchUserinfo()` reads userinfo when the provider config asks for it. Its `sub` must equal the ID token's.
+8. `OidcProvider` reads userinfo when the provider config asks for it. Its `sub` must equal the ID token's.
 9. `rawClaims()` merges the claims, `hasRequiredClaims()` checks `requiredClaims`, and `mapClaims()` builds the `OidcExternalSubject`. See [Claims mapping](04-claims-mapping.md).
 10. The core maps the subject to an identity with the global and the provider's linking switches ([Identity linking](05-identity-linking.md)); one that no switch admits gives `not_linked`. It then checks its status, runs the [`authn.login.identified` hooks](07-login-hooks.md), asks the `MfaPolicy` and issues the session.
 11. `OidcLogin` stores the client ip and user agent in the session, for [`GET /user/sessions`](../authn-http/09-session-management-routes.md). It clears the flow cookie, sets the session cookie, and moves the client on to `returnTo`, else `authn.oidc.redirects.success`.
@@ -78,7 +78,7 @@ The `authn.login` and `authn.login.identified` [hooks](07-login-hooks.md) do not
 
 ### Token exchange
 
-`exchangeCode()` sends `grant_type=authorization_code`, `code`, `redirect_uri` and `code_verifier` as a form post.
+`OidcProvider` sends `grant_type=authorization_code`, `code`, `redirect_uri` and `code_verifier` as a form post.
 
 - `client_secret_basic`: the client id and secret are form-encoded, then sent in a `Basic` `Authorization` header (RFC 6749 §2.3.1).
 - `client_secret_post`: `client_id` and `client_secret` go in the form.

@@ -19,9 +19,8 @@ import { failureResponse } from './failure.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
-import type { OidcTokenCapture } from './provider.js';
 import { OidcProviders } from './providers.js';
-import type { OidcCallbackPayload, OidcStrategy } from './strategy.js';
+import type { OidcCallbackPayload, OidcStrategy, OidcTokenCapture } from './strategy.js';
 
 /** What the HTTP layer knows about the request. */
 export interface OidcRequest {

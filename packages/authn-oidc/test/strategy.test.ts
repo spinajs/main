@@ -114,7 +114,7 @@ describe('authn-oidc login', () => {
     it('completes a login into the mapped subject', async () => {
       const w = await world();
       const { flow, query } = await complete(w);
-      const s = await w.provider.complete(flow, query, new Date());
+      const { external: s } = await w.provider.complete(flow, query, new Date());
       expect(s).to.deep.include({ provider: 'oidc:corp', subject: 'kc-1', email: 'a@example.test', emailVerified: true });
       expect(s.claims.raw).to.have.property('iss', w.idp.issuer);
     });
@@ -150,7 +150,7 @@ describe('authn-oidc login', () => {
       let c = await complete(w, (q) => ({ ...q, iss: 'https://evil.example.test' }));
       await rejects(w.provider.complete(c.flow, c.query, new Date()), 'iss');
       c = await complete(w, (q) => ({ ...q, iss: w.idp.issuer }));
-      expect((await w.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await w.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
 
       const idp = await FakeIdp.create();
       idp.discovery.authorization_response_iss_parameter_supported = true;
@@ -158,7 +158,7 @@ describe('authn-oidc login', () => {
       c = await complete(v);
       await rejects(v.provider.complete(c.flow, c.query, new Date()), 'iss missing');
       c = await complete(v, (q) => ({ ...q, iss: idp.issuer }));
-      expect((await v.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await v.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
     });
 
     it('needs the userinfo sub to equal the ID token sub, and skips userinfo when turned off', async () => {
@@ -167,7 +167,7 @@ describe('authn-oidc login', () => {
       await rejects(w.provider.complete(c.flow, c.query, new Date()), 'userinfo sub');
       const off = await world({ provider: { userinfo: false } });
       c = await complete(off, undefined, { claims: { sub: 'kc-1' }, userinfo: { sub: 'kc-2' } } );
-      expect((await off.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await off.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
       expect(off.idp.count(off.idp.userinfoUrl)).to.eq(0);
     });
 
@@ -184,7 +184,7 @@ describe('authn-oidc login', () => {
       let c = await complete(w, undefined, { claims: { sub: 'kc-1', hd: 'evil.com' } });
       await rejects(w.provider.complete(c.flow, c.query, new Date()), 'required');
       c = await complete(w, undefined, { claims: { sub: 'kc-1', hd: 'example.com' } });
-      expect((await w.provider.complete(c.flow, c.query, new Date())).subject).to.eq('kc-1');
+      expect((await w.provider.complete(c.flow, c.query, new Date())).external.subject).to.eq('kc-1');
     });
   });
 
