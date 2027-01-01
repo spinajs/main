@@ -65,7 +65,7 @@ import type { TokenWithOwner } from '@spinajs/authn-token';
 
 export class TwoStatementOwnerResolver extends UsersTableTokenOwnerResolver {
   public async tokenByHash(hash: string): Promise<TokenWithOwner | null> {
-    const token = await AccessToken.where('Token', hash).first();
+    const token = await AccessToken.query().byHash(hash).first();
     return token ? { token, owner: await this.refOf(token.user_id) } : null;
   }
 }

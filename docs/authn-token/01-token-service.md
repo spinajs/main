@@ -153,8 +153,10 @@ A revocation made inside your own transaction (on the connection of the token ta
 Housekeeping behind `authn:token-delete-expired`.
 
 1. `now` must be a valid `Date`, or it throws `InvalidOperation`.
-2. It selects the ids of rows with `ExpiresAt <= now`, rows without `ExpiresAt` and revoked rows, through the model, so the cutoff is written in the column's format.
-3. It reads 500 ids at a time, oldest `Id` first, deletes them and reads the next 500 until none are due, then answers the count. It never holds more than 500 ids.
+2. One `DELETE` removes the rows with `ExpiresAt <= now`, the rows without `ExpiresAt` and the revoked rows.
+3. It answers the number of deleted rows.
+
+The statement locks every row it deletes, so run the sweep often enough that one run stays small, for example every night.
 
 ## Configuration
 
