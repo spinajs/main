@@ -1,13 +1,12 @@
-import { Configuration } from '@spinajs/configuration';
+import { Configuration, resolveNamedService } from '@spinajs/configuration';
 import { Autoinject, Container, NewInstance } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, MountCondition, Request } from '@spinajs/http';
+import { MFA_POLICY_SERVICE } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
-import { MfaEnrolmentService } from '@spinajs/authn/contracts';
-
-import { mfaPolicyOf } from './policies/v3/mfa.js';
+import { MfaEnrolmentService, MfaPolicy } from '@spinajs/authn/contracts';
 
 /** True while every one of `services` is registered. */
 export const registered =
@@ -19,10 +18,10 @@ export const registered =
  * True while login asks for the step of the registered MfaEnrolmentService. A factor enrolled there that login never
  * asks for would only look like a second factor.
  */
-export const mfaEnrolmentOn: MountCondition = async (container, config) => {
+export const mfaEnrolmentOn: MountCondition = async (container) => {
   if (!container.hasRegistered(MfaEnrolmentService)) return false;
   const enrolment = await container.resolve(MfaEnrolmentService);
-  const policy = await mfaPolicyOf(container, config.get<string>('authn.mfa.policy.service'));
+  const policy = await resolveNamedService(container, 'authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE);
   return enrolment.enabled((await policy.steps()).values());
 };
 
@@ -40,10 +39,6 @@ export class RouteOn extends BasePolicy {
 
   constructor(protected readonly condition: MountCondition) {
     super();
-  }
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
   }
 
   public async execute(_req: Request, _action: IRoute, _instance: IController): Promise<void> {

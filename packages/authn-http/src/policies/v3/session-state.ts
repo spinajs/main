@@ -38,10 +38,6 @@ export function ownSession(session: Session | null | undefined): Session {
 
 /** 401 without a session, 403 `mfa_not_pending` for an active one: the routes that complete a pending login. */
 export class PendingSessionOnly extends BasePolicy {
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     pendingSession(req.storage.AuthnSession);
   }
@@ -49,10 +45,6 @@ export class PendingSessionOnly extends BasePolicy {
 
 /** 401 without a session, 403 `impersonating` for an impersonation: the routes that challenge the caller's own second factor. */
 export class OwnSessionOnly extends BasePolicy {
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     ownSession(req.storage.AuthnSession);
   }
@@ -60,10 +52,6 @@ export class OwnSessionOnly extends BasePolicy {
 
 /** 401 without a session, 403 `mfa_pending` for a pending one: the routes that raise an active session. */
 export class ActiveSessionOnly extends BasePolicy {
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     if (currentSession(req.storage.AuthnSession).handle.state !== 'active') throw refused('mfa_pending', 'complete the pending second factor instead');
   }

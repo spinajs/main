@@ -31,10 +31,6 @@ class ThrowingPolicy extends BasePolicy {
     super();
   }
 
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(): Promise<void> {
     throw this._error;
   }

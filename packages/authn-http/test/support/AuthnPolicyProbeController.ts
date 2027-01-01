@@ -4,7 +4,7 @@ import type { SessionHandle } from '@spinajs/authn/contracts';
 
 import { Authenticated, AuthnSession, FromSession, Identity, NoImpersonationPolicy, NoSession, NoTokenAuthPolicy, NotLoggedPolicy, SessionId } from '../../src/v3/index.js';
 import type { AuthnIdentity } from '../../src/v3/index.js';
-import { POLICY_PROBE_PATH, SuiteFreshAuth, SuiteMfaSatisfied } from '../v3/policy-probe.js';
+import { POLICY_PROBE_PATH, SuiteFreshAuth, SuiteFreshMfaIfEnrolled, SuiteMfaSatisfied, SuitePendingMfaEnrolment } from '../v3/policy-probe.js';
 
 // The controller scan takes a file's first export, so this file exports nothing else.
 /** Test-only routes behind the 3.0 policies, and one that echoes the 3.0 route args. */
@@ -32,6 +32,13 @@ export class AuthnPolicyProbeController extends BaseController {
   @Get('mfa')
   @Policy(SuiteMfaSatisfied)
   public mfa() {
+    return new Ok({ ok: true });
+  }
+
+  @Get('enrol')
+  @Policy(SuitePendingMfaEnrolment)
+  @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, SuiteFreshMfaIfEnrolled])
+  public enrol() {
     return new Ok({ ok: true });
   }
 

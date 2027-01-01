@@ -1,11 +1,11 @@
-import { Autoinject, Container } from '@spinajs/di';
+import { ResolvesAsync } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { AutoinjectNamedService } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { InvalidOption } from '@spinajs/exceptions';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import { mfaEnrolmentRefusal } from '@spinajs/authn';
+import { MFA_POLICY_SERVICE, mfaEnrolmentRefusal } from '@spinajs/authn';
 import { MfaPolicy } from '@spinajs/authn/contracts';
 
 import { refused, unauthenticated } from './errors.js';
@@ -26,25 +26,19 @@ export async function mfaPolicyOf(container: IContainer, name: string): Promise<
  * the enrolment) gets mfa_required too; any other policy error fails the request.
  */
 export class MfaSatisfied extends BasePolicy {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  declare readonly [ResolvesAsync]: true;
 
-  @Config('authn.mfa.policy.service')
-  protected PolicyService: string;
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  protected Policy: MfaPolicy;
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const principal = authenticatedPrincipal(clientOf(req));
     const authn = principal.authn;
     if (authn?.assurance === 'aal2') return;
     if (!authn) throw refused('mfa_required', 'this route needs a second factor');
-    const policy = await mfaPolicyOf(this.Container, this.PolicyService);
     let steps: readonly string[];
     try {
-      steps = await policy.required({ type: principal.type, id: principal.id }, { method: authn.method, strategy: authn.strategy });
+      steps = await this.Policy.required({ type: principal.type, id: principal.id }, { method: authn.method, strategy: authn.strategy });
     } catch (err) {
       if (mfaEnrolmentRefusal(err)) throw refused('mfa_required', 'this route needs a second factor');
       throw err;
@@ -60,29 +54,23 @@ export class MfaSatisfied extends BasePolicy {
  * the one way out of it (A09). A pending session of an enrolled identity must complete its step instead.
  */
 export class PendingMfaEnrolment extends BasePolicy {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  declare readonly [ResolvesAsync]: true;
 
-  @Config('authn.mfa.policy.service')
-  protected PolicyService: string;
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  protected Policy: MfaPolicy;
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const session = req.storage.AuthnSession;
     if (!session) throw unauthenticated('this route needs a session');
     if (session.handle.state !== 'pending') throw refused('enrolment_closed', 'only a pending session forced to enrol passes here');
-    const policy = await mfaPolicyOf(this.Container, this.PolicyService);
-    const steps = [...(await policy.steps()).values()];
+    const steps = [...(await this.Policy.steps()).values()];
     if (steps.length === 0) throw refused('enrolment_closed', 'no MFA step is configured');
     for (const step of steps) {
       if (await step.enrolled(session.identity)) throw refused('enrolment_closed', 'complete the second factor instead');
     }
     // A stored enrolment no listed step sees must not be bypassed by enrolling a fresh factor.
     try {
-      await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy });
+      await this.Policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy });
     } catch (err) {
       if (mfaEnrolmentRefusal(err)) throw refused('enrolment_closed', 'enrolment is closed for this account');
       throw err;

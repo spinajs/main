@@ -1,4 +1,4 @@
-import { Autoinject, Container, NewInstance } from '@spinajs/di';
+import { Autoinject, Container, LazyInject, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request, Unauthorized } from '@spinajs/http';
@@ -141,10 +141,6 @@ export class FreshAuth extends BasePolicy {
     checkMaxAge(maxAgeSeconds);
   }
 
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     await freshAuthOf(this.Container, clientOf(req), this.maxAgeSeconds, takeReauthPassword(req));
   }
@@ -165,12 +161,22 @@ export class FreshMfa extends BasePolicy {
     checkMaxAge(maxAgeSeconds);
   }
 
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const { authn } = ownSessionOf(clientOf(req));
     if (!isMfaFresh(authn, new Date(), this.maxAgeSeconds ?? this.DefaultMaxAgeSeconds)) throw freshMfaRequired();
+  }
+}
+
+/**
+ * FreshMfa for a caller enrolled in an MFA step, whatever authn.freshAuth.requireMfa says; an active session of an identity
+ * enrolled in none passes, since it could never meet FreshMfa. For a route that gives out a second factor or takes one away.
+ */
+export class FreshMfaIfEnrolled extends BasePolicy {
+  @LazyInject(FreshAuthCheck)
+  protected Check!: Promise<FreshAuthCheck>;
+
+  public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
+    const { session } = ownSessionOf(clientOf(req));
+    if (await (await this.Check).lacksRecentMfa(session.identity, session.facts, new Date())) throw freshMfaRequired();
   }
 }
