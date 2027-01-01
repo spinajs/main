@@ -155,7 +155,7 @@ The collaborators are `@Autoinject` properties of `DefaultKeyRegistry`, so the s
 - A failed proof redeems nothing: the challenge stays usable until it expires.
 - `revoke` is owner-bound: an `authn-http` caller can only revoke its own keys, and gets the same 404 for a foreign kid as for an unknown one.
 - A strategy stamps a key only when its `lastUsedAt` is a minute old or more, so the column can lag by up to a minute. It reads `lastUsedAt` from the record that `byId` gave it: requests of one key that arrive together when a stamp is due each write one, and another process writes one more while it still serves an older record from its [key cache](#key-cache).
-- A `touch` that throws is logged by the strategy and never fails the login.
+- A `touch` that throws is logged by the strategy and never fails the login. The next request with that key tries it again, so while the table takes no writes, each request of a key whose stamp is due logs one error. A read replica that lags has the same effect without the error: each request stamps once more until the replica has the new value.
 - Events carry no key material: `key.register` has `kid`, `thumbprint` and `alg`; `key.revoke` has `kid`.
 - `register` and `challenge` throw `InvalidArgument` for a malformed owner or request, and a service or agent registration throws without an `actor`. These are bugs in the caller, never credential failures.
 - `challenge` throws `InvalidOption` when neither audience is set, and `UnexpectedServerError` when the `SecretStore` issues a secret that is not base64url of at least 128 bits.
