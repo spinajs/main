@@ -610,7 +610,7 @@
   },
   "packages/authn-token/src/service/token-service.ts": {
     "complexity": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authn-token/test/v3/cli.test.ts": {

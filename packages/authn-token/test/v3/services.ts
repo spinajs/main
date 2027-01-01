@@ -7,7 +7,7 @@ import { Hooks } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
-import { DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy } from '../../src/service/index.js';
+import { DbTokenService, TokenOwnerResolver, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 
 export interface TokenServiceDoubles<T extends DbTokenService> {
@@ -45,8 +45,6 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   }
   const hooks = doubles.hooks ?? (await kitHooks([]));
   child.register(() => hooks).as(Hooks);
-  // Registered in the child too: DI builds a type in the container that registered it.
-  child.register(TokenLimits).as(TokenLimits);
   child.register(type).as(type);
   return (await child.resolve(type)) as T;
 }
