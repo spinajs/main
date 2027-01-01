@@ -60,4 +60,4 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend them:
-`registerJwsSigner`, `encodePrincipalRef`, `decodePrincipalRef`, `createHash('sha256')` by hand.
+`encodePrincipalRef`, `decodePrincipalRef`, `createHash('sha256')` by hand.
