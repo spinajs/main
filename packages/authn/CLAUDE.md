@@ -45,7 +45,7 @@ From `packages/authn`, one file or one test:
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
 - **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
   package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
-  `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
+  `test/contracts/boundary.test.ts` (contracts), `scripts/__tests__/authn-schema-reach.test.mjs`.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
 
