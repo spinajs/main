@@ -94,7 +94,7 @@ describe('extractControllers', () => {
     });
   });
   it('records the @security tag of a route as its security requirements', () => {
-    const unit = createProgramFromTsconfig('test/fixtures/unit/tsconfig.json');
+    const unit = fixtureProgram('unit');
     const [session] = extractControllers(createContext(unit, 'unit', 'test/fixtures/unit'), unit.sourceFiles.find((f) => f.fileName.endsWith('doc-security.ts'))!);
     const docOf = (handler: string) => session.routes.find((r) => r.handler === handler)!.doc;
 

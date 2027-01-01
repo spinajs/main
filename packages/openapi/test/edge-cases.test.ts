@@ -253,15 +253,18 @@ describe('top-level security', () => {
     type Requirements = NonNullable<NonNullable<RouteEntry['doc']>['security']>;
     const cookie = [{ cookieAuth: [] }];
 
-    /** The security of the user route, which carries `security` and only the marks given; undefined inherits the document's. */
-    const securityOf = (security: Requirements, marks: Pick<RouteEntry, 'access' | 'allowAnonymous' | 'public'> = {}, declared: Record<string, (typeof schemes)[keyof typeof schemes]> = schemes): unknown => {
+    /** The document of a user route that carries `security` and only the marks given. */
+    const documentOf = (security: Requirements, marks: Pick<RouteEntry, 'access' | 'allowAnonymous' | 'public'> = {}, declared: Record<string, (typeof schemes)[keyof typeof schemes]> = schemes) => {
       const m = structuredClone(manifest);
       const route = m.controllers.flatMap((c) => c.routes).find((r) => r.fullPath === '/users/:id')!;
       delete route.access;
       delete route.allowAnonymous;
       Object.assign(route, marks, { doc: { ...route.doc, security } });
-      return manifestToOpenApi(m, { title: 't', version: '1', securitySchemes: declared, security: [{ other: [] }] }).paths!['/users/{id}']!.get!.security;
+      return manifestToOpenApi(m, { title: 't', version: '1', securitySchemes: declared, security: [{ other: [] }] });
     };
+
+    /** The security of that route; undefined inherits the document's. */
+    const securityOf = (...args: Parameters<typeof documentOf>): unknown => documentOf(...args).paths!['/users/{id}']!.get!.security;
 
     it('wins over @Public, which only says why no guard is declared', () => {
       expect(securityOf(cookie, { public: 'the action checks the session' })).to.deep.equal(cookie);
@@ -270,6 +273,11 @@ describe('top-level security', () => {
     it('names the scheme of an unmarked and of a guarded route', () => {
       expect(securityOf([...cookie, { other: [] }])).to.deep.equal([...cookie, { other: [] }]);
       expect(securityOf(cookie, { access: ['user:read'] })).to.deep.equal(cookie);
+    });
+
+    it('gives a document that lints clean, with one scheme and with two', async () => {
+      expect(await lint(documentOf(cookie))).to.deep.equal([]);
+      expect(await lint(documentOf([...cookie, { other: [] }]))).to.deep.equal([]);
     });
 
     it('opens a route with [], but not one its guard still refuses', () => {
