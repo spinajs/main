@@ -31,7 +31,7 @@ export interface TotpServiceDeps {
   readonly listeners?: readonly AuthnEventListener[];
   /** `authn.freshAuth.maxAgeSeconds`. */
   readonly maxAgeSeconds?: number;
-  /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`. */
+  /** Otherwise `http.throttle.ipv6Prefix`; default 64. */
   readonly ipv6Prefix?: number;
   /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
   readonly hooks?: Hooks;
@@ -58,9 +58,6 @@ interface Current {
 export class TotpService extends MfaEnrolmentService {
   @Config('authn.freshAuth.maxAgeSeconds')
   protected MaxAgeSeconds: number;
-
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: number | undefined;
 
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: number | undefined;
@@ -398,7 +395,7 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   private ipv6Prefix(): number {
-    return this.deps.ipv6Prefix ?? ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
+    return this.deps.ipv6Prefix ?? ipv6PrefixOf(this.HttpIpv6Prefix);
   }
 
   private maxAgeSeconds(): number {

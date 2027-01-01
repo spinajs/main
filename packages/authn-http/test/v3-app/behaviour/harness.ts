@@ -60,6 +60,7 @@ export const SUPPORTED_CONFIG: readonly string[] = [
   'authn.token.maxTtlDays',
   'authn.token.agentMaxTtlMinutes',
   'http.cors',
+  'http.throttle.ipv6Prefix',
 ];
 
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.

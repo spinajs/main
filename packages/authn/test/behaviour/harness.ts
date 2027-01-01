@@ -12,7 +12,7 @@ import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/
 import { useTestLog } from '../audit/test-log.js';
 
 /** Config keys the harness applies; any other key makes the factory throw UnsupportedConfig. */
-export const CORE_SUPPORTED: readonly string[] = ['env', 'authn.throttle', 'authn.linking', 'authn.session', 'authn.mfa.policy.force', 'authn.mfa.policy.methods', 'authn.freshAuth', 'authn.impersonation', 'authn.login'];
+export const CORE_SUPPORTED: readonly string[] = ['env', 'http.throttle.ipv6Prefix', 'authn.throttle', 'authn.linking', 'authn.session', 'authn.mfa.policy.force', 'authn.mfa.policy.methods', 'authn.freshAuth', 'authn.impersonation', 'authn.login'];
 
 /** The service name of the kit MFA step, listed in authn.mfa.steps. */
 export const KIT_MFA_STEP = 'KitMfaStep';
@@ -238,7 +238,7 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
   const strategies = opts.strategies ?? kitStrategies(identities, passwords, tokens, externalSubjects);
 
   const authn = deepMerge({ mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } }, { ...(config.authn ?? {}), strategies: strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service })) });
-  const values = deepMerge({ authn }, opts.raw ?? {});
+  const values = deepMerge({ authn, ...(config.http ? { http: config.http } : {}) }, opts.raw ?? {});
 
   const child = DI.RootContainer.child();
   try {

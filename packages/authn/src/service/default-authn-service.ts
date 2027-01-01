@@ -205,14 +205,11 @@ export class DefaultAuthnService extends AuthnService {
   @Config('authn.throttle.global')
   protected ThrottleGlobal: BackoffParams | null;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
 
   private get ipv6Prefix(): number {
-    return ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
+    return ipv6PrefixOf(this.HttpIpv6Prefix);
   }
 
   private get globalGate(): boolean {

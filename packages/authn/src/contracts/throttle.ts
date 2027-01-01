@@ -63,11 +63,8 @@ export const DEFAULT_THROTTLE_PARAMS: ThrottleParams = Object.freeze({
   global: null,
 });
 
-/**
- * The IPv6 prefix of the ip keys: `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix` (the prefix `@RateLimit`
- * and `http.throttle` count), else 64. Each is taken as a config read delivers it: only a number counts.
- */
-export const ipv6PrefixOf = (configured: unknown, httpPrefix?: unknown): number => (typeof configured === 'number' ? configured : typeof httpPrefix === 'number' ? httpPrefix : DEFAULT_IPV6_PREFIX);
+/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64 in an application without `@spinajs/http`. */
+export const ipv6PrefixOf = (configured: unknown): number => (typeof configured === 'number' ? configured : DEFAULT_IPV6_PREFIX);
 
 /**
  * The `ip` key of the client, or null without an address. An IPv6 client holds a whole prefix of `v6Prefix` bits

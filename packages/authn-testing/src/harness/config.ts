@@ -38,7 +38,7 @@ export interface ConfigOverrides {
     login: { requireVerifiedAddress: boolean };
     session: { expiration: { ttl: number; maxLifetime: number }; pendingTtlSeconds: number; allowMemoryStore: boolean };
     mfa: { policy: { force: boolean; methods: readonly string[] }; totp: { recoveryCodes: number } };
-    throttle: Partial<ThrottleParams> & { ipv6Prefix: number };
+    throttle: Partial<ThrottleParams>;
     freshAuth: { maxAgeSeconds: number };
     token: { maxTtlDays: number; agentMaxTtlMinutes: number };
     jwt: { issuers: readonly JwtIssuerOverride[] };
@@ -47,7 +47,7 @@ export interface ConfigOverrides {
     impersonation: { requirePassword: boolean; requireMfa: boolean; maxMinutes: number; clockSkewSeconds: number };
     http: { trustProxy: number | readonly string[] | null; csrf: { enabled: boolean; allowedOrigins: readonly string[]; unauthenticatedRoutes: readonly string[] } };
   }>;
-  readonly http?: { readonly cors?: { readonly origins?: readonly string[] | null } };
+  readonly http?: { readonly cors?: { readonly origins?: readonly string[] | null }; readonly throttle?: { readonly ipv6Prefix?: number } };
 }
 
 /** Design §22.5 values. */

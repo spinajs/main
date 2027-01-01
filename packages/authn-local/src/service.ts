@@ -84,7 +84,7 @@ export interface LocalPasswordServiceDeps {
   readonly verifier?: IdentityAddressVerifier | null;
   /** Required by `requestAddressChange`; null or missing: `redeemVerification` confirms no email change. */
   readonly addressChange?: IdentityAddressChange | null;
-  /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`; default 64. */
+  /** Otherwise `http.throttle.ipv6Prefix`; default 64. */
   readonly ipv6Prefix?: number;
   /** `authn.local.verify.ttlSeconds`; default 86400. */
   readonly verifyTtlSeconds?: number;
@@ -156,9 +156,6 @@ type IssuedSecret = Pick<PasswordMail, 'secret' | 'url' | 'link' | 'code'>;
 /** Local password flows (A04, A13, A30). With `deps` the container is not used at all. */
 @Injectable(PasswordService)
 export class LocalPasswordService extends PasswordService {
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
 
@@ -1035,7 +1032,7 @@ export class LocalPasswordService extends PasswordService {
   }
 
   protected get ipv6Prefix(): number {
-    return this.Deps ? (this.Deps.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
+    return this.Deps ? (this.Deps.ipv6Prefix ?? DEFAULT_IPV6_PREFIX) : ipv6PrefixOf(this.HttpIpv6Prefix);
   }
 
   /**

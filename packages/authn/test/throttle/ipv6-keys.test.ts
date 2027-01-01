@@ -140,26 +140,12 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
     assert.ok(sent(1).includes('ip=2001:db8:0:1::/64'));
   });
 
-  it('follows authn.throttle.ipv6Prefix', async () => {
-    const p = await boot(true, { authn: { throttle: { ipv6Prefix: 56 } } });
-    await p.service.authenticate(bearer('x'), ctxAt(IP6_A));
-    await p.service.authenticate(bearer('x'), ctxAt(IP6_OTHER_56));
-    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|2001:db8::/56', 'ip=2001:db8::/56']);
-    assert.deepStrictEqual(sent(1), sent(0));
-  });
-
-  it('falls back to http.throttle.ipv6Prefix, the prefix @RateLimit and http.throttle count', async () => {
+  it('follows http.throttle.ipv6Prefix, the prefix @RateLimit and http.throttle count', async () => {
     const p = await boot(true, {}, 'acct-1', { http: { throttle: { ipv6Prefix: 56 } } });
     await p.service.authenticate(bearer('x'), ctxAt(IP6_A));
     await p.service.authenticate(bearer('x'), ctxAt(IP6_OTHER_56));
     assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|2001:db8::/56', 'ip=2001:db8::/56']);
     assert.deepStrictEqual(sent(1), sent(0));
-  });
-
-  it('takes authn.throttle.ipv6Prefix over http.throttle.ipv6Prefix', async () => {
-    const p = await boot(true, { authn: { throttle: { ipv6Prefix: 64 } } }, 'acct-1', { http: { throttle: { ipv6Prefix: 56 } } });
-    await p.service.authenticate(bearer('x'), ctxAt(IP6_OTHER_56));
-    assert.ok(sent(0).includes('ip=2001:db8:0:ff::/64'));
   });
 
   it('leaves IPv4 and IPv4-mapped addresses whole', async () => {
