@@ -9,7 +9,7 @@ import { errorClassOf, InvalidArgument, InvalidOperation } from '@spinajs/except
 import { isValidField, loginField, secretField } from '@spinajs/authn/schemas';
 import { Log, Logger } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, identityThrottleKeys, ipKey, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
 import type {
   AddressVerificationRequestResult,
@@ -232,9 +232,9 @@ export class LocalPasswordService extends PasswordService {
 
     try {
       // The rotated session id is a credential: the after hooks see only the status.
-      return await runHookedAction(this.Hooks, 'authn.password.change', { id, session, ctx }, () => this.verifyAndChange(id, oldPassword, newPassword, session, ctx, handle), {
+      return await this.Hooks.run('authn.password.change', { id, session, ctx }, () => this.verifyAndChange(id, oldPassword, newPassword, session, ctx, handle), {
         mutable: [],
-        output: (r): PasswordChangeOutput => (r.status === 'changed' ? { status: 'changed' } : r),
+        output: (r: PasswordChangeResult): PasswordChangeOutput => (r.status === 'changed' ? { status: 'changed' } : r),
       });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.change');
@@ -283,7 +283,7 @@ export class LocalPasswordService extends PasswordService {
 
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      return await runHookedAction(this.Hooks, 'authn.password.set', { id, ...actor, ctx }, () => this.setNow(id, newPassword, ctx, opts?.actor, opts?.newIdentity), { mutable: [] });
+      return await this.Hooks.run('authn.password.set', { id, ...actor, ctx }, () => this.setNow(id, newPassword, ctx, opts?.actor, opts?.newIdentity), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.set');
       if (!refusal) throw err;
@@ -331,8 +331,7 @@ export class LocalPasswordService extends PasswordService {
     }
 
     try {
-      return await runHookedAction(
-        this.Hooks,
+      return await this.Hooks.run(
         'authn.password.reset.request',
         { login, ctx },
         async () => {
@@ -361,9 +360,9 @@ export class LocalPasswordService extends PasswordService {
     // Before the lookup and the redeems: a refusal tells nothing about the login and spends no secret.
     const redeemed: { id?: IdentityRef; address?: string } = {};
     try {
-      return await runHookedAction(this.Hooks, 'authn.password.reset.redeem', { login, ctx }, () => this.redeemNow(login, secret, newPassword, ctx, redeemed), {
+      return await this.Hooks.run('authn.password.reset.redeem', { login, ctx }, () => this.redeemNow(login, secret, newPassword, ctx, redeemed), {
         mutable: [],
-        output: (r): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef, ...(redeemed.address ? { address: redeemed.address } : {}) } : r),
+        output: (r: PasswordResetResult): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef, ...(redeemed.address ? { address: redeemed.address } : {}) } : r),
       });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.reset.redeem');
@@ -425,7 +424,7 @@ export class LocalPasswordService extends PasswordService {
   public async invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      await runHookedAction(this.Hooks, 'authn.password.invite', { id, ...actor, ctx }, () => this.inviteNow(id, ctx, opts), { mutable: [] });
+      await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteNow(id, ctx, opts), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.invite');
       if (refusal) {
@@ -462,7 +461,7 @@ export class LocalPasswordService extends PasswordService {
     }
 
     try {
-      return await runHookedAction(this.Hooks, 'authn.password.invite', { id, ...actor, ctx }, () => this.inviteLinkNow(id, ctx, opts), { mutable: [], output: () => undefined });
+      return await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteLinkNow(id, ctx, opts), { mutable: [], output: (_link: InviteLink) => undefined });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.invite');
       if (refusal) {
@@ -519,7 +518,7 @@ export class LocalPasswordService extends PasswordService {
     }
 
     try {
-      return await runHookedAction(this.Hooks, 'authn.address.verify.request', { id, ctx }, () => this.requestVerificationNow(id, ctx), { mutable: [] });
+      return await this.Hooks.run('authn.address.verify.request', { id, ctx }, () => this.requestVerificationNow(id, ctx), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.address.verify.request');
       if (!refusal) throw err;
@@ -607,7 +606,7 @@ export class LocalPasswordService extends PasswordService {
     if (!isValidField(secretField, secret)) return this.malformedVerification(ctx);
     // Before the secret is read: a refusal spends no secret.
     try {
-      return await runHookedAction(this.Hooks, 'authn.address.verify', { ctx }, () => this.redeemVerificationNow(secret, ctx, verifier), { mutable: [] });
+      return await this.Hooks.run('authn.address.verify', { ctx }, () => this.redeemVerificationNow(secret, ctx, verifier), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.address.verify');
       if (!refusal) throw err;
@@ -676,7 +675,7 @@ export class LocalPasswordService extends PasswordService {
   public async expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void> {
     try {
       // An aged password expires whatever a hook says.
-      await runHookedAction(this.Hooks, 'authn.password.expire', { id, opts, ctx }, () => this.expireNow(id, opts, ctx), { mutable: [], refusable: opts.cause !== 'aged' });
+      await this.Hooks.run('authn.password.expire', { id, opts, ctx }, () => this.expireNow(id, opts, ctx), { mutable: [], refusable: opts.cause !== 'aged' });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.password.expire');
       if (refusal) {

@@ -90,7 +90,7 @@ All extend `RbacException` (`data` carries a transport-agnostic payload).
 | `UserAlreadyExists` | `assertUserUnique()`; `data.fields` names the clashing fields. |
 | `UserCreatedIncomplete` | `create()` failed after the grants, in its own steps; `data: { user, resendInvite, error }`. A failing `after` hook is not one. |
 | `ActionRefused` (`@spinajs/hooks`) | A `before` hook refused the action; `action`, `code`. |
-| `ActionHookFailed` (`@spinajs/hooks`) | A `before` hook threw, timed out or could not be resolved, or the run passed `hooks.maxDepth`; `action`, `hook`, `reason` (`'error'`, `'timeout'`, `'depth'`). |
+| `ActionHookFailed` (`@spinajs/hooks`) | A `before` hook threw, timed out or could not be resolved, or the run passed `hooks.maxDepth`; `action`, `code` (`hook_error`), `hook`, `reason` (`'error'`, `'timeout'`, `'depth'`). |
 | `MetadataNotPopulated` | Metadata read or written before `populate('Metadata')`. |
 | `MetadataNotFound` | `getUserMeta()` for a missing key. |
 | `EmailTemplateNotConfigured` | `sendUserEmail()` of a missing `users.email.<template>`. `UserLifecycleMailHook` logs it; the action succeeds. |

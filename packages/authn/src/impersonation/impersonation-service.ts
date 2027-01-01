@@ -22,7 +22,7 @@ import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import { Session, SessionKeys, resolveSession } from '../contracts/session-state.js';
 import type { SessionInit } from '../contracts/session-state.js';
 import { ACTIVE_ROLE_KEY, activeRoleCeiling } from './active-role.js';
-import { hookRefusalOf, hookView } from '../hooks.js';
+import { hookFailure } from '../hooks.js';
 
 /**
  * The session data key of the impersonation block: `{ startedAt, actorRoles? }`, the start as an ISO string and the
@@ -171,10 +171,14 @@ export class AuthnImpersonationService extends AsyncService {
       // The start check is a before hook; with none, nothing decided who may impersonate whom.
       if (!this.Hooks.has('authn.impersonation.start')) return await this.refuseStart(ctx, 'no_guard', about);
       const actorPrincipal = await this.Principals.principalOf(stored.identity, actingFacts(stored.facts), actorCeiling ? { ceiling: actorCeiling } : {});
-      return await this.Hooks.run('authn.impersonation.start', { session: hookView(session), target: hookView(targetRef), actor: hookView(actorPrincipal), ctx: hookView(ctx) }, swap, { mutable: [] });
+      return await this.Hooks.run('authn.impersonation.start', { session, target: targetRef, actor: actorPrincipal, ctx }, swap, {
+        mutable: [],
+        onRefused: (refusal) => {
+          const { reason, data } = hookFailure(refusal);
+          return this.refuseStart(ctx, reason, about, data);
+        },
+      });
     } catch (err) {
-      const stopped = hookRefusalOf(err, 'authn.impersonation.start');
-      if (stopped) return this.refuseStart(ctx, stopped.reason, about, stopped.data);
       if (issued) await this.revokeIssued(issued);
       if (err instanceof AuthnListenerFailed) return this.stopped(ctx, 'impersonation.start', about, err);
       return this.refuseStart(ctx, issued ? 'session_error' : 'store_error', about, { error: errorClass(err) });
@@ -210,8 +214,7 @@ export class AuthnImpersonationService extends AsyncService {
         await this.Auditor.publishIn(ctx, { type: 'impersonation.end', outcome: 'success', identity: refOf(stored.identity), actor: refOf(impersonator), ...(now ? this.handleOf(now) : {}) });
         return issued;
       };
-      if (!this.Hooks.has('authn.impersonation.stop')) return await swap();
-      return await this.Hooks.run('authn.impersonation.stop', { session: hookView(session), ctx: hookView(ctx) }, swap, { mutable: [], refusable: false });
+      return await this.Hooks.run('authn.impersonation.stop', { session, ctx }, swap, { mutable: [], refusable: false });
     } catch (err) {
       if (issued) await this.revokeIssued(issued);
       if (err instanceof AuthnListenerFailed) return this.stopped(ctx, 'impersonation.end', about, err);
