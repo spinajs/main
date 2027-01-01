@@ -30,7 +30,7 @@ From `packages/authn-oidc`, one file or one test:
   carry the `SameSite=Strict` session cookie. For the same reason the flow cookie stays `Lax`.
 - **A failed sign-in, link or re-authentication answers through `failure()`, refused route input included.** A second
   shape tells an attacker which check failed. Test: "fails alike for an unknown provider". Two answers differ: 400
-  `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
+  `E_OIDC_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
 - **The core alone decides about a link**: it needs the global switch and the provider's own, which `linkingFor()`
   answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core (D5)".

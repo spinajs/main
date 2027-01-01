@@ -20,6 +20,7 @@ import { OidcBackchannelLogout } from '../src/backchannel-logout.js';
 import { BACKCHANNEL_LOGOUT_EVENT } from '../src/token/logout-token.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
+import { recordingLog } from './support/recording-log.js';
 import { headerOf } from './support/responses.js';
 import type { Response } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
@@ -251,6 +252,19 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     expect(again.statusCode).to.eq(400);
     expect(again.data).to.deep.eq(INVALID);
     expect(await alive(w, a1), 'the replay revokes nothing').to.eq(true);
+  });
+
+  it('logs the check that refused a token, and of a failing store only the class of its error', async () => {
+    const lines: string[] = [];
+    Object.defineProperty(w.receiver, 'Log', { value: recordingLog(lines) });
+    expect((await receive(await logoutToken(w.idp, { sid: 'idp-1', aud: 'another-client' }))).statusCode).to.eq(400);
+    expect(lines).to.have.length(1);
+    expect(lines[0]).to.contain('back-channel logout for corp: refused').and.contain('aud');
+
+    w.sessions.revokeByExternal = () => Promise.reject(new TypeError('redis://user:pw@cache', { cause: new Error('the cause') }));
+    expect((await receive(await logoutToken(w.idp, { sid: 'idp-1' }))).statusCode).to.eq(400);
+    expect(lines).to.have.length(2);
+    expect(lines[1]).to.contain('back-channel logout for corp: failed: TypeError').and.not.contain('redis').and.not.contain('cause');
   });
 
   it('refuses a missing or non-string logout_token, an unknown provider and a body that is no form', async () => {

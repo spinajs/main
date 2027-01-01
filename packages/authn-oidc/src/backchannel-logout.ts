@@ -3,6 +3,7 @@ import { IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/con
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { hookView } from '@spinajs/authn/hooks';
 import { Autoinject, PerChildInstance } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { HTTP_STATUS_CODE, Json, NO_STORE } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
@@ -63,17 +64,18 @@ export class OidcBackchannelLogout {
     try {
       claims = await validateLogoutToken(token, strategy.provider.jwks!, rules);
     } catch (err) {
-      this.warn(provider, 'refused', err);
+      this.warnRefused(provider, err);
       return logoutInvalid();
     }
     try {
       if (!(await this.Nonces.claim(jtiKey(strategy.name, claims.iss, claims.jti), claims.expiresAt, now))) {
-        this.warn(provider, 'refused', new Error('jti replayed'));
+        this.warnRefused(provider, new Error('jti replayed'));
         return logoutInvalid();
       }
       await this.revokeHooked(strategy.name, claims, ctx);
     } catch (err) {
-      this.warn(provider, 'failed', err);
+      // Only the class: a session, link or nonce store of the app may put anything into the message of its error.
+      this.Log.warn({ provider, outcome: 'failed', errorName: errorClassOf(err) }, 'authn-oidc: back-channel logout for ${provider}: ${outcome}: ${errorName}');
       return logoutInvalid();
     }
     return logoutDone();
@@ -101,7 +103,8 @@ export class OidcBackchannelLogout {
     if (link) await this.Sessions.revokeAll(link.identity, { includeImpersonations: true });
   }
 
-  protected warn(provider: string, outcome: 'refused' | 'failed', error: unknown): void {
-    this.Log.warn({ provider, outcome, error }, 'authn-oidc: back-channel logout for ${provider}: ${outcome}');
+  /** The error names the check that refused the token. */
+  protected warnRefused(provider: string, error: unknown): void {
+    this.Log.warn({ provider, outcome: 'refused', error }, 'authn-oidc: back-channel logout for ${provider}: ${outcome}');
   }
 }
