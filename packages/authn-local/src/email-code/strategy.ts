@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { AuthenticationStrategy, IdentityStore, SecretStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, IdentityStore } from '@spinajs/authn/contracts';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 
@@ -29,10 +29,8 @@ export class EmailCodeStrategy extends AuthenticationStrategy {
   @Autoinject(IdentityStore)
   protected Identities: IdentityStore;
 
-  @Autoinject(SecretStore)
-  protected Secrets: SecretStore;
-
-  private _codes?: EmailCodes;
+  @Autoinject(EmailCodes)
+  protected Codes: EmailCodes;
 
   /** Its own account key, so wrong codes and a successful code login neither use up nor clear the password backoff. */
   public throttleKeys(c: Credentials, _ctx: AuthnContext): readonly ThrottleKey[] {
@@ -47,11 +45,7 @@ export class EmailCodeStrategy extends AuthenticationStrategy {
     const fields = codeFields(c);
     const id = fields ? await this.Identities.findByLogin(fields.login) : null;
     const known: IdentityRef = id ?? { type: 'user', id: randomUUID() };
-    const matched = await this.codes().verify(known, fields?.code ?? '');
+    const matched = await this.Codes.verify(known, fields?.code ?? '');
     return fields && id && matched ? { ok: true, identity: id, method: 'email-code', assurance: 'aal1' } : INVALID;
-  }
-
-  private codes(): EmailCodes {
-    return (this._codes ??= new EmailCodes(this.Secrets));
   }
 }

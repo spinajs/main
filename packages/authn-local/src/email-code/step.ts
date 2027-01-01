@@ -1,6 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import { IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, CodeRequestResult, IdentityRef } from '@spinajs/authn/contracts';
 
 import { EmailCodes } from './codes.js';
@@ -25,9 +25,6 @@ export class EmailCodeMfaStep extends MfaStep {
 
   // Optional: TotpService asks every registered MfaStep whether the identity is enrolled, also in apps that load this
   // package and do not use the step.
-  @Autoinject(SecretStore, { optional: true })
-  protected Secrets: SecretStore | undefined;
-
   @Autoinject(IdentityStore, { optional: true })
   protected Identities: IdentityStore | undefined;
 
@@ -37,7 +34,8 @@ export class EmailCodeMfaStep extends MfaStep {
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
 
-  private _codes?: EmailCodes;
+  @Autoinject(EmailCodes)
+  protected Codes: EmailCodes;
 
   /** False, not a throw, without a `MfaEnrolmentMarks`: nothing can be enrolled then. */
   public async enrolled(id: IdentityRef): Promise<boolean> {
@@ -66,7 +64,7 @@ export class EmailCodeMfaStep extends MfaStep {
     if (await this.enrolled(id)) {
       throw new EmailCodeAlreadyEnrolled('The email code is already enrolled for this identity');
     }
-    if (!(await this.codes().verify(id, response))) {
+    if (!(await this.Codes.verify(id, response))) {
       throw new EmailCodeInvalid('The code does not match');
     }
     if (!(await this.marks().mark(id, this.name))) {
@@ -76,7 +74,7 @@ export class EmailCodeMfaStep extends MfaStep {
   }
 
   public async verify(id: IdentityRef, response: string): Promise<boolean> {
-    return (await this.enrolled(id)) && (await this.codes().verify(id, response));
+    return (await this.enrolled(id)) && (await this.Codes.verify(id, response));
   }
 
   /** Mails a code to an enrolled identity; a throttled or unenrolled request sends nothing and says nothing. */
@@ -95,10 +93,6 @@ export class EmailCodeMfaStep extends MfaStep {
       throw new InvalidOperation('The email code step needs a PasswordService that sends codes (@spinajs/authn-local)');
     }
     return this.Passwords.challengeCode(id, ctx);
-  }
-
-  private codes(): EmailCodes {
-    return (this._codes ??= new EmailCodes(this.needed(this.Secrets, 'SecretStore')));
   }
 
   private marks(): MfaEnrolmentMarks {

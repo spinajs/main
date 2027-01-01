@@ -167,6 +167,9 @@ export class LocalPasswordService extends PasswordService {
   @Autoinject(SecretStore, { optional: true })
   protected Secrets: SecretStore | undefined;
 
+  @Autoinject(EmailCodes)
+  protected Codes: EmailCodes;
+
   @Autoinject(PasswordMailer, { optional: true })
   protected Mailer: PasswordMailer | undefined;
 
@@ -827,7 +830,7 @@ export class LocalPasswordService extends PasswordService {
   /** The secret to mail for `purpose` with the page that redeems it; a code has no page, an account-exists mail no secret. */
   protected async issueFor(id: IdentityRef, purpose: AuthnMailPurpose, ttlSeconds: number, address: string): Promise<IssuedSecret> {
     if (purpose === 'code') {
-      const code = await new EmailCodes(this.secrets()).issue(id, ttlSeconds);
+      const code = await this.Codes.issue(id, ttlSeconds);
       return { secret: code, code, url: '', link: '' };
     }
     if (purpose === 'account-exists') return { secret: '', url: this.ResetUrl, link: this.ResetUrl };

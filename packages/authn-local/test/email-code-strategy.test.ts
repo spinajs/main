@@ -4,6 +4,7 @@ import type { Credentials } from '@spinajs/authn/contracts';
 import { RecordingThrottle } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
+import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
@@ -44,6 +45,15 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       expect(x.strategy.name).to.equal('email-code');
       expect(x.strategy.kinds).to.deep.equal(['email-code']);
       expect(x.strategy.interactive).to.equal(true);
+    });
+
+    it('without a SecretStore an app boots, and a code says what is missing', async () => {
+      const { app, alice } = await setup({ secrets: null });
+      const codes = await app.resolve(EmailCodes);
+      await codes.issue(alice, 600).then(
+        () => expect.fail('a code was issued'),
+        (e: Error) => expect(e.message).to.contain('The email codes need a SecretStore'),
+      );
     });
 
     it('the right code logs in with method email-code and assurance aal1, once', async () => {
