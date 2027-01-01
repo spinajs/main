@@ -1712,11 +1712,6 @@
       "count": 1
     }
   },
-  "packages/authz-rbac/src/stores/config-rule-store.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authz-rbac/src/stores/rule-rows.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

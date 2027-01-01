@@ -2,7 +2,7 @@ import { bindConfiguration, testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 import { Container } from '@spinajs/di';
 
-import { ConfigRoleStore } from '../../src/index.js';
+import { ConfigRoleStore, ConfigRuleStore } from '../../src/index.js';
 
 /** Holds `rbac` at `authz.rbac`; the schema fills its defaults and refuses nothing (`bootConfiguration` does). */
 export function rbacConfiguration(rbac: unknown): Configuration {
@@ -18,3 +18,8 @@ function readingFrom<T extends object>(configuration: Configuration, store: T): 
 }
 
 export const configRoleStore = (configuration: Configuration): ConfigRoleStore => readingFrom(configuration, new ConfigRoleStore());
+
+export const configRuleStore = (configuration: Configuration): ConfigRuleStore => readingFrom(configuration, new ConfigRuleStore());
+
+/** A ConfigRuleStore whose `authz.rbac.rules` are `rules`, past the schema. */
+export const ruleStoreOf = (rules: readonly unknown[]): ConfigRuleStore => configRuleStore(rbacConfiguration({ rules }));
