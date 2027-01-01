@@ -2,7 +2,7 @@ import 'mocha';
 import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { createClient, ProblemError, serializeQuery, type ClientDefinition } from '../../src/runtime/index.js';
+import { createClient, ProblemError, serializeQuery, type ClientDefinition, type ClientOptions } from '../../src/runtime/index.js';
 
 chai.use(chaiAsPromised);
 
@@ -132,6 +132,49 @@ describe('createClient runtime', () => {
     });
     await client.users.get({ id: 'a/b' as unknown as number });
     expect(seen).to.equal('http://h/users/a%2Fb');
+  });
+});
+
+describe('createClient runtime with header-paged routes', () => {
+  interface Lists {
+    list(): Promise<unknown>;
+    feed(): Promise<unknown>;
+  }
+  const paged: ClientDefinition = {
+    lists: {
+      list: { method: 'get', path: '/x', headerPage: { kind: 'offset' } },
+      feed: { method: 'get', path: '/x', headerPage: { kind: 'cursor', param: 'after' } },
+    },
+  };
+  const replying = (rows: unknown, headers: Record<string, string>, options: Partial<ClientOptions> = {}) =>
+    createClient<{ lists: Lists }>(paged, { baseUrl: 'http://h', fetch: fakeFetch(() => Response.json(rows, { headers })), ...options }).lists;
+
+  it('folds an offset page into { items, total }', async () => {
+    expect(await replying([{ id: 1 }], { 'x-total-count': '7' }).list()).to.deep.equal({ items: [{ id: 1 }], total: 7 });
+  });
+
+  it('counts the rows when the total is missing or the browser may not read it', async () => {
+    expect(await replying([1, 2], {}).list()).to.deep.equal({ items: [1, 2], total: 2 });
+  });
+
+  it('folds a cursor page into { items, next }, the cursor decoded from the link to the next page', async () => {
+    const link = '</docs?after=a,b>; rel="deprecation", </x?limit=2&after=c%2F9%2C%201>; rel="next"';
+    expect(await replying([], { link }).feed()).to.deep.equal({ items: [], next: 'c/9, 1' });
+  });
+
+  it('answers next null without a link to a next page', async () => {
+    expect(await replying([1], {}).feed()).to.deep.equal({ items: [1], next: null });
+    expect(await replying([1], { link: '</x?after=1>; rel="prev"' }).feed()).to.deep.equal({ items: [1], next: null });
+  });
+
+  it('hands parseReply the array the server sent and folds its result', async () => {
+    const seen: unknown[] = [];
+    const parseReply = (_route: unknown, value: unknown) => {
+      seen.push(value);
+      return ['parsed'];
+    };
+    expect(await replying([{ id: 1 }], { 'x-total-count': '1' }, { parseReply }).list()).to.deep.equal({ items: ['parsed'], total: 1 });
+    expect(seen).to.deep.equal([[{ id: 1 }]]);
   });
 });
 
