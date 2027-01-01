@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, MfaRecord } from '@spinajs/authn/contracts';
-import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
 import { Orm, UniqueViolation } from '@spinajs/orm';
 import { _between, _check_arg, _integer, _is_array, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
@@ -45,7 +45,7 @@ function pending(secretEnc: string, keyId: string, createdAt: DateTime): Partial
  * Two parallel `replaceRecoveryCodes` calls for one identity may leave both sets.
  */
 @PerChildInstance()
-@Injectable(MfaSecretStore)
+@Injectable()
 export class DbMfaStore extends MfaSecretStore {
   /** Never read: injecting it resolves the Orm, which binds the models, before the first query. */
   @Autoinject(Orm)
@@ -177,4 +177,10 @@ export class DbMfaStore extends MfaSecretStore {
     const identity = identityKey(id);
     await AuthnRecoveryCode.destroy().where('identity', identity);
   }
+}
+
+// A store that the application registered before this import stays: taking its place would make each enrolled user look
+// as if they had no second factor.
+if (!DI.hasImplementation(MfaSecretStore)) {
+  DI.register(DbMfaStore).as(MfaSecretStore);
 }

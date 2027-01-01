@@ -9,7 +9,8 @@
 
 - Replace `import '@spinajs/authn-totp/db'` with `import '@spinajs/authn-orm'`. The entry `/db` no longer exists.
 - `MfaSecretStore` and `MfaRecord` are in `@spinajs/authn/contracts`, no longer in `@spinajs/authn-totp` and `@spinajs/authn-orm`.
-- A store that extended `DbMfaSecretStore` extends `DbMfaStore` and is registered as `MfaSecretStore`. A subclass registered as `DbMfaStore` only no longer reaches `TotpMfaStep`.
+- A store that extended `DbMfaSecretStore` extends `DbMfaStore` and is registered as `DbMfaStore`.
+- The import of `@spinajs/authn-orm`, also through `@spinajs/authn-webauthn/db`, registers `DbMfaStore` as `MfaSecretStore` only when the application has no `MfaSecretStore` yet. A store of your own stays in use, registered before or after that import.
 - `DbMfaStore.putPending` is `put`.
 - `MfaSecretStore.confirm(id, step, expectedSecretEnc)` always compares the cipher text and confirms now. The date argument is gone, and so is the call without a cipher text, with which `DbMfaStore` confirmed whatever the row held.
 - `MfaStorePort` of `@spinajs/authn-testing` extends `MfaSecretStore`; `MfaRecordPort` is gone.

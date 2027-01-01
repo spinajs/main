@@ -5,7 +5,7 @@
 ## How it works
 
 1. `MfaSecretStore` is an abstract class of `@spinajs/authn/contracts`. This package registers no implementation.
-2. `import '@spinajs/authn-orm'` registers `DbMfaStore`, decorated `@PerChildInstance()` and `@Injectable(MfaSecretStore)`.
+2. `import '@spinajs/authn-orm'` registers `DbMfaStore` (`@PerChildInstance()`) as `MfaSecretStore`, unless your app has registered a store of its own before.
 3. `TotpMfaStep` injects `MfaSecretStore` (optional). With none registered, each call throws `InvalidOperation` naming `MfaSecretStore` and `@spinajs/authn-orm`.
 4. Every store keys rows by `identityKey(id)` of `@spinajs/authn-orm/identity` (`<type>:<id>`) and the step name (`totp`). Stores never encrypt or decrypt: they keep the cipher text `TotpMfaStep` hands them.
 
@@ -35,7 +35,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Secret store | `MfaSecretStore`; `DbMfaStore` is `@PerChildInstance()` | none; `DbMfaStore` after `import '@spinajs/authn-orm'` | `MemoryMfaSecretStore` (in process, not registered) | `DI.register(MyStore).as(MfaSecretStore)` after the import of `@spinajs/authn-orm` and before the first resolve; or subclass `DbMfaStore`. |
+| Secret store | `MfaSecretStore`; `DbMfaStore` is `@PerChildInstance()` | none; `DbMfaStore` after `import '@spinajs/authn-orm'` | `MemoryMfaSecretStore` (in process, not registered) | `DI.register(MyStore).as(MfaSecretStore)` before the first resolve, before or after the import of `@spinajs/authn-orm`; or subclass `DbMfaStore`. |
 
 ### `MemoryMfaSecretStore`
 
@@ -46,10 +46,9 @@
 
 ### Secret store: custom implementation
 
-Replace the store to keep secrets elsewhere, or subclass `DbMfaStore` to add behaviour around a call. Keep `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` atomic: replay protection, race-safe enrolment and single-use codes rely on them. Register the class after `import '@spinajs/authn-orm'`, before the first resolve.
+Replace the store to keep secrets elsewhere, or subclass `DbMfaStore` to add behaviour around a call. Keep `put`, `confirm`, `acceptStep` and `redeemRecoveryCode` atomic: replay protection, race-safe enrolment and single-use codes rely on them. Register the class before the first resolve.
 
 ```ts sample
-import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DbMfaStore } from '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
@@ -69,7 +68,7 @@ export class AlertingMfaSecretStore extends DbMfaStore {
   }
 }
 
-DI.register(AlertingMfaSecretStore).as(MfaSecretStore);
+DI.register(AlertingMfaSecretStore).as(DbMfaStore);
 ```
 
 ## Important behaviour

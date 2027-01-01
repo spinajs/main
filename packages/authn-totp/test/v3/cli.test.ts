@@ -131,14 +131,19 @@ describe('v3 cli: authn:mfa-reset', () => {
     assert.strictEqual((pkg as Record<string, unknown>).cliContext, undefined);
   });
 
-  it('runs without a SessionIssuer and an AuthnService, which the owner methods name when they are missing', async () => {
+  it('runs without a SessionIssuer, an AuthnService and an AuthnThrottle, and the owner methods name the missing one', async () => {
     for (const t of [SessionIssuer, AuthnService]) {
       assert.strictEqual(app.container.hasImplementation<unknown>(t), false, t.name);
     }
     const service = await app.resolve(TotpService);
+    // Another test file may have registered a throttle in the root container.
+    Object.assign(service, { Throttle: undefined });
     await enrol();
-    assert.deepStrictEqual(await service.adminReset(CLI_ACTOR, alice, { now: clock.now(), purpose: 'request' }), { reset: true });
-    await assert.rejects(service.disable({ id: 'any', state: 'active' }, '123456', { now: clock.now(), purpose: 'request' }), /TotpService: no \w+ is registered/);
+    const ctx = { now: clock.now(), purpose: 'request' } as const;
+    assert.deepStrictEqual(await service.adminReset(CLI_ACTOR, alice, ctx), { reset: true });
+    const session = { id: 'any', state: 'active' } as const;
+    await assert.rejects(service.begin(session, ctx), /TotpService: no SessionIssuer is registered/);
+    await assert.rejects(service.disable(session, '123456', ctx), /TotpService: no AuthnThrottle is registered/);
   });
 
   it('resets through the MfaEnrolmentService that the application registers', async () => {

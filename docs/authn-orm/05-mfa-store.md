@@ -104,16 +104,15 @@ Index `authn_recovery_code_owner` covers `identity`.
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| MFA store | `MfaSecretStore` (`@spinajs/authn/contracts`), per child container; also resolved as `DbMfaStore` | `DbMfaStore` | `MemoryMfaSecretStore` of `@spinajs/authn-totp` | Subclass `DbMfaStore` and, after this package is imported, register the subclass under both tokens; see below. |
+| MFA store | `MfaSecretStore` (`@spinajs/authn/contracts`), per child container; also resolved as `DbMfaStore` | `DbMfaStore` | `MemoryMfaSecretStore` of `@spinajs/authn-totp` | Subclass `DbMfaStore` and register the subclass as `DbMfaStore`; see below. A store of your own, registered as `MfaSecretStore` before or after the import of this package, takes the place of `DbMfaStore`. |
 | Enrolment source | `MfaEnrolments`, per child container, resolved as the list of every registration in the lineage; also registered as `DbMfaEnrolments` | `DbMfaEnrolments` | other `MfaEnrolments` sources | Register another class with `@Injectable(MfaEnrolments)`: it is asked next to `DbMfaEnrolments`, not instead of it. `DbMfaEnrolments` injects `DbMfaStore`, or takes one as its constructor argument. |
 
 ### MFA store: custom implementation
 
-Subclass `DbMfaStore`, override the methods you need, call `super`, and register the subclass under both tokens: `TotpMfaStep` injects `MfaSecretStore`; `DbMfaEnrolments`, `DbMfaEnrolmentMarks` and the recovery code store of `@spinajs/authn-webauthn` inject `DbMfaStore`.
+Subclass `DbMfaStore`, override the methods you need, call `super`, and register the subclass as `DbMfaStore`. Everyone who injects `DbMfaStore` or `MfaSecretStore` then gets it. In a child container, register it under both.
 
 ```ts sample
 import { DbMfaStore } from '@spinajs/authn-orm';
-import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -128,7 +127,6 @@ export class MinimumCodesMfaStore extends DbMfaStore {
   }
 }
 
-DI.register(MinimumCodesMfaStore).as(MfaSecretStore);
 DI.register(MinimumCodesMfaStore).as(DbMfaStore);
 ```
 

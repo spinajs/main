@@ -36,9 +36,6 @@
       "path": "../log-common/tsconfig.build.json"
     },
     {
-      "path": "../orm/tsconfig.build.json"
-    },
-    {
       "path": "../util/tsconfig.build.json"
     }
   ]
