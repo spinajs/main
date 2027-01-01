@@ -31,7 +31,7 @@ import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
 import { COOKIE_SECRET, TestConfiguration, appOrigin, req as http, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 
-const { Authenticated, FreshAuth, FreshMfa, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
+const { Authenticated, FreshAuth, FreshMfa, FreshMfaIfEnrolled, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
 
 const ALICE_PASSWORD = 'Alice-Pass-1234';
 const BOB_PASSWORD = 'Bob-Pass-2345x';
@@ -119,9 +119,10 @@ async function buildSuite(): Promise<Suite> {
   bind(child, MfaStep, 'PolicySuiteMfaStep', step);
   // Before anything resolves the child's AuthnAudit, which reads its listeners once.
   bind(child, AuthnEventListener, 'PolicySuiteEventSink', events);
-  // The scanned 3.0 controllers cache a root instance of both, with the root's MfaPolicy; the suite needs its own.
+  // A scanned 3.0 controller caches a root instance, with the root's MfaPolicy; the suite needs its own.
   child.register(MfaSatisfied).asSelf();
   child.register(PendingMfaEnrolment).asSelf();
+  child.register(FreshMfaIfEnrolled).asSelf();
   await registerAuthnHttpV3(child);
   return { child, identities, passwords, issuer, throttle, step, tokens, passwordStrategy, events };
 }
@@ -267,9 +268,10 @@ describe('3.0 authn policies and route args', function () {
       // Fresh facts: only the session principal passes.
       FreshAuth: { none: '401 unauthenticated', pending: '401 unauthenticated', session: 'pass', impersonation: '403 impersonating', token: '403 session_required', agent: '403 session_required', key: '403 session_required' },
       // alice is enrolled in totp and every session kind is aal1; EnrolledMfaPolicy requires steps for password logins only.
+      FreshMfaIfEnrolled: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 fresh_mfa_required', impersonation: '403 impersonating', token: '403 session_required', agent: '403 session_required', key: '403 session_required' },
       MfaSatisfied: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 mfa_required', impersonation: '403 mfa_required', token: 'pass', agent: 'pass', key: 'pass' },
     };
-    const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, MfaSatisfied };
+    const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, FreshMfaIfEnrolled, MfaSatisfied };
 
     for (const [name, row] of Object.entries(MATRIX)) {
       it(`${name}: ${KINDS.map((k) => `${k} ${row[k]}`).join(', ')}`, async () => {
@@ -418,6 +420,21 @@ describe('3.0 authn policies and route args', function () {
 
     it('a maxAgeSeconds that is not a positive integer fails when the route is built', () => {
       for (const bad of [0, 1.5, Number.NaN]) expect(() => new FreshMfa(bad), String(bad)).to.throw(/maxAgeSeconds/);
+    });
+  });
+
+  describe('FreshMfaIfEnrolled', () => {
+    const withMfa = (age: number) => ({ facts: { assurance: 'aal2' as const, mfa: ['totp'], mfaAt: secondsAgo(age) } });
+
+    it('an identity enrolled in no step passes, whatever the age of its login', async () => {
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', { facts: { authenticatedAt: secondsAgo(4000) } }))).to.eq('pass');
+    });
+
+    it('an enrolled identity passes with a second factor within authn.freshAuth.maxAgeSeconds, with requireMfa off', async () => {
+      s.step.enrol(alice);
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', withMfa(290)))).to.eq('pass');
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', withMfa(310)))).to.eq('403 fresh_mfa_required');
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session'))).to.eq('403 fresh_mfa_required');
     });
   });
 
@@ -747,6 +764,18 @@ describe('3.0 authn policies and route args', function () {
       expect(aal1.status).to.eq(403);
       expect(aal1.body.error).to.eq('mfa_required');
       expect((await get('mfa', { Cookie: cookieOf((await session({ assurance: 'aal2', mfa: ['totp'] })).id) })).status).to.eq(200);
+    });
+
+    it('FreshMfaIfEnrolled beside PendingMfaEnrolment: a caller hears the refusal of the group it belongs to', async () => {
+      const answer = async (h: { id: string }) => {
+        const res = await get('enrol', { Cookie: cookieOf(h.id) });
+        return res.status === 200 ? 200 : `${res.status} ${(res.body as { error: string }).error}`;
+      };
+      expect(await answer(await session()), 'active, enrolled in nothing').to.eq(200);
+      s.step.enrol(alice);
+      expect(await answer(await session()), 'active, no recent second factor').to.eq('403 fresh_mfa_required');
+      expect(await answer(await session({ assurance: 'aal2', mfa: ['totp'], mfaAt: new Date() })), 'active, recent second factor').to.eq(200);
+      expect(await answer(await session({}, true)), 'pending, enrolled').to.eq('403 enrolment_closed');
     });
 
     it('NoTokenAuthPolicy refuses a token principal; NoImpersonationPolicy an impersonation; NoSession and NotLoggedPolicy a session', async () => {
