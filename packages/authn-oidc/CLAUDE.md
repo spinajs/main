@@ -43,8 +43,8 @@ From `packages/authn-oidc`, one file or one test:
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
   the logout extension and the strategies are not registered. Test: `test/controller-scan-hooks.test.ts`.
-- **`AuthnService` is taken by the callback (`@LazyInject`), not at boot**: an app may lack its stores. Test: "the
-  controller boots and a login starts where the AuthnService cannot be built".
+- **An app whose `AuthnService` cannot be built does not start**: no sign-in works without it. Test: "the
+  controller does not boot where the AuthnService cannot be built".
 
 ## Where a change reaches further
 
