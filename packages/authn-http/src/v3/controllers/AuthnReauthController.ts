@@ -1,5 +1,4 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
 import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
@@ -13,8 +12,9 @@ import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 /**
@@ -25,11 +25,15 @@ import { AuthnSessionRateLimit } from '../../rate-limits.js';
  */
 @BasePath('auth')
 export class AuthnReauthController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
+
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
+
+  // Lazy: an eager AuthnService builds its checked neighbours, missing in apps without them.
+  @LazyInject(AuthnService)
+  protected Authn!: Promise<AuthnService>;
 
   /**
    * Re-authenticate the session
@@ -49,11 +53,10 @@ export class AuthnReauthController extends BaseController {
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
     // Audits an over-long password itself; the core never sees it.
-    const credentials = await reauthCredentials(this.Container, client, session, body.password);
+    const credentials = await reauthCredentials(this._container, client, session, body.password);
     if (!credentials) return authnFailureResponse();
 
-    // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
-    const authn = await this.Container.resolve(AuthnService);
+    const authn = await this.Authn;
     const ctx = contextOf(client, 'reauth', session.handle);
     if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
 
@@ -63,6 +66,6 @@ export class AuthnReauthController extends BaseController {
     if (!now) throw unauthenticated('the session has ended');
     const { authenticatedAt: _at, ...facts } = now.facts;
     const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
-    return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
   }
 }

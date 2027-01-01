@@ -14,6 +14,8 @@ import { MemorySessionIssuer } from '@spinajs/authn-testing';
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { PASSWORD_HARD_CAP } from '../../src/v3/index.js';
 import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { bindContainer } from '../support/bind-container.js';
 import { AuthnReauthBody } from '../../src/dto/reauth.js';
 import { ActiveSessionOnly } from '../../src/policies/v3/session-state.js';
 import { clientOf } from '../../src/v3/client.js';
@@ -78,12 +80,12 @@ async function world(): Promise<World> {
   const sessions = new MemorySessionIssuer();
   const authn = new StubAuthnService(sessions);
   const events: Omit<AuthnEvent, 'at'>[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
   const identities = { display: async () => ({ email: ALICE_EMAIL }) };
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
   const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === IdentityStore ? identities : type === AuthnAudit ? audit : []) } as unknown as IContainer;
   const controller = new AuthnReauthController();
-  Object.assign(controller as unknown as { Container: IContainer; Sessions: MemorySessionIssuer }, { Container: container, Sessions: sessions });
+  Object.assign(bindContainer(controller, container), { Sessions: sessions, Answers: bindContainer(new LoginAnswers(), container) });
   Object.defineProperty(controller, '_cfg', { value: configuration });
 
   const session = async (o: { pending?: boolean; impersonated?: boolean } = {}): Promise<SessionHandle> => {

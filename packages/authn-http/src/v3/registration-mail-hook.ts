@@ -1,7 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { Autoinject, Container, Injectable } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Injectable, LazyInject } from '@spinajs/di';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { ActionHook } from '@spinajs/hooks';
@@ -24,8 +23,8 @@ import type { RegistrationOutput } from '../hooks.js';
 export class RegistrationMailHook extends ActionHook<'authn.registration'> {
   readonly actions: readonly ActionPattern[] = ['authn.registration'];
 
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   @Config('authn.http.registration.notifyExisting')
   protected NotifyExisting: boolean;
@@ -43,7 +42,7 @@ export class RegistrationMailHook extends ActionHook<'authn.registration'> {
   }
 
   protected async send(outcome: RegistrationOutput, ctx: AuthnContext): Promise<void> {
-    const passwords = await this.Container.resolve<PasswordService>(PasswordService);
+    const passwords = await this.Passwords;
     if (outcome.status === 'created') await passwords.requestVerification?.(outcome.id, ctx);
     else if (this.NotifyExisting) await passwords.notifyAccountExists?.(outcome.id, ctx);
   }

@@ -38,8 +38,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   asks `hasRegistered` before it resolves, or a missing service stops the start. Only what can change while the app runs,
   or differs per route, uses the policy `RouteOn`, first in the only group of its scope. A route left without a policy
   carries `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
-- **New code takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot of
-  an app that does not have them. Today's controllers still call `this.Container.resolve(X)` per call.
+- **A controller takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot
+  of an app that does not have them. A function that still wants a container gets `this._container` of `BaseController`.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
@@ -61,5 +61,5 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container (`v3/routes.ts`, `v3/logout-extension.ts`, `publishAuthnEvent`, `mfaPolicyOf`), `pendingSessionKey`, a
-`catch` with `refusedByHook`, `this.Container.resolve(X)` in a controller, the own 429 response class.
+the container (`v3/logout-extension.ts`, `mfaPolicyOf`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
+429 response class.

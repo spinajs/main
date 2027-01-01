@@ -1,9 +1,8 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, Session } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
@@ -14,8 +13,9 @@ import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../pol
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { AcceptedResponse, NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf, pendingSteps, secondSteps, startedPrincipal } from '../routes.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
@@ -37,11 +37,12 @@ const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Head
  */
 @BasePath('auth')
 export class AuthnMfaController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  // Lazy: an eager AuthnService builds its checked neighbours, missing in apps without them.
+  @LazyInject(AuthnService)
+  protected Authn!: Promise<AuthnService>;
 
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
@@ -99,7 +100,7 @@ export class AuthnMfaController extends BaseController {
     const step = body.step ?? (await this.enrolledSteps(session))[0];
     if (step === undefined) return authnFailureResponse();
 
-    const authn = await this.Container.resolve(AuthnService);
+    const authn = await this.Authn;
     return this.answer(authn, await authn.stepUp(session.handle, step, body.code, contextOf(client, 'login', session.handle)), false);
   }
 
@@ -121,10 +122,10 @@ export class AuthnMfaController extends BaseController {
   public async challenge(@Body() body: AuthnMfaChallengeBody, @ClientContext() client: AuthnClientContext) {
     const session = client.session;
     if (!session) throw unauthenticated('this route needs a session');
-    const steps = session.handle.state === 'pending' ? await pendingSteps(this.Container, session, this.MfaPolicyService) : await this.enrolledSteps(session);
+    const steps = session.handle.state === 'pending' ? await this.Answers.pendingSteps(session) : await this.enrolledSteps(session);
     const asked = (body as AuthnMfaChallengeBody | null)?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
-    const step = name === undefined ? undefined : (await (await mfaPolicyOf(this.Container, this.MfaPolicyService)).steps()).get(name);
+    const step = name === undefined ? undefined : (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).get(name);
     if (typeof step?.challenge === 'function') {
       try {
         await step.challenge(session.identity, contextOf(client, 'login', session.handle));
@@ -149,20 +150,19 @@ export class AuthnMfaController extends BaseController {
 
     let step = RECOVERY_STEP;
     if (!recovery) {
-      const steps = await pendingSteps(this.Container, session, this.MfaPolicyService);
+      const steps = await this.Answers.pendingSteps(session);
       const chosen = asked !== undefined && steps.includes(asked) ? asked : steps[0];
       if (chosen === undefined) return authnFailureResponse();
       step = chosen;
     }
 
-    // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
-    const authn = await this.Container.resolve(AuthnService);
+    const authn = await this.Authn;
     return this.answer(authn, await authn.completeMfa(session.handle, step, code, contextOf(client, 'login', session.handle)), true);
   }
 
   /** The steps an active session can step up with. */
   protected async enrolledSteps(session: Session): Promise<string[]> {
-    const policy = await mfaPolicyOf(this.Container, this.MfaPolicyService);
+    const policy = await mfaPolicyOf(this._container, this.MfaPolicyService);
     const names: string[] = [];
     for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) names.push(s.name);
     return secondSteps(session, names);
@@ -172,7 +172,7 @@ export class AuthnMfaController extends BaseController {
   protected async answer(authn: AuthnService, result: AuthenticationResult, started: boolean) {
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
     if (result.status !== 'success' || !result.session) return authnFailureResponse();
-    const principal = started ? await startedPrincipal(this.Container, this.Sessions, result.session, await authn.principalOf(result)) : await authn.principalOf(result);
-    return new Ok(await answerFor(this.Container, 'mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+    const principal = started ? await this.Answers.startedPrincipal(result.session, await authn.principalOf(result)) : await authn.principalOf(result);
+    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
   }
 }

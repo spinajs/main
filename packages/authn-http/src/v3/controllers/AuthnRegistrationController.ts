@@ -1,9 +1,10 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, MountWhen, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { AuthnAudit } from '@spinajs/authn';
 import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
@@ -18,7 +19,7 @@ import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { AcceptedResponse, NO_STORE, hookRefusedAnswer } from '../responses.js';
-import { contextOf, publishAuthnEvent } from '../routes.js';
+import { contextOf } from '../context.js';
 import type { RegistrationInput, RegistrationOutput } from '../../hooks.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
@@ -51,8 +52,14 @@ class RejectedForHookedValues extends Error {
 // Its factory reads users.registration.enabled on each resolve; the value may change at runtime or differ per tenant.
 @Policy(RouteOn, async (container: IContainer) => !!(await container.resolve(IdentityRegistrar)))
 export class AuthnRegistrationController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(AuthnThrottle)
+  protected Throttle!: Promise<AuthnThrottle>;
+
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
+
+  @LazyInject(IdentityRegistrar)
+  protected Registrar!: Promise<IdentityRegistrar>;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: unknown;
@@ -62,6 +69,9 @@ export class AuthnRegistrationController extends BaseController {
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Register
@@ -98,11 +108,10 @@ export class AuthnRegistrationController extends BaseController {
     const { login, email, password } = body;
 
     const ctx = contextOf(client, 'request');
-    const throttle = await this.Container.resolve(AuthnThrottle);
-    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
+    const gate = await (await this.Throttle).attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
     if (!gate.allowed) return registerThrottled(gate.retryAfterSeconds);
 
-    const passwords = await this.Container.resolve(PasswordService);
+    const passwords = await this.Passwords;
     const violations = await passwords.check(password, { login, email });
     if (violations.length > 0) return passwordRejected(violations);
 
@@ -110,26 +119,26 @@ export class AuthnRegistrationController extends BaseController {
     try {
       result = await runHookedAction(this.Hooks, 'authn.registration', { login, email, ctx }, (input) => this.registered(passwords, input, { login, email }, password, ctx), { mutable: ['login', 'email'] });
     } catch (err) {
-      return this.refused(client, err);
+      return this.refused(ctx, err);
     }
 
     const created = result.status === 'created';
-    await publishAuthnEvent(this.Container, client, { type: 'identity.register', outcome: created ? 'success' : 'failure', identity: result.id, ...(created ? {} : { reason: 'exists' }) });
+    await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: created ? 'success' : 'failure', identity: result.id, ...(created ? {} : { reason: 'exists' }) });
     return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
   }
 
   /** The answer to a registration that threw; an error that is no refusal is rethrown. */
-  private async refused(client: AuthnClientContext, err: unknown) {
+  private async refused(ctx: AuthnContext, err: unknown) {
     if (err instanceof RejectedForHookedValues) return passwordRejected(err.violations);
     const refusal = hookRefusalOf(err, 'authn.registration');
     if (refusal) {
-      await publishAuthnEvent(this.Container, client, { type: 'identity.register', outcome: 'failure', reason: refusal.reason });
+      await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: refusal.reason });
       return hookRefusedAnswer(refusal.code, 400);
     }
     // Only a new address reaches what the registrar runs inside it, so its refusals answer as a taken one does.
     const nested = nestedRefusalOf(err);
     if (nested) {
-      await publishAuthnEvent(this.Container, client, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
+      await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
       return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
     }
     if (err instanceof InvalidArgument) return new BadRequestResponse({ error: 'invalid_registration', message: 'the registration was refused', ...(err.fieldName ? { field: err.fieldName } : {}) }, { Headers: [NO_STORE] });
@@ -144,6 +153,6 @@ export class AuthnRegistrationController extends BaseController {
       const violations = await passwords.check(password, { login, email });
       if (violations.length > 0) throw new RejectedForHookedValues(violations);
     }
-    return (await this.Container.resolve(IdentityRegistrar)).register({ login, email, password }, ctx);
+    return (await this.Registrar).register({ login, email, password }, ctx);
   }
 }

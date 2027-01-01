@@ -1,6 +1,6 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
+import { AuthnAudit } from '@spinajs/authn';
 import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
@@ -12,6 +12,8 @@ import { OnInvalidInput, byField, unknownField } from '../../validation/answers.
 import { uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
@@ -19,7 +21,6 @@ import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { answerFor, contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
@@ -37,20 +38,23 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
 // The switch builds the caller's principal, so it needs the factory too.
 @MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
-  @Autoinject(PrincipalFactory, { optional: true })
-  protected Principals: PrincipalFactory | undefined;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
-  @Autoinject(RoleSource, { optional: true })
-  protected Roles: RoleSource | undefined;
+  @LazyInject(PrincipalFactory)
+  protected Principals!: Promise<PrincipalFactory>;
+
+  @LazyInject(RoleSource)
+  protected Roles!: Promise<RoleSource>;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Get the active role
@@ -86,10 +90,11 @@ export class AuthnActiveRoleController extends BaseController {
     if (!entry) throw refused('role_not_held', 'the caller does not hold this role');
     // Anything but an explicit false asks for the password.
     if (entry.requirePassword !== false) {
-      const fresh = await freshAuthOrAnswer(this.Container, client, body.password);
+      const fresh = await freshAuthOrAnswer(this._container, client, body.password);
       if ('answer' in fresh) return fresh.answer;
     }
 
+    const ctx = contextOf(client, 'request', session.handle);
     const sessions = this.Sessions;
     let rotated: SessionHandle | undefined;
     let principal: Principal;
@@ -97,14 +102,14 @@ export class AuthnActiveRoleController extends BaseController {
       principal = await runHookedAction(
         this.Hooks,
         'authn.role.switch',
-        { session, role, ctx: contextOf(client, 'request', session.handle) },
+        { session, role, ctx },
         async () => {
           const next = await onLiveSession(() => sessions.rotate(session.handle));
           rotated = next;
           await onLiveSession(() => sessions.set(next, ACTIVE_ROLE_KEY, role));
           const now = await sessions.restore(next.id);
           if (!now) throw unauthenticated('the session has ended');
-          return this.Principals!.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });
+          return (await this.Principals).principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });
         },
         { mutable: [] },
       );
@@ -112,17 +117,16 @@ export class AuthnActiveRoleController extends BaseController {
       const refusal = hookRefusalOf(err, 'authn.role.switch');
       if (!refusal) throw err;
       const { sessionHandle } = session.facts;
-      await publishAuthnEvent(this.Container, client, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+      await (await this.Audit).publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
       return hookRefusedAnswer(refusal.code);
     }
-    return new Ok(await answerFor(this.Container, 'role-switch', principal, { ActiveRole: role }), { Coockies: [authnSessionCookie(this._cfg, rotated!)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('role-switch', principal, { ActiveRole: role }), { Coockies: [authnSessionCookie(this._cfg, rotated!)], Headers: [NO_STORE] });
   }
 
   /** The roles of the session's identity without the current narrowing, so a narrowed session can switch back. */
   protected async held(session: Session): Promise<{ role: string; requirePassword: boolean }[]> {
-    const factory = this.Principals!;
-    const principal = await factory.principalOf(session.identity, session.facts, {});
-    const roles = await this.Roles!.rolesOf(principal);
+    const principal = await (await this.Principals).principalOf(session.identity, session.facts, {});
+    const roles = await (await this.Roles).rolesOf(principal);
     return roles.map((r) => ({ role: r.role, requirePassword: r.requirePassword }));
   }
 }
