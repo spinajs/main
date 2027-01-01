@@ -1,6 +1,6 @@
 # Configuration and boot checks
 
-Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AUTHN_CONFIGURATION_SCHEMA`, and each package that owns a subtree ships a schema for it. The schemas fill the defaults and refuse bad values at boot. `DefaultAuthnService` adds the checks a schema cannot express, and `checkAuthnConfig` reports all of them without throwing.
+Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AUTHN_CONFIGURATION_SCHEMA`, and each package that owns a subtree ships a schema for it. The schemas fill the defaults and refuse bad values at boot. `DefaultAuthnService` adds the checks a schema cannot express, and `checkAuthnConfig` reports them without throwing. The session store is checked by the command `authn:check-config`.
 
 ## How it works
 
@@ -54,8 +54,8 @@ Keys of the other packages. Each is validated by the schema of the package in th
 | `authn.local.reset.ttlSeconds`, `.url`, `.revokeTokens` | `integer`, `string`, `boolean` | `3600`, `''`, `true` | | `authn-local` |
 | `authn.local.invite.ttlSeconds` | `integer` | `900` | ≥ 1 | `authn-local` |
 | `authn.local.expiration.enabled`, `.maxAgeDays` | `boolean`, `number` | `false`, `31` | `maxAgeDays` > 0 | `authn-local` |
-| `authn.session.service` | `string` | unset | | [`authn-session`](../authn-session/README.md) |
-| `authn.session.expiration.service`, `.ttl`, `.maxLifetime` | `string`, `integer`, `integer` | unset, `30`, `480` | minutes, ≥ 1 | `authn-session`; `maxLifetime` also bounds [impersonation](11-impersonation-and-active-role.md) |
+| `authn.session.service` | `string` | `'MemorySessionStore'` | | [`authn-session`](../authn-session/README.md) |
+| `authn.session.expiration.service`, `.ttl`, `.maxLifetime` | `string`, `integer`, `integer` | `'SlidingCappedExpiration'`, `30`, `480` | minutes, ≥ 1 | `authn-session`; `maxLifetime` also bounds [impersonation](11-impersonation-and-active-role.md) |
 | `authn.session.pendingTtlSeconds` | `integer` | `300` | ≥ 1 | `authn-session` |
 | `authn.session.touchThresholdSeconds` | `integer` | `60` | ≥ 0; `0` writes on every restore | `authn-session` |
 | `authn.session.cookie.name` | `string` | `'ssid'` | | `authn-session` |
@@ -112,6 +112,7 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 | `proxy` | warning | Both are set and differ (`true` equals `1`, `"a, b"` equals `["b", "a"]`, `loopback` equals its ranges); with `authn-http`, `authn.http.trustProxy` wins for requests and sockets; without it, only `http.trustProxy` counts |
 | `proxy` | warning, error | Reported by `authn-http`'s command: `RealIp` is registered as a class that does not extend `AuthnRealIp`; an error when `authn.http.trustProxy` is set. Requests and sockets both use that class; a warning too when a `RealIp` registered before the `@spinajs/authn-http` entry loaded was replaced by `AuthnRealIp` and never runs |
 | `cors` | warning | `http.cors` is set with an empty or missing `origins` list |
+| `session` | error | Reported by `authn-http`'s command: the store `authn.session.service` names refuses the configuration, such as `MemorySessionStore` outside development and test |
 
 ## Services and extension points
 
