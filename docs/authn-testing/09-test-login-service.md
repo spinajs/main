@@ -2,7 +2,7 @@
 
 `createTestAuthn` of `@spinajs/authn-testing/core` boots the login service an application runs: the `AuthnService` of `@spinajs/authn` with its MFA policy, linking rules, hooks runner and audit, and the session issuer of `@spinajs/authn-session`. Your test brings the identities, the login strategies and the MFA steps. Use it when a test needs the whole login, or to run the [behaviour rules](04-behaviour-runner.md) on a strategy or store of your own.
 
-It is an entry of its own because it loads `@spinajs/authn`, which registers its services in DI. The root entry of the package registers nothing.
+It is an entry of its own because it loads `@spinajs/authn`, which registers its services in DI. The root entry of the package registers no authn service.
 
 ## How it works
 

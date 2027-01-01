@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts';
 import type { ProbeBody } from '../harness/http.js';
 import type { CookieJar } from '../helpers/cookies.js';
-import { ALICE, BOB, NEW_PW, WRONG, auth, expectSuccess, factsAal1, in4xx, probe, pw, routes, seedUser, send, sessionJar } from './steps.js';
+import { ALICE, BOB, NEW_PW, WRONG, auth, expectSuccess, factsAal1, in4xx, probe, pw, routes, seedUser, send, sessionJar, throttleParams } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, HarnessWith } from './types.js';
 
@@ -16,7 +15,7 @@ const tokenCount = (body: unknown): number => {
   return list.length;
 };
 
-const REAUTH_FREE = DEFAULT_THROTTLE_PARAMS.reauth.account!.free;
+const REAUTH_FREE = throttleParams().reauth.account!.free;
 const FRESH_AUTH = { authn: { freshAuth: { maxAgeSeconds: 300 } } };
 
 type OidcHarness = HarnessWith<'oidc' | 'http'>;

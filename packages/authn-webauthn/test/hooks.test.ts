@@ -61,7 +61,7 @@ describe('WebAuthnPasskeyService action hooks', function () {
   it('the registration hook sees the verified credential id and runs before and after once', async () => {
     const r = await register();
     assert.ok(r.ok);
-    const calls = hook.calls.filter((c) => c.action === 'authn.passkey.register');
+    const calls = hook.callsOf('authn.passkey.register');
     assert.deepStrictEqual(
       calls.map((c) => c.phase),
       ['before', 'after'],

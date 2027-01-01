@@ -96,7 +96,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 
 | Member | Effect |
 | --- | --- |
-| `calls` | Every phase seen so far, in order |
+| `calls`, `callsOf(action)` | Every phase seen so far, in order; those of one action |
 | `refuse(pattern, code)` | Matching actions are refused with `code` |
 | `fail(pattern)` | The `before` hook throws something other than a refusal; the action answers as for `ActionHookFailed` |
 | `mutate(pattern, patch)` | Assigns `patch` onto the `before` input; a function gets a copy of the input and returns the keys to assign |
