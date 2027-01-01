@@ -67,7 +67,7 @@ export default {
     tokens = await boot.resolve(DbTokenService);
     const created = await tokens.create(owner, { name: 'bench', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, context());
     if (!created.ok) {
-      throw new Error(`token not minted: ${created.code}`);
+      throw new Error(`token not minted: ${created.reason}`);
     }
     plaintext = created.plaintext;
   },
