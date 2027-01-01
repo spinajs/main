@@ -198,7 +198,7 @@ A list route answers its rows as a plain JSON array and its paging data in respo
 | --- | --- | --- |
 | `X-Total-Count` | `total`: the rows the list matches before paging | only when `total` is given |
 | `Content-Range` | `items <first>-<last>/<total>`, counted from 0, such as `items 50-99/1234`. A page without rows, past the end or of an empty list: `items */1234`, `items */0` | not sent |
-| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1; only `next` when they are longer than 2048 characters together. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing on the last page |
+| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1; only `next` when they are longer than 2048 characters together. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing when the route passes `next: null`. A route that passes a cursor for every full page links a last page that is exactly full to an empty one |
 | `Vary` | `Accept` joins the fields already there | the same |
 
 ```ts sample
@@ -258,6 +258,7 @@ Vary: Accept
 - **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
 - **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
 - **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
+- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). Without `@Paged()` the route is recorded as one that answers a plain array.
 
 ## Exports through `Accept`
 
@@ -382,7 +383,7 @@ export class UsersController extends BaseController {
 How the compiler reads a route:
 
 - **The reply.** Only the `Page` and `CursorPage` declared in `@spinajs/http` count, after the wrappers (`Promise`, `Ok`, ...) are unwrapped. The compiler matches the declaration the type was instantiated from, so an alias of your own (`type UserPage = Page<UserDto>`), an interface that extends one (`interface FacetedPage<T> extends Page<T> { facets: string[] }`), `Readonly<Page<T>>` and `Page<T> & { facets: string[] }` count too, and the item type is read from `items`. A type of the same shape or name declared anywhere else, such as `teams`' `Paged<T>` or `scheduler`'s `Page<T>`, is not marked, so a reply that happens to have `items` and `total` is never taken for a page.
-- **A union reply is not marked.** `Promise<Ok<Page<UserDto>> | NotFound>` describes several answers, and one reply schema cannot. The build warns with `HTTP007` (repeated by `spinajs doctor`) instead of staying silent, at each controller that serves the route: an abstract base that declares it gets no warning of its own. Return the page type itself and answer the other cases by throwing (`ResourceNotFound` becomes a 404). An optional page, `Promise<Page<UserDto> | undefined>`, is one answer and is marked; `Promise<Ok<Page<UserDto>> | undefined>` is not, because its reply schema is not derived through the wrapper.
+- **A union reply is not marked.** `Promise<Ok<Page<UserDto>> | NotFound>` describes several answers, and one reply schema cannot. The build warns with `HTTP007` (repeated by `spinajs doctor`) instead of staying silent, at each controller that serves the route: an abstract base that declares it gets no warning of its own. Return the page type itself and answer the other cases by throwing (`ResourceNotFound` becomes a 404). An optional page, `Promise<Page<UserDto> | undefined>`, is one answer and is marked; `Promise<Ok<Page<UserDto>> | undefined>` is not, because its reply schema is not derived through the wrapper. `ExportResponse` does not count as an answer: `PagedOk<OrderRow[]> | ExportResponse` is read as `PagedOk<OrderRow[]>`.
 - **The page parameter.** `page` for `Page<T>`, then `cursor` and `after` for `CursorPage<T>`, looked up among the route's query arguments: a `@Query()` value argument of that name, or a property of a `@Query()` JSON object or of `@QueryField()`. The first hit is recorded.
 - **The page size.** `pageSize`, then `perPage` and `limit`, looked up the same way.
 - **The first page.** `page` counts from 1. When its schema starts at 0, it counts from 0: `minimum: 0` (a JSDoc `@minimum 0` on the property, or an explicit `@Query({ type: 'integer', minimum: 0 })`), or `exclusiveMinimum: -1`, which counts as the integer above it. A `$ref` on the page property is followed to the schema it names.

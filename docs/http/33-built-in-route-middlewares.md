@@ -177,7 +177,7 @@ For one answer only, put the exported `NO_STORE` header (`{ Name: 'Cache-Control
 | `@Paged()`, or `by: 'offset'` | `X-Total-Count`, `Content-Range`, `Link` |
 | `@Paged({ by: 'cursor' })` | `Link` |
 
-It mounts `PagedMiddleware`, which `@spinajs/http-swagger` asks for its [documentation](14-route-middlewares.md#in-api-documents). The compiler does not record `@Paged`, so the manifest and the document `@spinajs/openapi` generates from it do not show these headers.
+It mounts `PagedMiddleware`, which `@spinajs/http-swagger` asks for its [documentation](14-route-middlewares.md#in-api-documents). The compiler marks the route as a list with [paging headers](../manifest/07-recorded-facts.md#route-pagination) in the manifest. The document `@spinajs/openapi` generates from the manifest does not show the headers.
 
 ```ts sample
 import { BaseController, BasePath, Get, offsetLinks, Paged, PagedOk } from '@spinajs/http';

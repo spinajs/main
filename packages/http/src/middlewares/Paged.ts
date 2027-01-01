@@ -17,7 +17,7 @@ export class PagedMiddleware extends RouteMiddleware {
 
   public override documentation(): IRouteMiddlewareDoc {
     if (this.by === 'cursor') {
-      return { headers: { Link: { description: 'RFC 8288 link to the next page, rel="next"; absent on the last page', type: 'string' } } };
+      return { headers: { Link: { description: 'RFC 8288 link to the next page, rel="next", which can be empty; absent when no page follows', type: 'string' } } };
     }
     return {
       headers: {
