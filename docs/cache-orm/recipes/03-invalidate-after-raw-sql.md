@@ -97,7 +97,7 @@ See [Writes the ORM cannot see](../02-invalidation.md#writes-the-orm-cannot-see)
 
 ## Variations
 
-- **Several processes.** The calls reach every process the cache's tag bus reaches. The default bus, `DbTagBus`, reaches every process that reads the `cache_tag_log` table of the model's connection; see [The tag log](../03-tag-log.md).
+- **Several processes.** The calls reach every process the transport of the message bus reaches. The default here, `DbMessageTransport`, reaches every process that reads the `cache_tag_log` table of the model's connection; see [The tag log](../03-tag-log.md).
 - **Your own tags.** When a raw job changes something you cached under your own `.cache({ tags })`, bump those tags with `cache().invalidate([...])` of `@spinajs/cache`. It applies at once, so call it after the commit.
 
 ## Pitfalls

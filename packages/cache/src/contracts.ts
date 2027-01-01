@@ -86,12 +86,6 @@ export interface CacheEntry {
   readonly swrMs: number;
 }
 
-export interface TagBump {
-  readonly tag: string;
-  /** The stamp of the bump (stampBumps); stores do not compare it. */
-  readonly version: string;
-}
-
 export interface CacheStoreReadOptions {
   readonly consistency?: CacheConsistency;
 }
@@ -133,7 +127,7 @@ export abstract class CacheStore {
   abstract versions(tags: readonly string[]): Promise<readonly string[]>;
 
   /** Every version of these tags read before is no longer valid; applying a bump twice only costs a miss. */
-  abstract bump(bumps: readonly TagBump[]): Promise<void>;
+  abstract bump(tags: readonly string[]): Promise<void>;
 
   /** Called once, right after the store is created for a cache. */
   public async configure(_settings: CacheSettings, _container: IContainer): Promise<void> {}

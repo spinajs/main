@@ -98,7 +98,7 @@ export type CredentialChange = {
  */
 export declare abstract class CredentialChangeBus {
     abstract publish(change: CredentialChange): Promise<void>;
-    /** Returns the unsubscribe function. */
+    /** Returns the unsubscribe function. `listener` may be called more than once for one change. */
     abstract subscribe(listener: (change: CredentialChange) => void): () => void;
 }
 ```

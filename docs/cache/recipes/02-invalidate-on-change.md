@@ -95,8 +95,8 @@ sequenceDiagram
 ```
 
 - `invalidate(tags)` bumps the tags in every configured cache of the process, also one this process has not used yet, so `cache('reports').invalidate(...)` and `cache().invalidate(...)` do the same.
-- It publishes the bumps on the tag bus. The default bus reaches this process only; see [Invalidate cached values across worker threads](05-invalidate-across-worker-threads.md).
-- An invalidation never throws. A store that refuses a bump is logged with `op: 'bump'`. This process then neither reads nor writes that store until the bump was sent to it, so its calls are misses meanwhile; see [Failures](../README.md#failures).
+- It publishes the tags on the message bus. Without a transport package they reach this process only; see [The message bus](../01-bus-and-tiers.md#the-message-bus).
+- An invalidation never throws. A store that refuses a bump is logged with `op: 'bump'`. This process then neither reads nor writes that store until the bump was sent to it, so its calls are misses meanwhile; see [When a store fails](../01-bus-and-tiers.md#when-a-store-fails).
 - A store may lose a version (the memory store forgets one `cache.maxTtl` after its last use). The tag then gets a new version, and an entry holding the lost one is a miss, never a stale hit.
 
 See [Tags and versions](../README.md#tags-and-versions) for the full rules.

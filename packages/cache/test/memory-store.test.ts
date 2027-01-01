@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import 'mocha';
 import { ManualClock } from '@spinajs/util';
 import { MemoryCacheStore } from '../src/index.js';
-import type { CacheEntry, CacheSettings, TagBump } from '../src/index.js';
+import type { CacheEntry, CacheSettings } from '../src/index.js';
 
 const HOUR = 3_600_000;
 
@@ -21,8 +21,6 @@ function setup(options: { maxEntries?: number; maxBytes?: number; maxTtlMs?: num
   return { clock, store, entry };
 }
 
-const bump = (...tags: string[]): TagBump[] => tags.map((tag) => ({ tag, version: `stamp.${tag}` }));
-
 describe('MemoryCacheStore', () => {
   it('reads an entry as valid while none of its tags was bumped', async () => {
     const { store, entry } = setup();
@@ -37,7 +35,7 @@ describe('MemoryCacheStore', () => {
     const { store, entry } = setup();
     await store.set('k', entry(['a', 'b']));
     await store.set('j', entry(['c']));
-    await store.bump(bump('b'));
+    await store.bump(['b']);
     expect((await store.get('k'))?.valid).to.eq(false);
     expect(await store.get('k')).to.eq(undefined);
     expect((await store.get('j'))?.valid).to.eq(true);
@@ -46,11 +44,11 @@ describe('MemoryCacheStore', () => {
   it('keeps a value computed before a bump invalid, also when the bump is applied again', async () => {
     const { store, entry } = setup();
     const before = entry(['a']);
-    await store.bump(bump('a'));
+    await store.bump(['a']);
     await store.set('k', before);
     expect((await store.get('k'))?.valid).to.eq(false);
     const between = entry(['a']);
-    await store.bump(bump('a'));
+    await store.bump(['a']);
     await store.set('j', between);
     expect((await store.get('j'))?.valid).to.eq(false);
     await store.set('i', entry(['a']));
@@ -61,7 +59,7 @@ describe('MemoryCacheStore', () => {
     const { store } = setup();
     const seen = new Set<string>(store.versionsNow(['a']));
     for (let i = 0; i < 5; i += 1) {
-      await store.bump(bump('a'));
+      await store.bump(['a']);
       const [version] = store.versionsNow(['a']);
       expect(seen.has(version)).to.eq(false);
       seen.add(version);
@@ -119,26 +117,36 @@ describe('MemoryCacheStore', () => {
     expect(store.versionsNow(['a'])).to.not.deep.eq(kept.versions);
   });
 
+  // Fails when the oldest version is pushed out instead of the one not used for longest.
+  it('pushes out the version of the tag it was not asked for longest', async () => {
+    const { store, entry } = setup({ maxTags: 2 });
+    await store.set('used', entry(['a']));
+    await store.set('unused', entry(['b']));
+    store.versionsNow(['a']);
+    store.versionsNow(['c']);
+    expect([(await store.get('used'))?.valid, (await store.get('unused'))?.valid]).to.deep.eq([true, false]);
+  });
+
   // Fails when a bump leaves a version for a tag no entry has: enough of them push out the version of an entry.
   it('keeps an entry while many tags are bumped that no entry has', async () => {
     const { store, entry } = setup({ maxEntries: 10 });
     await store.set('k', entry(['any:price']));
-    for (let i = 0; i < 41; i += 1) await store.bump(bump(`row:order:${i}`));
+    for (let i = 0; i < 41; i += 1) await store.bump([`row:order:${i}`]);
     expect((await store.get('k'))?.valid).to.eq(true);
   });
 
   it('forgets a version maxTtl after it was last handed out, and never answers it again', async () => {
     const { store, clock } = setup({ maxTtlMs: 1000 });
-    await store.bump(bump('a'));
+    await store.bump(['a']);
     const [bumped] = store.versionsNow(['a']);
     clock.advance(999);
     store.versionsNow(['a']);
     clock.advance(500);
     // Counted from the bump, 'a' would be gone by now; it was handed out 500 ms ago.
-    await store.bump(bump('b'));
+    await store.bump(['b']);
     expect(store.versionsNow(['a'])).to.deep.eq([bumped]);
     clock.advance(1000);
-    await store.bump(bump('b'));
+    await store.bump(['b']);
     expect(store.versionsNow(['a'])).to.not.deep.eq([bumped]);
   });
 
@@ -164,7 +172,7 @@ describe('MemoryCacheStore', () => {
   // Fails for a clear that keeps the version map (the old entry is valid again when written back) or leaves the epoch.
   it('drops every entry on clearLocal, and an entry built on versions read before stays invalid', async () => {
     const { store, entry } = setup();
-    await store.bump(bump('a'));
+    await store.bump(['a']);
     const before = entry(['a', 'never']);
     await store.set('k', before);
     const epoch = store.epoch;

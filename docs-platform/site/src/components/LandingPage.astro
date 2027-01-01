@@ -1,5 +1,6 @@
 ---
 /** Tooling and Examples: the text above the first H2 is the hero, each H2 is a band. Their cards come from `remark-feature-cards.ts`. */
+import { splitHeadline, twoTone } from '../content/headline.ts';
 import { splitLead } from '../content/lead.ts';
 import { splitSections } from '../content/sections.ts';
 import { TAB_LABELS } from '../navigation/tabs.ts';
@@ -14,33 +15,45 @@ interface Props {
 
 const { entry, headings } = Astro.locals.starlightRoute;
 const { intro, sections } = splitSections(Astro.props.html);
-const { lead, rest } = splitLead(intro);
+const { headline, rest: text } = splitHeadline(intro);
+const { lead, rest } = splitLead(text);
+const isTooling = entry.id === 'tooling';
+const inline = (html: string): string => html.trim().replace(/^<p>|<\/p>$/g, '');
 const titles = headings.filter(({ depth }) => depth === 2);
 const bands = sections.map((section, index) => {
-  const parts = new Map<string, number>();
-  for (const [, part = ''] of section.matchAll(/ data-filter="([^"]*)"/g)) parts.set(part, (parts.get(part) ?? 0) + 1);
-  return { title: titles[index], body: section.slice(section.indexOf('</div>') + '</div>'.length), parts: [...parts].map(([value, count]) => ({ value, label: value, count })) };
+  const parts = new Set([...section.matchAll(/ data-filter="([^"]*)"/g)].map(([, part = '']) => part));
+  const { headline, rest: body } = splitHeadline(section.slice(section.indexOf('</div>') + '</div>'.length));
+  const { lead, rest } = headline ? { lead: '', rest: body } : splitLead(body);
+  // A lead that ends with a link, and no full stop after it: the link stands at the right.
+  const [, text = inline(lead), link] = /^(.*[.?!])\s*(<a [^>]*>(?:(?!<\/a>).)*<\/a>)$/s.exec(inline(lead)) ?? [];
+  return { title: titles[index], headline, lead: text, link, body: rest, parts: [...parts].map((value) => ({ value, label: value })) };
 });
 ---
 
-<Hero title={entry.data.title} art={entry.id === 'tooling' ? 'band' : undefined}>
-  <Fragment slot="lead" set:html={lead.trim().replace(/^<p>|<\/p>$/g, '')} />
+<Hero label={headline && entry.data.title} {...twoTone(headline ?? entry.data.title)} art={isTooling ? 'band' : undefined}>
+  <Fragment slot="lead" set:html={inline(lead)} />
   {rest.trim() && <div class="more" set:html={rest} />}
-  <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
-    {
-      titles.map(({ slug, text }) => (
-        <li>
-          <Chip href={`#${slug}`}>{text}</Chip>
-        </li>
-      ))
-    }
-  </ul>
+  {
+    isTooling && (
+      <ul class="dp-chips not-content" role="list" data-pagefind-ignore>
+        {titles.map(({ slug, text }) => (
+          <li>
+            <Chip href={`#${slug}`}>{text}</Chip>
+          </li>
+        ))}
+      </ul>
+    )
+  }
 </Hero>
 {
-  bands.map(({ title, body, parts }, index) => (
-    <Section id={title?.slug} title={title?.text ?? ''} surface={index % 2 === 0}>
-      {parts.length > 0 && <FilterRow param="part" unit={TAB_LABELS.examples.toLowerCase()} options={parts} count={parts.reduce((sum, { count }) => sum + count, 0)} />}
-      <div class="body" set:html={body} />
+  bands.map(({ title, headline: bandHeadline, lead: bandLead, link, body, parts }, index) => (
+    <Section id={title?.slug} label={bandHeadline && title?.text} {...twoTone(bandHeadline ?? title?.text ?? '')} surface={index % 2 === 0} small={!bandHeadline}>
+      <Fragment slot="lead" set:html={bandLead} />
+      <Fragment slot="aside">
+        {link && <Fragment set:html={link.replace('<a ', '<a class="dp-card__action" ')} />}
+        {parts.length > 0 && <FilterRow param="part" unit={TAB_LABELS.examples.toLowerCase()} options={parts} />}
+      </Fragment>
+      {body.trim() && <div class="body" set:html={body} />}
     </Section>
   ))
 }

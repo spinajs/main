@@ -5,10 +5,11 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Perf, PerfSink } from '@spinajs/log-common';
 import type { IPerfMetric } from '@spinajs/log-common';
+import { InProcessTransport, MessageTransport } from '@spinajs/message-bus';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
-import { CacheScope, CacheStore, MemoryCacheStore, TagBus, cache } from '../src/index.js';
-import type { CacheReadOptions, CacheStoreRead, TagBump } from '../src/index.js';
+import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
+import type { CacheEntry, CacheReadOptions, CacheStoreRead } from '../src/index.js';
 
 const seen: IPerfMetric[] = [];
 
@@ -31,9 +32,24 @@ class DownStore extends MemoryCacheStore {
     throw new Error('store down');
   }
 
-  public override async bump(bumps: readonly TagBump[]): Promise<void> {
+  public override async bump(tags: readonly string[]): Promise<void> {
     DownStore.bumps += 1;
-    await super.bump(bumps);
+    await super.bump(tags);
+  }
+}
+
+@NewInstance()
+@Injectable(CacheStore)
+class GarbledStore extends MemoryCacheStore {
+  public static deletes = 0;
+
+  public override async set(key: string, entry: CacheEntry): Promise<void> {
+    await super.set(key, { ...entry, value: new Uint8Array([1, 2, 3]) });
+  }
+
+  public override async delete(key: string): Promise<void> {
+    GarbledStore.deletes += 1;
+    await super.delete(key);
   }
 }
 
@@ -52,13 +68,9 @@ class OffScope extends CacheScope {
   }
 }
 
-class DeadBus extends TagBus {
-  public async publish(): Promise<void> {
-    throw new Error('bus down');
-  }
-
-  public subscribe(): () => void {
-    return () => undefined;
+class DeadTransport extends InProcessTransport {
+  public override async send(): Promise<void> {
+    throw new Error('wire down');
   }
 }
 
@@ -134,13 +146,12 @@ describe('cache metrics', () => {
     expect(counters('cache.error')).to.deep.eq([{ cache: 'down', layer: 'app', op: 'set', value: 1 }]);
   });
 
-  // Fails when a bump goes through the breaker: an open breaker would leave entries valid that must not be. The
-  // in-process bus may deliver the bump back before invalidate() resolves, which applies it a second time.
+  // Fails when a bump goes through the breaker: an open breaker would leave entries valid that must not be.
   it('still bumps a store whose breaker is open', async () => {
     for (let i = 0; i < 2; i += 1) await cache('down').get('k');
     DownStore.bumps = 0;
     await cache().invalidate(['any:t']);
-    expect(DownStore.bumps).to.be.at.least(1);
+    expect(DownStore.bumps).to.eq(1);
   });
 
   // Fails when a caller's string becomes a label: a cache name the configuration does not list, or a layer outside the three.
@@ -161,6 +172,18 @@ describe('cache metrics', () => {
     expect(counters('cache.error')).to.deep.include({ cache: 'closed', layer: 'app', op: 'open', value: 1 });
   });
 
+  // Fails when bytes that cannot be decoded reach the caller as an error, are not counted, or stay in the store.
+  it('reads bytes it cannot decode as a miss, counts them with op decode, and deletes the entry', async () => {
+    await app.dispose();
+    await boot({ cache: { ...CONFIG.cache, caches: { garbled: { store: GarbledStore.name } } } });
+    GarbledStore.deletes = 0;
+    await cache('garbled').set('k', 1, { ttl: '1m' });
+    expect([await cache('garbled').get('k'), GarbledStore.deletes]).to.deep.eq([undefined, 1]);
+    // The second read finds nothing, so it has nothing to count or delete.
+    expect([await cache('garbled').get('k'), GarbledStore.deletes]).to.deep.eq([undefined, 1]);
+    expect(counters('cache.error')).to.deep.eq([{ cache: 'garbled', layer: 'app', op: 'decode', value: 1 }]);
+  });
+
   // Fails when the lower tier of a tiered cache counts its failures or skips under other names or labels.
   it('counts the lower tier of a tiered cache with tier lower', async () => {
     await app.dispose();
@@ -175,10 +198,10 @@ describe('cache metrics', () => {
 
   it('counts a failed publish and keeps the local invalidation', async () => {
     await app.dispose();
-    await boot({ cache: { ...CONFIG.cache, bus: DeadBus.name } }, (container) => container.register(DeadBus).as(TagBus));
+    await boot(CONFIG, (container) => container.register(DeadTransport).as(MessageTransport));
     await cache().set('k', 1, { ttl: '1m', tags: ['any:t'] });
     await cache().invalidate(['any:t']);
     expect(await cache().get('k')).to.eq(undefined);
-    expect(counters('cache.error')).to.deep.eq([{ op: 'publish', value: 1 }]);
+    expect([counters('cache.error'), counters('messageBus.publishFailed')]).to.deep.eq([[], [{ value: 1 }]]);
   });
 });

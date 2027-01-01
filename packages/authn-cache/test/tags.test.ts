@@ -12,15 +12,16 @@ const CHANGES: readonly CredentialChange[] = [
   { kind: 'identity', identity: ALICE },
   { kind: 'identity', identity: { type: 'service', id: 'billing:eu:1' } },
   { kind: 'identity', identity: { type: 'odd:type%', id: 'x' } },
+  { kind: 'all' },
 ];
 
-describe('credential changes on the tag bus', () => {
+describe('credential changes on the message bus', () => {
   it("puts authn's own cache tag of a change under authn:", () => {
     expect(credentialBusTags({ kind: 'token', id: 't-1' })).to.deep.eq([`authn:${credentialTag('token', 't-1')}`]);
     expect(credentialBusTags({ kind: 'key', id: 'k-1' })).to.deep.eq(['authn:key:k-1']);
     expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq([`authn:${identityTag(ALICE)}`]);
     expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq(['authn:identity:user:alice']);
-    expect(credentialBusTags({ kind: 'all' })).to.deep.eq([]);
+    expect(credentialBusTags({ kind: 'all' })).to.deep.eq(['authn:all']);
   });
 
   it('reads every change back from its tag', () => {
@@ -31,7 +32,7 @@ describe('credential changes on the tag bus', () => {
   });
 
   it('reads nothing from any other tag', () => {
-    for (const other of ['authn:', 'authn:token:', 'authn:key', 'authn:session:s-1', 'authn:all', 'authn:all:x', 'authn:identity:nocolon', 'authn:identity::x', 'authn:identity:user:', 'authz:fs:change:x', 'authz:token:t-1', 'cache:key:k-1', 'any:invoice', 'xauthn:token:t-1']) {
+    for (const other of ['authn:', 'authn:token:', 'authn:key', 'authn:session:s-1', 'authn:all:x', 'authn:identity:nocolon', 'authn:identity::x', 'authn:identity:user:', 'authz:fs:change:x', 'authz:token:t-1', 'cache:key:k-1', 'any:invoice', 'xauthn:token:t-1']) {
       expect(readCredentialBusTag(other), other).to.eq(undefined);
     }
   });

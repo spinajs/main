@@ -32,8 +32,9 @@ Take the smallest boot that reaches the code:
 ## Rules
 
 - Always `await app.dispose()` in `afterEach`; `useTestApp` does it. One root app at a time.
-- Never call `DI.clearCache()` between tests: it removes what packages register on import, and nothing registers it
-  again.
+- Never call `DI.clear()` or `DI.clearRegistry()` between tests: they remove what packages register on import, and
+  nothing registers it again. `DI.clearCache()` keeps the registrations but drops the services without disposing them,
+  so their timers and connections stay open.
 - Import a package that registers itself at the top of the file. An import inside `register` is undone by `dispose()`.
 - `config` replaces configuration files and goes through JSON. For functions, classes or dates pass `configuration`.
 - `dispose()` does not undo `process.env`, timers, patched prototypes, files or listeners on `process`. Restore them,

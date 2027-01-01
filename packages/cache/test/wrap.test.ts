@@ -5,6 +5,7 @@ import { Injectable, NewInstance } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { CacheScope, CacheStore, MemoryCacheStore, cache } from '../src/index.js';
+import type { CacheEntry, CacheStoreRead } from '../src/index.js';
 import { gate } from './support/gate.js';
 import type { Gate } from './support/gate.js';
 
@@ -16,6 +17,22 @@ class NoVersionsStore extends MemoryCacheStore {
   }
 }
 
+/** Never drops an entry by its age, which the store of an application may do. */
+@NewInstance()
+@Injectable(CacheStore)
+class KeepingStore extends MemoryCacheStore {
+  private readonly kept = new Map<string, CacheEntry>();
+
+  public async get(key: string): Promise<CacheStoreRead | undefined> {
+    const entry = this.kept.get(key);
+    return entry === undefined ? undefined : { entry, valid: true };
+  }
+
+  public async set(key: string, entry: CacheEntry): Promise<void> {
+    this.kept.set(key, entry);
+  }
+}
+
 class TenantScope extends CacheScope {
   public static current: string[] = [];
   public segments(): readonly string[] {
@@ -23,7 +40,7 @@ class TenantScope extends CacheScope {
   }
 }
 
-const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, noversions: { store: NoVersionsStore.name } } } };
+const CONFIG = { cache: { ttlJitter: 0, maxTtl: '10m', caches: { default: {}, noversions: { store: NoVersionsStore.name }, keeping: { store: KeepingStore.name } } } };
 const STALE = { ttl: '1m', swr: '1m', tags: ['any:t'] };
 const TAGGED = { ttl: '1m', tags: ['any:t'] };
 
@@ -176,6 +193,21 @@ describe('cache().wrap', () => {
     await cache().wrap('k', STALE, async () => 'old');
     clock.tick(120_000);
     expect(await cache().wrap('k', STALE, async () => 'new')).to.eq('new');
+  });
+
+  it('ends the swr window at cache.maxTtl, whatever the store keeps', async () => {
+    const long = { ttl: '1m', swr: '1h' };
+    await cache('keeping').wrap('k', long, async () => 'old');
+    clock.tick(600_000);
+    expect(await cache('keeping').wrap('k', long, async () => 'new')).to.eq('new');
+  });
+
+  it('answers a miss from get() once the ttl has passed, also inside the swr window', async () => {
+    await cache().set('k', 'old', STALE);
+    clock.tick(59_999);
+    expect(await cache().get('k')).to.eq('old');
+    clock.tick(1);
+    expect(await cache().get('k')).to.eq(undefined);
   });
 
   // Fails when a stale hit is decided by age alone: the invalidated value would be served while a refresh runs.
