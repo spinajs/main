@@ -23,7 +23,7 @@ export function activeSessionOf(client: AuthnClientContext, message = 'this rout
 /** Only a session principal carries its hashed session handle; a per-request credential (token, JWT, key, signature) never does. */
 export const isSessionPrincipal = (principal: Principal): boolean => typeof principal.authn?.sessionHandle === 'string' && principal.authn.sessionHandle !== '';
 
-/** Passes when an authn principal exists; a pending (pre-MFA) session yields none and fails (D25, SR-07). */
+/** Passes when an authn principal exists; a pending (pre-MFA) session yields none and fails. */
 export class Authenticated extends BasePolicy {
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     authenticatedPrincipal(clientOf(req));
