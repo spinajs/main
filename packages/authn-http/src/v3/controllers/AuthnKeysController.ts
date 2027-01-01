@@ -81,7 +81,8 @@ export class AuthnKeysController extends BaseController {
    * or `invalid_proof` (also a used, expired or foreign challenge), `invalid_field` for another unknown field; 409
    * `key_taken` when the kid or the key is registered already; 403 `fresh_auth_required` for a stale session without
    * the password, `fresh_mfa_required` under authn.freshAuth.requireMfa; a wrong or throttled password, or one that is
-   * no string, the login failure body without Retry-After. The body is checked before fresh auth, so a malformed one costs no re-authentication.
+   * no string, the login failure body without Retry-After. The body is checked before fresh auth, so a
+   * malformed one costs no re-authentication.
    * @returns {AuthnKeyEntry} The registered key
    * @response 400 {AuthnError} invalid_key, invalid_kid, invalid_name, invalid_expiry, invalid_scope or invalid_proof
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
