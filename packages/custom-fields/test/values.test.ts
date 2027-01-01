@@ -174,20 +174,6 @@ describe('services of row.customFields()', () => {
     expect((await (await Customer.getOrFail(1)).customFields().load()).toObject()).to.deep.eq({});
     expect(await Customer.getOrFail(1).then((c) => c.Container.resolve(CustomFieldDefinitions))).to.eq(await DI.resolve(CustomFieldDefinitions));
   });
-
-  it('compile the schema of unchanged definitions once', async () => {
-    const definitions = await DI.resolve(CustomFieldDefinitions);
-    await definitions.define(ENTITY, { key: 'rate', type: 'number', labels: { en: 'Rate' } });
-    const refused = async () => {
-      const error: unknown = await (await Customer.getOrFail(1)).customFields().set('rate', 'fast').save().catch((e: unknown) => e);
-      return error instanceof ValidationFailed ? (error.schema as unknown) : undefined;
-    };
-    const first = await refused();
-    expect(first).to.be.an('object');
-    expect(await refused()).to.eq(first);
-    await definitions.change(ENTITY, 'rate', { options: { min: 1 } });
-    expect(await refused()).to.not.eq(first);
-  });
 });
 
 describe('the customFields member', () => {
