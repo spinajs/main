@@ -242,6 +242,9 @@ or insert them one at a time.
   `extractModelDescriptor()` returns `null` for it and `new Sub()` throws a `TypeError`. The static methods it
   inherits are bound to the parent: `Sub.where(...)` queries the parent's table and returns **parent**
   instances. Give every concrete subclass its own `@Model()`.
+- A subclass with a decorator but without its own `@Model()` has a descriptor, yet no query may carry it: `createQuery(Sub, ...)`, the
+  instance methods `insert()`, `insertOrUpdate()`, `update()`, `archive()`, `save()`, `fresh()` and `refresh()`, and a relation that
+  uses it as the junction model throw `OrmException`. Its static methods run as the parent, as above, and so does `destroy()` of an instance.
 
 ### Recognising a model class
 

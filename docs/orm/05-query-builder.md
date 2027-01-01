@@ -57,7 +57,7 @@ sequenceDiagram
 | `Model.all(page?, perPage?)` | `select('*')`, plus `take(perPage).skip(page * perPage)` when `page >= 0` and `perPage > 0` | yes | model instances |
 | `Model.update(data)` | `UpdateQueryBuilder` with `update(data)`; a model instance as `data` throws `OrmException` | yes | driver result |
 | `Model.destroy(pks?)` | `DeleteQueryBuilder` filtered by `whereAnyPk()`; an `UpdateQueryBuilder` setting `DeletedAt` for a `@SoftDelete` model. Without `pks`, the same builder with `requireWhere()` and no condition | yes | driver result |
-| `createQuery(Model, BuilderClass, injectModel = true)` | any `QueryBuilder` subclass; returns `{ query, description, model, container }` | when `injectModel` is `true` | depends on the builder |
+| `createQuery(Model, BuilderClass, injectModel = true)` | any `QueryBuilder` subclass; returns `{ query, description, model, container }`. With `injectModel`, a class without its own `@Model()` throws `OrmException` | when `injectModel` is `true` | depends on the builder |
 | `driver.select<T>()` | `SelectQueryBuilder<T>` | no | raw rows typed `T` |
 | `driver.insert()` | `InsertQueryBuilder` | no | driver result |
 | `driver.update<T>()` | `UpdateQueryBuilder<T>` | no | driver result |
