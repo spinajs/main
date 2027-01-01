@@ -104,7 +104,7 @@ describe('@spinajs/principal', () => {
       const values: { [K in keyof Ceiling]-?: Ceiling[K][] } = {
         roles: [['b'], ['a', 'b'], undefined],
         permissions: [['x:write'], undefined],
-        resources: [[resource.type], [resource.id], [{ type: 'f' }], undefined],
+        resources: [...Object.values(resource).map((r) => [r]), [{ type: 'f' }], undefined],
         expiresAt: [new Date(1001), undefined],
         reason: ['link_invalid', undefined],
       };
