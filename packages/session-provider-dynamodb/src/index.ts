@@ -316,7 +316,7 @@ export class DynamoDbSessionProvider extends SessionProvider {
 
   /**
    * DynamoDB's TTL ignores a value more than five years in the past, so an item that ended at the epoch would never be
-   * deleted; an Expiration that is not after now (an invalid one included) is written as now, which still reads as passed.
+   * deleted; an Expiration that is not after now is written as now, which still reads as passed.
    */
   private expirationTtl(at: DateTime): string {
     const now = DateTime.now();
