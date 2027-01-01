@@ -196,7 +196,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(await DI.resolve(MfaEnrolmentService)).to.be.instanceOf(laneTotpServiceClass());
     });
 
-    it('GET /user/mfa reports each configured step and whether the caller is enrolled, with no-store (LEDGER two-factor-self-service 1-3)', async () => {
+    it('GET /user/mfa reports each configured step and whether the caller is enrolled, with no-store', async () => {
       const c = await login(await user());
       const none = await c.status();
       expect(none.status).to.eq(200);
@@ -208,7 +208,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect((await c.status()).body).to.deep.eq({ steps: [{ name: 'totp', enrolled: true }] });
     });
 
-    it('begin answers the provisioning URI once with no-store; a second begin replaces the secret, so only its code confirms (LEDGER two-factor-self-service 4, 8, 20)', async () => {
+    it('begin answers the provisioning URI once with no-store; a second begin replaces the secret, so only its code confirms', async () => {
       const u = await user();
       const c = await login(u);
       const first = await c.begin();
@@ -252,7 +252,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(laneEvents.find((e) => e.type === 'mfa.enrol')?.ip).to.eq(ip);
     });
 
-    it('begin while enrolled answers 409 mfa_enrolled, confirm without a begun enrolment 409 mfa_not_begun (LEDGER two-factor-self-service 7, 11, 13)', async () => {
+    it('begin while enrolled answers 409 mfa_enrolled, confirm without a begun enrolment 409 mfa_not_begun', async () => {
       const c = await login(await user());
       expectRefused(await c.confirm('123456'), 409, 'mfa_not_begun');
       const { code } = await enrolled(c);
@@ -263,7 +263,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       });
     });
 
-    it('a wrong, missing or over-long code at confirm answers the login failure body and enrols nothing (LEDGER two-factor-self-service 10)', async () => {
+    it('a wrong, missing or over-long code at confirm answers the login failure body and enrols nothing', async () => {
       const u = await user();
       const c = await login(u);
       await c.begin();
@@ -288,7 +288,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expectFailureBody(throttled!, throttled!.headers['retry-after']);
     });
 
-    it('a store failure is a 500, not a wrong code (LEDGER two-factor-self-service 12)', async () => {
+    it('a store failure is a 500, not a wrong code', async () => {
       const c = await login(await user());
       const begun = body<{ provisioning: string }>(await c.begin()).provisioning;
       failMfaStore();
@@ -297,7 +297,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(JSON.stringify(res.body)).to.not.include(parseOtpauth(begun).secret);
     });
 
-    it('disable takes a TOTP code and needs a valid one: a wrong code changes nothing (LEDGER two-factor-self-service 14, 16)', async () => {
+    it('disable takes a TOTP code and needs a valid one: a wrong code changes nothing', async () => {
       const u = await user();
       const c = await login(u);
       const { code } = await enrolled(c);
@@ -306,7 +306,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       const res = await later(60, () => c.disable(code(60)));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      expect(res.setCookie, 'no session rotation (LEDGER two-factor-self-service 15)').to.deep.eq([]);
+      expect(res.setCookie, 'no session rotation').to.deep.eq([]);
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
       expect((await c.status()).body).to.deep.eq({ steps: [{ name: 'totp', enrolled: false }] });
     });
@@ -322,13 +322,13 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect((await c.disable(again.recoveryCodes[0])).status).to.eq(200);
     });
 
-    it('disable and recovery-codes while not enrolled answer 409 mfa_not_enrolled (LEDGER two-factor-self-service 17, 21)', async () => {
+    it('disable and recovery-codes while not enrolled answer 409 mfa_not_enrolled', async () => {
       const c = await login(await user());
       expectRefused(await c.disable('123456'), 409, 'mfa_not_enrolled');
       expectRefused(await c.recoveryCodes(), 409, 'mfa_not_enrolled');
     });
 
-    it('recovery-codes answers a new set once with no-store and voids the old one (LEDGER two-factor-self-service 18)', async () => {
+    it('recovery-codes answers a new set once with no-store and voids the old one', async () => {
       const u = await user();
       const c = await login(u);
       const { recoveryCodes: old } = await enrolled(c);
@@ -382,7 +382,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(true);
     });
 
-    it('a stale session passes with the right reauthPassword, for that request only, counted as a re-authentication (LEDGER two-factor-self-service 4)', async () => {
+    it('a stale session passes with the right reauthPassword, for that request only, counted as a re-authentication', async () => {
       const u = await user();
       const c = await login(u);
       await later(301, async () => {
@@ -395,7 +395,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       });
     });
 
-    it('a wrong reauthPassword answers the login failure body without Retry-After and changes nothing (LEDGER two-factor-self-service 6, 16, 19)', async () => {
+    it('a wrong reauthPassword answers the login failure body without Retry-After and changes nothing', async () => {
       const u = await user();
       const c = await login(u);
       const { code, recoveryCodes } = await enrolled(c);

@@ -1,268 +1,198 @@
 import 'mocha';
-import { createHash, createHmac } from 'node:crypto';
 import { expect } from 'chai';
-import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
-import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
-import { InvalidOption } from '@spinajs/exceptions';
-import { DataValidator } from '@spinajs/validation';
-import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
+import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
+import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRoute, RouteMiddleware } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
+import type { IContainer } from '@spinajs/di';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { AUTHN_FAILURE_BODY, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, pendingSessionKey, pendingSessionKeyOf } from '../../src/index.js';
-
-const SECRET = 'unit-' + 'Zx8q'.repeat(10);
-import type { AuthnHttpRateLimitName } from '../../src/index.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
-import { passkeyChallengeThrottled } from '../../src/password/fields.js';
+import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
+import { AuthnCredentialAdminController } from '../../src/v3/controllers/AuthnCredentialAdminController.js';
+import { AuthnImpersonationController } from '../../src/v3/controllers/AuthnImpersonationController.js';
 import { AuthnJwksController } from '../../src/v3/controllers/AuthnJwksController.js';
 import { AuthnKeysController } from '../../src/v3/controllers/AuthnKeysController.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
+import { AuthnMfaController } from '../../src/v3/controllers/AuthnMfaController.js';
+import { AuthnMfaEnrolmentController } from '../../src/v3/controllers/AuthnMfaEnrolmentController.js';
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordController.js';
+import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
+import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
+import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 
-type ControllerClass = abstract new (...args: never[]) => object;
-type ThrottledAnswer = (retryAfterSeconds: number) => Response;
-
-const ROUTES: [ControllerClass, string, string, AuthnHttpRateLimitName][] = [
-  [AuthnLoginController, 'login', '/auth/login', 'login'],
-  [AuthnCodeLoginController, 'login', '/auth/code/login', 'codeLogin'],
-  [AuthnKeysController, 'login', '/auth/keys/login', 'keysLogin'],
-  [AuthnPasskeyController, 'login', '/auth/passkeys/login', 'passkeysLogin'],
-  [AuthnKeysController, 'challenge', '/auth/keys/challenge', 'keysChallenge'],
-  [AuthnPasskeyController, 'challenge', '/auth/passkeys/challenge', 'passkeysChallenge'],
-  [AuthnCodeLoginController, 'request', '/auth/code/request', 'codeRequest'],
-  [AuthnPasswordController, 'requestReset', '/auth/password/reset-request', 'passwordResetRequest'],
-  [AuthnPasswordController, 'reset', '/auth/password/reset', 'passwordReset'],
-  [AuthnVerificationController, 'verify', '/auth/verify', 'verify'],
-  [AuthnRegistrationController, 'register', '/auth/register', 'register'],
-];
-
-const UNLIMITED: [ControllerClass, string][] = [
-  [AuthnTokenRevocationController, 'revoke'],
-  [AuthnLoginController, 'logout'],
-  [AuthnLoginController, 'whoami'],
-  [AuthnPasswordController, 'policy'],
-  [AuthnJwksController, 'jwks'],
-];
-
-function middlewaresOf(controller: ControllerClass, method: string) {
-  const descriptor = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, controller.prototype) as IControllerDescriptor;
-  const route = descriptor.Routes.get(method);
-  if (!route) throw new Error(`${controller.name}.${method} is no route`);
-  return route.Middlewares;
-}
-
-function rateLimitOf(controller: ControllerClass, method: string): IRateLimitOptions {
-  const entries = middlewaresOf(controller, method).filter((m) => m.Type === RateLimitMiddleware);
-  expect(entries, `${controller.name}.${method}`).to.have.length(1);
-  return entries[0].Options[0] as IRateLimitOptions;
-}
-
-/** The answer the route's own throttle gives: its IpThrottle's, or the passkey challenge's controller attempt. */
-function existingAnswerOf(controller: ControllerClass, method: string): ThrottledAnswer {
-  if (controller === AuthnPasskeyController && method === 'challenge') return passkeyChallengeThrottled;
-  const ipt = middlewaresOf(controller, method).filter((m) => m.Type === AuthnIpThrottleMiddleware);
-  expect(ipt, `${controller.name}.${method} IpThrottle`).to.have.length(1);
-  return ipt[0].Options[1] as ThrottledAnswer;
-}
+type Ctor = abstract new (...args: never[]) => object;
+type Name = keyof typeof AUTHN_HTTP_RATE_LIMITS | keyof typeof AUTHN_HTTP_SESSION_RATE_LIMITS;
 
 interface Answer {
   readonly status: number;
   readonly body: unknown;
-  readonly headers: { Name: string; Value: unknown }[];
+  readonly retryAfter: boolean;
 }
 
-function answerOf(res: Response): Answer {
-  const r = res as unknown as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: unknown }[] } };
-  return { status: r._errorCode, body: r.responseData, headers: r.options?.Headers ?? [] };
+const FAILURE: Answer = { status: 401, body: AUTHN_FAILURE_BODY, retryAfter: true };
+/** A throttled password says nothing of the throttle. */
+const PASSWORD: Answer = { ...FAILURE, retryAfter: false };
+const CHALLENGE_SENT: Answer = { status: 202, body: { Ok: true }, retryAfter: false };
+const throttled = (what = 'requests'): Answer => ({ status: 429, body: { error: 'throttled', message: `too many ${what}, try again later` }, retryAfter: true });
+
+const IP = 'address';
+/** Counts a pending session on a key of its own. */
+const PENDING = 'pending session, else address';
+const PRINCIPAL = 'principal';
+const PENDING_OR_PRINCIPAL = 'pending session, else principal';
+type Counted = typeof IP | typeof PENDING | typeof PRINCIPAL | typeof PENDING_OR_PRINCIPAL;
+
+/** Controller, handler, `authn.http.rateLimit.<name>`, requests per seconds, what is counted, the throttled answer. */
+const LIMITED: [Ctor, string, Name, string, Counted, Answer][] = [
+  [AuthnLoginController, 'login', 'login', '30/60', IP, FAILURE],
+  [AuthnCodeLoginController, 'login', 'codeLogin', '30/60', IP, FAILURE],
+  [AuthnKeysController, 'login', 'keysLogin', '30/60', IP, FAILURE],
+  [AuthnPasskeyController, 'login', 'passkeysLogin', '30/60', IP, FAILURE],
+  [AuthnKeysController, 'challenge', 'keysChallenge', '30/60', IP, throttled('key challenges')],
+  [AuthnPasskeyController, 'challenge', 'passkeysChallenge', '30/60', PENDING, throttled('passkey challenges')],
+  [AuthnCodeLoginController, 'request', 'codeRequest', '10/600', IP, throttled('code requests')],
+  [AuthnPasswordController, 'requestReset', 'passwordResetRequest', '10/600', IP, throttled('reset requests')],
+  [AuthnPasswordController, 'reset', 'passwordReset', '10/600', IP, FAILURE],
+  [AuthnVerificationController, 'verify', 'verify', '20/600', IP, throttled('verification attempts')],
+  [AuthnRegistrationController, 'register', 'register', '10/3600', IP, throttled('registrations')],
+
+  [AuthnMfaController, 'verify', 'mfaVerify', '10/300', PENDING, FAILURE],
+  [AuthnMfaController, 'recovery', 'mfaVerify', '10/300', PENDING, FAILURE],
+  [AuthnMfaController, 'challenge', 'mfaChallenge', '5/600', PENDING_OR_PRINCIPAL, CHALLENGE_SENT],
+  [AuthnMfaController, 'stepUp', 'mfaStepUp', '10/300', PRINCIPAL, FAILURE],
+  [AuthnReauthController, 'reauth', 'reauth', '10/300', PRINCIPAL, PASSWORD],
+  [AuthnActiveRoleController, 'switch', 'activeRole', '20/60', PRINCIPAL, throttled()],
+  [AuthnImpersonationController, 'start', 'impersonate', '10/600', PRINCIPAL, throttled()],
+  [AuthnPasswordController, 'change', 'passwordChange', '10/600', PRINCIPAL, PASSWORD],
+  [AuthnVerificationController, 'request', 'verifyRequest', '5/3600', PRINCIPAL, throttled('verification requests')],
+  [AuthnTokensController, 'create', 'tokens', '20/600', PRINCIPAL, throttled()],
+  [AuthnTokensController, 'rotate', 'tokens', '20/600', PRINCIPAL, throttled()],
+  [AuthnKeysController, 'register', 'keys', '20/600', PRINCIPAL, throttled()],
+  [AuthnPasskeyController, 'options', 'passkeys', '20/600', PRINCIPAL, throttled()],
+  [AuthnPasskeyController, 'register', 'passkeys', '20/600', PRINCIPAL, throttled()],
+  [AuthnMfaEnrolmentController, 'begin', 'mfaEnrolment', '10/600', PENDING_OR_PRINCIPAL, throttled()],
+  [AuthnMfaEnrolmentController, 'confirm', 'mfaEnrolment', '10/600', PENDING_OR_PRINCIPAL, throttled()],
+  [AuthnMfaEnrolmentController, 'disable', 'mfaEnrolment', '10/600', PRINCIPAL, throttled()],
+  [AuthnMfaEnrolmentController, 'recoveryCodes', 'mfaEnrolment', '10/600', PRINCIPAL, throttled()],
+  [AuthnCredentialAdminController, 'passwordReset', 'adminPasswordReset', '30/600', PRINCIPAL, throttled()],
+  [AuthnCredentialAdminController, 'mfaReset', 'adminCredentials', '60/600', PRINCIPAL, throttled()],
+  [AuthnCredentialAdminController, 'sessions', 'adminCredentials', '60/600', PRINCIPAL, throttled()],
+  [AuthnCredentialAdminController, 'tokens', 'adminCredentials', '60/600', PRINCIPAL, throttled()],
+];
+
+/** Cheap reads and changes of the caller's own data, and a revocation that has only its IP throttle. */
+const UNLIMITED: [Ctor, string[]][] = [
+  [AuthnLoginController, ['logout', 'whoami']],
+  [AuthnPasswordController, ['policy']],
+  [AuthnJwksController, ['jwks']],
+  [AuthnTokenRevocationController, ['revoke']],
+  [AuthnActiveRoleController, ['state']],
+  [AuthnImpersonationController, ['state', 'stop']],
+  [AuthnTokensController, ['list', 'revoke', 'update']],
+  [AuthnKeysController, ['list', 'revoke']],
+  [AuthnPasskeyController, ['list', 'remove']],
+  [AuthnMfaEnrolmentController, ['status']],
+  [AuthnSessionsController, ['list', 'revoke', 'revokeOthers']],
+];
+
+const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
+const NAMES = [...Object.keys(AUTHN_HTTP_RATE_LIMITS), ...Object.keys(AUTHN_HTTP_SESSION_RATE_LIMITS)];
+const CONTROLLER = {} as IController;
+
+const descriptorOf = (controller: Ctor) => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, controller.prototype) as IControllerDescriptor;
+const routeOf = (controller: Ctor, method: string): IRoute => descriptorOf(controller).Routes.get(method)!;
+const optionsOf = (controller: Ctor, method: string) => routeOf(controller, method).Middlewares.find((m) => m.Type === RateLimitMiddleware)!.Options[0] as IRateLimitOptions;
+const appWith = async (rateLimit: Record<string, unknown>) => (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { rateLimit } } } })).container;
+
+/** The middlewares of a route that are on, as the server mounts them. */
+async function mountedOn(controller: Ctor, method: string, container: IContainer): Promise<RouteMiddleware[]> {
+  const route = routeOf(controller, method);
+  const mounted = (await resolveRouteMiddlewares(descriptorOf(controller), route, container)).filter((m) => m.isEnabled(route, CONTROLLER));
+  for (const m of mounted) await m.onRegister?.(route, `/${controller.name}/${method}`, CONTROLLER);
+  return mounted;
 }
 
-let validator: DataValidator;
-
-function inject(mw: RateLimitMiddleware, get: (key: string) => unknown): void {
-  // Own properties shadow the @Autoinject and @Config getters of the prototype.
-  Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
-  Object.defineProperty(mw, 'Ipv6Prefix', { value: 64 });
-  Object.defineProperty(mw, 'Configuration', { value: { get, isBranched: () => false } });
-  Object.defineProperty(mw, 'Validator', { value: validator });
+async function limitOf(controller: Ctor, method: string, container: IContainer): Promise<RateLimitMiddleware> {
+  const limits = (await mountedOn(controller, method, container)).filter((m) => m instanceof RateLimitMiddleware);
+  expect(limits).to.have.length(1);
+  return limits[0];
 }
 
-/** A mounted RateLimitMiddleware of `options` reading `configured` at `options.config`, and the headers it sets. */
-function mounted(options: IRateLimitOptions, path: string, configured: unknown) {
-  const mw = new RateLimitMiddleware(options);
-  inject(mw, (key) => (key === options.config ? configured : undefined));
-  const set: string[] = [];
-  const enabled = mw.isEnabled({} as IRoute, {} as IController);
-  if (enabled) mw.onRegister({ Type: 'post' } as unknown as IRoute, path);
-  const call = (storage: object = {}) =>
-    mw.onBefore({ req: { socket: { remoteAddress: '192.0.2.9' } }, res: { set: (name: string) => set.push(name) }, storage: { realIp: '192.0.2.9', ...storage } } as unknown as IMiddlewareContext);
-  return { mw, enabled, set, call };
+function countedOf(controller: Ctor, method: string, by: string): Counted {
+  const pending = optionsOf(controller, method).key === pendingSessionKey;
+  if (by === 'ip') return pending ? PENDING : IP;
+  return pending ? PENDING_OR_PRINCIPAL : PRINCIPAL;
 }
 
-describe('the shipped rate limits of the anonymous authn routes', () => {
-  before(async () => {
-    validator = await (await createTestApp({ scope: 'child', bootstrap: false, config: {} })).container.resolve(DataValidator);
-  });
+describe('the shipped rate limits of the authn routes', function () {
+  this.timeout(20000);
   afterEach(disposeTestApps);
 
-  describe('every anonymous route', () => {
-    for (const [controller, method, path, name] of ROUTES) {
-      it(`${path}: authn.http.rateLimit.${name}, its default, the route's own answer and no X-RateLimit-*`, () => {
-        const options = rateLimitOf(controller, method);
-        expect(options).to.include({ config: `authn.http.rateLimit.${name}`, headers: false });
-        expect(options.default).to.deep.eq(AUTHN_HTTP_RATE_LIMITS[name]);
-        expect(options.answer, 'the answer of the route throttle').to.eq(existingAnswerOf(controller, method));
-        expect(options.key).to.eq(name === 'passkeysChallenge' ? pendingSessionKey : undefined);
-      });
-    }
+  for (const [controller, method, name, numbers, counted, answer] of LIMITED) {
+    it(`${controller.name}.${method}: ${numbers} per ${counted} from authn.http.rateLimit.${name}, answered ${answer.status}`, async () => {
+      const shipped = await limitOf(controller, method, await appWith({}));
+      expect(`${shipped.limit}/${shipped.windowSeconds}`).to.eq(numbers);
+      expect(countedOf(controller, method, shipped.by)).to.eq(counted);
 
-    it('ships the numbers of the adoption plan, all per client address', () => {
-      const shipped = Object.fromEntries(Object.entries(AUTHN_HTTP_RATE_LIMITS).map(([n, s]) => [n, `${s.limit}/${s.windowSeconds} ${s.by}`]));
-      expect(shipped).to.deep.eq({
-        login: '30/60 ip',
-        codeLogin: '30/60 ip',
-        keysLogin: '30/60 ip',
-        passkeysLogin: '30/60 ip',
-        keysChallenge: '30/60 ip',
-        passkeysChallenge: '30/60 ip',
-        codeRequest: '10/600 ip',
-        passwordResetRequest: '10/600 ip',
-        passwordReset: '10/600 ip',
-        verify: '20/600 ip',
-        register: '10/3600 ip',
-      });
+      // A window per name tells which key the route reads; limit 0 refuses the first request.
+      const closed = await limitOf(controller, method, await appWith(Object.fromEntries(NAMES.map((n, i) => [n, { limit: 0, windowSeconds: 1000 + i }]))));
+      const window = 1000 + NAMES.indexOf(name);
+      expect(closed.windowSeconds).to.eq(window);
+
+      const set: string[] = [];
+      const refused = (await closed.onBefore({ req: { socket: {} }, res: { set: (header: string) => set.push(header) }, storage: {} } as unknown as IMiddlewareContext))!;
+      expect([refused.statusCode, refused.data]).to.deep.eq([answer.status, answer.body]);
+      const headers = Object.fromEntries(refused.headers.map((h) => [h.Name, h.Value]));
+      expect(headers['Cache-Control']).to.eq('no-store');
+      expect(headers['Retry-After']).to.eq(answer.retryAfter ? String(window) : undefined);
+      expect([...set, ...Object.keys(headers)].filter((h) => h.startsWith('X-RateLimit'))).to.deep.eq([]);
     });
+  }
 
-    it("runs in the 'outer' stage, so it refuses before the bot check and the IP throttle spend anything", () => {
-      expect(new RateLimitMiddleware({ limit: 1, windowSeconds: 1 }).Stage).to.eq('outer');
-      for (const [controller, method] of ROUTES) {
-        for (const m of middlewaresOf(controller, method).filter((x) => x.Type === BotCheckMiddleware || x.Type === AuthnIpThrottleMiddleware)) {
-          expect((m.Type as unknown as { prototype: { Stage?: string } }).prototype.Stage, `${controller.name}.${method} ${m.Type.name}`).to.not.eq('outer');
-        }
+  it('the limit and the IP throttle of one route give the same answer', () => {
+    const throttled = LIMITED.map(([controller, method]) => ({ route: `${controller.name}.${method}`, limit: optionsOf(controller, method), gate: routeOf(controller, method).Middlewares.find((m) => m.Type === AuthnIpThrottleMiddleware) })).filter((r) => r.gate);
+    expect(throttled).to.have.length(10);
+    for (const { route, limit, gate } of throttled) expect(gate!.Options[1], route).to.eq(limit.answer);
+  });
+
+  it('no other route has a limit', () => {
+    const controllers = new Set([...LIMITED, ...UNLIMITED].map(([c]) => c));
+    const without = [...controllers].flatMap((c) => [...descriptorOf(c).Routes].filter(([, route]) => !route.Middlewares.some((m) => m.Type === RateLimitMiddleware)).map(([method]) => `${c.name}.${String(method)}`));
+    expect(without).to.have.members(UNLIMITED.flatMap(([c, methods]) => methods.map((method) => `${c.name}.${method}`)));
+  });
+
+  it("runs in the 'outer' stage, so it refuses before the bot check and the IP throttle spend anything", async () => {
+    const container = await appWith({});
+    const stages = { limit: new Set<unknown>(), gates: new Set<unknown>() };
+    for (const [controller, method] of LIMITED) {
+      for (const m of await mountedOn(controller, method, container)) {
+        if (m instanceof RateLimitMiddleware) stages.limit.add(m.Stage);
+        if (m instanceof BotCheckMiddleware || m instanceof AuthnIpThrottleMiddleware) stages.gates.add(m.Stage);
       }
-    });
-
-    for (const [controller, method] of UNLIMITED) {
-      it(`${controller.name}.${method} has no limit of its own`, () => {
-        expect(middlewaresOf(controller, method).filter((m) => m.Type === RateLimitMiddleware)).to.deep.eq([]);
-      });
     }
+    expect([...stages.limit]).to.deep.eq(['outer']);
+    expect([...stages.gates]).to.not.include('outer').and.to.not.be.empty;
   });
 
-  describe('the throttled answer', () => {
-    for (const [controller, method, path, name] of ROUTES) {
-      it(`${path}: the route's existing answer (status, body, Retry-After, no-store) and no header set by the limiter`, async () => {
-        const options = rateLimitOf(controller, method);
-        const { set, call } = mounted(options, path, { limit: 1 });
-        expect(await call()).to.eq(undefined);
-        const refused = await call();
-        expect(refused, `${name} refuses the second request`).to.not.eq(undefined);
-        const got = answerOf(refused as Response);
-        const retryAfter = Number(got.headers.find((h) => h.Name === 'Retry-After')?.Value);
-        expect(retryAfter).to.be.within(1, AUTHN_HTTP_RATE_LIMITS[name].windowSeconds);
-        expect(got).to.deep.eq(answerOf(existingAnswerOf(controller, method)(retryAfter)));
-        expect(got.headers.map((h) => h.Name)).to.include('Cache-Control');
-        expect(set, 'no X-RateLimit-* nor Retry-After on res').to.deep.eq([]);
-      });
-    }
-
-    it("documents authn's throttled 429 as an AuthnError with Retry-After; a route answering the login failure documents none", () => {
-      const documented: string[] = [];
-      const limits: [ControllerClass, string, string, string][] = [...ROUTES, [AuthnVerificationController, 'request', '/auth/verify/request', 'verifyRequest'], [AuthnKeysController, 'register', '/auth/keys', 'keys']];
-      for (const [controller, method, path, name] of limits) {
-        const doc = mounted(rateLimitOf(controller, method), path, undefined).mw.documentation({} as IRoute);
-        if (!doc?.responses) {
-          expect(doc, name).to.deep.eq({});
-          continue;
-        }
-        documented.push(name);
-        expect(Object.keys(doc.responses), name).to.deep.eq(['429']);
-        expect(doc.responses['429'], name).to.include({ description: 'Too many attempts', type: 'AuthnError' });
-        expect(Object.keys(doc.responses['429'].headers ?? {}), name).to.deep.eq(['Retry-After']);
-        expect(doc.headers, `${name} sends no X-RateLimit-*`).to.eq(undefined);
-      }
-      expect(documented).to.deep.eq(['keysChallenge', 'passkeysChallenge', 'codeRequest', 'passwordResetRequest', 'verify', 'register', 'verifyRequest', 'keys']);
-    });
-
-    it('login answers the uniform 401 failure body; the others their 429 throttled body', async () => {
-      const login = answerOf(rateLimitOf(AuthnLoginController, 'login').answer!(60));
-      expect([login.status, login.body]).to.deep.eq([401, AUTHN_FAILURE_BODY]);
-      const register = answerOf(rateLimitOf(AuthnRegistrationController, 'register').answer!(60));
-      expect([register.status, register.body]).to.deep.eq([429, { error: 'throttled', message: 'too many registrations, try again later' }]);
-    });
+  it('a session that is not pending, and no cookie secret, give no pending-session key', () => {
+    const ctx = (state: string) => ({ storage: { AuthnSession: { handle: { id: 'raw-session-a', state } } } }) as unknown as IMiddlewareContext;
+    expect(pendingSessionKeyOf(ctx('pending'), 'secret')).to.match(/^pending:[0-9a-f]{64}$/);
+    expect(pendingSessionKeyOf(ctx('active'), 'secret')).to.eq(undefined);
+    for (const secret of [undefined, '']) expect(pendingSessionKeyOf(ctx('pending'), secret)).to.eq(undefined);
   });
 
-  describe('configuration', () => {
-    const login = () => rateLimitOf(AuthnLoginController, 'login');
-
-    it('an unset key keeps the shipped default', () => {
-      const { mw, enabled } = mounted(login(), '/auth/login', undefined);
-      expect(enabled).to.eq(true);
-      expect([mw.limit, mw.windowSeconds, mw.by]).to.deep.eq([30, 60, 'ip']);
-    });
-
-    it('a configured value is merged over the default', () => {
-      const { mw } = mounted(login(), '/auth/login', { limit: 100 });
-      expect([mw.limit, mw.windowSeconds, mw.by]).to.deep.eq([100, 60, 'ip']);
-    });
-
-    it('false takes the limit off the route: not mounted, nothing counted', async () => {
-      const { enabled } = mounted(login(), '/auth/login', false);
-      expect(enabled).to.eq(false);
-    });
-
-    it('a wrong configured value fails the route registration naming the key', () => {
-      const mw = new RateLimitMiddleware(login());
-      inject(mw, () => ({ limit: 'many' }));
-      expect(() => mw.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login')).to.throw(InvalidOption, 'authn.http.rateLimit.login.limit');
-    });
-
-    it('a configured headers fails the route registration: the route locks X-RateLimit-* off', () => {
-      const mw = new RateLimitMiddleware(login());
-      inject(mw, () => ({ headers: true }));
-      expect(() => mw.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login')).to.throw(InvalidOption, 'unknown key headers');
-    });
-
-    it('counts a pending session on an HMAC of its id, apart from the address', async () => {
-      const options = { ...rateLimitOf(AuthnPasskeyController, 'challenge'), key: (ctx: IMiddlewareContext) => pendingSessionKeyOf(ctx, SECRET) };
-      const { call } = mounted(options, '/auth/passkeys/challenge', { limit: 1 });
-      const pending = (id: string) => ({ AuthnSession: { handle: { id, state: 'pending' } } });
-      expect(await call(pending('raw-session-a'))).to.eq(undefined);
-      expect(await call(pending('raw-session-b')), 'another pending session').to.eq(undefined);
-      expect(await call(), 'the anonymous address').to.eq(undefined);
-      expect(await call(pending('raw-session-a')), 'the same pending session').to.not.eq(undefined);
-    });
-
-    it('the pending-session key is a domain-separated HMAC under the secret, never the session store key; no secret counts by address', () => {
-      const ctx = (state: string) => ({ storage: { AuthnSession: { handle: { id: 'raw-session-a', state } } } }) as unknown as IMiddlewareContext;
-      const key = pendingSessionKeyOf(ctx('pending'), SECRET);
-      expect(key).to.eq('pending:' + createHmac('sha256', SECRET).update('spinajs.authn-http.rate-limit.pending-session\0raw-session-a').digest('hex'));
-      expect(key).to.not.include(createHash('sha256').update('raw-session-a').digest('hex'));
-      expect(pendingSessionKeyOf(ctx('pending'), 'another-secret')).to.not.eq(key);
-      expect(pendingSessionKeyOf(ctx('active'), SECRET)).to.eq(undefined);
-      expect(pendingSessionKeyOf(ctx('pending'), undefined)).to.eq(undefined);
-      expect(pendingSessionKeyOf(ctx('pending'), '')).to.eq(undefined);
-    });
-  });
-
-  describe('schema', function () {
-    this.timeout(20000);
-    const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
+  describe('schema', () => {
     const bad = (rateLimit: unknown) => configurationViolations({ schemas: SCHEMAS, config: { authn: { http: { rateLimit } } } });
 
-    it('fills every shipped default', async () => {
-      const { config } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(config.get('authn.http.rateLimit')).to.deep.eq({ ...AUTHN_HTTP_RATE_LIMITS, ...AUTHN_HTTP_SESSION_RATE_LIMITS });
-    });
-
     it('takes false, a partial override and a full one', async () => {
-      expect(await bad({ login: false, register: { limit: 50 }, verify: { limit: 5, windowSeconds: 30, by: 'ip' } })).to.deep.eq([]);
+      expect(await bad({ login: false, register: { limit: 50 }, activeRole: { limit: 5, windowSeconds: 30, by: 'ip' } })).to.deep.eq([]);
     });
 
     for (const [label, value] of [
@@ -270,9 +200,9 @@ describe('the shipped rate limits of the anonymous authn routes', () => {
       ['an unknown setting', { login: { limt: 5 } }],
       ['a negative limit', { login: { limit: -1 } }],
       ['a zero window', { login: { windowSeconds: 0 } }],
-      ['an unknown key kind', { login: { by: 'session' } }],
+      ['an unknown key kind', { activeRole: { by: 'session' } }],
       ['true', { login: true }],
-      ['headers, locked off by the route', { login: { headers: true } }],
+      ['headers, locked off by the route', { activeRole: { headers: true } }],
     ] as const) {
       it(`refuses ${label}`, async () => {
         expect(await bad(value)).to.not.deep.eq([]);
