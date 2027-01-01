@@ -6,6 +6,7 @@ import { CONFIGURATION_CONTAINER_KEY } from '@spinajs/configuration';
 import { CsrfOriginGuard } from '../../src/middleware/csrf.js';
 import authnHttpConfig from '../../src/config/authn-http.js';
 import { fakeContainer } from '@spinajs/testing';
+import { sessionCookies } from '../support/session-cookies.js';
 import { mounted } from '../support/server-hooks.js';
 
 const OWN = 'http://app.example.test';
@@ -32,6 +33,7 @@ const BASE = {
 function guardWith(values: Record<string, unknown> = {}): CsrfOriginGuard {
   const mw = new CsrfOriginGuard();
   Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ ...BASE, ...values }) });
+  Object.assign(mw, { Cookies: sessionCookies({ ...BASE, ...values }) });
   Object.defineProperty(mw, 'Log', { value: { warn: () => undefined, debug: () => undefined }, configurable: true });
   return mw;
 }

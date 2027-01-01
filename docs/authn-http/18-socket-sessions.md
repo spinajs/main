@@ -8,7 +8,7 @@ The subpath `@spinajs/authn-http/socket` lets a browser's session cookie authent
 2. On a handshake, `SocketServer` asks the principal sources in ascending order (see [Principal sources](../http-socket/08-principal-sources.md)). `http-socket` has already refused cross-site handshakes.
 3. `SessionSocketPrincipalSource.authenticate(handshake)`:
    - without a registered `SessionIssuer`: `null` (the source is inert);
-   - reads the session cookie from `handshake.cookies` (name from `authn.session.cookie`) and verifies its signature with `http.cookie.secret`, raw or Express `s:` form. Absent, empty or forged: `null`;
+   - reads the session cookie with [`SessionCookies.fromHandshake()`](17-answers-and-response-extensions.md#the-session-cookie): name from `authn.session.cookie`, signature checked with `http.cookie.secret`, raw or Express `s:` form. Absent, empty or forged: `null`;
    - `SessionIssuer.restore(id)`; unknown or expired: a warning with a hashed id, `null`;
    - `SessionPrincipalResolver.principalOfSession(session, ctx)` gives the principal, as on HTTP.
 4. A pending session gives `null`, so a bearer token is still tried by the next source. An **active** session that gives no principal throws `AuthenticationFailed`: the handshake is refused, as HTTP tries no bearer credentials beside an active session.
@@ -58,7 +58,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `SessionSocketPrincipalSource` | `SocketPrincipalSource` list, singleton, registered when the subpath loads | `SessionSocketPrincipalSource` | | Subclass and override `authenticate()`, `revalidate()`, or the protected `sessionId()` and `context()`; register before `SocketServer` resolves. See [Principal sources](../http-socket/08-principal-sources.md#services-and-extension-points). |
+| `SessionSocketPrincipalSource` | `SocketPrincipalSource` list, singleton, registered when the subpath loads | `SessionSocketPrincipalSource` | | Subclass and override `authenticate()`, `revalidate()`, or the protected `context()`; register before `SocketServer` resolves. See [Principal sources](../http-socket/08-principal-sources.md#services-and-extension-points). |
 | `SessionPrincipalResolver` | autoinjected | `SessionPrincipalResolver` | | See [Principal resolvers](03-principal-resolvers.md). |
 
 ## Important behaviour

@@ -1,4 +1,4 @@
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -11,10 +11,11 @@ import type { AuthnContext, Credentials, IdentityRef, MfaStep, Principal, Sessio
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { narrowedBySwitch } from '../resolvers/session.js';
+import { SessionCookies } from '../session-cookie.js';
 import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
-import { NO_STORE, authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
+import { NO_STORE, authnFailureResponse } from './responses.js';
 
 export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami';
 
@@ -45,8 +46,8 @@ export class LoginAnswers {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Autoinject(Configuration)
-  protected Configuration!: Configuration;
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
@@ -76,7 +77,7 @@ export class LoginAnswers {
       await this.Sessions.revoke(held.handle);
       await this.auditEnded(contextOf(client, 'login'), held, 'session.revoke', 'login');
     }
-    const cleared: ICookie[] = held ? [authnClearedSessionCookie(this.Configuration)] : [];
+    const cleared: ICookie[] = held ? [this.Cookies.clear()] : [];
     if (credentials === null) return authnFailureResponse(undefined, cleared);
 
     const authn = await this.Authn;
@@ -87,13 +88,13 @@ export class LoginAnswers {
       const pending = await this.Sessions.restore(result.pending.id);
       if (!pending) return authnFailureResponse(undefined, cleared);
       const body = await this.pendingAnswer(pending.identity, secondSteps(pending, result.steps));
-      return new Ok(body, { Coockies: [authnSessionCookie(this.Configuration, result.pending)], Headers: [NO_STORE] });
+      return new Ok(body, { Coockies: [this.Cookies.set(result.pending)], Headers: [NO_STORE] });
     }
     // A strategy that takes these credentials but issues no session cannot log anyone in here.
     if (!result.session) return authnFailureResponse(undefined, cleared);
     await stampClient(this.Sessions, result.session, client);
     const principal = await this.startedPrincipal(result.session, await authn.principalOf(result));
-    return new Ok(await this.answerFor('login', principal), { Coockies: [authnSessionCookie(this.Configuration, result.session)], Headers: [NO_STORE] });
+    return new Ok(await this.answerFor('login', principal), { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
   }
 
   /**

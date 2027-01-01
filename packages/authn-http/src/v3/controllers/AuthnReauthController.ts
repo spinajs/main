@@ -14,7 +14,8 @@ import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { NO_STORE, authnFailureResponse } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 /**
@@ -25,6 +26,9 @@ import { AuthnSessionRateLimit } from '../../rate-limits.js';
  */
 @BasePath('auth')
 export class AuthnReauthController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
@@ -65,6 +69,6 @@ export class AuthnReauthController extends BaseController {
     if (!now) throw unauthenticated('the session has ended');
     const { authenticatedAt: _at, ...facts } = now.facts;
     const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
-    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [this.Cookies.set(next)], Headers: [NO_STORE] });
   }
 }

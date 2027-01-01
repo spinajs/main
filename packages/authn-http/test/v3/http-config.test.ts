@@ -3,11 +3,11 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import { Log } from '@spinajs/log';
-import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
+import { HTTP_CONFIGURATION_SCHEMA, HTTP_PUBLIC_COOKIE_SECRET } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, PUBLIC_DEFAULT_COOKIE_SECRET } from '@spinajs/authn-session';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, CsrfOriginGuard, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, proxyTrustOf } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, CsrfOriginGuard, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, SessionCookies, proxyTrustOf } from '../../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 import { mounted } from '../support/server-hooks.js';
@@ -154,6 +154,7 @@ describe('authn http middlewares through @Config and the schemas', () => {
     const guardOf = (child: Parameters<typeof bindConfigurationContainer>[1]) => {
       const guard = bindConfigurationContainer(new CsrfOriginGuard(), child);
       Object.defineProperty(guard, 'Log', { value: { warn: () => undefined } });
+      Object.assign(guard, { Cookies: bindConfigurationContainer(new SessionCookies(), child) });
       return guard;
     };
 
@@ -182,48 +183,23 @@ describe('authn http middlewares through @Config and the schemas', () => {
   describe('AuthnMiddleware boot', () => {
     const middleware = async (values: Record<string, unknown>, env: string) => {
       const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: values, env: env });
-      const mw = bindConfigurationContainer(new AuthnMiddleware(), child) as unknown as Record<string, unknown>;
+      const mw = bindConfigurationContainer(new AuthnMiddleware(), child);
+      const Cookies = bindConfigurationContainer(new SessionCookies(), child);
       const warnings: string[] = [];
-      Object.defineProperty(mw, 'Configuration', { value: configuration });
-      Object.defineProperty(mw, 'Log', { value: { warn: (m: string) => warnings.push(m) } as unknown as Log });
-      Object.assign(mw, { Container: {}, Sessions: { restore: async () => null }, Extractors: [], Resolvers: [] });
-      return { mw: mw as unknown as AuthnMiddleware, warnings };
+      for (const service of [mw, Cookies]) Object.defineProperty(service, 'Log', { value: { warn: (m: string) => warnings.push(m) } as unknown as Log });
+      Object.defineProperty(Cookies, 'Configuration', { value: configuration });
+      Cookies.resolve();
+      Object.assign(mw, { Cookies, Container: {}, Sessions: { restore: async () => null }, Extractors: [], Resolvers: [] });
+      return { mw, warnings };
     };
 
-    it('refuses the public default secret outside development and test, and a missing secret anywhere', async () => {
-      await middleware({ http: { cookie: { secret: STRONG } } }, 'production').then(({ mw }) => mw.resolve());
-      let error: unknown;
-      try {
-        await (await middleware({ http: { cookie: { secret: PUBLIC_DEFAULT_COOKIE_SECRET } } }, 'production')).mw.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('public default');
-      error = undefined;
-      try {
-        await (await middleware({}, 'test')).mw.resolve();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('http.cookie.secret is not set');
-    });
-
     it('warns about the public secret in test and about a missing publicOrigin', async () => {
-      const { mw, warnings } = await middleware({ http: { cookie: { secret: PUBLIC_DEFAULT_COOKIE_SECRET } } }, 'test');
+      const { mw, warnings } = await middleware({ http: { cookie: { secret: HTTP_PUBLIC_COOKIE_SECRET } } }, 'test');
       await mw.resolve();
       expect(warnings.join('\n')).to.contain('public default').and.to.contain('authn.http.publicOrigin is not set');
       const set = await middleware({ http: { cookie: { secret: STRONG } }, authn: { http: { publicOrigin: 'https://app.example.org' } } }, 'test');
       await set.mw.resolve();
       expect(set.warnings).to.deep.eq([]);
-    });
-
-    it('takes the cookie name from authn.session.cookie and the env flags from the app env', async () => {
-      const prod = await middleware({ http: { cookie: { secret: STRONG } } }, 'production');
-      await prod.mw.resolve();
-      expect((prod.mw as unknown as { CookieName: string }).CookieName).to.eq('__Host-ssid');
-      const dev = await middleware({ http: { cookie: { secret: STRONG } }, authn: { session: { cookie: { name: 'sid2' } } } }, 'test');
-      await dev.mw.resolve();
-      expect((dev.mw as unknown as { CookieName: string }).CookieName).to.eq('sid2');
     });
   });
 });

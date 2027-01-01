@@ -11,7 +11,7 @@ import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Creden
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { MemorySessionIssuer } from '@spinajs/authn-testing';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, SessionCookies } from '../../src/index.js';
 import { PASSWORD_HARD_CAP } from '../../src/v3/index.js';
 import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
@@ -76,7 +76,7 @@ interface World {
 }
 
 async function world(): Promise<World> {
-  const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { secret: 'reauth-' + 'Zq8Lw2Rt'.repeat(6) } } } });
+  const { container: app } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { secret: 'reauth-' + 'Zq8Lw2Rt'.repeat(6) } } } });
   const sessions = new MemorySessionIssuer();
   const authn = new StubAuthnService(sessions);
   const events: Omit<AuthnEvent, 'at'>[] = [];
@@ -85,8 +85,7 @@ async function world(): Promise<World> {
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
   const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === IdentityStore ? identities : type === AuthnAudit ? audit : []) } as unknown as IContainer;
   const controller = new AuthnReauthController();
-  Object.assign(bindContainer(controller, container), { Sessions: sessions, Answers: bindContainer(new LoginAnswers(), container) });
-  Object.defineProperty(controller, '_cfg', { value: configuration });
+  Object.assign(bindContainer(controller, container), { Sessions: sessions, Answers: bindContainer(new LoginAnswers(), container), Cookies: await app.resolve(SessionCookies) });
 
   const session = async (o: { pending?: boolean; impersonated?: boolean } = {}): Promise<SessionHandle> => {
     const facts: AuthnFacts = {

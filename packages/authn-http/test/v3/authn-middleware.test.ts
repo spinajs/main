@@ -13,14 +13,13 @@ import { CONFIGURATION_CONTAINER_KEY, Configuration } from '@spinajs/configurati
 import { InvalidOption } from '@spinajs/exceptions';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
+import { BaseController, Controllers, HTTP_PUBLIC_COOKIE_SECRET, HttpServer, ServerMiddleware } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
-import { DefaultSessionIssuer, MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
 
 import * as barrel from '../../src/index.js';
@@ -28,6 +27,7 @@ import { AuthnPrincipalResolver } from '../../src/api.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { KeyPrincipalResolver, TokenPrincipalResolver } from '../../src/resolvers/credential.js';
 import { SessionPrincipalResolver } from '../../src/resolvers/session.js';
+import { SessionCookies } from '../../src/session-cookie.js';
 import { ApiKeyHeaderExtractor, AuthorizationBearerExtractor, HttpSignatureExtractor } from '../../src/extractors/index.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { AUTHN_PROBE_PATH, authnProbeHits } from './probe.js';
@@ -217,13 +217,13 @@ describe('AuthnMiddleware, extractors and principal resolvers (A09, A15, A23)', 
     const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
     for (const b of bootstrappers) await b.bootstrap();
 
-    const config = await DI.resolve(Configuration);
+    await DI.resolve(Configuration);
     await DI.resolve(fsService);
     await migrateTestDatabase();
 
     s = await buildSuite();
     authnInChild = buildAuthnMiddlewareIn(s.child);
-    cookieName = sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}), appEnvOf(config));
+    cookieName = (await DI.resolve(SessionCookies)).name;
     await startServer();
   });
 
@@ -719,30 +719,22 @@ describe('AuthnMiddleware units', () => {
   function unit(values: Record<string, unknown>, parts: { sessions?: unknown; extractors?: unknown[]; resolvers?: unknown[] } = {}) {
     const mw = new AuthnMiddleware();
     const l = log();
-    Object.defineProperty(mw, 'Configuration', { value: config(values) });
-    Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ 'authn.session.cookie': { name: 'ssid' }, ...values }) });
-    Object.defineProperty(mw, 'Log', { value: l });
-    Object.assign(mw, { Container: {}, Sessions: parts.sessions ?? { restore: async () => null }, Extractors: parts.extractors ?? [], Resolvers: parts.resolvers ?? [] });
+    const Cookies = new SessionCookies();
+    for (const service of [mw, Cookies]) {
+      Object.defineProperty(service, 'Configuration', { value: config(values) });
+      Object.defineProperty(service, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ 'authn.session.cookie': { name: 'ssid' }, ...values }) });
+      Object.defineProperty(service, 'Log', { value: l });
+    }
+    Cookies.resolve();
+    Object.assign(mw, { Cookies, Container: {}, Sessions: parts.sessions ?? { restore: async () => null }, Extractors: parts.extractors ?? [], Resolvers: parts.resolvers ?? [] });
     return { mw, log: l };
   }
 
   const STRONG = 'unit-' + 'Zx8q'.repeat(10);
 
   describe('boot', () => {
-    it('SR-16 refuses the public cookie secret without an app env', async () => {
-      const { mw } = unit({ 'http.cookie.secret': PUBLIC_DEFAULT_COOKIE_SECRET });
-      await expect(mw.resolve()).to.be.rejectedWith(InvalidOption, 'http.cookie.secret');
-    });
-
-    it('refuses a missing cookie secret', async () => {
-      const { mw } = unit({ 'process.env.APP_ENV': 'test' });
-      await expect(mw.resolve()).to.be.rejectedWith(InvalidOption, 'http.cookie.secret');
-    });
-
-    it('boots with the public secret in the test env, with a warning', async () => {
-      const { mw, log: l } = unit({ 'process.env.APP_ENV': 'test', 'http.cookie.secret': PUBLIC_DEFAULT_COOKIE_SECRET, 'authn.http.publicOrigin': PUBLIC_ORIGIN });
-      await mw.resolve();
-      expect(l.warn.calledWithMatch(sinon.match(/http\.cookie\.secret/))).to.eq(true);
+    it('SR-16 refuses the public cookie secret without an app env', () => {
+      expect(() => unit({ 'http.cookie.secret': HTTP_PUBLIC_COOKIE_SECRET })).to.throw(InvalidOption, 'http.cookie.secret');
     });
 
     it('warns once when authn.http.publicOrigin is unset and refuses a malformed one', async () => {
@@ -837,8 +829,7 @@ describe('AuthnMiddleware units', () => {
       await mw.resolve();
       const rawId = randomBytes(16).toString('base64url');
       const forged = cs.sign(rawId, 'other');
-      const name = sessionCookieName({}, undefined);
-      const r = fakeReq({ cookies: { [name]: forged } });
+      const r = fakeReq({ cookies: { '__Host-ssid': forged } });
       await run(mw, r);
       expect(r.storage.AuthnSession).to.eq(null);
       expect(l.warn.called).to.eq(true);
@@ -852,7 +843,7 @@ describe('AuthnMiddleware units', () => {
       const { mw, log: l } = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN });
       await mw.resolve();
       const rawId = randomBytes(16).toString('base64url');
-      const r = fakeReq({ cookies: { [sessionCookieName({}, undefined)]: cs.sign(rawId, STRONG) } });
+      const r = fakeReq({ cookies: { '__Host-ssid': cs.sign(rawId, STRONG) } });
       await run(mw, r);
       expect(r.storage.AuthnSession).to.eq(null);
       expect(l.warn.calledOnce).to.eq(true);

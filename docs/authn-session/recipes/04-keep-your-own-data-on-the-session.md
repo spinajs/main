@@ -66,7 +66,7 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
   ```ts sample
   import '@spinajs/authn-session';
   import '@spinajs/authn-http';
-  import { Authenticated, AuthnSession, authnSessionCookie } from '@spinajs/authn-http';
+  import { Authenticated, AuthnSession, SessionCookies } from '@spinajs/authn-http';
   import { SessionIssuer, sessionKey } from '@spinajs/authn/contracts';
   import type { SessionHandle } from '@spinajs/authn/contracts';
   import { Autoinject } from '@spinajs/di';
@@ -80,11 +80,14 @@ See [Issuing and restoring sessions](../01-issuing-and-restoring-sessions.md) an
     @Autoinject(SessionIssuer)
     protected Sessions!: SessionIssuer;
 
+    @Autoinject(SessionCookies)
+    protected Cookies!: SessionCookies;
+
     @Post('open')
     public async openDrawer(@AuthnSession() handle: SessionHandle) {
       const next = await this.Sessions.rotate(handle);
       await this.Sessions.set(next, DrawerOpen.name, true);
-      return new Ok({ drawerOpen: true }, { Coockies: [authnSessionCookie(this._cfg, next)] });
+      return new Ok({ drawerOpen: true }, { Coockies: [this.Cookies.set(next)] });
     }
   }
   ```

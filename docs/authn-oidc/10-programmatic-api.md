@@ -48,7 +48,8 @@ const login = new OidcLogin({
   sessions,
   redirects: providers.options.redirects,
   env: providers.env,
-  sessionCookie: (h) => sessionCookie(h.id, cookieConfig, undefined, providers.env),
+  // SessionCookies of @spinajs/authn-http, injected
+  sessionCookie: (h) => cookies.set(h),
   callbackPath: (p) => `/sso/${encodeURIComponent(p)}/callback`,
   linker,
   links,

@@ -69,6 +69,7 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
   for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
   child.register(
     configurationOf({
+      http: { cookie: { secret: 'core-test-secret' } },
       authn: {
         strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
         throttle: { service: 'MemoryAuthnThrottle' },

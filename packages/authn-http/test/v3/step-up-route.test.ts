@@ -9,7 +9,7 @@ import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, SessionCookies } from '../../src/index.js';
 import { AuthnMfaController } from '../../src/v3/controllers/AuthnMfaController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { bindContainer } from '../support/bind-container.js';
@@ -64,15 +64,14 @@ interface World {
 }
 
 async function world(): Promise<World> {
-  const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { secret: 'step-up-' + 'Zq8Lw2Rt'.repeat(6) } } } });
+  const { container: app } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { http: { cookie: { secret: 'step-up-' + 'Zq8Lw2Rt'.repeat(6) } } } });
   const authn = new StubAuthnService();
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
   const container = {
     resolve: async (type: unknown) => (type === AuthnService ? authn : []),
   } as unknown as IContainer;
   const controller = new AuthnMfaController();
-  Object.assign(bindContainer(controller, container), { Answers: bindContainer(new LoginAnswers(), container) });
-  Object.defineProperty(controller, '_cfg', { value: configuration });
+  Object.assign(bindContainer(controller, container), { Answers: bindContainer(new LoginAnswers(), container), Cookies: await app.resolve(SessionCookies) });
   const request = (session: SessionHandle | null, body: unknown): Request =>
     ({
       body,

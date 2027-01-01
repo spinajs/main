@@ -2,23 +2,22 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Config, Configuration, isDevOrTestEnv } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import '../register-schema.js';
-import '@spinajs/authn-session/register-schema';
 import { CsrfGuard, HTTP_STATUS_CODE, CSRF_REFUSED_BODY, RawJsonResponse, ServerMiddleware, parseAllowedOrigins, parseOrigin, requestOrigin } from '@spinajs/http';
 import type { OriginRefusal, ProxyTrust, Request, Response } from '@spinajs/http';
-import { appEnvOf, sessionCookieSameSite } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { authnAppEnv } from '@spinajs/authn/env';
 import { Log, Logger } from '@spinajs/log';
 
+import { SessionCookies } from '../session-cookie.js';
 import { CSRF_REFUSED_EVENT } from './csrf-log.js';
 
 const DEPRECATED_ALLOWED_ORIGINS_KEY = 'authn.http.csrf.allowedOrigins';
 
 export interface SameSiteNoneCheck {
-  /** From `sessionCookieSameSite`. */
+  /** From `SessionCookies`. */
   readonly sameSite: 'strict' | 'lax' | 'none' | false;
   readonly csrfEnabled: boolean;
   readonly allowedOrigins: ReadonlySet<string>;
-  /** From `appEnvOf`; absent means production. */
+  /** From `authnAppEnv`; absent means production. */
   readonly env: string | undefined;
 }
 
@@ -81,10 +80,10 @@ export class CsrfOriginGuard extends CsrfGuard {
   @Config('authn.http.csrf.unauthenticatedRoutes')
   protected DeprecatedUnauthenticatedRoutes: readonly string[] | undefined;
 
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig & { name: string };
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
 
-  // An injected Configuration: appEnvOf reads its Env for the SR-16 rule, which @Config cannot express.
+  // An injected Configuration: authnAppEnv reads its Env for the SR-16 rule, which @Config cannot express.
   @Autoinject(Configuration)
   protected Configuration!: Configuration;
 
@@ -100,10 +99,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   }
 
   protected ambientCookies(): readonly string[] {
-    // authn-session adds the __Host- prefix only when its `hostPrefix` setting resolves on (`auto` is off in
-    // development and test), so either form can be the session cookie.
-    const base = this.SessionCookie.name;
-    return [...super.ambientCookies(), base, `__Host-${base}`];
+    return [...super.ambientCookies(), ...this.Cookies.names];
   }
 
   protected refuse(_reason: OriginRefusal, req: Request): Response {
@@ -112,7 +108,7 @@ export class CsrfOriginGuard extends CsrfGuard {
   }
 
   public async resolve(): Promise<void> {
-    assertSameSiteNoneProtected({ sameSite: sessionCookieSameSite(this.SessionCookie), csrfEnabled: this.enabled(), allowedOrigins: this.allowedOrigins(), env: appEnvOf(this.Configuration) });
+    assertSameSiteNoneProtected({ sameSite: this.Cookies.sameSite, csrfEnabled: this.enabled(), allowedOrigins: this.allowedOrigins(), env: authnAppEnv(this.Configuration) });
     await super.resolve();
   }
 

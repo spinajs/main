@@ -14,17 +14,17 @@ import { BaseController, Controllers, HttpServer, RealIp, ServerMiddleware, pars
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 
 import * as barrel from '../../src/index.js';
 import { CsrfOriginGuard, ownOrigin } from '../../src/middleware/csrf.js';
 import { AuthnRealIp } from '../../src/middleware/client-ip.js';
 import { CSRF_REFUSAL_LOG_FILTERS, CSRF_REFUSED_EVENT } from '../../src/middleware/csrf-log.js';
+import { SessionCookies } from '../../src/session-cookie.js';
 import authnHttpConfig from '../../src/config/authn-http.js';
 import { AUTHN_PROBE_PATH, authnProbeHits } from './probe.js';
 import { TestConfiguration, appOrigin, appPort, req, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 import { fakeContainer } from '@spinajs/testing';
+import { sessionCookies } from '../support/session-cookies.js';
 import { mounted } from '../support/server-hooks.js';
 
 const PARTNER = 'https://partner.example.org';
@@ -110,6 +110,7 @@ const BASE = { ...HTTP_CSRF_DEFAULTS, 'authn.http.csrf.enabled': true, 'authn.ht
 function unitGuard(values: Record<string, unknown>): CsrfOriginGuard {
   const mw = new CsrfOriginGuard();
   Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ ...BASE, ...values }) });
+  Object.assign(mw, { Cookies: sessionCookies({ ...BASE, ...values }) });
   return mw;
 }
 
@@ -141,7 +142,7 @@ describe('CsrfOriginGuard (A22, SR-12)', function () {
     for (const [path, value] of Object.entries(DEFAULTS)) config.set(path, value);
     await startServer();
 
-    cookieName = sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}), appEnvOf(config));
+    cookieName = (await DI.resolve(SessionCookies)).name;
   });
 
   after(async () => {

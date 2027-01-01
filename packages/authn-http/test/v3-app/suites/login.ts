@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
+import { SessionCookies } from '../../../src/session-cookie.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
@@ -91,7 +92,10 @@ export function loginSuite(): void {
 
     it('the session cookie under APP_ENV test: ssid without Secure, still HttpOnly and SameSite=Strict', async () => {
       const u = await seedUser();
+      const cookies = DI.get(SessionCookies)!;
       config().set('process.env.APP_ENV', 'test');
+      // the service reads the env at boot
+      cookies.resolve();
       try {
         const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
         expect(res.status).to.eq(200);
@@ -102,6 +106,7 @@ export function loginSuite(): void {
         expect([...ck.attrs.keys()]).to.not.include('secure');
       } finally {
         config().set('process.env.APP_ENV', 'development');
+        cookies.resolve();
       }
     });
 

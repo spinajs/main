@@ -14,6 +14,7 @@ import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { mounted } from '../support/server-hooks.js';
 import { fakeContainer } from '@spinajs/testing';
+import { sessionCookies } from '../support/session-cookies.js';
 
 const ROUTE = '/auth/tokens/revoke';
 const IP = '192.0.2.7';
@@ -257,6 +258,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
         'http.controllers.route.prefix': '',
       };
       Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer(values) });
+      Object.assign(mw, { Cookies: sessionCookies() });
       Object.defineProperty(mw, 'Log', { value: { warn: () => undefined } });
       return mw;
     }

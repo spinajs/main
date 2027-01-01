@@ -1,13 +1,10 @@
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-http/register-schema';
-import '@spinajs/authn-session/register-schema';
 import { AuthnService, IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, SessionHandle } from '@spinajs/authn/contracts';
-import { AuthnSession, publicOriginOf } from '@spinajs/authn-http';
-import { sessionCookie } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import { AuthnSession, SessionCookies, publicOriginOf } from '@spinajs/authn-http';
 import { BaseController, BasePath, Body, CsrfExempt, Del, Get, Header, OnError, Param, Post, RateLimit, isTrustedPeer } from '@spinajs/http';
 import type { ErrorContext, Request } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -97,8 +94,8 @@ export class OidcController extends BaseController {
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
 
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  @LazyInject(SessionCookies)
+  protected Cookies: Promise<SessionCookies>;
 
   @Autoinject(OidcProviders)
   protected Providers: OidcProviders;
@@ -328,7 +325,7 @@ export class OidcController extends BaseController {
 
   protected async buildLogin(): Promise<OidcLogin> {
     const providers = this.Providers;
-    const cookieConfig = this.SessionCookie;
+    const cookies = await this.Cookies;
     return new OidcLogin({
       strategies: providers.strategies(),
       // Not injected: an eager AuthnService builds its checked neighbours, missing in apps without them.
@@ -336,7 +333,7 @@ export class OidcController extends BaseController {
       sessions: this.Sessions,
       redirects: providers.options.redirects,
       env: providers.env,
-      sessionCookie: (h) => sessionCookie(h.id, cookieConfig, undefined, providers.env),
+      sessionCookie: (h) => cookies.set(h),
       callbackPath: (p) => `/${ROUTE_PREFIX}/${encodeURIComponent(p)}/callback`,
       linker: this.Linker ?? null,
       links: this.Links ?? null,

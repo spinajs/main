@@ -18,7 +18,8 @@ import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { isSessionPrincipal } from '../../policies/v3/principal.js';
 import { narrowedBySwitch } from '../../resolvers/session.js';
-import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
+import { NO_STORE } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
@@ -34,6 +35,9 @@ const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 
 @BasePath('auth')
 @MountWhen(registered(ImpersonationGuard))
 export class AuthnImpersonationController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @LazyInject(AuthnImpersonationService)
   protected Impersonation!: Promise<AuthnImpersonationService>;
 
@@ -97,8 +101,8 @@ export class AuthnImpersonationController extends BaseController {
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
     await stampClient(this.Sessions, started.session, client);
     const principal = await service.principalOf(started.session, ctx);
-    if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
-    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
+    if (!principal) return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [this.Cookies.set(started.session)], Headers: [NO_STORE] });
   }
 
   /**
@@ -124,11 +128,11 @@ export class AuthnImpersonationController extends BaseController {
     if (!back || !own || !restored) {
       // principalOf revokes only past the lifetime; a status refused since stop would leave this session live.
       if (back) await sessions.revoke(back);
-      return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
+      return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()], Headers: [NO_STORE] });
     }
     await stampClient(sessions, back, client);
     // stop gave the actor its role switch back; answer with the principal the next request resolves to.
     const narrowed = await narrowedBySwitch(this._container, restored, own);
-    return new Ok(await this.Answers.answerFor('impersonation', narrowed), { Coockies: [authnSessionCookie(this._cfg, back)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('impersonation', narrowed), { Coockies: [this.Cookies.set(back)], Headers: [NO_STORE] });
   }
 }

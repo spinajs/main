@@ -19,7 +19,8 @@ import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
-import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { runLogoutExtensions } from '../logout-extension.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
@@ -39,6 +40,9 @@ const isNavigation = (fetchMode: string | undefined, accept: string | undefined)
  */
 @BasePath('auth')
 export class AuthnLoginController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
@@ -123,7 +127,7 @@ export class AuthnLoginController extends BaseController {
     const redirect = await runLogoutExtensions(this._container, session, req, this.Log);
     const directives = this.ClearSiteData;
     const options = {
-      Coockies: [authnClearedSessionCookie(this._cfg)],
+      Coockies: [this.Cookies.clear()],
       Headers: directives.length > 0 ? [{ Name: 'Clear-Site-Data', Value: directives.map((d) => `"${d}"`).join(', ') }, NO_STORE] : [NO_STORE],
     };
     if (redirect === undefined) return new Ok(null, options);

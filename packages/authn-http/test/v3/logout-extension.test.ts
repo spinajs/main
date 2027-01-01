@@ -16,6 +16,7 @@ import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginControl
 import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
 import { clientOf } from '../../src/v3/client.js';
+import { sessionCookies } from '../support/session-cookies.js';
 import { bindContainer } from '../support/bind-container.js';
 
 // The handler's arguments as the route extracts them from `req`.
@@ -78,7 +79,7 @@ function world(): World {
     },
   };
   const controller = new AuthnLoginController();
-  Object.assign(bindContainer(controller, container), { Sessions: sessions, Hooks: hooks, Answers: bindContainer(new LoginAnswers(), container), _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
+  Object.assign(bindContainer(controller, container), { Sessions: sessions, Hooks: hooks, Answers: bindContainer(new LoginAnswers(), container), Cookies: sessionCookies() });
   Object.defineProperty(controller, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
   Object.defineProperty(controller, 'ClearSiteData', { value: DEFAULT_LOGOUT_CLEAR_SITE_DATA });
 

@@ -13,7 +13,8 @@ import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { NO_STORE, authnFailureResponse, hookRefusedAnswer } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { contextOf } from '../context.js';
 
 /**
@@ -33,6 +34,9 @@ import { contextOf } from '../context.js';
 @BasePath('/')
 @MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   // Not lazy: built at boot, so a wrong password setting stops the start.
   @Autoinject(PasswordService)
   protected Passwords!: PasswordService;
@@ -139,7 +143,7 @@ export class AuthnPasswordController extends BaseController {
     const result = await this.Passwords.change(session.identity, body.oldPassword, body.password, session.handle, contextOf(client, 'reauth', session.handle));
     switch (result.status) {
       case 'changed':
-        return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+        return new Ok(null, { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
       case 'rejected':
         return passwordRejected(result.violations);
       case 'refused':

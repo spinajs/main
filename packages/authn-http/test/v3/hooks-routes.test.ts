@@ -34,6 +34,7 @@ import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
+import { sessionCookies } from '../support/session-cookies.js';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const CODE = 'not-today';
@@ -133,7 +134,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
     const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Sessions: sessions });
-    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Sessions: sessions, Cookies: sessionCookies() });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };
@@ -154,7 +155,6 @@ describe('action hooks on the 3.0 routes', function () {
   describe('POST /auth/logout', () => {
     function logout(w: World): AuthnLoginController {
       const controller = w.wire(new AuthnLoginController());
-      Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
       Object.defineProperty(controller, 'Log', { value: { warn: () => undefined } });
       Object.defineProperty(controller, 'ClearSiteData', { value: DEFAULT_LOGOUT_CLEAR_SITE_DATA });
       return controller;
@@ -249,7 +249,6 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       const controller = w.wire(new AuthnActiveRoleController());
       const principal = { authenticated: true, type: 'user', id: w.alice.id, ceiling: { roles: ['viewer'] }, attributes: { tier: 'basic' }, identity: new LiveModel() };
-      Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
       w.services.set(PrincipalFactory, { principalOf: async () => principal });
       w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
       w.hook.tamper('authn.role.switch', (i) => {
@@ -556,7 +555,7 @@ describe('action hooks on the 3.0 routes', function () {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
       const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer(values));
-      Object.assign(bindContainer(middleware, w.container), { Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
+      Object.assign(bindContainer(middleware, w.container), { Hooks: w.hooks, Sessions: w.sessions, Cookies: sessionCookies(), Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;
       seen.req = req;

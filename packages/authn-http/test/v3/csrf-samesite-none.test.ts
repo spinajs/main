@@ -7,7 +7,7 @@ import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA, CsrfOriginGuard, assertSameSiteNoneProtected } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, CsrfOriginGuard, SessionCookies, assertSameSiteNoneProtected } from '../../src/index.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
@@ -51,6 +51,7 @@ describe('SameSite=None boot guard (X4)', () => {
       const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: values, env: env });
       const guard = bindConfigurationContainer(new CsrfOriginGuard(), child);
       Object.defineProperty(guard, 'Configuration', { value: configuration });
+      Object.assign(guard, { Cookies: bindConfigurationContainer(new SessionCookies(), child) });
       Object.defineProperty(guard, 'Log', { value: { warn: () => undefined } });
       return guard.resolve();
     }
