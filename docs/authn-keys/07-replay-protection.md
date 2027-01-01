@@ -16,6 +16,7 @@ Login and register challenges are single use too, through `SecretStore`, not thr
 - `nonceKey(scope, kid, value)` is `<scope>:` plus the base64url SHA-256 of `<kid>\n<value>`: 47 characters, whatever the client sent. The value is scoped to the key that signed it, so two keys never collide.
 - Each strategy claims only after the signature and every other check pass. A forged credential cannot use up a real client's value.
 - A claim that returns `false` fails the request with `invalid_credentials`.
+- A socket claims once, at its handshake. The later [checks of the same connection](../http-socket/09-revalidation.md#credentials-that-work-once) set `AuthnContext.acceptedAt`, and the strategies then claim nothing. The same credential in another handshake, or in a request, is a replay.
 
 ### Booting without a `NonceStore`
 

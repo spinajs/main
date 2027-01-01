@@ -5,7 +5,7 @@ import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { errorClassOf, InvalidArgument, ResourceDuplicated } from '@spinajs/exceptions';
+import { errorClassOf, InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
 import { Filter, FilterableOperators, IColumnFilter, IFilterEntry, IFilterRequest, Include, isFilterGroup, PaginationDTO, Sort } from '@spinajs/orm-http';
@@ -16,6 +16,7 @@ import type { AuthzCommand, Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
+import '../../../dto/invite-link-schema.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { AccountGuard } from '../../../services/AccountGuard.js';
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
@@ -23,7 +24,8 @@ import '../../../services/account-disable-hook.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
 import { asHttpRefusal, userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
-import { freshAuthRefusal } from '../../../services/fresh-auth.js';
+import { assertRecentMfa, freshAuthRefusal } from '../../../services/fresh-auth.js';
+import { NO_STORE, auditClient } from '../../../services/session-callers.js';
 import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
@@ -141,6 +143,23 @@ export class UpdateUserDto {
   public Role?: string | string[];
 
   constructor(data: Partial<UpdateUserDto>) {
+    Object.assign(this, data);
+  }
+}
+
+@Schema({
+  type: 'object',
+  $id: 'arrow.common.inviteUserDto',
+  properties: {
+    mail: { type: 'boolean', description: 'Also mail the same link to the owner. Defaults to false.' },
+    reauthPassword: { type: 'string', description: "The caller's password, for fresh authentication" },
+  },
+  additionalProperties: false,
+})
+export class InviteUserDto {
+  public mail?: boolean;
+
+  constructor(data: Partial<InviteUserDto>) {
     Object.assign(this, data);
   }
 }
@@ -512,7 +531,8 @@ export class Users extends BaseController {
    * role leaves the login and email untouched too. An empty list is refused rather than applied.
    * Changing an `Email` or `Login` also needs fresh authentication, the caller's own account
    * included (a login within authn.freshAuth.maxAgeSeconds, or the caller's password in the body
-   * field `reauthPassword`): the password reset goes to that address. On another account the update
+   * field `reauthPassword`): the password reset goes to that address. A caller enrolled in an MFA step also needs a second
+   * factor verified within the same age to change their own `Email` (`fresh_mfa_required`). On another account the update
    * runs as authn's `authn.admin.credentials` action (action `password-reset`; users'
    * AuthzCredentialAdminRule: `users:credentials`, the target covered, no protected role).
    * Changing the caller's own `Email` does not write it: the address is kept pending and mailed a confirmation link
@@ -525,7 +545,7 @@ export class Users extends BaseController {
    * @response 200 User updated successfully; `{ EmailPending }` when the caller's own new email waits for confirmation
    * @response 400 Validation error — invalid field format, a reserved login, an empty role list or an unknown or non-assignable role
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
+   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
    * @response 409 Login, or another account's new email, already in use, naming the clashing field in `parameter`
    * @response 404 User not found
    * @response 429 Too many email change requests for this account (Retry-After)
@@ -554,8 +574,10 @@ export class Users extends BaseController {
     // check and any write.
     const changesEmail = (data.Email ?? target.Email) !== target.Email;
     const changesIdentity = changesEmail || (data.Login ?? target.Login) !== target.Login;
+    const own = target.Uuid === by.id;
+    const ownEmail = own && changesEmail;
     if (changesIdentity) {
-      const stale = await freshAuthRefusal(req, this);
+      const stale = await this.identityChangeRefusal(req, by, ownEmail);
       if (stale) {
         return stale;
       }
@@ -563,14 +585,19 @@ export class Users extends BaseController {
     // FreshAuth took it out of req.body only; the DTO keeps its own copy.
     delete (data as { reauthPassword?: unknown }).reauthPassword;
 
-    const own = target.Uuid === by.id;
-    // Proves the new mailbox and tells the old one first. It does not stop the holder of a fresh session: they can confirm a mailbox of their own.
-    const pendingEmail = own && changesEmail ? data.Email : undefined;
+    // Proves the new mailbox and tells the old one first.
+    const pendingEmail = ownEmail ? data.Email : undefined;
     const update = () => this.applyUpdate(by, target, data, next, renamed, pendingEmail);
     // users' rule refuses the caller's own account.
     const requested = await (changesIdentity && !own ? withCredentialAdmin(by, target.Uuid, 'password-reset', update) : update());
 
     return updateAnswer(requested);
+  }
+
+  private async identityChangeRefusal(req: Request, by: Principal, ownEmail: boolean) {
+    // A step may mail its codes to the caller's own address.
+    if (ownEmail) await assertRecentMfa(req, by, this);
+    return await freshAuthRefusal(req, this);
   }
 
   /**
@@ -651,7 +678,7 @@ export class Users extends BaseController {
    * @param user User UUID path parameter
    * @response 200 User deleted
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:delete` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.delete` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.delete` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Del(':user')
@@ -668,6 +695,47 @@ export class Users extends BaseController {
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.delete'], () => deleteUser(target, by)));
 
     return new Ok();
+  }
+
+  /**
+   * Make an invitation link (admin)
+   * Answers the link an invited user sets the first password with, for the caller to pass on: `{ url, expiresAt, mailed }`.
+   * It is answered once and cannot be read again; asking again makes a new link and voids the one before, a mailed one
+   * included. With `mail` the owner is also sent the same link. Whoever holds the link can set the password, so this asks
+   * what authn-http's `POST /authn/admin/users/:uuid/password-reset` asks: fresh authentication (a login within
+   * authn.freshAuth.maxAgeSeconds, or the caller's password in the body field `reauthPassword`), then authn's
+   * `authn.admin.credentials` action with its action `password-reset` (users' AuthzCredentialAdminRule:
+   * `users:credentials`, the target covered, no protected role, never the caller's own account).
+   * @security cookieAuth
+   * @param user User UUID path parameter
+   * @returns {InviteLink} The link, when it expires and whether it was mailed
+   * @response 400 The account does not wait for an invitation
+   * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
+   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or an `authn.password.invite` hook refused it (`action_refused` with its `code`)
+   * @response 404 User not found, or the PasswordService hands out no links (`not_found`)
+   */
+  @Post(':user/invite')
+  @UsersRateLimit('security')
+  @Access('users:update')
+  public async inviteUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body() data: InviteUserDto, @Req() req: Request) {
+    const by = userActor(caller);
+    const passwords = this.Passwords;
+    if (!passwords?.inviteLink) {
+      throw withProblemFields(new ResourceNotFound('the invite route is off: the PasswordService hands out no invitation links'), { error: 'not_found' });
+    }
+    const inviteLink = passwords.inviteLink.bind(passwords);
+
+    const stale = await freshAuthRefusal(req, this);
+    if (stale) {
+      return stale;
+    }
+    const target = await userRowFor(by, 'users:update', () => userModel().query().where('Uuid', user).first());
+
+    const link = await withCredentialAdmin(by, target.Uuid, 'password-reset', () =>
+      asActionRefusal(['authn.password.invite'], () => inviteLink(userRef(target.Uuid), { now: new Date(), purpose: 'request', ...auditClient(req) }, { actor: { type: by.type, id: by.id }, mail: data?.mail === true })),
+    );
+
+    return new Ok(link, { Headers: [NO_STORE] });
   }
 
   /**

@@ -132,7 +132,7 @@ const signature = signChallenge(challenge, 'login', config.apiAudience, privateK
 ```ts sample
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { signChallenge } from '@spinajs/authn-keys';
+import { signChallenge } from '@spinajs/authn-keys/signer';
 
 interface ChallengeAnswer {
   id: string;

@@ -5,7 +5,7 @@ The account administration writes, the user list and the metadata writes carry a
 | Config key `users.http.rateLimit.` | Routes | Default | Why |
 | --- | --- | --- | --- |
 | `create` | `POST /users` | 30 per 600 s | An admin creating accounts. |
-| `security` | `POST /users/security/{deactivate,activate,ban,unban}/:user`, `DELETE /users/security/sessions/:user/:handle`, `DELETE /users/:user`, `PATCH /users/:uuid/restore` | 60 per 600 s | Bounds a mass lock-out by a compromised admin session. |
+| `security` | `POST /users/security/{deactivate,activate,ban,unban}/:user`, `DELETE /users/security/sessions/:user/:handle`, `DELETE /users/:user`, `POST /users/:user/invite`, `PATCH /users/:uuid/restore` | 60 per 600 s | Bounds a mass lock-out by a compromised admin session. |
 | `list` | `GET /users` | 120 per 60 s | Caps scraping through the filters. |
 | `metadata` | `POST /user/metadata`, `PATCH` and `DELETE /user/metadata/:meta`, `POST /user/:user/metadata`, `PATCH` and `DELETE /user/:user/metadata/:meta` | 60 per 60 s | Otherwise unbounded row writes per user. |
 

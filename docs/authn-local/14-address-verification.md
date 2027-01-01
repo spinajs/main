@@ -50,7 +50,7 @@ The page at `authn.local.verify.url` reads the `token` query parameter and posts
 ## Important behaviour
 
 - `requireVerifiedAddress` applies to login methods only (`local`, OIDC): a token or a key is not a login. The refusal comes after the credentials are verified, so a wrong password still answers `invalid_credentials`. A correct password of an unverified account answers `unverified_address`.
-- Redeeming an invite also marks the address verified in `@spinajs/users`, because the invite secret was mailed to it.
+- Redeeming an invite also marks the address verified in `@spinajs/users`, because the invite secret was mailed to it. An invitation handed out as a [link](06-reset-and-invite.md#important-behaviour) marks it too, although nobody proved the address: whoever hands the link out vouches for it.
 - The mark belongs to one address. An `IdentityAddressVerifier` must write it only while the identity still has the `address` it is given, in one statement. Otherwise a change of the address during the redeem leaves the new address verified, although nobody proved it.
 - A second verify secret voids the earlier one, as for every secret purpose.
 - With neither an `IdentityAddressVerifier` nor an `IdentityAddressChange`, `redeemVerification` throws `InvalidOperation`. With only an `IdentityAddressChange` it confirms email changes and answers `invalid` to a verify secret.
