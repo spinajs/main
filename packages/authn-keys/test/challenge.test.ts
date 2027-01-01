@@ -1,24 +1,21 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { sign } from 'node:crypto';
-import type { AuthnContext, Credentials, KeyAlgorithm, KeyChallenge, KeyOwner } from '@spinajs/authn/contracts';
-import { FakeClock, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
-import type { KitKeyPair } from '@spinajs/authn-testing';
+import type { Credentials, KeyAlgorithm, KeyChallenge } from '@spinajs/authn/contracts';
+import { generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
+import type { FakeClock, KitKeyPair } from '@spinajs/authn-testing';
 import { challengeSigningInput, signChallenge } from '../src/challenge/index.js';
 import { keysApp } from './support/keys-app.js';
 import { KeyChallengeStrategy } from '../src/strategies/index.js';
 import { disposeTestApps } from '@spinajs/testing';
-import { KIT_AUDIENCE, keysParts } from './harness.js';
+import { ALICE, KIT_AUDIENCE, keysParts, userClient } from './harness.js';
 
-const ALICE: KeyOwner & { type: 'user' } = { type: 'user', id: 'alice' };
-
-async function world(clock = new FakeClock()) {
+async function world(clock?: FakeClock) {
   const p = await keysParts({}, 'memory');
-  const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx(over);
+  const user = userClient(p.registry, clock);
+  const { ctx } = user;
   const add = async (kp: KitKeyPair = generateKeyPair('EdDSA'), over: object = {}) => {
-    const reg = await p.registry.challenge({ purpose: 'register', owner: ALICE }, ctx());
-    assert.ok(reg.ok);
-    const r = await p.registry.register({ owner: ALICE, jwk: kp.publicJwk, proof: { challengeId: reg.challenge.id, signature: signChallenge(reg.challenge, 'register', KIT_AUDIENCE, kp.privateKey, kp.alg) }, ...over }, ctx());
+    const r = await p.registry.register({ owner: ALICE, jwk: kp.publicJwk, proof: await user.proofFor(kp), ...over }, ctx());
     assert.ok(r.ok, JSON.stringify(r));
     return { kp, kid: r.key.kid };
   };
@@ -29,8 +26,7 @@ async function world(clock = new FakeClock()) {
     return r.challenge;
   };
   const login = (kid: string, ch: KeyChallenge, kp: KitKeyPair, purpose: 'login' | 'register' = 'login'): Credentials => ({ kind: 'key-challenge', keyId: kid, challengeId: ch.id, signature: signChallenge(ch, purpose, KIT_AUDIENCE, kp.privateKey, kp.alg) });
-  const strategy = p.strategies.find((s) => s instanceof KeyChallengeStrategy) as KeyChallengeStrategy;
-  return { p, clock, ctx, add, challenge, login, strategy };
+  return { p, clock: user.clock, ctx, add, challenge, login, strategy: p.strategies[2] };
 }
 
 describe('KeyChallengeStrategy', () => {

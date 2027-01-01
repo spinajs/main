@@ -1,33 +1,17 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { AuthnContext, Credentials, KeyAlgorithm, KeyOwner, KeyRegistry } from '@spinajs/authn/contracts';
-import { FakeClock, generateKeyPair, runStrategyConformance, signCompactJws } from '@spinajs/authn-testing';
-import type { KitKeyPair } from '@spinajs/authn-testing';
+import type { Credentials, KeyAlgorithm, KeyRegistry } from '@spinajs/authn/contracts';
+import { generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
+import type { FakeClock, KitKeyPair } from '@spinajs/authn-testing';
 import { keysApp } from './support/keys-app.js';
-import { JwsAssertionStrategy, assertionIssuer } from '../src/strategies/index.js';
+import { JwsAssertionStrategy } from '../src/strategies/index.js';
 import { disposeTestApps } from '@spinajs/testing';
-import { KIT_AUDIENCE, keysParts } from './harness.js';
+import { SVC, keysWorld } from './harness.js';
 
-const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'runner-1' };
-const ADMIN = { type: 'user', id: 'admin' };
-const TYP = 'spinajs-client+jwt';
-
-async function world(clock = new FakeClock()) {
-  const p = await keysParts({}, 'memory');
-  const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx({ purpose: 'request', ...over });
-  const add = async (kp: KitKeyPair = generateKeyPair('EdDSA'), over: object = {}) => {
-    const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, ...over }, ctx());
-    assert.ok(r.ok, JSON.stringify(r));
-    return { kp, kid: r.key.kid };
-  };
-  const nowS = () => Math.floor(clock.now().getTime() / 1000);
-  const assertion = (kp: KitKeyPair, kid: string, over: Record<string, unknown> = {}, header: Record<string, unknown> = {}): Credentials => ({
-    kind: 'jws-assertion',
-    jws: signCompactJws({ alg: kp.alg, kid, typ: TYP, ...header }, { iss: assertionIssuer(SVC), aud: KIT_AUDIENCE, iat: nowS(), exp: nowS() + 60, jti: randomUUID(), ...over }, kp),
-  });
-  const strategy = p.strategies[0] as JwsAssertionStrategy;
-  return { p, clock, ctx, add, nowS, assertion, strategy };
+async function world(clock?: FakeClock) {
+  const w = await keysWorld({ clock });
+  return { ...w, strategy: w.p.strategies[0] };
 }
 
 describe('JwsAssertionStrategy', () => {
@@ -50,15 +34,11 @@ describe('JwsAssertionStrategy', () => {
   });
 
   it('honours a lower configured lifetime', async () => {
-    const clock = new FakeClock();
-    const p = await keysParts({ authn: { keys: { assertion: { maxLifetimeSeconds: 60, skewSeconds: 30 } } } }, 'memory');
-    const kp = generateKeyPair('EdDSA');
-    const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk }, clock.ctx());
-    assert.ok(r.ok);
-    const s = Math.floor(clock.now().getTime() / 1000);
-    const c = (exp: number): Credentials => ({ kind: 'jws-assertion', jws: signCompactJws({ alg: 'EdDSA', kid: r.key.kid, typ: TYP }, { iss: assertionIssuer(SVC), aud: KIT_AUDIENCE, iat: s, exp, jti: randomUUID() }, kp) });
-    assert.ok((await p.strategies[0].verify(c(s + 60), clock.ctx())).ok);
-    assert.strictEqual((await p.strategies[0].verify(c(s + 61), clock.ctx())).ok, false);
+    const w = await keysWorld({ config: { authn: { keys: { assertion: { maxLifetimeSeconds: 60, skewSeconds: 30 } } } } });
+    const { kp, kid } = await w.add();
+    const lasting = (seconds: number) => w.p.strategies[0].verify(w.assertion(kp, kid, { exp: w.nowS() + seconds }), w.ctx());
+    assert.ok((await lasting(60)).ok);
+    assert.strictEqual((await lasting(61)).ok, false);
   });
 
   it('gives revoked and expired as audit reasons, and the same answer for an unknown kid as for a bad signature', async () => {
@@ -176,8 +156,7 @@ describe('JwsAssertionStrategy', () => {
   });
 
   it('does the signature work for unknown, revoked and expired keys, and only for them', async () => {
-    const clock = new FakeClock();
-    const p = await keysParts({}, 'memory');
+    const w = await world();
     let work = 0;
     class Counting extends JwsAssertionStrategy {
       protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
@@ -185,27 +164,20 @@ describe('JwsAssertionStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const strategy = await p.app.resolve(Counting);
-    const add = async (over: object = {}) => {
-      const kp = generateKeyPair('EdDSA');
-      const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, ...over }, clock.ctx());
-      assert.ok(r.ok);
-      return { kp, kid: r.key.kid };
-    };
-    const s = Math.floor(clock.now().getTime() / 1000);
-    const c = (kp: KitKeyPair, kid: string): Credentials => ({ kind: 'jws-assertion', jws: signCompactJws({ alg: 'EdDSA', kid, typ: TYP }, { iss: assertionIssuer(SVC), aud: KIT_AUDIENCE, iat: s, exp: s + 60, jti: randomUUID() }, kp) });
-    const known = await add();
-    await strategy.verify(c(generateKeyPair('EdDSA'), known.kid), clock.ctx());
+    const strategy = await w.p.app.resolve(Counting);
+    const verify = (kp: KitKeyPair, kid: string) => strategy.verify(w.assertion(kp, kid), w.ctx());
+    const known = await w.add();
+    await verify(generateKeyPair('EdDSA'), known.kid);
     assert.strictEqual(work, 0, 'a known key does the real verification');
-    await strategy.verify(c(known.kp, 'kit-unknown'), clock.ctx());
+    await verify(known.kp, 'kit-unknown');
     assert.strictEqual(work, 1, 'unknown kid');
-    const revoked = await add();
-    await p.registry.revoke(SVC, revoked.kid, clock.ctx());
-    await strategy.verify(c(revoked.kp, revoked.kid), clock.ctx());
+    const revoked = await w.add();
+    await w.p.registry.revoke(SVC, revoked.kid, w.ctx());
+    await verify(revoked.kp, revoked.kid);
     assert.strictEqual(work, 2, 'revoked key');
-    const expired = await add({ expiresAt: new Date(clock.now().getTime() + 1000) });
-    clock.tick(1000);
-    await strategy.verify(c(expired.kp, expired.kid), clock.ctx());
+    const expired = await w.add(generateKeyPair('EdDSA'), { expiresAt: new Date(w.clock.now().getTime() + 1000) });
+    w.clock.tick(1000);
+    await verify(expired.kp, expired.kid);
     assert.strictEqual(work, 3, 'expired key');
   });
 

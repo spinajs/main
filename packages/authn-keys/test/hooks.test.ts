@@ -1,29 +1,24 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import assert from 'node:assert/strict';
-import type { AuthnContext, KeyOwner } from '@spinajs/authn/contracts';
-import { FakeClock, RecordingEventListener, ScriptedActionHook, generateKeyPair } from '@spinajs/authn-testing';
+import type { AuthnContext } from '@spinajs/authn/contracts';
+import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { keysApp } from './support/keys-app.js';
-import { MemoryKeyStore } from '../src/registry/index.js';
+import { ADMIN, SVC, keysParts } from './harness.js';
 
-const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc' };
-const ADMIN = { type: 'user', id: 'admin' };
 const CODE = 'not-today';
 
 async function world() {
+  const p = await keysParts({}, 'memory', true);
+  assert.ok(p.hook);
   const clock = new FakeClock();
-  const events = new RecordingEventListener();
-  const store = new MemoryKeyStore();
-  const hook = new ScriptedActionHook();
-  const { registry } = await keysApp({ keys: { cache: { ttlSeconds: 0 } } }, { store, listeners: [events], hooks: [hook] });
   const ctx = (): AuthnContext => clock.ctx();
   const register = () => {
     const kp = generateKeyPair('EdDSA');
-    return { kid: kp.kid, result: registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, kid: kp.kid }, ctx()) };
+    return { kid: kp.kid, result: p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, kid: kp.kid }, ctx()) };
   };
-  return { events, store, hook, registry, ctx, register };
+  return { ...p, hook: p.hook, ctx, register };
 }
 
 describe('DefaultKeyRegistry action hooks', () => {
