@@ -16,6 +16,7 @@ import { finishContractTesting, installContractTesting, manifestOfFragments } fr
 import type { ContractTestingHandle } from '@spinajs/testing';
 
 import '@spinajs/authz-http';
+import '@spinajs/authz-http/authn';
 
 chai.use(chaiHttp);
 

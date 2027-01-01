@@ -12,6 +12,7 @@ import { fsService } from '@spinajs/fs';
 import { testHost } from '@spinajs/authz-testing';
 
 import '../../src/index.js';
+import '../../src/authn/index.js';
 
 chai.use(chaiHttp);
 
