@@ -120,7 +120,9 @@ Index `authn_recovery_code_owner` covers `identity`.
 
 ### MFA store: custom implementation
 
-Subclass `DbMfaStore`, override the methods you need, call `super`, and register the subclass as `DbMfaStore`. Everyone who injects `DbMfaStore` or `MfaSecretStore` then gets it. In a child container, register it under both.
+Subclass `DbMfaStore`, override the methods you need, call `super`, and register the subclass as `DbMfaStore`. Everyone who injects `DbMfaStore` or `MfaSecretStore` then gets it.
+
+Register the store in the root container: `TotpMfaStep` is a singleton of the root and uses the store of the root. For a store of its own in a child container, register `TotpMfaStep` as `MfaStep` and the store in that child; a subclass of `DbMfaStore` goes there under `MfaSecretStore` and `DbMfaStore`.
 
 ```ts sample
 import { DbMfaStore } from '@spinajs/authn-orm';
