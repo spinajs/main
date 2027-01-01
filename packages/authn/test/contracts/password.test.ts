@@ -1,6 +1,7 @@
 import * as chai from 'chai';
 import 'mocha';
 
+import { Service } from '@spinajs/di';
 import { PasswordService } from '../../src/contracts/password.js';
 import type { InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
@@ -91,10 +92,10 @@ class MemoryPasswords extends PasswordService {
 
 describe('password service contract', () => {
   describe('runtime', () => {
-    it('exports PasswordService from the contracts index as a plain abstract class', () => {
+    it('exports PasswordService from the contracts index as an abstract Service, which the container disposes', () => {
       expect(index.PasswordService).to.eq(PasswordService);
       expect(PasswordService).to.be.a('function');
-      expect(Object.getPrototypeOf(PasswordService)).to.eq(Function.prototype);
+      expect(Object.getPrototypeOf(PasswordService)).to.eq(Service);
     });
 
     it('a change rotates the current session, ends the others and keeps tokens', async () => {
@@ -155,7 +156,7 @@ describe('password service contract', () => {
     it('password.ts holds PasswordService with the design methods plus check, set and expire, and the optional verification methods', () => {
       expect(shapeOf(classMembers('password.ts'))).to.deep.eq({
         PasswordService: {
-          base: null,
+          base: 'Service',
           members: [
             { name: 'change', modifiers: ['abstract'], optional: false, params: ['id', 'oldPassword', 'newPassword', 'session', 'ctx'] },
             { name: 'requestReset', modifiers: ['abstract'], optional: false, params: ['login', 'ctx'] },

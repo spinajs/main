@@ -1,3 +1,4 @@
+import { settleWithin } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
@@ -49,6 +50,9 @@ import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 import { normalizeLogin } from './strategy.js';
 
 const INVALID = { status: 'invalid' } as const;
+
+/** How long a shutdown waits for the mails on their way. */
+const DISPOSE_TIMEOUT_MS = 10_000;
 
 export interface LocalPasswordServiceDeps {
   readonly identities: IdentityStore;
@@ -241,6 +245,14 @@ export class LocalPasswordService extends PasswordService {
   public async drain(): Promise<void> {
     await this.work().drain();
     await this.dispatcher().drain();
+  }
+
+  public async dispose(): Promise<void> {
+    const { status } = await settleWithin(this.drain(), DISPOSE_TIMEOUT_MS);
+    if (status !== 'fulfilled') {
+      this.log().warn({ status }, 'The password service stopped before its mails were sent (${status}); some may be lost');
+    }
+    await super.dispose();
   }
 
   /** D9. Keeps every API and agent token (H32). */

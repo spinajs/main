@@ -31,7 +31,8 @@
 | `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
 | `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
-| `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits. For tests and shutdown. |
+| `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits, and for the dispatched mails. For tests, and at the end of a command. |
+| `dispose()` | Called by the container at a shutdown. Waits for `drain()`, at most 10 seconds, then logs a warning that mails may be lost. |
 
 ### Sessions and tokens that cannot be ended
 
@@ -55,7 +56,7 @@ An aged `expire()` checks only the sessions, as it keeps tokens. A CLI process i
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Password service | `PasswordService` (`@spinajs/authn`), singleton, `@Injectable(PasswordService)` on import | `LocalPasswordService` | your `PasswordService` | `DI.register(MyService).as(PasswordService)` after importing `@spinajs/authn-local` and `@spinajs/users`; the last registration wins. Subclass `LocalPasswordService` to keep the flows. |
+| Password service | `PasswordService` (`@spinajs/authn`), singleton, `@Injectable(PasswordService)` on import | `LocalPasswordService` | your `PasswordService` | `DI.register(MyService).as(PasswordService)` after importing `@spinajs/authn-local` and `@spinajs/users`; the last registration wins. Subclass `LocalPasswordService` to keep the flows. The contract is a `Service`: extend it, and release what your service holds in `dispose()`. |
 
 Protected methods meant for a subclass:
 
@@ -157,7 +158,7 @@ For a reaction to every password event, including reset and expiry, an [`AuthnEv
 
 - **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `PasswordMailer`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
 - **Secret store, mailer and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
-- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; a process that exits right after the answer can drop it. Call `drain()` before shutdown.
+- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it, at most 10 seconds. A process that exits without `DI.dispose()`, as a command does, calls `drain()` first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
 
 ## Best practices

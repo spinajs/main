@@ -884,6 +884,7 @@ export declare abstract class PasskeyService {
 ## src/contracts/password.ts
 
 ```ts
+import { Service } from "@spinajs/di";
 import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
@@ -1000,7 +1001,7 @@ export type PasswordExpiry = {
     readonly cause: "aged";
 };
 /** Implemented by @spinajs/authn-local. Passwords are never trimmed and must be 8–128 characters wherever they are set (A04, SR-14). */
-export declare abstract class PasswordService {
+export declare abstract class PasswordService extends Service {
     /**
      * PATCH /user/password. Checks the policy, then counts the attempt in the 'reauth' throttle and verifies oldPassword inline
      * as fresh auth (A13, SR-20). `session` is the caller's session and must be an active session of `id`; otherwise 'invalid' (fails closed).
