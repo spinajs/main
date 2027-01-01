@@ -1335,7 +1335,7 @@
         ],
         "responses": {
           "200": {
-            "description": "One page of rows, the total and the aggregates",
+            "description": "One page of rows",
             "content": {
               "application/json": {
                 "schema": {
@@ -2961,38 +2961,18 @@
         }
       },
       "ListedOrderListDto": {
-        "type": "object",
-        "required": [
-          "rows",
-          "total"
-        ],
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "id"
-              ],
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "status": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "total": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "aggregates": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
             }
           }
         }
