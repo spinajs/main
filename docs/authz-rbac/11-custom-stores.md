@@ -30,7 +30,7 @@ The defaults live in code, not in the package config file.
 | `RuleStore` | `name`, `forPath(path, at)`, `version()` | An in-memory store also has `all()` and `rulesOn(path, at)`; the model then reads it without IO and checks it at boot. |
 | `AdminRuleStore` | + `byId`, `assertStorable`, `put`, `delete`, `find`, `forgetScope` | |
 | `LinkStore` | `byToken(token)`, `byId(id)` | |
-| `AdminLinkStore` | + `create`, `revoke`, `update`, `find`, `forgetScope` | `create` writes the link and its assignment to `link:<id>`; the token is returned once. |
+| `AdminLinkStore` | + `create`, `revoke`, `update`, `find`, `forgetScope` | `create` writes the link and its assignment to `link:<id>`, expiring with the link; the token is returned once. `update` with `expiresAt` sets that expiry on the link's assignments too, as both shipped stores do. |
 | `MembershipStore` | `setsOf(memberKeys, at)`, `membersOf(setKey, at)` | Keys are `SubjectKey`s: `type:id` or `type:id#role`. |
 | `AdminMembershipStore` | + `name`, `rowsOf`, `allMembersOf`, `memberKeys`, `replace` | The closure table; `replace` runs in the batch transaction. |
 | `SubjectResolver` | `subjects(principal)` | Not a store: passed as `RbacModelOptions.subjects`. See [below](#subjectresolver). |
@@ -93,7 +93,7 @@ export async function isGlobalAdmin(userId: string): Promise<boolean> {
 | `DbAssignmentStore`, `DbMembershipStore`, `DbRuleStore`, `DbLinkStore` | read and admin ports | by name, `@PerChildInstance` | ORM records on the `authz` connection ([Database storage](02-database-storage.md)). |
 | `MemoryRoleStore` | `RoleStore` | not registered | Tests; `set(roles, ladders)` replaces the roles and changes the version. |
 | `MemoryAssignmentStore` | `AssignmentStore` | not registered | Read-only tests; `add`, `remove`, `all`. |
-| `MemoryAdminAssignmentStore`, `MemoryLinkStore`, `MemoryRuleStore`, `MemoryMembershipStore` | admin ports | not registered | Tests and hosts without a database, next to `MemoryAuthzAdminBackend`. |
+| `MemoryAdminAssignmentStore`, `MemoryLinkStore`, `MemoryRuleStore`, `MemoryMembershipStore` | admin ports | not registered | Tests and hosts without a database, next to `MemoryAuthzAdminBackend`. `MemoryLinkStore` injects `AdminAssignmentStore` and writes each link's grant there, so DI builds it next to the assignment store the domain registered. |
 
 The DB stores write only inside a `DbAuthzAdminBackend` transaction. Set `authz.admin.backend: 'DbAuthzAdminBackend'` whenever an admin port is a DB store.
 
