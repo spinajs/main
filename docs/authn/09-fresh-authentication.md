@@ -41,7 +41,7 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 - List at least one step in `authn.mfa.steps`: with the key on and no step the configuration is refused at boot, also when an `MfaPolicy` of your own brings the steps. List `WebAuthnMfaStep` whenever you list `PasskeyStrategy`: a user with passkeys counts as enrolled only when the step is listed.
 - `FreshAuthCheck.needsMfa(identity, facts, now, maxAgeSeconds?)` says whether the second factor is what is missing. Code that shows a dialog calls it before `check`, because `check` answers only `true` or `false`. The routes of `@spinajs/authn-http` answer 403 `fresh_mfa_required` for it and 403 `fresh_auth_required` for the password.
 - An enrolment confirmed in the session is not a recent second factor: right after confirming TOTP the user is asked for the next code.
-- `PATCH /user/password` is not covered: it verifies the old password itself and asks for no second factor.
+- `PATCH /user/password` verifies the old password itself; `requireMfa` does not apply to it.
 
 ### Another second factor for an enrolled identity
 

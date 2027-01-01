@@ -24,7 +24,7 @@ import '@spinajs/authn-webauthn';
 import '@spinajs/authn-webauthn/db';
 ```
 
-2. List `PasskeyStrategy` in `authn.strategies` and describe the relying party. `rpId` is the registrable domain every origin belongs to; `origins` lists each exact origin (scheme, host and port) a ceremony may come from.
+2. List `PasskeyStrategy` in `authn.strategies` and `WebAuthnMfaStep` in `authn.mfa.steps`, and describe the relying party. The step makes the passkeys count as a [second factor](../04-second-factor.md) too: after a password login the user confirms with one. `rpId` is the registrable domain every origin belongs to; `origins` lists each exact origin (scheme, host and port) a ceremony may come from.
 
 ```ts sample
 export default {
@@ -33,6 +33,7 @@ export default {
       { name: 'local', service: 'LocalPasswordStrategy' },
       { name: 'passkey', service: 'PasskeyStrategy' },
     ],
+    mfa: { steps: [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] },
     webauthn: {
       rpId: 'example.com',
       rpName: 'Example Shop',

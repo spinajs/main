@@ -120,7 +120,7 @@ See [Action hooks](../06-action-hooks.md) and [Passkey management](../03-passkey
 
 ## Variations
 
-- **A recent login to remove a passkey.** `DELETE /user/passkeys/:id` asks an enrolled user for a recent second factor, but nobody for a recent login. Add that in a revoke hook; the second factor has passed by then, so a `false` means the login is too old:
+- **A recent login to remove a passkey.** `DELETE /user/passkeys/:id` asks an enrolled user for a recent second factor. To ask for a recent login as well, add a revoke hook; the second factor has passed by then, so a `false` means the login is too old:
 
 ```ts
 const fresh = await DI.resolve(FreshAuthCheck);
