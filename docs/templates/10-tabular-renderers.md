@@ -2,7 +2,7 @@
 
 `TabularRenderer` writes rows as one table to a stream, for one media type. Subclass it when the output is a table, has no template and can be too large for one string.
 
-A [`TemplateRenderer`](06-custom-renderers.md) returns a string or writes a file. This package ships no `TabularRenderer`; [`@spinajs/templates-csv`](../templates-csv/04-tabular-export.md) has one for `text/csv`.
+A [`TemplateRenderer`](06-custom-renderers.md) returns a string or writes a file. This package ships no `TabularRenderer`; [`@spinajs/templates-csv`](../templates-csv/04-tabular-export.md) has one for `text/csv`, [`@spinajs/templates-xlsx`](../templates-xlsx/03-tabular-export.md) one for `.xlsx`.
 
 ## How it works
 
@@ -31,6 +31,7 @@ A column is an `ITabularColumn`:
 ## Important behaviour
 
 - When reading a row or writing fails, `renderRows()` rejects and `out` is destroyed with the error. Bytes already sent stay sent, so do not write to `out` afterwards. `pipeline()` of `node:stream/promises` gives you both.
+- When `out` closes early, as on a cancelled download, `renderRows()` rejects and stops reading `rows`.
 - `renderRows()` ends `out`. It cannot write two tables to one stream.
 - A renderer gets raw values. It decides how a `Date`, an object or `null` looks, and it escapes what its format needs.
 - The list of renderers is built once: import every renderer before the first resolve. See [Multiple implementations](../di/06-multiple-implementations.md).
