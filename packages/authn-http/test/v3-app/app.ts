@@ -14,10 +14,11 @@ import { fsService } from '@spinajs/fs';
 import { MemoryTarget } from '@spinajs/log';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaStep, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
-import type { AuthnFacts, Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
+import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import type {} from '@spinajs/authn/hooks';
 import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
+import { getOwnPath, isPlainObject } from '@spinajs/util';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
@@ -313,35 +314,17 @@ function request(req: HttpRequest): Promise<HttpResponse> {
   });
 }
 
-type WireFacts = Omit<AuthnFacts, 'authenticatedAt' | 'mfaAt'> & { readonly authenticatedAt: string; readonly mfaAt: string };
-
-/** What the suites read of the answers. No answer has all of it; a check on a missing member fails. */
-export interface AnswerBody {
-  readonly error: string;
-  readonly principal: { readonly type: string; readonly id: string; readonly authn: WireFacts; readonly ceiling: Ceiling };
-  readonly clientIp: string | null;
-  readonly MfaRequired: string[];
-  readonly Identity: unknown;
-  readonly Authn: WireFacts;
-  readonly Access: { readonly roles: string[] | null };
-  readonly ActiveRole: string | null;
-  readonly Impersonator: unknown;
-  readonly Target: unknown;
-  readonly StartedAt: string;
+/** What `path` of an answer's body holds (the body itself without a path), checked by `is`, for a test that goes on with it. */
+export function read<T>(body: unknown, is: (v: unknown) => v is T, path: string | readonly string[] = []): T {
+  const value = getOwnPath(body, path);
+  if (!is(value)) throw new Error(`the answer has no such '${String(path)}': ${JSON.stringify(body)}`);
+  return value;
 }
 
-/** A row of GET /user/sessions. */
-export interface SessionRow {
-  readonly Handle: string;
-  readonly Created: string;
-  readonly Current: boolean;
-  readonly UserAgent: string;
-  readonly Ip: string;
-}
+export const isRows = (v: unknown): v is Record<string, unknown>[] => Array.isArray(v) && v.every(isPlainObject);
 
-export interface Answer<T = AnswerBody> extends HttpResponse {
-  readonly body: T;
-}
+/** The rows of a list answer. */
+export const rowsOf = (res: HttpResponse): Record<string, unknown>[] => read(res.body, isRows);
 
 /** The running app as the kit's requests reach it. */
 export const appHttp = (): HttpPort => ({ send: request, origin: appOrigin(), sessionCookie: cookieName(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: {}, volatileBodyFields: [] });
@@ -376,26 +359,26 @@ export class Client {
     return id === false ? null : id;
   }
 
-  public get<T = AnswerBody>(path: string, headers?: Record<string, string>): Promise<Answer<T>> {
+  public get(path: string, headers?: Record<string, string>): Promise<HttpResponse> {
     return this.send({ method: 'GET', path, headers });
   }
 
-  public post<T = AnswerBody>(path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer<T>> {
+  public post(path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResponse> {
     return this.send({ method: 'POST', path, body, headers });
   }
 
-  public del<T = AnswerBody>(path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer<T>> {
+  public del(path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResponse> {
     return this.send({ method: 'DELETE', path, body, headers });
   }
 
-  public patch<T = AnswerBody>(path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer<T>> {
+  public patch(path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResponse> {
     return this.send({ method: 'PATCH', path, body, headers });
   }
 
-  public async send<T = AnswerBody>(req: HttpRequest): Promise<Answer<T>> {
+  public async send(req: HttpRequest): Promise<HttpResponse> {
     const res = await send({ http: appHttp() }, { ...req, headers: { ...this.headers, ...req.headers } }, this.jar);
     this.answers.push(res);
-    return res as Answer<T>;
+    return res;
   }
 }
 

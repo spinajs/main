@@ -114,15 +114,15 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       const c = new Client();
       expect((await c.send(ROUTES.login!(login, password))).status).to.eq(200);
       const key = new SoftAuthenticator({ seed: login });
-      const { challengeId, options } = (await c.post<Ceremony<SoftCreationOptions>>('/user/passkeys/options', {})).body;
+      const { challengeId, options } = (await c.post('/user/passkeys/options', {})).body as Ceremony<SoftCreationOptions>;
       const registered = await c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(options, LANE_RP.origin) } });
       expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
       return { c, key };
     }
 
-    const challenge = async (c: Client, body?: object) => (await c.post<Ceremony<SoftRequestOptions>>('/auth/passkeys/challenge', body)).body;
+    const challenge = async (c: Client, body?: object) => (await c.post('/auth/passkeys/challenge', body)).body as Ceremony<SoftRequestOptions>;
     const stepUpChallenge = (c: Client) => challenge(c, { purpose: 'mfa' });
-    const authnOf = async (c: Client) => (await c.get<ProbeBody>(h.http!.probePath)).body.principal?.authn;
+    const authnOf = async (c: Client) => ((await c.get(h.http!.probePath)).body as ProbeBody).principal?.authn;
     const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator, uv = true) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv }) });
     const passkeyLogin = async (c: Client, key: SoftAuthenticator, uv: boolean) => {
       const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key, uv) });
@@ -150,7 +150,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expect((await stepUp(alice.c, signed(await stepUpChallenge(alice.c), alice.key))).status).to.eq(200);
     });
 
-    const options = (c: Client, reauthPassword?: string) => c.post<Ceremony<SoftCreationOptions>>('/user/passkeys/options', reauthPassword ? { reauthPassword } : {});
+    const options = (c: Client, reauthPassword?: string) => c.post('/user/passkeys/options', reauthPassword ? { reauthPassword } : {});
     const register = (c: Client, ceremony: Ceremony<SoftCreationOptions>, key: SoftAuthenticator) => c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId: ceremony.challengeId, response: key.create(ceremony.options, LANE_RP.origin) } });
     const remove = (c: Client, key: SoftAuthenticator) => c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` });
 
@@ -163,7 +163,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expectRefused(await remove(c, key), 403, 'fresh_mfa_required');
 
       expect((await stepUp(c, signed(await stepUpChallenge(c), key))).status).to.eq(200);
-      const ceremony = (await options(c)).body;
+      const ceremony = (await options(c)).body as Ceremony<SoftCreationOptions>;
       expect((await register(c, ceremony, other)).status).to.eq(200);
       expect((await remove(c, key)).status).to.eq(200);
     });
@@ -173,7 +173,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       await h.seed!.user(user);
       const c = new Client();
       expect((await c.send(ROUTES.login!(user.login, user.password))).status).to.eq(200);
-      const [first, second] = [(await options(c)).body, (await options(c)).body];
+      const [first, second] = [(await options(c)).body, (await options(c)).body] as Ceremony<SoftCreationOptions>[];
       expect((await register(c, first, new SoftAuthenticator({ seed: 'register-1' }))).status).to.eq(200);
       expectRefused(await register(c, second, new SoftAuthenticator({ seed: 'register-2' })), 403, 'fresh_mfa_required');
     });

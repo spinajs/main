@@ -29,7 +29,7 @@ const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth'
 /** A refused switch leaves the cookie and the principal as they were. */
 async function unchanged(c: Client, cookie: string | null): Promise<void> {
   expect(c.cookie, 'the cookie is unchanged').to.eq(cookie);
-  expect((await probe(c)).principal.ceiling, 'no ceiling was set').to.eq(undefined);
+  expect(await probe(c), 'no ceiling was set').to.have.property('principal').that.does.not.have.property('ceiling');
 }
 
 export function activeRoleSuite(): void {
@@ -54,7 +54,7 @@ export function activeRoleSuite(): void {
     await issuer.set({ id: c.sessionId!, state: 'active' }, 'ActiveRole', 42);
     const res = await c.get('/auth/active-role');
     expect(res.status).to.eq(200);
-    expect(res.body.ActiveRole).to.eq('');
+    expect(res.body).to.have.property('ActiveRole', '');
   });
 
   it('A26 a held role: rotates the session, then sets ActiveRole; the ceiling and the role-switch extensions follow', async () => {
@@ -82,19 +82,19 @@ export function activeRoleSuite(): void {
     expect(order).to.deep.eq(['rotate true', 'set ActiveRole=editor on the old id: false']);
     expect(c.cookie).to.not.eq(before);
     expect((await new Client(before).get('/auth')).status, 'the old cookie is dead').to.eq(401);
-    expect(res.body.ActiveRole).to.eq('editor');
-    expect(res.body.Identity).to.deep.eq({ type: 'user', id: u.ref.id });
-    expect(res.body.Access).to.deep.eq({ kind: 'role-switch', id: u.ref.id, roles: ['editor'] });
+    expect(res.body).to.have.property('ActiveRole', 'editor');
+    expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
+    expect(res.body).to.have.deep.property('Access', { kind: 'role-switch', id: u.ref.id, roles: ['editor'] });
     expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['role-switch']);
-    expect((await probe(c)).principal.ceiling).to.deep.eq({ roles: ['editor'] });
-    expect((await c.get('/auth/active-role')).body.ActiveRole).to.eq('editor');
+    expect(await probe(c)).to.have.deep.nested.property('principal.ceiling', { roles: ['editor'] });
+    expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'editor');
   });
 
   it('switches back from a narrowed role: the roles held come from RoleSource, not from the ceiling', async () => {
     const { c } = await withRoles();
     expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(200);
     expect((await c.post('/auth/active-role', { role: 'root' })).status, 'root needs fresh auth, which a new login has').to.eq(200);
-    expect((await probe(c)).principal.ceiling).to.deep.eq({ roles: ['root'] });
+    expect(await probe(c)).to.have.deep.nested.property('principal.ceiling', { roles: ['root'] });
   });
 
   it('a role the principal does not hold is refused 403 role_not_held and changes nothing', async () => {
@@ -102,9 +102,9 @@ export function activeRoleSuite(): void {
     const before = c.cookie;
     const res = await c.post('/auth/active-role', { role: 'admin' });
     expect(res.status).to.eq(403);
-    expect(res.body.error).to.eq('role_not_held');
+    expect(res.body).to.have.property('error', 'role_not_held');
     expect(c.cookie).to.eq(before);
-    expect((await probe(c)).principal.ceiling).to.eq(undefined);
+    expect(await probe(c)).to.have.property('principal').that.does.not.have.property('ceiling');
   });
 
   it('a role that is not a non-empty string is 400', async () => {
@@ -134,9 +134,9 @@ export function activeRoleSuite(): void {
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'root' });
       expect(res.status).to.eq(403);
-      expect(res.body.error).to.eq('fresh_auth_required');
+      expect(res.body).to.have.property('error', 'fresh_auth_required');
       expect(reauthAttempts()).to.have.length(0);
-      expect((await probe(c)).principal.ceiling).to.eq(undefined);
+      expect(await probe(c)).to.have.property('principal').that.does.not.have.property('ceiling');
     });
 
     it('a stale session switches with the right password, counted in the reauth flow', async () => {
@@ -204,7 +204,7 @@ export function activeRoleSuite(): void {
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'vague' });
       expect(res.status).to.eq(403);
-      expect(res.body.error).to.eq('fresh_auth_required');
+      expect(res.body).to.have.property('error', 'fresh_auth_required');
     });
 
     it('a role without requirePassword switches on a stale session with no password', async () => {
@@ -228,12 +228,12 @@ export function activeRoleSuite(): void {
     expect((await c.post('/auth/impersonate', { target: target.ref.id })).status).to.eq(200);
     const imp = await c.post('/auth/active-role', { role: 'editor' });
     expect(imp.status).to.eq(403);
-    expect(imp.body.error).to.eq('impersonating');
+    expect(imp.body).to.have.property('error', 'impersonating');
 
     const token = `spt_${randomUUID()}`;
     tokens.set(token, target.ref);
     const byToken = await new Client().post('/auth/active-role', { role: 'editor' }, { Authorization: `Bearer ${token}` });
     expect(byToken.status).to.eq(403);
-    expect(byToken.body.error).to.eq('session_required');
+    expect(byToken.body).to.have.property('error', 'session_required');
   });
 }

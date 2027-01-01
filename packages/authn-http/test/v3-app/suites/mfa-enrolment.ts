@@ -4,10 +4,11 @@ import { DI } from '@spinajs/di';
 import { IdentityStore, MfaEnrolmentService } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
 import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines, read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { failMfaStore, laneEvents, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
@@ -26,8 +27,8 @@ const everyRoute = (code = '123456'): [string, string, unknown?][] => [
 /** A browser that calls the MFA routes. */
 export class MfaClient extends Client {
   public status = () => this.get('/user/mfa');
-  public begin = (body: Record<string, unknown> = {}) => this.post<{ provisioning: string }>('/user/mfa', body);
-  public confirm = (code: unknown) => this.post<{ recoveryCodes: string[] }>('/user/mfa/confirm', { code });
+  public begin = (body: Record<string, unknown> = {}) => this.post('/user/mfa', body);
+  public confirm = (code: unknown) => this.post('/user/mfa/confirm', { code });
   public disable = (code: unknown, body: Record<string, unknown> = {}) => this.post('/user/mfa/disable', { code, ...body });
   public recoveryCodes = (body: Record<string, unknown> = {}) => this.post('/user/mfa/recovery-codes', body);
   public stepUp = (code: unknown, step?: string) => this.post('/auth/mfa/step-up', { ...(step ? { step } : {}), code });
@@ -100,11 +101,11 @@ export function mfaEnrolmentRoutesSuite(): void {
     const start = Date.now();
     const begun = await c.begin();
     expect(begun.status, JSON.stringify(begun.body)).to.eq(200);
-    const { provisioning } = begun.body;
+    const provisioning = read(begun.body, isNonEmptyString, 'provisioning');
     const code = (seconds: number) => totpFromProvisioning(provisioning, new Date(start + seconds * 1000));
     const confirmed = await later(at, () => c.confirm(code(at)));
     expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
-    return { provisioning, code, recoveryCodes: confirmed.body.recoveryCodes };
+    return { provisioning, code, recoveryCodes: read(confirmed.body, isStringArray, 'recoveryCodes') };
   };
 
   describe('an enrolled user', () => {

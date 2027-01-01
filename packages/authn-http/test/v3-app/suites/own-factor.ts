@@ -4,7 +4,9 @@ import { MfaEnrolmentMarks } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString } from '@spinajs/util';
 
+import { read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { MFA_STEPS, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
 import { MfaClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
@@ -117,7 +119,7 @@ export function ownFactorSuite(): void {
       const u = await user();
       const c = new MfaClient();
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
-      const { provisioning } = (await c.begin()).body;
+      const provisioning = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
       const stepUp = async () => expect((await c.stepUp(await challenged(c, u.ref), STEP)).status).to.eq(200);
       const refused = async () => {
@@ -132,7 +134,7 @@ export function ownFactorSuite(): void {
         await stepUp();
         const confirmed = await c.confirm(totpFromProvisioning(provisioning, new Date()));
         expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
-        expect(confirmed.body.recoveryCodes).to.have.length(10);
+        expect(confirmed.body).to.have.property('recoveryCodes').that.has.length(10);
       });
     });
   });

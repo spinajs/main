@@ -5,11 +5,12 @@ import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
+import { isNonEmptyString } from '@spinajs/util';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, events, guard, identities, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
-import type { KitUser, SessionRow } from '../app.js';
+import { Client, V3AppResponseExtension, events, guard, identities, loggedIn, loggedInAal2, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
+import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
@@ -33,18 +34,18 @@ export function impersonationSuite(): void {
     const res = await c.post('/auth/impersonate', { target: target.ref.id }, { 'User-Agent': 'v3-app-admin' });
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     expect(c.cookie).to.not.eq(before);
-    expect(res.body.Identity).to.deep.eq({ type: 'user', id: target.ref.id });
-    expect(res.body.Authn.impersonator).to.deep.eq({ type: 'user', id: admin.ref.id });
-    expect(res.body.Access).to.include({ kind: 'impersonation', id: target.ref.id });
+    expect(res.body).to.have.deep.property('Identity', { type: 'user', id: target.ref.id });
+    expect(res.body).to.have.deep.nested.property('Authn.impersonator', { type: 'user', id: admin.ref.id });
+    expect(res.body).to.have.property('Access').that.includes({ kind: 'impersonation', id: target.ref.id });
     expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['impersonation']);
     expect((await new Client(before).get('/auth')).status, 'the admin session ended').to.eq(401);
 
-    const p = (await probe(c)).principal;
-    expect(p.id).to.eq(target.ref.id);
-    expect(p.authn.impersonator).to.deep.eq({ type: 'user', id: admin.ref.id });
-    const row = (await (await loggedIn(target)).get<SessionRow[]>('/user/sessions')).body.find((s) => !s.Current)!;
+    const p = await probe(c);
+    expect(p).to.have.nested.property('principal.id', target.ref.id);
+    expect(p).to.have.deep.nested.property('principal.authn.impersonator', { type: 'user', id: admin.ref.id });
+    const row = rowsOf(await (await loggedIn(target)).get('/user/sessions')).find((s) => !s.Current);
     expect(row, 'the target sees the impersonation session with the stamped client').to.include({ UserAgent: 'v3-app-admin' });
-    expect(row.Ip).to.be.a('string');
+    expect(row).to.have.property('Ip').that.is.a('string');
   });
 
   it('GET /auth/impersonate: the state from authn.impersonator', async () => {
@@ -56,9 +57,9 @@ export function impersonationSuite(): void {
     const res = await c.get('/auth/impersonate');
     expect(res.status).to.eq(200);
     expect(res.body).to.include({ Active: true });
-    expect(res.body.Impersonator).to.deep.eq({ type: 'user', id: admin.ref.id });
-    expect(res.body.Target).to.deep.eq({ type: 'user', id: target.ref.id });
-    expect(Date.parse(res.body.StartedAt)).to.be.closeTo(Date.now(), 60_000);
+    expect(res.body).to.have.deep.property('Impersonator', { type: 'user', id: admin.ref.id });
+    expect(res.body).to.have.deep.property('Target', { type: 'user', id: target.ref.id });
+    expect(Date.parse(read(res.body, isNonEmptyString, 'StartedAt'))).to.be.closeTo(Date.now(), 60_000);
   });
 
   it('DELETE /auth/impersonate: a new session for the impersonator, the impersonation one ends', async () => {
@@ -70,11 +71,11 @@ export function impersonationSuite(): void {
     const res = await c.del('/auth/impersonate');
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     expect(c.cookie).to.not.eq(impersonating);
-    expect(res.body.Identity).to.deep.eq({ type: 'user', id: admin.ref.id });
-    expect(res.body.Authn).to.not.have.property('impersonator');
-    const p = (await probe(c)).principal;
-    expect(p.id).to.eq(admin.ref.id);
-    expect(p.authn.impersonator).to.eq(undefined);
+    expect(res.body).to.have.deep.property('Identity', { type: 'user', id: admin.ref.id });
+    expect(res.body).to.have.property('Authn').that.does.not.have.property('impersonator');
+    const p = await probe(c);
+    expect(p).to.have.nested.property('principal.id', admin.ref.id);
+    expect(p).to.have.nested.property('principal.authn').that.does.not.have.property('impersonator');
     expect((await new Client(impersonating).get('/auth')).status).to.eq(401);
   });
 
@@ -83,7 +84,7 @@ export function impersonationSuite(): void {
     const before = c.cookie;
     const res = await c.del('/auth/impersonate');
     expect(res.status).to.eq(400);
-    expect(res.body.error).to.eq('not_impersonating');
+    expect(res.body).to.have.property('error', 'not_impersonating');
     expect(sessionSetCookie(res)).to.eq(undefined);
     expect(c.cookie).to.eq(before);
     expect((await c.get('/auth')).status).to.eq(200);
@@ -101,7 +102,7 @@ export function impersonationSuite(): void {
       expect(res.status).to.eq(401);
       expect((await new Client(impersonating).get('/auth')).status).to.eq(401);
       identities.setStatus(admin.ref, { banned: false });
-      expect((await new Client(impersonating).get(`/${AUTHN_PROBE_PATH}`)).body.principal, 'the session is gone, not only refused').to.eq(null);
+      expect((await new Client(impersonating).get(`/${AUTHN_PROBE_PATH}`)).body, 'the session is gone, not only refused').to.have.property('principal', null);
     } finally {
       identities.setStatus(admin.ref, { banned: false });
     }
@@ -116,7 +117,7 @@ export function impersonationSuite(): void {
       await guard.deny(code);
       const res = await c.post('/auth/impersonate', { target: target.ref.id });
       expect(res.status, code).to.eq(403);
-      expect(res.body.error, code).to.eq('impersonation_refused');
+      expect(res.body, code).to.have.property('error', 'impersonation_refused');
     }
     expect(c.cookie).to.eq(before);
     expect((await c.get('/auth')).status).to.eq(200);
@@ -147,7 +148,7 @@ export function impersonationSuite(): void {
     const c = await loggedIn(admin);
     const res = await c.post('/auth/impersonate', { target: target.ref.id });
     expect(res.status).to.eq(403);
-    expect(res.body.error).to.eq('impersonation_refused');
+    expect(res.body).to.have.property('error', 'impersonation_refused');
   });
 
   describe('fresh auth (A13, SR-20)', () => {
@@ -167,7 +168,7 @@ export function impersonationSuite(): void {
       clock.tick(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id });
       expect(res.status).to.eq(403);
-      expect(res.body.error).to.eq('fresh_auth_required');
+      expect(res.body).to.have.property('error', 'fresh_auth_required');
       expect(reauthAttempts()).to.have.length(0);
     });
 
@@ -196,7 +197,7 @@ export function impersonationSuite(): void {
       expect(reauthAttempts()).to.have.length(1);
       expect(guard.calls.filter((x) => x.target.id === target.ref.id)).to.have.length(0);
       expect(c.cookie, 'the session is unchanged').to.eq(before);
-      expect((await probe(c)).principal.id).to.eq(admin.ref.id);
+      expect(await probe(c)).to.have.nested.property('principal.id', admin.ref.id);
     });
 
     it("another account's password never counts", async () => {
@@ -219,7 +220,7 @@ export function impersonationSuite(): void {
     const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
     expect(res.status).to.eq(401);
     expect(guard.calls.length).to.eq(calls);
-    expect((await probe(c)).principal).to.eq(null);
+    expect(await probe(c)).to.have.property('principal', null);
   });
 
   it('a per-request credential cannot impersonate: 403 session_required', async () => {
@@ -229,7 +230,7 @@ export function impersonationSuite(): void {
     tokens.set(token, admin.ref);
     const res = await new Client().post('/auth/impersonate', { target: target.ref.id }, { Authorization: `Bearer ${token}` });
     expect(res.status).to.eq(403);
-    expect(res.body.error).to.eq('session_required');
+    expect(res.body).to.have.property('error', 'session_required');
   });
 
   it('A20 logout during impersonation ends it', async () => {
@@ -240,7 +241,7 @@ export function impersonationSuite(): void {
     const impersonating = c.cookie!;
     resetRecorders();
     expect((await c.post('/auth/logout')).status).to.eq(200);
-    expect((await probe(new Client(impersonating))).principal).to.eq(null);
+    expect(await probe(new Client(impersonating))).to.have.property('principal', null);
     const actor = { type: 'user', id: admin.ref.id };
     const [logout] = events.ofType('logout');
     expect(logout).to.include({ outcome: 'success', reason: 'logout' });
@@ -284,7 +285,7 @@ export function impersonationSuite(): void {
     await c.post('/auth/impersonate', { target: t1.ref.id });
     const res = await c.post('/auth/impersonate', { target: t2.ref.id });
     expect(res.status).to.eq(403);
-    expect((await probe(c)).principal.id).to.eq(t1.ref.id);
+    expect(await probe(c)).to.have.nested.property('principal.id', t1.ref.id);
   });
 
   describe('D14 an actor narrowed by a role switch', () => {
@@ -312,21 +313,21 @@ export function impersonationSuite(): void {
       expect(start.actor.ceiling).to.deep.eq({ roles: ['editor'] });
       expect(start.actor.authn?.sessionHandle).to.be.a('string').and.not.eq('');
 
-      const p = (await probe(c)).principal;
-      expect(p.id).to.eq(target.ref.id);
-      expect(p.ceiling, 'the target carries no role switch').to.eq(undefined);
+      const p = await probe(c);
+      expect(p).to.have.nested.property('principal.id', target.ref.id);
+      expect(p, 'the target carries no role switch').to.have.property('principal').that.does.not.have.property('ceiling');
       const later = asked().slice(1);
       expect(later.length, 'the guard is asked again on a later request').to.be.greaterThan(0);
       for (const call of later) expect(call.actor.ceiling).to.deep.eq({ roles: ['editor'] });
 
       const stop = await c.del('/auth/impersonate');
       expect(stop.status, JSON.stringify(stop.body)).to.eq(200);
-      expect(stop.body.Access.roles, 'the stop answer shows the restored switch').to.deep.eq(['editor']);
-      expect((await c.get('/auth')).body.Access.roles, 'whoami agrees').to.deep.eq(['editor']);
-      expect((await c.get('/auth/active-role')).body.ActiveRole).to.eq('editor');
-      const back = (await probe(c)).principal;
-      expect(back.id).to.eq(admin.ref.id);
-      expect(back.ceiling).to.deep.eq({ roles: ['editor'] });
+      expect(stop.body, 'the stop answer shows the restored switch').to.have.deep.nested.property('Access.roles', ['editor']);
+      expect((await c.get('/auth')).body, 'whoami agrees').to.have.deep.nested.property('Access.roles', ['editor']);
+      expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'editor');
+      const back = await probe(c);
+      expect(back).to.have.nested.property('principal.id', admin.ref.id);
+      expect(back).to.have.deep.nested.property('principal.ceiling', { roles: ['editor'] });
     });
 
     it('a guard that refuses the narrowed actor refuses the start 403; the switch stays', async () => {
@@ -336,11 +337,11 @@ export function impersonationSuite(): void {
       try {
         const res = await c.post('/auth/impersonate', { target: target.ref.id });
         expect(res.status).to.eq(403);
-        expect(res.body.error).to.eq('impersonation_refused');
+        expect(res.body).to.have.property('error', 'impersonation_refused');
       } finally {
         allowed.restore();
       }
-      expect((await probe(c)).principal.ceiling).to.deep.eq({ roles: ['editor'] });
+      expect(await probe(c)).to.have.deep.nested.property('principal.ceiling', { roles: ['editor'] });
     });
   });
 }
@@ -366,7 +367,7 @@ export function impersonationWithoutPasswordSuite(): void {
     clock.tick(STALE_MS);
     const stale = await c.post('/auth/impersonate', { target: target.ref.id });
     expect(stale.status).to.eq(403);
-    expect(stale.body.error).to.eq('fresh_auth_required');
+    expect(stale.body).to.have.property('error', 'fresh_auth_required');
     resetRecorders();
     const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
