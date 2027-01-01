@@ -2,11 +2,14 @@ import { Injectable, Singleton } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { DeclaredModels, MetadataModel, RelationType, extractModelDescriptor, isModelClass } from '@spinajs/orm';
-import type { IModelDescriptor, IModelStatic } from '@spinajs/orm';
+import type { IModelDescriptor, IModelStatic, ModelBase } from '@spinajs/orm';
 import { CUSTOM_FIELDS_PROPERTY, DECLARED_CUSTOM_FIELD_MODELS } from './declaration.js';
 import type { CustomFieldsDeclaration } from './declaration.js';
 
 export type MetadataModelClass = Constructor<MetadataModel<unknown>> & IModelStatic;
+
+/** The type argument of the statics of a `MetadataModelClass`, for rows with `Key`, `Type` and `Value`. */
+export type MetadataRows = typeof ModelBase & Constructor<MetadataModel<unknown>>;
 
 /** Where the custom fields of one marked model are kept. */
 export interface CustomFieldsSpec {

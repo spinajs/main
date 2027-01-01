@@ -1,12 +1,12 @@
-import { Autoinject, Singleton } from '@spinajs/di';
-import type { Constructor } from '@spinajs/di';
+import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
-import type { ISelectQueryBuilder, MetadataModel, ModelBase } from '@spinajs/orm';
-import { DataValidator } from '@spinajs/validation';
+import type { ISelectQueryBuilder, MetadataModel } from '@spinajs/orm';
+import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import { CustomFieldModels } from './custom-field-models.js';
-import type { CustomFieldsSpec } from './custom-field-models.js';
+import type { CustomFieldsSpec, MetadataRows } from './custom-field-models.js';
 import type { CustomFieldChange, CustomFieldChangeOptions, CustomFieldInput } from './definition-input.js';
 import { CustomFieldDefinitionSet } from './definition-set.js';
+import type { CustomFieldsMode } from './definition-set.js';
 import { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
 import { CHOICE_VALUE, CUSTOM_FIELD_KEY, CUSTOM_FIELD_TYPES, FIELD_TYPES, storageKey } from './types.js';
 import type { CustomFieldType, ICustomFieldOptions } from './types.js';
@@ -21,19 +21,21 @@ const COMPATIBLE: Readonly<Partial<Record<CustomFieldType, readonly CustomFieldT
   integer: ['number'],
 };
 
-/** The model type `update()` of a metadata model checks its columns against. */
-type MetadataRows = typeof ModelBase & Constructor<MetadataModel<unknown>>;
-
 const hasChoices = (type: CustomFieldType): boolean => type === 'enum' || type === 'multi-enum';
 const isAbove = (min: unknown, max: unknown): boolean => typeof min === 'number' && typeof max === 'number' && min > max;
 
+// Registered, not only a singleton: a row resolves it from its connection's child container.
 @Singleton()
+@Injectable()
 export class CustomFieldDefinitions {
   @Autoinject(CustomFieldModels)
   protected Models: CustomFieldModels;
 
   @Autoinject(DataValidator)
   protected Validator: DataValidator;
+
+  /** By its JSON text: the validator keeps every schema object it compiled, so an equal one is reused. */
+  protected readonly Schemas = new Map<string, Record<string, unknown>>();
 
   /** The fields defined for `entity`, read from the database on each call. */
   public async of(entity: string): Promise<CustomFieldDefinitionSet> {
@@ -89,6 +91,22 @@ export class CustomFieldDefinitions {
       await this.deleteValues(spec, key);
       await definition.destroy();
     });
+  }
+
+  /**
+   * Checks values by field key, in the form a client sends, where `null` removes the value of an optional field.
+   *
+   * @throws ValidationFailed with the path `/<key>` of each refused value
+   */
+  public validateValues(definitions: CustomFieldDefinitionSet, values: Record<string, unknown>, mode: CustomFieldsMode): void {
+    const built = definitions.valuesSchema(mode);
+    const text = JSON.stringify(built);
+    const schema = this.Schemas.get(text) ?? built;
+    this.Schemas.set(text, schema);
+    // Left out, not allowed by the schema: an `anyOf` with null would answer three errors for one refused value.
+    const present = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== null || definitions.get(key)?.Required !== false));
+    const [valid, errors] = this.Validator.tryValidate(schema, present, { coerceTypes: false });
+    if (!valid) throw new ValidationFailed(`custom fields of ${definitions.entity} are invalid`, errors ?? [], schema);
   }
 
   protected specOf(entity: string): CustomFieldsSpec {
