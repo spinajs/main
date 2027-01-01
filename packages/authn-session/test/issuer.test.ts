@@ -4,6 +4,7 @@ import { DI, NewInstance } from '@spinajs/di';
 import { Session, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { DefaultSessionIssuer, MemorySessionStore, SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
@@ -76,6 +77,23 @@ describe('DefaultSessionIssuer', () => {
       expect(row, 'stored under sha256(id)').to.not.be.null;
       expect(row!.SessionId).to.equal(sha256hex(h.id));
       expect(await store.restore(h.id), 'nothing stored under the raw id').to.be.null;
+    });
+
+    it('a row without readable facts signs nobody in, and its handle is an unknown session', async () => {
+      const { issuer, store } = await setup();
+      const active = await issuer.issue(alice, facts());
+      const pending = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
+      for (const h of [active, pending]) {
+        const row = (await rowOf(store, h))!;
+        row.Data.set('authn:facts', { method: 'password' });
+        await store.save(row);
+      }
+
+      expect(await issuer.restore(active.id)).to.equal(null);
+      for (const call of [() => issuer.rotate(active), () => issuer.set(active, 'k', 1), () => issuer.reissue(active, {}), () => issuer.elevate(pending, {})]) {
+        const refused: unknown = await call().catch((err: unknown) => err);
+        expect(refused).to.be.instanceOf(InvalidOperation).with.property('message', 'Unknown or expired session');
+      }
     });
 
     it('stores the subject, state and creation taken in Node', async () => {

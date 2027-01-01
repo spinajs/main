@@ -23,7 +23,7 @@ No live service is needed.
 - **A raw id never reaches a store or a log.** `storageKeyOf` hashes it before every store call; log
   `facts.sessionHandle`. Pinned in `issuer.test.ts`: "stores only sha256(id)", "SR-18 a stored hash".
 - **`storageKeyOf`, `sessionHandleOf` and `externalKeyOf` are stored or shown formats.** A changed one signs everybody
-  out or breaks back-channel logout. `storage-key-vectors.test.ts` pins the first two only.
+  out or breaks back-channel logout. `storage-key-vectors.test.ts` pins them.
 - **The order in `moveTo` is the revocation guarantee**: save the copy, check it for expiry, read the old row, delete
   it, and keep the copy only when this call's delete answered `true`. `issuer-hardening.test.ts` pins it.
 - **An existing row is written only with `touch`, never with `save`**, which re-creates a row that a logout deleted.

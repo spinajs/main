@@ -2,6 +2,7 @@ import { DateTime } from 'luxon';
 import { Injectable } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv } from '@spinajs/authn/env';
+import type { AuthnConfigSource } from '@spinajs/authn/env';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { InvalidOption } from '@spinajs/exceptions';
 import { SessionProvider } from './contracts.js';
@@ -144,7 +145,7 @@ export class MemorySessionStore extends SessionProvider<ISession> {
     this.Sessions = new Map<string, ISession>();
   }
 
-  public async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
+  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
     if (booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
     const env = authnAppEnv(booting);
     if (!isDevOrTestEnv(env)) {

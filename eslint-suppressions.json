@@ -498,11 +498,6 @@
       "count": 1
     }
   },
-  "packages/authn-session/src/issuer.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "packages/authn-session/src/session-codec.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 2
