@@ -10,14 +10,14 @@ A key strategy follows the steps the shipped ones do:
 2. Refuse oversized input before parsing: `MAX_CREDENTIAL_LENGTH` is 8,192.
 3. Do every check that needs no key first.
 4. `usableKey(registry, kid, ctx)` returns `{ key }` for a key that is neither revoked nor expired at `ctx.now` (`isUsableKey`), or `{ key: null, reason, alg? }` with `reason` `invalid_credentials`, `revoked` or `expired`.
-5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`; `dummyVerify` outside it) and return `failure(reason)`. The failure then costs what a real verification costs (A02), and `reason` reaches audit only.
-6. `verifySignature(key, data, signature)` checks the signature with the key's own algorithm.
+5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`) and return `failure(reason)`. The failure then costs what a real verification costs (A02), and `reason` reaches audit only.
+6. `this.Signatures.verify(key, data, signature)` checks the signature with the key's own algorithm.
 7. Claim any single-use value in `NonceStore` after the signature holds. When `ctx.acceptedAt` is set, claim nothing: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
 8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
 
 `throttleKeys(credentials, ctx)` returns `keyThrottleKeys(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
 
-`KeyStrategy` extends `AuthenticationStrategy`. It has the `KeyRegistry` (`this.Registry`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Challenges` (`KeyChallengeStrategy`). `JwsAssertionStrategy` and `HttpSignatureStrategy` have their part of `authn.keys` in `this.Options`. No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
+`KeyStrategy` extends `AuthenticationStrategy`. It has the `KeyRegistry` (`this.Registry`), the signature checks (`this.Signatures`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Challenges` (`KeyChallengeStrategy`). `JwsAssertionStrategy` and `HttpSignatureStrategy` have their part of `authn.keys` in `this.Options`. No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
 
 | Helper | Signature | Purpose |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ export class PaymentsSignatureStrategy extends HttpSignatureStrategy {
 ## Best practices
 
 - Return `unsupported_credentials` only for another kind. For your own kind, every refusal is `invalid_credentials`, `revoked` or `expired`.
-- Call `unknownKeyWork` (or `dummyVerify`) on every path that finds no usable key, with the key's algorithm when the lookup reports one.
+- Call `unknownKeyWork` on every path that finds no usable key, with the key's algorithm when the lookup reports one.
 - Bind a signed value to a time window and claim it in `NonceStore`, as the shipped strategies do. A signature alone can be replayed.
 
 ## Patterns and antipatterns
@@ -117,7 +117,7 @@ if (!found.key) {
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, nonceKey, usableKey, verifySignature } from '@spinajs/authn-keys';
+import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, nonceKey, usableKey } from '@spinajs/authn-keys';
 import { decodeB64url } from '@spinajs/util/crypto';
 
 const WINDOW_SECONDS = 300;
@@ -163,7 +163,7 @@ export class PartnerWebhookStrategy extends KeyStrategy {
       this.unknownKeyWork(found.alg ?? 'EdDSA', data, raw);
       return failure(found.reason);
     }
-    if (!verifySignature(found.key, data, raw)) {
+    if (!this.Signatures.verify(found.key, data, raw)) {
       return failure('invalid_credentials');
     }
     if (!(await this.Nonces.claim(nonceKey('sig', found.key.kid, signature), new Date((timestamp + WINDOW_SECONDS) * 1000), ctx.now))) {
@@ -178,6 +178,6 @@ Register the partner's key with `authn:key-add service <partner>`, and list `{ n
 
 ## Related
 
-- [JWS and key material](08-jws-and-key-material.md): `verifySignature`, `dummyVerify` and the key checks.
+- [JWS and key material](08-jws-and-key-material.md): `KeySignatures` and the key checks.
 - [Replay protection](07-replay-protection.md): `NonceStore` and `nonceKey`.
 - [Strategies](../authn/03-strategies.md): the strategy contract and how the registry picks strategies.

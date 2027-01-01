@@ -1,5 +1,6 @@
 import 'mocha';
 import assert from 'node:assert/strict';
+import { DI } from '@spinajs/di';
 import type { JwsClaims, JwsKey, JwsVerifyOptions } from '@spinajs/authn/contracts';
 import { loadC8Fixtures } from '@spinajs/authn-testing';
 import type { C8KeysFile, C8TicketsFile } from '@spinajs/authn-testing';
@@ -41,6 +42,7 @@ function ticketProblems(p: Readonly<Record<string, unknown>>): boolean {
 const ticketClaims = (p: Readonly<Record<string, unknown>>): Claims | null => (schemaOk(p) && !ticketProblems(p) ? (p as Claims) : null);
 
 let fixtures: { keys: C8KeysFile; tickets: C8TicketsFile };
+let verifier: StrictJwsVerifier;
 
 const jwks = (): Map<string, JwsKey> => new Map(fixtures.keys.jwks.keys.map((k) => [k.kid, { kid: k.kid, alg: 'EdDSA', jwk: { kty: k.kty, crv: k.crv, x: k.x } } as JwsKey]));
 
@@ -57,7 +59,8 @@ const options = (nowS: number, keys = jwks()): JwsVerifyOptions<Claims> => ({
 });
 
 describe('canvas C8 golden tickets', () => {
-  before(() => {
+  before(async () => {
+    verifier = await DI.resolve(StrictJwsVerifier);
     fixtures = loadC8Fixtures();
   });
 
@@ -83,7 +86,7 @@ describe('canvas C8 golden tickets', () => {
 
   it('the verifier accepts every valid ticket with its claims', async () => {
     for (const t of fixtures.tickets.valid) {
-      const r = await new StrictJwsVerifier().verify(t.token, options(t.now));
+      const r = await verifier.verify(t.token, options(t.now));
       assert.ok(r.ok, `${t.name}: ${JSON.stringify(r)}`);
       assert.deepStrictEqual(r.claims, t.claims, t.name);
       assert.strictEqual(r.key.kid, t.kid);
@@ -93,7 +96,7 @@ describe('canvas C8 golden tickets', () => {
   for (let i = 0; i < 23; i += 1) {
     it(`the verifier rejects invalid ticket ${i + 1} with its C8 code`, async () => {
       const t = fixtures.tickets.invalid[i];
-      assert.deepStrictEqual(await new StrictJwsVerifier().verify(t.token, options(t.now)), { ok: false, code: t.error }, t.name);
+      assert.deepStrictEqual(await verifier.verify(t.token, options(t.now)), { ok: false, code: t.error }, t.name);
     });
   }
 
@@ -101,7 +104,7 @@ describe('canvas C8 golden tickets', () => {
     const t = fixtures.tickets.valid[0];
     const { iat, exp } = t.claims as { iat: number; exp: number };
     const at = async (s: number) => {
-      const r = await new StrictJwsVerifier().verify(t.token, options(s));
+      const r = await verifier.verify(t.token, options(s));
       return r.ok ? 'ok' : r.code;
     };
     assert.strictEqual(await at(exp + 29), 'ok');
@@ -114,6 +117,6 @@ describe('canvas C8 golden tickets', () => {
     const t = fixtures.tickets.valid[1];
     const keys = jwks();
     keys.delete(t.kid);
-    assert.deepStrictEqual(await new StrictJwsVerifier().verify(t.token, options(t.now, keys)), { ok: false, code: 'unknown_key' });
+    assert.deepStrictEqual(await verifier.verify(t.token, options(t.now, keys)), { ok: false, code: 'unknown_key' });
   });
 });

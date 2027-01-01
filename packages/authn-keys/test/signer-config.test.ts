@@ -80,7 +80,7 @@ describe('authn.keys.signer', () => {
       expect(signer).to.be.instanceOf(LocalJwsSigner);
 
       const keys = new Map((await signer.publicKeys()).map((key) => [key.kid, key]));
-      const verified = await new StrictJwsVerifier().verify(await signer.sign(claims(), { typ: TYP }), {
+      const verified = await (await container.resolve(StrictJwsVerifier)).verify(await signer.sign(claims(), { typ: TYP }), {
         typ: TYP,
         algorithms: ['EdDSA', 'ES256'],
         keys: async (kid) => keys.get(kid) ?? null,

@@ -68,8 +68,10 @@ export async function reportTicket(userId: string, reportId: string): Promise<st
 5. Verify on the other service. `checkPublicJwk` keeps only the key's own members and takes the algorithm from the key type; `StrictJwsVerifier` checks the header, the signature with that algorithm, then the claims in a fixed order.
 
 ```ts sample
+import { DI } from '@spinajs/di';
+import { JwsVerifier } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsKey } from '@spinajs/authn/contracts';
-import { StrictJwsVerifier, checkPublicJwk, isValidKid } from '@spinajs/authn-keys';
+import { checkPublicJwk, isValidKid } from '@spinajs/authn-keys';
 
 const ISSUER = 'https://api.example.com';
 const JWKS_MAX_AGE_MS = 5 * 60 * 1000;
@@ -96,11 +98,10 @@ async function issuerKeys(): Promise<readonly JwsKey[]> {
   return jwks.keys;
 }
 
-const verifier = new StrictJwsVerifier();
-
 /** The ticket's claims, or null with any failure. */
 export async function readReportTicket(token: string): Promise<ReportTicket | null> {
   const keys = await issuerKeys();
+  const verifier = await DI.resolve(JwsVerifier);
   const result = await verifier.verify<ReportTicket>(token, {
     typ: 'report-ticket+jwt',
     algorithms: ['EdDSA', 'ES256'],

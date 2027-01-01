@@ -7,7 +7,7 @@ import type { IdentityRef, KeyChallenge, KeyChallengeRequest, KeyMaterial } from
 import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { decodeB64url, sha256 } from '@spinajs/util/crypto';
 import { isValidKid } from '../jwk/keys.js';
-import { verifySignature } from '../jwk/signature.js';
+import { KeySignatures } from '../jwk/key-signatures.js';
 import { challengeSigningInput } from './challenge.js';
 import type { ChallengePurpose } from './challenge.js';
 
@@ -40,6 +40,9 @@ export class KeyChallengeService {
 
   @Autoinject(SecretStore)
   protected Secrets: SecretStore;
+
+  @Autoinject(KeySignatures)
+  protected Signatures: KeySignatures;
 
   /** What clients name this service in the bytes they sign; null when the configuration has no audience. */
   public get audience(): string | null {
@@ -75,7 +78,7 @@ export class KeyChallengeService {
     const read = readId(id);
     const input = this.signingInput(req.purpose, id);
     const raw = decodeB64url(signature);
-    if (!read || !input || !raw || !verifySignature(key, input, raw)) {
+    if (!read || !input || !raw || !this.Signatures.verify(key, input, raw)) {
       return false;
     }
     return this.Secrets.redeem(identityOf(req), secretPurpose(read.rid), read.nonce);

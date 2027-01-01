@@ -3,7 +3,6 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, KeyAlgorithm, SignedRequest, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { verifySignature } from '../jwk/signature.js';
 import { digestMatches, lowerCaseHeaders, signatureBase } from '../httpsig/base.js';
 import { parseByteSequenceDictionary, parseSignatureInput } from '../httpsig/fields.js';
 import type { SignatureInput } from '../httpsig/fields.js';
@@ -125,7 +124,7 @@ export class HttpSignatureStrategy extends KeyStrategy {
       return failure(found.reason);
     }
     const key = found.key;
-    if ((checked.alg !== undefined && checked.alg !== key.alg) || !verifySignature(key, data, checked.signature)) {
+    if ((checked.alg !== undefined && checked.alg !== key.alg) || !this.Signatures.verify(key, data, checked.signature)) {
       return failure('invalid_credentials');
     }
     const expiresAt = new Date((checked.expires + this.Options.skewSeconds) * 1000);

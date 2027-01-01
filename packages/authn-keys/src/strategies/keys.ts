@@ -4,7 +4,7 @@ import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidOption } from '@spinajs/exceptions';
 import { isValidKid } from '../jwk/keys.js';
-import { dummyVerify } from '../jwk/signature.js';
+import { KeySignatures } from '../jwk/key-signatures.js';
 import { isUsableKey } from '../registry/registry.js';
 
 /** Credentials longer than this are refused before any parsing (a header is parsed before its signature is checked). */
@@ -49,12 +49,15 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
   @Autoinject(KeyRegistry)
   protected Registry: KeyRegistry;
 
+  @Autoinject(KeySignatures)
+  protected Signatures: KeySignatures;
+
   @Logger('authn-keys')
   protected Log: Log;
 
   /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does (A02). */
   protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
-    dummyVerify(alg, data, signature);
+    this.Signatures.verifyNothing(alg, data, signature);
   }
 
   /** Stamps the key's last use when the registry can; a failed stamp costs the stamp, never the login. */

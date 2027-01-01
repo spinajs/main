@@ -1,10 +1,10 @@
-import { Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { JwsVerifier } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsErrorCode, JwsHeader, JwsKey, JwsVerification, JwsVerifyOptions, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { isNonNegativeInt, isPlainObject } from '@spinajs/util';
 import { decodeB64url } from '@spinajs/util/crypto';
-import { publicKeyObject } from '../jwk/keys.js';
-import { SIGNATURE_BYTES, verifySignature } from '../jwk/signature.js';
+import { KeySignatures } from '../jwk/key-signatures.js';
+import { SIGNATURE_BYTES } from '../jwk/signature.js';
 import { parseStrictJson } from './json.js';
 
 const HEADER_MEMBERS = ['alg', 'kid', 'typ'];
@@ -17,6 +17,9 @@ const fail = (code: JwsErrorCode): { readonly ok: false; readonly code: JwsError
  */
 @Injectable(JwsVerifier)
 export class StrictJwsVerifier extends JwsVerifier {
+  @Autoinject(KeySignatures)
+  protected Signatures: KeySignatures;
+
   async verify<C extends JwsClaims, K extends JwsKey = JwsKey>(token: string, opts: JwsVerifyOptions<C, K>): Promise<JwsVerification<C, K>> {
     if (typeof token !== 'string') {
       return fail('malformed');
@@ -43,10 +46,11 @@ export class StrictJwsVerifier extends JwsVerifier {
     }
 
     const key = await opts.keys(header.kid);
-    if (!key || key.alg !== header.alg || publicKeyObject(key) === null) {
+    const signed = key?.alg === header.alg ? this.Signatures.verify(key, Buffer.from(`${headerText}.${payloadText}`, 'ascii'), signature) : null;
+    if (!key || signed === null) {
       return fail('unknown_key');
     }
-    if (!verifySignature(key, Buffer.from(`${headerText}.${payloadText}`, 'ascii'), signature)) {
+    if (!signed) {
       return fail('bad_signature');
     }
 
