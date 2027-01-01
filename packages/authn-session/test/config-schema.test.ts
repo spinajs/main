@@ -27,7 +27,6 @@ describe('authn.session through the schemas', function () {
       touchThresholdSeconds: 60,
       allowMemoryStore: false,
       cookie: { name: 'ssid', hostPrefix: 'auto', secure: 'auto', sameSite: 'strict' },
-      hashIds: true,
     });
   });
 
@@ -51,9 +50,6 @@ describe('authn.session through the schemas', function () {
       [{ cookie: { secure: 'yes' } }, 'authn.session.cookie.secure'],
       [{ cookie: { secure: null } }, 'authn.session.cookie.secure'],
       [{ cookie: { hostPrefix: 'always' } }, 'authn.session.cookie.hostPrefix'],
-      // Session ids are always stored hashed (SR-18).
-      [{ hashIds: false }, 'authn.session.hashIds'],
-      [{ hashIds: 'false' }, 'authn.session.hashIds'],
       [{ pendingTtlSeconds: 0 }, 'authn.session.pendingTtlSeconds'],
       [{ touchThresholdSeconds: -1 }, 'authn.session.touchThresholdSeconds'],
       [{ touchThresholdSeconds: 1.5 }, 'authn.session.touchThresholdSeconds'],

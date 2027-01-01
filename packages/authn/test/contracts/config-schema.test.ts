@@ -97,7 +97,6 @@ function example(): Json {
       expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 },
       pendingTtlSeconds: 300,
       cookie: { name: 'ssid', hostPrefix: 'auto', secure: 'auto', sameSite: 'strict' },
-      hashIds: true,
     },
     mfa: {
       policy: { service: 'DefaultMfaPolicy', force: false, forceForRoles: [], methods: ['password'] },

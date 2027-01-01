@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import { Injectable, NewInstance } from '@spinajs/di';
+import { Injectable } from '@spinajs/di';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { authnAppEnv } from '@spinajs/authn/env';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
@@ -14,7 +14,6 @@ import { belongsTo } from './match.js';
  * (sha256 of the raw id); it has no default, so a raw-looking id can never
  * reach a store by accident.
  */
-@NewInstance()
 export class UserSession implements ISession {
   public SessionId!: string;
 
