@@ -102,6 +102,53 @@ describe('route pagination', function () {
     });
   });
 
+  describe('@Paged() lists, whose paging data travels in headers', () => {
+    const lists = (handler: string): RouteEntry => entry('HeaderPagesController').routes.find((r) => r.handler === handler)!;
+
+    it('marks a PagedOk list as an offset page with its page and size parameters', () => {
+      expect(lists('list').pagination).to.deep.equal({ kind: 'offset', wire: 'headers', item: USER, param: { arg: 'page', path: [] }, size: { arg: 'limit', path: [] }, firstPage: 1 });
+    });
+
+    it('marks a CursorOk list as a cursor page', () => {
+      expect(lists('feed').pagination).to.deep.equal({ kind: 'cursor', wire: 'headers', item: USER, param: { arg: 'after', path: [] } });
+    });
+
+    it('marks a list paged by offset, which has no page parameter and which doctor does not report', () => {
+      expect(lists('byOffset').pagination).to.deep.equal({ kind: 'offset', wire: 'headers', item: USER, size: { arg: 'limit', path: [] } });
+      const reported = pageWithoutParam.run(fixture({ controllers: fragment.controllers }), doctorCtx).map((d) => d.message);
+      expect(reported.filter((m) => m.startsWith('HeaderPagesController'))).to.deep.equal([]);
+    });
+
+    it('reads a list that also exports as the list: the client never asks for the file', () => {
+      expect(lists('exported').pagination).to.deep.equal({ kind: 'offset', wire: 'headers', item: USER, param: { arg: 'page', path: [] }, firstPage: 1 });
+      const { text, schema } = lists('exported').returnType;
+      expect(text).to.equal('UserDto[]');
+      expect(fragment.schemas[schema!]).to.deep.include({ type: 'array', items: { $ref: USER.schema } });
+    });
+
+    it('leaves a subclass of ExportResponse out of a reply that is not a promise', () => {
+      const route = entry('ExportsController').routes.find((r) => r.handler === 'listOrFile')!;
+      expect(route.pagination).to.deep.equal({ kind: 'offset', wire: 'headers', item: USER });
+      const { text, schema } = route.returnType;
+      expect(text).to.equal('UserDto[]');
+      expect(fragment.schemas[schema!]).to.deep.include({ type: 'array', items: { $ref: USER.schema } });
+    });
+
+    it('records no JSON schema for a route that answers only a file, or a file or nothing', () => {
+      const replies = ['file', 'maybeFile'].map((handler) => entry('ExportsController').routes.find((r) => r.handler === handler)!.returnType);
+      expect(replies).to.deep.equal([{ text: 'ExportResponse' }, { text: 'ExportResponse' }]);
+    });
+
+    it('does not mark a reply that is no array or another union, or a list without @Paged()', () => {
+      for (const handler of ['one', 'twoAnswers', 'unmarked']) expect(lists(handler), handler).to.not.have.property('pagination');
+      expect(fragment.diagnostics.filter((d) => d.message.includes('HeaderPagesController'))).to.deep.equal([]);
+    });
+
+    it('records the export argument as one the client does not send', () => {
+      expect(lists('exported').params[1]).to.deep.include({ kind: 'ExportRequestArg', required: false, wire: { in: 'none', shape: 'whole' }, options: { types: ['text/csv'] } });
+    });
+  });
+
   it('warns about a union page on an abstract base once per subclass that serves it, not on the base itself', () => {
     const warnings = fragment.diagnostics.filter((d) => d.code === 'HTTP007' && !d.message.startsWith('ShapesController'));
     expect(warnings.map((d) => d.message.split(' ')[0])).to.deep.equal(['ArticlesController.maybe']);
@@ -114,5 +161,6 @@ describe('route pagination', function () {
       kind: 'offset', item: { text: 'ArticleDto', schema: 'spinajs/paged-app/ArticleDto' }, param: { arg: 'query', path: ['page'] }, size: { arg: 'query', path: ['pageSize'] }, firstPage: 1,
     });
     expect(entry('BaseCrud').routes[0].pagination?.item.text).to.equal('T');
+    expect(entry('ArticlesController').routes.find((r) => r.handler === 'rows')?.pagination).to.deep.equal({ kind: 'offset', wire: 'headers', item: list.pagination?.item, param: { arg: 'page', path: [] }, firstPage: 1 });
   });
 });
