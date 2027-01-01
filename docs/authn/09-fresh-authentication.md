@@ -48,6 +48,7 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 An identity enrolled in a step of `authn.mfa.steps` shows a recent second factor before it gets another one, new recovery codes, or removes a passkey, whatever `authn.freshAuth.requireMfa` says. The password does not replace it. The first factor of an identity needs the login age alone.
 
 - The routes of `@spinajs/authn-http` check it: `POST /user/mfa`, `POST /user/mfa/confirm`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` answer 403 `fresh_mfa_required`.
+- `PATCH /users/:uuid` of `@spinajs/users-http` checks it when the caller changes their own `Email`: a step may mail its codes there.
 - `FreshAuthCheck.lacksRecentMfa(identity, facts, now, maxAgeSeconds?)` is the same test for your own enrolment routes. `TotpService`, `PasskeyService` and the `MfaStep` classes do not ask it: code that calls them asks first.
 - A recovery code is a second factor too. A user who lost the authenticator app and has no recovery code left needs an [administrator's reset](../authn-http/16-credential-admin-routes.md), which removes TOTP and its recovery codes only. A lost security key or passkey is removed by [support code of your own](../authn-webauthn/03-passkey-management.md) with `PasskeyService.remove`.
 

@@ -41,7 +41,8 @@ included: the public password reset goes to that address, so the change could ha
 session that is no longer fresh must not move its own address and then reset the password. Fresh authentication is a
 login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the body field `reauthPassword` (`403
 fresh_auth_required` or `fresh_mfa_required`, a wrong password the login failure `401`); a token or key caller gets `403 session_required` and
-an impersonating session `403 impersonating`. A change of another account also needs authn's `CredentialAdminGuard`
+an impersonating session `403 impersonating`. A caller enrolled in an MFA step changes their own `Email` only with a
+second factor verified within the same age (`403 fresh_mfa_required`), also with `authn.freshAuth.requireMfa` off. A change of another account also needs authn's `CredentialAdminGuard`
 (action `password-reset`), as `@spinajs/authn-http`'s admin password reset does. Both are asked after the input checks
 (a reserved login, an empty role list: `400`) and before the account guard, the role dry run, the uniqueness check and
 any write. The guard answers as on the session routes below (`403 forbidden`, `protected_role`, `escalation`), and
