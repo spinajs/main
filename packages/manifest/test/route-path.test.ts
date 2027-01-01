@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
-import { configuredMountPath, controllerMountPath, routeFullPath, servedPath, withRoutePrefix } from '../src/index.js';
+import { configuredMountPath, controllerMountPath, routeFullPath, routeKey, servedPath, withRoutePrefix } from '../src/index.js';
+import { routeEntry } from './support.js';
 
 /** [basePath, route path, handler, registered path, request path]: what `@spinajs/http` mounts, slashes and all, and where Express answers it. */
 const ROUTE_PATH_TABLE: [string, string | undefined, string, string, string][] = [
@@ -57,5 +58,10 @@ describe('route paths', () => {
     expect(withRoutePrefix('api/v1', '/users/list')).to.equal('/api/v1/users/list');
     expect(withRoutePrefix(undefined, '/users/list')).to.equal('/users/list');
     expect(withRoutePrefix('', '/users/list')).to.equal('/users/list');
+  });
+
+  it('ids a route by its method in upper case and its full path', () => {
+    expect(routeKey(routeEntry('get', '/users/:id'))).to.equal('GET /users/:id');
+    expect(routeKey(routeEntry('file', '/reports/monthly'))).to.equal('FILE /reports/monthly');
   });
 });

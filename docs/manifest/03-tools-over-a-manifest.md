@@ -45,6 +45,8 @@ const url = servedPath(withRoutePrefix('api/v1', route.fullPath)); // '/api/v1/o
 
 Parts are joined as written. `@Get('/x')` under the base `users` is served at `/users//x`.
 
+`routeKey(route)` gives the id of a route, such as `GET /orders/:id`: its key in a manifest diff and its `id` in the `entryPoints` of `authz` and `tenancy`.
+
 `controllerKey(controller)` gives the name a generated client uses for a controller: `OrderItemsController` becomes `orderItems`.
 
 ## Which files a scan matches
@@ -137,7 +139,7 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 ### Print the public routes under the deployed prefix
 
 ```ts sample title="src/checks/public-routes.ts"
-import { isOpenAccess, publishedManifest, readManifest, servedPath, withRoutePrefix } from '@spinajs/manifest';
+import { isOpenAccess, publishedManifest, readManifest, routeKey, servedPath, withRoutePrefix } from '@spinajs/manifest';
 
 const PREFIX = 'api/v1';
 
@@ -148,7 +150,7 @@ async function main(): Promise<void> {
 
   for (const route of publishedManifest(manifest).controllers.flatMap((c) => c.routes)) {
     const method = route.method.toUpperCase();
-    if (open.has(`${method} ${route.fullPath}`)) {
+    if (open.has(routeKey(route))) {
       console.log(`${method} ${servedPath(withRoutePrefix(PREFIX, route.fullPath))}`);
     }
   }
@@ -157,7 +159,7 @@ async function main(): Promise<void> {
 void main();
 ```
 
-The `id` of a route in `authz.entryPoints` is `METHOD fullPath`. Its `access` combines the guards of the class and the method, which `route.policies` alone does not.
+The `id` of a route in `authz.entryPoints` is `routeKey(route)`, its method and `fullPath`. Its `access` combines the guards of the class and the method, which `route.policies` alone does not.
 
 ### Fail when a socket handler breaks its contract
 

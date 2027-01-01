@@ -1,11 +1,11 @@
 import { ts } from '@spinajs/compiler-api';
-import { DECLARED_ENTRY_TENANCY, TENANT_MIDDLEWARE, undeclaredTenancy } from '@spinajs/manifest';
+import { DECLARED_ENTRY_TENANCY, TENANT_MIDDLEWARE, routeKey, undeclaredTenancy } from '@spinajs/manifest';
 import type { AuthzSection, ControllerEntry, QueueMessageEntry, ScheduleEntry, TenancyDeclaration, TenancyEntryPoint, TenancyModel, TenancySection } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import { decoratorsOf, type DecoratorInfo } from '../decorators.js';
 import { classChain, ownMethodOf } from '../symbols.js';
 import { classesBySource } from './access-options.js';
-import { routeEntryId, sourceKey } from './authz.js';
+import { sourceKey } from './authz.js';
 import { decoratorOrigin, originOf, programDeclares } from './decorator-origin.js';
 import { ignoreCommentsIn } from './ignore-comments.js';
 import { literalText } from './string-arg.js';
@@ -82,7 +82,7 @@ function routeDeclarations(controllers: ControllerEntry[], classes: Map<string, 
     const ofClass = nearestMount(chain, ctx);
     for (const route of controller.routes) {
       const mount = nearestMount(chain.map((cls) => ownMethodOf(cls, route.handler)), ctx) ?? ofClass;
-      if (mount && mount !== HAND_MOUNTED) out.set(routeEntryId(route), mount);
+      if (mount && mount !== HAND_MOUNTED) out.set(routeKey(route), mount);
     }
   }
   return out;

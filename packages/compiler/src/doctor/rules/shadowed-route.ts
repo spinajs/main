@@ -1,3 +1,4 @@
+import { routeKey } from '@spinajs/manifest';
 import type { Diagnostic, RouteEntry } from '@spinajs/manifest';
 import { diagnostic, type DoctorRule } from '../rule.js';
 import { routeMatchKey } from './route-key.js';
@@ -41,7 +42,7 @@ export const shadowedRoute: DoctorRule = {
           diagnostic(
             'HTTP004',
             'warning',
-            `${name} (${later.method.toUpperCase()} ${later.fullPath}) is never reached: ${routeName(c, earlier)} (${earlier.method === later.method ? '' : 'GET '}${earlier.fullPath}) is declared first and matches the same requests. Declare ${name} first.`,
+            `${name} (${routeKey(later)}) is never reached: ${routeName(c, earlier)} (${earlier.method === later.method ? '' : 'GET '}${earlier.fullPath}) is declared first and matches the same requests. Declare ${name} first.`,
             reportedAt(c, later),
           ),
         );

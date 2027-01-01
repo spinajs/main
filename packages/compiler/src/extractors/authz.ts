@@ -1,5 +1,6 @@
 import { ts } from '@spinajs/compiler-api';
-import type { AuthzSection, CliCommandEntry, ControllerEntry, PolicyRef, RouteEntry, ScheduleEntry, SocketControllerEntry, SourceRef } from '@spinajs/manifest';
+import { routeKey } from '@spinajs/manifest';
+import type { AuthzSection, CliCommandEntry, ControllerEntry, PolicyRef, ScheduleEntry, SocketControllerEntry, SourceRef } from '@spinajs/manifest';
 import { walk, type ExtractorContext } from '../context.js';
 import { findDecorator, identifierName, literalValue } from '../decorators.js';
 import { extendsFrameworkClass } from '../schema/framework-members.js';
@@ -60,9 +61,6 @@ function withPermissions(groups: PolicyRef[][], scopes: { class: ScopeAccess; ro
 
 export const sourceKey = (s: SourceRef): string => `${s.file}:${s.line}:${s.col}`;
 
-/** The id of a route in every `entryPoints` list of the manifest. */
-export const routeEntryId = (r: RouteEntry): string => `${r.method.toUpperCase()} ${r.fullPath}`;
-
 /** A route nothing guards still says what it is: open to anonymous callers, or public with a reason. */
 function declaredOpen(access: PolicyRef[][], anonymous: boolean, reason: string | undefined): PolicyRef[][] {
   if (access.length) return access;
@@ -81,7 +79,7 @@ function routeEntryPoints(controllers: ControllerEntry[], classes: Map<string, t
       const flag = { ...(anonymous ? { allowAnonymous: true as const } : {}), ...(unfilteredInput !== undefined ? { unfilteredInput } : {}) };
       const scopes = { class: { permissions: c.access, options: { ...classOptions, ...flag } }, route: { permissions: r.access, options: { ...accessOptionsOf(method, ctx, 'Access'), ...flag } } };
       const access = withPermissions(combineScopes(c.policies, r.policies), scopes);
-      return { kind: 'route' as const, id: routeEntryId(r), access: declaredOpen(access, anonymous, r.public ?? c.public), source: r.source };
+      return { kind: 'route' as const, id: routeKey(r), access: declaredOpen(access, anonymous, r.public ?? c.public), source: r.source };
     });
   });
 }
