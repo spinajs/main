@@ -447,7 +447,19 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(rotated.Plaintext))?.id).to.eq(u.ref.id);
       expect(body<Entry[]>(await list(c)).map((e) => e.Uuid)).to.deep.eq([Token.Uuid]);
       expect(tokenEvents('token.rotate').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
+      expect(tokenEvents('token.rotate')[0].ip, 'the client address is audited').to.be.a('string');
       expect(JSON.stringify(c.answers.filter((a) => a !== res).map((a) => a.body))).to.not.include(rotated.Plaintext);
+    });
+
+    it('a rotation without a body and one with graceSeconds 0 give no grace', async () => {
+      const u = await user();
+      const c = await login(u);
+      for (const payload of [undefined, { graceSeconds: 0 }]) {
+        const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
+        const res = await c.send({ method: 'POST', path: `/user/tokens/${Token.Uuid}/rotate`, body: payload });
+        expect(res.status, JSON.stringify(res.body)).to.eq(200);
+        expect(await principalOf(Plaintext), JSON.stringify(payload)).to.eq(null);
+      }
     });
 
     it('graceSeconds keeps the old plaintext working for that long; a malformed one answers 400 invalid_grace', async () => {
@@ -455,10 +467,10 @@ export function tokenRoutesSuite(): void {
       const c = await login(u);
       const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(await create(c, valid()));
 
-      for (const graceSeconds of [-1, 1.5, '60', 604_801]) expectBadRequest(await rotate(c, Token.Uuid, { graceSeconds }), 'invalid_grace');
+      for (const graceSeconds of [-1, 1.5, '60', null, true, [], {}, 604_801]) expectBadRequest(await rotate(c, Token.Uuid, { graceSeconds }), 'invalid_grace');
       expect((await principalOf(Plaintext))?.id, 'refused rotations changed nothing').to.eq(u.ref.id);
 
-      const res = await rotate(c, Token.Uuid, { graceSeconds: 60 });
+      const res = await rotate(c, Token.Uuid, { graceSeconds: 604_800 });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect((await principalOf(Plaintext))?.id, 'in grace').to.eq(u.ref.id);
       expect((await principalOf(body<{ Plaintext: string }>(res).Plaintext))?.id).to.eq(u.ref.id);
@@ -472,7 +484,7 @@ export function tokenRoutesSuite(): void {
         expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
         expectFailureBody(await rotate(c, Token.Uuid, { reauthPassword: 'Not-The-Pass-1' }));
         expect((await patch(c, Token.Uuid, { name: 'renamed' })).status).to.eq(200);
-        expect((await rotate(c, Token.Uuid, { reauthPassword: u.password })).status).to.eq(200);
+        expect((await rotate(c, Token.Uuid, { graceSeconds: 5, reauthPassword: u.password })).status).to.eq(200);
         expectRefused(await rotate(c, Token.Uuid), 403, 'fresh_auth_required');
       });
       expect(tokenEvents('token.rotate')).to.have.length(1);
@@ -525,10 +537,48 @@ export function tokenRoutesSuite(): void {
       expectBadRequest(await patch(c, Token.Uuid, { roles: ['viewer', 'editor'] }), 'invalid_scope');
       expectBadRequest(await patch(c, Token.Uuid, { expiresAt: isoIn(2 * DAY) }), 'invalid_expiry');
       expectBadRequest(await patch(c, Token.Uuid, { expiresAt: isoIn(-MINUTE) }), 'invalid_expiry');
-      expectBadRequest(await patch(c, Token.Uuid, { name: '' }), 'invalid_name');
-      expectBadRequest(await patch(c, Token.Uuid, { roles: [] }), 'invalid_roles');
-      expectBadRequest(await patch(c, Token.Uuid, { kind: 'agent' }), 'invalid_field');
       expect((await principalOf(Plaintext))?.ceiling?.roles).to.deep.eq(['viewer']);
+    });
+
+    it('PATCH changes the fields the body has and no other; an empty body changes nothing', async () => {
+      const u = await user();
+      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      const c = await login(u);
+      const { Token } = body<{ Token: Entry }>(await create(c, valid({ roles: ['editor'] })));
+      expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { name: 'only a name' })).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+      const res = await patch(c, Token.Uuid, {});
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expect(body<{ Token: Entry }>(res).Token).to.deep.eq({ ...Token, Name: 'only a name' });
+    });
+
+    it('PATCH answers 400 with a stable code for a malformed field and for a key that could widen or retarget a token, and changes nothing', async () => {
+      const u = await user();
+      const c = await login(u);
+      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const rows: [string, Record<string, unknown>][] = [
+        ['invalid_name', { name: '' }],
+        ['invalid_name', { name: '   ' }],
+        ['invalid_name', { name: 42 }],
+        ['invalid_name', { name: 'n'.repeat(129) }],
+        ['invalid_roles', { roles: 'viewer' }],
+        ['invalid_roles', { roles: [] }],
+        ['invalid_roles', { roles: [42] }],
+        ['invalid_roles', { roles: ['r'.repeat(129)] }],
+        ['invalid_roles', { roles: Array.from({ length: 65 }, (_, i) => `role${i}`) }],
+        ['invalid_expiry', { expiresAt: null }],
+        ['invalid_expiry', { expiresAt: 'next week' }],
+        ['invalid_expiry', { expiresAt: Date.now() }],
+        ['invalid_expiry', { expiresAt: '2026-02-30T00:00:00Z' }],
+        ['invalid_field', { kind: 'agent' }],
+        ['invalid_field', { profile: 'admin' }],
+        ['invalid_field', { scope: { agent: true } }],
+        ['invalid_field', { Token: 'x' }],
+        ['invalid_field', { name: 'ok', user_id: 9 }],
+        ['invalid_field', { reauthPassword: 'x' }],
+      ];
+      for (const [error, payload] of rows) expectBadRequest(await patch(c, Token.Uuid, payload), error);
+      expect(body<Entry[]>(await list(c))).to.deep.eq([Token]);
+      expect(tokenEvents('token.update')).to.deep.eq([]);
     });
   });
 
