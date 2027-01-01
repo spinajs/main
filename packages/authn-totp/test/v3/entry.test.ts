@@ -33,17 +33,17 @@ function packagesImportedFrom(entry: string): Set<string> {
   return packages;
 }
 
-/** What a fresh process has registered in DI after importing the root entry, and then the db entry when asked. */
-async function registrationsAfterImport(withDb: boolean): Promise<Record<string, string[]>> {
+/** What a fresh process has registered in DI after importing the root entry, and then authn-orm when asked. */
+async function registrationsAfterImport(withOrm: boolean): Promise<Record<string, string[]>> {
   const script = `
     import { DI } from '@spinajs/di';
-    import { AuthnThrottle } from '@spinajs/authn/contracts';
-    const root = await import('@spinajs/authn-totp');
-    if (process.argv[1] === 'db') await import('@spinajs/authn-totp/db');
+    import { AuthnThrottle, MfaSecretStore } from '@spinajs/authn/contracts';
+    await import('@spinajs/authn-totp');
+    if (process.argv[1] === 'orm') await import('@spinajs/authn-orm');
     const names = (t) => (DI.getRegisteredTypes(t) ?? []).map((x) => x.name);
-    process.stdout.write(JSON.stringify({ migrations: names('__migrations__'), throttles: names(AuthnThrottle), stores: names(root.MfaSecretStore) }) + '\\n', () => process.exit(0));
+    process.stdout.write(JSON.stringify({ migrations: names('__migrations__'), throttles: names(AuthnThrottle), stores: names(MfaSecretStore) }) + '\\n', () => process.exit(0));
   `;
-  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, withDb ? 'db' : 'root'], { cwd: PKG, maxBuffer: 16 * 1024 * 1024 });
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, withOrm ? 'orm' : 'root'], { cwd: PKG, maxBuffer: 16 * 1024 * 1024 });
   const line = stdout
     .trim()
     .split('\n')
@@ -60,7 +60,6 @@ describe('v3 entry points: authn-orm is opt-in', function () {
     const root = packagesImportedFrom('index.js');
     assert.ok(!root.has('@spinajs/authn-orm'), 'the root entry reaches the main entry of authn-orm');
     assert.ok(root.has('@spinajs/authn-orm/identity'));
-    assert.ok(packagesImportedFrom('db.js').has('@spinajs/authn-orm'), 'the scan follows the db entry into authn-orm');
   });
 
   it('importing the root entry registers no authn-orm migration, DB default or MFA store', async () => {
@@ -70,9 +69,9 @@ describe('v3 entry points: authn-orm is opt-in', function () {
     assert.deepStrictEqual(r.stores, []);
   });
 
-  it('importing @spinajs/authn-totp/db registers DbMfaSecretStore and loads authn-orm on purpose', async () => {
+  it('importing @spinajs/authn-orm registers DbMfaStore as the MfaSecretStore', async () => {
     const r = await registrationsAfterImport(true);
-    assert.deepStrictEqual(r.stores, ['DbMfaSecretStore']);
+    assert.deepStrictEqual(r.stores, ['DbMfaStore']);
     assert.ok(r.migrations.includes('AuthnInitial_2026_10_02_00_00_00'), r.migrations.join());
     assert.ok(r.throttles.includes('DbAuthnThrottle'), r.throttles.join());
   });

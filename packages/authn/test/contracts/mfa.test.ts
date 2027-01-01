@@ -243,6 +243,20 @@ describe('mfa and secret contracts', () => {
             { name: 'unmark', modifiers: ['abstract'], optional: false, params: ['id', 'step'] },
           ],
         },
+        MfaSecretStore: {
+          base: null,
+          members: [
+            { name: 'get', modifiers: ['abstract'], optional: false, params: ['id', 'step'] },
+            { name: 'put', modifiers: ['abstract'], optional: false, params: ['id', 'step', 'secretEnc', 'keyId'] },
+            { name: 'confirm', modifiers: ['abstract'], optional: false, params: ['id', 'step', 'expectedSecretEnc'] },
+            { name: 'acceptStep', modifiers: ['abstract'], optional: false, params: ['id', 'step', 'timeStep'] },
+            { name: 'remove', modifiers: ['abstract'], optional: false, params: ['id', 'step'] },
+            { name: 'replaceRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id', 'rawCodes'] },
+            { name: 'redeemRecoveryCode', modifiers: ['abstract'], optional: false, params: ['id', 'raw'] },
+            { name: 'countRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id'] },
+            { name: 'removeRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id'] },
+          ],
+        },
       });
     });
 

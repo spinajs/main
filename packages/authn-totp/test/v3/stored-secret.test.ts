@@ -47,7 +47,7 @@ describe('v3 step: stored TOTP secrets', () => {
   for (const { name, id, keyId, secret, enc } of ROWS) {
     it(`verifies a code against a row of an earlier version: ${name}`, async () => {
       await store.put(id, 'totp', enc, keyId);
-      await store.confirm(id, 'totp');
+      await store.confirm(id, 'totp', enc);
       assert.strictEqual(await step.verify(id, totp(secret, clock.now(), options)), true);
     });
   }
@@ -55,7 +55,7 @@ describe('v3 step: stored TOTP secrets', () => {
   it('refuses a row copied from another identity, as a server fault', async () => {
     const [{ keyId, secret, enc }] = ROWS;
     await store.put(BOB, 'totp', enc, keyId);
-    await store.confirm(BOB, 'totp');
+    await store.confirm(BOB, 'totp', enc);
     await assert.rejects(step.verify(BOB, totp(secret, clock.now(), options)), UnexpectedServerError);
   });
 

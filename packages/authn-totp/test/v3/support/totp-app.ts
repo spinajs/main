@@ -1,12 +1,11 @@
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
+import { IdentityStore, MfaSecretStore, MfaStep } from '@spinajs/authn/contracts';
 import type { IContainer } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../../src/schema.js';
 import { TotpMfaStep } from '../../../src/step/index.js';
 import type { TotpOptions } from '../../../src/step/index.js';
-import { MfaSecretStore } from '../../../src/store/index.js';
 
 export const KEY = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 

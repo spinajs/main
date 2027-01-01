@@ -38,7 +38,7 @@ Each store implements a port of `@spinajs/authn` or of a strategy package. The s
 | `DbSecretStore` | `SecretStore` | Password reset and invite; key challenges, redeemed in login step 3 | [`@spinajs/authn-local`](../authn-local/README.md), [`@spinajs/authn-keys`](../authn-keys/README.md) |
 | `DbIdentityLinkStore` | `IdentityLinkStore` | Login step 4, mapping an external subject to an identity; account linking | [`@spinajs/authn`](../authn/README.md), [`@spinajs/authn-oidc`](../authn-oidc/README.md), [`@spinajs/authn-token`](../authn-token/README.md) (JWT bearer subjects) |
 | `DbNonceStore` | `NonceStore` | Login step 3 of an OIDC callback: the `state` is claimed once | [`@spinajs/authn-oidc`](../authn-oidc/README.md) |
-| `DbMfaStore` | none (used by `DbMfaSecretStore`) | Login step 7 and `completeMfa`: TOTP codes and recovery codes; TOTP enrolment | [`@spinajs/authn-totp`](../authn-totp/README.md) |
+| `DbMfaStore` | `MfaSecretStore` | Login step 7 and `completeMfa`: TOTP codes and recovery codes; TOTP enrolment | [`@spinajs/authn-totp`](../authn-totp/README.md) |
 | `DbMfaEnrolments` | `MfaEnrolments` | Login step 6: `DefaultMfaPolicy` looks for confirmed enrolments in unlisted steps | [`@spinajs/authn`](../authn/README.md) |
 
 ## Quick start
@@ -93,7 +93,7 @@ Importing `@spinajs/authn-orm` registers the stores, the six models and the migr
 - [Authentication internals](../authn-orm/07-models-and-schema.md): where each table sits in the login flow.
 - [`@spinajs/authn-local`](../authn-local/README.md): password reset and invite secrets, and the `reset` and `reauth` throttle flows.
 - [`@spinajs/authn-oidc`](../authn-oidc/README.md): links external subjects through `authn_identity` and claims each OIDC `state` in `authn_nonce`.
-- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore` over `DbMfaStore`, and the encryption of the TOTP secrets.
+- [`@spinajs/authn-totp`](../authn-totp/README.md): its `TotpMfaStep` encrypts the TOTP secrets and keeps them in `DbMfaStore`.
 - [`@spinajs/authn-keys`](../authn-keys/README.md): key challenges in `authn_secret`; its `jti` and signature nonce claims go through `DbNonceStore` into `authn_nonce`.
 - [`@spinajs/authn-token`](../authn-token/README.md): JWT bearer subjects that the core maps through `authn_identity`.
 - [`@spinajs/orm`](../orm/README.md): models, [connections](../orm/01-connections.md) and [migrations](../orm/10-migrations.md) the stores run on.

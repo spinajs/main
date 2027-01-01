@@ -6,7 +6,6 @@ import { base32Decode, FakeClock, parseOtpauth, totpFromProvisioning } from '@sp
 import { DbMfaStore } from '@spinajs/authn-orm';
 import { disposeTestApps } from '@spinajs/testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
-import { DbMfaSecretStore } from '../../src/db.js';
 import type { TotpMfaStep } from '../../src/step/index.js';
 import { KEY, totpStep } from './support/totp-app.js';
 import { bootSqlite, clearMfaTables, rawQuery } from './support/sqlite.js';
@@ -16,7 +15,7 @@ const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-00000000
 const START = new Date('2026-10-04T10:00:00Z');
 const SECOND = 1000;
 
-describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
+describe('v3 step: TotpMfaStep on DbMfaStore (sqlite)', function () {
   this.timeout(30000);
   let db: SqliteDb;
   let clock: FakeClock;
@@ -34,7 +33,7 @@ describe('v3 step: TotpMfaStep on DbMfaSecretStore (sqlite)', function () {
     await clearMfaTables(db.driver);
     clock = new FakeClock(START);
     clock.install();
-    step = await totpStep({ store: new DbMfaSecretStore(new DbMfaStore()) });
+    step = await totpStep({ store: new DbMfaStore() });
   });
 
   afterEach(async () => {

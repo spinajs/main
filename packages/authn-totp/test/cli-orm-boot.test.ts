@@ -21,8 +21,8 @@ const CLI_PROCESS = `
   const { SqliteOrmDriver } = await import('@spinajs/orm-sqlite');
   const { IdentityStore } = await import('@spinajs/authn/contracts');
   const { FakeIdentityStore } = await import('@spinajs/authn-testing');
-  // DbMfaSecretStore, and authn-orm with its DB defaults.
-  await import('./lib/db.js');
+  // DbMfaStore, and the other DB defaults of authn-orm.
+  await import('@spinajs/authn-orm');
   class CliProcessConfiguration extends FrameworkConfiguration {
     constructor() { super(); this.Env = 'development'; }
     loadSources() { this.Sources = []; }

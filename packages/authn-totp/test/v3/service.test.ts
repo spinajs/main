@@ -31,11 +31,11 @@ class HookStore extends MemoryMfaSecretStore {
     this.hook = hook;
   }
 
-  async confirm(id: IdentityRef, step: string, at?: Date, expectedSecretEnc?: string): Promise<boolean> {
+  async confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean> {
     const hook = this.hook;
     this.hook = null;
     await hook?.();
-    return super.confirm(id, step, at, expectedSecretEnc);
+    return super.confirm(id, step, expectedSecretEnc);
   }
 
   async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {

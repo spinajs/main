@@ -111,7 +111,7 @@ Unique index `authn_identity_subject`: `(provider, subject)`. Index `authn_ident
 | `key_id` | `varchar(32)`; `string` | Id of the encrypting key. |
 | `confirmed_at` | `datetime`, nullable; `DateTime` (optional) | Set by `confirm`. |
 | `last_step` | `bigint`, nullable; `number \| string \| null` | Last accepted time step; PostgreSQL returns it as a string. |
-| `created_at` | `datetime`; `DateTime` | Time of the last `putPending`. |
+| `created_at` | `datetime`; `DateTime` | Time of the last `put`. |
 
 ### `authn_recovery_code`
 

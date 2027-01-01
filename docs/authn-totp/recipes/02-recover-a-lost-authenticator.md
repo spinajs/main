@@ -10,7 +10,7 @@ A user whose phone is lost, wiped or replaced cannot produce a TOTP code. With a
 
 ## What you need
 
-- Packages: `@spinajs/authn-totp` with `@spinajs/authn-totp/db` imported, `@spinajs/authn` for `AuthnService`.
+- Packages: `@spinajs/authn-totp`, `@spinajs/authn-orm` for the store, `@spinajs/authn` for `AuthnService`.
 - TOTP turned on and the user enrolled; see [Turning TOTP on](../01-setup.md) and [Enrolment](../02-enrolment.md). The codes the user got at confirmation are their way back.
 - Over HTTP, `@spinajs/authn-http` serves every call below as a route; the steps name them.
 
@@ -30,9 +30,8 @@ flowchart TD
 1. Finish the pending login with a recovery code. `completeMfa` takes the reserved step name `recovery`; the code may be typed in any case, with or without dashes and spaces. Then read how many codes are left, to show a warning.
 
 ```ts sample
-import '@spinajs/authn-totp/db';
-import { MfaSecretStore } from '@spinajs/authn-totp';
-import { AuthnService } from '@spinajs/authn/contracts';
+import '@spinajs/authn-orm';
+import { AuthnService, MfaSecretStore } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 
@@ -96,7 +95,7 @@ Detail: [Recovery codes](../04-recovery-codes.md), [Disable and admin reset](../
 ## Variations
 
 - **Keep the old phone's enrolment, only refill the codes.** A user who still has the app but used up codes calls `TotpService.regenerateRecoveryCodes(session, ctx, reauth?)` (`POST /user/mfa/recovery-codes`, after a step-up with a code). It voids the old set and returns the new one once.
-- **Alert on every recovery sign-in.** Subclass `DbMfaSecretStore` and log or notify in `redeemRecoveryCode`, as in [Secret store](../06-secret-store.md#secret-store-custom-implementation).
+- **Alert on every recovery sign-in.** Subclass `DbMfaStore` and log or notify in `redeemRecoveryCode`, as in [Secret store](../06-secret-store.md#secret-store-custom-implementation).
 - **Refuse self-service changes for some users.** The `authn.mfa.disable` and `authn.mfa.adminReset` action hooks can stop a disable or a reset; see [Action hooks](../10-action-hooks.md).
 - **Make the new enrolment mandatory.** With `authn.mfa.policy.force: true`, a user without an enrolment is asked to enrol at the next password login; see [Enrolment](../02-enrolment.md#forced-enrolment-at-first-login).
 

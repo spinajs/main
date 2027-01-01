@@ -1,0 +1,15 @@
+---
+'@spinajs/authn': minor
+'@spinajs/authn-orm': major
+'@spinajs/authn-totp': major
+'@spinajs/authn-testing': major
+---
+
+`DbMfaStore` of `@spinajs/authn-orm` is the secret store of `TotpMfaStep` itself; the class `DbMfaSecretStore` that passed each call on to it is gone.
+
+- Replace `import '@spinajs/authn-totp/db'` with `import '@spinajs/authn-orm'`. The entry `/db` no longer exists.
+- `MfaSecretStore` and `MfaRecord` are in `@spinajs/authn/contracts`, no longer in `@spinajs/authn-totp` and `@spinajs/authn-orm`.
+- A store that extended `DbMfaSecretStore` extends `DbMfaStore` and is registered as `MfaSecretStore`. A subclass registered as `DbMfaStore` only no longer reaches `TotpMfaStep`.
+- `DbMfaStore.putPending` is `put`.
+- `MfaSecretStore.confirm(id, step, expectedSecretEnc)` always compares the cipher text and confirms now. The date argument is gone, and so is the call without a cipher text, with which `DbMfaStore` confirmed whatever the row held.
+- `MfaStorePort` of `@spinajs/authn-testing` extends `MfaSecretStore`; `MfaRecordPort` is gone.

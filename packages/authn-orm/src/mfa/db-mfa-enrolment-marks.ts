@@ -28,8 +28,8 @@ export class DbMfaEnrolmentMarks extends MfaEnrolmentMarks {
   /** True for exactly the call that confirmed the row; false when the identity is marked already. */
   public async mark(id: IdentityRef, step: string): Promise<boolean> {
     const store = this.store();
-    if (!(await store.putPending(id, step, MARK_SECRET, MARK_KEY))) return false;
-    return store.confirm(id, step, new Date(), MARK_SECRET);
+    if (!(await store.put(id, step, MARK_SECRET, MARK_KEY))) return false;
+    return store.confirm(id, step, MARK_SECRET);
   }
 
   public async unmark(id: IdentityRef, step: string): Promise<void> {

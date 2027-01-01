@@ -82,3 +82,39 @@ export abstract class MfaEnrolmentMarks {
   abstract mark(id: IdentityRef, step: string): Promise<boolean>;
   abstract unmark(id: IdentityRef, step: string): Promise<void>;
 }
+
+/** One MFA step of an identity as stored. */
+export interface MfaRecord {
+  /** Cipher text exactly as `put` was given it; a store never encrypts or decrypts. */
+  readonly secretEnc: string;
+  readonly keyId: string;
+  readonly confirmedAt: Date | null;
+  /** The last accepted time step. */
+  readonly lastStep: number | null;
+  readonly createdAt: Date;
+}
+
+/** The secrets and recovery codes of MFA steps, by identity and step name; DbMfaStore in authn-orm. */
+export abstract class MfaSecretStore {
+  abstract get(id: IdentityRef, step: string): Promise<MfaRecord | null>;
+  /**
+   * Inserts the step, or replaces it while unconfirmed: unconfirmed, no accepted time step, created now; true.
+   * Never overwrites a confirmed step: false means a confirmed row exists and nothing changed.
+   */
+  abstract put(id: IdentityRef, step: string, secretEnc: string, keyId: string): Promise<boolean>;
+  /**
+   * Confirms, now, an unconfirmed step that holds `expectedSecretEnc`. True only for the call that made this change;
+   * atomic, one conditional write.
+   */
+  abstract confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean>;
+  /** True once per time step, never for a step at or below the last accepted one; false without a row. */
+  abstract acceptStep(id: IdentityRef, step: string, timeStep: number): Promise<boolean>;
+  abstract remove(id: IdentityRef, step: string): Promise<void>;
+  /** Voids the old set and stores SHA-256 hex of each code; empty or repeated codes throw. */
+  abstract replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void>;
+  /** Single use: true for exactly one caller. */
+  abstract redeemRecoveryCode(id: IdentityRef, raw: string): Promise<boolean>;
+  /** Unused codes. */
+  abstract countRecoveryCodes(id: IdentityRef): Promise<number>;
+  abstract removeRecoveryCodes(id: IdentityRef): Promise<void>;
+}

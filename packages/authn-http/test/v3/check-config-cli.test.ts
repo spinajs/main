@@ -189,8 +189,8 @@ const CLI_PROCESS = `
     await migrateTestDatabase();
     const store = await DI.resolve(DbMfaStore);
     const carol = { type: 'user', id: 'carol' };
-    await store.putPending(carol, process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP, 'v1.AAAA.BBBB.CCCC', 'kid-cli');
-    await store.confirm(carol, process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP);
+    await store.put(carol, process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP, 'v1.AAAA.BBBB.CCCC', 'kid-cli');
+    await store.confirm(carol, process.env.N8A_CHECK_CONFIG_CONFIRMED_STEP, 'v1.AAAA.BBBB.CCCC');
   }
   const dirs = [join(process.cwd(), 'lib', 'cli'), join(process.cwd(), '..', '..', 'node_modules', '@spinajs', 'authn-local', 'lib', 'cli')];
   for (const dir of dirs) for (const f of readdirSync(dir).filter((f) => f.endsWith('.js'))) await import(pathToFileURL(join(dir, f)).href);

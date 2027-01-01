@@ -2,13 +2,12 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { DI } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
-import type { IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
+import { DbMfaStore } from '@spinajs/authn-orm';
+import { IdentityStore, MfaSecretStore, MfaStep } from '@spinajs/authn/contracts';
+import type { IdentityRef, IdentityStatus, MfaRecord } from '@spinajs/authn/contracts';
 import { base32Decode, FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
-import { DbMfaSecretStore } from '../../src/db.js';
-import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
-import type { MfaRecord } from '../../src/store/index.js';
+import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import type { TotpMfaStep } from '../../src/step/index.js';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpRecoveryCodesNotIssued } from '../../src/step/index.js';
 import { KEY, totpStep } from './support/totp-app.js';
@@ -67,9 +66,9 @@ class InterleavingStore extends MemoryMfaSecretStore {
     return super.acceptStep(id, step, timeStep);
   }
 
-  async confirm(id: IdentityRef, step: string, at?: Date, expectedSecretEnc?: string): Promise<boolean> {
+  async confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean> {
     await this.fire('confirm');
-    return super.confirm(id, step, at, expectedSecretEnc);
+    return super.confirm(id, step, expectedSecretEnc);
   }
 
   private held: { entered: () => void; released: Promise<void> } | null = null;
@@ -315,7 +314,7 @@ describe('v3 step: TotpMfaStep', () => {
     const damaged = [...parts.slice(0, 3), ct.toString('base64url')].join('.');
     await store.remove(ALICE, 'totp');
     await store.put(ALICE, 'totp', damaged, row.keyId);
-    await store.confirm(ALICE, 'totp');
+    await store.confirm(ALICE, 'totp', damaged);
     clock.tick(30 * SECOND);
     const code = totpFromProvisioning(provisioning, clock.now());
     const { secret } = parseOtpauth(provisioning);
@@ -450,14 +449,14 @@ describe('v3 step: TotpMfaStep', () => {
   });
 
   it('refuses to work when no store is registered', async () => {
-    // Store tests in this run import @spinajs/authn-totp/db, which registers DbMfaSecretStore.
-    DI.unregister(DbMfaSecretStore);
+    // Store tests in this run import @spinajs/authn-orm, which registers DbMfaStore.
+    DI.unregister(DbMfaStore);
     try {
       const step = await totpStep();
-      await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-totp/db'));
+      await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-orm'));
       await assert.rejects(step.verify(ALICE, '123456'), /MfaSecretStore/);
     } finally {
-      DI.register(DbMfaSecretStore).as(MfaSecretStore);
+      DI.register(DbMfaStore).as(MfaSecretStore);
     }
   });
 

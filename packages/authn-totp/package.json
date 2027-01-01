@@ -12,10 +12,6 @@
       "types": "./lib/schema.d.ts",
       "import": "./lib/schema.js"
     },
-    "./db": {
-      "types": "./lib/db.d.ts",
-      "import": "./lib/db.js"
-    },
     "./service": {
       "types": "./lib/service/index.d.ts",
       "import": "./lib/service/index.js"
@@ -25,9 +21,6 @@
     "*": {
       "schemas": [
         "lib/schema.d.ts"
-      ],
-      "db": [
-        "lib/db.d.ts"
       ],
       "service": [
         "lib/service/index.d.ts"

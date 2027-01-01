@@ -12,7 +12,7 @@ What happens to existing enrolments: nothing re-encrypts them. Each row stays un
 
 ## What you need
 
-- Packages: `@spinajs/authn-totp` with `@spinajs/authn-totp/db` imported, `@spinajs/authn-orm` for the `AuthnMfa` model.
+- Packages: `@spinajs/authn-totp`, and `@spinajs/authn-orm` for the store and the `AuthnMfa` model.
 - TOTP turned on as in [Turning TOTP on](../01-setup.md), with the current key in `authn.mfa.encryptionKey.secret`.
 
 ## Steps

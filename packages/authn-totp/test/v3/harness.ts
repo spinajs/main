@@ -1,10 +1,8 @@
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { IdentityRef, MfaSecretStore } from '@spinajs/authn/contracts';
 import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, parseOtpauth, throttleParams, totp } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, MfaStoragePort } from '@spinajs/authn-testing';
-import { DbMfaSecretStore } from '../../src/db.js';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import type { MfaSecretStore } from '../../src/store/index.js';
 import type { TotpOptions } from '../../src/step/index.js';
 import { totpStep } from './support/totp-app.js';
 import { TOTP_DEFAULTS, totpOpts } from './support/totp-defaults.js';
@@ -41,7 +39,7 @@ async function sqliteStore(): Promise<{ store: MfaSecretStore; storage: MfaStora
   await clearMfaTables(driver);
   const select = async (sql: string, id: IdentityRef): Promise<Record<string, unknown>[]> => (await rawQuery(driver, sql, [identityKey(id)])) as Record<string, unknown>[];
   return {
-    store: new DbMfaSecretStore(new DbMfaStore()),
+    store: new DbMfaStore(),
     storage: {
       storedSecret: async (id) => {
         const rows = await select("SELECT secret_enc FROM authn_mfa WHERE identity = ? AND step = 'totp'", id);
@@ -69,7 +67,7 @@ export async function disposeTotpHarnessDb(): Promise<void> {
   await (await pending)?.dispose();
 }
 
-/** The real TotpMfaStep over the kit fakes (design §10.3), on the memory store or DbMfaSecretStore on sqlite. */
+/** The real TotpMfaStep over the kit fakes (design §10.3), on the memory store or DbMfaStore on sqlite. */
 export async function totpHarness(ctx: HarnessContext, kind: StoreKind = 'memory'): Promise<Harness> {
   checkConfig(ctx.config);
   const options = totpOpts((ctx.config.authn?.mfa?.totp ?? {}) as Partial<TotpOptions>);

@@ -20,7 +20,8 @@ TOTP codes change every 30 seconds, so a test that reads `Date.now()` passes or 
 3. Move the clock and check codes of chosen time steps with `totp(secret, at, options)`.
 
 ```ts sample
-import { MemoryMfaSecretStore, MfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
+import { MfaSecretStore } from '@spinajs/authn/contracts';
+import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import type { TotpOptions } from '@spinajs/authn-totp';
 import { FakeClock, parseOtpauth, totp } from '@spinajs/authn-testing';
 import { createTestApp } from '@spinajs/testing';
@@ -67,7 +68,7 @@ export async function totpAcceptsDriftAndRefusesReplay(): Promise<void> {
 - A matching code gives its time step, and `MfaSecretStore.acceptStep` stores it only when it is above the last accepted one. That is why the order of the assertions matters: after the code of step T, every code of T or older is refused, even inside the window.
 - `confirmEnrolment` spends the time step of its code too. The test moves the clock five minutes on, so the login codes belong to later steps.
 - `confirmEnrolment` returns the recovery codes once, as `XXXX-XXXX-XXXX-XXXX`; `verifyRecovery` ignores case, dashes and spaces.
-- `MemoryMfaSecretStore` and `DbMfaSecretStore` pass the same store conformance suite, so the step behaves alike over both.
+- `MemoryMfaSecretStore` and `DbMfaStore` of `@spinajs/authn-orm` pass the same store conformance suite, so the step behaves alike over both.
 
 Detail: [The TOTP step at login](../03-login-verification.md), [Wiring and testing](../09-wiring-and-testing.md), [`@spinajs/authn-testing` test helpers](../../authn-testing/07-test-helpers.md).
 
@@ -77,14 +78,13 @@ Detail: [The TOTP step at login](../03-login-verification.md), [Wiring and testi
 
 ```ts sample
 import { identityKey } from '@spinajs/authn-orm/identity';
-import { MfaSecretStore } from '@spinajs/authn-totp';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { IdentityRef, MfaSecretStore } from '@spinajs/authn/contracts';
 import type { CipherKeyRing } from '@spinajs/util/crypto';
 
 /** Seeds a confirmed TOTP enrolment for a test account; `secret` is base32. */
 export async function seedKnownTotp(store: MfaSecretStore, keys: CipherKeyRing, account: IdentityRef, secret: string): Promise<void> {
   const { enc, keyId } = keys.encrypt(`${identityKey(account)}|totp`, secret);
-  if (!(await store.put(account, 'totp', enc, keyId)) || !(await store.confirm(account, 'totp'))) {
+  if (!(await store.put(account, 'totp', enc, keyId)) || !(await store.confirm(account, 'totp', enc))) {
     throw new Error('the account is already enrolled; reset it first');
   }
 }

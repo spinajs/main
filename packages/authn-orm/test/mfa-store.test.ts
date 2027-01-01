@@ -1,4 +1,5 @@
 import { FakeClock } from '@spinajs/authn-testing';
+import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
@@ -55,77 +56,71 @@ for (const kind of DB_KINDS) {
       clock.uninstall();
     });
 
-    it('round-trips putPending and get, storing the cipher text as given', async () => {
+    it('round-trips put and get, storing the cipher text as given', async () => {
       expect(await store.get(ALICE, 'totp')).to.eq(null);
 
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-0123456789ab');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-0123456789ab');
 
-      expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: CIPHER, keyId: 'kid-0123456789ab', confirmedAt: null, lastStep: null, createdAt: T0 });
+      const row = await store.get(ALICE, 'totp');
+      expect(row).to.deep.eq({ secretEnc: CIPHER, keyId: 'kid-0123456789ab', confirmedAt: null, lastStep: null, createdAt: T0 });
+      expect(Object.isFrozen(row)).to.eq(true);
       expect(await store.get(BOB, 'totp')).to.eq(null);
       expect(await store.get(ALICE, 'webauthn')).to.eq(null);
       const rows = (await rawQuery(db.driver, 'SELECT identity, step, secret_enc, key_id FROM authn_mfa')) as Record<string, unknown>[];
       expect(rows).to.deep.eq([{ identity: `user:${ALICE.id}`, step: 'totp', secret_enc: CIPHER, key_id: 'kid-0123456789ab' }]);
     });
 
-    it('confirm sets confirmedAt; after remove, putPending starts the step over', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      const confirmed = new Date(T0.getTime() + 30_250);
-      expect(await store.confirm(ALICE, 'totp', confirmed)).to.eq(true);
+    it('confirm sets confirmedAt; after remove, put starts the step over', async () => {
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      clock.tick(30_250);
+      expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(true);
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
-      expect(await store.get(ALICE, 'totp')).to.deep.include({ confirmedAt: confirmed, lastStep: 1000 });
+      expect(await store.get(ALICE, 'totp')).to.deep.include({ confirmedAt: new Date(T0.getTime() + 30_250), lastStep: 1000, createdAt: T0 });
 
       clock.tick(60_000);
       await store.remove(ALICE, 'totp');
-      expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
+      expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
 
-      expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: 'v1.other', keyId: 'kid-b', confirmedAt: null, lastStep: null, createdAt: new Date(T0.getTime() + 60_000) });
-      expect(await store.confirm(BOB, 'totp')).to.eq(false);
+      expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: 'v1.other', keyId: 'kid-b', confirmedAt: null, lastStep: null, createdAt: new Date(T0.getTime() + 90_250) });
+      expect(await store.confirm(BOB, 'totp', CIPHER)).to.eq(false);
     });
 
-    it('confirm without an expected cipher text still confirms a confirmed row again', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      expect(await store.confirm(ALICE, 'totp', T0)).to.eq(true);
-      const later = new Date(T0.getTime() + 1000);
-      expect(await store.confirm(ALICE, 'totp', later)).to.eq(true);
-      expect((await store.get(ALICE, 'totp'))?.confirmedAt).to.deep.eq(later);
-    });
-
-    it('putPending inserts an unconfirmed row and replaces a pending one', async () => {
-      expect(await store.putPending(ALICE, 'totp', CIPHER, 'kid-a')).to.eq(true);
+    it('put inserts an unconfirmed row and replaces a pending one', async () => {
+      expect(await store.put(ALICE, 'totp', CIPHER, 'kid-a')).to.eq(true);
       expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: CIPHER, keyId: 'kid-a', confirmedAt: null, lastStep: null, createdAt: T0 });
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
 
       clock.tick(60_000);
-      expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
+      expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
 
       expect(await store.get(ALICE, 'totp')).to.deep.eq({ secretEnc: 'v1.other', keyId: 'kid-b', confirmedAt: null, lastStep: null, createdAt: new Date(T0.getTime() + 60_000) });
       expect(await rawQuery(db.driver, 'SELECT step FROM authn_mfa')).to.have.length(1);
     });
 
-    it('putPending over a confirmed row is false and changes nothing', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      expect(await store.confirm(ALICE, 'totp', T0)).to.eq(true);
+    it('put over a confirmed row is false and changes nothing', async () => {
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(true);
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
       const before = await store.get(ALICE, 'totp');
 
       clock.tick(60_000);
-      expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(false);
+      expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(false);
 
       expect(await store.get(ALICE, 'totp')).to.deep.eq(before);
       await store.remove(ALICE, 'totp');
-      expect(await store.putPending(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
+      expect(await store.put(ALICE, 'totp', 'v1.other', 'kid-b')).to.eq(true);
     });
 
-    it('putPending refuses bad arguments as put does', async () => {
-      for (const call of [() => store.putPending(ALICE, '', CIPHER, 'kid'), () => store.putPending(ALICE, 'totp', '', 'kid'), () => store.putPending(ALICE, 'totp', CIPHER, 'k'.repeat(33))]) {
+    it('put refuses bad arguments', async () => {
+      for (const call of [() => store.put(ALICE, '', CIPHER, 'kid'), () => store.put(ALICE, 'totp', '', 'kid'), () => store.put(ALICE, 'totp', CIPHER, 'k'.repeat(33))]) {
         expect(await rejection(call())).to.be.instanceOf(InvalidArgument);
       }
       expect(await rawQuery(db.driver, 'SELECT step FROM authn_mfa')).to.deep.eq([]);
     });
 
-    it('leaves one row after 20 parallel putPending calls', async () => {
+    it('leaves one row after 20 parallel put calls', async () => {
       const texts = Array.from({ length: 20 }, (_, i) => `v1.parallel-${i}`);
-      const results = await Promise.all(texts.map((t) => store.putPending(ALICE, 'totp', t, 'kid-a')));
+      const results = await Promise.all(texts.map((t) => store.put(ALICE, 'totp', t, 'kid-a')));
       expect(results.every((r) => r)).to.eq(true);
       const rows = (await rawQuery(db.driver, 'SELECT secret_enc, confirmed_at FROM authn_mfa')) as Record<string, unknown>[];
       expect(rows).to.have.length(1);
@@ -133,39 +128,40 @@ for (const kind of DB_KINDS) {
       expect(rows[0].confirmed_at).to.eq(null);
     });
 
-    it('lets no parallel putPending replace a confirmed row', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      await store.confirm(ALICE, 'totp', T0);
-      const results = await Promise.all(Array.from({ length: 20 }, (_, i) => store.putPending(ALICE, 'totp', `v1.parallel-${i}`, 'kid-b')));
+    it('lets no parallel put replace a confirmed row', async () => {
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.confirm(ALICE, 'totp', CIPHER);
+      const results = await Promise.all(Array.from({ length: 20 }, (_, i) => store.put(ALICE, 'totp', `v1.parallel-${i}`, 'kid-b')));
       expect(results.some((r) => r)).to.eq(false);
       expect(await store.get(ALICE, 'totp')).to.deep.include({ secretEnc: CIPHER, keyId: 'kid-a', confirmedAt: T0 });
     });
 
-    it('confirm with an expected cipher text is true once, for the row holding it', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
+    it('confirm is true once, for the row holding the expected cipher text', async () => {
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
 
-      expect(await store.confirm(ALICE, 'totp', T0, 'v1.other')).to.eq(false);
+      expect(await store.confirm(ALICE, 'totp', 'v1.other')).to.eq(false);
       expect((await store.get(ALICE, 'totp'))?.confirmedAt).to.eq(null);
-      expect(await store.confirm(ALICE, 'totp', T0, CIPHER)).to.eq(true);
-      expect(await store.confirm(ALICE, 'totp', new Date(T0.getTime() + 1000), CIPHER)).to.eq(false);
+      expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(true);
+      clock.tick(1000);
+      expect(await store.confirm(ALICE, 'totp', CIPHER)).to.eq(false);
       expect((await store.get(ALICE, 'totp'))?.confirmedAt).to.deep.eq(T0);
-      expect(await store.confirm(BOB, 'totp', T0, CIPHER)).to.eq(false);
+      expect(await store.confirm(BOB, 'totp', CIPHER)).to.eq(false);
     });
 
-    it('lets exactly one of 20 parallel conditional confirms win', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      const results = await Promise.all(Array.from({ length: 20 }, () => store.confirm(ALICE, 'totp', T0, CIPHER)));
+    it('lets exactly one of 20 parallel confirms win', async () => {
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      const results = await Promise.all(Array.from({ length: 20 }, () => store.confirm(ALICE, 'totp', CIPHER)));
       expect(results.filter((r) => r)).to.have.length(1);
     });
 
     it('confirm refuses an empty expected cipher text', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      expect(await rejection(store.confirm(ALICE, 'totp', T0, ''))).to.be.instanceOf(InvalidArgument);
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      expect(await rejection(store.confirm(ALICE, 'totp', ''))).to.be.instanceOf(InvalidArgument);
       expect((await store.get(ALICE, 'totp'))?.confirmedAt).to.eq(null);
     });
 
     it('SR-15 acceptStep is true once per time step and refuses older steps', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
 
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(true);
       expect(await store.acceptStep(ALICE, 'totp', 1000)).to.eq(false);
@@ -176,13 +172,13 @@ for (const kind of DB_KINDS) {
     });
 
     it('lets exactly one of 20 parallel acceptStep calls of one step win', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
       const results = await Promise.all(Array.from({ length: 20 }, () => store.acceptStep(ALICE, 'totp', 58_000_000)));
       expect(results.filter((r) => r)).to.have.length(1);
     });
 
     it('keeps a large time step exact as a number', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
       const big = 2 ** 40 + 7;
       expect(await store.acceptStep(ALICE, 'totp', big)).to.eq(true);
       const r = await store.get(ALICE, 'totp');
@@ -190,8 +186,8 @@ for (const kind of DB_KINDS) {
     });
 
     it('remove deletes that step only', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      await store.putPending(ALICE, 'email', CIPHER, 'kid-a');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.put(ALICE, 'email', CIPHER, 'kid-a');
       await store.remove(ALICE, 'totp');
       expect(await store.get(ALICE, 'totp')).to.eq(null);
       expect(await store.get(ALICE, 'email')).to.not.eq(null);
@@ -199,7 +195,7 @@ for (const kind of DB_KINDS) {
 
     it('throws InvalidArgument on bad arguments, never cutting them', async () => {
       const longId: IdentityRef = { type: 'user', id: 'x'.repeat(96) };
-      const bad: (() => Promise<unknown>)[] = [() => store.putPending(ALICE, 's'.repeat(33), CIPHER, 'kid'), () => store.putPending(ALICE, '', CIPHER, 'kid'), () => store.putPending(longId, 'totp', CIPHER, 'kid'), () => store.putPending(ALICE, 'totp', '', 'kid'), () => store.putPending(ALICE, 'totp', CIPHER, 'k'.repeat(33)), () => store.get(longId, 'totp'), () => store.acceptStep(ALICE, 'totp', -1), () => store.acceptStep(ALICE, 'totp', 1.5), () => store.acceptStep(ALICE, 'totp', NaN), () => store.acceptStep(ALICE, 'totp', 2 ** 53), () => store.acceptStep(ALICE, 'totp', '7' as unknown as number), () => store.confirm(ALICE, 'totp', new Date(NaN)), () => store.replaceRecoveryCodes(ALICE, ['a', '']), () => store.replaceRecoveryCodes(ALICE, ['a', 'b', 'a']), () => store.replaceRecoveryCodes(longId, ['a'])];
+      const bad: (() => Promise<unknown>)[] = [() => store.put(ALICE, 's'.repeat(33), CIPHER, 'kid'), () => store.put(ALICE, '', CIPHER, 'kid'), () => store.put(longId, 'totp', CIPHER, 'kid'), () => store.put(ALICE, 'totp', '', 'kid'), () => store.put(ALICE, 'totp', CIPHER, 'k'.repeat(33)), () => store.get(longId, 'totp'), () => store.acceptStep(ALICE, 'totp', -1), () => store.acceptStep(ALICE, 'totp', 1.5), () => store.acceptStep(ALICE, 'totp', NaN), () => store.acceptStep(ALICE, 'totp', 2 ** 53), () => store.acceptStep(ALICE, 'totp', '7' as unknown as number), () => store.confirm(ALICE, 'totp', ''), () => store.replaceRecoveryCodes(ALICE, ['a', '']), () => store.replaceRecoveryCodes(ALICE, ['a', 'b', 'a']), () => store.replaceRecoveryCodes(longId, ['a'])];
       for (const [i, call] of bad.entries()) {
         expect(await rejection(call()), String(i)).to.be.instanceOf(InvalidArgument);
       }
@@ -271,14 +267,14 @@ for (const kind of DB_KINDS) {
     });
 
     it('confirmedSteps lists the confirmed steps of that identity only; unconfirmed rows do not count', async () => {
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      await store.putPending(ALICE, 'webauthn', CIPHER, 'kid-a');
-      await store.confirm(ALICE, 'webauthn');
-      await store.putPending(BOB, 'email', CIPHER, 'kid-a');
-      await store.confirm(BOB, 'email');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.put(ALICE, 'webauthn', CIPHER, 'kid-a');
+      await store.confirm(ALICE, 'webauthn', CIPHER);
+      await store.put(BOB, 'email', CIPHER, 'kid-a');
+      await store.confirm(BOB, 'email', CIPHER);
 
       expect(await store.confirmedSteps(ALICE)).to.deep.eq(['webauthn']);
-      await store.confirm(ALICE, 'totp');
+      await store.confirm(ALICE, 'totp', CIPHER);
       expect([...(await store.confirmedSteps(ALICE))].sort()).to.deep.eq(['totp', 'webauthn']);
       expect(await store.confirmedSteps(BOB)).to.deep.eq(['email']);
       expect(await store.confirmedSteps({ type: 'user', id: 'nobody' })).to.deep.eq([]);
@@ -288,20 +284,24 @@ for (const kind of DB_KINDS) {
 
     it('confirmedStepNames lists each confirmed step of the store once', async () => {
       expect(await store.confirmedStepNames()).to.deep.eq([]);
-      await store.putPending(ALICE, 'totp', CIPHER, 'kid-a');
-      await store.putPending(BOB, 'email', CIPHER, 'kid-a');
+      await store.put(ALICE, 'totp', CIPHER, 'kid-a');
+      await store.put(BOB, 'email', CIPHER, 'kid-a');
       expect(await store.confirmedStepNames(), 'unconfirmed rows only').to.deep.eq([]);
-      await store.confirm(ALICE, 'totp');
-      await store.putPending(BOB, 'totp', CIPHER, 'kid-a');
-      await store.confirm(BOB, 'totp');
+      await store.confirm(ALICE, 'totp', CIPHER);
+      await store.put(BOB, 'totp', CIPHER, 'kid-a');
+      await store.confirm(BOB, 'totp', CIPHER);
       expect(await store.confirmedStepNames()).to.deep.eq(['totp']);
-      await store.confirm(BOB, 'email');
+      await store.confirm(BOB, 'email', CIPHER);
       expect([...(await store.confirmedStepNames())].sort()).to.deep.eq(['email', 'totp']);
+    });
+
+    it('is the MfaSecretStore that DI resolves', async () => {
+      expect(await db.container.resolve(MfaSecretStore)).to.be.instanceOf(DbMfaStore);
     });
 
     it('reads and writes on the connection of the AuthnMfa model when DI builds it', async () => {
       const viaContainer = await db.container.resolve(DbMfaStore);
-      await viaContainer.putPending(ALICE, 'totp', CIPHER, 'kid-a');
+      await viaContainer.put(ALICE, 'totp', CIPHER, 'kid-a');
       expect((await store.get(ALICE, 'totp'))?.secretEnc).to.eq(CIPHER);
     });
   });

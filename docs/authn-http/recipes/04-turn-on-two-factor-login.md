@@ -20,7 +20,7 @@ Let users add an authenticator app (TOTP) from their account page, ask enrolled 
 ```ts
 // app entry, next to the imports of recipe 1
 import '@spinajs/authn-totp';
-import '@spinajs/authn-totp/db';
+import '@spinajs/authn-orm';
 ```
 
 ```ts

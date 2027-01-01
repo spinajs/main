@@ -4,12 +4,10 @@ import '@spinajs/authn/register-schema';
 import '../schema.js';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
-import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import { IdentityStore, MfaSecretStore, MfaStep } from '@spinajs/authn/contracts';
+import type { IdentityRef, MfaRecord } from '@spinajs/authn/contracts';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import type { CipherKeyOptions, CipherKeyRing } from '@spinajs/util/crypto';
-import { MfaSecretStore } from '../store/store.js';
-import type { MfaRecord } from '../store/store.js';
 import { identityKey } from '@spinajs/authn-orm/identity';
 import { TotpAlreadyEnrolled, TotpEnrolmentChanged, TotpInvalidCode, TotpNotBegun, TotpNotEnrolled, TotpRecoveryCodesNotIssued } from './errors.js';
 import { newRecoveryCodeSet, normaliseRecoveryCode, showRecoveryCode } from '@spinajs/authn-orm/recovery-codes';
@@ -86,7 +84,7 @@ export class TotpMfaStep extends MfaStep {
       throw new TotpInvalidCode('the TOTP code does not match');
     }
     // Fails when a begin replaced the secret this code proves, or another confirmation won; only the winner issues codes.
-    if (!(await store.confirm(id, this.name, undefined, row.secretEnc))) {
+    if (!(await store.confirm(id, this.name, row.secretEnc))) {
       const now = await store.get(id, this.name);
       if (now?.confirmedAt && now.secretEnc === row.secretEnc) {
         throw new TotpAlreadyEnrolled('TOTP is already confirmed; regenerate the recovery codes if you did not see them');
@@ -188,7 +186,7 @@ export class TotpMfaStep extends MfaStep {
   /** Every call goes through here first, so the step refuses as a whole without a store or a key. */
   private store(): MfaSecretStore {
     if (!this.MfaSecretStore) {
-      throw new InvalidOperation('TotpMfaStep: no MfaSecretStore is registered; import "@spinajs/authn-totp/db" (DbMfaSecretStore) or register another MfaSecretStore');
+      throw new InvalidOperation('TotpMfaStep: no MfaSecretStore is registered; import @spinajs/authn-orm (DbMfaStore) or register another MfaSecretStore');
     }
     this.keys();
     return this.MfaSecretStore;

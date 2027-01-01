@@ -65,14 +65,14 @@ authn: {
 }
 ```
 
-and `import '@spinajs/authn-totp/db'` for the database secret store. See
+and `import '@spinajs/authn-orm'` for the database secret store. See
 `@spinajs/authn-totp`, "Turning TOTP on".
 
 The pieces around it:
 
 | Class | Package | Registered |
 | --- | --- | --- |
-| `DbMfaSecretStore` | `@spinajs/authn-totp/db` | Under `MfaSecretStore` once that entry is imported; uses `authn_mfa` and `authn_recovery_code`. |
+| `DbMfaStore` | `@spinajs/authn-orm` | Under `MfaSecretStore` whenever authn-orm loads; uses `authn_mfa` and `authn_recovery_code`. |
 | `MemoryMfaSecretStore` | `@spinajs/authn-totp` | Not registered. Pass it yourself, for tests or a single process; it loses every enrolment on restart. |
 | `DbMfaEnrolments` | `@spinajs/authn-orm` | Under `MfaEnrolments` whenever authn-orm loads. The policy reads it to refuse a login an enrolled user would otherwise pass with the password alone. |
 
