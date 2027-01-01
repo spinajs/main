@@ -108,9 +108,6 @@ const secretPurpose = (purpose: AuthnMailPurpose, address: string): string => (p
 /** POST /auth/verify redeems both, so both carry their identity (`verifySecretOf`). */
 const redeemedByVerify = (purpose: AuthnMailPurpose): boolean => purpose === 'verify' || purpose === 'email-change';
 
-/** Its own account key: a code request must not use up the reset or verify request of the same account. */
-const codeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `code:${id.type}:${id.id}` });
-
 /** A code goes to an active identity whose address the store does not report unverified: whoever owns the mailbox can use it. */
 const codeRefusal = (s: IdentityStatus): string | null => (!s.exists || s.deleted || s.banned || !s.active ? 'status' : s.addressVerified === false ? 'unverified_address' : null);
 
@@ -547,9 +544,9 @@ export class LocalPasswordService extends PasswordService {
     return { status: 'accepted' };
   }
 
-  /** Counts first; an identity that cannot get a code gets no mail and the same answer. */
+  /** Counts first, with the wrong codes; an identity that cannot get a code gets no mail and the same answer. */
   public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult> {
-    const gate = await this.throttle().attempt([codeKey(id)], 'reset', ctx);
+    const gate = await this.throttle().attempt(identityThrottleKeys(id, ctx, this.ipv6Prefix), 'mfa', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
