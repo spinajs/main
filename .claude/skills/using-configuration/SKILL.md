@@ -46,6 +46,8 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
   `Bootstrapper`. Write it as a literal with `$id` and `$configurationModule`, or the manifest misses it.
 - **Schema traps:** a nested object needs `default: {}` or its defaults are not filled. `additionalProperties: false`
   deletes unknown keys; `propertyNames` refuses them. `null` counts as set: an `integer` turns it into `0`.
+- **A key a release removed** stays in the schema as `{ not: {}, description: 'Removed in 4.0: <what to set instead>.' }`:
+  the boot fails with that text.
 - **Arrays:** the app's array replaces yours, except at the paths in `COMPOSED_CONFIG_ARRAYS`.
 - **Read in `resolve()` or later, not in a constructor or field initializer.** A `@Config` field has no initializer. A
   source or protocol uses the configuration it is given; resolving `Configuration` there never ends.
