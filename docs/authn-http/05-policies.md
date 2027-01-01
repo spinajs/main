@@ -51,7 +51,9 @@ The error code tells the client which dialog to show:
 | `fresh_auth_required` | the password | retry with `reauthPassword`, or call `POST /auth/reauth` and retry |
 | `fresh_mfa_required` | the second factor | send it to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retry |
 
-A session that is stale in both ways hears `fresh_mfa_required` first and `fresh_auth_required` on the retry. Every route of this package and of `@spinajs/users-http` that lists `fresh_auth_required` answers `fresh_mfa_required` too when the key is on, except `POST /user/mfa/disable`, which takes a code itself. So does `DELETE /user/passkeys/:id`, which asks for no recent login.
+A session that is stale in both ways hears `fresh_mfa_required` first and `fresh_auth_required` on the retry. Every route of this package and of `@spinajs/users-http` that lists `fresh_auth_required` answers `fresh_mfa_required` too when the key is on, except `POST /user/mfa/disable`, which takes a code itself. `PATCH /user/password` verifies the old password and asks for neither.
+
+Five routes ask an enrolled user for the recent second factor with the key off as well: `POST /user/mfa`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` ([Another second factor for an enrolled identity](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
 
 ### A recent second factor
 
@@ -64,7 +66,7 @@ A session that is stale in both ways hears `fresh_mfa_required` first and `fresh
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
-| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. Needs an entry in `authn.mfa.steps`. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
 
 The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).

@@ -83,7 +83,7 @@ With `authn.mfa.policy.force` (or a role of `forceForRoles`), `DefaultMfaPolicy`
 
 ### HTTP routes
 
-`@spinajs/authn-http` mounts these routes over the registered `MfaEnrolmentService`, which the root entry of this package registers as `TotpService`. They answer 404 unless `TotpService.enabled()` is true for the steps of the configured MFA policy: `authn.mfa.steps` lists `TotpMfaStep` itself, not a subclass, and `authn.mfa.encryptionKey.secret` is set. Status codes and bodies: [MFA enrolment routes](../authn-http/13-mfa-enrolment-routes.md).
+`@spinajs/authn-http` mounts these routes over the registered `MfaEnrolmentService`, which the root entry of this package registers as `TotpService`. They answer 404 unless `TotpService.enabled()` is true for the steps of the configured MFA policy: `authn.mfa.steps` lists `TotpMfaStep` itself, not a subclass, and `authn.mfa.encryptionKey.secret` is set. `POST user/mfa` and `POST user/mfa/recovery-codes` also ask a user enrolled in a step for a [recent second factor](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity); `TotpService` itself does not. Status codes and bodies: [MFA enrolment routes](../authn-http/13-mfa-enrolment-routes.md).
 
 | Route | Body | Calls |
 | --- | --- | --- |

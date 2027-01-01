@@ -12,7 +12,8 @@
 2. **Who may call.** `GET /user/mfa`, `POST /user/mfa/disable` and `POST /user/mfa/recovery-codes` need `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` and an active session. `POST /user/mfa` and `POST /user/mfa/confirm` also admit a pending session through `PendingMfaEnrolment`.
 3. **`PendingMfaEnrolment`** passes a pending session whose identity is enrolled in none of the configured steps and that the MFA policy does not refuse. Such a session comes from a forced enrolment (`authn.mfa.policy.force` or `forceForRoles`), where enrolling is the only way out. Otherwise it refuses with 403 `enrolment_closed`. The groups are ORed, and a caller who passes neither hears the group that authenticated it: an enrolled pending session gets this 403 `enrolment_closed`, an anonymous caller the 401 of the full-login group. A pending answer's `MfaEnrol` tells the two cases apart before any enrolment call.
 4. **Fresh authentication.** Begin, disable and recovery-codes need a login within `authn.freshAuth.maxAgeSeconds` or the account password in `reauthPassword`. The body DTO takes the field and `@Body({ sensitive })` removes it from the request (see [Input validation](24-input-validation.md)); `reauthCredentials()` turns it into password credentials with the email of `IdentityStore.display()`. A password over `PASSWORD_HARD_CAP` or an identity without an email is audited as a failed `reauth` and answers the login failure body. The service verifies the credentials only when the session is not fresh, counted in the `reauth` throttle. A pending session's password is ignored, unless it is over-long.
-5. **Effect.** The route calls `begin()`, `confirm()`, `disable()` or `regenerateRecoveryCodes()` of the `MfaEnrolmentService`; refusals map to answers as in [Errors](#errors).
+5. **The second factor of an enrolled caller.** Begin and recovery-codes ask a caller enrolled in a step of the MFA policy for a [second factor](05-policies.md#a-recent-second-factor) verified within `authn.freshAuth.maxAgeSeconds`, before the password is looked at: 403 `fresh_mfa_required`. The client sends the factor to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries. A first enrolment needs none, and disable takes a code itself.
+6. **Effect.** The route calls `begin()`, `confirm()`, `disable()` or `regenerateRecoveryCodes()` of the `MfaEnrolmentService`; refusals map to answers as in [Errors](#errors).
 
 ```mermaid
 sequenceDiagram
@@ -50,7 +51,7 @@ Every answer carries `Cache-Control: no-store`.
 | 400 | `invalid_field` | The body has a key the route does not take. |
 | 401 | login failure body | A wrong password, a wrong code, a missing or over-long code. `Retry-After` only when the `mfa` throttle refused the code. |
 | 403 | `fresh_auth_required` | A stale session without `reauthPassword`. |
-| 403 | `fresh_mfa_required` | Begin and recovery-codes under `authn.freshAuth.requireMfa`: the caller is enrolled in a step and answered none within `authn.freshAuth.maxAgeSeconds`. A password alone would otherwise give out a new second factor. |
+| 403 | `fresh_mfa_required` | Begin and recovery-codes: the caller is enrolled in a step and answered none within `authn.freshAuth.maxAgeSeconds`. |
 | 403 | `session_required`, `impersonating` | A token or key caller; an impersonation (a factor enrolled there would lock the owner out). |
 | 404 | `not_found` | The group is off. |
 | 409 | `mfa_enrolled`, `mfa_not_begun`, `mfa_not_enrolled` | Begin while enrolled; confirm without a begin; disable while not enrolled. |
@@ -63,8 +64,7 @@ Every answer carries `Cache-Control: no-store`.
 | `authn.mfa.encryptionKey.secret` | `string` | unset | | With `TotpService`: must be set for the group to be on; encrypts TOTP secrets. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | registered `MfaPolicy` name | Policy whose `steps()` the gate passes to `enabled()` and `GET /user/mfa` reads. |
 | `authn.mfa.policy.force`, `authn.mfa.policy.forceForRoles` | `boolean`, `string[]` | `false`, `[]` | | Force enrolment at login; such pending sessions may call begin and confirm. |
-| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Freshness for begin, disable and recovery-codes. |
-| `authn.freshAuth.requireMfa` | `boolean` | `false` | | Begin and recovery-codes also need a recent second factor from an enrolled caller. |
+| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Age of the login for begin, disable and recovery-codes, and of the second factor of an enrolled caller for begin and recovery-codes. |
 
 The MFA keys belong to [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md) and [`@spinajs/authn-totp`](../authn-totp/README.md).
 

@@ -1,6 +1,6 @@
 # Second factor
 
-`WebAuthnMfaStep` (step name `webauthn`) is an `MfaStep`: list `{ name: 'webauthn', service: 'WebAuthnMfaStep' }` in `authn.mfa.steps`. Every credential of the identity counts, its passkeys included.
+`WebAuthnMfaStep` (step name `webauthn`) is an `MfaStep`: list `{ name: 'webauthn', service: 'WebAuthnMfaStep' }` in `authn.mfa.steps`. Every credential of the identity counts, its passkeys included. List the step whenever you list `PasskeyStrategy`: without it a user with passkeys counts as enrolled in nothing, and is never asked for a second factor.
 
 The `MfaStep` contract passes strings, so the step speaks JSON:
 

@@ -39,13 +39,19 @@ export class FreshAuthCheck extends AsyncService {
   }
 
   /**
-   * True under `authn.freshAuth.requireMfa` when `id` is enrolled in a step and `facts` hold no second factor
-   * verified within `maxAgeSeconds`. An identity enrolled in nothing could never pass, so it is not asked.
+   * True when `id` is enrolled in a step and `facts` hold no second factor verified within `maxAgeSeconds`, whatever
+   * `authn.freshAuth.requireMfa` says: for an action that gives out a second factor. An identity enrolled in nothing
+   * could never pass, so it is not asked.
    */
-  public async needsMfa(id: IdentityRef, facts: AuthnFacts, now: Date, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<boolean> {
-    if (!this.RequireMfa || isMfaFresh(facts, now, maxAgeSeconds)) return false;
+  public async lacksRecentMfa(id: IdentityRef, facts: AuthnFacts, now: Date, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<boolean> {
+    if (isMfaFresh(facts, now, maxAgeSeconds)) return false;
     for (const step of (await this.Policy.steps()).values()) if (await step.enrolled(id)) return true;
     return false;
+  }
+
+  /** `lacksRecentMfa` under `authn.freshAuth.requireMfa`, else false. */
+  public async needsMfa(id: IdentityRef, facts: AuthnFacts, now: Date, maxAgeSeconds: number = this.MaxAgeSeconds): Promise<boolean> {
+    return this.RequireMfa && (await this.lacksRecentMfa(id, facts, now, maxAgeSeconds));
   }
 
   /** `reauth` is verified only when the session is not fresh. */

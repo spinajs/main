@@ -37,20 +37,29 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 
 `FreshAuthCheck` guards the framework's own sensitive routes: the active role switch, an impersonation, account linking, API tokens, keys, passkeys, credential and user administration. `FreshMfa` cannot be put on them. Set `authn.freshAuth.requireMfa` to `true` and they need both: a recent login or the password, and a second factor verified within the same age.
 
-- An identity enrolled in no step keeps the login-age rule: it has nothing to answer with. To close that gap, [force the enrolment](recipes/03-require-a-second-factor.md).
+- An identity enrolled in no step keeps the login-age rule: it has nothing to answer with. [Force the enrolment](recipes/03-require-a-second-factor.md) and the owner of the account enrols at the next login.
+- List at least one step in `authn.mfa.steps`: with the key on and no step the configuration is refused at boot. List `WebAuthnMfaStep` whenever you list `PasskeyStrategy`: a user with passkeys counts as enrolled only when the step is listed.
 - `FreshAuthCheck.needsMfa(identity, facts, now, maxAgeSeconds?)` says whether the second factor is what is missing. Code that shows a dialog calls it before `check`, because `check` answers only `true` or `false`. The routes of `@spinajs/authn-http` answer 403 `fresh_mfa_required` for it and 403 `fresh_auth_required` for the password.
 - An enrolment confirmed in the session is not a recent second factor: right after confirming TOTP the user is asked for the next code.
-- `TotpService` of `@spinajs/authn-totp` checks the login age itself and does not read the key. The enrolment routes of `@spinajs/authn-http` check it before they call the service; code of your own that calls the service asks `needsMfa` first.
+- `PATCH /user/password` is not covered: it verifies the old password itself and asks for no second factor.
+
+### Another second factor for an enrolled identity
+
+An identity enrolled in a step of `authn.mfa.steps` shows a recent second factor before it gets another one, new recovery codes, or removes a passkey, whatever `authn.freshAuth.requireMfa` says. The password does not replace it. The first factor of an identity needs the login age alone.
+
+- The routes of `@spinajs/authn-http` check it: `POST /user/mfa`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` answer 403 `fresh_mfa_required`.
+- `FreshAuthCheck.lacksRecentMfa(identity, facts, now, maxAgeSeconds?)` is the same test for your own enrolment routes. `TotpService`, `PasskeyService` and the `MfaStep` classes do not ask it: code that calls them asks first.
+- A recovery code is a second factor too. A user who lost the authenticator and has no recovery code left needs an [administrator's reset](../authn-http/16-credential-admin-routes.md).
 
 ## Configuration
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | ≥ 1 | A session authenticated this many seconds ago or less counts as fresh |
-| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuthCheck` also needs a second factor verified within `maxAgeSeconds`, for an identity enrolled in an MFA step |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuthCheck` also needs a second factor verified within `maxAgeSeconds`, for an identity enrolled in an MFA step. Needs an entry in `authn.mfa.steps` |
 
 ```ts
-authn: { freshAuth: { maxAgeSeconds: 300, requireMfa: true } }
+authn: { mfa: { steps: [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] }, freshAuth: { maxAgeSeconds: 300, requireMfa: true } }
 ```
 
 ## Services and extension points
@@ -79,10 +88,12 @@ It is not named `FreshAuth`: DI keys classes by name, and the route policy in `@
 
 ```ts sample
 import { FreshAuthCheck } from '@spinajs/authn';
-import type { AuthnContext, SessionHandle } from '@spinajs/authn';
+import type { AuthnContext, Session } from '@spinajs/authn';
 
-export async function guarded(check: FreshAuthCheck, session: SessionHandle, ctx: AuthnContext, login: string, password?: string): Promise<'done' | 'fresh_auth_required'> {
-  const fresh = await check.check(session, { ...ctx, purpose: 'reauth' }, password === undefined ? undefined : { kind: 'password', login, password });
+export async function guarded(check: FreshAuthCheck, session: Session, ctx: AuthnContext, login: string, password?: string): Promise<'done' | 'fresh_auth_required' | 'fresh_mfa_required'> {
+  // No password replaces the second factor, so ask for that one first.
+  if (await check.needsMfa(session.identity, session.facts, ctx.now)) return 'fresh_mfa_required';
+  const fresh = await check.check(session.handle, { ...ctx, purpose: 'reauth' }, password === undefined ? undefined : { kind: 'password', login, password });
   return fresh ? 'done' : 'fresh_auth_required';
 }
 ```

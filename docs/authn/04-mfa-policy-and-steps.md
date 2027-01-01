@@ -30,7 +30,7 @@ A second factor is another factor than the one the session signed in with. `comp
 
 - After a login with a mailed code, the user steps up with TOTP, a security key or a recovery code.
 - After a passkey login, the user steps up with another factor, or signs in with the passkey again. A passkey login that verified the user (PIN or biometrics) is two factors by itself: `aal2`, with `mfaAt`. Two security keys without a PIN are one factor.
-- An account whose only factor is the one it signs in with has no second factor. It enrols another one, or signs in with its password and uses the step.
+- An account whose only factor is the one it signs in with has no second factor. It signs in with its password and uses the step, also [before it enrols another one](09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity); without a password it sets one through the reset mail first.
 - With `email-code` or `webauthn` in `authn.mfa.policy.methods`, such an account cannot finish that login: it gets a pending session without a step, and signs in with its password. Under `force`, list a step first that is not the login method itself.
 
 ## The `MfaStep` contract
@@ -50,7 +50,7 @@ A second factor is another factor than the one the session signed in with. `comp
 
 `MfaEnrolmentMarks` (`has`, `mark`, `unmark`) holds the enrolment of a step that keeps no secret of its own. `DbMfaEnrolmentMarks` in [`@spinajs/authn-orm`](../authn-orm/05-mfa-store.md) keeps the marks as confirmed `authn_mfa` rows, so `MfaEnrolments` sees them.
 
-The caller checks fresh authentication before `beginEnrolment`, `regenerateRecoveryCodes` and `disable`. The HTTP routes for enrolment are in [`@spinajs/authn-http`](../authn-http/README.md).
+The caller checks fresh authentication before `beginEnrolment`, `regenerateRecoveryCodes` and `disable`, and for an identity that is enrolled already a [recent second factor](09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity) before the first two. The HTTP routes for enrolment are in [`@spinajs/authn-http`](../authn-http/README.md).
 
 ## Configuration
 
@@ -75,7 +75,7 @@ authn: {
 }
 ```
 
-The schema refuses `force` or a non-empty `forceForRoles` without a step to require. Boot fails when `forceForRoles` is set and no `RoleSource` or `PrincipalFactory` is registered.
+The schema refuses `force`, a non-empty `forceForRoles` or `authn.freshAuth.requireMfa` without a step to require. Boot fails when `forceForRoles` is set and no `RoleSource` or `PrincipalFactory` is registered.
 
 ## Services and extension points
 

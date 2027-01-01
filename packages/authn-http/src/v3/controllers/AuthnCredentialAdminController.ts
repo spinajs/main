@@ -51,8 +51,8 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
  * `impersonating`, an anonymous caller or a pending session 401. Then the input: the `:uuid` (404 `not_found` unless a
  * uuid) and the body (400 `invalid_send_reset`, `invalid_field`; a reauthPassword that is no string the login failure
  * body). Then, in this order: fresh auth (a login within authn.freshAuth.maxAgeSeconds or the admin's password in
- * `reauthPassword`; 403 `fresh_auth_required`, a wrong or throttled password the login failure body without
- * Retry-After), then the `authn.admin.credentials` action: the CredentialAdminRule, its first before hook (403
+ * `reauthPassword`; 403 `fresh_auth_required`, or `fresh_mfa_required` under authn.freshAuth.requireMfa, a wrong or
+ * throttled password the login failure body without Retry-After), then the `authn.admin.credentials` action: the CredentialAdminRule, its first before hook (403
  * `forbidden`, `protected_role` or `escalation`, 404 `not_found`), the other hooks (403 `action_refused` with the hook's
  * code), and only then the effect, so a refused call changes nothing. Every answer the routes build carries no-store
  * and no secret. The admin is the audit actor.

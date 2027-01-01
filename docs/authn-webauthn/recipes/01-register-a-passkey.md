@@ -44,7 +44,7 @@ export default {
 
 3. Apply the migration in the deploy step with [`npx spinajs migrate-up`](../../orm/31-running-migrations.md#deploying-migrations). It creates `authn_webauthn_credential` and `authn_webauthn_challenge`.
 
-4. In the browser, ask for creation options, let the authenticator create the passkey, and send the result back with a name the user picks. Both calls need the session cookie and a fresh login; when the login is older than `authn.freshAuth.maxAgeSeconds` the server answers 403 `fresh_auth_required`, and the client sends the password as `reauthPassword`.
+4. In the browser, ask for creation options, let the authenticator create the passkey, and send the result back with a name the user picks. Both calls need the session cookie and a fresh login; when the login is older than `authn.freshAuth.maxAgeSeconds` the server answers 403 `fresh_auth_required`, and the client sends the password as `reauthPassword`. A user who already has a second factor confirms with it first: the answer is then 403 `fresh_mfa_required`, and the client calls `POST /auth/mfa/step-up` and retries.
 
 ```ts
 import { startRegistration } from '@simplewebauthn/browser';
@@ -105,7 +105,7 @@ See [Passkey management](../03-passkey-management.md) for every answer and [Setu
 - **Several hosts of one domain.** Set `rpId` to the shared parent domain and list every host in `origins`. A passkey registered on `app.example.com` then signs in on `example.com` too. The browser refuses an `rpId` that is not the origin's host or one of its parent domains.
 - **Local development.** `rpId: 'localhost'` and `origins: ['http://localhost:3000']`; browsers accept plain `http` on `localhost` only.
 - **Require a PIN or biometrics.** `authn.webauthn.userVerification: 'required'` refuses registrations and logins without user verification. The default `'preferred'` asks for it and accepts its absence.
-- **Register from code.** `PasskeyService` (from `@spinajs/authn/contracts`) has the same two calls: `registrationOptions(identity, ctx)` and `register(identity, { challengeId, response, name }, ctx)`. Check fresh authentication yourself first; see [Protect a sensitive action](../../authn/recipes/07-protect-a-sensitive-action.md).
+- **Register from code.** `PasskeyService` (from `@spinajs/authn/contracts`) has the same two calls: `registrationOptions(identity, ctx)` and `register(identity, { challengeId, response, name }, ctx)`. Check fresh authentication yourself first, and `FreshAuthCheck.lacksRecentMfa` for a user who has a factor; see [Protect a sensitive action](../../authn/recipes/07-protect-a-sensitive-action.md).
 
 ## Pitfalls
 

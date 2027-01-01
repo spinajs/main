@@ -1,7 +1,11 @@
 ---
 "@spinajs/authn": minor
-"@spinajs/authn-http": minor
+"@spinajs/authn-http": major
 "@spinajs/users-http": patch
 ---
 
-`authn.freshAuth.requireMfa` (off by default) makes fresh authentication ask for a recent second factor as well. With it on, the `FreshAuth` policy, `assertFreshAuth` and the framework's own sensitive routes answer 403 `fresh_mfa_required` when the caller is enrolled in an MFA step and verified no second factor within the allowed age: the client asks for the second factor, sends it to `POST /auth/mfa/step-up` and retries. 403 `fresh_auth_required` still means the password. A user enrolled in no step keeps the login-age rule. `FreshAuthCheck.needsMfa()` is the same test for code. Under the key `DELETE /user/passkeys/:id` asks for it too.
+An enrolled user confirms with a second factor before getting another one. `POST /user/mfa`, `POST /user/mfa/recovery-codes`, `POST /user/passkeys/options`, `POST /user/passkeys` and `DELETE /user/passkeys/:id` answer 403 `fresh_mfa_required` when the caller is enrolled in a step of `authn.mfa.steps` and verified no second factor within `authn.freshAuth.maxAgeSeconds`.
+
+- Breaking: `reauthPassword` alone no longer passes these routes for an enrolled user. On 403 `fresh_mfa_required` the client asks for the second factor, sends it to `POST /auth/mfa/step-up` and retries. The first factor of a user needs the login or the password as before, and a user without an authenticator steps up with a recovery code.
+- `authn.freshAuth.requireMfa` (off by default) asks for the same everywhere fresh authentication is asked: the `FreshAuth` policy, `assertFreshAuth` and the framework's own sensitive routes. 403 `fresh_auth_required` still means the password. A user enrolled in no step keeps the login-age rule. The key needs an entry in `authn.mfa.steps`; without one the configuration is refused.
+- `FreshAuthCheck.lacksRecentMfa()` is the first test for code of your own that enrols a factor or issues recovery codes, `FreshAuthCheck.needsMfa()` the second, under the key.

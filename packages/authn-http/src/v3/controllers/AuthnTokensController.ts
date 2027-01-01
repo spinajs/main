@@ -79,13 +79,13 @@ export class AuthnTokensController extends BaseController {
    * authn.token.maxTtlDays ahead (an agent token authn.token.agentMaxTtlMinutes). 400 `invalid_name`,
    * `invalid_expiry`, `invalid_kind`, `invalid_roles`, `invalid_profile`, or `invalid_scope` (also a role the owner
    * does not hold, a profile the profile policy does not offer, or a scope that does not fit the kind), `invalid_field`
-   * for an unknown field; 403 `fresh_auth_required` for a stale session without the password; a wrong or throttled
-   * password, or one that is no string, the login failure body without Retry-After. The body is checked before fresh
+   * for an unknown field; 403 `fresh_auth_required` for a stale session without the password, `fresh_mfa_required` under
+   * authn.freshAuth.requireMfa; a wrong or throttled password, or one that is no string, the login failure body without Retry-After. The body is checked before fresh
    * auth.
    * @returns {AuthnTokenCreated} The token and its plaintext, shown once
    * @response 400 {AuthnError} A malformed field (invalid_name, invalid_expiry, invalid_kind, invalid_roles, invalid_profile, invalid_scope) or a refused one
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
-   * @response 403 {AuthnError} fresh_auth_required, session_required, impersonating, or action_refused (with `code`) when an `authn.token.create` hook refuses
+   * @response 403 {AuthnError} fresh_auth_required, fresh_mfa_required, session_required, impersonating, or action_refused (with `code`) when an `authn.token.create` hook refuses
    * @security cookieAuth
    */
   @Post('tokens')
@@ -143,7 +143,7 @@ export class AuthnTokensController extends BaseController {
    * `authn.token.rotate` hook refuses.
    * @returns {AuthnTokenCreated} The token and its new plaintext, shown once
    * @response 400 {AuthnError} invalid_grace or invalid_field
-   * @response 403 {AuthnError} fresh_auth_required, session_required, impersonating, or action_refused (with `code`) when an `authn.token.rotate` hook refuses
+   * @response 403 {AuthnError} fresh_auth_required, fresh_mfa_required, session_required, impersonating, or action_refused (with `code`) when an `authn.token.rotate` hook refuses
    * @response 404 {AuthnError} token_not_found
    * @security cookieAuth
    */

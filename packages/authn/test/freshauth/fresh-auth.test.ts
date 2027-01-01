@@ -161,6 +161,19 @@ describe('fresh auth', function () {
       });
     });
 
+    it('lacksRecentMfa: an enrolled identity without a second factor within the age, whatever requireMfa says', async () => {
+      const { p, fresh, a } = await boot();
+      const facts: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0 };
+      assert.strictEqual(await fresh.lacksRecentMfa(a, facts, T0), false, 'enrolled in no step');
+      p.step.enrol(a);
+      assert.strictEqual(await fresh.lacksRecentMfa(a, facts, T0), true);
+      assert.strictEqual(await fresh.needsMfa(a, facts, T0), false, 'requireMfa is off');
+      const verified = { ...facts, mfaAt: T0 };
+      assert.strictEqual(await fresh.lacksRecentMfa(a, verified, at(300 * SECOND)), false);
+      assert.strictEqual(await fresh.lacksRecentMfa(a, verified, at(300 * SECOND + 1)), true);
+      assert.strictEqual(await fresh.lacksRecentMfa(a, verified, at(61 * SECOND), 60), true);
+    });
+
     it('refuses a pending or unknown session', async () => {
       const { p, fresh, a } = await boot();
       const pending = await issue(p, a, { pending: { steps: ['fake'] } });

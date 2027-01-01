@@ -38,15 +38,16 @@ export default {
 };
 ```
 
-2. Add an enrolment route. The `/user/mfa` routes enrol TOTP only, and `/user/passkeys` issues no recovery codes, so call `WebAuthnMfaStep` from your own controller. `beginEnrolment` gives the creation options as JSON; `confirmEnrolment` takes `{ challengeId, response, name? }` as JSON and returns the recovery codes once.
+2. Add an enrolment route. The `/user/mfa` routes enrol TOTP only, and `/user/passkeys` issues no recovery codes, so call `WebAuthnMfaStep` from your own controller. `beginEnrolment` gives the creation options as JSON; `confirmEnrolment` takes `{ challengeId, response, name? }` as JSON and returns the recovery codes once. A user who has a second factor already confirms with it before another key or new recovery codes: `FreshAuthCheck.lacksRecentMfa` says whether that is missing.
 
 ```ts sample
+import { FreshAuthCheck } from '@spinajs/authn';
 import '@spinajs/authn-http';
 import { Authenticated, FreshAuth, Identity, NoImpersonationPolicy, NoTokenAuthPolicy } from '@spinajs/authn-http';
 import type { AuthnIdentity } from '@spinajs/authn-http';
 import { WebAuthnInvalidResponse, WebAuthnMfaStep } from '@spinajs/authn-webauthn';
 import { Autoinject } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { BadRequestResponse, BaseController, BasePath, Body, ForbiddenResponse, Ok, Policy, Post } from '@spinajs/http';
 import { Schema } from '@spinajs/validation';
 
 @Schema({
@@ -75,17 +76,22 @@ export class SecurityKeysController extends BaseController {
   @Autoinject(WebAuthnMfaStep)
   protected Step: WebAuthnMfaStep;
 
+  @Autoinject(FreshAuthCheck)
+  protected Fresh: FreshAuthCheck;
+
   /** POST /user/security-keys/options: a login within authn.freshAuth.maxAgeSeconds, or `reauthPassword` in the body. */
   @Post('options')
   @Policy(FreshAuth)
   public async options(@Identity() who: AuthnIdentity) {
+    if (await this.Fresh.lacksRecentMfa(who.identity, who.facts, new Date())) return this.askSecondFactor();
     const { provisioning } = await this.Step.beginEnrolment(who.identity);
     return new Ok(JSON.parse(provisioning));
   }
 
-  /** POST /user/security-keys: the challenge is bound to the caller and expires, so it needs no second fresh-auth check. */
+  /** POST /user/security-keys: the challenge is bound to the caller and expires, so it needs no second check of the login age. */
   @Post('/')
   public async confirm(@Identity() who: AuthnIdentity, @Body() body: SecurityKeyRegistration) {
+    if (await this.Fresh.lacksRecentMfa(who.identity, who.facts, new Date())) return this.askSecondFactor();
     try {
       const { challengeId, response, name } = body;
       const { recoveryCodes } = await this.Step.confirmEnrolment(who.identity, JSON.stringify({ challengeId, response, name }));
@@ -94,6 +100,11 @@ export class SecurityKeysController extends BaseController {
       if (err instanceof WebAuthnInvalidResponse) return new BadRequestResponse({ error: 'invalid_response' });
       throw err;
     }
+  }
+
+  /** The client sends the factor to POST /auth/mfa/step-up and retries, as for the framework's own routes. */
+  protected askSecondFactor() {
+    return new ForbiddenResponse({ error: 'fresh_mfa_required' });
   }
 }
 ```
@@ -160,7 +171,7 @@ See [Second factor](../04-second-factor.md) and [MFA policy and steps](../../aut
 
 - **TOTP or a key.** List both steps: `steps: [{ name: 'totp', service: 'TotpMfaStep' }, { name: 'webauthn', service: 'WebAuthnMfaStep' }]`. A user enrolled in both may pass either; send `step` in `POST /auth/mfa/verify` to choose. TOTP needs `authn.mfa.encryptionKey`.
 - **Admins only.** `authn.mfa.policy.forceForRoles: ['admin']` forces the first listed step; see [Decide who must pass a second factor](../../authn/recipes/03-require-a-second-factor.md).
-- **New recovery codes.** `WebAuthnMfaStep.regenerateRecoveryCodes(identity)` voids the old set and returns the new one; put it behind `FreshAuth` like the options route.
+- **New recovery codes.** `WebAuthnMfaStep.regenerateRecoveryCodes(identity)` voids the old set and returns the new one. Guard it as the options route: `FreshAuth`, then `lacksRecentMfa`, so the user confirms with a second factor first.
 - **Step-up.** With an active session, `POST /auth/passkeys/challenge` with the body `{ purpose: 'mfa' }` gives the same kind of challenge (without `purpose`, a login challenge that `verify` refuses), and `POST /auth/mfa/step-up` with `{ step: 'webauthn', code }` takes the answer. Use it when a route answers 403 `mfa_required` or `fresh_mfa_required`. A session that signed in with a passkey gets 403 `same_factor` instead: that user signs in with the passkey again or steps up with another factor.
 - **Step-up in code.** For an active session, `WebAuthnMfaStep.challenge(identity)` gives `{ challengeId, options }`, and `AuthnService.stepUp(session, 'webauthn', JSON.stringify({ challengeId, response }), ctx)` raises it to `aal2` and renews its `mfaAt`.
 

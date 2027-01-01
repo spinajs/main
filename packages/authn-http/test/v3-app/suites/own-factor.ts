@@ -89,6 +89,14 @@ export function ownFactorSuite(): void {
       expect((await gated(c)).status).to.eq(200);
     });
 
+    it('of a code login gets new recovery codes only after another factor', async () => {
+      const u = await user('totp', STEP);
+      const { c } = await codeLogin(u);
+      expectRefused(await c.recoveryCodes(), 403, 'fresh_mfa_required');
+      expect((await c.stepUp(await h.mfa!.code(u.ref))).status).to.eq(200);
+      expect((await c.recoveryCodes()).status).to.eq(200);
+    });
+
     it('of a code login steps up with a recovery code', async () => {
       const u = await user('totp', STEP);
       const { c } = await codeLogin(u);
