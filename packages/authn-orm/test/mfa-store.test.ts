@@ -7,7 +7,7 @@ import 'mocha';
 
 import { createHash } from 'node:crypto';
 
-import { DbMfaStore } from '../src/index.js';
+import { AuthnRecoveryCode, DbMfaStore } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const T0 = new Date('2026-06-01T10:00:00.000Z');
@@ -251,6 +251,23 @@ for (const kind of DB_KINDS) {
       await store.removeRecoveryCodes(ALICE);
       expect(await store.countRecoveryCodes(ALICE)).to.eq(0);
       expect(await store.countRecoveryCodes(BOB)).to.eq(1);
+    });
+
+    it('replaceRecoveryCodes keeps the old set when the new one cannot be stored', async () => {
+      await store.replaceRecoveryCodes(ALICE, CODES);
+      const lost = new Error('connection lost');
+      const fail = () => {
+        throw lost;
+      };
+      Object.defineProperty(AuthnRecoveryCode, 'insert', { value: fail, configurable: true });
+      try {
+        expect(await rejection(store.replaceRecoveryCodes(ALICE, ['new-1']))).to.eq(lost);
+      } finally {
+        // The inherited `insert` shows again.
+        Reflect.deleteProperty(AuthnRecoveryCode, 'insert');
+      }
+      expect(await store.countRecoveryCodes(ALICE)).to.eq(10);
+      expect(await store.redeemRecoveryCode(ALICE, CODES[0])).to.eq(true);
     });
 
     it('confirmedSteps lists the confirmed steps of that identity only; unconfirmed rows do not count', async () => {

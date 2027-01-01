@@ -50,7 +50,7 @@ Every method first builds the identity key with `identityKey(id)` (`<type>:<id>`
 
 ### Recovery codes
 
-1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. It deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
+1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. In one transaction it deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
 2. `redeemRecoveryCode(id, raw)` resolves `false` for a `raw` that is not a non-empty string of at most 1024 characters. Otherwise one `UPDATE` sets `used_at` = now where the identity and hash match and `used_at IS NULL`; it resolves `true` for exactly one caller.
 3. `countRecoveryCodes(id)` resolves with the number of unused codes.
 4. `removeRecoveryCodes(id)` deletes every code of the identity.
@@ -175,7 +175,7 @@ export async function spendRecoveryCode(userUuid: string, entered: string): Prom
 
 - `acceptStep` stops code replay in SQL: of parallel calls with one time step, one resolves `true`.
 - `putPending` never overwrites a confirmed enrolment; a confirmation that lands first always wins.
-- `replaceRecoveryCodes` deletes and then inserts without a transaction. Two parallel calls for one identity can leave both sets.
+- `replaceRecoveryCodes` deletes and inserts in one transaction, so a failure keeps the old set. Two parallel calls for one identity can leave both sets, because neither sees the rows the other has not committed; the next call removes both. On MySQL two calls at the same moment can also end in a deadlock: one throws `TransactionAborted` and stores nothing, so call it again.
 - Recovery codes are unsalted SHA-256, so a step must generate codes of at least 80 bits. Callers normalise a code (case, dashes) before they pass it.
 - On MySQL and MSSQL the default collations ignore case. `get`, `confirmedSteps` and `countRecoveryCodes` check identity and step exactly in Node, but the writes match by the collation; give the identity columns a binary collation there.
 - `get` throws `UnexpectedServerError` when `last_step` does not read as a safe integer.
