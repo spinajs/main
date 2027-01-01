@@ -4,7 +4,7 @@ import type { IContainer } from '@spinajs/di';
 import type * as express from 'express';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 
-import { AuthnClientContextArg, AuthnPrincipalArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
+import { AuthnClientContextArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -12,7 +12,7 @@ import { bindConfigurationContainer } from '@spinajs/configuration';
 let validator: DataValidator | undefined;
 
 /** The route arguments of this package by the name a parameter asks for, as @spinajs/http finds them. */
-const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg()].map((arg) => [arg.constructor.name, arg]));
+const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg(), new AuthnRequestContextArg()].map((arg) => [arg.constructor.name, arg]));
 
 const priorityOf = (param: { Type: unknown }): number => AUTHN_ARGS.get(String(param.Type))?.Priority ?? 0;
 

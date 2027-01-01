@@ -2,9 +2,9 @@ import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
 import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
-import type { Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
@@ -13,7 +13,6 @@ import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -47,7 +46,7 @@ export class AuthnReauthController extends BaseController {
   @AuthnSessionRateLimit('reauth', { answer: throttledPassword })
   @Policy(ActiveSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext): Promise<Ok | Unauthorized> {
+  public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext): Promise<Ok | Unauthorized> {
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
     // Audits an over-long password itself; the core never sees it.
@@ -55,7 +54,6 @@ export class AuthnReauthController extends BaseController {
     if (!credentials) return authnFailureResponse();
 
     const authn = await this.Authn;
-    const ctx = contextOf(client, 'reauth', session.handle);
     if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
 
     const sessions = this.Sessions;

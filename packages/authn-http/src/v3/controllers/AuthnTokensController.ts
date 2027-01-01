@@ -1,9 +1,9 @@
 import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
-import type { Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import {
@@ -27,7 +27,6 @@ import { uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, badRequest, refusedByHook } from '../responses.js';
-import { contextOf } from '../context.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 const TOKEN_ID = TOKEN_ID_PARAM.$id;
@@ -90,7 +89,7 @@ export class AuthnTokensController extends BaseController {
   @AuthnSessionRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
-  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
+  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = tokenRequestOf(body);
@@ -98,7 +97,7 @@ export class AuthnTokensController extends BaseController {
 
     let result: Awaited<ReturnType<TokenService['create']>>;
     try {
-      result = await (await this.Tokens).create(session.identity, parsed.opts, contextOf(client, 'request', session.handle));
+      result = await (await this.Tokens).create(session.identity, parsed.opts, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.create');
     }
@@ -119,10 +118,10 @@ export class AuthnTokensController extends BaseController {
   @Del('tokens/:uuid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(tokenNotFound)
-  public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
+  public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     let revoked: boolean;
     try {
-      revoked = await (await this.Tokens).revoke(session.identity, uuid, contextOf(client, 'request', session.handle));
+      revoked = await (await this.Tokens).revoke(session.identity, uuid, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.revoke');
     }
@@ -148,7 +147,7 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))
   // The body last: route args are extracted from the last parameter on, so the body is checked before the id, as before.
-  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
+  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
     const input = body as AuthnTokenRotateBody | null;
     const fresh = await freshAuthOrAnswer(this._container, client, input?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
@@ -156,7 +155,7 @@ export class AuthnTokensController extends BaseController {
 
     let result: Awaited<ReturnType<TokenService['rotate']>>;
     try {
-      result = await (await this.Tokens).rotate(session.identity, uuid, contextOf(client, 'request', session.handle), grace === undefined ? undefined : { graceSeconds: grace });
+      result = await (await this.Tokens).rotate(session.identity, uuid, ctx, grace === undefined ? undefined : { graceSeconds: grace });
     } catch (err) {
       return refusedByHook(err, 'authn.token.rotate');
     }
@@ -180,13 +179,13 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, updateRefused))
   // The body last, so it is checked before the id, as before.
-  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext, @Body() body: AuthnTokenUpdateBody) {
+  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Body() body: AuthnTokenUpdateBody) {
     const parsed = tokenUpdateOf(body);
     if ('answer' in parsed) return parsed.answer;
 
     let result: Awaited<ReturnType<TokenService['update']>>;
     try {
-      result = await (await this.Tokens).update(session.identity, uuid, parsed.change, contextOf(client, 'request', session.handle));
+      result = await (await this.Tokens).update(session.identity, uuid, parsed.change, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.update');
     }

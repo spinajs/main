@@ -12,7 +12,7 @@ export { FreshAuth, FreshMfa, assertFreshAuth } from './policies/v3/fresh-auth.j
 export { AuthnLogoutExtension } from './v3/logout-extension.js';
 export { RegistrationMailHook } from './v3/registration-mail-hook.js';
 export { MfaSatisfied } from './policies/v3/mfa.js';
-export { ActiveSession, AuthnPrincipal, AuthnSession, ClientContext, CurrentSession, Identity, PendingSession } from './args/authn.js';
+export { ActiveSession, AuthnPrincipal, AuthnSession, ClientContext, CurrentSession, Identity, PendingSession, RequestContext } from './args/authn.js';
 export type { AuthnClientContext } from './v3/client.js';
 export { stampClient } from './v3/client.js';
 export * from './extractors/index.js';

@@ -17,7 +17,7 @@ import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/htt
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
-import type { AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
+import type { AuthnContext, AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
@@ -25,7 +25,7 @@ import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaSt
 import * as barrel from '../../src/index.js';
 import * as v3 from '../../src/v3/index.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
-import { AuthnIdentityArg, AuthnPrincipalArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnIdentityArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
@@ -744,13 +744,26 @@ describe('3.0 authn policies and route args', function () {
       for (const kind of ['none', 'pending'] as const) expect(await outcome(extract(new AuthnPrincipalArg(), await requestOf(kind)) as Promise<void>), kind).to.eq('401 unauthenticated');
     });
 
+    it('@RequestContext(purpose): ClientIp, user agent, time and session handle, pending included; no handle with session: false', async () => {
+      const pending = await requestOf('pending');
+      const handle = pending.storage.AuthnSession!.handle;
+      // Express derives ip from X-Forwarded-For on its own terms.
+      const req = { ...pending, ip: '198.51.100.9', headers: { 'user-agent': 'mocha' }, storage: { ...pending.storage, ClientIp: '192.0.2.10' } } as unknown as Request;
+      const before = Date.now();
+      const { now, ...given } = (await extract(new AuthnRequestContextArg(), req, { purpose: 'reauth' })) as AuthnContext;
+      expect(given).to.deep.eq({ ip: '192.0.2.10', userAgent: 'mocha', purpose: 'reauth', session: handle });
+      expect(now.getTime()).to.be.within(before, Date.now());
+      expect(await extract(new AuthnRequestContextArg(), req, { purpose: 'request', session: false })).to.have.all.keys('ip', 'userAgent', 'purpose', 'now');
+      expect(await extract(new AuthnRequestContextArg(), await requestOf('none'), { purpose: 'login' })).to.not.have.property('session');
+    });
+
     it('FromSession needs a non-empty key', () => {
       expect(() => v3.FromSession('')).to.throw(/key/);
       expect(() => v3.FromSession(42 as unknown as string)).to.throw(/key/);
     });
 
     it('registerAuthnHttpV3 registers the route args in the root container, where @spinajs/http resolves them by name', () => {
-      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnRequiredSessionArg, AuthnPrincipalArg]) {
+      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg]) {
         expect(DI.RootContainer.hasRegistered(c.name), c.name).to.eq(true);
         expect(s.child.hasRegistered(c.name, false), c.name).to.eq(false);
       }

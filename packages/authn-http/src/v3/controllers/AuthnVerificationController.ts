@@ -1,18 +1,16 @@
 import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
-import type { Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext } from '../../args/authn.js';
+import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
 import { throttled, tooManyRequests, verifyThrottled } from '../../password/index.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { AcceptedResponse, NO_STORE, badRequest } from '../responses.js';
-import { contextOf } from '../context.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
@@ -47,8 +45,8 @@ export class AuthnVerificationController extends BaseController {
   @Post('auth/verify/request')
   @AuthnSessionRateLimit('verifyRequest', { answer: verifyRequestThrottled })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async request(@ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
-    const result = await (await this.Passwords).requestVerification!(session.identity, contextOf(client, 'request', session.handle));
+  public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
+    const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
     if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
     return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
   }
@@ -66,8 +64,8 @@ export class AuthnVerificationController extends BaseController {
   @AuthnRateLimit('verify', verifyThrottled)
   @IpThrottle('reset', verifyThrottled)
   @OnInvalidInput(byField({ secret: invalidSecret }, unknownField))
-  public async verify(@Body({ required: true }) body: AuthnVerifyBody, @ClientContext() client: AuthnClientContext) {
-    const result = await (await this.Passwords).redeemVerification!(body.secret, contextOf(client, 'request'));
+  public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
+    const result = await (await this.Passwords).redeemVerification!(body.secret, ctx);
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
     return result.status === 'verified' ? new Ok({ ...ACK }, { Headers: [NO_STORE] }) : invalidSecret();
   }

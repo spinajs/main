@@ -6,13 +6,11 @@ import type { AuthnContext, IdentityRef, Session } from '@spinajs/authn/contract
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
-import { ActiveSession, ClientContext } from '../../args/authn.js';
+import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { SESSION_HANDLE_PARAM } from '../../dto/sessions.js';
 import { OnInvalidInput } from '../../validation/answers.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { contextOf } from '../context.js';
 import '../../hooks.js';
 
 const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });
@@ -69,8 +67,7 @@ export class AuthnSessionsController extends BaseController {
    */
   @Del('sessions/:handle')
   @OnInvalidInput(sessionNotFound)
-  public async revoke(@ActiveSession() session: Session, @ClientContext() client: AuthnClientContext, @Param(SESSION_HANDLE_PARAM) handle: string) {
-    const ctx = contextOf(client, 'request', session.handle);
+  public async revoke(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Param(SESSION_HANDLE_PARAM) handle: string) {
     let ended: number;
     try {
       ended = await this.revoking(ctx, session.identity, handle, async () => ((await this.Sessions.revokeHandle(session.identity, handle)) ? 1 : 0));
@@ -92,8 +89,7 @@ export class AuthnSessionsController extends BaseController {
    * @security cookieAuth
    */
   @Del('sessions')
-  public async revokeOthers(@ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
-    const ctx = contextOf(client, 'request', session.handle);
+  public async revokeOthers(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     let revoked: number;
     try {
       revoked = await this.revoking(ctx, session.identity, 'others', () => this.Sessions.revokeAll(session.identity, { except: session.handle }));

@@ -6,7 +6,7 @@ import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
-import { ClientContext } from '../../args/authn.js';
+import { ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
 import { codeRequestThrottled, invalidLogin } from '../../password/index.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
@@ -14,7 +14,6 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
 import { AcceptedResponse, NO_STORE } from '../responses.js';
 import '../../hooks.js';
@@ -57,9 +56,8 @@ export class AuthnCodeLoginController extends BaseController {
   @BotCheck('code_request')
   @IpThrottle('reset', codeRequestThrottled)
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
-  public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @ClientContext() client: AuthnClientContext) {
+  public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const login = body.login;
-    const ctx = contextOf(client, 'request');
     try {
       const result = await runHookedAction(this.Hooks, 'authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
       if (result.status === 'throttled') return codeRequestThrottled(result.retryAfterSeconds);

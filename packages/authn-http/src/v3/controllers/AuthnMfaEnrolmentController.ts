@@ -3,9 +3,9 @@ import '@spinajs/authn/register-schema';
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
-import type { Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext, CurrentSession } from '../../args/authn.js';
+import { ActiveSession, ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
@@ -17,7 +17,6 @@ import { uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';
 import { NO_STORE, refusedByHook } from '../responses.js';
-import { contextOf } from '../context.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { mfaEnrolmentOn } from '../../route-groups.js';
 
@@ -85,13 +84,13 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @CurrentSession() session: Session, @ClientContext() client: AuthnClientContext) {
+  public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @CurrentSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['begin']>>;
     try {
-      result = await this.MfaEnrolment.begin(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.begin(session.handle, ctx, reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.enrol.begin');
     }
@@ -114,11 +113,11 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ code: uniformFailure }, unknownField))
-  public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @CurrentSession() session: Session, @ClientContext() client: AuthnClientContext) {
+  public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @CurrentSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
     await assertRequiredMfa(this._container, session);
     let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
     try {
-      result = await this.MfaEnrolment.confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
+      result = await this.MfaEnrolment.confirm(session.handle, body.code, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.enrol.confirm');
     }
@@ -138,12 +137,12 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, code: uniformFailure }, unknownField))
-  public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
+  public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     const reauth = await reauthOf(this._container, client, session, body.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['disable']>>;
     try {
-      result = await this.MfaEnrolment.disable(session.handle, body.code, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.disable(session.handle, body.code, ctx, reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.disable');
     }
@@ -164,13 +163,13 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
+  public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['regenerateRecoveryCodes']>>;
     try {
-      result = await this.MfaEnrolment.regenerateRecoveryCodes(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.regenerateRecoveryCodes(session.handle, ctx, reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.recovery.regenerate');
     }
