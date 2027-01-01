@@ -8,7 +8,7 @@ TOTP secrets are stored AES-256-GCM encrypted under `authn.mfa.encryptionKey`. A
 2. `cipherKeyRingFrom` throws `InvalidOption` (`authn.mfa.encryptionKey.secret is not set`) when `secret` is missing or empty. A malformed key throws `InvalidOption` naming its place, for example `authn.mfa.encryptionKey.previous[1]`.
 3. `TotpMfaStep.beginEnrolment` calls `encrypt` with the context `<identity>|totp` and stores the cipher text and the key id. The ring always encrypts under the current key.
 4. At login, `decrypt` picks the key by the row's `key_id`. An unknown id throws `InvalidArgument` that says to add the key to `authn.mfa.encryptionKey.previous`.
-5. `TotpMfaStep` turns any decrypt failure into `UnexpectedServerError`: a missing key or a damaged row is a server fault, never a wrong code.
+5. `TotpMfaStep` turns any decrypt failure into `UnexpectedServerError` with that failure as its `cause`: a missing key or a damaged row is a server fault, never a wrong code.
 
 The context binds a row to its owner: a cipher text copied to another identity does not decrypt. The columns and the format are in [The stored secret](../authn-orm/05-mfa-store.md#the-stored-secret).
 

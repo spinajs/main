@@ -1,12 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { buildOtpAuthUrl } from '../src/2fa/otpUrl.js';
+import { buildOtpAuthUrl } from '../src/step/otpauth.js';
 
 const DEFAULTS = {
   issuer: 'Spinajs',
   label: 'user',
-  algorithm: 'SHA1',
+  algorithm: 'SHA1' as const,
   digits: 6,
   period: 30,
 };
@@ -22,6 +22,11 @@ describe('buildOtpAuthUrl', () => {
     expect(url).to.include('digits=6');
     expect(url).to.include('period=30');
     expect(url).to.include('user');
+  });
+
+  it('names the issuer and the label and keeps the digits, period and algorithm', () => {
+    const url = buildOtpAuthUrl('JBSWY3DPEHPK3PXP', { issuer: 'Acme Inc', label: 'jane@acme.example', algorithm: 'SHA256', digits: 8, period: 60 });
+    expect(url).to.eq('otpauth://totp/Acme%20Inc:jane%40acme.example?issuer=Acme%20Inc&secret=JBSWY3DPEHPK3PXP&algorithm=SHA256&digits=8&period=60');
   });
 
   it('normalizes lowercase and whitespace-separated secret', () => {

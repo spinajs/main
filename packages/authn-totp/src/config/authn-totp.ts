@@ -1,9 +1,9 @@
-import { packageLibDir } from '@spinajs/util';
+import { packageLibDirs } from '@spinajs/util';
 
 const authnTotp = {
   system: {
     dirs: {
-      cli: [packageLibDir('authn-totp', 'cli')],
+      cli: packageLibDirs('authn-totp', 'cli'),
     },
   },
 };
