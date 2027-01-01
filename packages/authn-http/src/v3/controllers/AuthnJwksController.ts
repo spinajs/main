@@ -1,5 +1,4 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, BufferResponse, Get, Policy } from '@spinajs/http';
 import type { IResponseHeader } from '@spinajs/http';
 import { JwsSigner } from '@spinajs/authn/contracts';
@@ -26,8 +25,8 @@ function publicJwkOf(key: JwsKey): Record<string, string> {
 @BasePath('/')
 @Policy(JwsSignerRegistered)
 export class AuthnJwksController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(JwsSigner)
+  protected Signer!: Promise<JwsSigner>;
 
   /**
    * JSON Web Key Set
@@ -36,8 +35,7 @@ export class AuthnJwksController extends BaseController {
    */
   @Get('.well-known/jwks.json')
   public async jwks() {
-    const signer = await this.Container.resolve(JwsSigner);
-    const keys = (await signer.publicKeys()).map(publicJwkOf);
+    const keys = (await (await this.Signer).publicKeys()).map(publicJwkOf);
     return new BufferResponse(Buffer.from(JSON.stringify({ keys }), 'utf8'), JWK_SET, { Headers: [CACHE] });
   }
 }

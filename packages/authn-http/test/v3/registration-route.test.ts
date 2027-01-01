@@ -142,8 +142,7 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
   const warnings: unknown[] = [];
-  const mail = bindConfigurationContainer(new RegistrationMailHook(), fakeContainer(config));
-  Object.assign(mail, { Container: container });
+  const mail = bindContainer(bindConfigurationContainer(new RegistrationMailHook(), fakeContainer(config)), container);
   Object.defineProperty(mail, 'Log', { value: { warn: (...args: unknown[]) => void warnings.push(args) } });
   const hooks = await kitHooks([...(opts.mail === false ? [] : [mail]), ...(opts.hooks ?? [])]);
   const controller = bindConfigurationContainer(new AuthnRegistrationController(), fakeContainer(config));

@@ -1,5 +1,4 @@
-import { Autoinject, Container, LazyInject } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { PasswordService } from '@spinajs/authn/contracts';
@@ -31,14 +30,11 @@ const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 @BasePath('/')
 @Policy(CodeLoginRegistered)
 export class AuthnCodeLoginController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
@@ -64,7 +60,7 @@ export class AuthnCodeLoginController extends BaseController {
     const login = body.login;
     const ctx = contextOf(client, 'request');
     try {
-      const result = await runHookedAction(this.Hooks, 'authn.code.request', { login, ctx }, () => this.Passwords!.requestCode!(login, ctx), { mutable: [] });
+      const result = await runHookedAction(this.Hooks, 'authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
       if (result.status === 'throttled') return codeRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.code.request');

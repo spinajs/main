@@ -1,4 +1,4 @@
-import { Autoinject } from '@spinajs/di';
+import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, Ok, Patch, Policy, Post } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 
@@ -32,8 +32,8 @@ import { contextOf } from '../context.js';
 @BasePath('/')
 @Policy(PasswordServiceRegistered)
 export class AuthnPasswordController extends BaseController {
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   /**
    * Password policy
@@ -44,7 +44,7 @@ export class AuthnPasswordController extends BaseController {
    */
   @Get('auth/password/policy')
   public async policy() {
-    return new Ok({ ...this.Passwords!.policy() });
+    return new Ok({ ...(await this.Passwords).policy() });
   }
 
   /**
@@ -63,7 +63,7 @@ export class AuthnPasswordController extends BaseController {
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
   public async requestReset(@Body({ required: true }) body: AuthnPasswordResetRequestBody, @ClientContext() client: AuthnClientContext) {
     try {
-      const result = await this.Passwords!.requestReset(body.login, contextOf(client, 'login'));
+      const result = await (await this.Passwords).requestReset(body.login, contextOf(client, 'login'));
       if (result.status === 'throttled') return resetRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
@@ -93,7 +93,7 @@ export class AuthnPasswordController extends BaseController {
     const mismatch = mismatchOf(body);
     if (mismatch) return mismatch;
 
-    const result = await this.Passwords!.redeemReset(body.login, body.secret, body.password, contextOf(client, 'login'));
+    const result = await (await this.Passwords).redeemReset(body.login, body.secret, body.password, contextOf(client, 'login'));
     switch (result.status) {
       case 'reset':
         return resetAck();
@@ -131,7 +131,7 @@ export class AuthnPasswordController extends BaseController {
     const mismatch = mismatchOf(body);
     if (mismatch) return mismatch;
 
-    const result = await this.Passwords!.change(session.identity, body.oldPassword, body.password, session.handle, contextOf(client, 'reauth', session.handle));
+    const result = await (await this.Passwords).change(session.identity, body.oldPassword, body.password, session.handle, contextOf(client, 'reauth', session.handle));
     switch (result.status) {
       case 'changed':
         return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });

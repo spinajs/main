@@ -1,5 +1,4 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 
@@ -24,8 +23,8 @@ const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
 @BasePath('/')
 @Policy(TokenServiceRegistered)
 export class AuthnTokenRevocationController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(TokenService)
+  protected Tokens!: Promise<TokenService>;
 
   /**
    * Revoke a token by its plaintext
@@ -40,8 +39,7 @@ export class AuthnTokenRevocationController extends BaseController {
   @IpThrottle('reset', (retryAfter) => tooManyRequests('too many revocation requests, try again later', retryAfter), 'count')
   @OnInvalidInput(revoked)
   public async revoke(@Body({ required: true }) body: AuthnTokenRevokeBody, @ClientContext() client: AuthnClientContext) {
-    // Per call: apps that list no token strategy register no TokenService.
-    await (await this.Container.resolve(TokenService)).revokeByPlaintext(body.token, contextOf(client, 'request'));
+    await (await this.Tokens).revokeByPlaintext(body.token, contextOf(client, 'request'));
     return revoked();
   }
 }

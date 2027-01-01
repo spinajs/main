@@ -1,5 +1,4 @@
-import { Autoinject, Container, LazyInject } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Get, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
@@ -37,20 +36,17 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
 @BasePath('auth')
 @Policy(RoleSourceRegistered)
 export class AuthnActiveRoleController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
-  @Autoinject(PrincipalFactory, { optional: true })
-  protected Principals: PrincipalFactory | undefined;
+  @LazyInject(PrincipalFactory)
+  protected Principals!: Promise<PrincipalFactory>;
 
-  @Autoinject(RoleSource, { optional: true })
-  protected Roles: RoleSource | undefined;
+  @LazyInject(RoleSource)
+  protected Roles!: Promise<RoleSource>;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
@@ -92,7 +88,7 @@ export class AuthnActiveRoleController extends BaseController {
     if (!entry) throw refused('role_not_held', 'the caller does not hold this role');
     // Anything but an explicit false asks for the password.
     if (entry.requirePassword !== false) {
-      const fresh = await freshAuthOrAnswer(this.Container, client, body.password);
+      const fresh = await freshAuthOrAnswer(this._container, client, body.password);
       if ('answer' in fresh) return fresh.answer;
     }
 
@@ -111,7 +107,7 @@ export class AuthnActiveRoleController extends BaseController {
           await onLiveSession(() => sessions.set(next, ACTIVE_ROLE_KEY, role));
           const now = await sessions.restore(next.id);
           if (!now) throw unauthenticated('the session has ended');
-          return this.Principals!.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });
+          return (await this.Principals).principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });
         },
         { mutable: [] },
       );
@@ -127,9 +123,8 @@ export class AuthnActiveRoleController extends BaseController {
 
   /** The roles of the session's identity without the current narrowing, so a narrowed session can switch back. */
   protected async held(session: Session): Promise<{ role: string; requirePassword: boolean }[]> {
-    const factory = this.Principals!;
-    const principal = await factory.principalOf(session.identity, session.facts, {});
-    const roles = await this.Roles!.rolesOf(principal);
+    const principal = await (await this.Principals).principalOf(session.identity, session.facts, {});
+    const roles = await (await this.Roles).rolesOf(principal);
     return roles.map((r) => ({ role: r.role, requirePassword: r.requirePassword }));
   }
 }

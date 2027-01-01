@@ -98,7 +98,7 @@ export async function callRoute(controller: IController, method: string, req: Re
   const v = await validatorOf();
   const { route, descriptor } = routeOf(controller, method);
   const handlers = [...(route.ErrorHandlers ?? []), ...(descriptor.ErrorHandlers ?? [])];
-  const ctx = { req, route, controller, container: container ?? (controller as unknown as { Container: IContainer }).Container };
+  const ctx = { req, route, controller, container: container ?? (controller as unknown as { _container: IContainer })._container };
   try {
     for (const m of route.Middlewares ?? []) {
       if (m.Type !== AuthnIpThrottleMiddleware) continue;

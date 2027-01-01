@@ -1,7 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
-import { Autoinject, Container, LazyInject } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn';
@@ -50,8 +49,14 @@ class RejectedForHookedValues extends Error {
 @BasePath('/')
 @Policy(IdentityRegistrarRegistered)
 export class AuthnRegistrationController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(AuthnThrottle)
+  protected Throttle!: Promise<AuthnThrottle>;
+
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
+
+  @LazyInject(IdentityRegistrar)
+  protected Registrar!: Promise<IdentityRegistrar>;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: unknown;
@@ -100,11 +105,10 @@ export class AuthnRegistrationController extends BaseController {
     const { login, email, password } = body;
 
     const ctx = contextOf(client, 'request');
-    const throttle = await this.Container.resolve(AuthnThrottle);
-    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
+    const gate = await (await this.Throttle).attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
     if (!gate.allowed) return registerThrottled(gate.retryAfterSeconds);
 
-    const passwords = await this.Container.resolve(PasswordService);
+    const passwords = await this.Passwords;
     const violations = await passwords.check(password, { login, email });
     if (violations.length > 0) return passwordRejected(violations);
 
@@ -146,6 +150,6 @@ export class AuthnRegistrationController extends BaseController {
       const violations = await passwords.check(password, { login, email });
       if (violations.length > 0) throw new RejectedForHookedValues(violations);
     }
-    return (await this.Container.resolve(IdentityRegistrar)).register({ login, email, password }, ctx);
+    return (await this.Registrar).register({ login, email, password }, ctx);
   }
 }

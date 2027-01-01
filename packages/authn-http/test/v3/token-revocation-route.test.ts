@@ -11,6 +11,7 @@ import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/con
 import { CsrfOriginGuard } from '../../src/middleware/csrf.js';
 import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { mounted } from '../support/server-hooks.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -101,8 +102,7 @@ function world(): World {
     [AuthnThrottle, throttle],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({}));
-  (controller as unknown as { Container: IContainer }).Container = container;
+  const controller = bindContainer(bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({})), container);
 
   // No session, no principal and no cookie: the route is for a caller who holds nothing but the secret.
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;

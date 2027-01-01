@@ -1,7 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
-import { Autoinject, Container, LazyInject } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Ok, Post, Public, Redirect, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
@@ -40,9 +39,6 @@ const isNavigation = (fetchMode: string | undefined, accept: string | undefined)
  */
 @BasePath('auth')
 export class AuthnLoginController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
@@ -124,7 +120,7 @@ export class AuthnLoginController extends BaseController {
       await (await this.Audit).publishIn(ctx, { type: 'logout', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
       return hookRefusedAnswer(refusal.code);
     }
-    const redirect = await runLogoutExtensions(this.Container, session, req, this.Log);
+    const redirect = await runLogoutExtensions(this._container, session, req, this.Log);
     const directives = this.ClearSiteData;
     const options = {
       Coockies: [authnClearedSessionCookie(this._cfg)],

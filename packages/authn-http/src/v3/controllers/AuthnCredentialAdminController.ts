@@ -1,6 +1,5 @@
 import '@spinajs/authn/register-schema';
-import { Autoinject, Container, LazyInject } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Ok, Param, Policy, Post } from '@spinajs/http';
 import { Hooks } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn';
@@ -62,17 +61,17 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
 @BasePath({ config: 'authn.http.admin.basePath', default: 'authn/admin/users' })
 @Policy(CredentialAdminRuleRegistered)
 export class AuthnCredentialAdminController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(SessionIssuer)
+  protected Sessions!: Promise<SessionIssuer>;
 
-  @Autoinject(SessionIssuer, { optional: true })
-  protected Sessions: SessionIssuer | undefined;
+  @LazyInject(MfaEnrolmentService)
+  protected MfaEnrolment!: Promise<MfaEnrolmentService>;
 
-  @Autoinject(MfaEnrolmentService, { optional: true })
-  protected MfaEnrolment: MfaEnrolmentService | undefined;
+  @LazyInject(TokenService)
+  protected Tokens!: Promise<TokenService>;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
@@ -102,7 +101,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const admitted = await this.admit(client, uuid, input?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
     return this.effect(admitted, 'password-reset', async () => {
-      await this.Passwords!.expire(admitted.target, { cause: 'admin', actor: admitted.actor, sendReset }, admitted.ctx);
+      await (await this.Passwords).expire(admitted.target, { cause: 'admin', actor: admitted.actor, sendReset }, admitted.ctx);
       return { expired: true, resetMailRequested: sendReset };
     });
   }
@@ -122,7 +121,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
     return this.effect(admitted, 'mfa-reset', async () => {
-      const { reset } = await this.MfaEnrolment!.adminReset(admitted.actor, admitted.target, admitted.ctx);
+      const { reset } = await (await this.MfaEnrolment).adminReset(admitted.actor, admitted.target, admitted.ctx);
       return { reset };
     });
   }
@@ -141,7 +140,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
     return this.effect(admitted, 'sessions', async () => {
-      const revoked = await this.Sessions!.revokeAll(admitted.target, { includeImpersonations: true });
+      const revoked = await (await this.Sessions).revokeAll(admitted.target, { includeImpersonations: true });
       // SessionIssuer audits nothing.
       await (await this.Audit).publishIn(admitted.ctx, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: admitted.target, actor: admitted.actor, data: { count: revoked } });
       return { revoked };
@@ -162,8 +161,7 @@ export class AuthnCredentialAdminController extends BaseController {
     const admitted = await this.admit(client, uuid, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in admitted) return admitted.answer;
     return this.effect(admitted, 'tokens', async () => {
-      // Per call: apps that list no token strategy register no TokenService.
-      const revoked = await (await this.Container.resolve(TokenService)).revokeAllFor(admitted.target, admitted.ctx, { actor: admitted.actor });
+      const revoked = await (await this.Tokens).revokeAllFor(admitted.target, admitted.ctx, { actor: admitted.actor });
       return { revoked };
     });
   }
@@ -190,7 +188,7 @@ export class AuthnCredentialAdminController extends BaseController {
   /** Fresh auth: its answer when it refuses, or what the effect needs. */
   protected async admit(client: AuthnClientContext, uuid: string, reauthPassword: string | undefined): Promise<Admitted> {
     const session = activeSessionOf(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, reauthPassword);
     if ('answer' in fresh) return fresh;
     const target: IdentityRef = { type: 'user', id: uuid };
     const principal = authenticatedPrincipal(client);

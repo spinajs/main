@@ -8,6 +8,7 @@ import { AuthnService, IdentityStore, TokenService } from '@spinajs/authn/contra
 import type { IdentityRef, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult } from '@spinajs/authn/contracts';
 
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
@@ -81,8 +82,7 @@ function world(correctPassword = 'Correct-Pass-1'): World {
     [IdentityStore, { display: async () => ({ email: 'alice@example.test' }) }],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = new AuthnTokensController();
-  (controller as unknown as { Container: IContainer }).Container = container;
+  const controller = bindContainer(new AuthnTokensController(), container);
 
   const request = (body: unknown, authenticatedAgoMs = 0): Request => {
     const handle = { state: 'active', id: 'handle-1' };

@@ -1,5 +1,4 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 
@@ -50,8 +49,8 @@ const updateRefused: InputAnswer = (input, err, ctx) => (input.unknown.length > 
 @BasePath('user')
 @Policy(TokenServiceRegistered)
 export class AuthnTokensController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(TokenService)
+  protected Tokens!: Promise<TokenService>;
 
   /**
    * List own tokens
@@ -63,7 +62,7 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async list(@ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
-    const records = await (await this.service()).list(session.identity);
+    const records = await (await this.Tokens).list(session.identity);
     const now = new Date();
     return new Ok(
       records.map((r) => tokenEntry(r, now)),
@@ -94,14 +93,14 @@ export class AuthnTokensController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
   public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, body.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = tokenRequestOf(body);
     if ('answer' in parsed) return parsed.answer;
 
     let result: Awaited<ReturnType<TokenService['create']>>;
     try {
-      result = await (await this.service()).create(session.identity, parsed.opts, contextOf(client, 'request', session.handle));
+      result = await (await this.Tokens).create(session.identity, parsed.opts, contextOf(client, 'request', session.handle));
     } catch (err) {
       return refusedByHook(err, 'authn.token.create');
     }
@@ -126,7 +125,7 @@ export class AuthnTokensController extends BaseController {
     const session = activeSessionOf(client);
     let revoked: boolean;
     try {
-      revoked = await (await this.service()).revoke(session.identity, uuid, contextOf(client, 'request', session.handle));
+      revoked = await (await this.Tokens).revoke(session.identity, uuid, contextOf(client, 'request', session.handle));
     } catch (err) {
       return refusedByHook(err, 'authn.token.revoke');
     }
@@ -155,13 +154,13 @@ export class AuthnTokensController extends BaseController {
   public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
     const input = body as AuthnTokenRotateBody | null;
     const session = activeSessionOf(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, input?.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, input?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const grace = input?.graceSeconds;
 
     let result: Awaited<ReturnType<TokenService['rotate']>>;
     try {
-      result = await (await this.service()).rotate(session.identity, uuid, contextOf(client, 'request', session.handle), grace === undefined ? undefined : { graceSeconds: grace });
+      result = await (await this.Tokens).rotate(session.identity, uuid, contextOf(client, 'request', session.handle), grace === undefined ? undefined : { graceSeconds: grace });
     } catch (err) {
       return refusedByHook(err, 'authn.token.rotate');
     }
@@ -192,17 +191,12 @@ export class AuthnTokensController extends BaseController {
 
     let result: Awaited<ReturnType<TokenService['update']>>;
     try {
-      result = await (await this.service()).update(session.identity, uuid, parsed.change, contextOf(client, 'request', session.handle));
+      result = await (await this.Tokens).update(session.identity, uuid, parsed.change, contextOf(client, 'request', session.handle));
     } catch (err) {
       return refusedByHook(err, 'authn.token.update');
     }
     if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) }, { Headers: [NO_STORE] });
     if (result.reason === 'not_found') return tokenNotFound();
     return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
-  }
-
-  protected async service(): Promise<TokenService> {
-    // Per call: apps that list no token strategy register no TokenService.
-    return await this.Container.resolve(TokenService);
   }
 }
