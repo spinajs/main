@@ -6,7 +6,7 @@
 
 1. `DbTokenService` injects the provider into its `Generator` property with `@AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)`: the registered class whose name is `authn.token.generation.service`, resolved once, when `DbTokenService` is built. `create` and `validate` both use it. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
 2. On create, `generate()` returns `{ Plaintext, Hash }`:
-   1. `randomBytes(length)` from `node:crypto`, encoded base64url, after `authn.token.prefix`.
+   1. `randomToken(length)` of `@spinajs/util/crypto`, which is that many random bytes as base64url, after `authn.token.prefix`.
    2. `Hash` is `hash(Plaintext)`.
 3. `DbTokenService` then checks the plaintext: it must start with the prefix, the rest must be base64url of at least `ceil(length × 4 / 3)` characters, and the whole must fit in 1024 characters. Otherwise create throws `UnexpectedServerError` and stores nothing.
 4. The row stores `Hash`; the caller gets `Plaintext`.
@@ -39,9 +39,10 @@ Exported helpers: `MAX_TOKEN_LENGTH` (1024) and `checkTokenSize(prefix, length)`
 A keyed hash (HMAC with a server secret) means a stolen copy of the table cannot be checked against guessed tokens offline. Implement both methods: `generate()` must honour the configured prefix and length, and `hash()` must be deterministic and fit the 64-character `Token` column.
 
 ```ts sample
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { AccessTokenGenerationProvider } from '@spinajs/authn-token';
 import type { IGeneratedToken } from '@spinajs/authn-token';
+import { randomToken } from '@spinajs/util/crypto';
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 
@@ -55,7 +56,7 @@ export class PepperedTokenProvider extends AccessTokenGenerationProvider {
   protected Length: number;
 
   public async generate(): Promise<IGeneratedToken> {
-    const plaintext = `${this.Prefix}${randomBytes(this.Length).toString('base64url')}`;
+    const plaintext = `${this.Prefix}${randomToken(this.Length)}`;
     return { Plaintext: plaintext, Hash: this.hash(plaintext) };
   }
 
