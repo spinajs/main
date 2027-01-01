@@ -738,7 +738,8 @@ async function hookedCreate(changed: Partial<{ data: UsersCreateData; roles: str
     ({ Email: email, Login: login, Id: id } = changed.data);
     const changedMetadata: unknown = changed.data.Metadata;
     if (changedMetadata !== undefined && !_.isPlainObject(changedMetadata)) throw new InvalidArgument('Metadata must be an object', 'Metadata');
-    metadata = changedMetadata as Record<string, unknown> | undefined;
+    // A copy: the hook may keep the object, and it is written long after the check below.
+    metadata = changedMetadata === undefined ? undefined : { ...(changedMetadata as Record<string, unknown>) };
   }
 
   if (changed.user !== undefined) {
