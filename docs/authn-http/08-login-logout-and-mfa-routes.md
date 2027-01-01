@@ -118,12 +118,12 @@ Works for any authenticated principal, including API tokens and keys.
 
 ### `POST /auth/mfa/step-up`
 
-Raises an active `aal1` session to `aal2`, for a route behind `MfaSatisfied` that answered `403 mfa_required`. It calls `AuthnService.stepUp`.
+Raises an active `aal1` session to `aal2`, for a route behind `MfaSatisfied` that answered `403 mfa_required`. An `aal2` session may call it too: the code is verified in the same way. It calls `AuthnService.stepUp`.
 
 | | |
 | --- | --- |
 | Request body | `{ "code": string, "step"?: string }` and the session cookie. `step` is a step the identity is enrolled in, or `recovery` for a recovery code. Without it, the first enrolled step of `authn.mfa.steps` is used |
-| 200 | Principal summary plus extensions (kind `mfa`), `Set-Cookie` with the new session id. An `aal2` session keeps its id |
+| 200 | Principal summary plus extensions (kind `mfa`), `Set-Cookie` with the new session id |
 | 401 | `unauthenticated` without a session. Login failure body for a missing or wrong code, an impersonated session or no enrolled step, with `Retry-After` when throttled |
 | 403 | `mfa_pending`: the session is pending; complete it with `POST /auth/mfa/verify` |
 
@@ -177,7 +177,7 @@ A user who logs in through an OIDC provider re-authenticates with `GET /auth/oid
 - **One answer for every failure.** Unknown login, wrong password, inactive or banned account, over-long fields and a missing body all answer the same 401 body. The real reason goes to the audit only.
 - **Logging in ends the held session.** A second login on the same browser revokes the first session, even an active one; the route has no `NotLoggedPolicy`.
 - **A pending session answers only `MfaRequired` and `MfaEnrol`.** `GET /auth` reveals no identity until the second factor passed. `MfaEnrol` empties once the pending session has enrolled the step, and it then verifies as any other.
-- **MFA success rotates the session id.** The pending cookie stops working; the answer carries the new one. A step-up does the same to the `aal1` cookie.
+- **MFA success rotates the session id.** The pending cookie stops working; the answer carries the new one. A step-up does the same to the cookie it was called with.
 - **The client ip and user agent are stored** with each new session (user agent cut to 512 characters); `GET /user/sessions` shows them.
 - **The cookie is a browser-session cookie** with no max-age; the server enforces idle and total lifetime.
 - **Logout clears the browser storage of the origin by default.** `"storage"` removes localStorage, sessionStorage and IndexedDB, including preferences an app keeps across sessions (theme, saved filters). Leave it out of `authn.http.logout.clearSiteData` only when that data holds nothing about the user: on a shared machine the next person sees what stays.

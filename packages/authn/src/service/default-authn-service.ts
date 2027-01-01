@@ -453,10 +453,6 @@ export class DefaultAuthnService extends AuthnService {
       await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'impersonation', ...about });
       return fail('invalid_credentials');
     }
-    if (stored.facts.assurance === 'aal2') {
-      const { authenticatedAt: _at, ...current } = stored.facts;
-      return { status: 'success', identity: id, facts: current, session: stored.handle };
-    }
     const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
     const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {

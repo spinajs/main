@@ -8,7 +8,7 @@ A password login can end in a pending session that needs a second factor. The `M
 2. An empty list means no second factor: the session is issued at `aal1`.
 3. A non-empty list means a pending session and `{ status: 'mfa_required', pending, steps }`. The steps are alternatives.
 4. `AuthnService.completeMfa(pending, step, response, ctx)` asks the policy again, checks one step or a recovery code, and elevates the session to `aal2`. See [Authentication flow](01-authentication-flow.md#second-factor-completemfa).
-5. Later, `AuthnService.stepUp(session, step, response, ctx)` raises an active `aal1` session to `aal2` with any step the identity is enrolled in, or with a recovery code. See [Authentication flow](01-authentication-flow.md#step-up-of-an-active-session-stepup).
+5. Later, `AuthnService.stepUp(session, step, response, ctx)` verifies a second factor for an active session, at `aal1` or `aal2`, and leaves it at `aal2`. It takes any step the identity is enrolled in, or a recovery code. See [Authentication flow](01-authentication-flow.md#step-up-of-an-active-session-stepup).
 
 ### What `DefaultMfaPolicy.required` returns
 

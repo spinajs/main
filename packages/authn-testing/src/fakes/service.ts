@@ -336,10 +336,6 @@ export class FakeAuthnService extends AuthnService {
       return failure('invalid_credentials');
     }
     const id = restored.identity;
-    if (restored.facts.assurance === 'aal2') {
-      const { authenticatedAt: _at, ...current } = restored.facts;
-      return { status: 'success', identity: id, facts: current, session: restored.handle };
-    }
     const keys = this.keysFor(
       [
         { kind: 'account', value: id.id },

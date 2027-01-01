@@ -157,20 +157,47 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal1');
   });
 
-  it('an aal2 session succeeds as it is, without a reissue', async () => {
-    const p = await boot();
-    const { a, session } = await aal1Alice(p);
-    const up = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
-    p.events.clear();
-    const calls = p.step.verifyCalls.length;
+  describe('at aal2', () => {
+    async function aal2Alice(p: CoreParts): Promise<{ a: IdentityRef; session: SessionHandle }> {
+      const { a, session } = await aal1Alice(p);
+      const up = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
+      p.events.clear();
+      return { a, session: up.session! };
+    }
 
-    const again = success(await p.service.stepUp(up.session!, p.step.name, 'any-code', ctx()));
+    it('a wrong code is refused, audited and counted until the throttle blocks; the session stays', async () => {
+      const p = await boot();
+      const { a, session } = await aal2Alice(p);
+      const before = throttle!.attempts.length;
 
-    assert.strictEqual(again.session?.id, up.session!.id, 'the same id');
-    assert.strictEqual(again.facts.assurance, 'aal2');
-    assert.strictEqual(p.step.verifyCalls.length, calls, 'nothing verified');
-    assert.ok((await p.sessions.restore(up.session!.id)) !== null, 'the session lives on');
-    assert.deepStrictEqual(p.events.ofType('session.rotate'), []);
+      failure(await p.service.stepUp(session, p.step.name, 'wrong-code-123', ctx({ now: NOW })), 'invalid_credentials');
+
+      assert.deepStrictEqual(throttle!.attempts.slice(before), [{ keys: identityKeys(a), flow: 'mfa' }]);
+      assert.deepStrictEqual(
+        p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}`),
+        ['mfa.verify:failure:invalid_code'],
+      );
+      assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal2');
+
+      let last: AuthenticationResult | undefined;
+      for (let i = 0; i < 20 && !(last?.status === 'failure' && last.reason === 'throttled'); i++) last = await p.service.stepUp(session, p.step.name, 'wrong-code-123', ctx({ now: NOW }));
+      failure(last!, 'throttled');
+    });
+
+    it('the right code reissues the session under a new id', async () => {
+      const p = await boot();
+      const { a, session } = await aal2Alice(p);
+
+      const again = success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
+
+      assert.ok(again.session && again.session.id !== session.id, 'a new id');
+      assert.strictEqual(again.facts.assurance, 'aal2');
+      assert.strictEqual(await p.sessions.restore(session.id), null, 'the old id is dead');
+      assert.deepStrictEqual(
+        p.events.all().map((e) => `${e.type}:${e.outcome}`),
+        ['mfa.verify:success', 'session.rotate:success'],
+      );
+    });
   });
 
   it("a recovery code via step 'recovery' works once", async () => {
