@@ -4,7 +4,7 @@ import * as sinon from 'sinon';
 import { createHash, randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { DefaultQueueService } from '@spinajs/queue';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
@@ -61,7 +61,7 @@ describe('reset and invite over the users stores', function () {
       identities: new UserIdentityStore(),
       passwords,
       sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       tokens: null,
       secrets,
       mailer,

@@ -27,7 +27,7 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 | `storedHash(h, id)` | The hash the `passwordStore` port holds for `id`, or `null` |
 | `factsAal1(k)` | Password `aal1` facts with `authenticatedAt` from the case clock |
 | `hasEvent(events, type, outcome?)` | Whether the events port holds such an event |
-| `throttleParams(config?)` | `authn.throttle` overrides merged over `DEFAULT_THROTTLE` per flow and key |
+| `throttleParams(config?)` | `authn.throttle` overrides merged over the defaults of `authn.throttle` per flow and key; without overrides, those defaults |
 
 ## Result assertions
 

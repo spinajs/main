@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordExpirationJob, PasswordMailer } from '@spinajs/authn-local';
@@ -59,7 +59,7 @@ describe('authn-local password flows over the users stores', function () {
     const mailer = new RecordingMailer();
     const listeners = [await DI.resolve(QueueAuthnEventListener), events];
     const sessions = new MemorySessionIssuer();
-    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), resetUrl, hooks: await DI.resolve<Hooks>(Hooks) });
+    const service = new LocalPasswordService({ identities, passwords, sessions, throttle: new FakeBackoffThrottle(throttleParams()), tokens: null, secrets: new MemorySecretStore(), mailer, listeners, hasher, policy: new LocalPasswordPolicy({}), resetUrl, hooks: await DI.resolve<Hooks>(Hooks) });
     const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
     await strategy.resolve();
 

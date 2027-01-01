@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityStatus, SessionHandle, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthenticationResult, AuthnContext, AuthnThrottle, BackoffParams, Credentials, IdentityStatus, SessionHandle, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
 import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
 import type { FakeIdentityStore, FakeStrategy, MemorySessionOptions } from '../src/fakes/index.js';
-import type { ThrottleParams } from '../src/harness/index.js';
 import { sha256 } from '@spinajs/util/crypto';
 import { fakeStoreHarness, referenceHarness, throttleHarness } from './reference/harness.js';
 import { ReferenceAuthnService } from './reference/service.js';
 import { ReferenceBackoffThrottle } from './reference/throttle.js';
-import type { BackoffParams } from '../src/harness/index.js';
 
 const byName = (name: string): PlannedCase => {
   const hits = [...AUTHN_RULES.keys()].flatMap((id) => planCases([id])).filter((p) => p.kase.name === name || p.kase.name.startsWith(name));

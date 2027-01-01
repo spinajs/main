@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import type { AuthnContext, AuthnThrottle, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnThrottle, BackoffParams, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { backoffDelayMs } from '@spinajs/util';
 import type { FakeClock } from '../fakes/clock.js';
-import type { BackoffParams } from '../harness/index.js';
 
 /** Earliest offsets (ms from the first attempt) of attempts 1..count made as early as allowed. */
 export function backoffSchedule(p: BackoffParams, count: number): readonly number[] {

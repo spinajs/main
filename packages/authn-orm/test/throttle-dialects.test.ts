@@ -1,5 +1,5 @@
 /** Compiles the throttle's queries with the MySQL and MSSQL dialects, on an Orm over recording drivers: no server needed. */
-import { DEFAULT_THROTTLE, FakeClock, pwKeys } from '@spinajs/authn-testing';
+import { FakeClock, pwKeys, throttleParams } from '@spinajs/authn-testing';
 import '@spinajs/log';
 import { QueryContext } from '@spinajs/orm';
 import { mapMsSqlError } from '@spinajs/orm-mssql';
@@ -65,7 +65,7 @@ for (const d of DIALECTS) {
 
     it('claims a live row with a compare-and-set', async () => {
       const driver = orm.driver;
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       const [account] = pwKeys('a@example.test', '192.0.2.1');
       const k = throttle.rowKey('login', account);
       driver.respond = (stmt, context) => {
@@ -83,7 +83,7 @@ for (const d of DIALECTS) {
 
     it(`treats a duplicate key error as a lost insert and tries the stale takeover`, async () => {
       const driver = orm.driver;
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       const [account] = pwKeys('b@example.test', '192.0.2.1');
       driver.respond = (_stmt, context) => {
         if (context === QueryContext.Insert) throw d.duplicate();
@@ -99,7 +99,7 @@ for (const d of DIALECTS) {
 
     it('succeeds by taking the account-ip row, then lowering the ip row, then deleting the account row', async () => {
       const driver = orm.driver;
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
       const keys = pwKeys('c@example.test', '192.0.2.1');
       const [accountK, bookK, ipK] = keys.map((k) => throttle.rowKey('login', k));
       driver.respond = (stmt, context) => {
@@ -133,7 +133,7 @@ for (const d of DIALECTS) {
 
     it('orders the purge batch by k', async () => {
       const driver = orm.driver;
-      const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+      const throttle = new DbAuthnThrottle(throttleParams());
 
       expect(await throttle.purge(NOW)).to.eq(0);
 

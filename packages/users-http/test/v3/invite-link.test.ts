@@ -10,7 +10,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 import { LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { USER_COMMON_METADATA, User, UserIdentityStore, UserPasswordStore } from '@spinajs/users';
 
 import { Users } from '../../src/admin/controllers/Users/Users.js';
@@ -94,7 +94,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
       identities: new UserIdentityStore(),
       passwords: new UserPasswordStore(),
       sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       tokens: null,
       secrets: new MemorySecretStore(),
       mailer,

@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { AuthnContext } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 
@@ -34,7 +34,7 @@ function setup() {
     identities,
     passwords: new MemoryPasswordCredentialStore(),
     sessions: new MemorySessionIssuer(),
-    throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+    throttle: new FakeBackoffThrottle(throttleParams()),
     tokens: null,
     secrets: new MemorySecretStore(),
     mailer: new EmailPasswordMailer({ email: email.service, options: { connection: 'test' } }),

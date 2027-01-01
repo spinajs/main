@@ -7,7 +7,7 @@ import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { Autoinject } from '@spinajs/di';
 import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, PrincipalRef, ThrottleParams, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import {
   EnrolledMfaPolicy,
   FakeAuthnService,
@@ -25,7 +25,7 @@ import {
   UnsupportedConfig,
   throttleParams,
 } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, StrategySubject, ThrottleParams } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, StrategySubject } from '@spinajs/authn-testing';
 
 import packageConfig from '../src/config/authn-local.js';
 import { EmailCodeMfaStep } from '../src/email-code/step.js';

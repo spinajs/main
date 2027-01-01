@@ -21,7 +21,7 @@ import { SYSTEM } from '@spinajs/authz';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { globalRolesOf, registerAuthzHost, rootAuthz } from './support/authz-host.js';
 import { TestConfiguration } from './common.test.js';
 import { migrateUpFirst, removeDatabaseFiles, useDatabaseFiles } from './support/users-db.js';
@@ -122,7 +122,7 @@ describe('rbac cli commands', function () {
         identities: new UserIdentityStore(),
         passwords: new UserPasswordStore(),
         sessions: new MemorySessionIssuer(),
-        throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+        throttle: new FakeBackoffThrottle(throttleParams()),
         tokens: null,
         secrets: new MemorySecretStore(),
         mailer,

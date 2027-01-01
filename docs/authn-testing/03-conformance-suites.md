@@ -165,7 +165,7 @@ describe('OrmKeyStore conformance', function () {
 
 ```ts
 // Don't: the factory ignores ctx.config, so the A06 cases that set their own backoff fail
-runThrottleConformance(() => ({ throttle: { throttle: new MyThrottle(DEFAULT_THROTTLE), params: DEFAULT_THROTTLE } }));
+runThrottleConformance(() => ({ throttle: { throttle: new MyThrottle(throttleParams()), params: throttleParams() } }));
 
 // Do
 runThrottleConformance((ctx) => {

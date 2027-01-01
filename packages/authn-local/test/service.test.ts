@@ -7,7 +7,7 @@ import { AsyncService, Autoinject, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, SessionHandle, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy, PasswordBlocklist } from '../src/policy.js';
@@ -57,7 +57,7 @@ async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const sessions = new MemorySessionIssuer();
-  const throttle = new CountingThrottle(DEFAULT_THROTTLE);
+  const throttle = new CountingThrottle(throttleParams());
   const events = new RecordingEventListener();
   const tokens = new RecordingTokenService();
   const hasher = new Argon2PasswordHasher({});
@@ -567,7 +567,7 @@ describe('LocalPasswordService', function () {
 
 class DefaultBackoffThrottle extends FakeBackoffThrottle {
   constructor() {
-    super(DEFAULT_THROTTLE);
+    super(throttleParams());
   }
 }
 

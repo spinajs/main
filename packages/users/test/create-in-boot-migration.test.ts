@@ -4,7 +4,7 @@ import * as sinon from 'sinon';
 import { Migration, Orm, OrmMigration, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { DefaultQueueService } from '@spinajs/queue';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService } from '@spinajs/authn-local';
 
 import { NO_PASSWORD, User, UserIdentityStore, UserPasswordStore } from '../src/index.js';
@@ -21,7 +21,7 @@ async function localPasswords(): Promise<LocalPasswordService> {
     identities: new UserIdentityStore(),
     passwords: new UserPasswordStore(),
     sessions: new MemorySessionIssuer(),
-    throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+    throttle: new FakeBackoffThrottle(throttleParams()),
     tokens: null,
     secrets: new MemorySecretStore(),
     mailer: null,

@@ -112,7 +112,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 ### `RecordingThrottle` and `FakeBackoffThrottle`
 
 - `RecordingThrottle.refuse(retryAfterSeconds, times = 1)` refuses the next `times` attempts with that delay. Every other attempt is allowed.
-- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `DEFAULT_THROTTLE` or `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
+- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
 - `FakeBackoffThrottle.peek()` answers like `attempt()` without counting.
 
 ### `ScriptedActionHook` and `kitHooks`
@@ -175,7 +175,7 @@ Swap the fakes per test by making the factory answer with the current instance, 
 
 ## Best practices
 
-- Build the throttle from `throttleParams(config)` when a test sets `authn.throttle` overrides; it merges them over `DEFAULT_THROTTLE` the way the behaviour rules expect.
+- Build the throttle from `throttleParams(config)` when a test sets `authn.throttle` overrides; it merges them over the defaults of `authn.throttle` the way the behaviour rules expect.
 - Use `RecordingThrottle.refuse()` to test how your code handles a throttled answer; use `FakeBackoffThrottle` with a `FakeClock` to test the backoff schedule itself.
 - Give `FakeMfaStep` the step name your app configures (for example `'totp'`), so step names in results and routes match.
 

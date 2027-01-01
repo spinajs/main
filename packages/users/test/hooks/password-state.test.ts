@@ -7,7 +7,7 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { ActionHook, Hooks } from '@spinajs/hooks';
 import type { ActionName, AfterContext } from '@spinajs/hooks';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 
@@ -72,7 +72,7 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
       identities: new UserIdentityStore(),
       passwords,
       sessions,
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       tokens: null,
       secrets: new MemorySecretStore(),
       mailer,

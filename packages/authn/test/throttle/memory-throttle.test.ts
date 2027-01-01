@@ -4,8 +4,7 @@ import { AsyncService, Autoinject, DI, NewInstance, Singleton } from '@spinajs/d
 import type { IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
-import { ALICE, BOB, CAROL, DAVE, DEFAULT_THROTTLE, FakeClock, IP_A, IP_B, attackerIp, backoffSchedule, burst, expectAllowed, expectRefused, pwKeys, runThrottleConformance, throttleParams, walkBackoff } from '@spinajs/authn-testing';
-import type { ThrottleParams as KitParams } from '@spinajs/authn-testing';
+import { ALICE, BOB, CAROL, DAVE, FakeClock, IP_A, IP_B, attackerIp, backoffSchedule, burst, expectAllowed, expectRefused, pwKeys, runThrottleConformance, throttleParams, walkBackoff } from '@spinajs/authn-testing';
 
 import type { KeyedBackoffOptions } from '@spinajs/util';
 
@@ -85,21 +84,21 @@ class AccountOnly extends MemoryAuthnThrottle {
   }
 }
 
-const tuned = (over: Parameters<typeof throttleParams>[0]): KitParams => throttleParams(over);
+const tuned = (over: Parameters<typeof throttleParams>[0]): ThrottleParams => throttleParams(over);
 
 // The plan's SR tests, run on the real class and on the mutants above.
 
 async function sr03(make: Make, clock: FakeClock): Promise<void> {
-  const t = make(DEFAULT_THROTTLE);
-  const ipP = DEFAULT_THROTTLE.login.ip!;
+  const t = make(DEFAULT_THROTTLE_PARAMS);
+  const ipP = DEFAULT_THROTTLE_PARAMS.login.ip!;
   await walkBackoff({ throttle: t, flow: 'login', params: ipP, clock, attempts: ipP.free + 11, keysFor: (n) => pwKeys(`stuff${n}@example.test`, IP_A) });
   expectRefused(await t.attempt(pwKeys('fresh@example.test', IP_A), 'login', clock.ctx()), 300, 'one more account from the same IP waits the IP cap');
   expectAllowed(await t.attempt(pwKeys('stuff1@example.test', IP_B), 'login', clock.ctx()), 'the same accounts from another IP are not delayed');
 }
 
 async function sr05Burst(make: Make, clock: FakeClock): Promise<void> {
-  const t = make(DEFAULT_THROTTLE);
-  const acct = DEFAULT_THROTTLE.login.account!;
+  const t = make(DEFAULT_THROTTLE_PARAMS);
+  const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
   const keys = pwKeys('burst@example.test', IP_A);
   const r = await burst(50, () => t.attempt(keys, 'login', clock.ctx()));
   assert.strictEqual(r.fulfilled().length, 50, 'no attempt rejects');
@@ -115,7 +114,7 @@ async function sr05Burst(make: Make, clock: FakeClock): Promise<void> {
     1,
     'one backoff slot admits one attempt',
   );
-  const ipP = DEFAULT_THROTTLE.login.ip!;
+  const ipP = DEFAULT_THROTTLE_PARAMS.login.ip!;
   const spread = await burst(60, (i) => t.attempt(pwKeys(`spread${i}@example.test`, IP_B), 'login', clock.ctx()));
   assert.strictEqual(
     spread.count((x) => x.allowed),
@@ -125,8 +124,8 @@ async function sr05Burst(make: Make, clock: FakeClock): Promise<void> {
 }
 
 async function sr05Owner(make: Make, clock: FakeClock): Promise<void> {
-  const t = make(DEFAULT_THROTTLE);
-  const acct = DEFAULT_THROTTLE.login.account!;
+  const t = make(DEFAULT_THROTTLE_PARAMS);
+  const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
   for (let i = 0; i < 10_000; i++) {
     clock.tick(1000);
     await t.attempt(pwKeys(ALICE.login, attackerIp(i)), 'login', clock.ctx());
@@ -186,8 +185,8 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('the login account key follows the delay sequence', async () => {
-      const acct = DEFAULT_THROTTLE.login.account!;
-      await walkBackoff({ throttle: real(DEFAULT_THROTTLE), flow: 'login', params: acct, clock, attempts: acct.free + 9, keysFor: () => pwKeys('walk@example.test', IP_A) });
+      const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
+      await walkBackoff({ throttle: real(DEFAULT_THROTTLE_PARAMS), flow: 'login', params: acct, clock, attempts: acct.free + 9, keysFor: () => pwKeys('walk@example.test', IP_A) });
     });
 
     it('answers Retry-After rounded up, at least 1 s', async () => {
@@ -202,7 +201,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('refuses an early attempt and does not count it', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       const k = pwKeys('early@example.test', IP_A);
       for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(k, 'login', ctx()));
       for (let i = 0; i < 20; i++) expectRefused(await t.attempt(k, 'login', ctx()), 1, `early attempt ${i + 1}`);
@@ -224,7 +223,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('lets the owner in within maxDelayMs from another IP after 10,000 failures by others', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 10_000; i++) {
         clock.tick(500);
         await t.attempt(pwKeys(ALICE.login, attackerIp(i)), 'login', ctx());
@@ -237,12 +236,12 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('an account-ip key gates nothing', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 50; i++) expectAllowed(await t.attempt([{ kind: 'account-ip', value: `x|${IP_A}` }], 'login', ctx()));
     });
 
     it('a key listed twice in one attempt counts once', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       const k: ThrottleKey[] = [
         { kind: 'account', value: 'twice@example.test' },
         { kind: 'account', value: 'twice@example.test' },
@@ -252,16 +251,16 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('ignores key kinds it has no params for and stores nothing for them', async () => {
-      const t = new Probe(DEFAULT_THROTTLE);
+      const t = new Probe(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 50; i++) expectAllowed(await t.attempt([{ kind: 'device', value: 'd1' }], 'login', ctx()));
       assert.strictEqual(t.rowCount, 0);
     });
 
     it('gates the global key only when configured', async () => {
       const g: ThrottleKey = { kind: 'global', value: '*' };
-      const off = real(DEFAULT_THROTTLE);
+      const off = real(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 50; i++) expectAllowed(await off.attempt([g, { kind: 'account', value: `g${i}` }], 'login', ctx()));
-      const on = real({ ...DEFAULT_THROTTLE, global: { free: 3, baseDelayMs: 2000, maxDelayMs: 2000 } });
+      const on = real({ ...DEFAULT_THROTTLE_PARAMS, global: { free: 3, baseDelayMs: 2000, maxDelayMs: 2000 } });
       for (let i = 0; i < 3; i++) expectAllowed(await on.attempt([g, { kind: 'account', value: `g${i}` }], 'login', ctx()));
       expectRefused(await on.attempt([g, { kind: 'account', value: 'g9' }], 'login', ctx()), 2);
     });
@@ -269,7 +268,7 @@ describe('MemoryAuthnThrottle', function () {
 
   describe('success', () => {
     it('resets the account key', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 4; i++) await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx());
       await t.succeed(pwKeys(ALICE.login, IP_A), 'login');
       for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_B), 'login', ctx()), `attempt ${i + 1}`);
@@ -314,7 +313,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('for reset clears nothing', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       const k = pwKeys('reset@example.test', IP_A);
       expectAllowed(await t.attempt(k, 'reset', ctx()));
       expectRefused(await t.attempt(k, 'reset', ctx()), 60);
@@ -325,8 +324,8 @@ describe('MemoryAuthnThrottle', function () {
 
   describe('idle decay', () => {
     it('a key idle for resetAfterSeconds starts from zero', async () => {
-      const t = real(DEFAULT_THROTTLE);
-      const acct = DEFAULT_THROTTLE.login.account!;
+      const t = real(DEFAULT_THROTTLE_PARAMS);
+      const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
       const k = pwKeys('idle@example.test', IP_A);
       const last = await walkBackoff({ throttle: t, flow: 'login', params: acct, clock, attempts: acct.free + 4, keysFor: () => k });
       clock.set(new Date(last.getTime() + 86_400_000));
@@ -335,8 +334,8 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('a key used just within resetAfterSeconds keeps its count', async () => {
-      const t = real(DEFAULT_THROTTLE);
-      const acct = DEFAULT_THROTTLE.login.account!;
+      const t = real(DEFAULT_THROTTLE_PARAMS);
+      const acct = DEFAULT_THROTTLE_PARAMS.login.account!;
       const k = pwKeys('busy@example.test', IP_A);
       const last = await walkBackoff({ throttle: t, flow: 'login', params: acct, clock, attempts: acct.free + 2, keysFor: () => k });
       clock.set(new Date(last.getTime() + 86_400_000 - 1));
@@ -358,25 +357,25 @@ describe('MemoryAuthnThrottle', function () {
   describe('flows', () => {
     for (const flow of ['login', 'mfa', 'reset', 'reauth', 'register'] as const) {
       it(`${flow} follows its own account parameters`, async () => {
-        const p = DEFAULT_THROTTLE[flow].account!;
-        await walkBackoff({ throttle: real(DEFAULT_THROTTLE), flow, params: p, clock, attempts: p.free + 4, keysFor: () => [{ kind: 'account', value: `flow-${flow}@example.test` }] });
+        const p = DEFAULT_THROTTLE_PARAMS[flow].account!;
+        await walkBackoff({ throttle: real(DEFAULT_THROTTLE_PARAMS), flow, params: p, clock, attempts: p.free + 4, keysFor: () => [{ kind: 'account', value: `flow-${flow}@example.test` }] });
       });
     }
 
     for (const flow of ['mfa', 'reset'] as const) {
       it(`${flow} follows its own ip parameters`, async () => {
-        const p = DEFAULT_THROTTLE[flow].ip!;
-        await walkBackoff({ throttle: real(DEFAULT_THROTTLE), flow, params: p, clock, attempts: p.free + 4, keysFor: (n) => pwKeys(`${flow}${n}@example.test`, IP_A) });
+        const p = DEFAULT_THROTTLE_PARAMS[flow].ip!;
+        await walkBackoff({ throttle: real(DEFAULT_THROTTLE_PARAMS), flow, params: p, clock, attempts: p.free + 4, keysFor: (n) => pwKeys(`${flow}${n}@example.test`, IP_A) });
       });
     }
 
     it('reauth has no ip gate by default', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 100; i++) expectAllowed(await t.attempt(pwKeys(`re${i}@example.test`, IP_A), 'reauth', ctx()), `account ${i + 1}`);
     });
 
     it('flows count apart', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       const k: ThrottleKey[] = [{ kind: 'account', value: 'apart@example.test' }];
       for (let i = 0; i < 5; i++) expectAllowed(await t.attempt(k, 'login', ctx()));
       expectRefused(await t.attempt(k, 'login', ctx()), 1);
@@ -385,18 +384,18 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('rejects an unknown flow', async () => {
-      await assert.rejects(real(DEFAULT_THROTTLE).attempt(pwKeys(ALICE.login, IP_A), 'signup' as ThrottleFlow, ctx()), InvalidArgument);
-      await assert.rejects(real(DEFAULT_THROTTLE).succeed(pwKeys(ALICE.login, IP_A), 'signup' as ThrottleFlow), InvalidArgument);
+      await assert.rejects(real(DEFAULT_THROTTLE_PARAMS).attempt(pwKeys(ALICE.login, IP_A), 'signup' as ThrottleFlow, ctx()), InvalidArgument);
+      await assert.rejects(real(DEFAULT_THROTTLE_PARAMS).succeed(pwKeys(ALICE.login, IP_A), 'signup' as ThrottleFlow), InvalidArgument);
     });
 
     it('rejects a key value that is not a string and a ctx without a valid now', async () => {
-      const t = real(DEFAULT_THROTTLE);
+      const t = real(DEFAULT_THROTTLE_PARAMS);
       await assert.rejects(t.attempt([{ kind: 'account', value: 42 as unknown as string }], 'login', ctx()), InvalidArgument);
       await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', { ...ctx(), now: new Date(NaN) }), InvalidArgument);
     });
 
     it('names MemoryAuthnThrottle in its errors, also from a subclass', async () => {
-      for (const t of [new MemoryAuthnThrottle(DEFAULT_THROTTLE), new Probe(DEFAULT_THROTTLE)]) {
+      for (const t of [new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS), new Probe(DEFAULT_THROTTLE_PARAMS)]) {
         await assert.rejects(t.attempt([], 'signup' as ThrottleFlow, ctx()), { message: 'MemoryAuthnThrottle: unknown flow "signup"' });
         await assert.rejects(t.attempt([{ kind: 'account', value: 42 as unknown as string }], 'login', ctx()), { message: 'MemoryAuthnThrottle: the value of a "account" key must be a string' });
         await assert.rejects(t.peek([], 'login', { ...ctx(), now: new Date(NaN) }), { message: 'MemoryAuthnThrottle.peek: ctx.now must be a valid Date' });
@@ -432,7 +431,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('rejects an unknown flow and a ctx without a valid now', async () => {
-      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE);
+      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS);
       await assert.rejects(t.peek([], 'nope' as ThrottleFlow, ctx()), InvalidArgument);
       await assert.rejects(t.peek([], 'login', { ...ctx(), now: new Date(NaN) }), InvalidArgument);
     });
@@ -440,8 +439,8 @@ describe('MemoryAuthnThrottle', function () {
 
   describe('storage', () => {
     it('keeps only keyed hashes of key values (D7)', async () => {
-      const a = new Probe(DEFAULT_THROTTLE);
-      const b = new Probe(DEFAULT_THROTTLE);
+      const a = new Probe(DEFAULT_THROTTLE_PARAMS);
+      const b = new Probe(DEFAULT_THROTTLE_PARAMS);
       await a.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx());
       await b.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx());
       assert.strictEqual(a.ids().length, 3);
@@ -457,7 +456,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('sweeps idle rows and keeps memory bounded', async () => {
-      const t = new Probe(DEFAULT_THROTTLE);
+      const t = new Probe(DEFAULT_THROTTLE_PARAMS);
       for (let i = 0; i < 1000; i++) await t.attempt(pwKeys(`sweep${i}@example.test`, attackerIp(i)), 'login', ctx());
       assert.strictEqual(t.rowCount, 3000);
       clock.tick(86_400_000);
@@ -466,7 +465,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('stays bounded across resetAfterSeconds windows under fresh keys only', async () => {
-      const t = new Probe({ ...DEFAULT_THROTTLE, resetAfterSeconds: 60 });
+      const t = new Probe({ ...DEFAULT_THROTTLE_PARAMS, resetAfterSeconds: 60 });
       const perWindow = 2000;
       let most = 0;
       for (let i = 0; i < 10 * perWindow; i++) {
@@ -493,7 +492,7 @@ describe('MemoryAuthnThrottle', function () {
     const LONG = tuned({ authn: { throttle: { login: { account: { free: 1, baseDelayMs: 600_000, maxDelayMs: 600_000 } } } } });
 
     it('drops expired rows when full, oldest first', async () => {
-      const t = new Probe({ ...DEFAULT_THROTTLE, resetAfterSeconds: 60 }, { maxRows: 9 }).noSweep();
+      const t = new Probe({ ...DEFAULT_THROTTLE_PARAMS, resetAfterSeconds: 60 }, { maxRows: 9 }).noSweep();
       const users = [ALICE, BOB, CAROL].map((u, i) => pwKeys(u.login, `198.51.100.${i}`));
       for (const k of users) expectAllowed(await t.attempt(k, 'login', ctx()));
       assert.strictEqual(t.rowCount, 9);
@@ -505,7 +504,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('then evicts rows that delay nobody, oldest last attempt first', async () => {
-      const t = new Probe(DEFAULT_THROTTLE, { maxRows: 9 }).noSweep();
+      const t = new Probe(DEFAULT_THROTTLE_PARAMS, { maxRows: 9 }).noSweep();
       const keys = { a: pwKeys(ALICE.login, '198.51.100.1'), b: pwKeys(BOB.login, '198.51.100.2'), c: pwKeys(CAROL.login, '198.51.100.3') };
       for (const k of [keys.a, keys.b, keys.c, keys.a]) {
         expectAllowed(await t.attempt(k, 'login', ctx()));
@@ -571,7 +570,7 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('a login flood never evicts an mfa row', async () => {
-      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE, { maxRows: 300 });
+      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS, { maxRows: 300 });
       const victim = pwKeys('victim@example.test', '203.0.113.9');
       let guesses = 0;
       while (guesses < 12) {
@@ -587,8 +586,8 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('evicts rows below free before a deep-backoff row of the same flow', async () => {
-      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE, { maxRows: 30 });
-      const acctP = DEFAULT_THROTTLE.login.account!;
+      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS, { maxRows: 30 });
+      const acctP = DEFAULT_THROTTLE_PARAMS.login.account!;
       const last = await walkBackoff({ throttle: t, flow: 'login', params: acctP, clock, attempts: 6, keysFor: () => acct('victim') });
       clock.set(new Date(last.getTime() + 2000));
       for (let i = 0; i < 100; i++) expectAllowed(await t.attempt(pwKeys(`flood${i}@example.test`, attackerIp(i)), 'login', ctx()));
@@ -713,8 +712,8 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('takes explicit params without any Configuration', () => {
-      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE);
-      assert.strictEqual(t.params, DEFAULT_THROTTLE);
+      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS);
+      assert.strictEqual(t.params, DEFAULT_THROTTLE_PARAMS);
       assert.strictEqual(t.maxRows, DEFAULT_THROTTLE_MAX_ROWS);
     });
 
@@ -745,7 +744,7 @@ describe('MemoryAuthnThrottle', function () {
 
     it('refuses an explicit maxRows that is not a positive integer', () => {
       for (const maxRows of [Number.NaN, Infinity, 0, 1.5, '10' as unknown as number]) {
-        assert.throws(() => new MemoryAuthnThrottle(DEFAULT_THROTTLE, { maxRows }), (e: Error) => e instanceof InvalidOption && e.message.includes('maxRows'), String(maxRows));
+        assert.throws(() => new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS, { maxRows }), (e: Error) => e instanceof InvalidOption && e.message.includes('maxRows'), String(maxRows));
       }
     });
 
@@ -819,7 +818,7 @@ describe('MemoryAuthnThrottle', function () {
     after(() => DI.unregister(Recording));
 
     it('resolves the registered FlowLimiter once per flow, every flow on the first use of any', async () => {
-      const t = new Probe(DEFAULT_THROTTLE);
+      const t = new Probe(DEFAULT_THROTTLE_PARAMS);
       assert.strictEqual(Recording.made.length, 0, 'no limiter before the first attempt');
       expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx()));
       assert.deepStrictEqual(
@@ -841,9 +840,9 @@ describe('MemoryAuthnThrottle', function () {
     });
 
     it('builds the limiters of explicit params with the schema defaults of authn.throttle.memory', async () => {
-      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE, { maxRows: 50 });
+      const t = new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS, { maxRows: 50 });
       await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx());
-      assert.deepStrictEqual(tuning(made('login').options), { maxRows: 50, resetAfterMs: DEFAULT_THROTTLE.resetAfterSeconds * 1000, sweepBatch: 8, fullRetryMs: 60_000, holdOffMs: 1000 });
+      assert.deepStrictEqual(tuning(made('login').options), { maxRows: 50, resetAfterMs: DEFAULT_THROTTLE_PARAMS.resetAfterSeconds * 1000, sweepBatch: 8, fullRetryMs: 60_000, holdOffMs: 1000 });
     });
 
     it("sweeps the attempt's flow with a full batch and every other flow with a quarter", async () => {
@@ -902,7 +901,7 @@ describe('MemoryAuthnThrottle', function () {
 
     it('fails closed at the first attempt when DI hands every flow one instance of a subclass', () =>
       withLimiter(SharedLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
+        const t = new Probe(DEFAULT_THROTTLE_PARAMS);
         await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()), refusesShared);
         await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'mfa', ctx()), refusesShared, 'and keeps failing');
         await assert.rejects(t.peek(pwKeys(ALICE.login, IP_A), 'login', ctx()), refusesShared);
@@ -911,7 +910,7 @@ describe('MemoryAuthnThrottle', function () {
 
     it('gives a subclass that only adds @Autoinject its own instance per flow: it inherits @NewInstance()', () =>
       withLimiter(InheritingLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
+        const t = new Probe(DEFAULT_THROTTLE_PARAMS);
         expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()));
         const limiters = FLOWS.map((f) => t.limiterOf(f));
         assert.strictEqual(new Set(limiters).size, FLOWS.length);
@@ -924,7 +923,7 @@ describe('MemoryAuthnThrottle', function () {
 
     it('gives a subclass that re-declares @NewInstance() its own instance per flow, dependencies injected', () =>
       withLimiter(OwnLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
+        const t = new Probe(DEFAULT_THROTTLE_PARAMS);
         expectAllowed(await t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()));
         const limiters = FLOWS.map((f) => t.limiterOf(f));
         assert.strictEqual(new Set(limiters).size, FLOWS.length);
@@ -937,7 +936,7 @@ describe('MemoryAuthnThrottle', function () {
 
     it('fails closed when DI resolves the limiter asynchronously', () =>
       withLimiter(AsyncLimiter, async () => {
-        const t = new Probe(DEFAULT_THROTTLE);
+        const t = new Probe(DEFAULT_THROTTLE_PARAMS);
         await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()), (e: unknown) => e instanceof InvalidOperation && e.message.includes('not a FlowLimiter'));
       }));
   });
@@ -995,7 +994,7 @@ describe('MemoryAuthnThrottle full table report', () => {
   }
 
   it('warns on the Log named authn-throttle, naming no key', () => {
-    new Reporting(DEFAULT_THROTTLE, { maxRows: 9 }).report('login');
+    new Reporting(DEFAULT_THROTTLE_PARAMS, { maxRows: 9 }).report('login');
     assert.deepStrictEqual(
       TestLog.entries.map((e) => [e.level, e.logger]),
       [['warn', 'authn-throttle']],

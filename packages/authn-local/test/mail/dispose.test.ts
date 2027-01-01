@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { mock } from 'node:test';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import '../../src/service.js';
@@ -14,7 +14,7 @@ import { LOGIN, RecordingMailer, ctx, setup } from './support.js';
 
 class DisposeThrottle extends FakeBackoffThrottle {
   constructor() {
-    super(DEFAULT_THROTTLE);
+    super(throttleParams());
   }
 }
 

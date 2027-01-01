@@ -5,7 +5,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, Argon2PasswordHasher, AuthnMailDispatcher, InlineAuthnMailDispatcher, LocalPasswordPolicy, LocalPasswordService } from '@spinajs/authn-local';
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '@spinajs/authn-local/queue';
 import { EmailPasswordMailer, EmailSend, EmailService } from '@spinajs/email';
@@ -146,7 +146,7 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
       identities,
       passwords: new MemoryPasswordCredentialStore(),
       sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       tokens: null,
       secrets: new MemorySecretStore(),
       mailer: new EmailPasswordMailer({ email, options: { connection: 'test' } }),

@@ -38,7 +38,7 @@ sequenceDiagram
 
 `HarnessFactory` is `(ctx: HarnessContext) => Harness | Promise<Harness>`, called once per case. Rules for the factory:
 
-- Apply `ctx.config`. `authn.*` keys mean what the `authn.*` config of `@spinajs/authn` means, secrets are the values themselves, and `authn.throttle` merges over `DEFAULT_THROTTLE` (`throttleParams(ctx.config)` does the merge). Without overrides, run the defaults.
+- Apply `ctx.config`. `authn.*` keys mean what the `authn.*` config of `@spinajs/authn` means, secrets are the values themselves, and `authn.throttle` merges over its defaults (`throttleParams(ctx.config)` does the merge). Without overrides, run the defaults.
 - A config key you cannot apply: throw `new UnsupportedConfig(keys)`. The case goes pending, or fails when claimed.
 - Return only the ports you have. A case whose needs you lack goes pending; it never passes silently.
 - Every port shares one container: the `seed` users are the ones `service` authenticates, `events` sees what `service` publishes.
@@ -202,7 +202,7 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.session.pendingTtlSeconds` | `number` | Pending session lifetime |
 | `authn.mfa.policy.force` | `boolean` | Every password login needs an MFA step |
 | `authn.mfa.totp.recoveryCodes` | `number` | Recovery codes per enrolment |
-| `authn.throttle` | `Partial<ThrottleParams>` | Merged over `DEFAULT_THROTTLE` per flow and key |
+| `authn.throttle` | `Partial<ThrottleParams>` | Merged over the defaults per flow and key |
 | `authn.freshAuth.maxAgeSeconds` | `number` | Fresh authentication window |
 | `authn.token` | `{ maxTtlDays, agentMaxTtlMinutes }` | Token lifetimes |
 | `authn.jwt.issuers` | `JwtIssuerOverride[]` | JWT issuers; each has its own `linking.jit` switch, off when left out |
@@ -213,19 +213,7 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.http.csrf` | `{ enabled, allowedOrigins }` | Origin check for unsafe browser requests and cookie-authenticated ones (A22, default-deny) |
 | `http.cors.origins` | `string[] \| null` | CORS allow list |
 
-### `DEFAULT_THROTTLE`
-
-| Flow | Key | `free` | `baseDelayMs` | `maxDelayMs` |
-| --- | --- | --- | --- | --- |
-| `login` | `account` | 5 | 1000 | 60000 |
-| `login` | `ip` | 20 | 1000 | 300000 |
-| `mfa` | `account` | 3 | 1000 | 300000 |
-| `mfa` | `ip` | 20 | 1000 | 300000 |
-| `reset` | `account` | 1 | 60000 | 3600000 |
-| `reset` | `ip` | 5 | 10000 | 900000 |
-| `reauth` | `account` | 3 | 1000 | 300000 |
-
-`resetAfterSeconds` is `86400`, `global` is `null`. `UNTHROTTLED` (`free` one billion, delays 1 ms) turns a key off in a case config.
+The defaults of `authn.throttle` are those of `@spinajs/authn`: see [Throttling](../authn/05-throttling.md). `UNTHROTTLED` (`free` one billion, delays 1 ms) turns a key off in a case config.
 
 ### Environment variables
 

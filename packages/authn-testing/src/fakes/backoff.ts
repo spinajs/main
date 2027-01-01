@@ -1,7 +1,6 @@
 import { AuthnThrottle } from '@spinajs/authn/contracts';
-import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, BackoffParams, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import { backoffDelayMs } from '@spinajs/util';
-import type { BackoffParams, ThrottleParams } from '../harness/ports.js';
 
 /** One throttle key's bookkeeping. */
 export interface BackoffRow {

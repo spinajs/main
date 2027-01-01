@@ -6,7 +6,7 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { DefaultEmailService, EmailPasswordMailer } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 
 import { Hooks } from '@spinajs/hooks';
@@ -91,7 +91,7 @@ describe('reset and invite mails (SR-09, C9 EmailPasswordMailer)', function () {
       identities: new UserIdentityStore(),
       passwords: new UserPasswordStore(),
       sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+      throttle: new FakeBackoffThrottle(throttleParams()),
       tokens: null,
       secrets: new MemorySecretStore(),
       mailer: (await DI.resolve(PasswordMailer)) as PasswordMailer,
