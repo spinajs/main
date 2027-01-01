@@ -258,7 +258,7 @@ Vary: Accept
 - **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
 - **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
 - **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
-- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). Without `@Paged()` the route is recorded as one that answers a plain array.
+- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). The generated client [makes a page object](../client/calling-the-api.md#list-replies) from it. Without `@Paged()` the route is recorded as one that answers a plain array.
 
 ## Exports through `Accept`
 
@@ -347,7 +347,7 @@ URL.revokeObjectURL(url);
 
 ## Paginated replies
 
-**Deprecated for new routes that no generated client pages through: use [list replies](#list-replies).** The generated client pages through the types below only; it does not read the headers of a list reply. The types stay supported.
+**Deprecated for new routes: use [list replies](#list-replies).** The generated client pages through both. The types stay supported.
 
 `@spinajs/http` exports four type-only shapes for list routes. They exist for the compiler, not for the runtime: a route that returns `Page<T>` or `CursorPage<T>` gets a `pagination` field in `app.manifest.json`, which the generated client reads.
 
@@ -399,7 +399,7 @@ import type { Page as HttpPage } from '@spinajs/http';
 import type { Page } from '@spinajs/orm-http';
 ```
 
-**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, `manifest:diff` reports it, and the generated client no longer pages through the route.
+**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, and `manifest:diff` reports it. A client generated from the new manifest still returns `{ items, total }` or `{ items, next }`, [made from the headers](../client/calling-the-api.md#list-replies), so its callers stay as they are; one generated before the change reads the array as the page.
 
 ## Configuration
 
