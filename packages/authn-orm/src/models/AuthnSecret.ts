@@ -11,7 +11,7 @@ export class AuthnSecret extends ModelBase<AuthnSecret> {
 
   public purpose: string;
 
-  /** Hex SHA-256 of the raw secret. */
+  /** Hex SHA-256 of a random secret, or of identity, purpose and value for a secret the caller chose. */
   public secret_hash: string;
 
   @DT()

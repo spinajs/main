@@ -12,7 +12,7 @@ export const A34: AuthnRule = defineRule('A34', 'step-up raises an active sessio
       const a = await seedUser(h, ALICE);
       const h1 = await h.sessions.issue(a, factsAal1(k));
       await h.sessions.set(h1, 'KitKey', 'v');
-      const h2 = await h.sessions.reissue(h1, { assurance: 'aal2', mfa: ['kit-step'] });
+      const h2 = await h.sessions.reissue(h1, { assurance: 'aal2', mfa: ['kit-step'], mfaAt: k.clock.now() });
       assert.ok(h2.id !== h1.id, 'a new id');
       assert.strictEqual(h2.state, 'active');
       assert.strictEqual(await h.sessions.restore(h1.id), null, 'the old id is dead');
@@ -20,6 +20,7 @@ export const A34: AuthnRule = defineRule('A34', 'step-up raises an active sessio
       assert.ok(r, 'the new id restores');
       assert.strictEqual(r.facts.assurance, 'aal2');
       assert.deepStrictEqual([...r.facts.mfa], ['kit-step']);
+      assert.strictEqual(r.facts.mfaAt?.getTime(), k.clock.now().getTime(), 'the time of the step is stored');
       assert.deepStrictEqual({ type: r.identity.type, id: r.identity.id }, { type: a.type, id: a.id });
       assert.strictEqual(r.data.get('KitKey'), 'v');
     },

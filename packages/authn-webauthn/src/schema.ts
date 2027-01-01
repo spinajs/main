@@ -17,7 +17,7 @@ export const AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA = {
       default: {},
       additionalProperties: false,
       properties: {
-        maxRows: { type: 'integer', minimum: 1, maximum: 16000000, default: 100000, description: 'Challenges kept for anonymous passkey logins; past it POST /auth/passkeys/challenge answers 503.' },
+        maxRows: { type: 'integer', minimum: 1, maximum: 16000000, default: 100000, description: 'Challenges kept for passkey logins and for the WebAuthn MFA step; past it POST /auth/passkeys/challenge answers 503.' },
       },
     },
   },

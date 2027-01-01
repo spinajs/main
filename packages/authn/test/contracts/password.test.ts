@@ -3,7 +3,7 @@ import 'mocha';
 
 import { Service } from '@spinajs/di';
 import { PasswordService } from '../../src/contracts/password.js';
-import type { PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
+import type { InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
 import type { PrincipalRef } from '../../src/contracts/principal.js';
 import type { SessionHandle } from '../../src/contracts/session.js';
@@ -162,6 +162,7 @@ describe('password service contract', () => {
             { name: 'requestReset', modifiers: ['abstract'], optional: false, params: ['login', 'ctx'] },
             { name: 'redeemReset', modifiers: ['abstract'], optional: false, params: ['login', 'secret', 'newPassword', 'ctx'] },
             { name: 'invite', modifiers: ['abstract'], optional: false, params: ['id', 'ctx', 'opts'] },
+            { name: 'inviteLink', modifiers: [], optional: true, params: ['id', 'ctx', 'opts'] },
             { name: 'policy', modifiers: ['abstract'], optional: false, params: [] },
             { name: 'check', modifiers: ['abstract'], optional: false, params: ['password', 'ctx'] },
             { name: 'set', modifiers: ['abstract'], optional: false, params: ['id', 'newPassword', 'ctx', 'opts'] },
@@ -192,6 +193,7 @@ describe('password service contract', () => {
       const redeem = docOf(c.members, 'redeemReset');
       for (const s of ['POST /auth/password/reset', "Counts the attempt against the 'reset' flow's IP key only", 'then checks the policy, then the secret', 'Single use', "'invite' while the identity has a pending invite", 'A32', 'authn.local.reset.revokeTokens', 'does not use up the secret', 'same time for an unknown login']) expect(redeem).to.contain(s);
       expect(docOf(c.members, 'invite')).to.contain('SR-09');
+      for (const s of ['SR-09', 'once', 'voids every earlier invite secret']) expect(docOf(c.members, 'inviteLink')).to.contain(s);
       expect(docOf(c.members, 'policy')).to.contain('GET /auth/password/policy');
       expect(docOf(c.members, 'check')).to.contain('A04');
       expect(docOf(c.members, 'set')).to.contain('A04');
@@ -220,6 +222,7 @@ describe('password service contract', () => {
       same<index.PasswordResetRequestResult, PasswordResetRequestResult>(true);
       same<index.PasswordResetResult, PasswordResetResult>(true);
       same<index.PasswordSetResult, PasswordSetResult>(true);
+      same<index.InviteLink, InviteLink>(true);
       same<index.PasswordExpiry, PasswordExpiry>(true);
     });
 
@@ -232,6 +235,7 @@ describe('password service contract', () => {
       same<PasswordResetRequestResult, { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number }>(true);
       same<PasswordResetResult, { readonly status: 'reset'; readonly purpose: 'reset' | 'invite' } | Refusal>(true);
       same<PasswordSetResult, { readonly status: 'set' } | { readonly status: 'rejected'; readonly violations: readonly PasswordViolation[] } | { readonly status: 'refused'; readonly code: string }>(true);
+      same<InviteLink, { readonly url: string; readonly expiresAt: Date; readonly mailed: boolean }>(true);
       same<PasswordExpiry, { readonly cause: 'admin'; readonly actor: PrincipalRef; readonly sendReset?: boolean } | { readonly cause: 'aged' }>(true);
     });
 
@@ -245,6 +249,8 @@ describe('password service contract', () => {
       same<ReturnType<PasswordService['redeemReset']>, Promise<PasswordResetResult>>(true);
       same<Parameters<PasswordService['invite']>, [IdentityRef, AuthnContext, Actor?]>(true);
       same<ReturnType<PasswordService['invite']>, Promise<void>>(true);
+      same<Parameters<NonNullable<PasswordService['inviteLink']>>, [IdentityRef, AuthnContext, { readonly actor?: PrincipalRef; readonly mail?: boolean }?]>(true);
+      same<ReturnType<NonNullable<PasswordService['inviteLink']>>, Promise<InviteLink>>(true);
       same<Parameters<PasswordService['policy']>, []>(true);
       same<ReturnType<PasswordService['policy']>, PasswordPolicy>(true);
       same<Parameters<PasswordService['check']>, [string, PasswordPolicyContext?]>(true);
