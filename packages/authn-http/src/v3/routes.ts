@@ -2,11 +2,10 @@ import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
-import { mfaEnrolmentRefusal } from '@spinajs/authn';
+import { AuthnAudit, mfaEnrolmentRefusal } from '@spinajs/authn';
 import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
-import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
-import { publishAuthnEvent } from '../policies/v3/audit.js';
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { narrowedBySwitch } from '../resolvers/session.js';
@@ -15,7 +14,7 @@ import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
 import { NO_STORE, authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
 
-export { contextOf, publishAuthnEvent };
+export { contextOf };
 
 // Helpers of the 3.0 account controllers (src/v3/controllers); not exported by any entry.
 
@@ -34,7 +33,7 @@ export async function completeLogin(container: IContainer, sessions: SessionIssu
   const held = client.session;
   if (held) {
     await sessions.revoke(held.handle);
-    await auditEnded(container, client, held, 'session.revoke', 'login');
+    await auditEnded(container, contextOf(client, 'login'), held, 'session.revoke', 'login');
   }
   const cleared: ICookie[] = held ? [authnClearedSessionCookie(config)] : [];
   if (credentials === null) return authnFailureResponse(undefined, cleared);
@@ -71,12 +70,13 @@ export async function startedPrincipal(container: IContainer, sessions: SessionI
  * Audits the end of `session` by this request: `type` for the session, plus `impersonation.end` with `reason` when it
  * was an impersonation, which AuthnImpersonationService audits only for its own stop and expiry (A20).
  */
-export async function auditEnded(container: IContainer, client: AuthnClientContext, session: Session, type: 'logout' | 'session.revoke', reason: string): Promise<void> {
+export async function auditEnded(container: IContainer, ctx: AuthnContext, session: Session, type: 'logout' | 'session.revoke', reason: string): Promise<void> {
   const { sessionHandle, impersonator } = session.facts;
   const about = { identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) };
   const actor = impersonator ? { actor: { type: impersonator.type, id: impersonator.id } } : {};
-  await publishAuthnEvent(container, client, { type, outcome: 'success', reason, ...about, ...actor });
-  if (impersonator) await publishAuthnEvent(container, client, { type: 'impersonation.end', outcome: 'success', reason, ...about, ...actor });
+  const audit = await container.resolve(AuthnAudit);
+  await audit.publishIn(ctx, { type, outcome: 'success', reason, ...about, ...actor });
+  if (impersonator) await audit.publishIn(ctx, { type: 'impersonation.end', outcome: 'success', reason, ...about, ...actor });
 }
 
 /** What every successful answer says about the principal; never a session id, handle or storage key. */

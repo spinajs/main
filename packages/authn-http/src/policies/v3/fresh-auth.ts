@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request, Unauthorized } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
-import { FreshAuthCheck, isFresh, isMfaFresh } from '@spinajs/authn';
+import { AuthnAudit, FreshAuthCheck, isFresh, isMfaFresh } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
 import { AuthnService, IdentityStore, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
@@ -13,7 +13,6 @@ import { clientOf } from '../../v3/client.js';
 import type { AuthnClientContext } from '../../v3/client.js';
 import { contextOf } from '../../v3/context.js';
 import { authnFailureResponse } from '../../v3/responses.js';
-import { publishAuthnEvent } from './audit.js';
 import { authnFailed, isAuthnFailed, refused } from './errors.js';
 import { authenticatedPrincipal, isSessionPrincipal } from './principal.js';
 
@@ -51,7 +50,7 @@ export async function reauthCredentials(container: IContainer, client: AuthnClie
     reason = 'no_login';
   }
   const { sessionHandle } = session.facts;
-  await publishAuthnEvent(container, client, { type: 'reauth', outcome: 'failure', reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+  await (await container.resolve(AuthnAudit)).publishIn(contextOf(client, 'reauth', session.handle), { type: 'reauth', outcome: 'failure', reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
   return null;
 }
 

@@ -15,6 +15,7 @@ import { kitHooks } from '@spinajs/authn-testing';
 import { IdentityRegistrarRegistered } from '../../src/policies/v3/groups.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -132,7 +133,7 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   const passwords = new StubPasswords();
   const throttle = new CountingThrottle();
   const events: AuthnEvent[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (ctx: AuthnContext, e: AuthnEvent) => void events.push({ ...e, at: ctx.now, ip: ctx.ip, userAgent: ctx.userAgent }) };
   const services = new Map<unknown, unknown>([
     [IdentityRegistrar, registrar],
     [PasswordService, passwords],
@@ -146,7 +147,7 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   Object.defineProperty(mail, 'Log', { value: { warn: (...args: unknown[]) => void warnings.push(args) } });
   const hooks = await kitHooks([...(opts.mail === false ? [] : [mail]), ...(opts.hooks ?? [])]);
   const controller = bindConfigurationContainer(new AuthnRegistrationController(), fakeContainer(config));
-  Object.assign(controller, { Container: container, Hooks: hooks });
+  Object.assign(bindContainer(controller, container), { Hooks: hooks });
   Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
 
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;

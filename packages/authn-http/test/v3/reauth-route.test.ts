@@ -78,7 +78,7 @@ async function world(): Promise<World> {
   const sessions = new MemorySessionIssuer();
   const authn = new StubAuthnService(sessions);
   const events: Omit<AuthnEvent, 'at'>[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
   const identities = { display: async () => ({ email: ALICE_EMAIL }) };
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
   const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === IdentityStore ? identities : type === AuthnAudit ? audit : []) } as unknown as IContainer;

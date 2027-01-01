@@ -1,6 +1,7 @@
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Get, Ok, Policy, Post } from '@spinajs/http';
+import { AuthnAudit } from '@spinajs/authn';
 import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
@@ -19,7 +20,7 @@ import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { answerFor, contextOf, publishAuthnEvent } from '../routes.js';
+import { answerFor, contextOf } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
@@ -49,6 +50,9 @@ export class AuthnActiveRoleController extends BaseController {
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Get the active role
@@ -88,6 +92,7 @@ export class AuthnActiveRoleController extends BaseController {
       if ('answer' in fresh) return fresh.answer;
     }
 
+    const ctx = contextOf(client, 'request', session.handle);
     const sessions = this.Sessions;
     let rotated: SessionHandle | undefined;
     let principal: Principal;
@@ -95,7 +100,7 @@ export class AuthnActiveRoleController extends BaseController {
       principal = await runHookedAction(
         this.Hooks,
         'authn.role.switch',
-        { session, role, ctx: contextOf(client, 'request', session.handle) },
+        { session, role, ctx },
         async () => {
           const next = await onLiveSession(() => sessions.rotate(session.handle));
           rotated = next;
@@ -110,7 +115,7 @@ export class AuthnActiveRoleController extends BaseController {
       const refusal = hookRefusalOf(err, 'authn.role.switch');
       if (!refusal) throw err;
       const { sessionHandle } = session.facts;
-      await publishAuthnEvent(this.Container, client, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+      await (await this.Audit).publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
       return hookRefusedAnswer(refusal.code);
     }
     return new Ok(await answerFor(this.Container, 'role-switch', principal, { ActiveRole: role }), { Coockies: [authnSessionCookie(this._cfg, rotated!)], Headers: [NO_STORE] });

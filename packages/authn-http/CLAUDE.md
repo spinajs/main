@@ -59,5 +59,5 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container (`v3/routes.ts`, `v3/logout-extension.ts`, `publishAuthnEvent`, `mfaPolicyOf`), `pendingSessionKey`, a
+the container (`v3/routes.ts`, `v3/logout-extension.ts`, `mfaPolicyOf`), `pendingSessionKey`, a
 `catch` with `refusedByHook`, `this.Container.resolve(X)` in a controller, the own 429 response class.

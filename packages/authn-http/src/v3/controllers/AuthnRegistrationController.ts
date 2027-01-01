@@ -1,9 +1,10 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
-import { Autoinject, Container } from '@spinajs/di';
+import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { AuthnAudit } from '@spinajs/authn';
 import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
@@ -18,7 +19,7 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { AcceptedResponse, NO_STORE, hookRefusedAnswer } from '../responses.js';
-import { contextOf, publishAuthnEvent } from '../routes.js';
+import { contextOf } from '../routes.js';
 import type { RegistrationInput, RegistrationOutput } from '../../hooks.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
@@ -60,6 +61,9 @@ export class AuthnRegistrationController extends BaseController {
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Register
@@ -108,26 +112,26 @@ export class AuthnRegistrationController extends BaseController {
     try {
       result = await runHookedAction(this.Hooks, 'authn.registration', { login, email, ctx }, (input) => this.registered(passwords, input, { login, email }, password, ctx), { mutable: ['login', 'email'] });
     } catch (err) {
-      return this.refused(client, err);
+      return this.refused(ctx, err);
     }
 
     const created = result.status === 'created';
-    await publishAuthnEvent(this.Container, client, { type: 'identity.register', outcome: created ? 'success' : 'failure', identity: result.id, ...(created ? {} : { reason: 'exists' }) });
+    await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: created ? 'success' : 'failure', identity: result.id, ...(created ? {} : { reason: 'exists' }) });
     return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
   }
 
   /** The answer to a registration that threw; an error that is no refusal is rethrown. */
-  private async refused(client: AuthnClientContext, err: unknown) {
+  private async refused(ctx: AuthnContext, err: unknown) {
     if (err instanceof RejectedForHookedValues) return passwordRejected(err.violations);
     const refusal = hookRefusalOf(err, 'authn.registration');
     if (refusal) {
-      await publishAuthnEvent(this.Container, client, { type: 'identity.register', outcome: 'failure', reason: refusal.reason });
+      await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: refusal.reason });
       return hookRefusedAnswer(refusal.code, 400);
     }
     // Only a new address reaches what the registrar runs inside it, so its refusals answer as a taken one does.
     const nested = nestedRefusalOf(err);
     if (nested) {
-      await publishAuthnEvent(this.Container, client, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
+      await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
       return new AcceptedResponse({ status: 'accepted' }, { Headers: [NO_STORE] });
     }
     if (err instanceof InvalidArgument) return new BadRequestResponse({ error: 'invalid_registration', message: 'the registration was refused', ...(err.fieldName ? { field: err.fieldName } : {}) }, { Headers: [NO_STORE] });
