@@ -247,17 +247,16 @@ Vary: Accept
 `CursorOk` writes the cursor into the parameter `after`. Pass `param` for another name, such as `cursor`, the name in `CursorQuery`.
 
 - **Link targets.** A link is the path and query of the request with the page changed: `</orders?...>`. It has no host, so no `Host` or `X-Forwarded-*` value reaches it, and a client resolves it against the URL it called. Behind a proxy that strips a path prefix, the link lacks that prefix.
-- **Credentials stay out of links.** Proxies log response headers, so a query key that contains `token`, `secret`, `password`, `signature`, `apikey` or `api_key`, in any case, is left out. A filter with such a name, such as `tokenId`, is lost too: give it another name.
-- **`Link` of `@Deprecated`.** The deprecation link and the page links go out together. A `Link` in the `IResponseOptions.Headers` of the reply itself replaces them.
-- **`Vary`.** The reply sets its own `Vary`, so a `Vary` in its `IResponseOptions.Headers` is lost. Add fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.
-- **`@ResponseCache`** of `@spinajs/cache-http` does not store these headers, so a reply from the cache has none of them. Do not cache a list route this way.
+- **Credentials stay out of links.** Proxies log response headers, so a query key that contains `token`, `secret`, `password`, `signature`, `apikey` or `api_key`, in any case, is left out. A filter named like that, such as `tokenId`, is left out too, and a client that follows the link gets rows that filter no longer limits: give it another name. Only query keys are checked. The path is repeated as it is, so keep secrets out of the path of a list route.
+- **`Link` of `@Deprecated`.** The deprecation link and the page links go out together.
+- **Own `Vary` and `Link`.** The reply sets both, so a `Vary` or `Link` in its `IResponseOptions.Headers` is lost. Add `Vary` fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.
+- **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
+- **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
 - **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
-
-An `execute()` of your own can use the functions behind the classes: `contentRange(offset, count, total)`, `pageLinks(req, page)` for the whole `Link` value, and `requestLink(originalUrl, params)` for one link target. `LIST_RESPONSE_HEADERS` names the headers of a list or download reply.
 
 ## Paginated replies
 
-**Deprecated for new routes: use [list replies](#list-replies).** The types below stay supported for routes that answer their page in the body. The generated client pages through these types only; it does not read the headers of a list reply.
+**Deprecated for new routes that no generated client pages through: use [list replies](#list-replies).** The generated client pages through the types below only; it does not read the headers of a list reply. The types stay supported.
 
 `@spinajs/http` exports four type-only shapes for list routes. They exist for the compiler, not for the runtime: a route that returns `Page<T>` or `CursorPage<T>` gets a `pagination` field in `app.manifest.json`, which the generated client reads.
 

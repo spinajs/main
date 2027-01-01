@@ -1,5 +1,5 @@
 import type * as express from 'express';
-import type { IResponseOptions, ResponseFunction } from '../interfaces.js';
+import type { IResponseOptions, Response, ResponseFunction } from '../interfaces.js';
 import { sensitiveKeyMatcher } from '../util/redact.js';
 import { Ok } from './ok.js';
 
@@ -59,7 +59,7 @@ export function requestLink(originalUrl: string, params: Record<string, string>)
 }
 
 /** The `Link` value of an offset page: first, prev, next and last. */
-export function pageLinks(req: express.Request, page: IPageInfo): string | undefined {
+function pageLinks(req: express.Request, page: IPageInfo): string | undefined {
   const { links, offset, limit, total } = page;
   if (!links || limit < 1) return undefined;
 
@@ -69,6 +69,11 @@ export function pageLinks(req: express.Request, page: IPageInfo): string | undef
   if (offset + limit < total) targets.push(['next', offset + limit]);
   targets.push(['last', last]);
   return targets.map(([rel, at]) => `<${requestLink(req.originalUrl, links.query(at, limit))}>; rel="${rel}"`).join(', ');
+}
+
+// An own header, so a stored or replayed reply keeps it; joined, as @Deprecated has put its Link on `res`.
+function addLink(reply: Response, res: express.Response, value: string): void {
+  reply.setHeader('Link', [res.getHeader('Link') ?? [], value].flat().join(', '));
 }
 
 /** 200 with the rows as a plain array; the paging data goes in `X-Total-Count`, `Content-Range` and `Link`. */
@@ -86,11 +91,9 @@ export class PagedOk<T extends readonly unknown[] = unknown[]> extends Ok<T> {
   public async execute(req: express.Request, res: express.Response): Promise<ResponseFunction | void> {
     const rows = await this.data;
     this.setHeader('Content-Range', contentRange(this.page.offset, rows?.length ?? 0, this.page.total));
-    const send = await super.execute(req, res);
-    // appended: @Deprecated has put its own Link on `res`
     const links = pageLinks(req, this.page);
-    if (links) res.append('Link', links);
-    return send;
+    if (links) addLink(this, res, links);
+    return super.execute(req, res);
   }
 }
 
@@ -107,9 +110,8 @@ export class CursorOk<T extends readonly unknown[] = unknown[]> extends Ok<T> {
   }
 
   public async execute(req: express.Request, res: express.Response): Promise<ResponseFunction | void> {
-    const send = await super.execute(req, res);
     const { next, param = 'after' } = this.cursor;
-    if (next !== null) res.append('Link', `<${requestLink(req.originalUrl, { [param]: next })}>; rel="next"`);
-    return send;
+    if (next !== null) addLink(this, res, `<${requestLink(req.originalUrl, { [param]: next })}>; rel="next"`);
+    return super.execute(req, res);
   }
 }

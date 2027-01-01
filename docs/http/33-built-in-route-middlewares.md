@@ -170,7 +170,7 @@ For one answer only, put the exported `NO_STORE` header (`{ Name: 'Cache-Control
 
 ## `@Paged`
 
-`@Paged()` on a list route adds the paging headers to its API document. It has no hook and changes no reply: the headers come from the [`PagedOk` or `CursorOk`](10-responses.md#list-replies) the action returns.
+`@Paged()` on the method of a list route adds the paging headers to its API document. Do not put it on a controller: it would document them on the success answers of every route, such as create and delete. It has no hook and changes no reply: the headers come from the [`PagedOk` or `CursorOk`](10-responses.md#list-replies) the action returns.
 
 | Decorator | Documents on the success answers |
 | --- | --- |

@@ -21,7 +21,6 @@ export * from './contract.js';
 export type { Page, CursorPage, PageQuery, CursorQuery } from './pagination.js';
 export * from './headers.js';
 export * from './caching.js';
-export * from './list-headers.js';
 export * from './cookie.js';
 export { defaultMiddlewares, missingDefaultMiddlewares } from './default-middlewares.js';
 export * from './route-args/index.js';

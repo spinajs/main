@@ -3,9 +3,10 @@ import chai, { expect } from 'chai';
 import chaiHttp from 'chai-http';
 import express from 'express';
 import { useTestApp } from '@spinajs/testing';
-import { CursorOk, DeprecationMiddleware, PagedMiddleware, PagedOk, contentRange, jsonPageLinks, offsetLinks, pageIndexLinks, requestLink, sendReply } from '../src/index.js';
+import { CursorOk, DeprecationMiddleware, PagedMiddleware, PagedOk, jsonPageLinks, offsetLinks, pageIndexLinks, sendReply } from '../src/index.js';
 import type { IMiddlewareContext, IPageInfo, Response, RouteMiddleware } from '../src/index.js';
 import { enterMiddleware } from '../src/reply-pipeline.js';
+import { contentRange, requestLink } from '../src/response-methods/paged.js';
 
 chai.use(chaiHttp);
 
@@ -89,6 +90,14 @@ describe('PagedOk', () => {
     const res = await get(page([], { total: 0, offset: 0, limit: 10, links: offsetLinks() }), '', deprecated);
     expect(res.header.link).to.contain('rel="deprecation"');
     expect(res.header.link).to.contain('rel="first"');
+  });
+
+  it('puts Link into its own headers, which a stored or replayed reply keeps', async () => {
+    const replies = [new PagedOk([], { total: 0, offset: 0, limit: 10, links: offsetLinks() }), new CursorOk([], { next: 'c2' })];
+    for (const reply of replies) {
+      const res = await get(() => reply);
+      expect(reply.headers.find((h) => h.Name === 'Link')?.Value).to.eq(res.header.link).and.to.contain('rel=');
+    }
   });
 
   it('never writes a link that leaves the path for another host', () => {
