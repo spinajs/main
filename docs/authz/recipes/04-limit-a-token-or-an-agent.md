@@ -93,6 +93,7 @@ Details: [How a check works](../01-check-flow.md#how-it-works), steps 6 and 9.
 - **Role switch.** `ceiling: { roles: ['viewer'] }` keeps only the RBAC assignments of those roles, by the assigned role's own name. The core does not deny on `roles` alone; RBAC filters. See [Token roles](../../authz-rbac/10-token-roles.md) in authz-rbac.
 - **Share links** are principals of type `link` with a ceiling built from the link; see [Share links](../../authz-rbac/08-share-links.md).
 - **An agent with its own rights**: give the `agent` principal a role (an RBAC assignment to `agent:invoice-assistant`) and use `delegation: 'intersect'`, so it acts only where both it and the user are allowed.
+- **Row level security** (`authz:rls`) follows the delegation. Under `inherit` the policies hold the user's rights; under `intersect` the agent's permits and the denies of both, while lists give such an agent no row. Of a ceiling the policies hold the `roles` only: the check enforces the `permissions`, `resources` and `expiresAt` of the agent and of the user. A policy may therefore show more rows than the check allows, so check a row before you use it. See [Row level security](../../authz-orm/02-plan-term-compilers.md#row-level-security-applyrls) in authz-orm.
 - **Impersonation**: `authz().covers(admin, target)` answers whether the admin's permissions strictly contain the target's, the impersonation rule ([`summary` and `covers`](../03-checking-permissions.md#summary-and-covers)).
 
 ## Pitfalls

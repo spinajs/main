@@ -77,12 +77,8 @@ export function ceilingOutcome(ceiling: unknown, permission: Permission, ref: Re
 
   if (c.expiresAt !== undefined) {
     const at = c.expiresAt.getTime();
-    const nowAt = timeOf(now);
-    if (Number.isNaN(at)) failing = true;
-    else {
-      expiresAt = Object.freeze(new Date(at));
-      if (Number.isNaN(nowAt) || nowAt >= at) failing = true;
-    }
+    if (!Number.isNaN(at)) expiresAt = Object.freeze(new Date(at));
+    if (expired(c.expiresAt, now)) failing = true;
   }
 
   if (c.resources !== undefined) {
@@ -106,6 +102,17 @@ export function ceilingOutcome(ceiling: unknown, permission: Permission, ref: Re
   }
   return Object.freeze(expiresAt ? { denials: NO_CEILING.denials, restrict, expiresAt } : { denials: NO_CEILING.denials, restrict });
 }
+
+/** Whether `ceiling` denies every permission on every resource at `now`: malformed, expired, or with an empty list. */
+export function coversNothing(ceiling: unknown, now: Date): boolean {
+  const read = readCeiling(ceiling);
+  if (!read.ok) return true;
+  const { permissions, resources, expiresAt } = read.ceiling ?? {};
+  return permissions?.length === 0 || resources?.length === 0 || (expiresAt !== undefined && expired(expiresAt, now));
+}
+
+// An invalid date on either side counts as expired.
+const expired = (at: Date, now: Date): boolean => !(timeOf(now) < at.getTime());
 
 /** Denials concatenated, restrictions AND-ed, the earliest expiry. */
 export function mergeCeilings(outcomes: readonly CeilingOutcome[]): CeilingOutcome {

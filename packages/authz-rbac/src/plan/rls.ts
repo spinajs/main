@@ -94,17 +94,17 @@ export class RbacRlsPlanSource extends RlsPlanSource {
 export class RbacRlsSubjectKeys extends RlsSubjectKeys {
   readonly model = 'rbac';
 
-  async keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]> {
-    return this.under(model, principal, await this.roles(model, principal));
+  async keys(model: AuthorizationModel, principal: Principal, actor?: Principal): Promise<readonly string[]> {
+    return this.under(model, principal, await this.roles(model, principal, actor));
   }
 
   /** A role ceiling narrows permits only: a deny reads the keys without it. */
-  override async denyKeys(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined> {
-    return (await this.roles(model, principal)) === undefined ? undefined : this.under(model, principal, undefined);
+  override async denyKeys(model: AuthorizationModel, principal: Principal, actor?: Principal): Promise<readonly string[] | undefined> {
+    return (await this.roles(model, principal, actor)) === undefined ? undefined : this.under(model, principal, undefined);
   }
 
-  override async roles(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined> {
-    return rbacModel(model).permitRoles(principal);
+  override async roles(model: AuthorizationModel, principal: Principal, actor?: Principal): Promise<readonly string[] | undefined> {
+    return rbacModel(model).permitRoles(principal, actor);
   }
 
   private under(model: AuthorizationModel, principal: Principal, roles: readonly string[] | undefined): Promise<readonly string[]> {

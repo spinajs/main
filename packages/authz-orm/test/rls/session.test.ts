@@ -21,8 +21,10 @@ const alice: Principal = { type: 'user', id: 'alice', authenticated: true, sourc
 class Keys extends RlsSubjectKeys {
   readonly model = 'fake';
   static calls = 0;
-  async keys(_m: AuthorizationModel, p: Principal): Promise<readonly string[]> {
+  static actors: (string | undefined)[] = [];
+  async keys(_m: AuthorizationModel, p: Principal, actor?: Principal): Promise<readonly string[]> {
     Keys.calls++;
+    Keys.actors.push(actor?.id);
     return [`user:${p.id}`, 'team:t1#member'];
   }
   async denyKeys(_m: AuthorizationModel, p: Principal): Promise<readonly string[] | undefined> {
@@ -87,6 +89,7 @@ describe('RLS session settings on Postgres', function () {
     sinon.stub(service, 'models').returns([{ name: 'fake' } as AuthorizationModel]);
     testHost.config().set(['authz', 'orm', 'rls'], { session: true });
     Keys.calls = 0;
+    Keys.actors = [];
   });
 
   afterEach(async () => {
@@ -122,6 +125,24 @@ describe('RLS session settings on Postgres', function () {
   it('sets the role ceiling of a principal that has one, an empty one too, and not for the next statement', async () => {
     for (const roles of [['viewer'], []]) expect(await runWithPrincipal({ ...alice, ceiling: { roles } }, () => setting('spina.role_ceiling'))).to.equal(JSON.stringify(roles));
     expect(await runWithPrincipal(alice, () => setting('spina.role_ceiling'))).to.be.oneOf(['', null]);
+  });
+
+  describe('of an agent acting for a user', () => {
+    const agent = (init: Partial<Principal>): Principal => ({ type: 'agent', id: 'bot', authenticated: true, source: 'test', attributes: {}, onBehalfOf: alice, ...init });
+    const sent = (p: Principal) => runWithPrincipal(p, async () => [await setting('spina.subject_keys'), await setting('spina.principal'), (await setting('spina.deny_subject_keys')) || null]);
+
+    it('inherit: those of the user, with the agent as the actor', async () => {
+      expect(await sent(agent({ delegation: 'inherit' }))).to.deep.equal(['["user:alice","team:t1#member"]', '[{"type":"user","id":"alice"}]', null]);
+      expect(Keys.actors).to.deep.equal(['bot']);
+    });
+
+    it("intersect, the default: those of the agent, and the user's keys among the denies", async () => {
+      expect(await sent(agent({}))).to.deep.equal(['["user:bot","team:t1#member"]', '[{"type":"agent","id":"bot"}]', '["user:bot","team:t1#member","user:alice"]']);
+    });
+
+    it('empty lists for a delegation the engine refuses, without an error', async () => {
+      for (const onBehalfOf of [SYSTEM, agent({ id: 'b2', onBehalfOf: agent({ id: 'b3' }) })]) expect(await sent(agent({ onBehalfOf }))).to.deep.equal(['[]', '[]', null]);
+    });
   });
 
   it('sets them once at the start of a transaction, and the generated policy reads them', async () => {

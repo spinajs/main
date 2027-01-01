@@ -6,6 +6,7 @@ export * from './routes.js';
 export * from './evaluate.js';
 export * from './authorizer.js';
 export * from './validate.js';
+export { coversNothing } from './ceiling.js';
 export { resolveDelegation, stripPrincipalOps } from './delegation.js';
 export type { Delegation } from './delegation.js';
 export { invalidationTags } from './cache-key.js';

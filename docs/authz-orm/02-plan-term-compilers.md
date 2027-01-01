@@ -173,11 +173,25 @@ policy, as `apply()` does for a list query. The policy's driver compiles the con
 literal, because the database stores the policy as text.
 
 The session is the transaction's settings. With `authz.orm.rls.session: true`, `AuthzRlsSessionSettings` sets
-`spina.subject_keys`, `spina.principal` and `spina.bypass` (`on` under `SYSTEM`), and for a principal with a role
-ceiling `spina.deny_subject_keys` and `spina.role_ceiling`, in every transaction of the current principal, and wraps a
-statement outside a transaction in one; without it the policies show no row. It sets them only on a connection whose driver
-reports `supportedFeatures().sessionSettings` (PostgreSQL and PGlite). Statements on any other connection of the app,
-such as a SQLite or MySQL one, run without them and do not fail.
+`spina.subject_keys`, `spina.principal` and `spina.bypass` (`on` under `SYSTEM`), for a principal with a role ceiling
+also `spina.deny_subject_keys` and `spina.role_ceiling`, and for an agent under `intersect` delegation also
+`spina.deny_subject_keys`, in every transaction of the current principal, and wraps a statement outside a transaction in
+one. Without these settings a policy grants nothing, except one widened by `rls: 'partial'`, which stays open for
+everybody. The settings go only to a connection whose driver reports `supportedFeatures().sessionSettings` (PostgreSQL
+and PGlite). Statements on any other connection of the app, such as a SQLite or MySQL one, run without them and do not
+fail.
+
+The policies hold role ceilings only. The application's check enforces the permission, resource and expiry ceilings of a
+principal, so a policy may show more rows than the check allows. Where a ceiling covers nothing (it has expired, or its
+`permissions` or `resources` list is empty) the session sends empty lists, as it does for a refused delegation.
+
+For an agent acting for a user (`onBehalfOf`) the session follows the delegation, as a check does:
+
+| Delegation | What the policies hold |
+| --- | --- |
+| `inherit` | The user's permits and denies, under the role ceilings of both. The agent needs no role of its own. The other ceilings of the agent and of the user are left to the application's check, as above. |
+| `intersect` (the default) | The agent's permits, and the denies of both. The permits the user lacks are left to the application's check, so a policy may show more rows than the check allows. A list (`.accessible()`) gives such a principal no row. |
+| refused by the engine, or a chain deeper than `authz.engine.maxDelegation` | No permits: no row, except from a policy widened by `rls: 'partial'`. The check throws for a chain that is too deep; the statement does not fail. |
 
 - `args` come from an `RlsPlanSource`: the plan for any principal. The principal is not known when the policy is
   written; the term reads it from the session through `row`, never from `args`.
@@ -187,8 +201,7 @@ such as a SQLite or MySQL one, run without them and do not fail.
   `spina.subject_keys`: the two lists are the same, or the process runs a version that does not send it.
 - `row.roleInCeiling(where, column)`: `column` holds a role whose permits reach the principal
   (`spina.role_ceiling`, from `RlsSubjectKeys.roles()`). A session without that setting has no role ceiling, so every
-  role counts. Use it in permit terms only: a ceiling drops no deny. The policies hold the roles of a principal's
-  ceiling only: its permission, resource and expiry ceilings are enforced by the application.
+  role counts. Use it in permit terms only: a ceiling drops no deny.
 - `row.principalIn(where, { column, typeColumn? })`: the row's columns hold one of the session's principals
   (`spina.principal`); without `typeColumn`, a `user` principal.
 - `row.id`, `row.relation()`, `row.ancestorTable`, `row.now()` and `row.from()` are those of `PlanRow`. A sub-query of

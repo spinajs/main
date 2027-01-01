@@ -97,14 +97,15 @@ export abstract class RlsPlanSource {
 
 /**
  * The subject keys a principal acts as in a model's RLS terms (`RlsRow.subjectKeyIn`): the session
- * middleware sets `spina.subject_keys` to the union over the domain's models that have one.
+ * middleware sets `spina.subject_keys` to the union over the domain's models that have one. `actor` is the agent
+ * when `principal` is the user it acts for with `delegation: 'inherit'`, as in `DecisionRequest`.
  */
 export abstract class RlsSubjectKeys {
   /** The `AuthorizationModel.name` it speaks for. */
   abstract readonly model: string;
-  abstract keys(model: AuthorizationModel, principal: Principal): Promise<readonly string[]>;
+  abstract keys(model: AuthorizationModel, principal: Principal, actor?: Principal): Promise<readonly string[]>;
   /** The keys a deny term reads (`spina.deny_subject_keys`), when they are not `keys`: a ceiling takes permits only. */
-  denyKeys?(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined>;
+  denyKeys?(model: AuthorizationModel, principal: Principal, actor?: Principal): Promise<readonly string[] | undefined>;
   /** The roles whose permits reach the principal (`spina.role_ceiling`); undefined when nothing narrows its roles. */
-  roles?(model: AuthorizationModel, principal: Principal): Promise<readonly string[] | undefined>;
+  roles?(model: AuthorizationModel, principal: Principal, actor?: Principal): Promise<readonly string[] | undefined>;
 }
