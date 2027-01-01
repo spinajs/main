@@ -1,67 +1,29 @@
 /** An Orm whose `'default'` connection is a recording MySQL or MSSQL driver, so model queries compile for that dialect. */
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import type { IConfigLike } from '@spinajs/configuration';
-import { DI, IContainer } from '@spinajs/di';
-import type { IColumnDescriptor, OrmDriver } from '@spinajs/orm';
-import { Orm } from '@spinajs/orm';
+import type { IContainer } from '@spinajs/di';
+import { Orm, extractModelDescriptor } from '@spinajs/orm';
+import type { OrmDriver } from '@spinajs/orm';
+import { createTestApp } from '@spinajs/testing';
 
-import { FakeMsSql, FakeMySql } from './fake-drivers.js';
+import { bootSqlite } from './db.js';
+import { DescribedTables, FakeMsSql, FakeMySql } from './fake-drivers.js';
 import type { Recording } from './fake-drivers.js';
 
-type Col = [name: string, type: string, nullable?: boolean];
+const DRIVERS = { mysql: FakeMySql, mssql: FakeMsSql };
 
-// The columns of the authn-orm migration; the Orm attaches converters only to columns tableInfo reports.
-const TABLES: Record<string, { key: string[]; columns: Col[] }> = {
-  authn_identity: {
-    key: ['id'],
-    columns: [['id', 'varchar'], ['identity_type', 'varchar'], ['identity_id', 'varchar'], ['provider', 'varchar'], ['subject', 'varchar'], ['email', 'varchar', true], ['email_verified', 'tinyint'], ['attributes', 'text', true], ['linked_at', 'datetime'], ['last_used_at', 'datetime', true]],
-  },
-  authn_throttle: { key: ['k'], columns: [['k', 'varchar'], ['attempts', 'int'], ['last_attempt_at', 'datetime'], ['next_allowed_at', 'datetime'], ['updated_at', 'datetime']] },
-  authn_secret: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['purpose', 'varchar'], ['secret_hash', 'varchar'], ['expires_at', 'datetime'], ['used_at', 'datetime', true], ['created_at', 'datetime']] },
-  authn_mfa: { key: ['identity', 'step'], columns: [['identity', 'varchar'], ['step', 'varchar'], ['secret_enc', 'text'], ['secret_hash', 'varchar'], ['key_id', 'varchar'], ['confirmed_at', 'datetime', true], ['last_step', 'bigint', true], ['created_at', 'datetime']] },
-  authn_recovery_code: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['code_hash', 'varchar'], ['used_at', 'datetime', true]] },
-  authn_nonce: { key: ['k'], columns: [['k', 'varchar'], ['expires_at', 'datetime']] },
-};
-
-function describeTable(table: string): IColumnDescriptor[] {
-  const t = TABLES[table];
-  if (!t) return null as unknown as IColumnDescriptor[];
-  return t.columns.map(([name, type, nullable]) => ({
-    Name: name,
-    Type: type,
-    NativeType: type,
-    MaxLength: 0,
-    Comment: '',
-    DefaultValue: null,
-    Unsigned: false,
-    Nullable: nullable === true,
-    PrimaryKey: t.key.includes(name),
-    AutoIncrement: false,
-    Converter: undefined,
-    Schema: {},
-    Unique: false,
-    Uuid: false,
-    Ignore: false,
-    Aggregate: false,
-    Virtual: false,
-    IsForeignKey: false,
-    ForeignKeyDescription: undefined,
-  }));
-}
-
-class DescribedMySql extends FakeMySql {
-  public tableInfo(name?: string): Promise<IColumnDescriptor[]> {
-    return Promise.resolve(describeTable(name ?? ""));
+/** The tables of the models as the migration creates them: the Orm attaches converters only to columns it finds there. */
+async function migratedTables(): Promise<DescribedTables> {
+  const db = await bootSqlite();
+  try {
+    const tables = new DescribedTables();
+    for (const { type } of db.orm.Models) {
+      const table = extractModelDescriptor(type)!.TableName;
+      tables.set(table, await db.driver.schema().tableInfo(table));
+    }
+    return tables;
+  } finally {
+    await db.dispose();
   }
 }
-
-class DescribedMsSql extends FakeMsSql {
-  public tableInfo(name?: string): Promise<IColumnDescriptor[]> {
-    return Promise.resolve(describeTable(name ?? ""));
-  }
-}
-
-export const FAKE_DIALECTS = { mysql: DescribedMySql, mssql: DescribedMsSql } as const;
 
 export interface FakeOrm {
   readonly driver: OrmDriver & Recording;
@@ -70,24 +32,21 @@ export interface FakeOrm {
 }
 
 /** Boots an Orm on a recording driver; `executed` starts empty after the boot. */
-export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<FakeOrm> {
-  const driverName = `orm-driver-fake-${dialect}`;
-  const connection = { Name: `n4-fake-${dialect}`, Driver: driverName };
-
-  class FakeOrmConfiguration extends FrameworkConfiguration {
-    protected onLoad(): IConfigLike {
-      // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
-      return { db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
-    }
-  }
-
-  const container = DI.child();
-  container.register(FakeOrmConfiguration).as(Configuration);
-  container.register(FAKE_DIALECTS[dialect]).as(driverName);
-  await container.resolve(Configuration);
-  const orm = await container.resolve(Orm);
+export async function bootFakeOrm(dialect: keyof typeof DRIVERS): Promise<FakeOrm> {
+  const Driver = `orm-driver-fake-${dialect}`;
+  const tables = await migratedTables();
+  const app = await createTestApp({
+    scope: 'child',
+    // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
+    config: { db: { DefaultConnection: 'default', MigrationCheck: 'off', Connections: [{ Name: 'default', Driver }] } },
+    register: (container) => {
+      container.register(() => tables).as(DescribedTables);
+      container.register(DRIVERS[dialect]).as(Driver);
+    },
+  });
+  const orm = await app.container.resolve(Orm);
   const driver = orm.Connections.get('default') as OrmDriver & Recording;
   driver.executed = [];
 
-  return { driver, container, dispose: () => orm.dispose() };
+  return { driver, container: app.container, dispose: () => app.dispose() };
 }

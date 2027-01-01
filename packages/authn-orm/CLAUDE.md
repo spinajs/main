@@ -45,7 +45,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 ## Where a change reaches further
 
-- A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
+- A column or table: a new migration, `migration.test.ts` and `docs/authn-orm/07-…`.
 - `DbMfaStore`: `DbMfaSecretStore` (authn-totp) and `DbWebAuthnRecoveryCodeStore` (authn-webauthn) wrap it. TOTP and
   WebAuthn share one set of recovery codes per identity.
 - `identityKey`: authn-totp and authn-webauthn import it. `parseIdentityKey`: authn-webauthn.

@@ -83,7 +83,14 @@ export function createDatabase(ctx: Mocha.Context, kind: DbKind, suite: string):
 
 /** Call from a `before()` hook; see {@link createDatabase}. */
 export async function bootDb(ctx: Mocha.Context, kind: DbKind, suite: string, options: BootOptions = {}): Promise<TestDb> {
-  const database = options.database ?? (await createDatabase(ctx, kind, suite));
+  return bootOn(options.database ?? (await createDatabase(ctx, kind, suite)), kind, options);
+}
+
+export async function bootSqlite(): Promise<TestDb> {
+  return bootOn(await createTestDatabase({ dialect: 'sqlite' }), 'sqlite');
+}
+
+async function bootOn(database: Database, kind: DbKind, options: BootOptions = {}): Promise<TestDb> {
   const app = await createTestApp({
     scope: 'child',
     schemas: [AUTHN_CONFIGURATION_SCHEMA],
