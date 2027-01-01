@@ -58,7 +58,10 @@ export function requestLink(originalUrl: string, params: Record<string, string>)
   return `/${url.pathname.replace(/^\/+/, '')}?${url.searchParams}`;
 }
 
-/** The `Link` value of an offset page: first, prev, next and last. */
+// The links repeat the query up to four times; nginx answers 502 when all headers pass its default 4 KB buffer.
+const MAX_PAGE_LINKS_LENGTH = 2048;
+
+/** The `Link` value of an offset page: first, prev, next and last, or `next` alone when they are too long together. */
 function pageLinks(req: express.Request, page: IPageInfo): string | undefined {
   const { links, offset, limit, total } = page;
   if (!links || limit < 1) return undefined;
@@ -68,7 +71,12 @@ function pageLinks(req: express.Request, page: IPageInfo): string | undefined {
   if (offset > 0) targets.push(['prev', Math.max(0, Math.min(offset - limit, last))]);
   if (offset + limit < total) targets.push(['next', offset + limit]);
   targets.push(['last', last]);
-  return targets.map(([rel, at]) => `<${requestLink(req.originalUrl, links.query(at, limit))}>; rel="${rel}"`).join(', ');
+
+  const link = ([rel, at]: [string, number]) => `<${requestLink(req.originalUrl, links.query(at, limit))}>; rel="${rel}"`;
+  const all = targets.map(link).join(', ');
+  if (all.length <= MAX_PAGE_LINKS_LENGTH) return all;
+  const next = targets.find(([rel]) => rel === 'next');
+  return next && link(next);
 }
 
 // An own header, so a stored or replayed reply keeps it; joined, as @Deprecated has put its Link on `res`.

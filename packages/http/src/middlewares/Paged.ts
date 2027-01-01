@@ -23,7 +23,7 @@ export class PagedMiddleware extends RouteMiddleware {
       headers: {
         'X-Total-Count': { description: 'Rows the list matches before paging', type: 'integer' },
         'Content-Range': { description: '`items <first>-<last>/<total>`; `items */<total>` for a page without rows', type: 'string' },
-        Link: { description: 'RFC 8288 links to the first, previous, next and last page', type: 'string' },
+        Link: { description: 'RFC 8288 links to the first, previous, next and last page; only the next one when they are longer than 2048 characters', type: 'string' },
       },
     };
   }
