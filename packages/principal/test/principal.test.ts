@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as authnContracts from '@spinajs/authn/contracts';
 import * as principal from '@spinajs/principal';
 import { SYSTEM, UNATTENDED, ceilingHash, parsePrincipalKey, principalAuthority, principalKey, sameRef } from '../src/index.js';
-import type { AuthnFacts, Ceiling, IAuthnPrincipalStorage, Principal, PrincipalRef } from '../src/index.js';
+import type { AuthnFacts, Ceiling, IAuthnPrincipalStorage, Principal, PrincipalRef, ResourceRef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -90,8 +90,8 @@ describe('@spinajs/principal', () => {
     });
 
     it('ignores order and duplicates, and tells absent from empty', () => {
-      const a: Ceiling = { roles: ['admin', 'editor'], permissions: ['x:read'], resources: [{ type: 'file', id: '1' }, { type: 'project' }] };
-      const b: Ceiling = { roles: ['editor', 'admin', 'admin'], permissions: ['x:read', 'x:read'], resources: [{ type: 'project' }, { type: 'file', id: '1' }, { type: 'project' }] };
+      const a: Ceiling = { roles: ['admin', 'editor'], permissions: ['x:read', 'y:read'], resources: [{ type: 'file', id: '1' }, { type: 'project' }] };
+      const b: Ceiling = { roles: ['editor', 'admin', 'admin'], permissions: ['y:read', 'x:read', 'x:read'], resources: [{ type: 'project' }, { type: 'file', id: '1' }, { type: 'project' }] };
       expect(ceilingHash(a)).to.eq(ceilingHash(b));
       expect(ceilingHash({ roles: [] })).to.not.eq(ceilingHash({}));
       expect(ceilingHash({ roles: undefined, reason: undefined })).to.eq(ceilingHash({}));
@@ -99,21 +99,16 @@ describe('@spinajs/principal', () => {
 
     it('changes when any field changes', () => {
       const base: Ceiling = { roles: ['a'], permissions: ['x:read'], resources: [{ type: 'f', id: '1' }], expiresAt: new Date(1000), reason: 'ceiling' };
-      const variants: Ceiling[] = [
-        { ...base, roles: ['b'] },
-        { ...base, roles: ['a', 'b'] },
-        { ...base, roles: undefined },
-        { ...base, permissions: ['x:write'] },
-        { ...base, permissions: undefined },
-        { ...base, resources: [{ type: 'f', id: '2' }] },
-        { ...base, resources: [{ type: 'g', id: '1' }] },
-        { ...base, resources: [{ type: 'f' }] },
-        { ...base, resources: undefined },
-        { ...base, expiresAt: new Date(1001) },
-        { ...base, expiresAt: undefined },
-        { ...base, reason: 'link_invalid' },
-        { ...base, reason: undefined },
-      ];
+      // Typed by field: a new field of either type does not compile until it has a value here, and ceilingHash must encode that.
+      const resource: Record<keyof ResourceRef, ResourceRef> = { type: { type: 'g', id: '1' }, id: { type: 'f', id: '2' } };
+      const values: { [K in keyof Ceiling]-?: Ceiling[K][] } = {
+        roles: [['b'], ['a', 'b'], undefined],
+        permissions: [['x:write'], undefined],
+        resources: [[resource.type], [resource.id], [{ type: 'f' }], undefined],
+        expiresAt: [new Date(1001), undefined],
+        reason: ['link_invalid', undefined],
+      };
+      const variants = Object.entries(values).flatMap(([field, list]) => list.map((value): Ceiling => ({ ...base, [field]: value })));
       expect(new Set([base, ...variants].map((c) => ceilingHash(c))).size).to.eq(variants.length + 1);
     });
 
