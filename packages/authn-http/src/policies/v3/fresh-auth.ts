@@ -20,8 +20,6 @@ import { authenticatedPrincipal, isSessionPrincipal } from './principal.js';
 /** The body field of an inline re-authentication on a FreshAuth route. */
 export const REAUTH_PASSWORD_FIELD = 'reauthPassword';
 
-export { PASSWORD_HARD_CAP };
-
 /**
  * Removes the inline re-authentication from the body and returns it. The route behind must not get the account password:
  * a body-to-model copy or a request log could keep it. The raw bytes go too, not a re-serialised copy that a route

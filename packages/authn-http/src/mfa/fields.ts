@@ -1,9 +1,10 @@
 import type { IContainer } from '@spinajs/di';
 import { Conflict, ForbiddenResponse, Unauthorized } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { Credentials, Session } from '@spinajs/authn/contracts';
 
-import { PASSWORD_HARD_CAP, reauthCredentials } from '../policies/v3/fresh-auth.js';
+import { reauthCredentials } from '../policies/v3/fresh-auth.js';
 import type { AuthnClientContext } from '../v3/client.js';
 import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
 

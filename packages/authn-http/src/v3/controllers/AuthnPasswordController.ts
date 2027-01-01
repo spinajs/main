@@ -4,7 +4,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
-import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/index.js';
+import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/fields.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';

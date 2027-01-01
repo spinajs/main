@@ -10,7 +10,7 @@ import { ClientContext } from '../../args/authn.js';
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { reauthOf, totpRefusal } from '../../mfa/index.js';
+import { reauthOf, totpRefusal } from '../../mfa/fields.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
 import { assertRequiredMfa } from '../../policies/v3/fresh-auth.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';

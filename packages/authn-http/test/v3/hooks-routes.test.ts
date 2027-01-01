@@ -29,7 +29,6 @@ import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegis
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
-import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -153,7 +152,7 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnLoginController());
       Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
       Object.defineProperty(controller, 'Log', { value: { warn: () => undefined } });
-      Object.defineProperty(controller, 'ClearSiteData', { value: DEFAULT_LOGOUT_CLEAR_SITE_DATA });
+      Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
       return controller;
     }
 
