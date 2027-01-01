@@ -20,7 +20,7 @@
 
    For a `pending` session it writes `Data` only (`SET #data = :data`): the stored `Expiration`, the TTL attribute, stays as stored, so a pending session is never extended and never loses its expiry (A09), and `touch` returns `false`. To set an expiration on purpose, `save` the session; to end a session early, delete it (`SessionIssuer.revoke`).
 5. **`delete(sessionId)`** sends one `DeleteItemCommand` with `ReturnValues: 'ALL_OLD'`. It returns `true` only when this call removed the item.
-6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only. **`deleteByExternalKey(externalKey)`** and **`deleteByTenant(tenant)`** scan and delete the same way, on `ExternalKey` and `Tenant`.
+6. **`deleteBySubject(subject, opts)`** and **`listBySubject(subject, opts)`** scan the table (see [Subject lookup](03-subject-lookup.md)). `deleteBySubject` returns how many live sessions it ended; `listBySubject` returns live sessions only. **`deleteByExternalKey(externalKey)`** and **`deleteByTenant(tenant)`** scan and delete the same way, on `ExternalKey` and `Tenant`. `deleteByTenant` rejects with `InvalidArgument` when the value is not text.
 7. **`truncate()`** scans every `SessionId` and deletes the items one by one. It keeps the table.
 8. **`dispose()`** destroys the `DynamoDBClient`.
 
@@ -145,7 +145,7 @@ export class AuditedDynamoSessionStore extends DynamoDbSessionProvider {
 
 - **Every read is strongly consistent.** `GetItem` and every `Scan` page use `ConsistentRead: true`, so a logout or revocation is seen at once by every instance.
 - **Expiry is judged in Node, not by DynamoDB.** TTL deletion is eventual, so `restore`, `listBySubject` and `touch` treat `Expiration <= now` as gone even while the item still exists.
-- **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items. TTL ignores a value more than five years in the past, so `save` and `touch` write an `Expiration` that is not after now (such as the epoch `SessionProvider` gives for an expiration that is not a valid instant) as the current time: the item still reads as expired, and TTL deletes it.
+- **`Expiration` is stored in epoch seconds,** the unit DynamoDB TTL reads, so TTL eventually removes expired items. TTL ignores a value more than five years in the past, so `save` and `touch` write an `Expiration` that is not after now (such as the epoch `SessionProvider` gives an expiration it cannot compute, or an invalid `DateTime`) as the current time: the item still reads as expired, and TTL deletes it.
 - **`touch` never changes ownership or state.** It writes `Expiration` and `Data` only; `Subject`, `ImpersonatorId` and `State` stay as stored. A row that turned `pending`, was deleted or expired between the read and the write is not extended and not re-created.
 - **Renewing a session keeps what another request stored meanwhile.** `SessionIssuer` names the one entry it writes (`only`), so every other entry of `Data` stays as it is stored. A write that comes second is refused, reads the item again and is repeated: one more `GetItem` and one more `UpdateItem`. DynamoDB bills the refused write too, by the size of the item.
 - **`touch` never takes a lifetime from the caller.** The renewal is computed from the stored item; the caller's `Expiration` and `Creation` neither extend nor shorten the session.

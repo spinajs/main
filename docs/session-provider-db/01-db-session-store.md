@@ -43,7 +43,7 @@ It ends the sessions whose `Subject` equals the subject's principal key, plus th
 
 A session saved after the second `DELETE` stays. Block the sign-in first (the banned user, the closed tenant), then revoke.
 
-`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns.
+`deleteByExternalKey(externalKey)` and `deleteByTenant(tenant)` work the same way on the `ExternalKey` and `Tenant` columns. `deleteByTenant` throws `InvalidArgument` for a value that is not text.
 
 ### List, `listBySubject(subject, opts)`
 

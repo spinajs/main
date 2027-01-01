@@ -18,8 +18,8 @@ From `packages/session-provider-db`, one file or one test, in-memory SQLite or P
 
 ## Invariants
 
-- **`NULL` in `Expiration` means "never expires".** Write the column only after `applyInitialExpiration()` or
-  `applyRenewedExpiration()`, which leave `undefined` or a valid `DateTime`.
+- **`NULL` in `Expiration` means "never expires".** Write the column through `persistable()`, which writes `NULL`
+  only for `undefined` and turns any other value that is not a valid `DateTime` into the epoch.
 - **A select whose rows go to `toSession()` starts with `this.rows()`.** It reads from the primary, because a replica
   that is behind still has an ended session. It also sets a flag: the converter reads an unreadable `Expiration` as
   `null`, like `NULL`, and without the flag such a session never expires.

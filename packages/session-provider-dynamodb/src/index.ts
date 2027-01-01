@@ -10,6 +10,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { DynamoDbTables } from '@spinajs/dynamodb';
 import { InvalidOption } from '@spinajs/exceptions';
 import { Config } from '@spinajs/configuration';
+import { _check_arg, _is_string } from '@spinajs/util';
 import '@spinajs/authn-session/register-schema';
 import { Logger, Log } from '@spinajs/log';
 
@@ -211,7 +212,8 @@ export class DynamoDbSessionProvider extends SessionProvider {
   }
 
   /** As deleteBySubject, over the items carrying `tenant`. */
-  public deleteByTenant(tenant: string): Promise<number> {
+  public override async deleteByTenant(tenant: string): Promise<number> {
+    _check_arg(_is_string())(tenant, 'tenant');
     return this.deleteMatching('Tenant', tenant, (s) => s.Tenant === tenant);
   }
 
