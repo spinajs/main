@@ -13,6 +13,8 @@ export interface SessionFactsChange {
   readonly assurance?: 'aal2';
   readonly mfa?: readonly string[];
   readonly authenticatedAt?: Date;
+  /** Only after a step was verified. */
+  readonly mfaAt?: Date;
 }
 
 /** Implemented by @spinajs/authn-session. */

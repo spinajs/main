@@ -69,7 +69,7 @@ export class AuthnActiveRoleController extends BaseController {
    * @returns {AuthnRoleSwitchAnswer} The principal summary narrowed to the role
    * @response 400 {AuthnError} invalid_role
    * @response 401 {AuthnUnauthorized} No session, or the inline password or code failed (the login failure body)
-   * @response 403 {AuthnError} role_not_held, fresh_auth_required, session_required, impersonating, or action_refused when an `authn.role.switch` hook refuses
+   * @response 403 {AuthnError} role_not_held, fresh_auth_required, fresh_mfa_required, session_required, impersonating, or action_refused when an `authn.role.switch` hook refuses
    * @security cookieAuth
    */
   @Post('active-role')

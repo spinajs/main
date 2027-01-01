@@ -214,6 +214,11 @@ export type StrategyOutcome = {
     /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
     readonly assurance?: "aal1" | "aal2";
     /**
+     * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
+     * verification: an external provider's may be hours old. Ignored for per-request credentials.
+     */
+    readonly mfaAt?: Date;
+    /**
      * The tenant the credential is bound to: a tenant id, '*' across all tenants. It becomes AuthnFacts.tenant of a
      * per-request success; an interactive login's session is bound by its issuer, and this is ignored there.
      */
@@ -285,6 +290,11 @@ import type { AuthnFacts } from "./principal.js";
  * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials (M6).
  */
 export declare function isFresh(facts: Pick<AuthnFacts, "authenticatedAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
+/**
+ * `isFresh` for the last verified MFA step (`mfaAt`). False without one: `authenticatedAt` never stands in for it, so a
+ * session that reached aal2 by another way (an external provider) or was stored before `mfaAt` existed is not fresh.
+ */
+export declare function isMfaFresh(facts: Pick<AuthnFacts, "mfaAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
 ```
 
 ## src/contracts/hooks.ts
@@ -686,7 +696,10 @@ import type { AuthnFacts, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** TotpMfaStep in authn-totp; later WebAuthn, email code. */
 export declare abstract class MfaStep {
-    /** e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. */
+    /**
+     * e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. A step that checks the same factor as a
+     * strategy is named as that strategy's `method`: the factor of a login is not accepted as its second factor.
+     */
     abstract readonly name: string;
     /** True when the step keeps secrets (e.g. TOTP seeds); boot then requires `authn.mfa.encryptionKey.secret` outside development and test (A24). */
     readonly storesSecrets: boolean;
@@ -711,9 +724,9 @@ export declare abstract class MfaStep {
      */
     abstract disable(id: IdentityRef): Promise<void>;
     /**
-     * Steps that deliver a code out of band (email) send it here, for a pending session of `id` (POST /auth/mfa/challenge).
-     * Steps without it need no challenge. A step may resolve with what its own client needs (WebAuthn's assertion options,
-     * served by the passkey routes); the route ignores it.
+     * Steps that deliver a code out of band (email) send it here, for a session of `id`: a pending login or a step-up
+     * (POST /auth/mfa/challenge). Steps without it need no challenge. A step may resolve with what its own client needs
+     * (WebAuthn's assertion options, served by the passkey routes); the route ignores it.
      */
     challenge?(id: IdentityRef, ctx: AuthnContext): Promise<unknown>;
 }
@@ -848,8 +861,8 @@ export type PasskeyRegisterResult = {
  */
 export declare abstract class PasskeyService {
     /**
-     * Assertion options for a login. With `identity` (a pending session's), a challenge for the WebAuthn MFA step that
-     * allows only that identity's credentials.
+     * Assertion options for a login. With `identity` (that of the caller's own session), a challenge for the WebAuthn MFA
+     * step that allows only that identity's credentials.
      */
     abstract challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony>;
     /** Creation options for a discoverable credential bound to `id`. */
@@ -1042,7 +1055,7 @@ export declare abstract class PasswordService {
      * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
      */
     requestCode?(login: string, ctx: AuthnContext): Promise<CodeRequestResult>;
-    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'reset' flow on the account. */
+    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
     challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult>;
     /**
      * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
@@ -1098,8 +1111,8 @@ export declare abstract class AuthnService extends AsyncService {
      */
     abstract reauthenticate(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<boolean>;
     /**
-     * Step-up of an active aal1 session: verifies `step` (an enrolled step of the MFA policy, or 'recovery' for a recovery
-     * code) with `response`; success reissues the session at aal2 under a new id. An aal2 session succeeds as it is.
+     * Step-up of an active aal1 session, or the second factor asked again at aal2: verifies `step` (an enrolled step of the
+     * MFA policy, or 'recovery' for a recovery code) with `response`; success reissues the session at aal2 under a new id.
      * Throttled like completeMfa (flow 'mfa'); a pending or impersonated session fails.
      */
     abstract stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult>;
@@ -1210,6 +1223,8 @@ export interface SessionFactsChange {
     readonly assurance?: "aal2";
     readonly mfa?: readonly string[];
     readonly authenticatedAt?: Date;
+    /** Only after a step was verified. */
+    readonly mfaAt?: Date;
 }
 /** Implemented by @spinajs/authn-session. */
 export declare abstract class SessionIssuer {
@@ -1594,6 +1609,8 @@ export interface AuthnFacts {
     /** Passed steps: ['totp']. */
     readonly mfa: readonly string[];
     readonly authenticatedAt: Date;
+    /** When a second factor was last verified: an MFA step, or a passkey login that verified the user. Absent when none was, also at aal2 (an external provider, a session stored before this field). */
+    readonly mfaAt?: Date;
     /** Set while impersonating. */
     readonly impersonator?: PrincipalRef;
     /** Hashed session id, never the raw one. */

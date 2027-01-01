@@ -130,7 +130,7 @@ export class OneLinkPerProvider extends OidcAccountLinks {
 ## Important behaviour
 
 - **Bound to the session.** A link flow started by one session completes only for the same session. A link callback without that session fails.
-- **Fresh auth.** The core refuses a session whose sign-in is older than `authn.freshAuth.maxAgeSeconds`. The routes send no `reauth` credentials, so the user signs in again first.
+- **Fresh auth.** The core refuses a session whose sign-in is older than `authn.freshAuth.maxAgeSeconds`. The routes send no `reauth` credentials, so the user signs in again first. Under `authn.freshAuth.requireMfa` a user enrolled in an MFA step also needs a recent [step-up](../authn-http/08-login-logout-and-mfa-routes.md#post-authmfastep-up).
 - **Never the last credential.** Unlinking is refused when the identity would have no password, no other link and no usable key left.
 - **Opaque refusals.** A link refusal never says whether the subject is linked to someone else. The reason goes to the audit.
 - **Not throttled.** Link callbacks do not go through the login throttle. `AccountLinkService` audits them.

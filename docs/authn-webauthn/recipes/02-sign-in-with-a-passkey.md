@@ -108,6 +108,7 @@ See [Passkey login](../02-passkey-login.md) for every check.
 ## Variations
 
 - **Passkeys in the autofill.** Request a challenge on page load and call `startAuthentication({ optionsJSON: options, useBrowserAutofill: true })` with an `<input autocomplete="username webauthn">` on the page. The browser lists the passkeys under the username field. Fetch a new challenge when the old one nears `authn.webauthn.challengeTtlSeconds`.
+- **Sign in again before a sensitive action.** The same two calls over an active session start a new one with a fresh `authenticatedAt`, so the next [`FreshAuth`](../../authn-http/05-policies.md#fresh-authentication) routes pass. This is the way for an account with no password. The session data of the old session is gone.
 - **Log in from code.** `AuthnService.authenticate({ kind: 'webauthn', challengeId, response }, ctx)` runs the strategy with the throttle, the audit and the session; see [Sign a user in from code](../../authn/recipes/01-sign-in-from-code.md).
 - **Refuse logins without user verification.** `authn.webauthn.userVerification: 'required'`: an assertion without the user-verified flag fails, so every passkey login is `aal2`.
 - **Test a cloned key.** `new SoftAuthenticator({ seed: 'alice-phone', counter: 0 })` behaves like a passkey provider that never counts; two instances with the same seed and a non-zero counter act as a clone.

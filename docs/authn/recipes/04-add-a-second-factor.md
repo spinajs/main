@@ -16,7 +16,7 @@ Implement `MfaStep` for a factor the shipped steps do not cover, list it in `aut
 
 1. Extend `MfaStep`, register it with `@Injectable(MfaStep)` and give it a `name`. `recovery` is reserved.
 2. Keep the enrolment in `MfaEnrolmentMarks`. The policy's stored-enrolment check then sees it: a user enrolled in `sms` never logs in with the password alone, even when the step drops out of the list.
-3. Implement `challenge(id, ctx)` to send the code. `POST /auth/mfa/challenge` of `@spinajs/authn-http` calls it for a pending login.
+3. Implement `challenge(id, ctx)` to send the code. `POST /auth/mfa/challenge` of `@spinajs/authn-http` calls it for a pending login and for a step-up.
 4. Make `verify` accept each code once.
 5. List the step.
 
@@ -139,7 +139,7 @@ See [MFA policy and steps](../04-mfa-policy-and-steps.md#the-mfastep-contract) f
 
 ## Pitfalls
 
-- **Enrolment over the `/user/mfa` routes.** Those routes of `@spinajs/authn-http` enrol TOTP only, through `MfaEnrolmentService`. Call `beginEnrolment` and `confirmEnrolment` from your own route, and check fresh authentication with `FreshAuthCheck` first.
+- **Enrolment over the `/user/mfa` routes.** Those routes of `@spinajs/authn-http` enrol TOTP only, through `MfaEnrolmentService`. Call `beginEnrolment` and `confirmEnrolment` from your own route, and check fresh authentication with `FreshAuthCheck` first, for an enrolled user `lacksRecentMfa` too ([Another second factor for an enrolled identity](../09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
 - **A reusable code.** `verify` must accept a code once, or a code read over a shoulder works twice.
 - **Checking a recovery code in `verify`.** `verify` takes step codes only; recovery codes go through `verifyRecovery`.
 - **An entry name that differs from `name`.** The boot fails.
