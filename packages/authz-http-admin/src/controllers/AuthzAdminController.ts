@@ -3,8 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import type { AuthzAdmin, AuthzAdminQuery, AuthzCommand, Principal } from '@spinajs/authz';
 import { BaseController, BasePath, Body, Del, Get, Middleware, OnError, Param, Patch, Policy, Post, Put } from '@spinajs/http';
-import type { Response } from '@spinajs/http';
-import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain, refused, respond } from '@spinajs/authz-http';
+import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain, respond } from '@spinajs/authz-http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ValidationFailed } from '@spinajs/validation';
 
@@ -17,12 +16,11 @@ import { AuthzLinkCreate, AuthzLinkPatch } from '../dto/links.js';
 import { ID_PARAM, TYPE_PARAM } from '../dto/params.js';
 import { AuthzAssignmentsQuery, AuthzHoldersQuery, AuthzListQuery, AuthzOffsetListQuery, AuthzWriteOptionsQuery } from '../dto/queries.js';
 import { AuthzPolicyBody, AuthzRuleBody } from '../dto/rules.js';
-import { adminInputAnswer } from '../routes/answers.js';
+import { adminInputAnswer, adminRefusalAnswer, resultsAnswer } from '../routes/answers.js';
 import { AdminBatch, AdminBody, AdminDomain, AdminQuery } from '../routes/args.js';
 import { decodeCommand } from '../routes/decode.js';
 import { NoStore } from '../routes/no-store.js';
 import { readAssignmentsQuery, readHoldersQuery, readPageQuery, readWriteOptions } from '../routes/query.js';
-import { resultsStatus } from '../routes/status.js';
 
 const PATCH_KINDS = { tags: 'assignment.setTags', addTags: 'assignment.addTags', removeTags: 'assignment.removeTags' } as const;
 
@@ -49,6 +47,7 @@ const asCommand = (c: unknown): AuthzCommand => decodeCommand(c) as AuthzCommand
 @Policy(IsAuthenticated)
 @BasePath({ config: 'authz.http.admin.basePath', default: 'authz' })
 @OnError([ValidationFailed, InvalidArgument, AuthzAdminFailure, UnknownAuthzDomain], adminInputAnswer, { stages: ['arguments'] })
+@OnError(AuthzAdminFailure, adminRefusalAnswer, { stages: ['action'] })
 export class AuthzAdminController extends BaseController {
   @Config('authz.http.admin.domain')
   protected AdminDomain: string;
@@ -56,27 +55,20 @@ export class AuthzAdminController extends BaseController {
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
 
-  /**
-   * Runs a route on the AuthzAdmin of `domain` (the one `@AdminDomain()` resolved), `authz.http.admin.domain` without one.
-   * An AuthzAdminFailure becomes its status with `{ error }`, anything else propagates.
-   */
-  protected async guarded(fn: (admin: AuthzAdmin) => Promise<Response>, domain?: string): Promise<Response> {
-    const admin = (await this.Domains.service(domain ?? this.AdminDomain)).admin();
-    try {
-      return await fn(admin);
-    } catch (e) {
-      if (e instanceof AuthzAdminFailure) return refused(e);
-      throw e;
-    }
+  /** The AuthzAdmin of `domain` (the one `@AdminDomain()` resolved), of `authz.http.admin.domain` without one. */
+  protected async adminOf(domain: string = this.AdminDomain): Promise<AuthzAdmin> {
+    return (await this.Domains.service(domain)).admin();
   }
 
   /** One batch built from the route, with the options of the query string. */
-  protected single(domain: string, actor: Principal, options: AuthzWriteOptionsQuery, build: () => AuthzCommand[]) {
-    return this.guarded(async (admin) => results(await admin.execute(actor, build(), readWriteOptions(options))), domain);
+  protected async single(domain: string, actor: Principal, options: AuthzWriteOptionsQuery, build: () => AuthzCommand[]) {
+    const admin = await this.adminOf(domain);
+    return resultsAnswer(await admin.execute(actor, build(), readWriteOptions(options)));
   }
 
-  protected list(domain: string, actor: Principal, build: () => AuthzAdminQuery) {
-    return this.guarded(async (admin) => respond(200, await admin.list(actor, build())), domain);
+  protected async list(domain: string, actor: Principal, build: () => AuthzAdminQuery) {
+    const admin = await this.adminOf(domain);
+    return respond(200, await admin.list(actor, build()));
   }
 
   /**
@@ -96,7 +88,8 @@ export class AuthzAdminController extends BaseController {
   @AuthzAdminRateLimit('commands')
   @Middleware(NoStore)
   public async commands(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @AdminBatch() batch: AuthzAdminCommandBatch) {
-    return this.guarded(async (admin) => results(await admin.execute(actor, batch.commands as AuthzCommand[], batch.options)), domain);
+    const admin = await this.adminOf(domain);
+    return resultsAnswer(await admin.execute(actor, batch.commands as AuthzCommand[], batch.options));
   }
 
   /**
@@ -411,8 +404,4 @@ export class AuthzAdminController extends BaseController {
   public async replaceAttributes(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @Param(TYPE_PARAM) type: string, @Param(ID_PARAM) id: string, @AdminBody() body: AuthzAttributesBody, @AdminQuery() options: AuthzWriteOptionsQuery) {
     return this.single(domain, actor, options, () => [{ kind: 'scope.replaceAttributes', scope: { type, id }, attributes: { ...body } }]);
   }
-}
-
-function results(r: Awaited<ReturnType<AuthzAdmin['execute']>>): Response {
-  return respond(resultsStatus(r), { results: r });
 }

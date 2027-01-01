@@ -308,7 +308,10 @@ export class UserBase extends ModelBase<UserBase> {
   @Hidden()
   public PasswordSetAt!: DateTime;
 
-  /** When the owner proved the address `Email` reached them (a verify link or an invite); null: not verified. */
+  /**
+   * When the owner proved the address `Email` reached them (a verify link or a mailed invite), or an administrator vouched for it
+   * with an invitation link; null: not verified.
+   */
   @DT({ nullable: true })
   public EmailVerifiedAt!: DateTime | null;
 

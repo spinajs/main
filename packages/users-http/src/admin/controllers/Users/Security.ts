@@ -110,7 +110,7 @@ export class Security extends BaseController {
    * @param user User UUID path parameter
    * @response 200 Account deactivated successfully
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:delete` on every user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.deactivate` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on every user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.deactivate` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Post('deactivate/:user')
@@ -157,7 +157,7 @@ export class Security extends BaseController {
    * @response 200 Account banned
    * @response 400 Account is already banned
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:delete` on every user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.ban` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on every user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.ban` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Post('ban/:user')
@@ -234,7 +234,7 @@ export class Security extends BaseController {
    * @param handle Session handle as returned by `GET /users/security/sessions/:user`
    * @response 200 Session ended
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:update` on this user, no fresh authentication (`fresh_auth_required`), a token or impersonating caller, or refused by the credential admin guard (`forbidden`, `protected_role`, `escalation`; the caller's own sessions are `forbidden`: see `DELETE /user/sessions/:handle`)
+   * @response 403 Forbidden — no `users:update` on this user, no fresh authentication (`fresh_auth_required`, `fresh_mfa_required`), a token or impersonating caller, or refused by the credential admin guard (`forbidden`, `protected_role`, `escalation`; the caller's own sessions are `forbidden`: see `DELETE /user/sessions/:handle`)
    * @response 404 User not found, or no session of this user has that handle (`session_not_found`)
    */
   @Del('sessions/:user/:handle')
