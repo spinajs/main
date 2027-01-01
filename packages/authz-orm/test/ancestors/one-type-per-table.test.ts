@@ -46,7 +46,7 @@ describe('authz-orm: one resource type per table', function () {
     const table = db.table(Task);
 
     const error = await boot();
-    expect(error).to.be.instanceOf(AuthzConfigError).with.property('message', `authz-orm: @AccessResource models ${Task.name} (resource 'task') and ${Item.name} (resource 'item') map to one table '${table}'; a write keeps authz_resource_ancestor for the written model's type only and a rebuild writes every row of the table as both types, so the links of one type go stale: use one resource type per table (register both classes as 'task'), or map 'item' to a table of its own`);
+    expect(error).to.be.instanceOf(AuthzConfigError).with.property('message', `authz-orm: @AccessResource models ${Item.name} (resource 'item') and ${Task.name} (resource 'task') map to one table '${table}'; a write keeps authz_resource_ancestor for the written model's type only and a rebuild writes every row of the table as both types, so the links of one type go stale: use one resource type per table (register both classes as 'item'), or map 'task' to a table of its own`);
 
     const domainBoot = await (await testHost.domains()).service('root').then(() => undefined, (e: unknown) => e);
     try {
@@ -80,9 +80,9 @@ describe('authz-orm: one resource type per table', function () {
 
   it('refuses two types whose table names differ only in letter case, which SQLite reads as one table', async () => {
     const Task = await db.define({ name: 'Task', columns: { project_id: 'TEXT' }, decorate: (c, p) => { AccessResource('task')(c); Parent('project')(p, 'project_id'); } });
-    await db.define({ name: 'Item', columns: {}, table: db.table(Task).toUpperCase(), decorate: (c, p) => { AccessResource('item')(c); Parent('project')(p, 'project_id'); } });
+    const Item = await db.define({ name: 'Item', columns: {}, table: db.table(Task).toUpperCase(), decorate: (c, p) => { AccessResource('item')(c); Parent('project')(p, 'project_id'); } });
 
-    expect(await boot()).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(`map to one table '${db.table(Task)}'`);
+    expect(await boot()).to.be.instanceOf(AuthzConfigError).with.property('message').that.contains(`map to one table '${db.table(Item)}'`);
   });
 
   it('refuses at first use a second type registered on the table after the boot, through either class', async () => {
