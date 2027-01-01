@@ -1,10 +1,10 @@
 # Models and schema
 
-Every store of the package reads and writes through one of six ORM models. Each model names its table and the `default` connection, so the stores take no driver. The package ships one migration on the same connection, which creates the tables.
+Every store of the package reads and writes through one of five ORM models. Each model names its table and the `default` connection, so the stores take no driver. The package ships one migration on the same connection, which creates the tables.
 
 ## How it works
 
-1. Importing `@spinajs/authn-orm` defines the six models (`@Model`, `@Connection('default')`) and the migration `AuthnInitial_2026_10_02_00_00_00` (`@Migration('default')`).
+1. Importing `@spinajs/authn-orm` defines the five models (`@Model`, `@Connection('default')`) and the migration `AuthnInitial_2026_10_02_00_00_00` (`@Migration('default')`).
 2. `Orm.resolve()` binds each model to the driver stored under `default`, which `db.DefaultConnection` creates. Resolving the `Orm` runs no migration: `npx spinajs migrate-up` applies `AuthnInitial_2026_10_02_00_00_00` as a deploy step, and with `db.MigrationCheck` at `'fail'` (the default) `Orm.resolve()` rejects while it is pending. See [Running migrations](../orm/31-running-migrations.md#boot-check-diresolveorm).
 3. Every store injects the `Orm` (`@Autoinject(Orm)`), so resolving a store resolves the `Orm` and binds the models; a CLI command or a worker needs no explicit `DI.resolve(Orm)`.
 4. Reads hydrate each `@DT()` column into a luxon `DateTime` through the ORM datetime converter. Writes pass `DateTime` values in UTC, computed in Node.
@@ -25,7 +25,6 @@ The models use these `@spinajs/orm` decorators:
 
 | Model | Table | Primary key | Used by |
 | --- | --- | --- | --- |
-| `AuthnThrottle` | `authn_throttle` | `k` | [`DbThrottleStore`](01-throttle.md) |
 | `AuthnSecret` | `authn_secret` | `id` | [`DbSecretStore`](02-secret-store.md) |
 | `AuthnIdentity` | `authn_identity` | `id` | [`DbIdentityLinkStore`](03-identity-links.md) |
 | `AuthnNonce` | `authn_nonce` | `k` | [`DbNonceStore`](04-nonce-store.md) |
@@ -37,7 +36,7 @@ The models use these `@spinajs/orm` decorators:
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `db.DefaultConnection` | `string` | unset | a connection `Name` | Creates the `default` connection every model and the migration use. Required. |
-| `db.StrictTableCheck` | `boolean` | `true` | `true`, `false` | Fails `Orm.resolve()` when one of the six tables is missing. |
+| `db.StrictTableCheck` | `boolean` | `true` | `true`, `false` | Fails `Orm.resolve()` when the table of a model is missing. |
 
 The `db.*` keys are owned by `@spinajs/orm`; see [Connections](../orm/01-connections.md#configuration). A configuration that sets `db.Connections[].Migration.OnStartup` fails the boot with an `OrmException`.
 
@@ -50,17 +49,13 @@ db: {
 
 ## Schema
 
+The throttle keeps its rows in `throttle`, a table of [`@spinajs/throttle/db`](01-throttle.md#schema) with a migration of its own.
+
 Created by `AuthnInitial_2026_10_02_00_00_00`. None of the tables has a foreign key to `users`. The schema builder has no `char` type, so the 64-character hash columns are `varchar(64)`.
 
 ### `authn_throttle`
 
-| Column | Type | Meaning |
-| --- | --- | --- |
-| `k` | `varchar(255)`, primary key; `string` | HMAC row id of a throttle key. |
-| `attempts` | `int`; `number` | Counted attempts. |
-| `last_attempt_at` | `datetime`; `DateTime` | Last counted attempt. |
-| `next_allowed_at` | `datetime`; `DateTime` | The key delays every attempt before this time. |
-| `updated_at` | `datetime`; `DateTime` | Last write. |
+No longer used: nothing reads or writes it. A later release drops it.
 
 ### `authn_secret`
 
@@ -148,8 +143,8 @@ Index `authn_recovery_code_owner`: `identity`.
 - A store call made inside your own `transaction()` on the `default` driver joins that transaction and rolls back with it, as every model statement does. See [`@spinajs/orm` Transactions](../orm/08-transactions.md).
 - Time comes from Node: `ctx.now`, or `Date` at call time. Every claim, expiry and compare-and-set compares in SQL against a bound value; SQL `now()` is never used.
 - Datetimes are written as UTC, as ISO-8601 text on SQLite. A `Date` outside the years 1000 to 9999 throws `InvalidArgument` before any statement, because SQLite compares those columns as text.
-- With `db.StrictTableCheck` on (the default), importing the package makes all six tables required on the `default` connection, whether the app uses every store or not.
-- Secrets are never stored in clear: single-use secrets and recovery codes as SHA-256, MFA secrets as cipher text, throttle keys as an HMAC under `authn.audit.hashKey.secret`.
+- With `db.StrictTableCheck` on (the default), importing the package makes the tables of its five models, and `throttle`, required on the `default` connection, whether the app uses every store or not.
+- Secrets are never stored in clear: single-use secrets and recovery codes as SHA-256, MFA secrets as cipher text, throttle keys as an HMAC under `throttle.secret`.
 
 ### Drivers and known gaps
 

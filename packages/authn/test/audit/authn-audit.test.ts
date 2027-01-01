@@ -428,19 +428,15 @@ describe('AuthnAudit', function () {
       await bootFails({ sink: ['FirstSink'] }, 'authn.audit.sink');
       await bootFails({ typo: 1 }, 'authn.audit.typo');
       await bootFails({ sinks: ['FirstSink'] }, 'authn.audit.sinks');
-      await bootFails({ hashKey: 'k'.repeat(40) }, 'authn.audit.hashKey');
-      await bootFails({ hashKey: { secret: 'short' } }, 'authn.audit.hashKey.secret');
-      await bootFails({ hashKey: { secret: 'k'.repeat(32), version: 1 } }, 'authn.audit.hashKey.version');
+      await bootFails({ hashKey: { secret: 'k'.repeat(40) } }, 'authn.audit.hashKey');
       for (const v of [0, -1, 1.5, 60001, Number.NaN]) await bootFails({ listenerTimeoutMs: v }, 'authn.audit.listenerTimeoutMs');
-      await bootFails({ hashKey: { secret: 7 } }, 'authn.audit.hashKey.secret');
     });
 
     it('reports every bad value of one boot', async () => {
-      await bootFails({ hashKey: { secret: 'short' }, listenerTimeoutMs: 0, typo: 1 }, 'authn.audit.hashKey.secret', 'authn.audit.listenerTimeoutMs', 'authn.audit.typo');
+      await bootFails({ listenerTimeoutMs: 0, typo: 1 }, 'authn.audit.listenerTimeoutMs', 'authn.audit.typo');
     });
 
     it('does not echo config values', async () => {
-      expect(await bootFails({ hashKey: { secret: 'hunter2-hunter2' } }, 'authn.audit.hashKey.secret')).to.not.contain('hunter2');
       expect(await bootFails({ hashKey: 'hunter2-hunter2-hunter2-hunter2-hunter2' }, 'authn.audit.hashKey')).to.not.contain('hunter2');
       expect(await bootFails({ listenerTimeoutMs: 'hunter2' }, 'authn.audit.listenerTimeoutMs')).to.not.contain('hunter2');
       expect(await bootFails('hunter2', 'authn.audit')).to.not.contain('hunter2');

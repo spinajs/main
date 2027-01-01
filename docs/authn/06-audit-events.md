@@ -177,12 +177,11 @@ A trail with `onFailure: 'reject'` makes the recorder a [blocking listener](#blo
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.audit.listenerTimeoutMs` | `integer` | `2000` | 1 to 60000 | How long one listener may take per event, or with a flush |
-| `authn.audit.hashKey.secret` | `string \| null` | unset | At least 32 characters | HMAC key of the row keys of `DbAuthnThrottle`. Unset: a random key per process, which `DbAuthnThrottle` refuses outside development and test |
 | `audit.authn.trail` | `string` | `security` | A trail of `audit.trails` | Where `AuthnAuditRecorder` of `@spinajs/audit-authn` records the events |
 
 ```ts
 authn: {
-  audit: { listenerTimeoutMs: 2000, hashKey: { secret: '<32+ characters, from a secret reference>' } },
+  audit: { listenerTimeoutMs: 2000 },
 }
 ```
 

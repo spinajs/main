@@ -91,7 +91,7 @@ A subtree is checked and gets its defaults only while its package is loaded, so 
 | `http.cookie.secret` | Missing or empty, or the public default `@spinajs/http` ships (`AUTHN_PUBLIC_COOKIE_SECRET`). Its type is checked by the `@spinajs/http` schema |
 | `authn.mfa.encryptionKey.secret` | Missing while a listed MFA step has `storesSecrets: true`, or the steps cannot be resolved to tell |
 
-Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.local.pepper.secret`, `authn.audit.hashKey.secret`, `http.cookie.secret`) from secret references, never inline.
+Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.local.pepper.secret`, `throttle.secret`, `http.cookie.secret`) from secret references, never inline.
 
 ## App env
 

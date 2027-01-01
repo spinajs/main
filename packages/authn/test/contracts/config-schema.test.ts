@@ -338,7 +338,6 @@ describe('authn.* configuration schema', () => {
 
     it('refuses a secret ref without secret', () => {
       refused({ mfa: { encryptionKey: { previous: [] } } }, '/mfa/encryptionKey');
-      refused({ audit: { hashKey: {} } }, '/audit/hashKey');
     });
 
     it('refuses the removed authn.audit.hashIdentifiers: hashing belongs to the audit trail', () => {

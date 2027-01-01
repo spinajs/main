@@ -1,3 +1,4 @@
+import { SyncService } from '@spinajs/di';
 import type { BackoffParams } from '@spinajs/util';
 
 import type { KeyedBackoffVerdict } from './keyed-backoff.js';
@@ -29,7 +30,7 @@ export interface ThrottleWindow {
  * Ids and window keys may hold logins, addresses or session ids: a store never keeps one as given, it hashes it.
  * Parallel calls never admit more than the limit: of two calls, both must not pass a check that only one of them may pass.
  */
-export abstract class ThrottleStore {
+export abstract class ThrottleStore extends SyncService {
   /** Atomic per call: refuse with the longest running delay among `gates`, else count every gate and every `counted` id. */
   public abstract attempt(flow: string, gates: readonly ThrottleGate[], counted: readonly string[], nowMs: number): Promise<KeyedBackoffVerdict>;
 

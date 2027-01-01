@@ -33,9 +33,10 @@ const failure = (work: Promise<unknown>): Promise<string> => work.then(() => 'no
 describe('throttle.service', () => {
   afterEach(disposeTestApps);
 
-  it('unset: the memory store while it is the only one, else the only other one', async () => {
-    expect(await chosen({})).to.equal('MemoryThrottleStore');
-    expect(await chosen({}, RedisThrottleStore)).to.equal('RedisThrottleStore');
+  // Asked directly: the files that import the database entry register its store for the whole process.
+  it('unset: the memory store while it is the only one, else the only other one', () => {
+    expect(THROTTLE_STORE.default(['MemoryThrottleStore'])).to.equal('MemoryThrottleStore');
+    expect(THROTTLE_STORE.default(['MemoryThrottleStore', 'RedisThrottleStore'])).to.equal('RedisThrottleStore');
   });
 
   it('unset with two other stores stops the start and names them', async () => {
@@ -59,6 +60,9 @@ describe('throttle schema', () => {
   it('refuses a key it does not know and limits out of range', async () => {
     const bad = (throttle: unknown) => configurationViolations({ schemas: [THROTTLE_CONFIGURATION_SCHEMA], config: { throttle } });
     expect(await bad({ maxRow: 10 })).to.deep.equal(['throttle.maxRow']);
+    expect(await bad({ secret: 's'.repeat(31) })).to.deep.equal(['throttle.secret']);
+    expect(await bad({ secret: `vault://prod/${'s'.repeat(40)}` }), 'a reference nothing resolved').to.deep.equal(['throttle.secret']);
+    expect(await bad({ secret: null })).to.deep.equal([]);
     expect(await bad({ maxRows: 3 })).to.deep.equal(['throttle.maxRows']);
     expect(await bad({ resetAfterSeconds: 0 })).to.deep.equal(['throttle.resetAfterSeconds']);
   });

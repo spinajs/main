@@ -10,13 +10,13 @@ import type { Recording } from './fake-drivers.js';
 
 type Col = [name: string, type: string, nullable?: boolean];
 
-// The columns of the authn-orm migration; the Orm attaches converters only to columns tableInfo reports.
+// The columns of the authn-orm and throttle migrations; the Orm attaches converters only to columns tableInfo reports.
 const TABLES: Record<string, { key: string[]; columns: Col[] }> = {
   authn_identity: {
     key: ['id'],
     columns: [['id', 'varchar'], ['identity_type', 'varchar'], ['identity_id', 'varchar'], ['provider', 'varchar'], ['subject', 'varchar'], ['email', 'varchar', true], ['email_verified', 'tinyint'], ['attributes', 'text', true], ['linked_at', 'datetime'], ['last_used_at', 'datetime', true]],
   },
-  authn_throttle: { key: ['k'], columns: [['k', 'varchar'], ['attempts', 'int'], ['last_attempt_at', 'datetime'], ['next_allowed_at', 'datetime'], ['updated_at', 'datetime']] },
+  throttle: { key: ['k'], columns: [['k', 'varchar'], ['attempts', 'int'], ['last_attempt_at', 'datetime'], ['next_allowed_at', 'datetime'], ['updated_at', 'datetime']] },
   authn_secret: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['purpose', 'varchar'], ['secret_hash', 'varchar'], ['expires_at', 'datetime'], ['used_at', 'datetime', true], ['created_at', 'datetime']] },
   authn_mfa: { key: ['identity', 'step'], columns: [['identity', 'varchar'], ['step', 'varchar'], ['secret_enc', 'text'], ['secret_hash', 'varchar'], ['key_id', 'varchar'], ['confirmed_at', 'datetime', true], ['last_step', 'bigint', true], ['created_at', 'datetime']] },
   authn_recovery_code: { key: ['id'], columns: [['id', 'varchar'], ['identity', 'varchar'], ['code_hash', 'varchar'], ['used_at', 'datetime', true]] },
@@ -77,7 +77,7 @@ export async function bootFakeOrm(dialect: keyof typeof FAKE_DIALECTS): Promise<
   class FakeOrmConfiguration extends FrameworkConfiguration {
     protected onLoad(): IConfigLike {
       // the recording driver keeps no tracking table: the boot must not ask it about the migrations this process registers
-      return { db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
+      return { throttle: { secret: 't'.repeat(32) }, db: { DefaultConnection: connection.Name, MigrationCheck: 'off', Connections: [connection] } };
     }
   }
 

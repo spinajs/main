@@ -1,6 +1,6 @@
 # Throttling
 
-`ThrottleMiddleware` caps how many requests one client address may send to a path in a fixed time window, before any route code runs. Rules match by path prefix and HTTP method; a request over the limit gets 429 with `Retry-After`. Counters live in the `ThrottleStore` of [`@spinajs/throttle`](../throttle/03-throttle-stores.md): in process memory by default, or in a shared store for several instances.
+`ThrottleMiddleware` caps how many requests one client address may send to a path in a fixed time window, before any route code runs. Rules match by path prefix and HTTP method; a request over the limit gets 429 with `Retry-After`. Counters live in the `ThrottleStore` of [`@spinajs/throttle`](../throttle/03-throttle-stores.md): in process memory by default, or in a shared store such as the database for several instances.
 
 It is off by default. For a limit on one route, declared next to the route, use [`@RateLimit`](#per-route-limits-ratelimit): it counts in the same `ThrottleStore` and answers the same 429.
 
@@ -348,7 +348,7 @@ export const ReportsRateLimit = configuredRateLimit('reports.rateLimit', REPORTS
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ThrottleStore` (abstract, from `@spinajs/throttle`) | Picked by `throttle.service` for `ThrottleMiddleware` and `RateLimitMiddleware` | `MemoryThrottleStore` | Your own | [Register your store](../throttle/03-throttle-stores.md#which-store-is-used) before `HttpServer` resolves. Two of them besides the memory one, and no `throttle.service`, stop the start. |
+| `ThrottleStore` (abstract, from `@spinajs/throttle`) | Picked by `throttle.service` for `ThrottleMiddleware` and `RateLimitMiddleware` | `MemoryThrottleStore` | `DbThrottleStore` of [`@spinajs/throttle/db`](../throttle/03-throttle-stores.md#dbthrottlestore), which `@spinajs/authn-orm` imports; your own | [Register your store](../throttle/03-throttle-stores.md#which-store-is-used) before `HttpServer` resolves. Two of them besides the memory one, and no `throttle.service`, stop the start. |
 | `ThrottleMiddleware` | `ServerMiddleware` list, Order 3 | `ThrottleMiddleware` | | Subclass and `DI.register(Mine).as(ThrottleMiddleware)` before `HttpServer` resolves; override `onBefore(ctx)`, calling `super.onBefore(ctx)` for the configured rules. |
 | `RateLimitMiddleware` | `RouteMiddleware`, `@NewInstance()` (one per route), mounted by `@RateLimit` | `RateLimitMiddleware` | | Subclass and mount it with `@Middleware(Mine, limit, windowSeconds, by)` or `@Middleware(Mine, options)` (an `onRegister` override must call `super.onRegister`, or the route fails its requests closed), or `DI.register(Mine).as(RateLimitMiddleware)` before `Controllers` resolves. |
 
@@ -359,7 +359,7 @@ export const ReportsRateLimit = configuredRateLimit('reports.rateLimit', REPORTS
 - Path matching is case-insensitive and on segment boundaries: `/auth` covers `/auth/login` but not `/authority`.
 - The path includes `http.controllers.route.prefix`; write it in the rule.
 - Counting is per client address, the one `RealIp` resolves for authn too. Set [`http.trustProxy`](17-client-ip-and-trust-proxy.md) behind a proxy, or every client shares the proxy's counter.
-- `MemoryThrottleStore` limits per process; with N instances the effective limit is N × `limit`. Share the counters with a [store of your own](../throttle/03-throttle-stores.md#write-a-shared-store).
+- `MemoryThrottleStore` limits per process; with N instances the effective limit is N × `limit`. Share the counters in your [SQL database](../throttle/03-throttle-stores.md#dbthrottlestore) or a [store of your own](../throttle/03-throttle-stores.md#write-a-shared-store).
 - A failing store answers the request with the store's error (500), it does not let the request through.
 - `limit: 0` is not "unlimited": `@RateLimit` closes the route, an `http.throttle` rule refuses every request it covers.
 - `X-RateLimit-*` headers are opt-in, for `http.throttle` rules and `@RateLimit` alike: set `headers: true`.
