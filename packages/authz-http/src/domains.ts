@@ -1,11 +1,5 @@
 import { DI } from '@spinajs/di';
-import { AuthzConfigError, AuthzDomains, DecisionAudit, DefaultAuthzDomains, readDomainConfig } from '@spinajs/authz';
-import type { DomainConfig } from '@spinajs/authz';
-
-/** `domain`'s configuration as its service booted with it; before that boot, merged from `authz`, the caller's `authz` section. */
-export function domainConfig(authz: unknown, domains: DefaultAuthzDomains, domain: string): DomainConfig {
-  return domains.resolved(domain) ? domains.config(domain) : readDomainConfig(authz, domains.lineage(domain));
-}
+import { AuthzConfigError, AuthzDomains, DecisionAudit, DefaultAuthzDomains } from '@spinajs/authz';
 
 type AuditEntry = Parameters<DecisionAudit['record']>[0];
 

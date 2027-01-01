@@ -7,7 +7,7 @@ import { AuthzConfigError } from '../contracts/errors.js';
 import { AuthzDomains, AuthzService, DOMAIN_NAME_PATTERN, ROOT_DOMAIN } from '../contracts/service.js';
 import type { ChangeBus, DecisionAudit, DomainIdentity } from '../contracts/service.js';
 import { engineLog, thrownError } from './log.js';
-import { configAt } from './config/domain-config.js';
+import { configAt, readDomainConfig } from './config/domain-config.js';
 import type { DomainConfig } from './config/domain-config.js';
 import type { AuthzClock } from './clock.js';
 
@@ -183,6 +183,11 @@ export class DefaultAuthzDomains extends AuthzDomains {
   /** The configuration of the domain merged over its lineage, as its service booted with it (frozen). */
   config(name: string): DomainConfig {
     return this.booted(name).config;
+  }
+
+  /** config(), or before the boot what the root Configuration holds now, merged over the domain's lineage (frozen). */
+  effectiveConfig(name: string): DomainConfig {
+    return this.records.get(name)?.boot?.config ?? readDomainConfig(this.Config, this.lineage(name));
   }
 
   /** The DecisionAudit the domain's service picked at boot (authz.audit.service, else the last registered); undefined when none. */

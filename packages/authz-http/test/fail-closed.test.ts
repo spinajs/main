@@ -54,9 +54,12 @@ describe('authz-http floors for values the schema never saw', () => {
 
     after(() => testHost.uninstallHost());
 
+    afterEach(() => testHost.resetHost());
+
     it('leaves a denial a denial when authz.http.explainRoute.permission is unset', async () => {
+      testHost.config().set(['authz', 'engine', 'explain'], true);
       const policy = Object.create(AccessPolicy.prototype) as AccessPolicy;
-      Object.defineProperties(policy, { IsProduction: { value: false }, ExplainPermission: { value: undefined }, Authz: { value: { engine: { explain: true } } } });
+      Object.defineProperties(policy, { IsProduction: { value: false }, ExplainPermission: { value: undefined } });
       const authz = { check: () => Promise.reject(new Error('unreachable')) };
 
       const trace = await (policy as unknown as { trace(...a: unknown[]): Promise<unknown> }).trace(authz, 'root', { type: 'user', id: 'a' } as Principal, {});
@@ -67,8 +70,9 @@ describe('authz-http floors for values the schema never saw', () => {
     it('gives no trace while engine.explain is anything but true', async () => {
       const authz = { check: async () => ({ allowed: true, residual: { op: 'true' } }), explain: async () => ({ trace: 'TRACE' }) };
       const traceWith = async (explain: unknown) => {
+        testHost.config().set(['authz', 'engine', 'explain'], explain);
         const policy = Object.create(AccessPolicy.prototype) as AccessPolicy;
-        Object.defineProperties(policy, { IsProduction: { value: false }, ExplainPermission: { value: 'authz:explain' }, Authz: { value: { engine: { explain } } } });
+        Object.defineProperties(policy, { IsProduction: { value: false }, ExplainPermission: { value: 'authz:explain' } });
         return (policy as unknown as { trace(...a: unknown[]): Promise<unknown> }).trace(authz, 'root', { type: 'user', id: 'a' } as Principal, {});
       };
 

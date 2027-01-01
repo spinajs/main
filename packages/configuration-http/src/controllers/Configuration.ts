@@ -2,7 +2,6 @@ import { BaseController, BasePath, Body, Get, Ok, OnError, Param, Patch, Query }
 import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { AuthzDomains, SYSTEM, authz, authzStorage, compileFieldGlobs } from '@spinajs/authz';
 import type { Permission, Principal } from '@spinajs/authz';
-import { Config } from '@spinajs/configuration';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
 import { Autoinject } from '@spinajs/di';
 import { ValidationFailed } from '@spinajs/validation';
@@ -58,9 +57,6 @@ function entryRef(entry: DbConfig) {
 export class ConfigurationController extends BaseController {
   @Autoinject()
   protected EntryValidator!: ConfigEntryValidator;
-
-  @Config('authz')
-  protected Authz: unknown;
 
   @Autoinject(AuthzDomains)
   protected Domains!: AuthzDomains;
@@ -161,7 +157,7 @@ export class ConfigurationController extends BaseController {
 
   /** Whether `fields: 'filter'` leaves `field` in the answer of the current request. */
   private reads(field: string): boolean {
-    return compileFieldGlobs(decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision).read).allows(field);
+    return compileFieldGlobs(decisionFields(this.Domains, authzStorage().getStore()?.AuthzDecision).read).allows(field);
   }
 
   /** The shared entry by slug, loaded as SYSTEM, once `caller` holds each permission on it; otherwise 404, so slugs are not probed. */

@@ -6,7 +6,6 @@ import { InvalidArgument } from '@spinajs/exceptions';
 import { BasePolicy, withProblemFields } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 
-import { domainConfig } from '../domains.js';
 import { routeAccess, routeDomain } from './descriptor.js';
 import { resolveAuthzDomain } from './domain-resolver.js';
 import { isUnloadedModel } from './extractors.js';
@@ -60,9 +59,6 @@ const isRef = (v: unknown): v is ResourceRef => typeof v === 'object' && v !== n
 export class AccessPolicy extends BasePolicy {
   @Config('authz.http.explainRoute.permission')
   protected ExplainPermission: Permission;
-
-  @Config('authz')
-  protected Authz: unknown;
 
   @Config('configuration.isProduction')
   protected IsProduction: boolean | undefined;
@@ -179,7 +175,7 @@ export class AccessPolicy extends BasePolicy {
 
     const domains = await this.domains();
     if (!(domains instanceof DefaultAuthzDomains)) return undefined;
-    if (domainConfig(this.Authz, domains, domain).engine.explain !== true) return undefined;
+    if (domains.effectiveConfig(domain).engine.explain !== true) return undefined;
 
     // A permission that never went through the schema (unset, malformed) must stay a denial, not a 500.
     const explain = await holdsExplain(authz, principal, this.ExplainPermission).catch(() => undefined);
