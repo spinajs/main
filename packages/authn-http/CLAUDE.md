@@ -37,7 +37,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **A gate is the first `@Policy` of the controller and extends `GroupGate`**, so `SwitchedOffGroups` can answer the 404
   of an unknown path. `route-groups-boot.test.ts` pins this and the next rule.
 - **A controller takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot
-  of an app that does not have them. A function that still wants a container gets `this._container` of `BaseController`.
+  of an app that does not have them. Two stay `@Autoinject(X, { optional: true })`, so that a wrong setting stops the
+  start: `PasswordService` in the password and `MfaEnrolmentService` in the MFA enrolment controller.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
@@ -59,5 +60,6 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container (`v3/logout-extension.ts`, `mfaPolicyOf`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
+the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`, `narrowedBySwitch`,
+`v3/logout-extension.ts`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
 429 response class.
