@@ -131,7 +131,7 @@ export const hookFailure = (refusal: RunRefusal): HookFailure => (refusal instan
 export function hookRefusalOf(err: unknown, action: ActionName): HookRefusal | null {
   // A nested action's refusal is that action's to answer; one escaping it is not this action's refusal.
   if (!(err instanceof ActionRefused || err instanceof ActionHookFailed) || err.action !== action) return null;
-  return { code: err instanceof ActionRefused ? err.code : 'hook_error', ...hookFailure(err) };
+  return { code: err.code, ...hookFailure(err) };
 }
 
 /**

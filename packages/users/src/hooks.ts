@@ -153,17 +153,3 @@ export async function runUserAction<A extends ActionName, R>(action: A, input: (
 
   return hooks.run(action, given, (merged) => impl(changedIn(merged)), opts);
 }
-
-/**
- * `changed` with each value that equals `own`'s value under the same key replaced by `own`'s, so a value no hook changed
- * is the caller's and not a copy.
- */
-export function ownValues(changed: Record<string, unknown>, own: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> {
-  if (!own) return changed;
-  return Object.fromEntries(
-    Object.entries(changed).map(([k, v]) => {
-      const mine: unknown = Reflect.get(own, k);
-      return [k, Object.hasOwn(own, k) && _.isEqual(v, mine) ? mine : v];
-    }),
-  );
-}
