@@ -155,7 +155,7 @@ Housekeeping behind `authn:token-delete-expired`.
 2. One `DELETE` removes the rows with `ExpiresAt <= now`, the rows without `ExpiresAt` and the revoked rows.
 3. It answers the number of deleted rows.
 
-The statement locks every row it deletes, so run the sweep often enough that one run stays small, for example every night.
+Run the sweep in a quiet hour, for example every night, so that one run stays small. On MySQL in its default isolation level the statement locks every row it reads, live tokens too: until it ends, a request that is due to write the last use of its token waits.
 
 ## Configuration
 
