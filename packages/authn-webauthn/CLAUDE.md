@@ -55,5 +55,4 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`WebAuthnRecoveryCodeStore`, and in `store/orm.ts` `counterOf`, `transportsOf` and the constructor argument of
-`DbWebAuthnRecoveryCodeStore`.
+`WebAuthnRecoveryCodeStore`, and the constructor argument of `DbWebAuthnRecoveryCodeStore` in `store/orm.ts`.

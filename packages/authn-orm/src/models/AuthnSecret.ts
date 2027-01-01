@@ -17,9 +17,8 @@ export class AuthnSecret extends ModelBase<AuthnSecret> {
   @DT()
   public expires_at: DateTime;
 
-  // Optional rather than `| null`: @DT() rejects the union, whose design type is Object.
-  @DT()
-  public used_at?: DateTime;
+  @DT({ nullable: true })
+  public used_at: DateTime | null;
 
   @DT()
   public created_at: DateTime;

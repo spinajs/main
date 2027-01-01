@@ -12,7 +12,6 @@ import type { DateTime } from 'luxon';
 import { identityKey } from '../identity.js';
 import { AuthnSecret } from '../models/AuthnSecret.js';
 import { checkedMs, checkedText, instant } from '../support/sql.js';
-import { columnValues } from '../support/values.js';
 
 const PURPOSE_MAX = 32;
 const PURGE_EVERY = 64;
@@ -53,7 +52,7 @@ export class DbSecretStore extends SecretStore {
     await AuthnSecret.destroy().where('identity', key).where('purpose', purpose);
     const hash = value === undefined ? sha256(raw) : valueHash(key, purpose, value);
     try {
-      await AuthnSecret.insert(columnValues<AuthnSecret>({ id: randomUUID(), identity: key, purpose, secret_hash: hash, expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) }));
+      await AuthnSecret.insert({ id: randomUUID(), identity: key, purpose, secret_hash: hash, expires_at: instant(nowMs + ttlSeconds * 1000), used_at: null, created_at: instant(nowMs) });
     } catch (err) {
       // A parallel issue of this value for this identity and purpose came after the delete: its row replaces this one.
       if (value === undefined || !(err instanceof UniqueViolation)) throw err;

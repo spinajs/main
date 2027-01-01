@@ -4,7 +4,7 @@ import { PasskeyChallengesFull } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DbMfaStore, identityKey, parseIdentityKey, readInstant } from '@spinajs/authn-orm';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { ColumnName } from '@spinajs/orm';
 import { DateTime } from 'luxon';
@@ -26,29 +26,16 @@ function utc(at: Date, what: string): DateTime {
   return DateTime.fromMillis(at.getTime(), { zone: 'utc' });
 }
 
-function counterOf(value: unknown): number {
-  const n = typeof value === 'number' ? value : Number(String(value));
-  if (!Number.isSafeInteger(n) || n < 0) throw new UnexpectedServerError(`DbWebAuthnCredentialStore: counter ${String(value)} is not a counter`);
-  return n;
-}
-
-function transportsOf(value: string | null | undefined): readonly string[] | undefined {
-  if (value === null || value === undefined || value === '') return undefined;
-  const list: unknown = JSON.parse(value);
-  return Array.isArray(list) ? Object.freeze(list.filter((t): t is string => typeof t === 'string')) : undefined;
-}
-
 function credentialOf(r: CredentialRow): WebAuthnCredential {
-  const transports = transportsOf(r.transports);
   const lastUsedAt = readInstant(r.last_used_at);
   return Object.freeze({
     credentialId: r.credential_id,
     identity: parseIdentityKey(r.identity),
     publicKey: new Uint8Array(Buffer.from(r.public_key, 'base64url')),
-    counter: counterOf(r.counter),
-    ...(transports ? { transports } : {}),
+    counter: r.counter,
+    ...(r.transports ? { transports: Object.freeze(r.transports) } : {}),
     ...(r.aaguid ? { aaguid: r.aaguid } : {}),
-    ...(r.name !== null && r.name !== undefined ? { name: r.name } : {}),
+    ...(r.name !== null ? { name: r.name } : {}),
     createdAt: readInstant(r.created_at) ?? new Date(NaN),
     ...(lastUsedAt && Number.isFinite(lastUsedAt.getTime()) ? { lastUsedAt } : {}),
   });
@@ -78,7 +65,7 @@ export class DbWebAuthnCredentialStore extends WebAuthnCredentialStore {
         identity,
         public_key: Buffer.from(row.publicKey).toString('base64url'),
         counter: row.counter,
-        transports: row.transports ? JSON.stringify(row.transports) : null,
+        transports: row.transports ?? null,
         aaguid: row.aaguid ?? null,
         name: row.name ?? null,
         created_at: utc(row.createdAt, 'createdAt'),
