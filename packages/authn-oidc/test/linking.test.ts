@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
+import { fakeHash } from '@spinajs/authn-testing';
 
 import { flowCookieName } from '../src/flow/cookie.js';
 import { ENV, world } from './support/world.js';
@@ -87,7 +88,7 @@ describe('authn-oidc linking (A19)', () => {
     const { done } = await w.roundTrip({ claims: { sub: 'kc-unlinked' } });
     expect(done.status).to.eq(401);
     expect(await w.links.find('oidc:corp', 'kc-unlinked')).to.eq(null);
-    expect(w.linker.calls).to.deep.eq([]);
+    expect(await w.links.list(alice)).to.deep.eq([]);
     expect(session.state).to.eq('active');
   });
 
@@ -106,7 +107,7 @@ describe('authn-oidc linking (A19)', () => {
     it('removes the link when a password remains', async () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
-      w.linker.withPassword.add(alice.id);
+      await w.passwords.set(alice, fakeHash('a-password'));
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
       expect((await unlink(w, await sessionOf(w, alice))).status).to.eq(204);
       expect(await w.links.find('oidc:corp', 'kc-1')).to.eq(null);
@@ -121,8 +122,8 @@ describe('authn-oidc linking (A19)', () => {
     });
   });
 
-  it('answers 404 on the link routes when no OidcAccountLinks is registered', async () => {
-    const w = await world({ linker: false });
+  it('answers 404 on the link routes when the app has no IdentityStore', async () => {
+    const w = await world({ identityStore: false });
     const alice = w.identities.add({ login: 'alice@example.test' });
     expect((await w.login.beginLink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
     expect((await w.login.unlink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);

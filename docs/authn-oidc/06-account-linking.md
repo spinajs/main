@@ -1,12 +1,12 @@
 # Account linking
 
-A signed-in user adds or removes a sign-in provider on their own account. Linking runs an OIDC flow bound to the user's session; the core's `AccountLinkService` decides, through the `OidcAccountLinks` adapter.
+A signed-in user adds or removes a sign-in provider on their own account. Linking runs an OIDC flow bound to the user's session; the core's `AccountLinkService` decides.
 
 ## How it works
 
 ### Start, `POST /auth/oidc/:provider/link`
 
-1. `OidcLogin.beginLink()` answers 404 for an unknown provider, or when no `OidcAccountLinks` is registered.
+1. `OidcLogin.beginLink()` answers 404 for an unknown provider, or when the app has no `IdentityStore`, which `AccountLinkService` needs.
 2. It needs the active session that `authn-http` restored (`req.storage.AuthnSession`). No session, or a pending one, gets the [failure answer](01-login-flow.md#answers).
 3. A `Sec-Fetch-Site` header other than `same-origin` or `none` gets the failure answer. `authn-http`'s CSRF origin guard has already checked the `POST`, because it carries the session cookie.
 4. `OidcProvider.begin()` builds a flow in `link` mode. It holds `sessionBindingOf(session.id)`, a SHA-256 of the raw session id under its own label, never the session store's key. A link flow keeps no `returnTo`.
@@ -16,18 +16,18 @@ A signed-in user adds or removes a sign-in provider on their own account. Linkin
 
 1. `OidcLogin.callback()` sees a flow in `link` mode and calls `linkCallback()`.
 2. The session cookie is `SameSite=Strict` by default, so it does not come with the cross-site arrival from the IdP. When there is no session, the `state` matches the flow, and the request is a browser navigation, the answer is a same-site page that reloads the callback with `bounce=1`. Nothing is consumed yet. The second request carries the session cookie.
-3. No `OidcAccountLinks`, or no active session, gets the failure answer.
+3. No active session gets the failure answer.
 4. `OidcStrategy.verifyLink()` checks that the flow is a link flow of this provider, bound to this session. It then runs the same `OidcProvider.complete()` checks as a login: state, single-use claim, code exchange, ID token, userinfo, mapping. No linking switch applies.
-5. `OidcAccountLinks.link(session, external, ctx)` runs with `purpose: 'link'`. `CoreOidcAccountLinks` hands it to the core's `AccountLinkService.link()`.
+5. `AccountLinkService.link(session, external, ctx)` runs with `purpose: 'link'`.
 6. A refusal gets the failure answer. Success clears the flow cookie and moves on to `authn.oidc.redirects.success` (same-site page for a browser, else 303). The session cookie is not changed.
 
 ### Remove, `DELETE /auth/oidc/:provider/link`
 
-1. `OidcLogin.unlink()` answers 404 for an unknown provider, or without an `OidcAccountLinks` or an `IdentityLinkStore`.
+1. `OidcLogin.unlink()` answers 404 for an unknown provider, or without an `IdentityStore`.
 2. No active session that `SessionIssuer.restore()` still finds: 401 with the `E_AUTH_FAILED` body.
 3. It lists the identity's links of `oidc:<name>`, narrowed by the optional `?subject=`.
 4. None: 404. More than one: 409 `{ "error": { "code": "E_LINK_REFUSED" } }`; name one with `?subject=`.
-5. `OidcAccountLinks.unlink(session, linkId, ctx)` runs with `purpose: 'link'`. Success: 204. A refusal or an exception: 403 `E_LINK_REFUSED`.
+5. `AccountLinkService.unlink(session, linkId, ctx)` runs with `purpose: 'link'`. Success: 204. A refusal or an exception: 403 `E_LINK_REFUSED`.
 
 ```mermaid
 sequenceDiagram
@@ -35,7 +35,7 @@ sequenceDiagram
   participant C as OidcLogin
   participant I as IdP
   participant S as OidcStrategy
-  participant K as OidcAccountLinks / AccountLinkService
+  participant K as AccountLinkService
   B->>C: POST /auth/oidc/corp/link (session cookie)
   C-->>B: 302 to IdP + flow cookie (mode link, session binding)
   B->>I: authorize
@@ -55,7 +55,7 @@ sequenceDiagram
 | Route | Code | When |
 | --- | --- | --- |
 | `POST …/link` | 302 | The flow started. |
-| `POST …/link` | 404 | Unknown provider, or no `OidcAccountLinks`. |
+| `POST …/link` | 404 | Unknown provider, or no `IdentityStore`. |
 | `POST …/link`, `DELETE …/link` | 401, or 303 to `redirects.failure` for a browser | A `:provider` outside `^[A-Za-z0-9_-]{1,64}$`, or a header over its cap. A well-formed but unknown name is the `404` row. |
 | `POST …/link` | 401, or 303 to `redirects.failure` for a browser | No active session, a cross-site `Sec-Fetch-Site`, or the provider is unreachable. |
 | callback | 200 page or 303 | Linked, or the one-time `bounce` page. |
@@ -63,7 +63,7 @@ sequenceDiagram
 | `DELETE …/link` | 204 | Unlinked. |
 | `DELETE …/link` | 401 | No active session. |
 | `DELETE …/link` | 401, or 303 to `redirects.failure` for a browser | Invalid query: a key other than `subject`, or a `subject` that is empty or over 255 characters. See [Route inputs](09-security.md#route-inputs). |
-| `DELETE …/link` | 404 | Unknown provider, no `OidcAccountLinks` or link store, or no matching link. |
+| `DELETE …/link` | 404 | Unknown provider, no `IdentityStore`, or no matching link. |
 | `DELETE …/link` | 409 | Several subjects of the provider and no `?subject=`. |
 | `DELETE …/link` | 403 | The core refused, for example the last usable credential. |
 
@@ -79,50 +79,38 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Link adapter | `OidcAccountLinks`, singleton, registered with `@Injectable(OidcAccountLinks)` on import | `CoreOidcAccountLinks` | none shipped | `@Injectable(OidcAccountLinks)` on your subclass of `OidcAccountLinks`, imported after `@spinajs/authn-oidc`: the last registration wins. Without any registration the link routes answer 404. |
-| Link rules | `AccountLinkService` (`@spinajs/authn`), `@PerChildInstance()` | `AccountLinkService` | none | `CoreOidcAccountLinks` resolves it per call, in its own container, because it needs an `IdentityStore` that apps may not register. |
-| Link store | `IdentityLinkStore`, optional for the controller | `DbIdentityLinkStore` | your store | `DELETE` answers 404 without one. See [Identity links](../authn-orm/03-identity-links.md). |
+| Link rules | `AccountLinkService` (`@spinajs/authn`), `@PerChildInstance()` | `AccountLinkService` | none | Not meant to be replaced: add a rule with a hook on `authn.link` or `authn.unlink`, as below. |
+| Link store | `IdentityLinkStore` | `DbIdentityLinkStore` | your store | See [Identity links](../authn-orm/03-identity-links.md). |
+| Identities | `IdentityStore`, optional for the controller | `UserIdentityStore` (`@spinajs/users`) | your store | The link routes answer 404 without one. |
 
-`OidcAccountLinks` has two abstract methods:
+### A rule of your own
 
-```ts
-abstract link(session: SessionHandle, external: ExternalSubject, ctx: AuthnContext, reauth?: Credentials): Promise<OidcLinkResult>;
-abstract unlink(session: SessionHandle, linkId: string, ctx: AuthnContext, reauth?: Credentials): Promise<{ readonly ok: boolean }>;
-```
-
-`OidcLinkResult` is `{ ok: true, link: IdentityLink }` or `{ ok: false }`.
-
-### Link adapter: custom implementation
-
-Replace the adapter to add a rule on top of the core's, such as one link per provider. Keep the core's checks by delegating to `AccountLinkService`: it enforces the identity's own active session, fresh auth, a subject not linked elsewhere, and never the last usable credential. The adapter only receives subjects whose control the OIDC callback proved.
+Every link runs the `authn.link` action, every unlink `authn.unlink`, after the session and freshness checks. A refused link gets the failure answer, a refused unlink 403 `E_LINK_REFUSED`; the reason goes to the audit. See [The authn actions](../authn/14-action-hooks.md#the-authn-actions).
 
 ```ts sample
-import { AccountLinkService } from '@spinajs/authn';
+import '@spinajs/authn';
 import { IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, ExternalSubject, SessionHandle } from '@spinajs/authn/contracts';
-import { OidcAccountLinks } from '@spinajs/authn-oidc';
-import type { OidcLinkResult } from '@spinajs/authn-oidc';
-import { Autoinject, DI, Injectable } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { ActionHook } from '@spinajs/hooks';
+import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 
 /** At most one account per provider: a second Google account cannot be added to the same user. */
-@Injectable(OidcAccountLinks)
-export class OneLinkPerProvider extends OidcAccountLinks {
+@Injectable(ActionHook)
+export class OneLinkPerProvider extends ActionHook<'authn.link'> {
+  readonly actions: readonly ActionPattern[] = ['authn.link'];
+
   @Autoinject(IdentityLinkStore)
-  protected Links!: IdentityLinkStore;
+  protected Links: IdentityLinkStore;
 
   @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  protected Sessions: SessionIssuer;
 
-  public async link(session: SessionHandle, external: ExternalSubject, ctx: AuthnContext, reauth?: Credentials): Promise<OidcLinkResult> {
+  async before(ctx: BeforeContext<'authn.link'>): Promise<void> {
+    const { session, external } = ctx.input;
     const restored = await this.Sessions.restore(session.id);
-    if (!restored) return { ok: false };
-    const existing = await this.Links.list(restored.identity);
-    if (existing.some((l) => l.provider === external.provider)) return { ok: false };
-    return (await DI.resolve(AccountLinkService)).link(session, external, ctx, reauth);
-  }
-
-  public async unlink(session: SessionHandle, linkId: string, ctx: AuthnContext, reauth?: Credentials): Promise<{ readonly ok: boolean }> {
-    return (await DI.resolve(AccountLinkService)).unlink(session, linkId, ctx, reauth);
+    if (!restored) ctx.refuse('no_session');
+    const links = await this.Links.list(restored.identity);
+    if (links.some((l) => l.provider === external.provider)) ctx.refuse('provider_linked');
   }
 }
 ```

@@ -1,10 +1,10 @@
 import { MemoryNonceStore } from '@spinajs/authn';
-import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnContext, ExternalSubject, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, PasswordCredentialStore, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnContext, ExternalSubject, IdentityRef } from '@spinajs/authn/contracts';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
 import { OidcHttpClient } from '../../src/http/client.js';
 import { OidcProviders } from '../../src/providers.js';
@@ -14,8 +14,6 @@ import { recordingLog } from './recording-log.js';
 import { hooksOf } from './hooks.js';
 import type { OidcAnswer, OidcRequest } from '../../src/login.js';
 import { flowCookieName } from '../../src/flow/cookie.js';
-import { OidcAccountLinks } from '../../src/links.js';
-import type { OidcLinkResult } from '../../src/links.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './fake-idp.js';
 import type { FakeLogin } from './fake-idp.js';
 
@@ -35,52 +33,14 @@ export class RecordingHook extends ActionHook<'authn.login.identified'> {
   }
 }
 
-/** N1's AccountLinkService rules, enough for the link routes: own active fresh session, unique subjects, never the last credential. */
-export class FakeAccountLinks extends OidcAccountLinks {
-  public readonly withPassword = new Set<string>();
-  public readonly calls: string[] = [];
-
-  constructor(
-    protected readonly sessions: SessionIssuer,
-    protected readonly links: IdentityLinkStore,
-    protected readonly maxAgeSeconds = 300,
-  ) {
-    super();
-  }
-
-  protected async holder(session: SessionHandle, ctx: AuthnContext): Promise<IdentityRef | null> {
-    const r = await this.sessions.restore(session.id);
-    if (!r || r.handle.state !== 'active' || ctx.purpose !== 'link' || ctx.session?.id !== session.id) return null;
-    return ctx.now.getTime() - r.facts.authenticatedAt.getTime() <= this.maxAgeSeconds * 1000 ? r.identity : null;
-  }
-
-  async link(session: SessionHandle, external: ExternalSubject, ctx: AuthnContext): Promise<OidcLinkResult> {
-    this.calls.push(`link ${external.provider} ${external.subject}`);
-    const id = await this.holder(session, ctx);
-    if (!id || (await this.links.find(external.provider, external.subject))) return { ok: false };
-    return { ok: true, link: await this.links.link(id, external) };
-  }
-
-  async unlink(session: SessionHandle, linkId: string, ctx: AuthnContext): Promise<{ ok: boolean }> {
-    this.calls.push(`unlink ${linkId}`);
-    const id = await this.holder(session, ctx);
-    if (!id) return { ok: false };
-    const mine = await this.links.list(id);
-    if (!mine.some((l) => l.id === linkId)) return { ok: false };
-    if (mine.length === 1 && !this.withPassword.has(id.id)) return { ok: false };
-    await this.links.unlink(linkId);
-    return { ok: true };
-  }
-}
-
 export interface WorldOptions {
   readonly provider?: Record<string, unknown>;
   readonly linking?: { jit: boolean; byVerifiedEmail: boolean };
   readonly idp?: FakeIdp;
   readonly name?: string;
   readonly throttle?: Record<string, unknown>;
-  /** false: no link service is registered. */
-  readonly linker?: false;
+  /** false: the app registers no IdentityStore. */
+  readonly identityStore?: false;
 }
 
 /** One provider over a fake IdP, with the kit's fake AuthnService (which runs the recording hook through the hooks runner) and in-memory stores. */
@@ -92,7 +52,7 @@ export async function world(o: WorldOptions = {}) {
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const links = new MemoryLinkStore();
   const sessions = new MemorySessionIssuer();
-  const linker = new FakeAccountLinks(sessions, links);
+  const passwords = new MemoryPasswordCredentialStore();
   const app = await oidcApp(
     ENV,
     {
@@ -106,10 +66,10 @@ export async function world(o: WorldOptions = {}) {
     [
       [OidcHttpClient, idp],
       [NonceStore, nonces],
-      [IdentityStore, identities],
+      [IdentityStore, o.identityStore === false ? undefined : identities],
+      [PasswordCredentialStore, passwords],
       [IdentityLinkStore, links],
       [SessionIssuer, sessions],
-      [OidcAccountLinks, o.linker === false ? undefined : linker],
     ],
   );
   const strategy = (await app.resolve(OidcProviders)).strategy(name);
@@ -146,5 +106,5 @@ export async function world(o: WorldOptions = {}) {
     return { begun, query, done, flow: flowOf(begun) };
   }
 
-  return { idp, name, options, nonces, provider, identities, links, strategy, sessions, events, service, hook, linker, login, logged, ctx, request, flowOf, roundTrip };
+  return { idp, name, options, nonces, provider, identities, links, strategy, sessions, events, service, hook, passwords, login, logged, ctx, request, flowOf, roundTrip };
 }

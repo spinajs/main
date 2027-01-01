@@ -9,6 +9,7 @@ import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import type { AuthenticationResult, AuthnLoginIdentifiedInput, Credentials, ExternalSubject, IdentityRef } from '@spinajs/authn';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
+import { refusingHook } from '@spinajs/hooks/testing';
 import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 
 import { encodeFlow } from '../src/flow/cookie.js';
@@ -16,7 +17,6 @@ import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcLogin } from '../src/login.js';
-import { CoreOidcAccountLinks, OidcAccountLinks } from '../src/links.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { createTestApp } from '@spinajs/testing';
@@ -218,9 +218,8 @@ describe('authn-oidc under the core service', function () {
     expect(String(error)).to.contain('no IdentityStore');
   });
 
-  it("links and refuses to unlink the last credential through the core's AccountLinkService", async () => {
-    const c = await open({ jit: false, byVerifiedEmail: false });
-    c.child.register(CoreOidcAccountLinks).as(OidcAccountLinks);
+  /** A link flow of alice for the subject kc-9. */
+  async function linkAs(c: Core) {
     const alice = c.identities.add({ login: 'alice' });
     const session = await c.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
     const login = await c.child.resolve(OidcLogin);
@@ -229,9 +228,21 @@ describe('authn-oidc under the core service', function () {
     expect(begun.status).to.eq(302);
     const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-9' } });
     const done = await login.callback('corp', req(query, { 'spinajs-oidc': begun.cookies[0].Value }));
+    return { alice, done, login, req };
+  }
+
+  it("links and refuses to unlink the last credential through the core's AccountLinkService", async () => {
+    const c = await open({ jit: false, byVerifiedEmail: false });
+    const { alice, done, login, req } = await linkAs(c);
     expect(done.status).to.eq(303);
     expect((await c.links.find('oidc:corp', 'kc-9'))?.identity).to.deep.eq(alice);
     expect((await login.unlink('corp', req())).status).to.eq(403);
     expect(await c.links.find('oidc:corp', 'kc-9')).to.not.eq(null);
+  });
+
+  it('a rule of the app on authn.link refuses the link', async () => {
+    const c = await open({ jit: false, byVerifiedEmail: false }, {}, () => [refusingHook('authn.link', 'app_rule')]);
+    expect((await linkAs(c)).done.status).to.eq(401);
+    expect(await c.links.find('oidc:corp', 'kc-9')).to.eq(null);
   });
 });
