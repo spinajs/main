@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -20,6 +21,7 @@ import type { IGeneratedToken } from '../../src/generation.js';
 import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, NoTokenProfilesPolicy, TokenOwnerResolver, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
+import type { TokenWithOwner } from '../../src/service/index.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
 import { tokenServiceOver } from './services.js';
 import { setPastSchema } from '@spinajs/testing';
@@ -92,6 +94,18 @@ class RacingTokens extends DbTokenService {
       },
       hash: (plaintext) => inner.hash(plaintext),
     };
+  }
+}
+
+/** Names every owner a service account. */
+class ServiceOwnerResolver extends UsersTableTokenOwnerResolver {
+  public override rowIdOf(owner: IdentityRef): Promise<number | null> {
+    return super.rowIdOf({ type: 'user', id: owner.id });
+  }
+
+  public override async tokenByHash(hash: string): Promise<TokenWithOwner | null> {
+    const found = await super.tokenByHash(hash);
+    return found?.owner ? { token: found.token, owner: { type: 'service', id: found.owner.id } } : found;
   }
 }
 
@@ -840,6 +854,17 @@ describe('DbTokenService', function () {
       expect(await validate(u.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
     });
 
+    it('asks the identity store about an owner of type service too, when a resolver names one', async () => {
+      const ref = { type: 'service', id: (await owner()).id };
+      const service = await tokenServiceOver({ identities, owners: new ServiceOwnerResolver() });
+      const t = await service.create(ref, { name: 'ci', kind: 'service', expiresAt: at(DAY) }, ctx());
+      const { plaintext } = t as Ok;
+
+      expect(await service.validate(plaintext, ctx()), 'unknown to the store').to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+      identities.add({ ...ref, login: 'ci' });
+      expect((await service.validate(plaintext, ctx())).ok).to.equal(true);
+    });
+
     it('fails a pinned token once its profile is no longer allowed', async () => {
       const a = await owner();
       profiles.allowed = ['editor'];
@@ -1442,6 +1467,7 @@ describe('DbTokenService', function () {
       DI.unregister(TokenTestIdentityStore);
       DI.uncache(TokenTestIdentityStore);
       DI.uncache(IdentityStore);
+      DI.uncache(IdentityStatusCheck);
       DI.uncache(DbTokenService);
       DI.uncache(TokenService);
       DI.uncache(TokenOwnerResolver);

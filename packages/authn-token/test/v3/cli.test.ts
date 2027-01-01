@@ -7,6 +7,7 @@ import { renderTemplate } from '@spinajs/log';
 import { Configuration } from '@spinajs/configuration';
 import { OrmException } from '@spinajs/orm';
 import { InvalidArgument, InvalidOperation, InvalidOption, ResourceDuplicated, UnexpectedServerError } from '@spinajs/exceptions';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { AuthnEventListener, IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateResult } from '@spinajs/authn/contracts';
@@ -120,6 +121,7 @@ describe('token cli commands', function () {
     DI.unregister(CliTestIdentityStore);
     DI.uncache(CliTestIdentityStore);
     DI.uncache(IdentityStore);
+    DI.uncache(IdentityStatusCheck);
     DI.unregister(CliTestProfiles);
     DI.uncache(CliTestProfiles);
     DI.uncache(TokenProfilePolicy);

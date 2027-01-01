@@ -9,6 +9,7 @@ import { Migration, Orm, OrmMigration } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore } from '@spinajs/authn-testing';
@@ -33,6 +34,7 @@ function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 
 function uncacheTokenServices(): void {
   DI.uncache(IdentityStore);
+  DI.uncache(IdentityStatusCheck);
   DI.uncache(BootSeedIdentityStore);
   DI.uncache(DbTokenService);
   DI.uncache(TokenService);

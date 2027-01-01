@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
+import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthenticationStrategy, IdentityStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
@@ -144,6 +145,7 @@ describe('TokenStrategy', function () {
         DI.unregister(StrategyTestIdentityStore);
         DI.uncache(StrategyTestIdentityStore);
         DI.uncache(IdentityStore);
+        DI.uncache(IdentityStatusCheck);
         DI.uncache(TokenStrategy);
         DI.uncache(DbTokenService);
         DI.uncache(TokenService);
