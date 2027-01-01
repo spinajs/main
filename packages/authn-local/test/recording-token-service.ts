@@ -48,4 +48,24 @@ export class RecordingTokenService extends TokenService {
     this.record('validate', [raw, ctx]);
     return { ok: false, reason: 'invalid_credentials' };
   }
+
+  public async touch(...args: unknown[]): Promise<never> {
+    this.record('touch', args);
+    throw new Error('RecordingTokenService.touch is not expected here');
+  }
+
+  public async revokeById(...args: unknown[]): Promise<never> {
+    this.record('revokeById', args);
+    throw new Error('RecordingTokenService.revokeById is not expected here');
+  }
+
+  public async revokeTenant(...args: unknown[]): Promise<never> {
+    this.record('revokeTenant', args);
+    throw new Error('RecordingTokenService.revokeTenant is not expected here');
+  }
+
+  public async deleteExpired(...args: unknown[]): Promise<never> {
+    this.record('deleteExpired', args);
+    throw new Error('RecordingTokenService.deleteExpired is not expected here');
+  }
 }

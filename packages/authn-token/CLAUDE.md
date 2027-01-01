@@ -47,8 +47,7 @@ From this directory, no server needed (in-memory sqlite):
 
 - **`TokenService` is declared in `authn/src/contracts/token.ts`.** `authn-testing` has a fake, a conformance suite and
   the behaviour cases A14, A15 and A38 for it; `authn-http` has its routes.
-- **`tenancy/src/tokens.ts` finds `revokeTenant` by its name, `users-http` finds `TokenProfilePolicy` by its name.** A
-  rename compiles and breaks them.
+- **`users-http` finds `TokenProfilePolicy` by its name.** A rename compiles and breaks it.
 - **`authn.method` `'token'` is read by `authz-rbac`** to cut roles; a strategy that answers another method is not cut.
 - **`authn-http` reads `authn.token.prefix` and `headerName`** to pick the header, before any strategy runs.
 - **The tenant scope is read by name in five places**: `service/tenant.ts`, `authn-session/src/issuer.ts`,
@@ -57,7 +56,7 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`, `hasMethod`, `fail` in `CreateToken`; in `token-service.ts` the `Auditor` argument and
+`ambientTenant` in `tenant.ts`, `fail` in `CreateToken`; in `token-service.ts` the `Auditor` argument and
 the parse functions; the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
 
 `affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,

@@ -48,6 +48,22 @@ export class RecordingTokenService extends TokenService {
   public validate(): Promise<TokenValidation> {
     throw new Error('not used');
   }
+
+  public touch(): Promise<boolean> {
+    throw new Error('not used');
+  }
+
+  public revokeById(): Promise<boolean> {
+    throw new Error('not used');
+  }
+
+  public revokeTenant(): Promise<number> {
+    throw new Error('not used');
+  }
+
+  public deleteExpired(): Promise<number> {
+    throw new Error('not used');
+  }
 }
 
 let registered = false;

@@ -111,7 +111,7 @@ It never throws for a bad secret and publishes nothing for a `false`.
 
 ### Revoke by id, `revokeById(id, ctx, { actor }?)`
 
-The operator variant behind `authn:token-delete`. It is not part of the `TokenService` contract.
+The operator variant behind `authn:token-delete`.
 
 1. It revokes the unrevoked row with that `Uuid`, whoever owns it, under the same conditional update, then evicts and publishes the token like `revoke`.
 2. It looks the owner up with `TokenOwnerResolver.refOf`. A failing lookup is logged; the revocation stands and the event goes out without an `identity`.
@@ -150,7 +150,7 @@ A revocation made inside your own transaction (on the connection of the token ta
 
 ### Sweep, `deleteExpired(now)`
 
-Housekeeping behind `authn:token-delete-expired`. It is not part of the `TokenService` contract.
+Housekeeping behind `authn:token-delete-expired`.
 
 1. `now` must be a valid `Date`, or it throws `InvalidOperation`.
 2. It selects the ids of rows with `ExpiresAt <= now`, rows without `ExpiresAt` and revoked rows, through the model, so the cutoff is written in the column's format.
@@ -190,7 +190,7 @@ authn: {
 | Audit | `AuthnAudit` (`@spinajs/authn/audit`); `@Autoinject` property `Audit`, delivering to every `AuthnEventListener` | none in this package | `AuthnAuditRecorder` of `@spinajs/audit-authn` | Register a listener with `@Injectable(AuthnEventListener)`. |
 | ORM | `Orm`; `@Autoinject` property `Orm` | `@spinajs/orm` | none | Resolving the service resolves the `Orm`, so a CLI run that builds only this service can query `rbac_access_tokens`. A migration's `data()` can use the service: it runs once the `Orm` has resolved. `up()` cannot. |
 
-`DbTokenService` also has four methods outside the contract that shipped code finds by duck typing: `touch` (used by `TokenStrategy`), `revokeById` (used by `authn:token-delete`), `deleteExpired` (used by `authn:token-delete-expired`) and `revokeTenant` (used by the deletion of a tenant). A replacement that drops them loses the last-use stamp and those two commands, and a deleted tenant's tokens stay live.
+A `TokenService` that does not extend `DbTokenService` implements every method of the contract, also the four that no route calls: `touch` (used by `TokenStrategy`), `revokeById` (used by `authn:token-delete`), `deleteExpired` (used by `authn:token-delete-expired`) and `revokeTenant` (used by the deletion of a tenant). When it binds no token to a tenant, `revokeTenant` rejects, so the deletion of a tenant stops instead of leaving live tokens behind.
 
 ### Token service: custom implementation
 
