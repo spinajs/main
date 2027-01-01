@@ -24,10 +24,12 @@
 
 `update` takes the change as its `change` argument; the hook input names it `opts`.
 
-Two methods run no hook:
+These methods that write run no hook:
 
 - `revokeAllFor`: it follows a security event (a password reset, a ban, an admin action), which must not be stopped.
 - `revokeById`: the operator path of `authn:token-delete`.
+- `revokeTenant`: it follows the deletion of a tenant.
+- `touch` and `deleteExpired`: housekeeping, which changes nothing about what a token may do.
 
 The input and output types are exported from `@spinajs/authn-token`: `TokenCreateInput`, `TokenRevokeInput`, `TokenRotateInput`, `TokenUpdateInput`, `TokenSelfRevokeInput`, `TokenCreateOutput`, `TokenRotateOutput`. Importing the package brings their `HookActions` declaration.
 
