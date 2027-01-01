@@ -177,9 +177,9 @@ describe('authn-oidc action hooks', function () {
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
     const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
     const query = w.idp.authorize(locationOf(begun)!, { claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
-    const done = await login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
+    const done = await login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
     expect(done.statusCode).to.eq(303);
     expect(sync.seen).to.deep.eq([{ identity: alice, provider: STRATEGY, groups: ['eng', 'ops'], sessions: 0 }]);
   });
@@ -188,9 +188,9 @@ describe('authn-oidc action hooks', function () {
   async function callback(w: World, sub: string): Promise<Response> {
     const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
     const query = w.idp.authorize(locationOf(begun)!, { claims: { sub } });
-    return login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
+    return login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
   }
 
   it('the OIDC callback runs authn.session.start: the ceiling a hook sets is the session ActiveRole', async () => {

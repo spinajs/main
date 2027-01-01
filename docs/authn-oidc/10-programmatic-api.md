@@ -7,7 +7,7 @@ The routes are a thin controller over services and classes you can use on their 
 The layers, from the outside in:
 
 1. `OidcController` (not exported) builds an `OidcRequest` from route arguments and returns the response `OidcLogin` gives.
-2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `SessionIssuer` and the identity stores, and takes `AuthnService` and `AccountLinkService` when a request needs them.
+2. `OidcLogin` holds the route logic: `begin()`, `callback()`, `beginLink()`, `unlink()`, `failure()`. It is a service: it injects `OidcProviders`, `AuthnService`, `AccountLinkService`, `SessionIssuer` and `IdentityLinkStore`.
 3. `OidcStrategy` is the `AuthenticationStrategy` the core calls: `accepts()`, `verify()`, `verifyLink()`, `linkingFor()`, `throttleKeys()`.
 4. `OidcProvider` is one configured IdP at run time: `endpoints()`, `begin()`, `complete()`. It owns one `OidcDiscovery` and one `OidcJwks`.
 5. Pure functions do each step: the flow cookie, the authorization URL, the token exchange, the ID token checks, userinfo and the claims mapping.
@@ -50,10 +50,9 @@ export class SsoLogin extends OidcLogin {
 }
 
 // In the controller, with `@Autoinject(OidcLogin) protected Login: OidcLogin`:
-return this.Login.callback('corp', {
+return this.Login.callback('corp', req.query, {
   origin: 'https://app.example.com',
   cookies: req.cookies,
-  query: req.query,
   navigation: req.get('sec-fetch-mode') === 'navigate',
   ctx: { now: new Date(), purpose: 'login', ip: req.storage.ClientIp, userAgent: req.get('user-agent') },
   session: req.storage.AuthnSession?.handle ?? null,
@@ -64,13 +63,13 @@ Register the path that `callbackPath()` answers at the IdP, since it builds the 
 
 `OidcRequest.origin` is the origin of that default. Pass a fixed one (your public origin) or `checkedRequestOrigin(facts, trusted)`, never `Host` as sent. With a fixed one, pass the checked origin of the request as `ownOrigin`: `OidcLogin` warns when a flow starts on another host, whose flow cookie the callback does not get. With `origin: undefined`, `begin`, `beginLink` and `beginReauth` answer `400 { error: { code: 'E_OIDC_ORIGIN' } }` for a provider without `redirectUri`; the callback does not read it.
 
-The route schemas of `OidcController` (the `:provider` pattern, the closed begin and unlink queries, the header caps; see [Route inputs](09-security.md#route-inputs)) are not exported and do not apply to a direct `OidcLogin` call. `OidcLogin` relies on the query its caller has checked; a callback whose `code`, `state`, `iss` or `error` is no string still fails, and `returnTo` is kept only as an app-relative path of at most 1024 characters. Validate the provider name, the query and the headers in your own route.
+The route schemas of `OidcController` (the `:provider` pattern, the closed begin and unlink queries, the header caps; see [Route inputs](09-security.md#route-inputs)) are not exported and do not apply to a direct `OidcLogin` call. `OidcLogin` takes the query as its second argument and relies on the caller to have checked it; a callback whose `code`, `state`, `iss` or `error` is no string still fails, and `returnTo` is kept only as an app-relative path of at most 1024 characters. Validate the provider name, the query and the headers in your own route.
 
 ## Important behaviour
 
 - **The core flow still runs.** `OidcLogin.callback()` calls `AuthnService.authenticate()`, so the strategy must be listed in `authn.strategies`, and throttling, audit, linking and hooks apply.
 - **One `OidcProvider` per provider.** A new instance per request resets the discovery and JWKS caches and their refresh limits.
-- **`OidcLogin` never throws for a client error.** Every failure is a response; unexpected errors go to the `authn-oidc` log with the error class only. An `AuthnService` that cannot be built is thrown by the first callback.
+- **`OidcLogin` never throws for a client error.** Every failure is a response; unexpected errors go to the `authn-oidc` log with the error class only.
 
 ## Best practices
 

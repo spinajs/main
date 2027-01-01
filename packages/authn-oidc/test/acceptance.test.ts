@@ -26,7 +26,7 @@ import { Orm, OrmDriver, QueryContext, modelDriver, OrmMigrationGuard, OrmMigrat
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { PostgresOrmDriver } from '@spinajs/orm-postgres';
-import { AuthenticationStrategy, AuthnService, IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { ExternalSubject, IdentityRef } from '@spinajs/authn/contracts';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
@@ -50,12 +50,13 @@ type DbKind = 'sqlite' | 'postgres';
  * factory's name is 'Function', so unregistering one would take others' factories (the logger's) with it: these are
  * registered once for the whole run instead.
  */
-const current: { idp?: FakeIdp; nonces?: DbNonceStore; links?: DbIdentityLinkStore; sessions?: MemorySessionIssuer; service?: FakeAuthnService } = {};
+const current: { idp?: FakeIdp; identities?: FakeIdentityStore; nonces?: DbNonceStore; links?: DbIdentityLinkStore; sessions?: MemorySessionIssuer; service?: FakeAuthnService } = {};
 let factoriesRegistered = false;
 function registerFactories(): void {
   if (factoriesRegistered) return;
   factoriesRegistered = true;
   DI.register(() => current.idp!).as(OidcHttpClient);
+  DI.register(() => current.identities!).as(IdentityStore);
   DI.register(() => current.nonces!).as(NonceStore);
   DI.register(() => current.links!).as(IdentityLinkStore);
   DI.register(() => current.sessions!).as(SessionIssuer);
@@ -168,6 +169,7 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
       alice = identities.add({ login: 'alice@example.test', email: 'alice@example.test' });
 
       current.idp = idp;
+      current.identities = identities;
       current.nonces = nonces;
       current.links = links;
       current.sessions = sessions;
@@ -440,6 +442,9 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
         const json = await post('/auth/oidc/corp/backchannel-logout', JSON.stringify({ logout_token: 'a.b.c' }), 'application/json');
         expect(json.status).to.eq(400);
         expect(await json.json()).to.deep.eq({ error: 'invalid_request' });
+        const none = await fetch(`${base}/auth/oidc/corp/backchannel-logout`, { method: 'POST' });
+        expect(none.status).to.eq(400);
+        expect(await none.json()).to.deep.eq({ error: 'invalid_request' });
         const odd = await post('/auth/oidc/co%24rp/backchannel-logout', 'logout_token=a.b.c', FORM);
         expect(odd.status).to.eq(400);
         expect(await odd.json()).to.deep.eq({ error: 'invalid_request' });

@@ -30,8 +30,7 @@ From `packages/authn-oidc`, one file or one test:
   carry the `SameSite=Strict` session cookie. For the same reason the flow cookie stays `Lax`.
 - **A failed sign-in, link or re-authentication answers through `failure()`, refused route input included.** A second
   shape tells an attacker which check failed. Test: "fails alike for an unknown provider". Two answers differ: 400
-  `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider or without an
-  `IdentityStore`.
+  `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
 - **`gate()` repeats the linking decision of the core on purpose**: the core applies the global switches, `gate()` adds
   the provider's own. Test: "per-provider linking switches against the core (D5)".
@@ -43,8 +42,8 @@ From `packages/authn-oidc`, one file or one test:
   that the provider has ended. Tests: "mounts no limit under a global floor", "a refusing hook".
 - **`OidcController.ts` keeps its imports for side effects.** The controller scan loads that file only; without them
   the logout extension and the strategies are not registered. Test: `test/controller-scan-hooks.test.ts`.
-- **`AuthnService` and `AccountLinkService` are taken by the request that needs them (`@LazyInject`), not at boot**: an
-  app may lack their stores. Test: "the controller boots and a login starts where the AuthnService cannot be built".
+- **An app whose `AuthnService` cannot be built does not start**: no sign-in works without it. Test: "the
+  controller does not boot where the AuthnService cannot be built".
 
 ## Where a change reaches further
 

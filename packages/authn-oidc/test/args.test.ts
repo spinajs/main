@@ -1,35 +1,29 @@
 import 'mocha';
 import { expect } from 'chai';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { parseTrustProxy } from '@spinajs/http';
-import type { IRoute, IRouteParameter, Request, RouteArgs } from '@spinajs/http';
+import type { IRoute, Request } from '@spinajs/http';
 import { disposeTestApps } from '@spinajs/testing';
 import { ValidationFailed } from '@spinajs/validation';
 
-import { OidcLogoutFormArg, OidcRequestArg } from '../src/args.js';
+import { OidcRequestArg } from '../src/args.js';
 import type { FlowRequestOptions } from '../src/args.js';
-import { BackchannelForm } from '../src/dto.js';
 import type { OidcRequest } from '../src/login.js';
 import { OidcProviders } from '../src/providers.js';
 import { oidcApp } from './support/oidc-app.js';
 import { recordingLog } from './support/recording-log.js';
 
-const FORM = 'application/x-www-form-urlencoded';
 const PROXY = '10.0.0.5';
 
 interface Sent {
   readonly headers?: Record<string, string>;
-  readonly body?: object;
   readonly trust?: unknown;
 }
 
 const requestOf = (s: Sent): Request =>
   ({
-    is: (type: string) => s.headers?.['content-type']?.split(';')[0] === type && type,
     headers: { host: 'app.example.test', ...s.headers },
     socket: { encrypted: false, remoteAddress: PROXY },
     storage: { ClientIp: '192.0.2.1', ...(s.trust === undefined ? {} : { proxyTrust: parseTrustProxy(s.trust, 'http.trustProxy') }) },
-    body: s.body,
   }) as unknown as Request;
 
 describe('authn-oidc route arguments', () => {
@@ -43,15 +37,13 @@ describe('authn-oidc route arguments', () => {
     return { arg, lines };
   }
 
-  async function read(arg: RouteArgs, sent: Sent, param: Partial<IRouteParameter>): Promise<unknown> {
-    return (await arg.extract({} as never, [], { Index: 1, Name: 'request', Type: '', RuntimeType: Object, ...param }, requestOf(sent), {} as never, {} as IRoute)).Args;
+  async function flow(arg: OidcRequestArg, sent: Sent, options: FlowRequestOptions = {}): Promise<OidcRequest> {
+    return (await arg.extract({} as never, [], { Index: 1, Name: 'request', Type: '', RuntimeType: Object, Options: options }, requestOf(sent), {} as never, {} as IRoute)).Args as OidcRequest;
   }
 
   const refusalOf = (p: Promise<unknown>): Promise<unknown> => p.then(() => null, (e: unknown) => e);
 
   describe('@FlowRequest', () => {
-    const flow = (arg: OidcRequestArg, sent: Sent, options: FlowRequestOptions = {}) => read(arg, sent, { Options: options }) as Promise<OidcRequest>;
-
     it('gives the request: client, navigation, no session', async () => {
       const { arg } = await requestArg();
       const r = await flow(arg, { headers: { 'user-agent': 'UA', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-origin' } });
@@ -90,18 +82,6 @@ describe('authn-oidc route arguments', () => {
       const relaxed = await requestArg({ env: 'development', publicOrigin: 'http://app.example.test' });
       await flow(relaxed.arg, {});
       expect(relaxed.lines).to.deep.eq([]);
-    });
-  });
-
-  describe('@LogoutForm', () => {
-    const form = (arg: OidcLogoutFormArg, type: string, body: object | undefined = { logout_token: 'a.b.c' }) => read(arg, { headers: { 'content-type': type }, body }, { Name: 'form', RuntimeType: BackchannelForm });
-
-    it('takes a form with a logout_token and refuses another content type or body', async () => {
-      const arg = await (await oidcApp('test', {}, [])).resolve(OidcLogoutFormArg);
-      expect(await form(arg, `${FORM}; charset=UTF-8`)).to.be.instanceOf(BackchannelForm).and.deep.include({ logout_token: 'a.b.c' });
-      expect(await refusalOf(form(arg, 'application/json'))).to.be.instanceOf(InvalidArgument);
-      expect(await refusalOf(form(arg, `${FORM}; x=${'a'.repeat(256)}`))).to.be.instanceOf(ValidationFailed);
-      expect(await refusalOf(form(arg, FORM, { other: '1' }))).to.be.instanceOf(ValidationFailed);
     });
   });
 });

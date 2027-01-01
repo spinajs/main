@@ -108,11 +108,11 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
       return [k, all.length === 1 ? all[0] : all];
     }));
     const restored = cookies[SESSION_COOKIE] ? await sessions.restore(cookies[SESSION_COOKIE]) : null;
-    const oidcReq = { origin: ORIGIN, cookies, query, navigation: false, ctx: { now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' }, session: restored?.handle ?? null };
+    const oidcReq = { origin: ORIGIN, cookies, navigation: false, ctx: { now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' }, session: restored?.handle ?? null };
     const route = /^\/auth\/oidc\/([^/]+)(\/callback|\/reauth)?$/.exec(url.pathname);
     if (req.method === 'GET' && route) {
-      if (route[2] === '/reauth') return answer(await login.beginReauth(route[1], oidcReq));
-      return answer(route[2] ? await login.callback(route[1], oidcReq) : await login.begin(route[1], oidcReq));
+      if (route[2] === '/reauth') return answer(await login.beginReauth(route[1], query, oidcReq));
+      return answer(route[2] ? await login.callback(route[1], query, oidcReq) : await login.begin(route[1], query, oidcReq));
     }
     if (req.method === 'POST' && url.pathname === '/auth/login') {
       const body = (req.body ?? {}) as { login?: unknown; password?: unknown };
