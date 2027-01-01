@@ -27,21 +27,6 @@ export const AUTHN_HTTP_CONFIGURATION_SCHEMA = {
       pattern: ORIGIN_PATTERN,
       description: "The origin clients put in an HTTP message signature's @target-uri (scheme://host[:port]); never taken from Host. Unset: signed requests get no principal.",
     },
-    csrf: {
-      type: 'object',
-      default: {},
-      description: 'Deprecated aliases of http.csrf.*, removed in the next major.',
-      properties: {
-        // Not `type: 'boolean'`: coerceTypes would turn a null into false and switch the guard off.
-        enabled: { enum: [true, false], default: true, description: 'Deprecated: http.csrf.enabled. false here or there switches the guard off.' },
-        allowedOrigins: { type: 'array', default: [], items: { type: 'string', pattern: ORIGIN_PATTERN }, description: 'Deprecated: http.csrf.allowedOrigins. Both lists count.' },
-        unauthenticatedRoutes: {
-          type: 'array',
-          items: { type: 'string', pattern: '^/' },
-          description: 'Deprecated and ignored: every unsafe request a browser sends is checked now.',
-        },
-      },
-    },
     registration: {
       type: 'object',
       default: {},

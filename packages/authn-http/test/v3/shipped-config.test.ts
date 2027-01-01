@@ -26,6 +26,5 @@ describe('authn-http shipped config', () => {
     expect(configuration.get('authn.http.registration.notifyExisting')).to.eq(true);
     expect(configuration.get('authn.http.admin.basePath')).to.eq('authn/admin/users');
     expect(configuration.get('authn.http.logout.clearSiteData')).to.deep.eq(['cache', 'cookies', 'storage']);
-    expect(configuration.get('authn.http.csrf')).to.deep.eq({ enabled: true, allowedOrigins: [] });
   });
 });
