@@ -63,7 +63,7 @@ The package ships no table and no migration. `DbMfaSecretStore` writes `authn_mf
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | TOTP step | `MfaStep` (one of `Array.ofType(MfaStep)`), singleton; picked by `authn.mfa.steps[].service` | `TotpMfaStep` | none shipped | Keep the class: `TotpService.enabled()` is true only when the listed steps include `TotpMfaStep` itself, not a subclass, so a subclass turns the `@spinajs/authn-http` enrolment routes off. See [Wiring and testing](09-wiring-and-testing.md). |
-| Owner service | `MfaEnrolmentService` (`@spinajs/authn/contracts`), singleton | `TotpService` | none shipped | `@spinajs/authn-http` injects the `MfaEnrolmentService` and serves its routes while `enabled(steps)` is true for the configured MFA policy's steps. |
+| Owner service | `MfaEnrolmentService` (`@spinajs/authn/contracts`), per child container | `TotpService` | none shipped | `@spinajs/authn-http` injects the `MfaEnrolmentService` and serves its routes while `enabled(steps)` is true for the configured MFA policy's steps. |
 | Secret store | `MfaSecretStore`; `DbMfaSecretStore` is `@PerChildInstance()` | none until `import '@spinajs/authn-totp/db'`, then `DbMfaSecretStore` | `MemoryMfaSecretStore` (not registered) | `DI.register(MyStore).as(MfaSecretStore)`; see [Secret store](06-secret-store.md). |
 
 ## Important behaviour

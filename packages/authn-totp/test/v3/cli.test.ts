@@ -3,16 +3,14 @@ import assert from 'node:assert/strict';
 import { META_COMMAND } from '@spinajs/cli';
 import type { ICommand } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { DbAuthnThrottle } from '@spinajs/authn-orm';
-import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
-import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
+import { AuthnEventListener, AuthnService, CLI_ACTOR, IdentityStore, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
+import type { IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
+import { base32Decode, FakeClock, FakeIdentityStore, parseOtpauth, RecordingEventListener, totpFromProvisioning } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import type { TotpMfaStep } from '../../src/step/index.js';
-import { totpStep } from './support/totp-app.js';
+import { TotpMfaStep } from '../../src/step/index.js';
+import { totpApp } from './support/totp-app.js';
 import { TotpService } from '../../src/service/index.js';
 import { MfaReset } from '../../src/cli/index.js';
 import * as pkg from '../../src/index.js';
@@ -22,7 +20,6 @@ import { Generate2FaQrCode } from '../../src/cli/Generate2FaQrCode.js';
 
 const text = (first: unknown, template?: string): string => (typeof first === 'string' ? first : renderTemplate(template ?? '', first as Record<string, unknown>));
 
-
 type Lines = { success: string[]; info: string[]; warn: string[] };
 
 describe('v3 cli: authn:mfa-reset', () => {
@@ -31,15 +28,13 @@ describe('v3 cli: authn:mfa-reset', () => {
   let store: MemoryMfaSecretStore;
   let step: TotpMfaStep;
   let events: RecordingEventListener;
-  let service: TotpService;
+  let app: TestApp;
   let alice: IdentityRef;
 
-  function command(): { cmd: MfaReset; out: Lines } {
+  async function command(): Promise<{ cmd: MfaReset; out: Lines }> {
     const out: Lines = { success: [], info: [], warn: [] };
-    const cmd = new MfaReset();
+    const cmd = await app.resolve(MfaReset);
     Object.defineProperty(cmd, 'Log', { value: { success: (m: unknown, t?: string) => out.success.push(text(m, t)), info: (m: unknown, t?: string) => out.info.push(text(m, t)), warn: (m: unknown, t?: string) => out.warn.push(text(m, t)) } });
-    Object.defineProperty(cmd, 'Identities', { value: identities });
-    Object.defineProperty(cmd, 'Enrolments', { value: service });
     return { cmd, out };
   }
 
@@ -55,12 +50,16 @@ describe('v3 cli: authn:mfa-reset', () => {
     identities = new FakeIdentityStore();
     alice = identities.add({ login: 'alice', email: 'alice@example.com' });
     store = new MemoryMfaSecretStore();
-    step = await totpStep({ store });
     events = new RecordingEventListener();
-    const sessions = new MemorySessionIssuer();
-    const throttle = new FakeBackoffThrottle(throttleParams());
-    const authn = new FakeAuthnService({ strategies: [], throttle, identities, links: new MemoryLinkStore(), linking: { jit: false, byVerifiedEmail: false }, policy: new EnrolledMfaPolicy([step]), steps: [step], sessions, listeners: [events], principals: new RecordingPrincipalFactory() });
-    service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64 });
+    // No SessionIssuer and no AuthnService: a CLI process has neither.
+    app = await totpApp({
+      store,
+      register: (c) => {
+        c.register(() => identities).as(IdentityStore);
+        c.register(() => events).as(AuthnEventListener);
+      },
+    });
+    step = await app.resolve(TotpMfaStep);
   });
 
   afterEach(async () => {
@@ -70,7 +69,7 @@ describe('v3 cli: authn:mfa-reset', () => {
 
   it('resets an enrolled account, prints the success line and records the CLI as actor', async () => {
     const { provisioning, recoveryCodes } = await enrol();
-    const { cmd, out } = command();
+    const { cmd, out } = await command();
     await cmd.execute('alice');
     assert.deepStrictEqual(out.success, ['MFA reset for alice']);
     assert.strictEqual(await step.enrolment(alice), 'none');
@@ -92,20 +91,20 @@ describe('v3 cli: authn:mfa-reset', () => {
 
   it('finds the account by email too', async () => {
     await enrol();
-    const { cmd, out } = command();
+    const { cmd, out } = await command();
     await cmd.execute('alice@example.com');
     assert.deepStrictEqual(out.success, ['MFA reset for alice@example.com']);
   });
 
   it('says so when the account has no MFA', async () => {
-    const { cmd, out } = command();
+    const { cmd, out } = await command();
     await cmd.execute('alice');
     assert.deepStrictEqual([...out.success, ...out.info], ['No MFA enrolment for alice']);
   });
 
   it('an unknown login throws, echoing only the login, and changes nothing', async () => {
     await enrol();
-    const { cmd, out } = command();
+    const { cmd, out } = await command();
     await assert.rejects(cmd.execute('mallory'), (e: Error) => e instanceof InvalidArgument && e.message.includes('mallory') && !e.message.includes(alice.id));
     assert.deepStrictEqual(out, { success: [], info: [], warn: [] });
     assert.strictEqual(await step.enrolment(alice), 'confirmed');
@@ -132,70 +131,29 @@ describe('v3 cli: authn:mfa-reset', () => {
     assert.strictEqual((pkg as Record<string, unknown>).cliContext, undefined);
   });
 
-  describe('under DI', () => {
-    const seen: AuthnEvent[] = [];
+  it('runs without a SessionIssuer and an AuthnService, which the owner methods name when they are missing', async () => {
+    for (const t of [SessionIssuer, AuthnService]) {
+      assert.strictEqual(app.container.hasImplementation<unknown>(t), false, t.name);
+    }
+    const service = await app.resolve(TotpService);
+    await enrol();
+    assert.deepStrictEqual(await service.adminReset(CLI_ACTOR, alice, { now: clock.now(), purpose: 'request' }), { reset: true });
+    await assert.rejects(service.disable({ id: 'any', state: 'active' }, '123456', { now: clock.now(), purpose: 'request' }), /TotpService: no \w+ is registered/);
+  });
 
-    class KitSink extends AuthnEventListener {
-      async on(e: AuthnEvent): Promise<void> {
-        seen.push(e);
+  it('resets through the MfaEnrolmentService that the application registers', async () => {
+    const reset: IdentityRef[] = [];
+    class AppEnrolment extends TotpService {
+      async adminReset(_actor: PrincipalRef, target: IdentityRef): Promise<{ reset: boolean }> {
+        reset.push(target);
+        return { reset: true };
       }
     }
-    class KitIdentities extends FakeIdentityStore {
-      constructor() {
-        super();
-        this.add({ id: alice.id, login: 'alice' });
-      }
-    }
-    class KitTotp extends TotpService {
-      constructor() {
-        super({ step });
-      }
-    }
-    before(async () => {
-      DI.clearCache();
-      // Other files in this run load @spinajs/authn-totp/db, which registers authn-orm's DB defaults; the reset needs none.
-      DI.unregister(DbAuthnThrottle);
-      DI.register(KitSink).as(AuthnEventListener);
-      DI.register(KitIdentities).as(IdentityStore);
-      DI.register(KitTotp).as(MfaEnrolmentService);
-      // DI.clearCache() dropped the schema registered at import; AuthnAudit reads authn.audit when MfaReset resolves.
-      DI.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-      await DI.resolve(Configuration);
-    });
-
-    after(() => {
-      DI.unregister(KitSink);
-      DI.unregister(KitIdentities);
-      DI.unregister(KitTotp);
-      DI.register(DbAuthnThrottle).as(AuthnThrottle);
-      DI.clearCache();
-    });
-
-    it('adminReset needs only the step and the listeners', async () => {
-      for (const t of [SessionIssuer, AuthnService, AuthnThrottle]) {
-        assert.strictEqual(DI.hasImplementation<unknown>(t), false, t.name);
-      }
-      await enrol();
-      seen.length = 0;
-      const svc = new TotpService({ step, listeners: [new KitSink()] });
-      assert.deepStrictEqual(await svc.adminReset(CLI_ACTOR, alice, { now: clock.now(), purpose: 'request' }), { reset: true });
-      assert.deepStrictEqual(
-        seen.map((e) => e.type),
-        ['mfa.disable'],
-      );
-    });
-
-    it('resolves MfaReset with its injected IdentityStore and the registered MfaEnrolmentService and runs it', async () => {
-      await enrol();
-      seen.length = 0;
-      const cmd = await DI.resolve(MfaReset);
-      const out: string[] = [];
-      Object.defineProperty(cmd, 'Log', { value: { success: (m: unknown, t?: string) => out.push(text(m, t)) } });
-      await cmd.execute('alice');
-      assert.deepStrictEqual(out, ['MFA reset for alice']);
-      assert.strictEqual(await step.enrolment(alice), 'none');
-      assert.deepStrictEqual(seen[0]?.actor, CLI_ACTOR);
-    });
+    app.container.register(AppEnrolment).as(MfaEnrolmentService);
+    const { cmd, out } = await command();
+    await cmd.execute('alice');
+    assert.deepStrictEqual(reset, [alice]);
+    assert.deepStrictEqual(out.success, ['MFA reset for alice']);
   });
 });
 

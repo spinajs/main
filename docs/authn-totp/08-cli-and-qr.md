@@ -57,7 +57,7 @@ npx spinajs authn:mfa-qr "JBSW Y3DP EHPK 3PXP" --label jane.doe@acme.example --o
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Account lookup | `IdentityStore` of `@spinajs/authn` | the registered store (`@spinajs/users`) | | Register another `IdentityStore`. |
-| Reset | `MfaEnrolmentService`, singleton | `TotpService` | | Register another `MfaEnrolmentService`: the command and the admin route use the same one. `TotpService.adminReset` uses only `TotpMfaStep` and `AuthnAudit`. |
+| Reset | `MfaEnrolmentService`, per child container | `TotpService` | | Register another `MfaEnrolmentService`: the command and the admin route use the same one. `TotpService.adminReset` uses only `TotpMfaStep` and `AuthnAudit`. |
 
 ## Important behaviour
 

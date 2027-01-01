@@ -1,6 +1,6 @@
 # Wiring and testing
 
-`TotpMfaStep` and `TotpService` get every dependency injected. A test registers its own store, without a database, and sets the key and the TOTP options in its configuration. `TotpService` also takes its dependencies through its constructor.
+`TotpMfaStep` and `TotpService` get every dependency injected. A test registers its own store, without a database, and sets the key and the TOTP options in its configuration.
 
 ## How it works
 
@@ -13,35 +13,33 @@
 | Options | `authn.mfa.totp` | the schema fills the defaults |
 | Identities | the registered `IdentityStore` (optional injection) | the `otpauth://` label is `id.id` instead of the email or name |
 
-### `TotpService(deps?: TotpServiceDeps)`
+### `TotpService`
 
-1. DI builds the service with no arguments (`@Injectable(MfaEnrolmentService)`). The container that builds it injects `AuthnAudit`, every registered `MfaStep`, `Hooks`, and, as optional injections, `SessionIssuer`, `AuthnService` and `AuthnThrottle`.
-2. A dependency given in `deps` wins over the injected one. Each method uses only what it needs, so `adminReset` runs with the step and `AuthnAudit` alone; a call that needs a missing dependency throws.
+Each method uses only what it needs, so `adminReset` runs with the step and `AuthnAudit` alone, as in the CLI.
 
-| Dependency | From `deps` | Injected when left out | When missing |
-| --- | --- | --- | --- |
-| `step` | `TotpMfaStep` | the first `TotpMfaStep` among the injected `MfaStep`s | `InvalidOperation`: `TotpService: no TotpMfaStep is registered` |
-| `steps` | `MfaStep[]` | every registered `MfaStep` | `[]` |
-| `sessions` | `SessionIssuer` | the registered `SessionIssuer` (optional) | `InvalidOperation` |
-| `authn` | `AuthnService` | the registered `AuthnService` (optional) | `InvalidOperation` |
-| `throttle` | `AuthnThrottle` | the registered `AuthnThrottle` (optional) | `InvalidOperation` |
-| `listeners` | `AuthnEventListener[]`, delivered through `AuthnAudit.over(listeners)` | `AuthnAudit`, over every registered `AuthnEventListener` | |
-| `maxAgeSeconds` | `number` | `authn.freshAuth.maxAgeSeconds` | |
-| `hooks` | `Hooks` | the registered `Hooks` | no [action hook](10-action-hooks.md) runs |
+| Dependency | From | When missing |
+| --- | --- | --- |
+| TOTP step | the first `TotpMfaStep` among the registered `MfaStep`s | each owner method and `adminReset` throw `InvalidOperation`: `TotpService: no TotpMfaStep is registered` |
+| Steps | every registered `MfaStep`; "the identity is enrolled in no MFA step" checks against them, see [Enrolment](02-enrolment.md) | |
+| Sessions | the registered `SessionIssuer` (optional injection) | the owner methods throw `InvalidOperation` |
+| Re-authentication | the registered `AuthnService` (optional injection) | a call with `reauth` on a stale session throws `InvalidOperation` |
+| Throttle | the registered `AuthnThrottle` (optional injection) | `confirm` and `disable` throw `InvalidOperation` |
+| Audit | `AuthnAudit`, over every registered `AuthnEventListener` | |
+| Age of a fresh login | `authn.freshAuth.maxAgeSeconds` | the schema fills the default |
+| Hooks | the registered `Hooks`, see [Action hooks](10-action-hooks.md) | |
 
-3. `steps` is what "the identity is enrolled in no MFA step" checks against; see [Enrolment](02-enrolment.md).
-4. `enabled(steps)`, the `MfaEnrolmentService` check, is true when `authn.mfa.encryptionKey.secret` is set and `steps` holds a step whose class is `TotpMfaStep` itself, not a subclass. `deps` does not change it.
+`enabled(steps)`, the `MfaEnrolmentService` check, is true when `authn.mfa.encryptionKey.secret` is set and `steps` holds a step whose class is `TotpMfaStep` itself, not a subclass.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | TOTP step | `MfaStep`, singleton | `TotpMfaStep` | | Register the services it injects. |
-| Owner service | `MfaEnrolmentService`, singleton | `TotpService`, built by DI with no `deps` | | Construct `new TotpService(deps)` in tests or for per-container steps. |
+| Owner service | `MfaEnrolmentService`, per child container | `TotpService` | | Register the services it injects. |
 
 ## Important behaviour
 
-- The singleton `TotpService` is built and injected in the container that owns its registration, the root after the package import. An app that registers MFA steps per child container passes `steps` (and `step`) itself.
+- Each child container gets a `TotpService` of its own, built with the services that container resolves.
 - `@spinajs/authn-http` injects the `MfaEnrolmentService` as optional and serves its routes while `enabled(steps)` is true for the steps of the configured MFA policy. A subclass of `TotpMfaStep` listed in `authn.mfa.steps` turns them off (404).
 - Both keep their injected services, and `TotpMfaStep` its key ring, for their lifetime. A test that swaps a registration after that needs a new app.
 - `@spinajs/authn-testing` has the helpers the package's own tests use: `totp(secret, at, options)` computes a code, `parseOtpauth(uri)` reads the secret and options of a URI, and `FakeClock` controls `Date.now()`.
@@ -49,8 +47,7 @@
 ## Best practices
 
 - Give each test an app of its own with `createTestApp` of `@spinajs/testing` and dispose it, so no test sees the store of another one.
-- Pass `maxAgeSeconds` to `TotpService` in tests that check fresh auth, instead of changing the config.
-- `new TotpService(deps)` gets no `@Autoinject` properties: pass every dependency the calls under test need, `listeners` included, or the call throws `InvalidOperation`.
+- To test fresh auth, set `authn.freshAuth.maxAgeSeconds` in the configuration of the test app.
 
 ## Examples
 

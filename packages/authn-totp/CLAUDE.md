@@ -15,8 +15,8 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 - `entry.test.ts` and `cli-orm-boot.test.ts` start processes over the built `lib/`: build this package first.
 - `totp-step.test.ts` freezes the time with `FakeClock`. A code is valid for its time step only, and confirming spends
   that step: tick the clock before you verify again.
-- `totpStep()` of `test/v3/support/totp-app.ts` gives the real step of a child app over the store and options of a test;
-  `disposeTestApps()` ends it. A `TotpService` built with `new` and a deps object gets no injected property.
+- `totpApp()` of `test/v3/support/totp-app.ts` boots a child app over the store and options of a test; resolve
+  `TotpMfaStep` and `TotpService` from it. `disposeTestApps()` ends it.
 
 ## Invariants
 
@@ -54,7 +54,4 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 ## Old patterns
 
 They break the rules of `using-di` and "Use what the framework has". Do not copy or extend them:
-`TotpServiceDeps` and the `deps.x ?? this.X ?? missing()` getters, the `let result` around
-`refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
-
-Only `TotpService` is documented for use with `new`.
+the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
