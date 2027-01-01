@@ -23,8 +23,7 @@ const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as 
 
 /**
  * Bearer and x-api-key tokens through the whole http stack: AuthnMiddleware, TokenStrategy over DbTokenService, then a
- * route behind the Authenticated policy (LEDGER token-policy-e2e 1 to 4, token-middleware 1, 8, 9, 12, 14, 15,
- * token-controller 2 and 5, token-controller-roles 15). The @Access half of token-policy-e2e is authz-http's.
+ * route behind the Authenticated policy. The @Access half is authz-http's.
  */
 export function tokenEndToEndSuite(): void {
   let h: Harness;
@@ -71,7 +70,7 @@ export function tokenEndToEndSuite(): void {
   };
   const tokenUses = (outcome: 'success' | 'failure') => h.events!.all().filter((e) => e.type === 'token.use' && e.outcome === outcome);
 
-  describe('a token reaches a route behind Authenticated (token-policy-e2e 1, 2, 3, 4)', () => {
+  describe('a token reaches a route behind Authenticated', () => {
     it('a bearer token reaches it and authenticates its owner with the token roles as ceiling, no-store, no session (e2e 1, middleware 1)', async () => {
       const u = await user(['user', 'admin']);
       const t = await mint(u.ref, { roles: ['user'] });
@@ -126,7 +125,7 @@ export function tokenEndToEndSuite(): void {
     });
   });
 
-  describe('the middleware around a token (token-middleware 8, 9, 12, 14, 15)', () => {
+  describe('the middleware around a token', () => {
     it('an active session ignores a bearer header: the session owner answers and the token is never used (middleware 8)', async () => {
       const alice = await user();
       const bob = await user();
@@ -217,7 +216,7 @@ export function tokenEndToEndSuite(): void {
     expect(named).to.include(uuid);
   });
 
-  describe('IDOR on the token routes (token-controller 2, 5)', () => {
+  describe('IDOR on the token routes', () => {
     it('a stranger token is neither listed nor revoked, and a foreign uuid answers exactly like an unknown one', async () => {
       const alice = await user();
       const bob = await user();
