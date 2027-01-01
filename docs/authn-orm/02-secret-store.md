@@ -40,8 +40,8 @@ The hash protects a random secret, which nobody can guess. It protects a 6-digit
 
 1. The identity and purpose are checked as in issue; a bad one throws `InvalidArgument`. A `raw` that is not a non-empty string of at most 1024 characters resolves `false` with no query.
 2. The store cannot tell whether `raw` was random or chosen, so one query selects unused rows whose `secret_hash` is either of the two hashes of `raw`, with that `identity` and `purpose`.
-3. It keeps only a row whose `identity` and `purpose` equal the input exactly in Node. No row, or an `expires_at` already past, resolves `false`.
-4. `AuthnSecret.update({ used_at: now })` runs where `id` matches, `used_at IS NULL` and `expires_at > now`. It resolves `true` only when that statement changed one row.
+3. It keeps only a row whose `identity` and `purpose` equal the input exactly in Node. No row resolves `false`.
+4. `AuthnSecret.update({ used_at: now })` runs where `id` matches, `used_at IS NULL` and `expires_at > now`. It resolves `true` only when that statement changed one row, so the database decides expiry and single use.
 
 ### Purge, `purge(now?)`
 
@@ -82,7 +82,7 @@ Index `authn_secret_owner` covers `(identity, purpose)`.
 | --- | --- | --- | --- | --- |
 | Secret store | `SecretStore`, per child container; also registered as `DbSecretStore` | `DbSecretStore` | `MemorySecretStore` (`@spinajs/authn-testing`) | Register your class under `SecretStore` after this package is imported: a single resolve takes the last registration. Subclass `DbSecretStore` to keep the storage. |
 
-`DbSecretStore` has the public `issue`, `redeem` and `purge`. Its protected `liveInNode(expiresAt, nowMs)` is marked `@internal`: an early exit before the claim, which decides in SQL.
+`DbSecretStore` has the public `issue`, `redeem` and `purge`.
 
 ### Secret store: custom implementation
 

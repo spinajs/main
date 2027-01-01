@@ -7,7 +7,6 @@ import { Orm, UniqueViolation, everyNthCall } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 import { _check_arg, _finite, _gt, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
 import { sha256, taggedHash } from '@spinajs/util/crypto';
-import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
 import { AuthnSecret } from '../models/AuthnSecret.js';
@@ -72,14 +71,14 @@ export class DbSecretStore extends SecretStore {
     await this.purgeNowAndThen(nowMs);
 
     const rows = await AuthnSecret.query()
-      .columns(['id', 'identity', 'purpose', 'expires_at'])
+      .columns(['id', 'identity', 'purpose'])
       .whereIn('secret_hash', [sha256(raw), valueHash(key, purpose, raw)])
       .where('identity', key)
       .where('purpose', purpose)
       .whereNull('used_at');
     // MySQL and MSSQL default collations ignore case: the binding to identity and purpose is checked exactly here.
     const row = rows.find((r) => r.identity === key && r.purpose === purpose);
-    if (!row || !this.liveInNode(row.expires_at, nowMs)) return false;
+    if (!row) return false;
 
     const now = instant(nowMs);
     const { RowsAffected } = await AuthnSecret.update({ used_at: now }).where('id', row.id).whereNull('used_at').where('expires_at', '>', now);
@@ -97,12 +96,6 @@ export class DbSecretStore extends SecretStore {
     const ids = (await AuthnSecret.query().columns(['id']).where(done).orderBy('id').take(PURGE_BATCH)).map((r) => r.id);
     if (ids.length === 0) return 0;
     return (await AuthnSecret.destroy().whereIn('id', ids).where(done)).RowsAffected;
-  }
-
-  /** @internal An early exit only: the claim's SQL guard decides. */
-  protected liveInNode(expiresAt: DateTime | null | undefined, nowMs: number): boolean {
-    const ms = expiresAt ? expiresAt.toMillis() : NaN;
-    return !Number.isFinite(ms) || ms > nowMs;
   }
 
   private async purgeNowAndThen(nowMs: number): Promise<void> {
