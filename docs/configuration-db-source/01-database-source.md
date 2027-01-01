@@ -148,6 +148,7 @@ export function labelOf(configuration: Configuration, path: string, row?: DbConf
 
 - **An edit the application has not read yet** is labelled `panel` too. A row that is not watched waits for a restart or `Configuration.load()`.
 - **An edit back to the default value** is labelled `default`.
+- **A `json` row above a listed path** is ignored as a whole when a file sets that path, and `labelOf()` does not see it: it looks for the path itself and for sections above it. With `fileWins: ['mail.smtp.host']`, a page that edits a row `mail.smtp` also has to treat it as `locked` when a file sets `mail.smtp.host`.
 
 ## Rows of a branch
 

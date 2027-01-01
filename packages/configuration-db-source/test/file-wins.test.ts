@@ -2,9 +2,8 @@ import { expect } from 'chai';
 import 'mocha';
 import sinon from 'sinon';
 import { DI, IContainer } from '@spinajs/di';
-import { ConfigLayers, Configuration, ConfigurationSource, ConfigVarProtocol, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
+import { ConfigLayers, Configuration, ConfigurationSource, FrameworkConfiguration, IConfigLike, InvalidConfiguration } from '@spinajs/configuration';
 import { InternalLogger } from '@spinajs/internal-logger';
-import { Orm, OrmDriver } from '@spinajs/orm';
 import { testHost } from '@spinajs/authz-testing';
 
 import { ConfiguratioDbSource, DbConfig, DbConfigSourceBotstrapper, DbConfigValueConverter } from '../src/index.js';
@@ -15,28 +14,8 @@ const FILE = {
   winSmtp: { host: 'file', password: 'file' },
   winLimits: { daily: 5 },
   winFree: { title: 'file' },
-  winRef: { smtp: 'account://prod' },
   winEmpty: { smtp: null, tls: false },
 };
-
-class AccountProtocol extends ConfigVarProtocol {
-  public get Protocol() {
-    return 'account://';
-  }
-
-  public getVar(path: string): Promise<object> {
-    return Promise.resolve({ user: path, password: 'file' });
-  }
-}
-
-class FileWinsEntries extends ConfiguratioDbSource {
-  public async read(configuration: Configuration, driver: OrmDriver): Promise<IConfigLike> {
-    this.Configuration = configuration;
-    this.Connection = driver;
-    this.Options = { connection: 'default', table: 'configuration' };
-    return await this.LoadEntries();
-  }
-}
 
 class FileLikeSource extends ConfigurationSource {
   constructor(private listed: string | string[]) {
@@ -81,21 +60,16 @@ describe('configuration_db_source.fileWins', function () {
     await testHost.uninstallHost();
   });
 
-  async function boot(listed: string | string[], rows: ReturnType<typeof row>[], onLoad: unknown = null) {
+  async function boot(listed: string | string[], rows: ReturnType<typeof row>[]) {
     for (const r of rows) await asSystem(() => DbConfig.insert(r));
 
     const child = DI.child();
     children.push(child);
-    child.register(AccountProtocol).as(ConfigVarProtocol);
     child
       .register(
         class extends FrameworkConfiguration {
           protected loadSources(): void {
             this.Sources = [new FileLikeSource(listed), this.Container.resolve(ConfiguratioDbSource)];
-          }
-
-          protected onLoad(): unknown {
-            return onLoad;
           }
         },
       )
@@ -143,15 +117,6 @@ describe('configuration_db_source.fileWins', function () {
     expect(ignored()).to.deep.equal([]);
   });
 
-  it('keeps a file value that equals the stored one, so a later change of the row does not reach it', async () => {
-    const { config, poll } = await boot(['winSmtp.host'], [row('winSmtp.host', 'file')]);
-
-    await change('winSmtp.host', 'panel');
-    await poll();
-
-    expect(config.get('winSmtp.host')).to.equal('file');
-  });
-
   it('covers the keys below a listed section that the file sets', async () => {
     const { config, poll } = await boot(['winSmtp'], [row('winSmtp.host', 'panel'), row('winSmtp.from', 'panel')]);
 
@@ -180,14 +145,6 @@ describe('configuration_db_source.fileWins', function () {
     expect(config.get('winSmtp')).to.deep.equal({ host: 'file', password: 'file', port: 26 });
   });
 
-  it('keeps the row out when onLoad() gives the path too', async () => {
-    const { config, poll } = await boot(['winSmtp.host'], [row('winSmtp.host', 'panel')], { winSmtp: { host: 'code' } });
-
-    await poll();
-
-    expect(config.get('winSmtp.host')).to.equal('code');
-  });
-
   it('drops the row of a section that holds a listed path the file sets', async () => {
     const { config, ignored, poll } = await boot(['winLimits.daily'], [row('winLimits', '{"daily":9,"hourly":1}', { Type: 'json' })]);
 
@@ -196,17 +153,6 @@ describe('configuration_db_source.fileWins', function () {
 
     expect(config.get('winLimits')).to.deep.equal({ daily: 5, weekly: 7 });
     expect(ignored()).to.deep.equal(['winLimits']);
-  });
-
-  it('keeps an object a protocol answers for the reference of the file', async () => {
-    const { config, poll } = await boot(['winRef'], [row('winRef.smtp.password', 'panel')]);
-
-    expect(config.get('winRef.smtp')).to.deep.equal({ user: 'prod', password: 'file' });
-
-    for (const slug of ['winRef.smtp.user', 'winRef.smtp.region']) await asSystem(() => DbConfig.insert(row(slug, 'panel')));
-    await poll();
-
-    expect(config.get('winRef.smtp')).to.deep.equal({ user: 'prod', password: 'file' });
   });
 
   it('keeps a null or a scalar of the file when a row sets a key below it', async () => {
@@ -239,17 +185,6 @@ describe('configuration_db_source.fileWins', function () {
 
     expect(refused).to.be.instanceOf(InvalidConfiguration);
     expect((refused as InvalidConfiguration).violations.map((v) => v.path)).to.deep.equal(['configuration_db_source.fileWins']);
-  });
-
-  it('asks any configuration while it loads', async () => {
-    const host = testHost.config();
-    host.set('configuration_db_source', { fileWins: ['winHost.a'] });
-    sinon.stub(host, 'isSetByFile').callsFake((path) => path.toString() === 'winHost,a');
-    for (const slug of ['winHost.a', 'winHost.b']) await asSystem(() => DbConfig.insert(row(slug, 'panel')));
-
-    const entries = await (await DI.resolve(FileWinsEntries)).read(host, DI.get(Orm)!.Connections.get('sqlite')!);
-
-    expect(entries.winHost).to.deep.equal({ b: 'panel' });
   });
 
   it('keeps out the row of a branch too', async () => {

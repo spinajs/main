@@ -250,7 +250,7 @@ export async function settingRow(path: string) {
 
 - Merge rules for every source, `onLoad()` and `merge()`: objects merge deeply, scalars from the later source win. Arrays follow the rules under [Arrays](#arrays).
 - `JsFileSource` and `JsonFileSource` both have `Order` `1`. Within one [layer](#arrays), the JSON value of a key wins over the JS value, even when the JS file is an environment file: `config/http.json` beats `config/http.prod.js`. An app JS file wins over a package JSON file.
-- A module loaded from a file holds only the keys of the file. The file is logged at trace level (`Trying to load file ...`), not stored.
+- A module loaded from a file holds only the keys of the file. Its origin is logged at trace level (`Trying to load file ...`), not stored in the tree.
 - After boot, `set()`, `merge()`, `mergeSource()` and `load()` validate the modules they change. A refused change throws `InvalidConfiguration` and is not applied.
 - `merge(path, value)` writes nothing when `path` holds no object yet. Use `set()` for a new key.
 - The `system` section is not wrapped in a proxy: a `ConfigVar` anywhere under `system` is returned as the `ConfigVar` object, and so is one stored as an element of an array.
