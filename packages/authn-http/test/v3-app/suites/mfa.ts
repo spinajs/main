@@ -84,11 +84,19 @@ export function mfaSuite(): void {
     expect((await c.get('/auth')).body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
   });
 
-  it('a code that is not a string, empty or over 1024 characters fails without reaching the step', async () => {
+  it('an answer of a security key with an RSA key, about 1300 characters, reaches the step', async () => {
     const u = await seedUser();
     const c = await pending(u);
     const calls = step.verifyCalls.length;
-    for (const code of [undefined, '', 42, ['1'], 'x'.repeat(1025)]) {
+    await c.post('/auth/mfa/verify', { code: JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } }) });
+    expect(step.verifyCalls.length).to.eq(calls + 1);
+  });
+
+  it('a code that is not a string, empty or over 65536 characters fails without reaching the step', async () => {
+    const u = await seedUser();
+    const c = await pending(u);
+    const calls = step.verifyCalls.length;
+    for (const code of [undefined, '', 42, ['1'], 'x'.repeat(65537)]) {
       const res = await c.post('/auth/mfa/verify', { code });
       expect(res.status, JSON.stringify(code)).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);

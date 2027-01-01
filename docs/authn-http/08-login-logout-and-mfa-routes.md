@@ -22,7 +22,7 @@ Key login (`POST /auth/keys/login`) answers the same way, through the same `comp
 
 1. `POST /auth/mfa/verify` or `POST /auth/mfa/recovery` reaches `AuthnMfaController.complete()` with the pending session cookie.
 2. No session: 401 `unauthenticated`. An active session: 403 `mfa_not_pending`.
-3. `code` is read from the body (at most 1024 characters). A missing or malformed `code`, or any other key: 401 login failure body.
+3. `code` is read from the body: at most 65536 characters for `/mfa/verify`, which fits the JSON answer of a security key, and 1024 for `/mfa/recovery`. A missing or malformed `code`, or any other key: 401 login failure body.
 4. The step: for `/mfa/recovery`, `recovery`. For `/mfa/verify`, `step` from the body when it is one of the pending steps, else the first pending step. The pending steps are those stored with the session, or, for a session without stored steps, the ones the MFA policy (`authn.mfa.policy.service`) requires, without [the factor of the login](../authn/04-mfa-policy-and-steps.md#the-factor-of-the-login). No step: 401 login failure body.
 5. `AuthnService.completeMfa(handle, step, code, ctx)` runs with purpose `'login'`, counted in the `mfa` throttle.
 6. Failure: 401 login failure body, plus `Retry-After` when throttled; the session stays pending. Success: the session is elevated to `aal2` under a **new id**, keeping its data; **200** with the principal summary (extension kind `mfa`) and the new session cookie.
