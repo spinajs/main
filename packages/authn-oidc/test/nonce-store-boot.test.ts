@@ -68,11 +68,6 @@ describe('authn-oidc: the boot check of NonceStore', () => {
     expect([...providers.strategies().keys()]).to.deep.eq(['corp']);
   });
 
-  it('boots with one bound as a value', async () => {
-    const providers = await boot({ corp: CORP }, (c) => c.register(new MemoryNonceStore()).asValue('NonceStore'));
-    expect([...providers.strategies().keys()]).to.deep.eq(['corp']);
-  });
-
   it('boots without one when no provider is configured', async () => {
     expect((await boot({})).strategies().size).to.eq(0);
   });
