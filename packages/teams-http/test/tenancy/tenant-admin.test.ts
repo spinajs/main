@@ -151,7 +151,7 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect((await as(acmeMember).get('/tenants/acme')).status).to.eq(200);
   });
 
-  it('lists at most 100 tenants a page, from the id after', async () => {
+  it('lists at most 100 tenants a page, from the id after, and links the next page', async () => {
     const prefix = uniq('page');
     const op = as(operator);
     for (let i = 0; i < 101; i++) {
@@ -162,8 +162,12 @@ describe('the tenant admin routes of tenancy-http', function () {
     expect(page.status).to.eq(200);
     expect(ids(page.body)).to.have.length(100);
     expect(ids(page.body)[0]).to.eq(`${prefix}-000`);
+    expect(page.headers.link).to.eq(`</tenants?after=${prefix}-099&limit=100>; rel="next"`);
     expect(ids((await op.get(`/tenants?after=${prefix}`)).body)).to.have.length(50);
     expect(ids((await op.get(`/tenants?after=${prefix}-098&limit=1`)).body)).to.deep.eq([`${prefix}-099`]);
+    const last = await op.get(`/tenants?after=${prefix}-098&limit=100`);
+    expect(ids(last.body)).to.include(`${prefix}-100`);
+    expect(last.headers.link).to.eq(undefined);
   });
 
   it('refuses a limit of the tenant list that is not a whole number from 1 to 100', async () => {
