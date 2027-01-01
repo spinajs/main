@@ -203,4 +203,16 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
     }
     return !readable(s.Expiration) || s.Expiration <= DateTime.now();
   }
+
+  /** Whether `touch` would move the expiry of `s` by `thresholdMs` or more, or back at all; it writes nothing. */
+  public renewalMoves(s: ISession, thresholdMs: number): boolean {
+    const next = this.Expiration.renew(s);
+    const current = s.Expiration;
+    if (!next || !current) {
+      return next !== current;
+    }
+    const delta = next.toMillis() - current.toMillis();
+    // An expiry that moves back (a lowered maxLifetime) or turns unreadable (delta NaN) is due at once, so the session is seen to expire.
+    return !(delta >= 0 && delta < thresholdMs);
+  }
 }

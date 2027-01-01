@@ -111,6 +111,8 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
      * an aal2 session and the issuer never stores one without its TTL.
      */
     isExpired(s: ISession): boolean;
+    /** Whether `touch` would move the expiry of `s` by `thresholdMs` or more, or back at all; it writes nothing. */
+    renewalMoves(s: ISession, thresholdMs: number): boolean;
 }
 
 // values

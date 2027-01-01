@@ -39,7 +39,7 @@ No live service is needed.
 - **Only an absent `Expiration` of an active session means "never".** Anything unreadable, `Creation` included, has
   passed. Hand a store the epoch, not an invalid `DateTime`, which it may write as "none". Judge with `isExpired()`.
 - **`SlidingCappedExpiration.initial()` is capped as `renew()` is**, because `elevate` keeps the old `Creation`.
-  `renew()` has no side effects: the issuer calls it only to see whether the expiry would move.
+  `renew()` has no side effects: `renewalMoves()` calls it only to see whether the expiry would move.
 - **Data keys under `authn:` belong to the issuer.** `set` refuses them, and `Subject`, `State`, `Impersonator` too.
 - **`'*'` never goes into `ISession.Tenant`**, and there is no dependency on `@spinajs/tenancy`: the scope is read by
   name from the shared store. Pinned by `tenant-binding.test.ts` and `revoke-tenant.test.ts`.
