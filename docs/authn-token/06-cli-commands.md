@@ -18,7 +18,7 @@ The commands write log lines only when `@spinajs/log` is loaded. `@spinajs/users
 3. `--roles` is split on commas, trimmed, and empty entries dropped. A `--roles` that names no role is refused by the service (`invalid_scope`).
 4. It calls `TokenService.create({ type: 'user', id: ownerUuid }, …)`.
 5. On success it writes three lines to **standard output**: the token id and expiry, a warning that the token will not be shown again, and the plaintext. The logger gets only the token id and owner.
-6. A refusal logs `Token not created: <code>`. A thrown error logs its message only when it is one the service throws itself (`InvalidArgument`, `InvalidOption`, `InvalidOperation`, `UnexpectedServerError`); any other error, such as a database error, is reported by class name and code, because its message can quote the new hash.
+6. A refusal logs `Token not created: <reason>`. A thrown error logs its message only when it is one the service throws itself (`InvalidArgument`, `InvalidOption`, `InvalidOperation`, `UnexpectedServerError`); any other error, such as a database error, is reported by class name and code, because its message can quote the new hash.
 
 ### `authn:token-delete <uuid>`
 

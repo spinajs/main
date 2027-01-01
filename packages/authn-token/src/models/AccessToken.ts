@@ -33,7 +33,9 @@ export class AccessTokenScopes implements QueryScope {
   public dueForDeletion<B extends IWhereBuilder<AccessToken> & AccessTokenScopes>(this: B, now: Date): B {
     return this.where(function () {
       this.where('ExpiresAt', '<=', now)
-        .orWhere({ ExpiresAt: null })
+        .orWhere(function () {
+          this.whereNull('ExpiresAt');
+        })
         .orWhere(function () {
           this.whereNotNull('RevokedAt');
         });
