@@ -10,9 +10,9 @@ import { AuthnEventListener, AuthnListenerFailed, IdentityStore, RoleSource, Tok
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import type { AuthnContext, AuthnEvent, IdentityRef, IdentityStatus, Principal, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, RecordingEventListener, kitHooks } from '@spinajs/authn-testing';
-import { ActionHook } from '@spinajs/hooks';
+import type { ActionHook } from '@spinajs/hooks';
+import { RecordingActionHook, mutatingHook } from '@spinajs/hooks/testing';
 import { MessageBus } from '@spinajs/message-bus';
-import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { DateTime } from 'luxon';
 
 import { AccessTokenGenerationProvider } from '../../src/generation.js';
@@ -406,44 +406,33 @@ describe('DbTokenService', function () {
     });
 
     describe('the profile check and the hooks on authn.token.create', () => {
-      /** Records the profiles it is asked about, and replaces them with `pin` when that is set. */
-      class SeenProfiles extends ActionHook<'authn.token.create'> {
-        readonly actions: readonly ActionPattern[] = ['authn.token.create'];
-        readonly seen: unknown[] = [];
-        pin: string | undefined;
-        before(c: BeforeContext<'authn.token.create'>): void {
-          const { opts } = c.input;
-          this.seen.push(opts.profile);
-          if (this.pin !== undefined && opts.kind !== 'agent') c.input.opts = { ...opts, profile: this.pin };
-        }
-      }
-
       const withHooks = async (...hooks: ActionHook[]) => tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([sink]), hooks: await kitHooks(hooks) });
 
       it('answers a refused profile invalid_scope, audits nothing, and no hook sees it', async () => {
         const a = await owner();
         profiles.allowed = ['editor'];
-        const seen = new SeenProfiles();
-        tokens = await withHooks(seen);
+        const recorder = new RecordingActionHook(['authn.token.create']);
+        tokens = await withHooks(recorder);
         sink.clear();
 
         await refused(a, { name: 'x', kind: 'pat', profile: 'admin', expiresAt: at(DAY) }, 'invalid_scope');
         expect(sink.all()).to.deep.equal([]);
-        expect(seen.seen).to.deep.equal([]);
+        expect(recorder.calls).to.deep.equal([]);
 
         await pat(a, { profile: 'editor' });
-        expect(seen.seen).to.deep.equal(['editor']);
+        const before = recorder.calls.filter((c) => c.phase === 'before');
+        expect(before).to.have.length(1);
+        expect(before[0].input).to.have.nested.property('opts.profile', 'editor');
       });
 
       it('refuses a profile a hook added or changed, also one the policy allows', async () => {
         const a = await owner();
         profiles.allowed = ['editor', 'viewer'];
-        const hook = new SeenProfiles();
-        hook.pin = 'editor';
-        tokens = await withHooks(hook);
+        const request = { name: 'x', kind: 'pat', expiresAt: at(DAY) };
+        tokens = await withHooks(mutatingHook('authn.token.create', { opts: { ...request, profile: 'editor' } }));
 
-        await refused(a, { name: 'x', kind: 'pat', expiresAt: at(DAY) }, 'invalid_scope');
-        await refused(a, { name: 'x', kind: 'pat', profile: 'viewer', expiresAt: at(DAY) }, 'invalid_scope');
+        await refused(a, request, 'invalid_scope');
+        await refused(a, { ...request, profile: 'viewer' }, 'invalid_scope');
       });
 
       it('a policy that throws fails the create closed', async () => {
