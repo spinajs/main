@@ -24,7 +24,8 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 - **`register` checks key, proof, hooks, duplicate, in that order**, and builds the record before the hooks run. A
   hook must not change what is stored, and only a holder of the key may learn that it exists.
 - **An instant the database cannot give back becomes an invalid `Date`, never a missing one**: a missing `revoked_at`
-  makes a revoked key valid. A new nullable datetime needs its own flag in `withInstantsSet` (`orm-store.ts`).
+  makes a revoked key valid. A `scope` it cannot read ends the key too: without a scope a key has no limits. A new
+  nullable datetime or JSON column needs its own flag in `withValueFlags` (`orm-store.ts`).
 - **`OrmKeyStore.get` compares the `kid` again after the query**, because MySQL ignores case by default.
 - **Announce a change through `store.afterCommit`.** Published inside a caller's transaction, other caches read the old
   row again (`key-revoke-after-commit.test.ts`). A store with transactions must override `afterCommit`.
@@ -47,7 +48,7 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Where a change reaches further
 
 - **Signed and stored formats, which clients or rows already hold:** `challengeSigningInput`, `assertionIssuer`,
-  `signatureBase`, `thumbprint`, `encodeCeiling`, and `principalKey` in `created_by`. After a change to the key of `claimOnce`, a
+  `signatureBase`, `thumbprint`, the JSON of `jwk` and `scope`, and `principalKey` in `created_by`. After a change to the key of `claimOnce`, a
   request that was accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in
   `authn_secret`.
 - **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
