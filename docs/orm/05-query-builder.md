@@ -98,6 +98,7 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 | --- | --- |
 | `order(column, direction?)` | Appends `ORDER BY column direction`. `direction` defaults to `ASC`. |
 | `order(sort \| sorts[])` | Appends `ISort` entries. An entry with no `column` is dropped; a column already sorted on is not repeated. |
+| `order({ column, order, wrapper })` | Sorts by the wrapped column: `wrapper` is the token behind a [`Wrapper`](28-filtering.md) helper, eg. `NumberWrapper`, `TextWrapper` or `DateWrapper`. `order({ column: 'Value', wrapper: NumberWrapper })` sorts numbers stored as text by their value; text that is no number counts as `NULL` or as `0`, depending on the database (see [Filtering](28-filtering.md)), so it can come before the largest number. The column is validated as usual, and may be a relation column. |
 | `order('Customer.Name', SortOrder.ASC)` | Sorts by a column of a to-one relation, which is populated as a join. A to-many relation throws `InvalidArgument`. |
 | `orderBy(column)` / `orderByDescending(column)` | `order(column, ASC)` / `order(column, DESC)`. |
 | `orderable(...aliases)` | Declares aliases of raw selects as sortable. |

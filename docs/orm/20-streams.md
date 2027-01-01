@@ -39,7 +39,7 @@ On a driver without a cursor, inside a transaction and under session settings, `
 
 - an `order()` on the query. Without one, `stream()` throws `StreamNotSupported`;
 - a model with a primary key, which is appended to the order as the tie-breaker;
-- no `take()`, `skip()`, `distinct()`, `groupBy()`, aggregate column or order by a relation column;
+- no `take()`, `skip()`, `distinct()`, `groupBy()`, aggregate column, order by a relation column or sort through a `wrapper`;
 - NOT NULL order columns. The check reads the table description before the first page and throws `InvalidArgument` for a nullable column, because the dialects do not agree on where NULLs sort (first ascending on sqlite and mysql, last on postgres) and a walk would fail only when it reached them.
 
 Rows inserted or changed while the stream runs may or may not appear, depending on where they sort. A row present for the whole stream appears exactly once. Every page of one stream runs on the same connection, also where the connection has [read replicas](24-read-replicas.md): the stream picks it once, before the first page.

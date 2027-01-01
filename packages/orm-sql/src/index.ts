@@ -14,6 +14,7 @@ import { SqlClockQueryBuilder } from './clock.js';
 
 export * from './compilers.js';
 export * from './builders.js';
+export * from './column-sql.js';
 export * from './statements.js';
 export * from './literals.js';
 export * from './views.js';
