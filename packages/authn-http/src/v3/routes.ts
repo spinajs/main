@@ -47,7 +47,7 @@ export async function completeLogin(container: IContainer, sessions: SessionIssu
     await stampClient(sessions, result.pending, client);
     const pending = await sessions.restore(result.pending.id);
     if (!pending) return authnFailureResponse(undefined, cleared);
-    const body = await pendingAnswer(container, config.get<string>('authn.mfa.policy.service'), pending.identity, result.steps);
+    const body = await pendingAnswer(container, config.get<string>('authn.mfa.policy.service'), pending.identity, secondSteps(pending, result.steps));
     return new Ok(body, { Coockies: [authnSessionCookie(config, result.pending)], Headers: [NO_STORE] });
   }
   // A strategy that takes these credentials but issues no session cannot log anyone in here.
@@ -106,17 +106,20 @@ export async function answerFor(container: IContainer, kind: AnswerKind, princip
   return body;
 }
 
+/** `steps` without the factor `session` signed in with, which is no second factor for it (AuthnService refuses it). */
+export const secondSteps = (session: Session, steps: Iterable<string>): string[] => [...steps].filter((name) => name !== session.facts.method);
+
 /**
- * The steps a pending session waits for; for one issued with no steps the MFA policy `policyService`
+ * The steps a pending session waits for, its own login factor left out; for one issued with no steps the MFA policy `policyService`
  * (authn.mfa.policy.service) is asked as completeMfa asks it. A policy refusal over the stored enrolments gives no step:
  * MFA verify then answers its usual failure, whoami an empty list.
  */
 export async function pendingSteps(container: IContainer, session: Session, policyService: string): Promise<string[]> {
   const stored = session.pendingSteps;
-  if (stored) return [...stored];
+  if (stored) return secondSteps(session, stored);
   const policy = await mfaPolicyOf(container, policyService);
   try {
-    return [...(await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy }))];
+    return secondSteps(session, await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy }));
   } catch (err) {
     if (mfaEnrolmentRefusal(err)) return [];
     throw err;

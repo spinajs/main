@@ -164,6 +164,7 @@ export class MemorySessionIssuer extends SessionIssuer {
       ...(change.assurance === 'aal2' ? { assurance: 'aal2' as const } : {}),
       ...(change.mfa ? { mfa: [...change.mfa] } : {}),
       ...(change.authenticatedAt ? { authenticatedAt: change.authenticatedAt } : {}),
+      ...(change.mfaAt ? { mfaAt: change.mfaAt } : {}),
     };
     this.rows.delete(key);
     return this.place(row);

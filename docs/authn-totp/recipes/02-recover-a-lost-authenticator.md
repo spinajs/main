@@ -72,7 +72,7 @@ export async function replaceLostAuthenticator(session: SessionHandle, recoveryC
 }
 ```
 
-Over HTTP: `POST /user/mfa/disable` with `{ "code": "..." }`, then `POST /user/mfa`.
+Over HTTP: `POST /user/mfa/disable` with `{ "code": "..." }`, then `POST /user/mfa`. A user who is enrolled in another step too, such as a security key, confirms with it before the second call when the last second factor is older than `authn.freshAuth.maxAgeSeconds` (403 `fresh_mfa_required`).
 
 3. Confirm the new phone with `TotpService.confirm` (`POST /user/mfa/confirm`), as in [Enrolment](../02-enrolment.md#confirm-an-enrolment-and-show-the-recovery-codes). The confirmation returns a new set of recovery codes; nothing of the old set is left.
 
@@ -95,7 +95,7 @@ Detail: [Recovery codes](../04-recovery-codes.md), [Disable and admin reset](../
 
 ## Variations
 
-- **Keep the old phone's enrolment, only refill the codes.** A user who still has the app but used up codes calls `TotpService.regenerateRecoveryCodes(session, ctx, reauth?)` (`POST /user/mfa/recovery-codes`). It voids the old set and returns the new one once.
+- **Keep the old phone's enrolment, only refill the codes.** A user who still has the app but used up codes calls `TotpService.regenerateRecoveryCodes(session, ctx, reauth?)` (`POST /user/mfa/recovery-codes`, after a step-up with a code). It voids the old set and returns the new one once.
 - **Alert on every recovery sign-in.** Subclass `DbMfaSecretStore` and log or notify in `redeemRecoveryCode`, as in [Secret store](../06-secret-store.md#secret-store-custom-implementation).
 - **Refuse self-service changes for some users.** The `authn.mfa.disable` and `authn.mfa.adminReset` action hooks can stop a disable or a reset; see [Action hooks](../10-action-hooks.md).
 - **Make the new enrolment mandatory.** With `authn.mfa.policy.force: true`, a user without an enrolment is asked to enrol at the next password login; see [Enrolment](../02-enrolment.md#forced-enrolment-at-first-login).

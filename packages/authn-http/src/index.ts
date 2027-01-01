@@ -8,7 +8,7 @@ export { AuthnMiddleware } from './middleware/authn.js';
 export { KeyPrincipalResolver, TokenPrincipalResolver } from './resolvers/credential.js';
 export { SessionPrincipalResolver } from './resolvers/session.js';
 export { Authenticated, NoSession } from './policies/v3/principal.js';
-export { FreshAuth, assertFreshAuth } from './policies/v3/fresh-auth.js';
+export { FreshAuth, FreshMfa, assertFreshAuth } from './policies/v3/fresh-auth.js';
 export { AuthnLogoutExtension } from './v3/logout-extension.js';
 export { RegistrationMailHook } from './v3/registration-mail-hook.js';
 export { MfaSatisfied } from './policies/v3/mfa.js';

@@ -43,7 +43,7 @@ sequenceDiagram
 | 200 | `{ "Token": <token entry>, "Plaintext": string }` |
 | 400 | `invalid_name`, `invalid_expiry`, `invalid_kind`, `invalid_roles`, `invalid_profile`, `invalid_scope`, `invalid_field` (any other key) |
 | 401 | login failure body (wrong or throttled `reauthPassword`) |
-| 403 | `fresh_auth_required`, `session_required`, `impersonating` |
+| 403 | `fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating` |
 
 | Field | Rule |
 | --- | --- |
@@ -64,7 +64,7 @@ Replaces the secret of a live token of the caller and keeps its id, name, roles 
 | 200 | `{ "Token": <token entry>, "Plaintext": string }`; the new plaintext is shown here once |
 | 400 | `invalid_grace`, `invalid_field` (any other key) |
 | 401 | login failure body (wrong or throttled `reauthPassword`) |
-| 403 | `fresh_auth_required`, `session_required`, `impersonating` |
+| 403 | `fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating` |
 | 404 | `token_not_found` for any id that is not a live token of the caller |
 
 `graceSeconds` is a whole number from 0 to 604800 (seven days) and defaults to 0. Rotating a token a deployment already uses: rotate with a grace, roll the new secret out, and let the old one lapse.

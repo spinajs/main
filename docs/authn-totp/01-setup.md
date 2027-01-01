@@ -13,7 +13,7 @@ An app turns TOTP on in three steps:
 What happens on first use:
 
 1. Importing the root entry registers `TotpMfaStep` as an `MfaStep` and `TotpService` as the `MfaEnrolmentService` of `@spinajs/authn/contracts`. Nothing is read yet.
-2. The first call on `TotpMfaStep` resolves its dependencies once and keeps them: the `MfaSecretStore`, the key ring built by `mfaKeyRingFrom(authn.mfa.encryptionKey)`, the options of `authn.mfa.totp` and the optional `IdentityStore`.
+2. The first call on `TotpMfaStep` resolves its dependencies once and keeps them: the `MfaSecretStore`, the `CipherKeyRing` built from `authn.mfa.encryptionKey`, the options of `authn.mfa.totp` and the optional `IdentityStore`.
 3. It fails with `InvalidOperation` when no `MfaSecretStore` is registered (the message names `@spinajs/authn-totp/db`), and with `InvalidOption` when `authn.mfa.encryptionKey.secret` is not set. An `authn.mfa.totp` value out of range fails the boot with `InvalidConfiguration`.
 
 `@spinajs/authn` checks the key earlier: `TotpMfaStep` declares `storesSecrets: true`, so outside development and test a missing `authn.mfa.encryptionKey` fails boot; in development and test it only warns. See [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md).

@@ -21,7 +21,7 @@ A working login also needs an `IdentityStore` and a `PasswordCredentialStore` (`
 | [Password policy](03-password-policy.md) | `LocalPasswordPolicy`: length bounds, a JSON schema rule, the identifier similarity rule, the public policy, and the password generator |
 | [Password blocklist](04-password-blocklist.md) | `PasswordBlocklist`: a named hook that refuses known-bad passwords; `HibpPasswordBlocklist`, the breached-password check on by default outside development and test |
 | [Change and set](05-change-and-set.md) | `PasswordService.change()` with the old password, and `set()` without it |
-| [Reset and invite](06-reset-and-invite.md) | `requestReset()`, `redeemReset()` and `invite()`: single-use secrets mailed at once, the same answer for every account |
+| [Reset and invite](06-reset-and-invite.md) | `requestReset()`, `redeemReset()` and `invite()`: single-use secrets mailed at once, the same answer for every account; `inviteLink()`: the invitation as a link for an administrator to pass on |
 | [Password mailer](07-password-mailer.md) | `PasswordMailer`: the hook that sends reset and invite mails |
 | [Password expiry](08-password-expiry.md) | `PasswordService.expire()`, the `!expired` marker, and `PasswordExpirationJob` |
 | [Password age source](09-password-age-source.md) | `PasswordAgeSource`: the hook that tells the expiry job which passwords are old |
