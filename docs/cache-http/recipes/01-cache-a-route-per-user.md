@@ -136,8 +136,8 @@ Details: [The key](../README.md#the-key), [What is stored](../README.md#what-is-
 - **Forgetting `Cache-Control` with authn-http.** Without the action's own header, every signed-in reply is `no-store`,
   nothing is stored and the logger `cache` warns once. `@Middleware(CacheControl, ...)` does not help: it keeps a
   `Cache-Control` already set.
-- **Other headers are lost on a hit.** A header like `X-Total-Count` that the action sets is not stored. Put the count
-  into the body, or do not cache the route.
+- **Other headers are lost on a hit.** A header like `X-Total-Count` that the action sets is not stored, so do not cache
+  a route whose clients read it. A [list reply](../../http/10-responses.md#list-replies) keeps its `Link`.
 - **Checks inside the action are stored with the reply.** Rows filtered by the caller's access, or an
   `if (await authz.can(...))` branch, stay in the stored reply until `ttl` ends. Keep `ttl` as short as the delay you
   accept, or leave such a route uncached.

@@ -34,6 +34,8 @@ Every format applies `options.Headers` and `options.Coockies` (see [Cookies](20-
 | Class | Status | Template | Mapped exceptions (thrown → this response) | Notes |
 | --- | --- | --- | --- | --- |
 | `Ok` | 200 | `ok.pug` | | |
+| `PagedOk` | 200 | `ok.pug` | | Extends `Ok`: `new PagedOk(rows, page, options?)`. The rows as an array, the paging data in headers. See [List replies](#list-replies). |
+| `CursorOk` | 200 | `ok.pug` | | Extends `Ok`: `new CursorOk(rows, cursor, options?)`. The same for a cursor-paged list. |
 | `Created` | 201 | `created.pug` | | |
 | `NoContent` | 204 | `noContent.pug` | | Pass `null`: `new NoContent(null)`. |
 | `BadRequestResponse` | 400 | `badRequest.pug` | `InvalidArgument`, `BadRequest`, `JsonValidationFailed` | |
@@ -185,7 +187,76 @@ export class CatalogController extends BaseController {
 }
 ```
 
+## List replies
+
+A list route answers its rows as a plain JSON array and its paging data in response headers. Return `PagedOk` for a list paged by offset or page number, `CursorOk` for one paged by a cursor. Both answer 200, and the page is always asked for in the query, never with a `Range` header.
+
+| Header | `PagedOk` | `CursorOk` |
+| --- | --- | --- |
+| `X-Total-Count` | `total`: the rows the list matches before paging | only when `total` is given |
+| `Content-Range` | `items <first>-<last>/<total>`, counted from 0, such as `items 50-99/1234`. A page without rows, past the end or of an empty list: `items */1234`, `items */0` | not sent |
+| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing on the last page |
+| `Vary` | `Accept` joins the fields already there | the same |
+
+```ts sample
+import { BaseController, BasePath, CursorOk, Get, offsetLinks, Paged, PagedOk, Query } from '@spinajs/http';
+
+interface OrderRow { id: number; status: string }
+
+const ORDERS: OrderRow[] = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, status: 'open' }));
+
+@BasePath('orders')
+export class OrdersController extends BaseController {
+  /** GET /orders?offset=50&limit=50 */
+  @Get('/')
+  @Paged()
+  public list(@Query({ type: 'integer', minimum: 0 }) offset = 0, @Query({ type: 'integer', minimum: 1, maximum: 100 }) limit = 50): PagedOk<OrderRow[]> {
+    return new PagedOk(ORDERS.slice(offset, offset + limit), { total: ORDERS.length, offset, limit, links: offsetLinks() });
+  }
+
+  /** GET /orders/feed?after=50 */
+  @Get('feed')
+  @Paged({ by: 'cursor' })
+  public feed(@Query({ type: 'integer', minimum: 0 }) after = 0): CursorOk<OrderRow[]> {
+    const rows = ORDERS.filter((o) => o.id > after).slice(0, 50);
+    const lastId = rows.at(-1)?.id;
+    return new CursorOk(rows, { next: lastId !== undefined && lastId < ORDERS.length ? String(lastId) : null });
+  }
+}
+```
+
+```http
+GET /orders?offset=50&limit=50
+
+HTTP/1.1 200 OK
+X-Total-Count: 120
+Content-Range: items 50-99/120
+Link: </orders?offset=0&limit=50>; rel="first", </orders?offset=0&limit=50>; rel="prev", </orders?offset=100&limit=50>; rel="next", </orders?offset=100&limit=50>; rel="last"
+Vary: Accept
+```
+
+`links` says which query parameters address a page:
+
+| `links` | Query it writes | For a route that reads |
+| --- | --- | --- |
+| `offsetLinks(offset = 'offset', limit = 'limit')` | `offset=50&limit=50` | an offset and a limit |
+| `pageIndexLinks(page = 'page', size = 'pageSize', firstPage = 1)` | `page=2&pageSize=50` | a page number; pass `0` as `firstPage` when pages count from 0 |
+| `jsonPageLinks(param = 'pagination')` | `pagination={"limit":50,"page":1}`, URL-encoded | the `PaginationDTO` of `@spinajs/orm-http` |
+| an `IPageLinks` of your own | what its `query(offset, limit)` returns | anything else |
+
+`CursorOk` writes the cursor into the parameter `after`. Pass `param` for another name, such as `cursor`, the name in `CursorQuery`.
+
+- **Link targets.** A link is the path and query of the request with the page changed: `</orders?...>`. It has no host, so no `Host` or `X-Forwarded-*` value reaches it, and a client resolves it against the URL it called. Behind a proxy that strips a path prefix, the link lacks that prefix.
+- **Credentials stay out of links.** Proxies log response headers, so a query key that contains `token`, `secret`, `password`, `signature`, `apikey` or `api_key`, in any case, is left out. A filter named like that, such as `tokenId`, is left out too, and a client that follows the link gets rows that filter no longer limits: give it another name. Only query keys are checked. The path is repeated as it is, so keep secrets out of the path of a list route.
+- **`Link` of `@Deprecated`.** The deprecation link and the page links go out together.
+- **Own `Vary` and `Link`.** The reply sets both, so a `Vary` or `Link` in its `IResponseOptions.Headers` is lost. Add `Vary` fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.
+- **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
+- **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
+- **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
+
 ## Paginated replies
+
+**Deprecated for new routes that no generated client pages through: use [list replies](#list-replies).** The generated client pages through the types below only; it does not read the headers of a list reply. The types stay supported.
 
 `@spinajs/http` exports four type-only shapes for list routes. They exist for the compiler, not for the runtime: a route that returns `Page<T>` or `CursorPage<T>` gets a `pagination` field in `app.manifest.json`, which the generated client reads.
 
@@ -237,7 +308,7 @@ import type { Page as HttpPage } from '@spinajs/http';
 import type { Page } from '@spinajs/orm-http';
 ```
 
-**Adopting it on an existing route.** Turning an array reply into `{ items, total }` changes the reply, and `manifest:diff` reports it as breaking. Within 4.x, add a paginated sibling route instead, and keep the old one. A new route uses `Page<T>` from the start. A route that sends its total in an `X-Total-Count` header, as `users-http`'s admin user list does, moves the total into the body by adopting `Page<T>`: the generated client returns only the body, so a header total never reaches it.
+**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, `manifest:diff` reports it, and the generated client no longer pages through the route.
 
 ## Configuration
 
