@@ -35,7 +35,7 @@ export class PasskeyStrategy extends AuthenticationStrategy {
 
   async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     const p = passkeyCredentials(c);
-    const verified = p && (await this.Ceremonies.verifyAssertion('login', p.challengeId, p.assertion, ctx.now));
+    const verified = p && (await this.Ceremonies.verifyAssertion(p.challengeId, p.assertion, ctx.now));
     if (!verified) return { ok: false, reason: 'invalid_credentials' };
     return { ok: true, identity: verified.identity, method: 'webauthn', ...(verified.userVerified ? { assurance: 'aal2', mfaAt: ctx.now } : { assurance: 'aal1' }) };
   }

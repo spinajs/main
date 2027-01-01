@@ -48,7 +48,7 @@ async function load(): Promise<WebAuthnModule> {
 
 /** Fresh stores and services per case: each one holds the stores, the config and the AuthnAudit it was built with. */
 function uncache(w: WebAuthnModule): void {
-  const types: readonly (abstract new (...args: never[]) => unknown)[] = [w.MemoryWebAuthnCredentialStore, w.MemoryWebAuthnChallengeStore, w.MemoryWebAuthnRecoveryCodeStore, w.WebAuthnCredentialStore, w.WebAuthnChallengeStore, w.WebAuthnRecoveryCodeStore, w.WebAuthnPasskeyService, w.PasskeyStrategy, w.WebAuthnMfaStep, PasskeyService];
+  const types: readonly (abstract new (...args: never[]) => unknown)[] = [w.MemoryWebAuthnCredentialStore, w.MemoryWebAuthnChallengeStore, w.MemoryWebAuthnRecoveryCodeStore, w.WebAuthnCredentialStore, w.WebAuthnChallengeStore, w.WebAuthnRecoveryCodeStore, w.WebAuthnCeremonyService, w.WebAuthnPasskeyService, w.PasskeyStrategy, w.WebAuthnMfaStep, PasskeyService];
   for (const type of types) uncacheType(type);
 }
 

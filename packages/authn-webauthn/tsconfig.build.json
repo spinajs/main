@@ -33,9 +33,6 @@
       "path": "../orm/tsconfig.build.json"
     },
     {
-      "path": "../principal/tsconfig.build.json"
-    },
-    {
       "path": "../util/tsconfig.build.json"
     }
   ]

@@ -1,12 +1,11 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { encodeB64url } from '@spinajs/util/crypto';
 import { isPlainObject } from '@spinajs/util';
 
 import { isCredentialIdText } from './store/checks.js';
 
-/** The WebAuthn user handle of an identity: the UTF-8 bytes of its id, as base64url. */
-export const userHandleOf = (id: IdentityRef): string => encodeB64url(id.id);
+/** The WebAuthn user handle of an identity: the UTF-8 bytes of its id. */
+export const userHandleOf = (id: IdentityRef) => new TextEncoder().encode(id.id);
 
 /** A browser response with the members every ceremony needs; anything else is no response at all. */
 function credentialJson(v: unknown): (Record<string, unknown> & { id: string; response: Record<string, unknown> }) | null {
