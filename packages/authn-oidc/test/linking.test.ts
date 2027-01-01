@@ -122,13 +122,6 @@ describe('authn-oidc linking (A19)', () => {
     });
   });
 
-  it('answers 404 on the link routes when the app has no IdentityStore', async () => {
-    const w = await world({ identityStore: false });
-    const alice = w.identities.add({ login: 'alice@example.test' });
-    expect((await w.login.beginLink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
-    expect((await w.login.unlink('corp', { ...w.request(), session: await sessionOf(w, alice) })).status).to.eq(404);
-  });
-
   describe('browser navigation (SameSite=Strict session cookie)', () => {
     it('a link callback that arrives without the session cookie hops once same-site, consuming nothing', async () => {
       const w = await world();

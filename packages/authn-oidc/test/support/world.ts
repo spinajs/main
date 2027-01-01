@@ -39,8 +39,6 @@ export interface WorldOptions {
   readonly idp?: FakeIdp;
   readonly name?: string;
   readonly throttle?: Record<string, unknown>;
-  /** false: the app registers no IdentityStore. */
-  readonly identityStore?: false;
 }
 
 /** One provider over a fake IdP, with the kit's fake AuthnService (which runs the recording hook through the hooks runner) and in-memory stores. */
@@ -66,7 +64,7 @@ export async function world(o: WorldOptions = {}) {
     [
       [OidcHttpClient, idp],
       [NonceStore, nonces],
-      [IdentityStore, o.identityStore === false ? undefined : identities],
+      [IdentityStore, identities],
       [PasswordCredentialStore, passwords],
       [IdentityLinkStore, links],
       [SessionIssuer, sessions],

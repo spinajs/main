@@ -6,7 +6,7 @@ A signed-in user adds or removes a sign-in provider on their own account. Linkin
 
 ### Start, `POST /auth/oidc/:provider/link`
 
-1. `OidcLogin.beginLink()` answers 404 for an unknown provider, or when the app has no `IdentityStore`, which `AccountLinkService` needs.
+1. `OidcLogin.beginLink()` answers 404 for an unknown provider.
 2. It needs the active session that `authn-http` restored (`req.storage.AuthnSession`). No session, or a pending one, gets the [failure answer](01-login-flow.md#answers).
 3. A `Sec-Fetch-Site` header other than `same-origin` or `none` gets the failure answer. `authn-http`'s CSRF origin guard has already checked the `POST`, because it carries the session cookie.
 4. `OidcProvider.begin()` builds a flow in `link` mode. It holds `sessionBindingOf(session.id)`, a SHA-256 of the raw session id under its own label, never the session store's key. A link flow keeps no `returnTo`.
@@ -23,7 +23,7 @@ A signed-in user adds or removes a sign-in provider on their own account. Linkin
 
 ### Remove, `DELETE /auth/oidc/:provider/link`
 
-1. `OidcLogin.unlink()` answers 404 for an unknown provider, or without an `IdentityStore`.
+1. `OidcLogin.unlink()` answers 404 for an unknown provider.
 2. No active session that `SessionIssuer.restore()` still finds: 401 with the `E_AUTH_FAILED` body.
 3. It lists the identity's links of `oidc:<name>`, narrowed by the optional `?subject=`.
 4. None: 404. More than one: 409 `{ "error": { "code": "E_LINK_REFUSED" } }`; name one with `?subject=`.
@@ -55,7 +55,7 @@ sequenceDiagram
 | Route | Code | When |
 | --- | --- | --- |
 | `POST …/link` | 302 | The flow started. |
-| `POST …/link` | 404 | Unknown provider, or no `IdentityStore`. |
+| `POST …/link` | 404 | Unknown provider. |
 | `POST …/link`, `DELETE …/link` | 401, or 303 to `redirects.failure` for a browser | A `:provider` outside `^[A-Za-z0-9_-]{1,64}$`, or a header over its cap. A well-formed but unknown name is the `404` row. |
 | `POST …/link` | 401, or 303 to `redirects.failure` for a browser | No active session, a cross-site `Sec-Fetch-Site`, or the provider is unreachable. |
 | callback | 200 page or 303 | Linked, or the one-time `bounce` page. |
@@ -63,7 +63,7 @@ sequenceDiagram
 | `DELETE …/link` | 204 | Unlinked. |
 | `DELETE …/link` | 401 | No active session. |
 | `DELETE …/link` | 401, or 303 to `redirects.failure` for a browser | Invalid query: a key other than `subject`, or a `subject` that is empty or over 255 characters. See [Route inputs](09-security.md#route-inputs). |
-| `DELETE …/link` | 404 | Unknown provider, no `IdentityStore`, or no matching link. |
+| `DELETE …/link` | 404 | Unknown provider, or no matching link. |
 | `DELETE …/link` | 409 | Several subjects of the provider and no `?subject=`. |
 | `DELETE …/link` | 403 | The core refused, for example the last usable credential. |
 
@@ -81,7 +81,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | Link rules | `AccountLinkService` (`@spinajs/authn`), `@PerChildInstance()` | `AccountLinkService` | none | Not meant to be replaced: add a rule with a hook on `authn.link` or `authn.unlink`, as below. |
 | Link store | `IdentityLinkStore` | `DbIdentityLinkStore` | your store | See [Identity links](../authn-orm/03-identity-links.md). |
-| Identities | `IdentityStore`, optional for the controller | `UserIdentityStore` (`@spinajs/users`) | your store | The link routes answer 404 without one. |
+| Identities | `IdentityStore` | `UserIdentityStore` (`@spinajs/users`) | your store | `AccountLinkService` needs one; without it the app does not start. |
 
 ### A rule of your own
 

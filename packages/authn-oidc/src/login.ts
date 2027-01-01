@@ -4,7 +4,7 @@ import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { escapeHtml } from '@spinajs/util';
 import { AccountLinkService } from '@spinajs/authn';
-import { AUTHN_FAILURE_BODY, AuthnService, IdentityLinkStore, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AUTHN_FAILURE_BODY, AuthnService, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
 import { stampClient } from '@spinajs/authn-http';
 import { sessionCookie } from '@spinajs/authn-session';
@@ -89,15 +89,11 @@ export class OidcLogin {
   @Autoinject(IdentityLinkStore)
   protected Links: IdentityLinkStore;
 
-  /** The link routes answer 404 without it. */
-  @Autoinject(IdentityStore, { optional: true })
-  protected Identities: IdentityStore | undefined;
-
   @Autoinject(AuthnService)
   protected Service: AuthnService;
 
-  @LazyInject(AccountLinkService)
-  protected Linker: AccountLinkService | Promise<AccountLinkService>;
+  @Autoinject(AccountLinkService)
+  protected Linker: AccountLinkService;
 
   public async begin(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
@@ -194,7 +190,7 @@ export class OidcLogin {
    */
   public async beginLink(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
-    if (!strategy || !this.Identities) return NOT_FOUND;
+    if (!strategy) return NOT_FOUND;
     const session = req.session;
     if (!session || session.state !== 'active') return this.failure(req);
     if (req.fetchSite !== undefined && req.fetchSite !== 'same-origin' && req.fetchSite !== 'none') return this.failure(req);
@@ -233,7 +229,7 @@ export class OidcLogin {
     const ctx: AuthnContext = { ...req.ctx, purpose: 'link', session };
     try {
       const external = await strategy.verifyLink(credentials, sessionBindingOf(session.id), ctx);
-      const linked = await (await this.Linker).link(session, external, ctx);
+      const linked = await this.Linker.link(session, external, ctx);
       if (!linked.ok) return this.failure(req);
     } catch (err) {
       this.Log.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: linking with ${strategy} failed: ${errorName}');
@@ -264,7 +260,7 @@ export class OidcLogin {
   /** `DELETE /auth/oidc/:provider/link`: removes the current identity's link of this provider unless it is the last credential. */
   public async unlink(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
-    if (!strategy || !this.Identities) return NOT_FOUND;
+    if (!strategy) return NOT_FOUND;
     const session = req.session;
     const restored = session && session.state === 'active' ? await this.Sessions.restore(session.id) : null;
     if (!session || !restored) return { status: 401, cookies: [], body: AUTHN_FAILURE_BODY };
@@ -274,7 +270,7 @@ export class OidcLogin {
       if (mine.length === 0) return NOT_FOUND;
       // Several subjects of one provider: the caller names the one to remove.
       if (mine.length > 1) return { status: 409, cookies: [], body: REFUSED_BODY };
-      const out = await (await this.Linker).unlink(session, mine[0].id, { ...req.ctx, purpose: 'link', session });
+      const out = await this.Linker.unlink(session, mine[0].id, { ...req.ctx, purpose: 'link', session });
       return out.ok ? { status: 204, cookies: [] } : { status: 403, cookies: [], body: REFUSED_BODY };
     } catch (err) {
       this.Log.error({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: unlinking ${strategy} failed: ${errorName}');

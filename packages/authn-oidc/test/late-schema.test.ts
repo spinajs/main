@@ -22,7 +22,9 @@ const APP_PROCESS = `
   DI.register(AppConfiguration).as(Configuration);
   await DI.resolve(Configuration);
   const { OidcController } = await import('./lib/controllers/OidcController.js');
+  const { AccountLinkService } = await import('@spinajs/authn');
   const { AuthnService, SessionIssuer } = await import('@spinajs/authn/contracts');
+  DI.register(() => ({})).as(AccountLinkService);
   DI.register(() => ({})).as(AuthnService);
   DI.register(() => ({})).as(SessionIssuer);
   const { OidcBeginQuery } = await import('./lib/dto.js');
