@@ -7,6 +7,7 @@ import { Controllers, PROBLEM_DETAILS_SCHEMA } from '@spinajs/http';
 import { configuredMountPath, loadRuntimeManifest } from '@spinajs/manifest';
 import { manifestToOpenApi, type OpenApiOptions } from '@spinajs/openapi';
 import { Logger, Log } from '@spinajs/log';
+import { TabularRenderer } from '@spinajs/templates';
 import { SwaggerDocCache } from './swagger-cache.js';
 import { OpenApiBuilder } from './openapi-builder.js';
 import { ISwaggerConfig, IOpenApiDocument } from './interfaces.js';
@@ -41,6 +42,9 @@ export class SwaggerService extends AsyncService {
 
   @Autoinject()
   protected DocCache!: SwaggerDocCache;
+
+  @Autoinject(TabularRenderer)
+  protected Renderers!: TabularRenderer[];
 
   @Config('http.swagger')
   protected SwaggerConfig!: ISwaggerConfig;
@@ -146,6 +150,7 @@ export class SwaggerService extends AsyncService {
         basePath: proxyPath,
         routePrefix: this.RoutePrefix,
         errorSchema: PROBLEM_DETAILS_SCHEMA,
+        exportTypes: this.Renderers.map((renderer) => renderer.MediaType),
       });
       return stripInternals(spec) as IOpenApiDocument;
     }

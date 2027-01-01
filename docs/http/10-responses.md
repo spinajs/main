@@ -257,7 +257,7 @@ Vary: Accept
 - **Own `Vary` and `Link`.** The reply sets both, so a `Vary` or `Link` in its `IResponseOptions.Headers` is lost. Add `Vary` fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.
 - **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
 - **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
-- **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
+- **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the documents of `@spinajs/http-swagger` and `@spinajs/openapi`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
 - **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). Without `@Paged()` the route is recorded as one that answers a plain array.
 
 ## Exports through `Accept`
@@ -328,7 +328,7 @@ The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` whe
 - **`@Deadline`** sends no 504 once `ExportResponse` reads the first row; it only aborts the signal.
 - **`HEAD`** reads every row and sends only the headers.
 - **No `@ResponseCache`** of `@spinajs/cache-http` on a route that exports. A reply from that cache can lack `Vary: Accept`, and the scopes `tenant` and `shared` refuse the route at start.
-- **API documents.** `@spinajs/http-swagger` documents the export types, the 406 and the 400 [by itself](../http-swagger/02-documenting-routes.md#paged-lists-and-exports). With a return type such as the union above, name the rows with `@returns {OrderRow[]}`.
+- **API documents.** `@spinajs/http-swagger` documents the export types, the 406 and the 400 [by itself](../http-swagger/02-documenting-routes.md#paged-lists-and-exports); with a return type such as the union above, name the rows for it with `@returns {OrderRow[]}`. `generate:openapi` reads the rows from the union, and documents [only the types the route names](../openapi/02-how-the-manifest-maps.md#paged-lists-and-exports).
 - **The file name.** `filename` has no extension; the renderer adds it. Quotes, slashes and control characters become `_`. A name with other than Latin-1 letters is also sent as `filename*`.
 - **`Vary: Accept`** is on every reply from the moment the arguments are read, so a cache does not hand the JSON to a client that asked for a file. A 401 or 403 of a policy comes earlier and lacks it.
 
