@@ -237,7 +237,6 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
-    schemas: [AUTHN_CONFIGURATION_SCHEMA],
     ...(opts.unsetEnv ? { configuration: configurationOf(values, undefined, true) } : { config: values, env: config.env }),
   });
   const { container: child, config: configuration } = app;
