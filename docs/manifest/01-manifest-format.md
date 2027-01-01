@@ -78,6 +78,7 @@ Both have `manifestVersion` and the sections below. **Required** sections are al
 | `sqlDialects` | `SqlDialectEntry` | No | A SQL dialect a driver declares |
 | `cacheModels` | `CacheModelEntry` | No | A cacheable model ([Cache facts](07-recorded-facts.md#cache-facts)) |
 | `personalData` | `PersonalDataEntry` | No | A personal-data declaration ([Personal data](07-recorded-facts.md#personal-data)) |
+| `aiTools` | `AiToolEntry` | No | A tool for AI agents ([AI tool facts](07-recorded-facts.md#ai-tool-facts)) |
 | `authz` | `AuthzSection` | No | One object, not a list ([Authorization facts](07-recorded-facts.md#authorization-facts)) |
 | `tenancy` | `TenancySection` | No | One object, not a list ([Tenancy facts](07-recorded-facts.md#tenancy-facts)) |
 | `schemas` | JSON Schema by `$id` | Yes | A derived or explicit schema |

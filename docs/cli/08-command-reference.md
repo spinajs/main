@@ -98,7 +98,7 @@ spinajs manifest:diff <base> <head> [--format <format>] [--fail-on <level>] [-o,
 | --- | --- | --- |
 | `<base>`, `<head>` | required | Two manifest files, the earlier and the later |
 | `--format <format>` | `markdown` | `markdown` or `json` |
-| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, access that widened or could not be compared, and a removed or loosened personal-data declaration |
+| `--fail-on <level>` | none | `breaking`: exit 1 when the diff holds a breaking change or the head lost its policy IR. `widening`: that, access that widened or could not be compared, a removed or loosened personal-data declaration, and an AI tool guarded less than before |
 | `-o, --out <path>` | stdout | Write the report to this file; missing folders are created. Stdout also carries the framework log, so use `--out` whenever a tool reads the report |
 
 Details, classification and the CI workflow: [Manifest diff and CI](../manifest/diff-and-ci.md).
@@ -251,7 +251,7 @@ The packages you install add their own commands, such as `migrate-up` of `@spina
 | `build` | An analyzer error, `CMP007`, `CLI002`, or a warning of the app with `--fail-on-warning` |
 | `doctor` | A diagnostic reaches `--fail-on` (default `error`); a warning of an installed package never does |
 | `upgrade` | A transform failed on a file |
-| `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared, or a personal-data declaration was removed or loosened |
+| `manifest:diff` | `--fail-on breaking` and the diff is breaking or the head lost its policy IR; `--fail-on widening` and, in addition, access widened or could not be compared, a personal-data declaration was removed or loosened, or an AI tool is guarded less than before |
 | `generate:client` | `--check` finds a missing or stale file, or a zod diagnostic under `--zod-unsupported error` |
 | `authz:verify` | A diagnostic reaches `--fail-on` (default `error`); under `--fail-on bounded` an error, a bounded holds (`AZV007`) or an undecided assertion (`AZV003` "not decided", `AZV090`) |
 

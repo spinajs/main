@@ -89,7 +89,9 @@ The app lists package names and scope globs:
 
 A section is a part of the manifest fragment. Several plugins may write one **list section**; their entries are joined and sorted by source:
 
-`services`, `values`, `controllers`, `controllerBases`, `classProperties`, `socketControllers`, `socketControllerBases`, `socketContracts`, `configModules`, `configUsages`, `models`, `migrations`, `schedules`, `commands`, `queueMessages`, `workflows`, `sqlQueries`, `sqlDialects`, `cacheModels`, `personalData`.
+`services`, `values`, `controllers`, `controllerBases`, `classProperties`, `socketControllers`, `socketControllerBases`, `socketContracts`, `configModules`, `configUsages`, `models`, `migrations`, `schedules`, `commands`, `queueMessages`, `workflows`, `sqlQueries`, `sqlDialects`, `cacheModels`, `personalData`, `aiTools`.
+
+No step of the compiler writes `aiTools`: its entries come only from plugins that declare it in `writes`.
 
 An **object section** is written key by key, and only one plugin may write a key. `writes` and `reads` name it as `authz.entryPoints`:
 

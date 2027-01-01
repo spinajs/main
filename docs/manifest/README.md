@@ -30,7 +30,7 @@ npm install @spinajs/manifest
 | [Tools over a manifest](03-tools-over-a-manifest.md) | Merge, hash, route paths, contract checks, open entry points, the diff API |
 | [The app's own classes](05-the-apps-own-classes.md) | Which of the app's classes the manifest loads, and why one is left out |
 | [Building without decorator metadata](06-building-without-decorator-metadata.md) | Compile with `emitDecoratorMetadata` off: what the manifest supplies, and the limits |
-| [Recorded facts](07-recorded-facts.md) | What the build records on access, tenants, caching, personal data, models and routes |
+| [Recorded facts](07-recorded-facts.md) | What the build records: access, tenants, caching, personal data, AI tools, models, routes |
 | [Recipes](recipes/README.md) | Step-by-step guides, from a first build to a one-file bundle |
 
 ## Quick start

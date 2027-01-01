@@ -103,7 +103,7 @@ It reads the declaration only. A guard that lets anonymous callers reach its che
 | `base`, `head` | The two hashes |
 | `changes` | `Change[]`: `section`, `kind` (`ChangeKind`: `added`, `removed` or `changed`), `id`, `breaking`, `widening?` and `detail?` |
 | `breaking` | A change is breaking, or a permission row narrows access |
-| `widening?` | `true` when access or the protection of personal data got looser, or when that cannot be ruled out. Absent otherwise |
+| `widening?` | `true` when access, the protection of personal data or the guard of an AI tool got looser, or when that cannot be ruled out. Absent otherwise |
 | `authz?` | The permission rows you passed in |
 | `warnings?` | Reasons why a change may not come from the code, such as two compiler versions |
 

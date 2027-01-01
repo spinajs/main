@@ -10,12 +10,13 @@ describe('the engine steps', () => {
     expect(ordered.order.map((s) => s.name)).to.deep.equal(ENGINE_STEPS.map((s) => s.name));
   });
 
-  it('have unique names and write every section between them', () => {
+  it('have unique names and write every section but aiTools between them', () => {
     const names = ENGINE_STEPS.map((s) => s.name);
     expect(new Set(names).size).to.equal(names.length);
     expect(names.every((name) => name.startsWith('engine:'))).to.equal(true);
     const written = new Set(ENGINE_STEPS.flatMap((s) => s.writes ?? []).map(sectionOf));
-    expect([...written].sort()).to.deep.equal(Object.keys(SECTIONS).sort());
+    // The entries of aiTools come from the compiler plugin of a package, never from an engine step.
+    expect([...written].sort()).to.deep.equal(Object.keys(SECTIONS).filter((name) => name !== 'aiTools').sort());
   });
 
   it('amend the models in the order the fragments have the fields: access resource, then tenant', () => {

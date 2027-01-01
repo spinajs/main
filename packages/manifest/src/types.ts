@@ -368,6 +368,32 @@ export interface PersonalDataEntry {
   source: SourceRef;
 }
 
+/** `route` is the id of the route's entry point in `authz.entryPoints` (`GET /invoices/:id`); `export` is the name a function tool is exported under, when it is. */
+export type AiToolTarget =
+  | { kind: 'route'; controller: string; handler: string; route: string }
+  | { kind: 'service'; className: string; member: string }
+  | { kind: 'function'; export?: string };
+
+/** The resource a permission is checked on: of `type`, with its id taken from the argument `arg` or fixed as `id`. */
+export interface AiToolResource { type: string; arg?: string; id?: string }
+
+/** `permissions`: any one of them allows the call. `public`: the reason the tool needs none. */
+export type AiToolAccessEntry = { permissions: string[]; resource?: AiToolResource; domain?: string } | { public: string };
+
+/** One operation marked as a tool for AI agents. `inputSchema` and `outputSchema` are `$id`s in `schemas`. */
+export interface AiToolEntry {
+  name: string;
+  target: AiToolTarget;
+  effect: 'read' | 'write';
+  origin: 'trusted' | 'untrusted';
+  access?: AiToolAccessEntry;
+  inputSchema?: string;
+  outputSchema?: string;
+  description?: string;
+  title?: string;
+  source: SourceRef;
+}
+
 export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'info'; message: string; source?: SourceRef }
 
 /**
@@ -486,6 +512,8 @@ export interface ManifestFragment {
   cacheModels?: CacheModelEntry[];
   /** Omitted when the package declares no personal data. */
   personalData?: PersonalDataEntry[];
+  /** Absent in fragments older than the field, and when the package marks no tool for AI agents. */
+  aiTools?: AiToolEntry[];
   /** Omitted when the package declares no resource, permission, entry point or ignore. */
   authz?: AuthzSection;
   /** Omitted when the package declares no tenant model, entry-point tenancy, escape or ignore. */
