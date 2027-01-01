@@ -179,6 +179,14 @@ statement outside a transaction in one; without it the policies show no row. It 
 reports `supportedFeatures().sessionSettings` (PostgreSQL and PGlite). Statements on any other connection of the app,
 such as a SQLite or MySQL one, run without them and do not fail.
 
+For an agent acting for a user (`onBehalfOf`) the session follows the delegation, as a check does:
+
+| Delegation | What the policies hold |
+| --- | --- |
+| `inherit` | The user's permits and denies, under the role ceilings of both. The agent needs no role of its own. |
+| `intersect` (the default) | The agent's permits, and the denies of both. A permit the user lacks is not visible to the policies: the check of the application refuses it. |
+| refused by the engine, or a chain deeper than `authz.engine.maxDelegation` | No permit, so no row. The check throws for a chain that is too deep; the statement does not fail. |
+
 - `args` come from an `RlsPlanSource`: the plan for any principal. The principal is not known when the policy is
   written; the term reads it from the session through `row`, never from `args`.
 - `row.subjectKeyIn(where, column)`: `column` of `where`'s query holds one of the session's subject keys

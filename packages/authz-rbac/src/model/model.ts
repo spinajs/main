@@ -332,9 +332,9 @@ export class RbacModel extends AuthorizationModel {
   }
 
   /** For row level security: the roles whose assignments may permit `principal`, narrowed as in decisions (`ceiling.roles`, the token role rules); undefined for every role. */
-  async permitRoles(principal: Principal): Promise<readonly string[] | undefined> {
+  async permitRoles(principal: Principal, actor?: Principal): Promise<readonly string[] | undefined> {
     await this.freshRoles();
-    const allowed = this.extensions.find(isTokenRoleExtension)?.allowedRoles(principal, this.roleGraph().names) ?? ceilingRoles(principal);
+    const allowed = this.extensions.find(isTokenRoleExtension)?.allowedRoles(principal, this.roleGraph().names, [principal, actor]) ?? ceilingRoles(principal);
     return allowed && [...allowed];
   }
 
