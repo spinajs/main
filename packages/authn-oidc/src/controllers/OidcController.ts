@@ -118,6 +118,10 @@ export class OidcController extends BaseController {
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
+  /**
+   * Starts a sign-in at the provider.
+   * @security []
+   */
   @Get(':provider')
   @Public('starts a sign-in at the identity provider, before there is a session')
   @OidcRateLimit('begin')
@@ -140,6 +144,10 @@ export class OidcController extends BaseController {
     return new OidcResponse(await login.begin(provider, this.requestOf(facts)));
   }
 
+  /**
+   * Completes the sign-in, link or re-authentication the provider redirects back from.
+   * @security []
+   */
   @Get(':provider/callback')
   @Public('the flow cookie and its one-time state are the guard; a link or reauth flow also needs the session that started it')
   @OidcRateLimit('callback')
@@ -210,6 +218,10 @@ export class OidcController extends BaseController {
     return new OidcResponse(await login.unlink(provider, this.requestOf({ session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query })));
   }
 
+  /**
+   * Ends the sessions named by a logout token of the provider.
+   * @security []
+   */
   @CsrfExempt()
   // A refused logout token leaves alive a session that should end, and IdPs rarely retry: never limited, not even by a global floor.
   @RateLimit({ config: false })
