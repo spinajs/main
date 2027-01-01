@@ -13,12 +13,7 @@ export class DeleteExpiredTokens extends CliCommand {
   protected Tokens: TokenService;
 
   public async execute(): Promise<void> {
-    try {
-      const count = await this.Tokens.deleteExpired(new Date());
-      this.Log.success({ count }, 'Deleted ${count} expired or revoked token(s)');
-    } catch (e) {
-      this.Log.error({ error: e }, 'Error while deleting expired tokens');
-      process.exitCode = 1;
-    }
+    const count = await this.Tokens.deleteExpired(new Date());
+    this.Log.success({ count }, 'Deleted ${count} expired or revoked token(s)');
   }
 }
