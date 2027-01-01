@@ -96,7 +96,7 @@ await readList(Order, request, { scope: (query) => query.accessible('order.read'
 - `scope` runs once per statement: twice for a list, once for its aggregates. Keep it free of side effects.
 - `scope` restricts the rows of the listed model only; it is not applied to the relations `include` loads. An included relation answers every related row the listed rows point at, unless something outside `readList` restricts that relation's queries. Mark a relation `@Includable` only when every reader of the listed rows may see all of its related rows; otherwise leave it out and load it with a list of its own, under its own scope.
 - Every statement is built before the first one runs, and every refusal of the request is made then. A mistake in the route's own setup, such as a `fallbackSort` column or a `@Sortable()` property that is no column of the table, can surface only when the page statement compiles, after the count has run.
-- Columns that [another package adds](07-custom-filter-columns.md#columns-added-by-other-packages) to the model can be filtered and searched, except under `columns`: the rows do not answer them, so a request that filters by one is refused.
+- Columns that [another package adds](07-custom-filter-columns.md#columns-added-by-other-packages) to the model can be filtered, searched and sorted by, and that package may add keys to the rows. Under `columns` none of this applies: a request that filters or sorts by such a column is refused.
 - `readList` does not validate the filter against the model's schema; that is `@Filter`'s job, and it is where the group depth is bounded.
 
 ## Typed responses

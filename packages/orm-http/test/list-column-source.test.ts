@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import { SortOrder } from '@spinajs/orm';
 import type { ModelBase, WhereFunction } from '@spinajs/orm';
 import { ListColumns, ListColumnSource } from '../src/list-columns.js';
 import type { IListColumns } from '../src/list-columns.js';
@@ -19,6 +20,8 @@ const amount = (operator: '>=' | '<'): WhereFunction<unknown> =>
 
 /** Registered by the suites below and not with `@Injectable`: every list suite of the package shares this model. */
 class BigOrders extends ListColumnSource {
+  public static Batches: number[] = [];
+
   public async columns(model: typeof ModelBase): Promise<IListColumns | undefined> {
     if (model === Customer) {
       return { filters: [], search: (text) => function () { this.where('Name', text); } };
@@ -39,6 +42,20 @@ class BigOrders extends ListColumnSource {
           },
         },
       ],
+      sorts: [
+        {
+          column: 'x.amountDesc',
+          apply: (query, order) => {
+            query.order('Amount', order === SortOrder.ASC ? SortOrder.DESC : SortOrder.ASC);
+          },
+        },
+      ],
+      expandRows: async (rows) => {
+        BigOrders.Batches.push(rows.length);
+        for (const row of rows) {
+          row.big = Number(row.Amount) >= 200;
+        }
+      },
       search: (text) => (text === 'Big' ? amount('>=') : function () { this.where(false); }),
     };
   }
@@ -90,6 +107,28 @@ describe('list column source', function () {
     await expect(readList(Order, { filter: big(true) }, { columns: ['Status'] })).to.be.rejectedWith(InvalidArgument, /x\.big/);
     expect((await readList(Order, { search: 'Big' }, { columns: ['Status'] })).total).to.equal(0);
     await expect(readList(Customer, { search: 'acme' }, { columns: ['Name'] })).to.be.rejectedWith(InvalidArgument, /no searchable column/);
+  });
+
+  it('sorts by an added column, in the requested position', async () => {
+    const sorted = async (...by: object[]) => (await readList(Order, { sorting: { by } })).rows.map((row) => row.Id);
+    expect(await sorted({ column: 'x.amountDesc', order: 'ASC' })).to.deep.equal([5, 2, 1, 4, 3]);
+    expect(await sorted({ column: 'Status', order: 'DESC' }, { column: 'x.amountDesc', order: 'DESC' })).to.deep.equal([2, 5, 3, 4, 1]);
+  });
+
+  it('expands the rows of the page once, and no empty page', async () => {
+    BigOrders.Batches = [];
+    const answer = await readList(Order, { pagination: { limit: 2 } });
+    expect(BigOrders.Batches).to.deep.equal([2]);
+    expect(answer.rows.map((row) => row.big)).to.deep.equal([false, true]);
+
+    await readList(Order, { pagination: { limit: 2, offset: 10 } });
+    await readList(Order, { pagination: { limit: 0 } });
+    expect(BigOrders.Batches).to.deep.equal([2]);
+  });
+
+  it('offers no added sort and expands no row under a projection', async () => {
+    await expect(readList(Order, { sorting: { by: [{ column: 'x.amountDesc' }] } }, { columns: ['Status'] })).to.be.rejectedWith(InvalidArgument, /x\.amountDesc/);
+    expect((await readList(Order, {}, { columns: ['Status'] })).rows[0]).to.not.have.property('big');
   });
 
   it('lists the added columns after those of the model', async () => {

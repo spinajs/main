@@ -1,6 +1,12 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import type { ModelBase, WhereFunction } from '@spinajs/orm';
+import type { ISelectQueryBuilder, ModelBase, SortOrder, WhereFunction } from '@spinajs/orm';
 import type { IColumnFilter } from './interfaces.js';
+
+/** A column a list can be sorted by that is no column of the model's table. */
+export interface IListSortColumn {
+  readonly column: string;
+  apply(query: ISelectQueryBuilder<unknown>, order: SortOrder): void;
+}
 
 export interface IListColumns {
   /**
@@ -9,8 +15,13 @@ export interface IListColumns {
    */
   readonly filters: readonly IColumnFilter<unknown>[];
 
+  readonly sorts?: readonly IListSortColumn[];
+
   /** The condition of a list's `search` text, trimmed, ORed with the model's `@Searchable()` columns. */
   search?(text: string): WhereFunction<unknown>;
+
+  /** Completes a batch of dehydrated rows, such as the page of a list; may add keys. Not called for an empty page. */
+  expandRows?(rows: Record<string, unknown>[]): Promise<void>;
 }
 
 /** Adds list columns to a model. Every registered source is asked on each request. */
