@@ -4,7 +4,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { TabularRenderer } from '@spinajs/templates';
 import { Parameter, Route } from '../decorators.js';
 import type { HttpAcceptHeaders, IRouteCall, IRouteParameter } from '../interfaces.js';
-import { offeredReplyTypes } from '../offered-reply-types.js';
+import { offeredReplyTypes } from '../accept-headers.js';
 import { RouteArgs } from './RouteArgs.js';
 
 export interface IExportRequestOptions {

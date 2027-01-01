@@ -1,4 +1,44 @@
-import { HttpAcceptHeaders } from './interfaces.js';
+/**
+ * Accept header enum
+ */
+export enum HttpAcceptHeaders {
+  /**
+   * Accept header for JSON
+   */
+  JSON = 1,
+
+  /**
+   * Accept header for HTML
+   */
+  HTML = 2,
+
+  /**
+   * Accept header for XML
+   */
+  XML = 4,
+
+  /**
+   * Plain text
+   */
+  TEXT = 8,
+
+  /**
+   * Image response
+   */
+  IMAGE = 16,
+
+  PDF = 32,
+
+  /**
+   * Accept other request type ( let server decide )
+   */
+  OTHER = 64,
+
+  /**
+   * Accept all accept headers shorcut
+   */
+  ALL = 1 | 2 | 4,
+}
 
 /**
  * The types `http.AcceptHeaders` lets `httpResponse` answer, for `req.accepts()`. JSON comes first, so a wildcard or

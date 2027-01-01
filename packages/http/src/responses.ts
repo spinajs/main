@@ -17,7 +17,7 @@ import * as cs from 'cookie-signature';
 import { loadedFastXmlParser, loadXmlBuilder } from './lazy-modules.js';
 import { FIELD_NAME_PATTERN, strictHeader } from './headers.js';
 import { mergeVary } from './caching.js';
-import { offeredReplyTypes } from './offered-reply-types.js';
+import { offeredReplyTypes } from './accept-headers.js';
 import { isProblem, PROBLEM_CONTENT_TYPE } from './problem.js';
 import { DeferredCapture, capturedJsonReply, responseCaptureOf } from './response-capture.js';
 import type { CapturedJsonReply } from './response-capture.js';
