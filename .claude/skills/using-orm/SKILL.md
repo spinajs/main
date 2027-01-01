@@ -34,7 +34,9 @@ Tests use an in-memory SQLite or PGlite connection: `docs/testing-orm/01-test-da
   gets. Rows that need a model go to `data()`, which can run again and must be repeatable.
 - Request data goes to `new Model(data)`, `fill()` or `update()`, never to `hydrate()`, which accepts guarded columns.
 - `afterQueryCreation` sees no table, conditions or values. Add filters in `beforeQueryExecution`, and
-  in `onJoin` for joined tables. First put the conditions of the caller in one group (`groupWhere()` on a select), or
+  in `onJoin` for joined tables. Register such a middleware with the table of the model,
+  `when: forQueries({ tables: ['invoice'] })`: a many-to-many `populate()` inside a query selects from the junction table
+  while its model is the target. First put the conditions of the caller in one group (`groupWhere()` on a select), or
   an `orWhere()` among them escapes the filter.
 - A subclass of a marked model inherits a copy of the descriptor. Store the declaring class in your field when only that
   class counts.
