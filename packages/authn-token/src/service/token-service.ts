@@ -3,7 +3,7 @@ import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
