@@ -13,6 +13,7 @@
     { "path": "../authn-testing/tsconfig.json" },
     { "path": "../configuration/tsconfig.json" },
     { "path": "../di/tsconfig.json" },
+    { "path": "../log/tsconfig.json" },
     { "path": "../log-common/tsconfig.json" },
     { "path": "../testing/tsconfig.json" }
   ]
