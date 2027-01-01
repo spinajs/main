@@ -31,8 +31,8 @@ is imported, so a shipped service name would break an app that has this package 
 
 `DbMfaStore` keeps the cipher text it is given. MFA steps encrypt with the `CipherKeyRing` of
 `@spinajs/util/crypto` and the context `<identity>|<step>`. Callers must build the identity from
-`users.Uuid` exactly as it is stored (`user:<Uuid>`), or the secret will not decrypt. Recovery codes
-are stored as unsalted SHA-256, so steps must generate codes of at least 80 bits.
+`users.Uuid` exactly as it is stored (`user:<Uuid>`), or the secret will not decrypt. `DbRecoveryCodeStore` keeps
+recovery codes as unsalted SHA-256; each has 80 random bits.
 `identityKey` is also exported from the side-effect-free subpath `@spinajs/authn-orm/identity`,
 which registers nothing.
 

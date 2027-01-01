@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { AsyncService } from '@spinajs/di';
+import { base32Encode } from '@spinajs/util/crypto';
 import { MfaEnrolmentService, MfaPolicy, MfaStep, RecoveryCodeStore } from '../../src/contracts/mfa.js';
 import { SecretStore } from '../../src/contracts/secrets.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
@@ -208,6 +209,12 @@ describe('mfa and secret contracts', () => {
       expect(store.hashes).to.deep.eq([]);
     });
 
+    // Codes already stored in authn_recovery_code came from the steps' own encoder, which gave these strings.
+    it('a recovery code is encoded as the codes stored so far', () => {
+      expect(base32Encode(Buffer.from([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))).to.eq('AAAQEAYEAUDAOCAJ');
+      expect(base32Encode(Buffer.from([0xff, 0xfe, 0xfd, 0xfc, 0xfb, 0xfa, 0xf9, 0xf8, 0xf7, 0xf6]))).to.eq('777P37H37L47R57W');
+    });
+
     it('a recovery code is read in lower case, with spaces and without dashes', async () => {
       const store = new MemoryRecoveryCodes();
       const [code] = await store.issue(alice, 1);
@@ -289,10 +296,6 @@ describe('mfa and secret contracts', () => {
             { name: 'confirm', modifiers: ['abstract'], optional: false, params: ['id', 'step', 'expectedSecretEnc'] },
             { name: 'acceptStep', modifiers: ['abstract'], optional: false, params: ['id', 'step', 'timeStep'] },
             { name: 'remove', modifiers: ['abstract'], optional: false, params: ['id', 'step'] },
-            { name: 'replaceRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id', 'rawCodes'] },
-            { name: 'redeemRecoveryCode', modifiers: ['abstract'], optional: false, params: ['id', 'raw'] },
-            { name: 'countRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id'] },
-            { name: 'removeRecoveryCodes', modifiers: ['abstract'], optional: false, params: ['id'] },
           ],
         },
         RecoveryCodeStore: {

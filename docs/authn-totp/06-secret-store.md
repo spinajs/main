@@ -18,12 +18,6 @@
 | `confirm(id, step, expectedSecretEnc)` | Set `confirmedAt` to now on an unconfirmed row that holds `expectedSecretEnc`. Return `true` only for the call that made the change: one atomic conditional write. |
 | `acceptStep(id, step, timeStep)` | Store `timeStep` when it is above `lastStep` and return `true`. Return `false` for a step at or below `lastStep`, and without a row. Atomic. |
 | `remove(id, step)` | Delete the row. |
-| `replaceRecoveryCodes(id, rawCodes)` | Void the old set and store the SHA-256 hex of each code. Throw for an empty or repeated code. |
-| `redeemRecoveryCode(id, raw)` | Mark an unused code used. `true` for exactly one caller. |
-| `countRecoveryCodes(id)` | Count the unused codes. |
-| `removeRecoveryCodes(id)` | Delete every code of the identity. |
-
-`TotpMfaStep` does not call the four recovery code methods; it uses the [`RecoveryCodeStore`](04-recovery-codes.md).
 
 ### Row key
 
@@ -41,9 +35,8 @@
 
 ### `MemoryMfaSecretStore`
 
-- Keeps rows and code hashes in `Map`s of the process. It loses every enrolment on restart and is not shared between processes.
+- Keeps rows in a `Map` of the process. It loses every enrolment on restart and is not shared between processes.
 - Returns frozen copies from `get`.
-- Adds `recoveryCodeHashes(id)`, the stored SHA-256 hashes, for storage checks in tests.
 - Not registered in DI: register it yourself with `DI.register(MemoryMfaSecretStore).as(MfaSecretStore)`.
 
 ### Secret store: custom implementation

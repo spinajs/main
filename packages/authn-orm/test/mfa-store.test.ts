@@ -7,18 +7,13 @@ import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
-import { createHash } from 'node:crypto';
-
-import { AuthnRecoveryCode, DbMfaStore } from '../src/index.js';
+import { DbMfaStore } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const T0 = new Date('2026-06-01T10:00:00.000Z');
 const ALICE: IdentityRef = { type: 'user', id: '0b6a3c1e-8a55-4c41-9f0e-4b1d2a7c9e10' };
 const BOB: IdentityRef = { type: 'user', id: '5e0d7f3a-2b44-4d8e-a1c9-6f2e8b3d0c21' };
 const CIPHER = 'v1.AAECAwQFBgcICQoL.DA0ODxAREhMUFRYXGBkaGw.HB0eHyAhIiMkJSYn';
-const CODES = Array.from({ length: 10 }, (_, i) => `rc${i}-${createHash('sha256').update(`code-${i}`).digest('hex').slice(0, 10)}`);
-
-const sha256hex = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
 
 async function rejection(p: Promise<unknown>): Promise<unknown> {
   try {
@@ -47,7 +42,6 @@ for (const kind of DB_KINDS) {
 
     beforeEach(async () => {
       await rawQuery(db.driver, 'DELETE FROM authn_mfa', [], QueryContext.Delete);
-      await rawQuery(db.driver, 'DELETE FROM authn_recovery_code', [], QueryContext.Delete);
       clock = new FakeClock(T0);
       clock.install();
       store = new DbMfaStore();
@@ -196,75 +190,11 @@ for (const kind of DB_KINDS) {
 
     it('throws InvalidArgument on bad arguments, never cutting them', async () => {
       const longId: IdentityRef = { type: 'user', id: 'x'.repeat(96) };
-      const bad: (() => Promise<unknown>)[] = [() => store.put(ALICE, 's'.repeat(33), CIPHER, 'kid'), () => store.put(ALICE, '', CIPHER, 'kid'), () => store.put(longId, 'totp', CIPHER, 'kid'), () => store.put(ALICE, 'totp', '', 'kid'), () => store.put(ALICE, 'totp', CIPHER, 'k'.repeat(33)), () => store.get(longId, 'totp'), () => store.acceptStep(ALICE, 'totp', -1), () => store.acceptStep(ALICE, 'totp', 1.5), () => store.acceptStep(ALICE, 'totp', NaN), () => store.acceptStep(ALICE, 'totp', 2 ** 53), () => store.acceptStep(ALICE, 'totp', '7' as unknown as number), () => store.confirm(ALICE, 'totp', ''), () => store.replaceRecoveryCodes(ALICE, ['a', '']), () => store.replaceRecoveryCodes(ALICE, ['a', 'b', 'a']), () => store.replaceRecoveryCodes(longId, ['a'])];
+      const bad: (() => Promise<unknown>)[] = [() => store.put(ALICE, 's'.repeat(33), CIPHER, 'kid'), () => store.put(ALICE, '', CIPHER, 'kid'), () => store.put(longId, 'totp', CIPHER, 'kid'), () => store.put(ALICE, 'totp', '', 'kid'), () => store.put(ALICE, 'totp', CIPHER, 'k'.repeat(33)), () => store.get(longId, 'totp'), () => store.acceptStep(ALICE, 'totp', -1), () => store.acceptStep(ALICE, 'totp', 1.5), () => store.acceptStep(ALICE, 'totp', NaN), () => store.acceptStep(ALICE, 'totp', 2 ** 53), () => store.acceptStep(ALICE, 'totp', '7' as unknown as number), () => store.confirm(ALICE, 'totp', '')];
       for (const [i, call] of bad.entries()) {
         expect(await rejection(call()), String(i)).to.be.instanceOf(InvalidArgument);
       }
       expect(await rawQuery(db.driver, 'SELECT step FROM authn_mfa')).to.deep.eq([]);
-      expect(await rawQuery(db.driver, 'SELECT id FROM authn_recovery_code')).to.deep.eq([]);
-    });
-
-    it('SR-09 recovery codes are stored as SHA-256 only', async () => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-
-      const rows = (await rawQuery(db.driver, 'SELECT * FROM authn_recovery_code')) as Record<string, unknown>[];
-      expect(rows.map((r) => r.code_hash).sort()).to.deep.eq(CODES.map(sha256hex).sort());
-      expect(rows.every((r) => r.identity === `user:${ALICE.id}` && r.used_at === null)).to.eq(true);
-      const text = JSON.stringify(rows);
-      for (const code of CODES) {
-        expect(text).to.not.contain(code);
-      }
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(10);
-    });
-
-    it('redeems a recovery code once, for its identity only', async () => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-
-      expect(await store.redeemRecoveryCode(BOB, CODES[0])).to.eq(false);
-      expect(await store.redeemRecoveryCode(ALICE, 'not-a-code')).to.eq(false);
-      expect(await store.redeemRecoveryCode(ALICE, undefined as unknown as string)).to.eq(false);
-      expect(await store.redeemRecoveryCode(ALICE, CODES[0])).to.eq(true);
-      expect(await store.redeemRecoveryCode(ALICE, CODES[0])).to.eq(false);
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(9);
-    });
-
-    it('lets exactly one of 20 parallel redeems of one recovery code win', async () => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      const results = await Promise.all(Array.from({ length: 20 }, () => store.redeemRecoveryCode(ALICE, CODES[3])));
-      expect(results.filter((r) => r)).to.have.length(1);
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(9);
-    });
-
-    it('replaceRecoveryCodes voids the old set; removeRecoveryCodes deletes all', async () => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      await store.replaceRecoveryCodes(BOB, ['bob-1']);
-      await store.redeemRecoveryCode(ALICE, CODES[1]);
-
-      await store.replaceRecoveryCodes(ALICE, ['new-1', 'new-2']);
-
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(2);
-      expect(await store.redeemRecoveryCode(ALICE, CODES[2])).to.eq(false);
-      expect(await store.redeemRecoveryCode(ALICE, 'new-2')).to.eq(true);
-      await store.removeRecoveryCodes(ALICE);
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(0);
-      expect(await store.countRecoveryCodes(BOB)).to.eq(1);
-    });
-
-    it('replaceRecoveryCodes keeps the old set when the new one cannot be stored', async () => {
-      await store.replaceRecoveryCodes(ALICE, CODES);
-      const lost = new Error('connection lost');
-      const fail = () => {
-        throw lost;
-      };
-      Object.defineProperty(AuthnRecoveryCode, 'insert', { value: fail, configurable: true });
-      try {
-        expect(await rejection(store.replaceRecoveryCodes(ALICE, ['new-1']))).to.eq(lost);
-      } finally {
-        // The inherited `insert` shows again.
-        Reflect.deleteProperty(AuthnRecoveryCode, 'insert');
-      }
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(10);
-      expect(await store.redeemRecoveryCode(ALICE, CODES[0])).to.eq(true);
     });
 
     it('confirmedSteps lists the confirmed steps of that identity only; unconfirmed rows do not count', async () => {

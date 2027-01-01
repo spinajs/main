@@ -1,8 +1,6 @@
-import { sha256 } from '@spinajs/util/crypto';
 import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, MfaRecord } from '@spinajs/authn/contracts';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { _between, _check_arg, _integer, _is_array, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { _between, _check_arg, _integer, _is_number, _is_string, _max_length, _non_empty } from '@spinajs/util';
 import { identityKey } from '@spinajs/authn-orm/identity';
 
 const MAX_STEP = 32;
@@ -18,8 +16,6 @@ const copy = (row: MfaRecord): MfaRecord => Object.freeze({ ...row, confirmedAt:
 /** In-process store for tests and single-process apps; it loses every enrolment on restart. */
 export class MemoryMfaSecretStore extends MfaSecretStore {
   private readonly rows = new Map<string, MfaRecord>();
-  /** identity key -> code hash -> used */
-  private readonly codes = new Map<string, Map<string, boolean>>();
 
   async get(id: IdentityRef, step: string): Promise<MfaRecord | null> {
     const row = this.rows.get(rowKey(id, step));
@@ -60,41 +56,5 @@ export class MemoryMfaSecretStore extends MfaSecretStore {
 
   async remove(id: IdentityRef, step: string): Promise<void> {
     this.rows.delete(rowKey(id, step));
-  }
-
-  async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
-    const identity = identityKey(id);
-    _check_arg(_is_array())(rawCodes, 'rawCodes');
-    const hashes = rawCodes.map((code) => sha256(text(code, 'a recovery code')));
-    if (new Set(hashes).size !== hashes.length) {
-      throw new InvalidArgument('MemoryMfaSecretStore.replaceRecoveryCodes: the codes repeat');
-    }
-    this.codes.set(identity, new Map(hashes.map((h) => [h, false])));
-  }
-
-  async redeemRecoveryCode(id: IdentityRef, raw: string): Promise<boolean> {
-    const set = this.codes.get(identityKey(id));
-    if (!_try_check_arg(_is_string(_non_empty()))(raw, 'raw')[0] || !set) {
-      return false;
-    }
-    const hash = sha256(raw);
-    if (set.get(hash) !== false) {
-      return false;
-    }
-    set.set(hash, true);
-    return true;
-  }
-
-  async countRecoveryCodes(id: IdentityRef): Promise<number> {
-    return [...(this.codes.get(identityKey(id))?.values() ?? [])].filter((used) => !used).length;
-  }
-
-  async removeRecoveryCodes(id: IdentityRef): Promise<void> {
-    this.codes.delete(identityKey(id));
-  }
-
-  /** What the store holds for the identity's recovery codes (SHA-256 hex), for storage checks in tests. */
-  recoveryCodeHashes(id: IdentityRef): readonly string[] {
-    return [...(this.codes.get(identityKey(id))?.keys() ?? [])];
   }
 }

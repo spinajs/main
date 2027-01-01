@@ -108,7 +108,7 @@ Each store fills a port of `@spinajs/authn` or a strategy package, so the authn 
 | `SecretStore` | `DbSecretStore` | `authn_secret` |
 | `IdentityLinkStore` | `DbIdentityLinkStore` | `authn_identity` |
 | `NonceStore` | `DbNonceStore` | `authn_nonce` |
-| `MfaSecretStore` | `DbMfaStore` | `authn_mfa`, `authn_recovery_code` |
+| `MfaSecretStore` | `DbMfaStore` | `authn_mfa` |
 | `RecoveryCodeStore` | `DbRecoveryCodeStore` | `authn_recovery_code` |
 | `MfaEnrolments`, `MfaEnrolmentMarks` | `DbMfaEnrolments`, `DbMfaEnrolmentMarks` over `DbMfaStore` | `authn_mfa` |
 

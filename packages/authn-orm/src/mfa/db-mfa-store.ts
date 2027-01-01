@@ -1,25 +1,20 @@
-import { randomUUID } from 'node:crypto';
-
 import { MfaSecretStore } from '@spinajs/authn/contracts';
 import type { IdentityRef, MfaRecord } from '@spinajs/authn/contracts';
 import { Autoinject, DI, Injectable, PerChildInstance } from '@spinajs/di';
-import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { UnexpectedServerError } from '@spinajs/exceptions';
 import { Orm, UniqueViolation } from '@spinajs/orm';
-import { _between, _check_arg, _integer, _is_array, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { _between, _check_arg, _integer, _is_number } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import type { IWhereBuilder } from '@spinajs/orm';
 import type { DateTime } from 'luxon';
 
 import { identityKey } from '../identity.js';
 import { AuthnMfa } from '../models/AuthnMfa.js';
-import { AuthnRecoveryCode } from '../models/AuthnRecoveryCode.js';
 import { checkedMs, checkedText, dateOf, instant } from '../support/sql.js';
 import { columnValues } from '../support/values.js';
 
 /** Each retry means a parallel `remove` deleted the row between this call's insert and update. */
 const MAX_TRIES = 8;
-/** As DbSecretStore: longer input is refused before hashing. */
-const RAW_MAX = 1024;
 
 const stepName = (step: string): string => checkedText(step, 32, 'DbMfaStore: step');
 
@@ -38,11 +33,8 @@ function pending(secretEnc: string, keyId: string, createdAt: DateTime): Partial
 }
 
 /**
- * `authn_mfa` and `authn_recovery_code` for MFA steps. Rows are keyed by `identityKey(id)` and the step name. The
- * store keeps cipher text and its key id only; recovery codes are stored as hex SHA-256, never raw, and callers
- * normalise a code before passing it. Replay and single use are decided in SQL.
- *
- * Two parallel `replaceRecoveryCodes` calls for one identity may leave both sets.
+ * `authn_mfa` for MFA steps. Rows are keyed by `identityKey(id)` and the step name. The store keeps cipher text and its
+ * key id only. Replay is decided in SQL.
  */
 @PerChildInstance()
 @Injectable()
@@ -139,43 +131,6 @@ export class DbMfaStore extends MfaSecretStore {
   public async confirmedStepNames(): Promise<string[]> {
     const rows = await AuthnMfa.query().columns(['step', 'confirmed_at']).whereNotNull('confirmed_at');
     return [...new Set(rows.filter(confirmed).map((r) => r.step))];
-  }
-
-  /** Replaces the identity's codes with the SHA-256 of each new one, in one transaction. Empty or repeated codes throw. */
-  public async replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void> {
-    const identity = identityKey(id);
-    _check_arg(_is_array())(rawCodes, 'rawCodes');
-    const hashes = rawCodes.map((code) => sha256(checkedText(code, Number.MAX_SAFE_INTEGER, 'DbMfaStore: a recovery code')));
-    if (new Set(hashes).size !== hashes.length) throw new InvalidArgument('DbMfaStore.replaceRecoveryCodes: the codes repeat');
-
-    await AuthnRecoveryCode.transaction(async () => {
-      await AuthnRecoveryCode.destroy().where('identity', identity);
-      if (hashes.length > 0) await AuthnRecoveryCode.insert(hashes.map((code_hash) => columnValues<AuthnRecoveryCode>({ id: randomUUID(), identity, code_hash, used_at: null })));
-    });
-  }
-
-  /** Spends the code in one conditional update; true for exactly one caller. */
-  public async redeemRecoveryCode(id: IdentityRef, raw: string): Promise<boolean> {
-    const identity = identityKey(id);
-    if (!_try_check_arg(_is_string(_non_empty(), _max_length(RAW_MAX)))(raw, 'raw')[0]) return false;
-    const ms = checkedMs(new Date(), 'DbMfaStore.redeemRecoveryCode: the clock');
-    const r = await AuthnRecoveryCode.update({ used_at: instant(ms) })
-      .where('identity', identity)
-      .where('code_hash', sha256(raw))
-      .whereNull('used_at');
-    return r.RowsAffected > 0;
-  }
-
-  /** Unused codes. */
-  public async countRecoveryCodes(id: IdentityRef): Promise<number> {
-    const identity = identityKey(id);
-    const rows = await AuthnRecoveryCode.query().columns(['identity']).where('identity', identity).whereNull('used_at');
-    return rows.filter((r) => r.identity === identity).length;
-  }
-
-  public async removeRecoveryCodes(id: IdentityRef): Promise<void> {
-    const identity = identityKey(id);
-    await AuthnRecoveryCode.destroy().where('identity', identity);
   }
 }
 
