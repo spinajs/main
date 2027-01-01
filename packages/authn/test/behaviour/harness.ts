@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration, mergeConfig } from '@spinajs/configuration';
+import { createTestApp } from '@spinajs/testing';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
@@ -88,14 +89,6 @@ const sessionOptions = (c: ConfigOverrides): MemorySessionOptions => {
   const s = c.authn?.session;
   return { idleMinutes: s?.expiration?.ttl, absoluteMinutes: s?.expiration?.maxLifetime, pendingTtlSeconds: s?.pendingTtlSeconds };
 };
-
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [k, v] of Object.entries(over)) out[k] = isObject(v) && isObject(out[k]) ? deepMerge(out[k] as Record<string, unknown>, v) : v;
-  return out;
-}
 
 /**
  * A Configuration class per container, so each boot reads its own values. `env` is the app env it resolves
@@ -237,14 +230,18 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
   const externalSubjects = new Map<string, ExternalSubject>();
   const strategies = opts.strategies ?? kitStrategies(identities, passwords, tokens, externalSubjects);
 
-  const authn = deepMerge({ mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } }, { ...(config.authn ?? {}), strategies: strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service })) });
-  const values = deepMerge({ authn }, opts.raw ?? {});
+  const listed = strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service }));
+  const values: Record<string, unknown> = { authn: { mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } } };
+  for (const over of [{ authn: { ...config.authn, strategies: listed } }, opts.raw]) mergeConfig(values, over, 'replace');
 
-  const child = DI.RootContainer.child();
+  const app = await createTestApp({
+    scope: 'child',
+    bootstrap: false,
+    schemas: [AUTHN_CONFIGURATION_SCHEMA],
+    ...(opts.unsetEnv ? { configuration: configurationOf(values, undefined, true) } : { config: values, env: config.env }),
+  });
+  const { container: child, config: configuration } = app;
   try {
-    useAuthnSchema(child);
-    child.register(configurationOf(values, opts.unsetEnv ? undefined : (config.env ?? 'test'), true)).as(Configuration);
-    const configuration = await child.resolve(Configuration);
     const throttle = (opts.throttle ?? ((_c, k) => pinConfiguration(new MemoryAuthnThrottle(), k)))(configuration, child);
     bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
     const omit = new Set(opts.omit ?? []);
@@ -266,9 +263,9 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
     if (opts.startHook !== false && !omit.has('ImpersonationGuard')) bind(child, ActionHook, 'KitImpersonationStartHook', new FakeImpersonationStartHook(() => guard));
     (opts.hooks ?? []).forEach((h, i) => bind(child, ActionHook, `KitActionHook${i}`, h));
     opts.register?.(child);
-    return { child, configuration, identities, passwords, sessions, throttle, events, second, principals, links, step, guard, tokens, externalSubjects, strategies, dispose: () => child.dispose() };
+    return { child, configuration, identities, passwords, sessions, throttle, events, second, principals, links, step, guard, tokens, externalSubjects, strategies, dispose: () => app.dispose() };
   } catch (e) {
-    await child.dispose();
+    await app.dispose();
     throw e;
   }
 }
@@ -287,18 +284,16 @@ function bootInput(spec: BootSpec): { config: ConfigOverrides; opts: CoreOptions
   checkConfig(given, BOOT_SUPPORTED);
   const { strategies: listed, http: authnHttp, ...authnRest } = (given.authn ?? {}) as Record<string, unknown>;
   const s = spec.secrets ?? {};
-  const raw = deepMerge(
-    {
-      http: { cookie: { secret: s.cookie === 'public' ? AUTHN_PUBLIC_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
-      authn: {
-        local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } },
-        mfa: { encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } },
-        ...(listed !== undefined ? { strategies: listed } : {}),
-        ...(authnHttp !== undefined ? { http: authnHttp } : {}),
-      },
+  const raw = {
+    http: { cookie: { secret: s.cookie === 'public' ? AUTHN_PUBLIC_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
+    authn: {
+      local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } },
+      mfa: { encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } },
+      ...(listed !== undefined ? { strategies: listed } : {}),
+      ...(authnHttp !== undefined ? { http: authnHttp } : {}),
     },
-    given.http !== undefined ? { http: given.http } : {},
-  );
+  };
+  mergeConfig(raw, { http: given.http }, 'replace');
   return {
     config: { env: spec.env ?? given.env, authn: authnRest },
     opts: { strategies: spec.strategies ?? [], raw, secretStoringStep: spec.mfaStep === 'secret-storing', memorySessionStore: spec.sessionStore === 'memory' },

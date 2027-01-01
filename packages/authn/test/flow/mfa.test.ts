@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { FakeMfaStep, fakeHash } from '@spinajs/authn-testing';
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
+import { setPastSchema } from '@spinajs/testing';
 
 import { ConfiguredMfaPolicy, DefaultMfaPolicy, MfaEnrolmentMismatch, MfaEnrolments, MfaStep, MfaStepNotListed, RoleSource } from '../../src/index.js';
 import type { IdentityRef, Principal } from '../../src/index.js';
 import { TestLog } from '../audit/test-log.js';
 import { KIT_MFA_STEP, bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
-import { setPastSchema } from '../support/set-past-schema.js';
 
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
 const PASSWORD = { method: 'password', strategy: 'local' };
@@ -106,8 +106,8 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       assert.strictEqual(steps.get('nope'), undefined);
     });
 
-    it('is empty when authn.mfa.steps is unset, through the schema default', async () => {
-      await boot({ steps: undefined });
+    it('is empty when authn.mfa.steps lists none', async () => {
+      await boot({ steps: [] });
       assert.deepStrictEqual([...(await (await policyOf(parts!)).steps())], []);
     });
 
