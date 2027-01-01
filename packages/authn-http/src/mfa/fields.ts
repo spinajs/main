@@ -1,10 +1,9 @@
 import type { IContainer } from '@spinajs/di';
 import { Conflict, ForbiddenResponse, Unauthorized } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
-import type { Credentials, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP, reauthCredentials } from '../policies/v3/fresh-auth.js';
-import type { AuthnClientContext } from '../v3/client.js';
 import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
 
 // The re-authentication and the answers of the 3.0 MFA enrolment routes. No answer but the one that hands it out, no error message
@@ -16,11 +15,11 @@ import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
  * answer for a password that can never verify. The DTO took the field off the request, as FreshAuth does, and TotpService
  * verifies the credentials only when an active session is not fresh: one check, counted in the reauth throttle.
  */
-export async function reauthOf(container: IContainer, client: AuthnClientContext, session: Session, password: unknown): Promise<{ credentials?: Credentials } | { answer: Response }> {
+export async function reauthOf(container: IContainer, ctx: AuthnContext, session: Session, password: unknown): Promise<{ credentials?: Credentials } | { answer: Response }> {
   if (typeof password !== 'string' || password === '') return {};
   // An over-long password is a failed attempt even for a pending session.
   if (password.length <= PASSWORD_HARD_CAP && session.handle.state !== 'active') return {};
-  const credentials = await reauthCredentials(container, client, session, password);
+  const credentials = await reauthCredentials(container, ctx, session, password);
   return credentials ? { credentials } : { answer: authnFailureResponse() };
 }
 

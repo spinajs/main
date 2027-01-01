@@ -52,7 +52,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
   `mfa_pending` where `@ActiveSession()` answers `session_required`. `@PendingSession()` and `@CurrentSession()` are not
   exported. The `AuthnContext` comes from `@RequestContext(purpose)`, with `session: false` on a public route, not from
-  `contextOf(client, ...)`.
+  `contextOf(client, ...)`. A password check in an action gets that context: one request has one time in the audit and
+  the throttle.
 - **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
   last where 404 wins. Session and principal come after them (-10), so a refused body answers first.
 

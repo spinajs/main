@@ -80,7 +80,7 @@ export class AuthnImpersonationController extends BaseController {
   public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     const target: IdentityRef = typeof body.target === 'string' ? { type: 'user', id: body.target } : { type: body.target.type, id: body.target.id };
 
-    const fresh = await freshAuthOrAnswer(this._container, client, body.password);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.password);
     if ('answer' in fresh) return fresh.answer;
     const reauth = fresh.credentials;
 

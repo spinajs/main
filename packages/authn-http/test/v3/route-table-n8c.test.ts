@@ -4,8 +4,10 @@ import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, buildRoutePath } from '@spinajs/http';
-import type { IControllerDescriptor } from '@spinajs/http';
+import type { IControllerDescriptor, IRoute, Request } from '@spinajs/http';
+import type { AuthnContext } from '@spinajs/authn/contracts';
 
+import { AuthnRequestContextArg } from '../../src/args/authn.js';
 import shipped from '../../src/config/authn-http.js';
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src');
@@ -13,6 +15,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src');
 interface Mounted {
   controller: string;
   route: string;
+  parameters: IRoute['Parameters'];
 }
 
 async function routesOf(dir: string): Promise<Mounted[]> {
@@ -24,7 +27,7 @@ async function routesOf(dir: string): Promise<Mounted[]> {
       const descriptor = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, value.prototype) as IControllerDescriptor | undefined;
       if (!descriptor?.Routes) continue;
       const base = descriptor.BasePath || value.name.toLowerCase();
-      for (const [, route] of descriptor.Routes) out.push({ controller: value.name, route: `${String(route.Type).toUpperCase()} ${buildRoutePath(base, route)}` });
+      for (const [, route] of descriptor.Routes) out.push({ controller: value.name, route: `${String(route.Type).toUpperCase()} ${buildRoutePath(base, route)}`, parameters: route.Parameters });
     }
   }
   return out;
@@ -43,5 +46,18 @@ describe('the controller route table', function () {
 
   it('the controllers register no method and path twice', async () => {
     expect(twice(await routesOf('v3/controllers'))).to.deep.eq([]);
+  });
+
+  it('only the public routes whose action is not about the session of the caller leave it out of the context', async () => {
+    const caller = { storage: { AuthnSession: { handle: { state: 'active' } } }, headers: {} } as unknown as Request;
+    const without: string[] = [];
+    for (const { route, parameters } of await routesOf('v3/controllers')) {
+      for (const param of parameters.values()) {
+        if (param.Type !== AuthnRequestContextArg.name) continue;
+        const ctx = (await new AuthnRequestContextArg().extract({ Payload: {} }, [], param, caller)).Args as AuthnContext;
+        if (!ctx.session) without.push(route);
+      }
+    }
+    expect(without).to.have.members(['POST /auth/code/request', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'POST /auth/register', 'POST /auth/tokens/revoke', 'POST /auth/verify']);
   });
 });

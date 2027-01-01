@@ -86,7 +86,7 @@ export class AuthnActiveRoleController extends BaseController {
     if (!entry) throw refused('role_not_held', 'the caller does not hold this role');
     // Anything but an explicit false asks for the password.
     if (entry.requirePassword !== false) {
-      const fresh = await freshAuthOrAnswer(this._container, client, body.password);
+      const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.password);
       if ('answer' in fresh) return fresh.answer;
     }
 

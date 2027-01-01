@@ -5,7 +5,7 @@ import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
+import { ActiveSession, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
@@ -14,7 +14,6 @@ import { assertRequiredMfa } from '../../policies/v3/fresh-auth.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';
 import { NO_STORE, refusedByHook } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
@@ -84,9 +83,9 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @CurrentSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
+  public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @CurrentSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
     await assertRequiredMfa(this._container, session);
-    const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
+    const reauth = await reauthOf(this._container, ctx, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['begin']>>;
     try {
@@ -137,8 +136,8 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, code: uniformFailure }, unknownField))
-  public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
-    const reauth = await reauthOf(this._container, client, session, body.reauthPassword);
+  public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
+    const reauth = await reauthOf(this._container, ctx, session, body.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['disable']>>;
     try {
@@ -163,9 +162,9 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
+  public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
     await assertRequiredMfa(this._container, session);
-    const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
+    const reauth = await reauthOf(this._container, ctx, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['regenerateRecoveryCodes']>>;
     try {

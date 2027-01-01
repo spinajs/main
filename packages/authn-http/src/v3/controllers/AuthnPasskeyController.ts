@@ -145,7 +145,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async options(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
-    const fresh = await freshAuthOrAnswer(this._container, client, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     return ceremonyAnswer(await (await this.Passkeys).registrationOptions(session.identity, ctx));
   }
@@ -169,7 +169,7 @@ export class AuthnPasskeyController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, challengeId: invalidResponse, response: invalidResponse, name: invalidName }, unknownField))
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
-    const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const { challengeId, response, name } = body;
     let result: Awaited<ReturnType<PasskeyService['register']>>;
