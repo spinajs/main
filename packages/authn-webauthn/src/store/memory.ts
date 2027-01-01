@@ -71,7 +71,7 @@ export class MemoryWebAuthnChallengeStore extends WebAuthnChallengeStore {
   }
 
   async take(id: string, now: Date): Promise<WebAuthnChallenge | null> {
-    if (typeof id !== 'string' || !isValidDate(now)) return null;
+    if (typeof id !== 'string') return null;
     const row = this.rows.get(id);
     if (!row) return null;
     this.rows.delete(id);
