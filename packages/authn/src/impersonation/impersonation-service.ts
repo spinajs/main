@@ -9,8 +9,6 @@ import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
 import type { AuthnContext, Credentials, IdentityRef } from '../contracts/credentials.js';
 import { errorClass, isRef } from '../support/guards.js';
-import { restoreHandle, statusRefusal } from '../support/identity.js';
-import { IdentityStore } from '../contracts/identity.js';
 import { ImpersonationGuard } from '../contracts/impersonation.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Ceiling, Principal, PrincipalRef } from '../contracts/principal.js';
@@ -19,6 +17,7 @@ import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
+import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { Session, SessionKeys, resolveSession } from '../contracts/session-state.js';
 import type { SessionInit } from '../contracts/session-state.js';
 import { ACTIVE_ROLE_KEY, activeRoleCeiling } from './active-role.js';
@@ -84,8 +83,8 @@ export class AuthnImpersonationService extends AsyncService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 
-  @Autoinject(IdentityStore, { check: true })
-  protected Identities: IdentityStore;
+  @Autoinject(IdentityStatusCheck)
+  protected Status: IdentityStatusCheck;
 
   @Autoinject(PrincipalFactory, { check: true })
   protected Principals: PrincipalFactory;
@@ -120,14 +119,14 @@ export class AuthnImpersonationService extends AsyncService {
         await this.Auditor.publishIn(ctx, { type: 'session.expire', outcome: 'success', reason: 'session_lifetime', identity: refOf(stored.identity), ...this.handleOf(stored) });
         return null;
       }
-      if (await statusRefusal(this.Identities, stored.identity)) return null;
+      if (await this.Status.refusal(stored.identity)) return null;
       return this.Principals.principalOf(stored.identity, stored.facts, {});
     }
     const live = this.live(stored, ctx);
     if ('ending' in live) return this.end(ctx, stored, live.ending.type, live.ending.reason);
-    const actorRefused = await statusRefusal(this.Identities, refOf(impersonator));
+    const actorRefused = await this.Status.refusal(refOf(impersonator));
     if (actorRefused) return this.end(ctx, stored, 'impersonation.end', `impersonator_${actorRefused}`);
-    const targetRefused = await statusRefusal(this.Identities, stored.identity);
+    const targetRefused = await this.Status.refusal(stored.identity);
     if (targetRefused) return this.end(ctx, stored, 'impersonation.end', `target_${targetRefused}`);
     const denied = await this.denial(refOf(impersonator), actingFacts(stored.facts), stored.identity, live.block.actorCeiling);
     if (denied) return this.end(ctx, stored, 'impersonation.end', denied.reason, denied.data);
@@ -193,7 +192,7 @@ export class AuthnImpersonationService extends AsyncService {
       if (!impersonator) return await this.refuseStop(ctx, 'not_impersonating', about);
       const live = this.live(stored, ctx);
       if ('ending' in live) return await this.end(ctx, stored, live.ending.type, live.ending.reason);
-      const refused = await statusRefusal(this.Identities, refOf(impersonator));
+      const refused = await this.Status.refusal(refOf(impersonator));
       if (refused) return await this.end(ctx, stored, 'impersonation.end', `impersonator_${refused}`);
 
       // Not refusable: going back to one's own session ends a privilege, which a hook must not keep.
@@ -233,18 +232,18 @@ export class AuthnImpersonationService extends AsyncService {
     // Sessions are for users only (D12).
     if (target.type !== 'user') return { reason: 'non_user_target' };
     if (this.Settings.requireMfa && stored.facts.assurance !== 'aal2') return { reason: 'mfa_required' };
-    const actorRefused = await statusRefusal(this.Identities, stored.identity);
+    const actorRefused = await this.Status.refusal(stored.identity);
     if (actorRefused) return { reason: actorRefused };
     if (this.Settings.requirePassword && !(await this.Fresh.check(stored.handle, { ...ctx, session: stored.handle, purpose: 'reauth' }, reauth))) {
       return { reason: 'not_fresh' };
     }
-    const targetRefused = await statusRefusal(this.Identities, target);
+    const targetRefused = await this.Status.refusal(target);
     if (targetRefused) return { reason: `target_${targetRefused}` };
     return null;
   }
 
   private async restore(s: Session | SessionHandle): Promise<Session | null> {
-    const stored = isRestored(s) ? s : await restoreHandle(this.Sessions, s);
+    const stored = isRestored(s) ? s : await this.Sessions.restore(s.id);
     if (!stored) return null;
     const session = resolveSession(this.Container, stored);
     return session.handle.state === 'active' ? session : null;

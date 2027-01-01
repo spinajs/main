@@ -41,7 +41,7 @@ export class TokenStrategy extends AuthenticationStrategy {
     await super.resolve();
   }
 
-  /** N1's CredentialSelector hook: true only for a bearer value in this strategy's format. */
+  /** True only for a bearer value in this strategy's format. */
   public accepts(c: Credentials): boolean {
     return this.tokenOf(c) !== null;
   }
