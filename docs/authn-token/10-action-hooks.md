@@ -51,7 +51,7 @@ The refusing methods (`create`, `revoke`, `rotate`, `update`) throw the runner's
 - `ActionRefused` (`@spinajs/hooks`) for `ctx.refuse(code)`; its `code` is the hook's code.
 - `ActionHookFailed` for a `before` hook that threw, timed out or failed to resolve; the routes answer it with the code `hook_error`.
 
-Before it rethrows, the method publishes the method's event (`token.create`, `token.revoke`, `token.rotate`, `token.update`) with outcome `failure`, the owner as `identity` and the reason `hook:<code>`, or `hook_error`. A revoke adds its `actor`; revoke, rotate and update add `data: { token: id }`.
+Before it rethrows, the method publishes the method's event (`token.create`, `token.revoke`, `token.rotate`, `token.update`) with outcome `failure`, the owner as `identity` and the reason `hook:<code>`, or `hook_error`. A revoke adds its `actor`; revoke, rotate and update add `data: { token: id }`. A `hook_error` adds `data.hook`, the hook class, and `data.failure` (`error`, `timeout` or `depth`).
 
 The `/user/tokens` routes of [`@spinajs/authn-http`](../authn-http/23-action-hooks.md) answer a refusal of their own action with 403 `{ error: 'action_refused', code, message }`. Any other error, a nested action's refusal included, is rethrown.
 
