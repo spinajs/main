@@ -1,7 +1,7 @@
 import { Autoinject } from '@spinajs/di';
 import { Access } from '@spinajs/authz-http';
 import { Forbidden } from '@spinajs/exceptions';
-import { BaseController, BasePath, Body, Get, HTTP_STATUS_CODE, Ok, Param, Post, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, CursorOk, Get, HTTP_STATUS_CODE, Ok, Paged, Param, Post, Query } from '@spinajs/http';
 import { isWorkflowStatus, WorkflowNotFound, WorkflowService } from '@spinajs/workflow';
 
 import { CancelDto, DEFAULT_PAGE_SIZE, INSTANCE_ID_SCHEMA, MAX_PAGE_SIZE, SIGNAL_NAME_SCHEMA, SignalDto, StartWorkflowDto, STATUS_LIST_SCHEMA, WORKFLOW_NAME_SCHEMA } from '../dto.js';
@@ -28,7 +28,7 @@ export class WorkflowInstancesController extends BaseController {
 
   /**
    * List instances
-   * Ordered by id, paginated with `after`: pass the `next` of the previous page. Items carry no input, result or error stack.
+   * Ordered by id, paginated with `after`: follow `Link: rel="next"`. Items carry no input, result or error stack.
    * @param workflow Only instances of this workflow
    * @param status Comma-separated statuses
    * @param limit Page size, default 50, at most 500
@@ -39,6 +39,7 @@ export class WorkflowInstancesController extends BaseController {
    */
   @Get('/')
   @Access(WORKFLOW_READ, REQUEST_SCOPE)
+  @Paged({ by: 'cursor' })
   public async list(
     @Query(WORKFLOW_NAME_SCHEMA) workflow?: string,
     @Query(STATUS_LIST_SCHEMA) status?: string,
@@ -53,7 +54,7 @@ export class WorkflowInstancesController extends BaseController {
       ...(status !== undefined ? { status: status.split(',').filter(isWorkflowStatus) } : {}),
       ...(after !== undefined ? { after } : {}),
     });
-    return new Ok({ items: items.map(summaryOf), next: items.length === size ? items[items.length - 1].id : null });
+    return new CursorOk(items.map(summaryOf), { next: items.length === size ? items[items.length - 1].id : null });
   }
 
   /**
