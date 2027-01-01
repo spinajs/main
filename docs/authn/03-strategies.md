@@ -32,7 +32,7 @@ Boot fails when:
 `StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes?, assurance?, mfaAt?, tenant? }`:
 
 - exactly one of `identity` (an `IdentityRef`) and `external` (an `ExternalSubject` the core links to an identity);
-- `method` becomes `AuthnFacts.method`. `DefaultMfaPolicy` asks for MFA only when it is `password`;
+- `method` becomes `AuthnFacts.method`. `DefaultMfaPolicy` asks for MFA only when `authn.mfa.policy.methods` lists it (`password` by default). When an MFA step checks the same factor, `method` must equal the `name` of that step: [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login) is recognised by it, whatever the strategy is called;
 - `ceiling` narrows what the principal may do (a token's roles or scope);
 - `delegation` makes the principal act on behalf of another identity (agent tokens);
 - `attributes` reach `Principal.attributes`. Set only keys your strategy owns, from server-side records or validated claims.

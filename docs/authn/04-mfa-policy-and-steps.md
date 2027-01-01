@@ -8,7 +8,7 @@ A password login can end in a pending session that needs a second factor. The `M
 2. An empty list means no second factor: the session is issued at `aal1`.
 3. A non-empty list means a pending session and `{ status: 'mfa_required', pending, steps }`. The steps are alternatives.
 4. `AuthnService.completeMfa(pending, step, response, ctx)` asks the policy again, checks one step or a recovery code, and elevates the session to `aal2`. See [Authentication flow](01-authentication-flow.md#second-factor-completemfa).
-5. Later, `AuthnService.stepUp(session, step, response, ctx)` verifies a second factor for an active session, at `aal1` or `aal2`, and leaves it at `aal2`. It takes any step the identity is enrolled in, or a recovery code. See [Authentication flow](01-authentication-flow.md#step-up-of-an-active-session-stepup).
+5. Later, `AuthnService.stepUp(session, step, response, ctx)` verifies a second factor for an active session, at `aal1` or `aal2`, and leaves it at `aal2`. It takes any step the identity is enrolled in except the factor of the login, or a recovery code. See [Authentication flow](01-authentication-flow.md#step-up-of-an-active-session-stepup).
 
 ### What `DefaultMfaPolicy.required` returns
 
@@ -24,11 +24,20 @@ A password login can end in a pending session that needs a second factor. The `M
 
 `isMfaStepNotListed(e)`, `isMfaEnrolmentMismatch(e)` and `mfaEnrolmentRefusal(e)` recognise both errors by name, so an error of another copy of the module counts too. Both carry `e.steps`. The audit reasons are `mfa_step_not_listed` and `mfa_enrolment_mismatch`.
 
+### The factor of the login
+
+A second factor is another factor than the one the session signed in with. `completeMfa` and `stepUp` refuse the step whose `name` equals `AuthnFacts.method` (audit reason `same_factor`), and the HTTP routes neither list it in `MfaRequired` nor send a challenge for it. `email-code` and `webauthn` are both a login method and a step. A recovery code passes after any login.
+
+- After a login with a mailed code, the user steps up with TOTP, a security key or a recovery code.
+- After a passkey login, the user steps up with another factor, or signs in with the passkey again. A passkey login that verified the user (PIN or biometrics) is two factors by itself: `aal2`, with `mfaAt`. Two security keys without a PIN are one factor.
+- An account whose only factor is the one it signs in with has no second factor. It enrols another one, or signs in with its password and uses the step.
+- With `email-code` or `webauthn` in `authn.mfa.policy.methods`, such an account cannot finish that login: it gets a pending session without a step, and signs in with its password. Under `force`, list a step first that is not the login method itself.
+
 ## The `MfaStep` contract
 
 | Member | Meaning |
 | --- | --- |
-| `name` | The name in `authn.mfa.steps` and in `AuthnFacts.mfa`. `recovery` is reserved |
+| `name` | The name in `authn.mfa.steps` and in `AuthnFacts.mfa`. `recovery` is reserved. A step that checks the same factor as a login strategy has the `method` of that strategy as its name |
 | `storesSecrets` | `true` when the step keeps secrets; boot then requires `authn.mfa.encryptionKey.secret` outside development and test. Default `false` |
 | `enrolled(id)` | Whether the identity has this factor |
 | `beginEnrolment(id)` | Returns `{ provisioning }`, shown to the owner only |
@@ -37,7 +46,7 @@ A password login can end in a pending session that needs a second factor. The `M
 | `verifyRecovery?(id, code)` | Checks a single-use recovery code |
 | `regenerateRecoveryCodes?(id)` | New codes, the old ones void |
 | `disable(id)` | Removes the factor; the owner path and the admin reset both land here |
-| `challenge?(id, ctx)` | For a step that delivers its code out of band (the [email code](../authn-local/15-email-codes.md)): sends it for a pending session of `id`. `POST /auth/mfa/challenge` calls it. A step without it needs no challenge |
+| `challenge?(id, ctx)` | For a step that delivers its code out of band (the [email code](../authn-local/15-email-codes.md)): sends it for a session of `id`, a pending login or a step-up. `POST /auth/mfa/challenge` calls it. A step without it needs no challenge |
 
 `MfaEnrolmentMarks` (`has`, `mark`, `unmark`) holds the enrolment of a step that keeps no secret of its own. `DbMfaEnrolmentMarks` in [`@spinajs/authn-orm`](../authn-orm/05-mfa-store.md) keeps the marks as confirmed `authn_mfa` rows, so `MfaEnrolments` sees them.
 
@@ -149,7 +158,7 @@ authn: {
 - Under `force` the required step may be one the identity has not enrolled. `completeMfa` refuses it (`not_enrolled`): the pending session can only enrol.
 - A policy that throws refuses the login, and the throttle keeps the count.
 - Each `completeMfa` and `stepUp` call counts into the `mfa` throttle flow before the step runs.
-- `stepUp` does not ask `required`. An `aal1` session exists because its login needed no step, so `stepUp` takes every listed step the identity is enrolled in.
+- `stepUp` does not ask `required`. An `aal1` session exists because its login needed no step, so `stepUp` takes every listed step the identity is enrolled in, except the factor of the login.
 - A later `Configuration.set` changes the step list only once the policy and the `AuthnService` that holds it are resolved anew.
 - `authn:check-config` names every enrolled step the list lacks. It cannot see a mismatch.
 

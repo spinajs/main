@@ -7,12 +7,13 @@ import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, Ses
 import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
-import { AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
+import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { keyManager } from '../../keys/fields.js';
-import { notFound } from '../../policies/v3/errors.js';
+import { notFound, refused } from '../../policies/v3/errors.js';
 import { serviceRegistered } from '../../policies/v3/groups.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
+import { ownSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
@@ -21,9 +22,10 @@ import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
 import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
-import { completeLogin, contextOf } from '../routes.js';
+import { completeLogin, contextOf, secondSteps } from '../routes.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
+const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
 const invalidName = invalid('invalid_name', `name must be 1 to ${PASSKEY_NAME_CAP} characters without control characters`);
 
 /**
@@ -41,6 +43,9 @@ export class PasskeyRoutesOn extends serviceRegistered(PasskeyService, 'the pass
 const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options }, { Headers: [NO_STORE] });
 
 const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
+
+/** The method of a passkey login and the name of its MFA step. */
+const PASSKEY_FACTOR = 'webauthn';
 
 const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found', message: 'No such passkey' }, { Headers: [NO_STORE] });
 
@@ -75,36 +80,43 @@ export class AuthnPasskeyController extends BaseController {
 
   /**
    * Passkey challenge
-   * Anonymous: assertion options for any discoverable credential. With a pending session, a challenge for the WebAuthn
-   * MFA step that allows only that identity's credentials; its answer goes to POST /auth/mfa/verify as the step code.
-   * Answers `{ challengeId, options }`. An anonymous caller counts in the `login` throttle on its ip: 429 with Retry-After
+   * Body `{ purpose? }`. Without it, assertion options for a login with any discoverable credential, also over an active
+   * session. With `mfa`, and always for a pending session, a challenge for the WebAuthn MFA step: it allows only the
+   * credentials of the session's own identity and logs nobody in; its answer goes as the step code to POST
+   * /auth/mfa/verify (pending session) or POST /auth/mfa/step-up (active session). A session that began with a passkey
+   * gets none: its second factor is another one, or it signs in with the passkey again.
+   * Answers `{ challengeId, options }`. A login challenge counts in the `login` throttle on the ip: 429 with Retry-After
    * when refused. 503 with Retry-After while the stored challenges are at `authn.webauthn.challenges.maxRows`.
    * @returns {AuthnPasskeyCeremony} The challenge and the options for navigator.credentials.get()
+   * @response 400 {AuthnError} invalid_purpose
+   * @response 401 {AuthnUnauthorized} `mfa` without a session
+   * @response 403 {AuthnError} impersonating: `mfa` during an impersonation; same_factor: the session signed in with a passkey
    * @security []
    */
   @Post('auth/passkeys/challenge')
   @AuthnRateLimit('passkeysChallenge', passkeyChallengeThrottled, pendingSessionKey)
   @BotCheck('passkey_challenge')
-  public async challenge(@ClientContext() client: AuthnClientContext) {
+  @OnInvalidInput(invalidPurpose)
+  public async challenge(@Body() body: AuthnPasskeyChallengeBody, @ClientContext() client: AuthnClientContext) {
     const passkeys = await this.passkeys();
-    const session = client.session;
-    if (session?.handle.state === 'pending') return ceremonyAnswer(await passkeys.challenge(contextOf(client, 'login', session.handle), session.identity));
-
-    const ctx = contextOf(client, 'login');
-    const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const mfa = (body as AuthnPasskeyChallengeBody | null)?.purpose === 'mfa' || client.session?.handle.state === 'pending';
+    const session = mfa ? ownSession(client.session) : undefined;
+    if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
+    const ctx = contextOf(client, 'login', session?.handle);
+    const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
     if (ip) {
       const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);
     }
     try {
-      const ceremony = await passkeys.challenge(ctx);
+      const ceremony = await passkeys.challenge(ctx, session?.identity);
       this.storeFullLogged = false;
       return ceremonyAnswer(ceremony);
     } catch (err) {
       if (!(err instanceof PasskeyChallengesFull)) throw err;
       if (!this.storeFullLogged) {
         this.storeFullLogged = true;
-        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); anonymous challenges are refused until rows expire');
+        this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); challenges are refused until rows expire');
       }
       return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
     }

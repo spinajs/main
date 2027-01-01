@@ -696,7 +696,10 @@ import type { AuthnFacts, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** TotpMfaStep in authn-totp; later WebAuthn, email code. */
 export declare abstract class MfaStep {
-    /** e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. */
+    /**
+     * e.g. 'totp'. 'recovery' is reserved: completeMfa's step for recovery codes. A step that checks the same factor as a
+     * strategy is named as that strategy's `method`: the factor of a login is not accepted as its second factor.
+     */
     abstract readonly name: string;
     /** True when the step keeps secrets (e.g. TOTP seeds); boot then requires `authn.mfa.encryptionKey.secret` outside development and test (A24). */
     readonly storesSecrets: boolean;
@@ -721,9 +724,9 @@ export declare abstract class MfaStep {
      */
     abstract disable(id: IdentityRef): Promise<void>;
     /**
-     * Steps that deliver a code out of band (email) send it here, for a pending session of `id` (POST /auth/mfa/challenge).
-     * Steps without it need no challenge. A step may resolve with what its own client needs (WebAuthn's assertion options,
-     * served by the passkey routes); the route ignores it.
+     * Steps that deliver a code out of band (email) send it here, for a session of `id`: a pending login or a step-up
+     * (POST /auth/mfa/challenge). Steps without it need no challenge. A step may resolve with what its own client needs
+     * (WebAuthn's assertion options, served by the passkey routes); the route ignores it.
      */
     challenge?(id: IdentityRef, ctx: AuthnContext): Promise<unknown>;
 }
@@ -858,8 +861,8 @@ export type PasskeyRegisterResult = {
  */
 export declare abstract class PasskeyService {
     /**
-     * Assertion options for a login. With `identity` (a pending session's), a challenge for the WebAuthn MFA step that
-     * allows only that identity's credentials.
+     * Assertion options for a login. With `identity` (that of the caller's own session), a challenge for the WebAuthn MFA
+     * step that allows only that identity's credentials.
      */
     abstract challenge(ctx: AuthnContext, identity?: IdentityRef): Promise<PasskeyCeremony>;
     /** Creation options for a discoverable credential bound to `id`. */
@@ -1052,7 +1055,7 @@ export declare abstract class PasswordService {
      * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
      */
     requestCode?(login: string, ctx: AuthnContext): Promise<CodeRequestResult>;
-    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'reset' flow on the account. */
+    /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
     challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult>;
     /**
      * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
