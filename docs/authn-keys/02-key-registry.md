@@ -18,7 +18,7 @@
    - A `user` key needs `reg.proof`: a signature by the new key over a `register` challenge issued to the same user. `proofHolds()` verifies it and then redeems the challenge. Failure returns `invalid_proof`. See [Challenge login](04-challenge-login.md).
    - A `service` or `agent` key needs `reg.actor`, a `PrincipalRef` whose `<type>:<id>` fits 100 characters. It is stored as `createdBy`. Without one, `register` throws `InvalidArgument`.
 5. The registry builds the key record, then runs the `authn.key.register` [action hooks](11-action-hooks.md). A refusal returns `{ ok: false, code: 'refused', refusal }`.
-6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`.
+6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`. In a transaction of your own on PostgreSQL that also [aborts the transaction](03-key-store.md#important-behaviour).
 7. The registry publishes a `key.register` success event and returns `{ ok: true, key }`.
 
 Every refusal in steps 3-6 publishes a `key.register` failure event with the code as `reason`; a hook refusal's reason is `hook:<code>` or `hook_error`.

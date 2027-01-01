@@ -5,7 +5,7 @@ import type { KeyRecord } from '@spinajs/authn/contracts';
 import { generateKeyPair } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { Orm } from '@spinajs/orm';
+import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import { disposeTestApps } from '@spinajs/testing';
 import { keyLine } from '../src/cli/ListKeys.js';
 import { thumbprint } from '../src/jwk/index.js';
@@ -224,5 +224,16 @@ describe('OrmKeyStore', () => {
         assert.strictEqual(await store.revoke(OWNER, 'k-10', new Date()), 'revoked');
       });
     }
+
+    it('reads the scope of a row that came without its flags', async () => {
+      const store = new OrmKeyStore();
+      await seed(store, 'k-11');
+      await write('k-11', 'scope', '{"roles":["r"]}');
+      sinon.stub(SelectQueryBuilder.prototype, 'selectCondition').returnsThis();
+
+      assert.deepStrictEqual((await store.get('k-11'))?.scope, { roles: ['r'] });
+      await write('k-11', 'scope', '5');
+      assert.strictEqual(isUsableKey((await store.get('k-11'))!, new Date()), false);
+    });
   });
 });

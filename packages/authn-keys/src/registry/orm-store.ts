@@ -2,7 +2,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log-common';
 import { Orm, UniqueViolation, modelDriver, rowsAffected } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
-import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import type { Ceiling, IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
 import { parsePrincipalKey, principalKey, sameRef } from '@spinajs/authn/contracts';
 import { AuthnKey } from '../models/AuthnKey.js';
 import { isPlainObject } from '@spinajs/util';
@@ -25,11 +25,16 @@ function withValueFlags(query: ISelectQueryBuilder<AuthnKey[]>): ISelectQueryBui
     });
 }
 
+/** The limits stored with a key: undefined when the row has none, null when the store cannot read them. */
+function scopeOf(row: AuthnKey): Ceiling | null | undefined {
+  return row.scope == null && !row.scope_set ? undefined : (ceilingOf(row.scope) ?? null);
+}
+
 /** The columns whose stored value the store cannot read; one of them makes the key unusable. */
-function unreadableColumns(row: AuthnKey): string[] {
+function unreadableColumns(row: AuthnKey, scope: Ceiling | null | undefined): string[] {
   const unreadable = {
     jwk: !isPlainObject(row.jwk),
-    scope: row.scope_set === true && !ceilingOf(row.scope),
+    scope: scope === null,
     expires_at: row.expires_at_set === true && !row.expires_at,
     revoked_at: row.revoked_at_set === true && !row.revoked_at,
     // NOT NULL, so a null here is a stored value the converter could not read.
@@ -85,7 +90,8 @@ export class OrmKeyStore extends KeyStore {
   }
 
   private recordOf(row: AuthnKey): KeyRecord {
-    const unreadable = unreadableColumns(row);
+    const scope = scopeOf(row);
+    const unreadable = unreadableColumns(row, scope);
     if (unreadable.length > 0) {
       // The kid is a public key id; the warning never carries the key material.
       this.Log.warn({ kid: row.kid, columns: unreadable.join(', ') }, 'authn_key ${kid} is not usable: the store cannot read its ${columns}');
@@ -93,7 +99,6 @@ export class OrmKeyStore extends KeyStore {
     /** An invalid Date, which isUsableKey reads as revoked and as expired, for a column the store cannot read. */
     const instantOf = (value: DateTime | undefined, ...columns: string[]): Date | undefined => (columns.some((c) => unreadable.includes(c)) ? new Date(NaN) : value?.toJSDate());
     const createdBy = row.created_by ? parsePrincipalKey(row.created_by) : undefined;
-    const scope = row.scope_set === true ? ceilingOf(row.scope) : undefined;
     // A key without the limits it was stored with must not work, so an unreadable scope ends it.
     const expiresAt = instantOf(row.expires_at, 'expires_at', 'scope', 'jwk');
     const revokedAt = instantOf(row.revoked_at, 'revoked_at');
