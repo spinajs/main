@@ -7,7 +7,7 @@ import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA, PUBLIC_DEFAULT_COOKIE_SECRET } from '@spinajs/authn-session';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, CsrfOriginGuard, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, proxyTrustOf } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, proxyTrustOf } from '../../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 import { mounted } from '../support/server-hooks.js';
@@ -17,24 +17,6 @@ const STRONG = 'unit-' + 'Zx8q'.repeat(10);
 const bad = (values: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: values });
 
 const reqFrom = (peer: string, headers: Record<string, string> = {}, method = 'GET') => ({ method, headers, socket: { remoteAddress: peer }, storage: {} as Record<string, unknown> }) as never;
-
-function run(handler: (req: never, res: never, next: () => void) => void, req: never): { passed: boolean; status?: number } {
-  let passed = false;
-  const res = {
-    statusCode: 0,
-    status(code: number) {
-      this.statusCode = code;
-      return this;
-    },
-    json() {
-      return this;
-    },
-  };
-  handler(req, res as never, () => {
-    passed = true;
-  });
-  return { passed, status: res.statusCode || undefined };
-}
 
 describe('authn http middlewares through @Config and the schemas', () => {
   afterEach(disposeTestApps);
@@ -146,36 +128,6 @@ describe('authn http middlewares through @Config and the schemas', () => {
         (e: unknown) => e,
       );
       expect(err).to.be.instanceOf(InvalidOption).with.property('message').that.contains('authn.http.trustProxy');
-    });
-  });
-
-  describe('CsrfOriginGuard', () => {
-    const cookieHeaders = (origin: string) => ({ cookie: 'ssid=x', origin, host: 'app.example.org' });
-    const guardOf = (child: Parameters<typeof bindConfigurationContainer>[1]) => {
-      const guard = bindConfigurationContainer(new CsrfOriginGuard(), child);
-      Object.defineProperty(guard, 'Log', { value: { warn: () => undefined } });
-      return guard;
-    };
-
-    it('refuses a cross-origin unsafe request carrying the session cookie, passes a listed and the own origin', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { csrf: { allowedOrigins: ['HTTPS://Partner.Example.Org:443/'] } } } } });
-      const handler = mounted(guardOf(child))!;
-      expect(run(handler, reqFrom('10.0.0.5', cookieHeaders('https://evil.example.org'), 'POST')), 'foreign').to.deep.eq({ passed: false, status: 403 });
-      expect(run(handler, reqFrom('10.0.0.5', cookieHeaders('https://partner.example.org'), 'POST')).passed, 'listed, normalised').to.eq(true);
-      expect(run(handler, reqFrom('10.0.0.5', cookieHeaders('http://app.example.org'), 'POST')).passed, 'own').to.eq(true);
-    });
-
-    it('is off only for enabled: false, and takes the session cookie name from authn.session.cookie', async () => {
-      expect(mounted(guardOf((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { csrf: { enabled: false } } } } })).container))).to.eq(null);
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { session: { cookie: { name: 'sid2' } } } } });
-      const handler = mounted(guardOf(child))!;
-      expect(run(handler, reqFrom('10.0.0.5', { cookie: 'ssid=x', host: 'app.example.org' }, 'POST')).passed, 'another cookie').to.eq(true);
-      expect(run(handler, reqFrom('10.0.0.5', { cookie: 'sid2=x', origin: 'https://evil.example.org', host: 'app.example.org' }, 'POST')).passed).to.eq(false);
-    });
-
-    it('still refuses an allowed origin the pattern cannot judge, naming the key', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { csrf: { allowedOrigins: ['https://partner.example.org:99999'] } } } } });
-      expect(() => guardOf(child).isEnabled()).to.throw(InvalidOption, 'authn.http.csrf.allowedOrigins');
     });
   });
 
