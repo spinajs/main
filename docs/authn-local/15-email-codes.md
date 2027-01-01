@@ -13,7 +13,7 @@ Both use the same pieces as reset and invite: a `SecretStore` for the code, the 
 
 The `SecretStore` must keep a chosen value: `SecretStore.issue(identity, purpose, ttlSeconds, value?)` takes the code as `value`. `DbSecretStore` and `MemorySecretStore` do. A store that returns a random secret instead makes issuing a code throw `InvalidOperation`.
 
-The code is stored as the SHA-256 of 6 digits, which anyone with the table can reverse. It is protected by its short lifetime, its single use and its five attempts, not by hashing.
+`DbSecretStore` stores the SHA-256 of the identity, the purpose and the 6 digits ([What is hashed](../authn-orm/02-secret-store.md#what-is-hashed)), so two users can hold the same code at the same time. Anyone who can read the table can find a code by trying all of them. It is protected by its short lifetime, its single use and its five attempts, not by hashing.
 
 ## Second factor: `EmailCodeMfaStep`
 
