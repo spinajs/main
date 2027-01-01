@@ -1032,7 +1032,7 @@ describe('DbTokenService', function () {
       await ok(a, t.token.id, ctx(), { graceSeconds: 60 });
 
       expect(await validate(t.plaintext, ctx(at(60 * SECOND)))).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-      await AccessToken.update({ PreviousValidUntil: null } as never).where('Uuid', t.token.id);
+      await AccessToken.update({ PreviousValidUntil: null }).where('Uuid', t.token.id);
       expect(await validate(t.plaintext, ctx(at(SECOND)))).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
     });
   });
