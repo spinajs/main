@@ -58,7 +58,7 @@ interface HasherSettings {
 }
 
 /**
- * argon2id at the argon2 library defaults (H30, SR-13): no option and no config key sets a cost, so the stored hash starts with
+ * argon2id at the argon2 library defaults: no option and no config key sets a cost, so the stored hash starts with
  * `$argon2id$v=19$m=65536,t=3,p=4$` (argon2 0.44). Peak memory is `maxConcurrent` × 64 MiB; small hosts lower `maxConcurrent`. When the queue is full a hash or verify fails with RateLimiterRejectedException.
  *
  * `legacyHashes` also lets bcrypt and PBKDF2 hashes verify, through the same limiter; `needsRehash` is true for them.
@@ -180,7 +180,7 @@ export class Argon2PasswordHasher extends PasswordHasher {
     }));
   }
 
-  /** Every argon2 operation of this hasher, dummy verifies included, runs through it (SR-03). */
+  /** Every argon2 operation of this hasher, dummy verifies included, runs through it. */
   private async limited<T>(work: () => Promise<T>): Promise<T> {
     let result!: T;
     await this.settings.limiter.execute(async () => {

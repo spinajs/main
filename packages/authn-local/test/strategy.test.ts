@@ -535,7 +535,7 @@ describe('LocalPasswordStrategy DI wiring', function () {
   it('resolves the hasher at boot and takes the stores from the container', async () => {
     const strategy = await DI.resolve(LocalPasswordStrategy);
     const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-    expect(hasher.stats.runs, 'dummy hash made at boot (D4)').to.be.at.least(1);
+    expect(hasher.stats.runs, 'dummy hash made at boot').to.be.at.least(1);
     await Promise.all(Array.from({ length: 3 }, () => hasher.hash(PASSWORD)));
     expect(hasher.stats.peak).to.equal(2);
 
