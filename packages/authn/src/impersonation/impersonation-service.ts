@@ -153,8 +153,10 @@ export class AuthnImpersonationService extends AsyncService {
       const actorCeiling = activeRoleCeiling(stored);
       const refused = await this.startRefusal(stored, target, ctx, reauth);
       if (refused) return await this.refuseStart(ctx, refused.reason, about, refused.data);
-
       const targetRef = refOf(target);
+      const denied = await this.denial(actor, actingFacts(stored.facts), targetRef, actorCeiling);
+      if (denied) return await this.refuseStart(ctx, denied.reason, about, denied.data);
+
       const swap = async (): Promise<ImpersonationStart> => {
         issued = await this.Sessions.issue(targetRef, { ...ownFacts(stored.facts), impersonator: actor });
         await this.Sessions.set(issued, IMPERSONATION_BLOCK, { startedAt: ctx.now.toISOString(), ...(actorCeiling ? { actorRoles: [...(actorCeiling.roles ?? [])] } : {}) });
@@ -167,8 +169,7 @@ export class AuthnImpersonationService extends AsyncService {
         await this.Auditor.publishIn(ctx, { type: 'impersonation.start', outcome: 'success', identity: targetRef, actor, ...(now ? this.handleOf(now) : {}) });
         return { ok: true, session: issued };
       };
-      // The start check is a before hook; with none, nothing decided who may impersonate whom.
-      if (!this.Hooks.has('authn.impersonation.start')) return await this.refuseStart(ctx, 'no_guard', about);
+      if (!this.Hooks.has('authn.impersonation.start')) return await swap();
       const actorPrincipal = await this.Principals.principalOf(stored.identity, actingFacts(stored.facts), actorCeiling ? { ceiling: actorCeiling } : {});
       return await this.Hooks.run('authn.impersonation.start', { session: hookView(session), target: hookView(targetRef), actor: hookView(actorPrincipal), ctx: hookView(ctx) }, swap, { mutable: [] });
     } catch (err) {
