@@ -81,7 +81,7 @@ The build records the reason of `@AllTenants(reason)` in the manifest's `tenancy
 A package that does not know tenancy cannot declare its routes. With `'TenantMiddleware'` on every route, `POST /auth/login` of `@spinajs/authn-http` and `GET /auth/oidc/:provider` of `@spinajs/authn-oidc` therefore answer 404 on a host that names no tenant. List their controllers by class name:
 
 ```ts
-tenancy: { http: { optionalControllers: ['AuthnLoginController', 'OidcController'] } },
+tenancy: { http: { optionalControllers: ['AuthnLoginController', 'AuthnMfaController', 'OidcController'] } },
 ```
 
 On a route of a listed controller that carries no declaration:
@@ -97,9 +97,12 @@ On a route of a listed controller that carries no declaration:
 - Sign in on a source an anonymous caller may name a tenant with: the tenant's host (`domain` or `subdomain`, also through `X-Forwarded-Host` of a trusted proxy). The route parameter (`path`) counts too, but the sign-in routes of the packages have none, so it takes a sign-in route of your own.
 - Bind the session after the sign-in with a tenant switcher (see [Sessions and API tokens bound to a tenant](#sessions-and-api-tokens-bound-to-a-tenant)).
 
+The rules of the list:
+
 - **A declaration stays decisive.** `@TenantRoute()` on the route or its class requires a tenant on a listed controller too.
-- **The class name decides, exactly.** A controller below the same path or one that extends a listed controller is not listed with it, and every controller of the name is. List a controller you replaced through DI under the name of the replacement. A name no controller mounted at the start has opens nothing then, and logs a warning when the server starts listening; a controller of that name added later is listed like the others.
-- **List only controllers whose every undeclared route works without a tenant.** An action that reads rows of a tenant must not run without a scope: mark it `@TenantRoute()`, or leave its controller out. Add the other sign-in controllers you use, such as `AuthnMfaController` for the second step.
+- **The class name decides, exactly.** A controller below the same path or one that extends a listed controller is not listed with it, and every controller of the name is. List a controller you replaced through DI under the name of the replacement. A name that no controller has opens nothing: the sign-in keeps answering 404.
+- **List sign-in controllers only:** those that sign a caller in, finish a sign-in or say who is signed in, such as `AuthnLoginController`, `AuthnMfaController` (the second step) and `OidcController`. A controller that issues other credentials, such as the API tokens of `AuthnTokensController`, or that reads or changes data of a tenant does not belong in the list: what its actions issue or change belongs to a tenant, so they need that tenant's scope.
+- **A sign-in on the base host gives a session bound to no tenant.** `@AllTenants` routes admit such a session, so give each of them a policy that says who may enter.
 - **`@Public` opens nothing here.** It says a route needs no sign-in, not that it needs no tenant: a public catalogue still belongs to one.
 - **On your own controllers use `@NoTenant()`,** except for a sign-in that must also work on a tenant's host: `@NoTenant()` ignores the host, so its session would be bound to no tenant there. List that controller too.
 
