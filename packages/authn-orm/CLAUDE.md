@@ -24,7 +24,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   or an `UPDATE … WHERE <old state>` and the affected row count. A read before it may only refuse early. Pinned by the
   "exactly one of 20 parallel" tests.
 - **The throttle's rows are those of `DbThrottleStore`** (`packages/throttle/CLAUDE.md`). Here are only the flow rules, the
-  ids `flow|kind|value` and the idle time of `authn.throttle`.
+  ids `authn.<flow>|kind|value` and the idle time of `authn.throttle`.
 - **Time comes from Node** (`ctx.now`, or `Date` at call time) through `checkedMs` and `instant`, never SQL `now()`.
   SQLite compares datetimes as text, which is why years outside 1000-9999 are refused.
 - **A read that decides who somebody is compares the found row again in Node** (`find`, `get`, `redeem`). MySQL and SQL

@@ -48,7 +48,7 @@ interface Hit {
 /** The route's RateLimitMiddleware as the server mounts it, against `config` checked by the shipped schema. */
 async function mounted(controller: Ctor, method: string, config: Record<string, unknown> = {}) {
   const [options] = limitsOf(controller, method);
-  const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config });
+  const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { ...config, throttle: { service: 'MemoryThrottleStore' } } });
   const mw = await container.resolve(RateLimitMiddleware, [options]);
   const route = routeOf(controller, method);
   if (mw.isEnabled(route, CONTROLLER)) await mw.onRegister(route, `/${method}`);

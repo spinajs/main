@@ -14,7 +14,7 @@ An attacker tries many passwords for one account, or one password for many accou
 ## Steps
 
 1. Pick the key kinds: `account` and `ip` gate an attempt; `account-ip` is only counted, so a success can tell how many of the IP's failures belong to this account.
-2. Describe each flow: the backoff of every gate, the counted kinds, and what a success lowers and clears.
+2. Name each flow so that no other service of the application uses the name, since they all share the store, and describe it: the backoff of every gate, the counted kinds, and what a success lowers and clears.
 3. Inject the store of the application and build one `Throttle` in `resolve()`.
 4. Call `attempt` **before** you check the password, `succeed` after the whole login succeeded. Use one clock read for both.
 
@@ -43,12 +43,12 @@ export class PasswordLogin extends AsyncService {
     this.throttle = new Throttle({
       name: 'PasswordLogin',
       flows: {
-        login: {
+        'customer-login': {
           gates: { account: ACCOUNT, ip: IP },
           counted: ['account-ip'],
           onSuccess: { lower: [{ kind: 'ip', by: 'account-ip' }], clear: ['account', 'account-ip'] },
         },
-        reset: { gates: { account: { free: 1, baseDelayMs: 60_000, maxDelayMs: 3_600_000 }, ip: IP } },
+        'customer-reset': { gates: { account: { free: 1, baseDelayMs: 60_000, maxDelayMs: 3_600_000 }, ip: IP } },
       },
       store: this.Store,
     });
@@ -60,7 +60,7 @@ export class PasswordLogin extends AsyncService {
     const now = Date.now();
     const keys = this.keysFor(user, remoteAddress);
 
-    const verdict = await this.throttle.attempt(keys, 'login', now);
+    const verdict = await this.throttle.attempt(keys, 'customer-login', now);
     if (!verdict.allowed) {
       return { status: 429, headers: { 'Retry-After': String(verdict.retryAfterSeconds) } };
     }
@@ -69,7 +69,7 @@ export class PasswordLogin extends AsyncService {
       return { status: 401 };
     }
 
-    await this.throttle.succeed(keys, 'login', now);
+    await this.throttle.succeed(keys, 'customer-login', now);
     return { status: 200 };
   }
 
@@ -92,11 +92,11 @@ sequenceDiagram
   participant Handler as Login handler
   participant Throttle
   participant Store as MemoryThrottleStore
-  Handler->>Throttle: attempt(keys, 'login', now)
+  Handler->>Throttle: attempt(keys, 'customer-login', now)
   Throttle->>Store: gates account and ip, counted account-ip
   Store-->>Handler: allowed, or retryAfterSeconds
   Handler->>Handler: verify the password
-  Handler->>Throttle: succeed(keys, 'login', now)
+  Handler->>Throttle: succeed(keys, 'customer-login', now)
   Throttle->>Store: lower ip by account-ip, clear account and account-ip
 ```
 
@@ -111,7 +111,7 @@ See [Throttle](../01-throttle.md) for the rules and options, and [Keyed backoff]
 
 ## Variations
 
-- **Show the wait without counting.** `throttle.peek(keys, 'login', now)` gives the same refusal and counts nothing, for a login page that shows "try again in 30 seconds".
+- **Show the wait without counting.** `throttle.peek(keys, 'customer-login', now)` gives the same refusal and counts nothing, for a login page that shows "try again in 30 seconds".
 - **One key kind, no flows.** Use `KeyedBackoff` directly for a single counter such as failed API-key lookups per client:
 
   ```ts sample

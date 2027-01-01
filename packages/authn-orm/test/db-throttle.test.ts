@@ -194,7 +194,7 @@ for (const kind of DB_KINDS) {
 
     it('keys a row with throttle.secret over flow, kind and value', async () => {
       await (await throttleOn(db.container)).attempt([{ kind: 'account', value: 'keyed@example.test' }], 'login', ctxAt(T0));
-      expect((await rows(db)).map((r) => r.k)).to.deep.eq([createHmac('sha256', HASH_KEY).update('login|account|keyed@example.test', 'utf8').digest('base64url')]);
+      expect((await rows(db)).map((r) => r.k)).to.deep.eq([createHmac('sha256', HASH_KEY).update('authn.login|account|keyed@example.test', 'utf8').digest('base64url')]);
     });
 
     it('peek refuses while a delay holds and writes nothing (K5)', async () => {

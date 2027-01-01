@@ -7,9 +7,6 @@ import type { BackoffParams, PeekVerdict, ThrottleFlow, ThrottleKey, ThrottlePar
 import type { AuthnContext } from '../contracts/credentials.js';
 import type { PeekableThrottle } from './peek.js';
 
-/** The part of a `ThrottleStore` that the growing waits use. */
-export type AuthnThrottleStore = ThrottleOptions['store'];
-
 type Verdict = Awaited<ReturnType<AuthnThrottle['attempt']>>;
 
 /**
@@ -26,9 +23,9 @@ export abstract class StoreAuthnThrottle extends AuthnThrottle implements Peekab
   private throttle: Promise<Throttle> | undefined;
 
   /** Built lazily, once. */
-  protected abstract store(): Promise<AuthnThrottleStore>;
+  protected abstract store(): Promise<ThrottleOptions['store']>;
 
-  /** A store whose rows outlive the process must not keep the plain key value (SR-19): hash it here or in the store. */
+  /** A store whose rows outlive the process must not keep the plain key value: hash it here or in the store. */
   protected abstract keyId(flow: ThrottleFlow, key: ThrottleKey): string;
 
   /** Prefixes the error messages. */

@@ -32,7 +32,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 ### Attempt, `attempt(keys, flow, ctx)`
 
 1. `StoreAuthnThrottle.attempt()` (from `@spinajs/authn`) checks the flow and `ctx.now`. `DbAuthnThrottle.nowMs()` accepts only a valid `Date` between the years 1000 and 9999; anything else throws `InvalidArgument`. `DbAuthnThrottle.checkKeys()` throws `InvalidArgument` for any key whose `value` is not a string, whether the flow uses that kind or not.
-2. `Throttle` turns the keys into gate ids and counted ids, `flow|kind|value`. `DbThrottleStore.rowKey(id)` gives the key of a row: base64url of HMAC-SHA256(`throttle.secret`, id).
+2. `Throttle` turns the keys into gate ids and counted ids, `authn.flow|kind|value`. The prefix keeps them apart from the flows of other services that use the store. `DbThrottleStore.rowKey(id)` gives the key of a row: base64url of HMAC-SHA256(`throttle.secret`, id).
 3. Every 64th `DbThrottleStore.attempt()` of the store instance first runs `purge()`.
 4. It reads the gate rows that delay now. If any does, it refuses with the longest wait and counts nothing.
 5. It claims each gate in id order with a compare-and-set: an `UPDATE` that matches the attempt count it read, or an `INSERT` for a new key. A stale row (idle for `authn.throttle.resetAfterSeconds` and delaying nobody) counts as zero and is taken over.
@@ -123,7 +123,7 @@ The rows live in `throttle`, which the migration `Throttle_2027_01_01_00_00_00` 
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `k` | `varchar(255)`, primary key | base64url(HMAC-SHA256(`throttle.secret`, `flow\|kind\|value`)). No login or address is stored. |
+| `k` | `varchar(255)`, primary key | base64url(HMAC-SHA256(`throttle.secret`, `authn.flow\|kind\|value`)). No login or address is stored. |
 | `attempts` | `int` | Counted attempts in the current run. |
 | `last_attempt_at` | `datetime` | Time of the last counted attempt, from the caller's `ctx.now`. |
 | `next_allowed_at` | `datetime` | The key delays every attempt before this time. |

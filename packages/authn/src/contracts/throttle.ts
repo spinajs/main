@@ -63,7 +63,7 @@ export const DEFAULT_THROTTLE_PARAMS: ThrottleParams = Object.freeze({
   global: null,
 });
 
-/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64 in an application without `@spinajs/http`. */
+/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64. Without `@spinajs/http` no schema checks it. */
 export const ipv6PrefixOf = (configured: unknown): number => (typeof configured === 'number' ? configured : DEFAULT_IPV6_PREFIX);
 
 /**

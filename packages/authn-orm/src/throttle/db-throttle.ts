@@ -3,10 +3,10 @@ import type { AuthnContext, ThrottleFlow, ThrottleKey, ThrottleParams } from '@s
 import { checkThrottleParams } from '@spinajs/authn/env';
 import '@spinajs/authn/register-schema';
 import { StoreAuthnThrottle } from '@spinajs/authn/store-throttle';
-import type { AuthnThrottleStore } from '@spinajs/authn/store-throttle';
 import { Config } from '@spinajs/configuration';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
+import type { ThrottleStore } from '@spinajs/throttle';
 import { DbThrottleStore } from '@spinajs/throttle/db';
 
 import { checkedMs } from '../support/sql.js';
@@ -48,12 +48,12 @@ export class DbAuthnThrottle extends StoreAuthnThrottle {
     return 'DbAuthnThrottle';
   }
 
-  protected async store(): Promise<AuthnThrottleStore> {
+  protected async store(): Promise<ThrottleStore> {
     return this.Rows;
   }
 
   protected keyId(flow: ThrottleFlow, key: ThrottleKey): string {
-    return `${flow}|${key.kind}|${key.value}`;
+    return `authn.${flow}|${key.kind}|${key.value}`;
   }
 
   // The Throttle checks only the keys a flow uses; here a bad key fails attempt and succeed even when the flow ignores its kind, and in a reset.

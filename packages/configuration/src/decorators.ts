@@ -272,13 +272,20 @@ export function AutoinjectNamedServices<T>(path: string, type: Class<T>, options
 export interface INamedServiceOptions<T> {
   /**
    * Used when the value at `path` is unset or ''. A class must be a subclass of `type`; any other function is treated
-   * as a picker, which gets the registered names and returns one, or undefined when none fits.
+   * as a picker, which gets the registered names and returns one, or undefined when none fits. It is not asked while a
+   * registration has no name: that one would lose without a word.
    */
   default?: string | Class<T> | ((registered: readonly string[]) => string | undefined);
   /** Duck check of the resolved instance (instanceof fails across cjs/mjs copies). */
   is?: (instance: unknown) => boolean;
   /** Undefined instead of InvalidOption when no name applies: the value is unset and there is no default, or the picker returns none. */
   optional?: boolean;
+}
+
+/** Whether the lineage holds an unnamed factory or a value for `type`, which `getRegisteredNames` leaves out. */
+function hasUnnamed(container: IContainer, type: Class<unknown>): boolean {
+  const { Registry, Parent } = container;
+  return Registry.hasValue(type.name) || (Registry.getTypes(type, false) ?? []).some((t) => !t.name) || (Parent !== undefined && hasUnnamed(Parent, type));
 }
 
 /**
@@ -309,7 +316,14 @@ export async function resolveNamedService<T>(container: IContainer, path: string
       if (options.optional) return undefined;
       throw new InvalidOption(`${path} is not set (registered: ${listed})`);
     }
-    name = typeof fallback === 'string' ? fallback : fallback.prototype instanceof type ? fallback.name : (fallback as (registered: readonly string[]) => string | undefined)(registered);
+    if (typeof fallback === 'string') {
+      name = fallback;
+    } else if (fallback.prototype instanceof type) {
+      name = fallback.name;
+    } else {
+      if (hasUnnamed(container, type)) throw new InvalidOption(`${path} is not set, and a ${type.name} is registered as a value or a factory without a name: register a class or a named function, or set ${path} (registered by name: ${listed})`);
+      name = (fallback as (registered: readonly string[]) => string | undefined)(registered);
+    }
     if (name === undefined && options.optional) return undefined;
     if (name === undefined) throw new InvalidOption(`${path} is not set and no ${type.name} is the default among those registered (${listed}); name one`);
   }
