@@ -8,7 +8,7 @@ import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, config, events, guard, identities, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, events, guard, identities, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
 import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
@@ -199,31 +199,6 @@ export function impersonationSuite(): void {
       expect((await probe(c)).principal.id).to.eq(admin.ref.id);
     });
 
-    describe('with authn.impersonation.requirePassword false', () => {
-      // AuthnImpersonationService reads its settings when it resolves.
-      const setRequirePassword = async (on: boolean) => {
-        config().set('authn.impersonation.requirePassword', on);
-        const { AuthnImpersonationService } = await import('@spinajs/authn');
-        DI.uncache(AuthnImpersonationService);
-      };
-      before(() => setRequirePassword(false));
-      after(() => setRequirePassword(true));
-
-      it('the route still needs fresh auth (design §22.11: FreshAuth on start); only the service skips its own check', async () => {
-        const admin = await seedUser();
-        const target = await seedUser();
-        const c = await loggedInAal2(admin);
-        clock.tick(STALE_MS);
-        const stale = await c.post('/auth/impersonate', { target: target.ref.id });
-        expect(stale.status).to.eq(403);
-        expect(stale.body.error).to.eq('fresh_auth_required');
-        resetRecorders();
-        const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
-        expect(res.status, JSON.stringify(res.body)).to.eq(200);
-        expect(reauthAttempts(), 'verified once, by the route').to.have.length(1);
-      });
-    });
-
     it("another account's password never counts", async () => {
       const admin = await seedUser();
       const target = await seedUser();
@@ -367,5 +342,34 @@ export function impersonationSuite(): void {
       }
       expect((await probe(c)).principal.ceiling).to.deep.eq({ roles: ['editor'] });
     });
+  });
+}
+
+export function impersonationWithoutPasswordSuite(): void {
+  const clock = new FakeClock();
+
+  before(() => startApp({ config: { 'authn.impersonation.requirePassword': false } }));
+  after(stopApp);
+
+  beforeEach(async () => {
+    resetRecorders();
+    await guard.allowAll();
+    clock.set(new Date());
+    clock.install();
+  });
+  afterEach(() => clock.uninstall());
+
+  it('the route still needs fresh auth (design §22.11: FreshAuth on start); only the service skips its own check', async () => {
+    const admin = await seedUser();
+    const target = await seedUser();
+    const c = await loggedInAal2(admin);
+    clock.tick(STALE_MS);
+    const stale = await c.post('/auth/impersonate', { target: target.ref.id });
+    expect(stale.status).to.eq(403);
+    expect(stale.body.error).to.eq('fresh_auth_required');
+    resetRecorders();
+    const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
+    expect(res.status, JSON.stringify(res.body)).to.eq(200);
+    expect(reauthAttempts(), 'verified once, by the route').to.have.length(1);
   });
 }

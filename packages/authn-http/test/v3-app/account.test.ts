@@ -6,7 +6,7 @@ import { loginSuite } from './suites/login.js';
 import { mfaSuite } from './suites/mfa.js';
 import { sessionsSuite } from './suites/sessions.js';
 import { activeRoleSuite } from './suites/active-role.js';
-import { impersonationSuite } from './suites/impersonation.js';
+import { impersonationSuite, impersonationWithoutPasswordSuite } from './suites/impersonation.js';
 import { routeTableSuite } from './suites/route-table.js';
 import { accountInputSuite } from './suites/input.js';
 
@@ -29,5 +29,6 @@ describe('3.0 account routes (N8a task 6, test wiring of the N8c cutover)', func
     describe('input the DTOs refuse (V2)', accountInputSuite);
   });
 
+  describe('impersonation with authn.impersonation.requirePassword false', impersonationWithoutPasswordSuite);
   describe('registration switched off', registrationOffSuite);
 });

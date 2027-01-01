@@ -10,8 +10,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 
 - The suite is three processes with their own container. `v3-app` must not load the barrel or `@spinajs/users`, or its
   session store is no longer the only one.
-- `test/v3-app`: each suite starts its own app (`startApp` in `app.ts`), so nothing stays for the next one. What a
-  package registers on import counts only when it is imported before the app starts.
+- `test/v3-app`: each suite starts its own app (`startApp` in `app.ts`). Only what a package registers on import stays,
+  and it counts only when imported before the app starts. So a suite that needs a route group off runs before `behaviour/`.
   Pick a suite with `--grep` on its `*.test.ts`; `suites/*.ts` run nothing alone.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
 - `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and `openapi` read the
