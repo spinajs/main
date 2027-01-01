@@ -7,8 +7,9 @@ import { KeyStrategy } from './keys.js';
 
 /** A key strategy whose credentials carry a value that is accepted once. */
 export abstract class SingleUseKeyStrategy extends KeyStrategy {
+  /** Optional for DI only, so that `resolve()` can name the package that is missing. */
   @Autoinject(NonceStore, { optional: true })
-  protected Nonces: NonceStore | undefined;
+  protected Nonces: NonceStore;
 
   /** Only authn-orm registers a NonceStore, so an app without it fails when the strategy boots, not on the first request. */
   public async resolve(): Promise<void> {
@@ -23,6 +24,6 @@ export abstract class SingleUseKeyStrategy extends KeyStrategy {
    * accepted at `ctx.acceptedAt` is only checked again, so nothing is claimed.
    */
   protected async claimOnce(scope: string, key: KeyRecord, value: string, expiresAt: Date, ctx: AuthnContext): Promise<boolean> {
-    return !!ctx.acceptedAt || this.Nonces!.claim(`${scope}:${sha256(`${key.kid}\n${value}`, 'base64url')}`, expiresAt, ctx.now);
+    return !!ctx.acceptedAt || this.Nonces.claim(`${scope}:${sha256(`${key.kid}\n${value}`, 'base64url')}`, expiresAt, ctx.now);
   }
 }

@@ -47,8 +47,9 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Where a change reaches further
 
 - **Signed and stored formats, which clients or rows already hold:** `challengeSigningInput`, `assertionIssuer`,
-  `signatureBase`, `thumbprint`, `encodePrincipalRef`, `encodeCeiling`. After a change to the key of `claimOnce`, a request that was
-  accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in `authn_secret`.
+  `signatureBase`, `thumbprint`, `encodePrincipalRef`, `encodeCeiling`. After a change to the key of `claimOnce`, a
+  request that was accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in
+  `authn_secret`.
 - **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
   `KeyStore` as `KeyStorePort` and holds the behaviour cases A17, A18 and A38.
 - **`authn-http` repeats rules of this package:** the audience fallback (`keys/gate.ts`), and the `typ` that marks an
