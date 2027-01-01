@@ -50,7 +50,7 @@ sequenceDiagram
 | 200 | Principal summary plus extensions (kind `role-switch`) plus `"ActiveRole"`, `Set-Cookie` with the rotated session |
 | 400 | `invalid_role`, `invalid_field` (any other key) |
 | 401 | login failure body (wrong or throttled password), or `unauthenticated` when the session ended meanwhile |
-| 403 | `role_not_held`, `fresh_auth_required`, `session_required`, `impersonating` |
+| 403 | `role_not_held`, `fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating` |
 | 404 | `not_found`: no `RoleSource` or no `PrincipalFactory` |
 
 ## Configuration

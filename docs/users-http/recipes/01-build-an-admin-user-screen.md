@@ -165,6 +165,7 @@ export class UserAdminActions {
 ```
 
 7. Show refusals by their `error` field. Besides `fresh_auth_required`, a `403` names who refused:
+   - `fresh_mfa_required`, only under `authn.freshAuth.requireMfa`: ask for the second factor, send it to `POST /auth/mfa/step-up` and retry;
    - `forbidden`, `protected_role`, `escalation`: the credential admin rule, or `AuthzAdmin` on a role change;
    - `self_lockout`, `last_holder`: `AuthzAdmin`'s guard on a role change;
    - `action_refused` with a `code`: a `users.*` hook, or on a role change an `authz.admin.command` or `authz.admin.batch` hook, yours included.

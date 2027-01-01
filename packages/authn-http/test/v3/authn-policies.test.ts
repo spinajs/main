@@ -31,7 +31,7 @@ import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
 import { COOKIE_SECRET, TestConfiguration, appOrigin, req as http, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 
-const { Authenticated, FreshAuth, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
+const { Authenticated, FreshAuth, FreshMfa, MfaSatisfied, NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
 
 const ALICE_PASSWORD = 'Alice-Pass-1234';
 const BOB_PASSWORD = 'Bob-Pass-2345x';
@@ -48,7 +48,7 @@ class PolicySuiteConfiguration extends TestConfiguration {
           { name: 'local', service: 'PolicySuitePasswordStrategy' },
           { name: 'token', service: 'PolicySuiteTokenStrategy' },
         ],
-        mfa: { policy: { service: 'PolicySuiteMfaPolicy' } },
+        mfa: { policy: { service: 'PolicySuiteMfaPolicy' }, steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
         freshAuth: { maxAgeSeconds: 300 },
       },
     };
@@ -423,6 +423,32 @@ describe('3.0 authn policies and route args', function () {
     });
   });
 
+  describe('FreshMfa', () => {
+    const mfa = (age: number, over: Partial<AuthnFacts> = {}) => ({ facts: { assurance: 'aal2' as const, mfa: ['totp'], authenticatedAt: secondsAgo(4000), mfaAt: secondsAgo(age), ...over } });
+
+    it('passes a second factor within the age and refuses an older one with 403 fresh_mfa_required', async () => {
+      expect(await run(resolve(FreshMfa), await requestOf('session', mfa(290)))).to.eq('pass');
+      expect(await run(resolve(FreshMfa), await requestOf('session', mfa(310)))).to.eq('403 fresh_mfa_required');
+      expect(await run(resolve(FreshMfa, [600]), await requestOf('session', mfa(310)))).to.eq('pass');
+      expect(await run(resolve(FreshMfa, [60]), await requestOf('session', mfa(100)))).to.eq('403 fresh_mfa_required');
+    });
+
+    it('refuses a session without mfaAt, also one at aal2 that has just logged in', async () => {
+      expect(await run(resolve(FreshMfa), await requestOf('session', { facts: { assurance: 'aal2', mfa: ['totp'], authenticatedAt: new Date() } }))).to.eq('403 fresh_mfa_required');
+      expect(await run(resolve(FreshMfa), await requestOf('session'))).to.eq('403 fresh_mfa_required');
+    });
+
+    it('refuses an impersonation, a per-request principal and an anonymous caller', async () => {
+      expect(await run(resolve(FreshMfa), await requestOf('impersonation', mfa(1)))).to.eq('403 impersonating');
+      expect(await run(resolve(FreshMfa), await requestOf('token'))).to.eq('403 session_required');
+      expect(await run(resolve(FreshMfa), await requestOf('none'))).to.eq('401 unauthenticated');
+    });
+
+    it('a maxAgeSeconds that is not a positive integer fails when the route is built', () => {
+      for (const bad of [0, 1.5, Number.NaN]) expect(() => new FreshMfa(bad), String(bad)).to.throw(/maxAgeSeconds/);
+    });
+  });
+
   describe('FreshAuth (A13, SR-20)', () => {
     const reauthAttempts = () => s.throttle.attempts.filter((a) => a.flow === 'reauth');
 
@@ -537,6 +563,41 @@ describe('3.0 authn policies and route args', function () {
         expect(reauthAttempts(), 'the attempt reached core').to.have.length(1);
         const refused = s.events.ofType('reauth').filter((e) => e.identity?.id === alice.id);
         expect(refused.map((e) => [e.outcome, e.reason])).to.deep.eq([['failure', 'banned']]);
+      });
+    });
+
+    describe('authn.freshAuth.requireMfa', () => {
+      const setRequireMfa = (on: boolean) => s.child.get(Configuration)!.set('authn.freshAuth.requireMfa', on);
+      beforeEach(() => {
+        setRequireMfa(true);
+        s.step.enrol(alice);
+      });
+      afterEach(() => setRequireMfa(false));
+
+      it('an enrolled identity needs a recent second factor: 403 fresh_mfa_required, before any password is verified', async () => {
+        const verified = s.passwordStrategy.verifyCalls.length;
+        expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('403 fresh_mfa_required');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) }, body: { reauthPassword: ALICE_PASSWORD } }))).to.eq('403 fresh_mfa_required');
+        expect(s.passwordStrategy.verifyCalls).to.have.length(verified);
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { mfaAt: secondsAgo(200) } }))).to.eq('pass');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { mfaAt: secondsAgo(200), authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
+      });
+
+      it('the age of the route counts for both', async () => {
+        expect(await run(resolve(FreshAuth, [100]), await requestOf('session', { facts: { mfaAt: secondsAgo(200) } }))).to.eq('403 fresh_mfa_required');
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts: { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(400) } }))).to.eq('pass');
+      });
+
+      it('a route age above the configured one takes the right password of a stale login while the second factor is within it', async () => {
+        const facts = { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(700) };
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts, body: { reauthPassword: ALICE_PASSWORD } }))).to.eq('pass');
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts, body: { reauthPassword: BOB_PASSWORD } }))).to.eq('401 E_AUTH_FAILED');
+      });
+
+      it('an identity enrolled in no step keeps the password rule', async () => {
+        await s.step.disable(alice);
+        expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('pass');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
       });
     });
 

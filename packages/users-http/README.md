@@ -29,8 +29,8 @@ caller; a service principal is refused there.
 Delete, deactivate and ban end every session of the target and keep it out, which is what `@spinajs/authn-http`'s
 forced logout `DELETE /authn/admin/users/:uuid/sessions` does. So they ask what it asks, in this order, before the
 account guard and any write: fresh authentication (a login within `authn.freshAuth.maxAgeSeconds`, or the caller's
-password in the body field `reauthPassword`; `403 fresh_auth_required`, a wrong password the login failure `401`, a
-token or key caller `403 session_required`, an impersonating session `403 impersonating`), then authn's
+password in the body field `reauthPassword`; `403 fresh_auth_required`, `403 fresh_mfa_required` under `authn.freshAuth.requireMfa`, a wrong
+password the login failure `401`, a token or key caller `403 session_required`, an impersonating session `403 impersonating`), then authn's
 `CredentialAdminGuard` with the action `sessions` (users': `users:credentials`, the target covered, no protected role;
 `403 forbidden`, `protected_role`, `escalation`; without a registered guard every call is refused). users' guard
 refuses the caller's own account (`403 forbidden`), so the account guard's self-lockout rule is reached only behind an
@@ -40,8 +40,9 @@ A `PATCH /users/:uuid` that changes an `Email` or `Login` also needs fresh authe
 included: the public password reset goes to that address, so the change could hand the account over, and a stolen
 session that is no longer fresh must not move its own address and then reset the password. Fresh authentication is a
 login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the body field `reauthPassword` (`403
-fresh_auth_required`, a wrong password the login failure `401`); a token or key caller gets `403 session_required` and
-an impersonating session `403 impersonating`. A change of another account also needs authn's `CredentialAdminGuard`
+fresh_auth_required` or `fresh_mfa_required`, a wrong password the login failure `401`); a token or key caller gets `403 session_required` and
+an impersonating session `403 impersonating`. A caller enrolled in an MFA step changes their own `Email` only with a
+second factor verified within the same age (`403 fresh_mfa_required`), also with `authn.freshAuth.requireMfa` off. A change of another account also needs authn's `CredentialAdminGuard`
 (action `password-reset`), as `@spinajs/authn-http`'s admin password reset does. Both are asked after the input checks
 (a reserved login, an empty role list: `400`) and before the account guard, the role dry run, the uniqueness check and
 any write. The guard answers as on the session routes below (`403 forbidden`, `protected_role`, `escalation`), and
@@ -102,7 +103,8 @@ addressed row), they need what `@spinajs/authn-http`'s credential admin routes n
   (`GET /user/sessions`, `DELETE /user/sessions/:handle`) manage. A refusal answers `403` with `forbidden`,
   `protected_role` or `escalation`; without a registered guard every call is refused (`403 forbidden`);
 - for the revoke, fresh authentication: a login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the
-  body field `reauthPassword` (`403 fresh_auth_required`, a wrong password the login failure `401`).
+  body field `reauthPassword` (`403 fresh_auth_required` or `fresh_mfa_required`, a wrong password the login
+  failure `401`).
 
 `@spinajs/users` registers `users:credentials`; its `admin.users` role (and `admin`, which extends it) holds it
 through `users:*`. A list entry carries `Handle` (the issuer's

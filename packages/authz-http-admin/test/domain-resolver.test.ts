@@ -36,7 +36,7 @@ async function createDomain(name: string): Promise<() => Promise<void>> {
   };
 }
 
-type Guarded = { guarded(fn: (admin: unknown) => Promise<unknown>, domain?: string): Promise<unknown> };
+type AdminSource = { adminOf(domain?: string): Promise<unknown> };
 
 const requestOf = (tenant?: string) => ({ headers: tenant === undefined ? {} : { 'x-tenant': tenant } }) as unknown as Request;
 
@@ -44,16 +44,12 @@ describe('AuthzAdminController with an AuthzDomainResolver (ARCH-2)', function (
   this.timeout(30000);
 
   let disposers: (() => Promise<void>)[];
-  let controller: Guarded;
+  let controller: AdminSource;
   let arg: AuthzAdminDomainArg;
 
   const adminOf = async (name: string) => (await DI.resolve<AuthzDomains>(AuthzDomains)).service(name).then((s) => s.admin());
   const domainOf = async (req: Request): Promise<string> => (await arg.extract({ Payload: {} }, [], {} as never, req)).Args;
-  const adminInUse = async (req: Request) => {
-    let used: unknown;
-    await controller.guarded(async (admin) => (used = admin), await domainOf(req));
-    return used;
-  };
+  const adminInUse = async (req: Request) => controller.adminOf(await domainOf(req));
 
   before(async () => {
     await testHost.installHost();
@@ -61,7 +57,7 @@ describe('AuthzAdminController with an AuthzDomainResolver (ARCH-2)', function (
     disposers = [await createDomain(BASE), await createDomain(TENANT)];
     DI.register(TenantResolver).as(AuthzDomainResolver);
     DI.uncache(AuthzDomainResolver);
-    controller = (await DI.resolve(AuthzAdminController)) as unknown as Guarded;
+    controller = (await DI.resolve(AuthzAdminController)) as unknown as AdminSource;
     arg = await DI.resolve(AuthzAdminDomainArg);
   });
 

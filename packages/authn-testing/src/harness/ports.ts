@@ -170,7 +170,7 @@ export interface OutboxPort {
   /** The raw secret of the newest mail of that purpose to that identity, or null. */
   secretFor(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'code'): Promise<string | null>;
   /** How many mails of that purpose went to that identity; the account-exists mail holds no secret. */
-  sent(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'account-exists'): Promise<number>;
+  sent(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'code' | 'account-exists'): Promise<number>;
 }
 
 export interface SecretStoragePort {

@@ -23,7 +23,7 @@ Key login (`POST /auth/keys/login`) answers the same way, through the same `comp
 1. `POST /auth/mfa/verify` or `POST /auth/mfa/recovery` reaches `AuthnMfaController.complete()` with the pending session cookie.
 2. No session: 401 `unauthenticated`. An active session: 403 `mfa_not_pending`.
 3. `code` is read from the body: at most 65536 characters for `/mfa/verify`, which fits the JSON answer of a security key, and 1024 for `/mfa/recovery`. A missing or malformed `code`, or any other key: 401 login failure body.
-4. The step: for `/mfa/recovery`, `recovery`. For `/mfa/verify`, `step` from the body when it is one of the pending steps, else the first pending step. The pending steps are those stored with the session, or, for a session without stored steps, the ones the MFA policy (`authn.mfa.policy.service`) requires. No step: 401 login failure body.
+4. The step: for `/mfa/recovery`, `recovery`. For `/mfa/verify`, `step` from the body when it is one of the pending steps, else the first pending step. The pending steps are those stored with the session, or, for a session without stored steps, the ones the MFA policy (`authn.mfa.policy.service`) requires, without [the factor of the login](../authn/04-mfa-policy-and-steps.md#the-factor-of-the-login). No step: 401 login failure body.
 5. `AuthnService.completeMfa(handle, step, code, ctx)` runs with purpose `'login'`, counted in the `mfa` throttle.
 6. Failure: 401 login failure body, plus `Retry-After` when throttled; the session stays pending. Success: the session is elevated to `aal2` under a **new id**, keeping its data; **200** with the principal summary (extension kind `mfa`) and the new session cookie.
 
@@ -118,29 +118,30 @@ Works for any authenticated principal, including API tokens and keys.
 
 ### `POST /auth/mfa/step-up`
 
-Raises an active `aal1` session to `aal2`, for a route behind `MfaSatisfied` that answered `403 mfa_required`. It calls `AuthnService.stepUp`.
+Raises an active `aal1` session to `aal2`, for a route behind `MfaSatisfied` that answered `403 mfa_required`. An `aal2` session calls it to renew `mfaAt`, for a route behind `FreshMfa` that answered `403 fresh_mfa_required`: the code is verified in the same way. It calls `AuthnService.stepUp`.
 
 | | |
 | --- | --- |
-| Request body | `{ "code": string, "step"?: string }` and the session cookie. `step` is a step the identity is enrolled in, or `recovery` for a recovery code. Without it, the first enrolled step of `authn.mfa.steps` is used |
-| 200 | Principal summary plus extensions (kind `mfa`), `Set-Cookie` with the new session id. An `aal2` session keeps its id |
-| 401 | `unauthenticated` without a session. Login failure body for a missing or wrong code, an impersonated session or no enrolled step, with `Retry-After` when throttled |
+| Request body | `{ "code": string, "step"?: string }` and the session cookie. `step` is a step the identity is enrolled in, other than [the factor of the login](../authn/04-mfa-policy-and-steps.md#the-factor-of-the-login), or `recovery` for a recovery code. Without it, the first such step of `authn.mfa.steps` is used |
+| 200 | Principal summary plus extensions (kind `mfa`), `Set-Cookie` with the new session id |
+| 401 | `unauthenticated` without a session. Login failure body for a missing or wrong code, the factor of the login, an impersonated session or no step to take, with `Retry-After` when throttled |
 | 403 | `mfa_pending`: the session is pending; complete it with `POST /auth/mfa/verify` |
 
 The CSRF guard checks it like any other request with the session cookie.
 
 ### `POST /auth/mfa/challenge`
 
-For a step that delivers its code out of band, such as the [email code](../authn-local/15-email-codes.md): the client calls it after login answered `MfaRequired`, and the step mails the code. TOTP needs no challenge.
+For a step that delivers its code out of band, such as the [email code](../authn-local/15-email-codes.md): the client calls it after login answered `MfaRequired`, or before `POST /auth/mfa/step-up` with an active session, and the step mails the code. TOTP needs no challenge. A security key gets its challenge from [`POST /auth/passkeys/challenge`](../authn-webauthn/04-second-factor.md), with `{ "purpose": "mfa" }`.
 
 | | |
 | --- | --- |
-| Request body | `{ "step"?: string }`: a pending step, else the first pending step |
+| Request body | `{ "step"?: string }`: a pending step, else the first pending step. With an active session, a step the identity is enrolled in, else the first enrolled one. The factor of the login is no such step, so nothing is sent for it |
 | 202 | `{ "Ok": true }`, `Cache-Control: no-store` |
 | 401 | `unauthenticated` without a session |
-| 403 | `mfa_not_pending`: the session is already active |
+| 403 | `impersonating`: the code would go to the impersonated user |
 
-The pending session's identity is the one asked; the body names no identity. The answer is 202 whether the step has a `challenge`, whether it sent anything (an unenrolled, banned or throttled request sends nothing) and whether the send worked. A failing step is logged by its error name only. The step does its own throttling: a repeat inside the backoff sends no second mail.
+The session's own identity is the one asked; the body names no identity. The answer is 202 whether the step has a `challenge`, whether it sent anything (an unenrolled, banned or throttled request sends nothing) and whether the send worked. A failing step is logged by its error name only. The step does its own throttling: the email code counts a request like a wrong code, and a request inside the backoff sends no mail.
+
 ### `POST /auth/reauth`
 
 Re-authenticates the active session with its password and refreshes its `authenticatedAt`, so routes behind `FreshAuth` pass without `reauthPassword` for `authn.freshAuth.maxAgeSeconds`. It calls `AuthnService.reauthenticate` (purpose `reauth`, counted in the `reauth` throttle), then `SessionIssuer.reissue(h, { authenticatedAt: now })`. The session keeps its identity, assurance, MFA steps and data under a new id. `AuthnReauthController` serves it.
@@ -176,8 +177,8 @@ A user who logs in through an OIDC provider re-authenticates with `GET /auth/oid
 
 - **One answer for every failure.** Unknown login, wrong password, inactive or banned account, over-long fields and a missing body all answer the same 401 body. The real reason goes to the audit only.
 - **Logging in ends the held session.** A second login on the same browser revokes the first session, even an active one; the route has no `NotLoggedPolicy`.
-- **A pending session answers only `MfaRequired` and `MfaEnrol`.** `GET /auth` reveals no identity until the second factor passed. `MfaEnrol` empties once the pending session has enrolled the step, and it then verifies as any other.
-- **MFA success rotates the session id.** The pending cookie stops working; the answer carries the new one. A step-up does the same to the `aal1` cookie.
+- **A pending session answers only `MfaRequired` and `MfaEnrol`.** `GET /auth` reveals no identity until the second factor passed. Both are empty when the login used the only factor the policy could ask for; the user signs in with another method. `MfaEnrol` empties once the pending session has enrolled the step, and it then verifies as any other.
+- **MFA success rotates the session id.** The pending cookie stops working; the answer carries the new one. A step-up does the same to the cookie it was called with.
 - **The client ip and user agent are stored** with each new session (user agent cut to 512 characters); `GET /user/sessions` shows them.
 - **The cookie is a browser-session cookie** with no max-age; the server enforces idle and total lifetime.
 - **Logout clears the browser storage of the origin by default.** `"storage"` removes localStorage, sessionStorage and IndexedDB, including preferences an app keeps across sessions (theme, saved filters). Leave it out of `authn.http.logout.clearSiteData` only when that data holds nothing about the user: on a shared machine the next person sees what stays.

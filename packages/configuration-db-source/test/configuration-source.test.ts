@@ -327,7 +327,7 @@ describe('Sqlite driver migration, updates, deletions & inserts', function () {
   it('Should run the watch timer once the table is ready, although no option declares watch', async () => {
     // A configuration of its own: the instance the suite bootstraps polls the shared one and would mask this timer.
     const polled = new Map<string, unknown>();
-    const isolated = { get: (path: string) => polled.get(path), set: (path: string, value: unknown) => polled.set(path, value) };
+    const isolated = { get: (path: string, defaultValue?: unknown) => polled.get(path) ?? defaultValue, set: (path: string, value: unknown) => polled.set(path, value) };
 
     const bootstrapper = new DbConfigSourceBotstrapper();
     const internals = bootstrapper as unknown as { Converter: DbConfigValueConverter; startWatchTimer(container: IContainer): void };
