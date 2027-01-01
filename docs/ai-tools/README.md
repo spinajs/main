@@ -1,6 +1,6 @@
 # `@spinajs/ai-tools`
 
-Declarations that say which operations of an app or package an AI agent may call as tools. Mark a route or a method of a service with `@AiTool`, mark a route of a controller you do not own with `aiToolForRoute`, and read the marks back. It holds only declarations: nothing in it calls a tool, checks an access rule or talks to a model.
+Declarations that say which operations of an app or package an AI agent may call as tools. Mark a route or a service method with `@AiTool`, a route of a controller you do not own with `aiToolForRoute`, declare a plain function with `defineAiTool`, and read them back. It holds only declarations: nothing in it calls a tool, checks an access rule or talks to a model.
 
 ## Install
 
@@ -16,6 +16,7 @@ npm install @spinajs/ai-tools
 | [Tool names](01-tool-names.md) | Name a tool so that every reader accepts it, and find its group |
 | [Tool options](02-tool-options.md) | Describe a tool: text, effect, access, schemas and the origin of its result |
 | [Reading the marks](04-reading-the-marks.md) | Read the marks of one class, or of every marked class of the process |
+| [Function tools](05-function-tools.md) | Declare a plain function as a tool with `defineAiTool` |
 
 ## Quick start
 
@@ -48,6 +49,6 @@ No runtime: no MCP server, no agent, no call of a model and no check of a permis
 
 - [`@spinajs/http`](../http/README.md): the controllers and routes a mark can sit on.
 - [`@spinajs/authz-http`](../authz-http/README.md): `@Access`, the access rule of a marked route.
-- [`@spinajs/di`](../di/README.md): the container whose value map lists the marked classes.
+- [`@spinajs/di`](../di/README.md): the container whose value map lists the marked classes and the function tools.
 - [`@spinajs/authz`](../authz/README.md): defines the permissions that an `access` option names.
 - [`@spinajs/validation`](../validation/README.md): `@Schema`, for a class given as `input` or `output`.

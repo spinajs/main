@@ -5,7 +5,7 @@
 ## How it works
 
 1. `AiTool(options)` checks `options.name` against the [tool name rule](01-tool-names.md) and throws `InvalidArgument` for a bad name. This runs when the module loads.
-2. On the method, the decorator records the class under the tool name in the value map `AI_TOOL_TARGETS` of the root container. A name that another class has throws `InvalidArgument`.
+2. On the method, the decorator records the class under the tool name in the value map `AI_TOOL_TARGETS` of the root container. A name that another class or a [function tool](05-function-tools.md) has throws `InvalidArgument`.
 3. It stores a frozen copy of the options on the class, under the method name.
 4. `aiToolForRoute(controller, handler, options)` does the same three steps for the class `controller` and the method name `handler`. Route marks are kept apart from the marks of `@AiTool`.
 5. Whoever reads the marks decides what each tool is and runs it: see [Reading the marks](04-reading-the-marks.md).
@@ -35,7 +35,7 @@ What a mark states depends on where it sits:
 
 - A mark exists once its module is imported. A module that nothing imports declares no tool.
 - The package checks the name and nothing else about the options. It does not check `access`, call the method or look for the route.
-- One tool name belongs to one class in a process. The same name on a second class throws `InvalidArgument` at import. This includes a subclass that marks an overridden method: give the override its own name.
+- One tool name belongs to one class or one function tool in a process. The same name on a second one throws `InvalidArgument` at import. This includes a subclass that marks an overridden method: give the override its own name.
 - The same name on two members of one class is not refused at import; a reader sees two marks.
 - A module loaded twice in one process, for example from `src/` and from `lib/` of one package, declares its tools on two classes. The second import throws, because the names are taken.
 - A second `aiToolForRoute` for the same controller and handler replaces the options of the first. It does not replace a mark of `@AiTool`: both stay.

@@ -19,7 +19,8 @@ of every file.
 - **What a mark writes at import:** a frozen copy of its options into a descriptor on the class
   (`getInheritedDescriptor`, key `AI_TOOL_DESCRIPTOR`), and the class into the value map `AI_TOOL_TARGETS` of the root
   container. Every mark goes through `ownAiToolDescriptor` and `recordToolTarget` of `src/descriptor.ts`. No list in
-  a module variable, nothing on `globalThis`.
+  a module variable, nothing on `globalThis`. `defineAiTool` has no class to write to: it records the frozen tool
+  itself with `recordToolTarget`.
 - **`recordToolTarget` is the only code that reads the container outside a service.** A mark is made at import,
   before any service exists. Nothing else in `src/` calls `DI.get` or `DI.resolve`.
 - **A taken name is refused before anything is stored.** `asMapValue` replaces an entry without a word, so
