@@ -150,7 +150,7 @@ sequenceDiagram
 - `run()` looks up the hooks that match the action, cached per action name. With none, it returns `impl(input)` at once with the same object and builds no context.
 - `before` hooks get a deep copy of the input, frozen except for the mutable keys. After each one the runner puts back the keys that are not mutable, so the next hook sees what your `impl` will see.
 - `impl` gets your own `input` with the mutable keys taken from `ctx.input`. A hook that sets `ownerId` or `plan` changes nothing.
-- `ActionRefused` comes from `ctx.refuse`. `ActionHookFailed` carries `hook` (the class name) and `reason`: `'error'`, `'timeout'` or `'depth'`. An error thrown by `impl` is not wrapped: the `failed` hooks see it and it is rethrown.
+- `ActionRefused` comes from `ctx.refuse`. `ActionHookFailed` carries the `code` `hook_error`, `hook` (the class name) and `reason`: `'error'`, `'timeout'` or `'depth'`. An error thrown by `impl` is not wrapped: the `failed` hooks see it and it is rethrown.
 - With `refusable: false`, a refusal or an error in a `before` hook is logged on the `hooks` log and `impl` runs anyway.
 
 See [Declaring actions](../02-declaring-actions.md) for the full contract and the security invariants.
