@@ -20,6 +20,19 @@ Routes guarded by `@Policy()` (`@spinajs/http`) or `@Access()` (`@spinajs/authz-
 3. Otherwise the builder copies the `x-authz-*` fields onto the operation and appends one line, eg. ``**Access:** requires `invoice:read` on `invoice` (path `id`)``.
 4. It adds `401` and `403` as `$ref`s to the standard responses, unless the JSDoc documents those codes.
 
+### Who sees access details
+
+`GET /docs/swagger.json` answers two documents. A caller whose principal is authenticated gets everything on this page. Anyone else (no principal, the anonymous principal of `@spinajs/authz-http`) gets a copy that leaves out:
+
+- every key starting with `x-authz-`, whether `@Access`, the manifest, a middleware or your own `buildSpec()` set it;
+- every description paragraph starting with `**Access:** requires `, one from your own JSDoc included.
+
+The `401` and `403` responses and `security: []` stay: a client needs them to call the API.
+
+The caller is read from `req.storage.Principal` (`@spinajs/authz-http`), else from `req.storage.AuthnPrincipal` (`@spinajs/authn-http`). Both documents are sent with `Cache-Control: no-store`, so no shared cache hands one to the next caller.
+
+Policy names stay in the anonymous document: `x-policies`, the `**Policies applied:**` block and the `## Policies` section with the JSDoc of each policy. Keep internal details out of the name and the JSDoc of a policy.
+
 ### Route middlewares
 
 1. The builder calls `documentation(route)` on every middleware mounted on the route (`BaseController.MountedMiddlewares(method)`, see [In API documents](../http/14-route-middlewares.md#in-api-documents)), in mount order: global, controller, route.
@@ -60,6 +73,8 @@ The body schema above is cut short; the document carries the full `{ code, messa
 For `@Idempotent` this gives the `Idempotency-Key` header parameter, the 400, 409 (with `Retry-After`) and 422 problem answers, and `Idempotent-Replayed` on the success answers ([what it documents](../http/26-idempotency.md#api-documents)).
 
 ## Extensions
+
+The `x-authz-*` fields are only in the document a signed-in caller gets, see [Who sees access details](#who-sees-access-details).
 
 | Field | Type | Present when | Meaning |
 | --- | --- | --- | --- |
