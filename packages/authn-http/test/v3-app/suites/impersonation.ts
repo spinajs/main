@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
+import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
@@ -12,14 +13,8 @@ import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
-async function later<T>(seconds: number, fn: () => Promise<T>): Promise<T> {
-  const clock = sinon.useFakeTimers({ now: Date.now() + seconds * 1000, toFake: ['Date'] });
-  try {
-    return await fn();
-  } finally {
-    clock.restore();
-  }
-}
+/** Just past authn.freshAuth.maxAgeSeconds. */
+const STALE_MS = 301_000;
 
 const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth');
 
@@ -156,12 +151,21 @@ export function impersonationSuite(): void {
   });
 
   describe('fresh auth (A13, SR-20)', () => {
+    const clock = new FakeClock();
+
+    beforeEach(() => {
+      clock.set(new Date());
+      clock.install();
+    });
+    afterEach(() => clock.uninstall());
+
     it('a stale session without a password is refused 403 fresh_auth_required and verifies nothing', async () => {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
       resetRecorders();
-      const res = await later(301, () => c.post('/auth/impersonate', { target: target.ref.id }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/impersonate', { target: target.ref.id });
       expect(res.status).to.eq(403);
       expect(res.body.error).to.eq('fresh_auth_required');
       expect(reauthAttempts()).to.have.length(0);
@@ -171,7 +175,8 @@ export function impersonationSuite(): void {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
-      const res = await later(301, () => c.post('/auth/impersonate', { target: target.ref.id, password: admin.password }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(reauthAttempts(), 'the route, then the service under requirePassword').to.have.length(2);
       expect(reauthAttempts().every((a) => a.ctx.purpose === 'reauth')).to.eq(true);
@@ -183,7 +188,8 @@ export function impersonationSuite(): void {
       const c = await loggedInAal2(admin);
       const before = c.cookie;
       resetRecorders();
-      const res = await later(301, () => c.post('/auth/impersonate', { target: target.ref.id, password: 'Wrong-Pass-9876' }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/impersonate', { target: target.ref.id, password: 'Wrong-Pass-9876' });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
       expect(res.headers['retry-after']).to.eq(undefined);
@@ -207,11 +213,12 @@ export function impersonationSuite(): void {
         const admin = await seedUser();
         const target = await seedUser();
         const c = await loggedInAal2(admin);
-        const stale = await later(301, () => c.post('/auth/impersonate', { target: target.ref.id }));
+        clock.tick(STALE_MS);
+        const stale = await c.post('/auth/impersonate', { target: target.ref.id });
         expect(stale.status).to.eq(403);
         expect(stale.body.error).to.eq('fresh_auth_required');
         resetRecorders();
-        const res = await later(301, () => c.post('/auth/impersonate', { target: target.ref.id, password: admin.password }));
+        const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
         expect(res.status, JSON.stringify(res.body)).to.eq(200);
         expect(reauthAttempts(), 'verified once, by the route').to.have.length(1);
       });
@@ -221,7 +228,8 @@ export function impersonationSuite(): void {
       const admin = await seedUser();
       const target = await seedUser();
       const c = await loggedInAal2(admin);
-      const res = await later(301, () => c.post('/auth/impersonate', { target: target.ref.id, password: target.password }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/impersonate', { target: target.ref.id, password: target.password });
       expect(res.status).to.eq(401);
     });
   });
