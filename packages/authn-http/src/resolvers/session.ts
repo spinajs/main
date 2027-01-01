@@ -1,4 +1,4 @@
-import { Autoinject, Container, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { AuthnImpersonationService, activeRoleCeiling } from '@spinajs/authn';
 import { IdentityStore, PrincipalFactory } from '@spinajs/authn/contracts';
@@ -34,6 +34,13 @@ export class SessionPrincipalResolver extends AuthnPrincipalResolver {
   @Autoinject(Container)
   protected Container!: IContainer;
 
+  // Lazy, as the store: an eager one builds its checked neighbours, missing in apps without them.
+  @LazyInject(AuthnImpersonationService)
+  protected Impersonation!: Promise<AuthnImpersonationService>;
+
+  @LazyInject(IdentityStore)
+  protected Identities!: Promise<IdentityStore>;
+
   public async resolve(req: Request, _credentials: Credentials | null, ctx: AuthnContext): Promise<Principal | null | undefined> {
     const session = req.storage.AuthnSession;
     if (!session) return undefined;
@@ -44,8 +51,7 @@ export class SessionPrincipalResolver extends AuthnPrincipalResolver {
   public async principalOfSession(session: Session, ctx: AuthnContext): Promise<Principal | null> {
     if (session.handle.state !== 'active') return null;
 
-    // Per call: an eager AuthnImpersonationService needs its own optional collaborators, missing in apps that don't enable it.
-    const impersonation = await this.Container.resolve(AuthnImpersonationService);
+    const impersonation = await this.Impersonation;
     const principal = await impersonation.principalOf(session, ctx);
     if (!principal) {
       await this.endRefused(session, impersonation);
@@ -57,8 +63,7 @@ export class SessionPrincipalResolver extends AuthnPrincipalResolver {
 
   /** authn-http cannot see the users lifecycle actions, so a refused status found here ends the identity's sessions (N8a-D4). */
   protected async endRefused(session: Session, impersonation: AuthnImpersonationService): Promise<void> {
-    // Per call: apps may not register an IdentityStore.
-    const identities = await this.Container.resolve(IdentityStore);
+    const identities = await this.Identities;
     const subjects: IdentityRef[] = [session.identity, ...(session.facts.impersonator ? [session.facts.impersonator] : [])];
     for (const subject of subjects) {
       if (VOUCHED_TYPES.has(subject.type)) continue;

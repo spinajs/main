@@ -986,15 +986,10 @@ describe('AuthnMiddleware units', () => {
     it('M1 a session that yields nothing never asks the store about service or agent identities', async () => {
       const ended: IdentityRef[] = [];
       const asked: IdentityRef[] = [];
-      const parts = new Map<unknown, unknown>([
-        [IdentityStore, { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) }],
-      ]);
+      const identities = { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) };
+      const impersonation = { principalOf: async () => null, endFor: async (id: IdentityRef) => (ended.push(id), 0) };
       const res = new SessionPrincipalResolver();
-      Object.defineProperty(res, 'Container', {
-        value: {
-          resolve: async (t: unknown) => parts.get(t) ?? { principalOf: async () => null, endFor: async (id: IdentityRef) => (ended.push(id), 0) },
-        },
-      });
+      Object.defineProperties(res, { Identities: { value: Promise.resolve(identities) }, Impersonation: { value: Promise.resolve(impersonation) } });
       const active = (identity: IdentityRef, impersonator?: IdentityRef) => ({ storage: { AuthnSession: new Session({ handle: { id: 'x', state: 'active' }, identity, facts: FACTS(impersonator ? { impersonator } : {}) }) } }) as unknown as Request;
       expect(await res.resolve(active({ type: 'service', id: 's1' }, { type: 'agent', id: 'a1' }), null, ctx)).to.eq(null);
       expect(asked).to.deep.eq([]);
