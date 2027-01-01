@@ -8,9 +8,11 @@ import { SESSION_PENDING_STEPS_KEY } from '@spinajs/authn-session';
 
 import '../../src/api.js';
 import { MfaSatisfied, mfaPolicyOf } from '../../src/policies/v3/mfa.js';
-import { pendingSteps } from '../../src/v3/routes.js';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { bindContainer } from '../support/bind-container.js';
+import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
+import type { IContainer } from '@spinajs/di';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA];
 
@@ -18,6 +20,8 @@ const policy = { required: async () => ['totp'], steps: async () => new Map() };
 const named = { CustomPolicy: () => policy }.CustomPolicy;
 
 const session = (stored?: unknown) => new Session({ handle: { id: 'x', state: 'pending' }, identity: { type: 'user', id: 'u1' }, facts: { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(0) }, data: [[SESSION_PENDING_STEPS_KEY, stored]] });
+
+const pendingSteps = (container: IContainer, pending: Session, service: string) => bindContainer(bindConfigurationContainer(new LoginAnswers(), fakeContainer({ 'authn.mfa.policy.service': service })), container).pendingSteps(pending);
 
 describe('authn.mfa.policy.service through @Config', () => {
   afterEach(disposeTestApps);

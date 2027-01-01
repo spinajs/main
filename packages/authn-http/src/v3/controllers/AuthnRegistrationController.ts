@@ -19,7 +19,7 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { AcceptedResponse, NO_STORE, hookRefusedAnswer } from '../responses.js';
-import { contextOf } from '../routes.js';
+import { contextOf } from '../context.js';
 import type { RegistrationInput, RegistrationOutput } from '../../hooks.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';

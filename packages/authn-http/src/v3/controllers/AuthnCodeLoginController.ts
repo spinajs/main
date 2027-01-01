@@ -2,7 +2,7 @@ import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
+import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
@@ -15,8 +15,9 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers } from '../login-answers.js';
 import { AcceptedResponse, NO_STORE } from '../responses.js';
-import { completeLogin, contextOf } from '../routes.js';
 import '../../hooks.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
@@ -33,8 +34,8 @@ export class AuthnCodeLoginController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
@@ -98,6 +99,6 @@ export class AuthnCodeLoginController extends BaseController {
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnCodeLoginBody, @ClientContext() client: AuthnClientContext) {
-    return completeLogin(this.Container, this.Sessions, this._cfg, client, { kind: 'email-code', login: body.login, code: body.code });
+    return this.Answers.completeLogin(client, { kind: 'email-code', login: body.login, code: body.code });
   }
 }

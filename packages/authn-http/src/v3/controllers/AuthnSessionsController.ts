@@ -13,7 +13,7 @@ import { OnInvalidInput } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { contextOf } from '../routes.js';
+import { contextOf } from '../context.js';
 import '../../hooks.js';
 
 const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });

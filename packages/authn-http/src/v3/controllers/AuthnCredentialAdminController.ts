@@ -24,7 +24,7 @@ import { uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, hookRefusedAnswer } from '../responses.js';
-import { contextOf } from '../routes.js';
+import { contextOf } from '../context.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 

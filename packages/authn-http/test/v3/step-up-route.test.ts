@@ -11,6 +11,8 @@ import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { AuthnMfaController } from '../../src/v3/controllers/AuthnMfaController.js';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -69,7 +71,7 @@ async function world(): Promise<World> {
     resolve: async (type: unknown) => (type === AuthnService ? authn : []),
   } as unknown as IContainer;
   const controller = new AuthnMfaController();
-  (controller as unknown as { Container: IContainer }).Container = container;
+  Object.assign(bindContainer(controller, container), { Answers: bindContainer(new LoginAnswers(), container) });
   Object.defineProperty(controller, '_cfg', { value: configuration });
   const request = (session: SessionHandle | null, body: unknown): Request =>
     ({

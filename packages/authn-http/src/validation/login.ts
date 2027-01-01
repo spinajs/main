@@ -1,10 +1,8 @@
-import { Configuration } from '@spinajs/configuration';
 import type { Unauthorized } from '@spinajs/http';
-import { SessionIssuer } from '@spinajs/authn/contracts';
 
 import { clientOf } from '../v3/client.js';
+import { LoginAnswers } from '../v3/login-answers.js';
 import { authnFailureResponse } from '../v3/responses.js';
-import { completeLogin } from '../v3/routes.js';
 import type { InputAnswer } from './answers.js';
 
 /**
@@ -13,8 +11,8 @@ import type { InputAnswer } from './answers.js';
  * counts the attempt against the client's ip key.
  */
 export const failedLogin: InputAnswer = async (_input, _err, ctx) => {
-  const [sessions, config] = await Promise.all([ctx.container.resolve(SessionIssuer), ctx.container.resolve(Configuration)]);
-  return completeLogin(ctx.container, sessions, config, clientOf(ctx.req), null);
+  const answers = await ctx.container.resolve(LoginAnswers);
+  return answers.completeLogin(clientOf(ctx.req), null);
 };
 
 /** A login route's answer to a throttled client: the login failure body with Retry-After (A06). */

@@ -11,7 +11,7 @@ import { TokenServiceRegistered } from '../../token/gate.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { NO_STORE } from '../responses.js';
-import { contextOf } from '../routes.js';
+import { contextOf } from '../context.js';
 
 const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
 
