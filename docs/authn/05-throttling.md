@@ -166,7 +166,7 @@ authn: {
 }
 ```
 
-Register a throttle as a class, not a factory: a factory is called once per container, and each container would count apart.
+Register a throttle as a class, not a factory: a factory is called again for each service that injects the throttle, and each would count apart.
 
 ## Important behaviour
 
