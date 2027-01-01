@@ -6,7 +6,7 @@ import 'mocha';
 // Registers the concrete logger. Without it every `@Logger` field resolves the abstract
 // `Log` from log-common and the first `Log.trace()` in Orm.resolve() throws.
 import '@spinajs/log';
-import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, JoinMethod, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
+import { SelectQueryBuilder, SchemaQueryBuilder, DeleteQueryBuilder, InsertQueryBuilder, RawQuery, TableQueryBuilder, Orm, IWhereBuilder, Wrapper, IndexQueryBuilder, ReferentialAction, ICompilerOutput, ISelectQueryBuilder, ModelBase, SortOrder, AlterColumnQueryCompiler, JoinStatement, JoinMethod, TextWrapper, extractModelDescriptor, trackRawSql } from '@spinajs/orm';
 import { SqlAlterColumnQueryCompiler } from '../src/compilers.js';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -1119,6 +1119,12 @@ describe('Relations query builder', () => {
     const result = RelationModel.where('Id', 1).populate('Relation').order('Relation.RelationProperty', SortOrder.DESC).toDB() as ICompilerOutput;
 
     expect(result.expression).to.match(/ORDER BY `\$Relation\$`\.`RelationProperty` DESC$/);
+  });
+
+  it('order by a relation column keeps the wrapper of the sort', () => {
+    const result = RelationModel.where('Id', 1).order({ column: 'Relation.RelationProperty', order: SortOrder.DESC, wrapper: TextWrapper }).toDB() as ICompilerOutput;
+
+    expect(result.expression).to.match(/ORDER BY CAST\(`\$Relation\$`\.`RelationProperty` AS TEXT\) DESC$/);
   });
 
   it('order by a relation column keeps its place ahead of the fallback', () => {

@@ -3,7 +3,7 @@ import type { JoinMethod, Op, SqlOperator } from './enums.js';
 import type { QueryBuilder } from './builders/base.js';
 import type { RawQuery } from './builders/raw.js';
 import type { SortOrder } from './enums.js';
-import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter, Wrap } from './statements.js';
+import type { ConcatExpression, IQueryStatement, OuterColumn, PolicyFilter, Wrap, WrapStatement } from './statements.js';
 import type { ModelData, ModelDataWithRelationData, ModelDataWithRelationDataSearchable, PartialArray, PickRelations, ScopedWhereFunction, Unbox, WhereFunction } from './types.js';
 import type { IOrmRelation } from './relations.js';
 import type { OrmDriver } from './driver.js';
@@ -1301,6 +1301,9 @@ export interface ISort {
    * Alias of the table the column belongs to, set when the sort was merged in from a joined relation
    */
   tableAlias?: string;
+
+  /** Sorts by the wrapped column, eg. `NumberWrapper` to order numbers stored as text. */
+  wrapper?: Class<WrapStatement>;
 }
 
 /** `ISort` whose column the strict typing checks against the model. */

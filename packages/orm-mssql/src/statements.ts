@@ -1,7 +1,7 @@
 import { NewInstance } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ColumnMethods, IdentifierQuoter, IDriverOptions, LIKE_ESCAPE_CHARACTER, OrmDriver, SET_DELIMITER } from '@spinajs/orm';
-import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
+import { _columnWrap, SqlColumnMethodStatement, SqlDateTimeWrapper, SqlDateWrapper, SqlInSetStatement, SqlInStatement, SqlJoinStatement, SqlLiteralQuoter, SqlNumberWrapper, SqlStartsWithStatement, SqlTextWrapper, SqlWhereStatement } from '@spinajs/orm-sql';
 
 /**
  * Membership test against a delimited `@Set()` column, MSSQL dialect.
@@ -142,6 +142,14 @@ export class MsSqlColumnMethodStatement extends SqlColumnMethodStatement {
 export class MsSqlTextWrapper extends SqlTextWrapper {
   protected textType(): string {
     return 'NVARCHAR(4000)';
+  }
+}
+
+/** A plain CAST fails the statement on text that is no number. */
+@NewInstance()
+export class MsSqlNumberWrapper extends SqlNumberWrapper {
+  protected cast(column: string): string {
+    return `TRY_CAST(${column} AS DECIMAL(38,10))`;
   }
 }
 

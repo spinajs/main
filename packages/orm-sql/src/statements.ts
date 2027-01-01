@@ -1,30 +1,12 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, WrapStatement, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, RelationType } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, NumberWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, RelationType } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
+import { _columnWrap, columnOrWrapSql } from './column-sql.js';
 import { SqlWhereCompiler } from './compilers.js';
 import { Autoinject, Constructor, IContainer, NewInstance } from '@spinajs/di';
 import { isNullOrWhitespace } from '@spinajs/util';
 
 import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
-
-/**
- * Exported so driver packages can wrap a column exactly the way the shared
- * statements do — a driver writing its own dialect statement must not have to
- * re-derive alias rules. Quoting itself comes from the driver's own
- * {@link IdentifierQuoter}, which is why it is a parameter rather than an import.
- */
-export function _columnWrap(quoter: IdentifierQuoter, column: string, tableAlias: string | undefined, isAggregate?: boolean): string {
-  if (tableAlias && !isAggregate) {
-    return `${quoter.quote(tableAlias)}.${quoter.quote(column)}`;
-  }
-
-  return quoter.quote(column);
-}
-
-/** As {@link _columnWrap}, for a column that may be wrapped, e.g. in `DATE(...)`: the engine's wrap statement then writes it. */
-export function columnOrWrapSql(container: IContainer, quoter: IdentifierQuoter, column: string | Wrap, tableAlias: string | undefined, isAggregate?: boolean): string {
-  return column instanceof Wrap ? container.resolve<WrapStatement>(column.Wrapper, [column.Column, tableAlias]).wrap() : _columnWrap(quoter, column, tableAlias, isAggregate);
-}
 
 @NewInstance()
 export class SqlRawStatement extends RawQueryStatement {
@@ -792,6 +774,22 @@ export class SqlTextWrapper extends TextWrapper {
 
   protected textType(): string {
     return 'TEXT';
+  }
+}
+
+/** SQLite reads text that is no number as its numeric prefix, or 0; the drivers with another cast override `cast()`. */
+@NewInstance()
+export class SqlNumberWrapper extends NumberWrapper {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  public wrap(): string {
+    return this.cast(_columnWrap(this.Quoter, this._value as string, this._tableAlias));
+  }
+
+  /** The numeric expression for the quoted `column`. */
+  protected cast(column: string): string {
+    return `CAST(${column} AS DECIMAL(38,10))`;
   }
 }
 
