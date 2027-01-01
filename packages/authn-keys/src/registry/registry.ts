@@ -8,7 +8,7 @@ import { AuthnThrottle, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, credentia
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';

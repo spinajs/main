@@ -1,6 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import '../register-schema.js';
 import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
