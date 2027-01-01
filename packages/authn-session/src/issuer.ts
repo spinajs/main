@@ -358,7 +358,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
    * delete removed the old row keeps its copy, so of parallel rotations or
    * elevations of one session exactly one succeeds.
    */
-  protected async moveTo(session: ISession, data: Map<string, unknown>, over: Partial<ISession>): Promise<SessionHandle> {
+  protected async moveTo(session: ISession, data: Map<string, unknown>, over: Partial<Pick<ISession, 'State' | 'Expiration'>>): Promise<SessionHandle> {
     const { handle, row: moved } = this.newRow(data, { ...session, ...over });
     await this.Store.save(moved);
     // save gave it the initial expiration, capped at Creation + maxLifetime: a session already past that cap yields a

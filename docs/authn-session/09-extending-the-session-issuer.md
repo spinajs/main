@@ -25,7 +25,7 @@ Protected members of `DefaultSessionIssuer`:
 | `publicData(session)` | The entries `Session.data` gets: all except `authn:` ones, plus the pending steps | Hide or add entries |
 | `factsOf(session, stored)` | Builds `AuthnFacts` from the stored facts, the row's impersonator and the handle | Rarely; `stored` is what `need(h)` answers, its type is not exported |
 | `need(h)` | Answers `{ session, stored }`, the row of a handle and its stored facts, or throws `InvalidArgument` / `InvalidOperation` | |
-| `moveTo(session, data, over)` | The re-keying of `rotate` and `elevate` | |
+| `moveTo(session, data, over)` | The re-keying of `rotate`, `elevate` and `reissue`; `over` may set `State` and `Expiration` | |
 
 ### `DefaultSessionIssuer`: custom implementation
 
