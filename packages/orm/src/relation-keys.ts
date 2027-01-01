@@ -79,6 +79,25 @@ export function captureHeldTargets(model: ModelBase): () => void {
 }
 
 /**
+ * Remembers the members of each to-many list of `model`; the returned function puts them back. `Populated` goes with
+ * them: an emptied list that says it was loaded reads as an owner without rows.
+ */
+export function captureLists(model: ModelBase): () => void {
+  const lists = [...(model.ModelDescriptor?.Relations.keys() ?? [])]
+    .map((name): unknown => Reflect.get(model, name))
+    .filter((list): list is unknown[] => Array.isArray(list))
+    .map((list) => ({ list, members: [...list], populated: Reflect.get(list, 'Populated') as unknown }));
+
+  return () => {
+    for (const { list, members, populated } of lists) {
+      list.length = 0;
+      list.push(...members);
+      Reflect.set(list, 'Populated', populated);
+    }
+  };
+}
+
+/**
  * Refuses a write whose belongs-to holds a target without its join-column value: the row would point at no owner. A
  * `@Recursive` relation is checked only when its raw foreign-key column holds no value, because `toSql()` writes that
  * column whatever the relation holds. Not part of toSql(): save() serializes a deferred self-reference before its
