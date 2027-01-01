@@ -106,7 +106,6 @@ function linkOf(base: string, secret: string, email: string): string {
 /** What a mail carries: the secret, the page that redeems it and the link made of both. */
 type IssuedSecret = Pick<PasswordMail, 'secret' | 'url' | 'link' | 'code'>;
 
-/** Local password flows (A04, A13, A30). */
 @Injectable(PasswordService)
 export class LocalPasswordService extends PasswordService {
   @Config('authn.throttle.ipv6Prefix')
@@ -717,7 +716,7 @@ export class LocalPasswordService extends PasswordService {
         await this.dispatchMail(id, 'reset', this.ResetTtlSeconds);
       }
     } catch (err) {
-      this.Log.warn({ identityType: id.type, identityId: id.id, errorName: (err as Error)?.name ?? typeof err }, 'The reset mail after the password expiry of ${identityType} ${identityId} failed: ${errorName}');
+      this.Log.warn({ identityType: id.type, identityId: id.id, errorName: errorClassOf(err) }, 'The reset mail after the password expiry of ${identityType} ${identityId} failed: ${errorName}');
     }
   }
 
