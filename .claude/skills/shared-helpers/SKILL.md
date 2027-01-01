@@ -12,7 +12,8 @@ Look for the helper before writing it: `graphify query "<what it does>"`, then `
 | --- | --- |
 | Guards, objects, strings, arrays, JSON, dates, durations, IP/CIDR, env, async, `sleep`, `TimeSpan`, `filePathOfUrl`, `importIfInstalled`, `@SystemTask` | `@spinajs/util` |
 | Hashes, HMAC, base64url, random tokens, constant-time compare, `signWebhook`, encryption with key rotation (`cipherKeyRingFrom`) | `@spinajs/util/crypto` (Node only) |
-| Error message, class, code, crash checks | `@spinajs/exceptions` |
+| Error message, class, code, crash checks (`errorMessage`, `errorClassOf`, `errorCode`, `isCrash`) | `@spinajs/exceptions` |
+| Class name of a value or a class: `getTypeName` | `@spinajs/di` |
 | `isModelClass`, `rowsAffected`, `toSingleLine` | `@spinajs/orm` |
 | `lib/` paths in `config/*.ts` | `packageLibDir` / `packageLibDirs`, not a local `dir()` |
 

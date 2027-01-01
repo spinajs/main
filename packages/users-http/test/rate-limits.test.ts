@@ -80,6 +80,7 @@ const ROUTES: [Ctor, string, Name][] = [
   [Users, 'addUser', 'create'],
   [Users, 'list', 'list'],
   [Users, 'removeUser', 'security'],
+  [Users, 'inviteUser', 'security'],
   [Users, 'restoreUser', 'security'],
   [Security, 'deactivateUser', 'security'],
   [Security, 'activateUser', 'security'],

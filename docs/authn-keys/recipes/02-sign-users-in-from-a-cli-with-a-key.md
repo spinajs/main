@@ -35,7 +35,7 @@ authn: {
 ```ts sample
 import { generateKeyPairSync } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { signChallenge } from '@spinajs/authn-keys';
+import { signChallenge } from '@spinajs/authn-keys/signer';
 
 const API = 'https://api.example.com';
 
@@ -83,7 +83,7 @@ export async function enrolDeviceKey(login: string, password: string, deviceName
 ```ts sample
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { signChallenge } from '@spinajs/authn-keys';
+import { signChallenge } from '@spinajs/authn-keys/signer';
 
 const API = 'https://api.example.com';
 

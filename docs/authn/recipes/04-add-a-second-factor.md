@@ -135,7 +135,7 @@ See [MFA policy and steps](../04-mfa-policy-and-steps.md#the-mfastep-contract) f
 
 - **Recovery codes.** Implement `verifyRecovery(id, code)` and `regenerateRecoveryCodes(id)` and return the codes once from `confirmEnrolment`. `completeMfa(pending, 'recovery', code, ctx)` asks the first enrolled step that has `verifyRecovery`.
 - **A step that stores secrets** (a seed, a device key). Set `storesSecrets = true`: outside development and test the boot then requires `authn.mfa.encryptionKey.secret`. Encrypt with that key and bind each cipher text to its identity and step, as in [The stored secret](../../authn-orm/05-mfa-store.md#the-stored-secret).
-- **Step-up with SMS.** `AuthnService.stepUp(session, 'sms', code, ctx)` raises an active `aal1` session with any enrolled step; send the code first from your own route.
+- **Step-up with SMS.** `AuthnService.stepUp(session, 'sms', code, ctx)` raises an active session with any enrolled step. Over HTTP the client calls `POST /auth/mfa/challenge`, then `POST /auth/mfa/step-up`.
 
 ## Pitfalls
 

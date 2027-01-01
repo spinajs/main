@@ -1,6 +1,6 @@
 # User administration
 
-The `Users` controller is the administrative API for accounts at `/users`: list with filters and sorting, read one, create an account and invite its owner, change its login, email and roles, soft delete and restore it. Role changes go through `AuthzAdmin` with the caller as actor, so authz-rbac's admin guard decides escalation and lockout.
+The `Users` controller is the administrative API for accounts at `/users`: list with filters and sorting, read one, create an account and invite its owner, make an invitation link, change its login, email and roles, soft delete and restore it. Role changes go through `AuthzAdmin` with the caller as actor, so authz-rbac's admin guard decides escalation and lockout.
 
 ## Routes
 
@@ -13,6 +13,7 @@ The `Users` controller is the administrative API for accounts at `/users`: list 
 | `POST` | `/users` | `users:create` on every user | a signed-in user caller; `AuthzAdmin` per role | `User` (inactive, invite sent), maybe `Incomplete` |
 | `PATCH` | `/users/:uuid` | `users:update` on that row | a signed-in user caller; fresh auth and the `authn.admin.credentials` action when `Email` or `Login` changes, and a recent second factor of an enrolled caller for the own `Email`; `AccountGuard.assertCanDemote` when a role is removed; `AuthzAdmin` | `200` |
 | `DELETE` | `/users/:uuid` | `users:delete` on that row | fresh auth; the `authn.admin.credentials` action (`sessions`); `AccountDisableHook` on `users.delete` | `200` |
+| `POST` | `/users/:uuid/invite` | `users:update` on that row | fresh auth; the `authn.admin.credentials` action (`password-reset`) | `{ url, expiresAt, mailed }`, `Cache-Control: no-store` |
 | `PATCH` | `/users/:uuid/restore` | `users:delete` on every user | | `200` |
 
 `GET /users`, `GET /users/:uuid` and `GET /users/byLogin/:login` take the `include` query argument (`@Include(User, ['Metadata'])`: `?include=Metadata`, repeated, or a JSON array; any other name `400`) to populate the metadata relation, and answer only the fields the `users:read` grant reads. `GET /users/byLogin/:login` works for every `users:read` grant, also one that does not read `Login`.
@@ -57,6 +58,24 @@ The list sorts by `CreatedAt` by default, for every caller, so any caller may al
 4. `UserAlreadyExists` becomes `409` with `parameter: [{ instancePath: '/Email', keyword: 'duplicate', ... }]` naming the clashing fields.
 5. `UserCreatedIncomplete` (a step after the role grants failed): the account exists, so the answer is still `200` with the account and `Incomplete: { resendInvite }`.
 6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` (`users.update`), `PATCH /users/:uuid/restore` (`users.restore`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
+
+### Invitation link: `POST /users/:uuid/invite`
+
+For an account whose owner has not set a password yet: an application without mail, a mail that got lost, or a link that expired. The answer holds the link once; the administrator passes it on.
+
+1. `userActor()`. A `PasswordService` that hands out no links (`inviteLink()` is optional in the contract; `@spinajs/authn-local` has it) answers `404 not_found`.
+2. Fresh authentication, then `userRowFor(users:update)`, then `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, with the refusals of [step 3 of the update](#update-patch-usersuuid). The link lets its holder set the password, so the route asks what authn-http's admin password reset asks.
+3. [`PasswordService.inviteLink()`](../authn-local/06-reset-and-invite.md) makes the link with the caller as actor. It voids every earlier invitation of the account, mailed or not. With `mail: true` the owner is also sent the same link, and `mailed` tells whether that worked.
+4. An account that does not wait for an invitation answers `400`, with one message for an active, a banned and a switched-off account. An `authn.password.invite` hook that refuses answers `403 action_refused` with its `code`.
+
+The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'link', mailed }`) names the caller, never the link. An `authn.local.reset.url` that is not an absolute URL answers `500`; the logged error names the key.
+
+- **An invitation mail that is still in the queue voids the link.** `POST /users` asks for that mail, and the mail issues its own secret when it is delivered, also when the sending then fails. Call this route only when no invitation mail is on its way.
+- **Code that wants the link asks for it at creation**: `create(..., { inviteLink: true })` [answers the link and asks for no mail](../users/03-user-actions.md#invite-a-new-employee-without-mail).
+- **An installation without mail always sets `authn.local.mail.delivery: 'inline'`**, with the keys of [this configuration](../users/03-user-actions.md#invite-a-new-employee-without-mail). With the shipped `'queue'` settings the `PasswordService` refuses to start outside development and test, so neither this route nor `POST /users` works. With `'inline'`, `POST /users` still tries the mail, in the process right after its answer: the attempt fails, a warning is logged, and nothing is left in a queue to void the link.
+- **Do not activate an invited account.** Using the link activates it. `activate()` ends the wait for the invitation: this route answers `400` from then on, and the account still has no password.
+- **Handing out the link vouches for the address**: the account's address is [verified](../authn-local/06-reset-and-invite.md#important-behaviour) once the link is used, although nobody proved it.
+- **An account with a protected role gets no link here.** The credential admin rule refuses it with `protected_role` (`authz.impersonation.protectedRoles`, `['admin']` by default), and with `escalation` when the caller does not hold more rights than the account. With mail, the owner asks for a password reset (`POST /auth/password/reset-request`): it also reaches an account that waits for its invitation, the reset completes the invitation, and nobody else sees the secret. Without mail, invite a second administrator with `create(..., { inviteLink: true })` from code.
 
 ### Update: `PATCH /users/:uuid`
 
@@ -146,6 +165,13 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 | `Role` | `string \| string[]` | no | Replaces the account's GLOBAL roles; `[]` is refused |
 | `reauthPassword` | `string` | no | The caller's password, for fresh authentication when `Email` or `Login` changes |
 
+`InviteUserDto` (`$id: 'arrow.common.inviteUserDto'`, `additionalProperties: false`):
+
+| Field | Type | Required | Rule |
+| --- | --- | --- | --- |
+| `mail` | `boolean` | no | Also mail the link to the owner; `false` by default |
+| `reauthPassword` | `string` | no | The caller's password, for fresh authentication |
+
 `DELETE /users/:uuid` takes `reauthPassword` in its body for the same reason.
 
 ## Services and extension points
@@ -155,7 +181,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 | `Users` controller | Class key `Users`; singleton; mounted by the controller scan | `Users` | none | Subclass and `DI.register(Mine).as(Users)`. Protected hook: `asDuplicateResponse(work)`. See [Controller overrides](10-controller-overrides.md). |
 | `AccountGuard` | Abstract class key `AccountGuard`; `@Autoinject` into `Users`; the role replacement only | `DefaultAccountGuard` | yours | See [Account guard](08-account-guard.md). |
 | `AccountDisableHook` | `ActionHook` on `users.deactivate`, `users.ban`, `users.delete` | `AccountDisableHook` | a hook of yours beside it | See [Account guard](08-account-guard.md). |
-| `CredentialAdminRule` | an `ActionHook` class on `authn.admin.credentials`, run through the DI `Hooks` | users' `AuthzCredentialAdminRule` | yours | See [Host services](11-host-services.md#credentialadminrule-protect-a-break-glass-account). Without one, identity changes of another account and deletes answer `403 forbidden`. |
+| `CredentialAdminRule` | an `ActionHook` class on `authn.admin.credentials`, run through the DI `Hooks` | users' `AuthzCredentialAdminRule` | yours | See [Host services](11-host-services.md#credentialadminrule-protect-a-break-glass-account). Without one, identity changes of another account, invitation links and deletes answer `403 forbidden`. |
 | `FreshAuth` | authn-http policy, resolved per call | `FreshAuth` | | Configure `authn.freshAuth.maxAgeSeconds`. |
 | `AuthzAdmin` | `AuthzService.admin()` of the root container | authz-rbac's | | Configure `authz.admin.guard`; see `@spinajs/authz-rbac`. |
 | `RoleStore`, `AssignmentStore` | authz-rbac stores, resolved per call | authz-rbac's | | Without a `RoleStore`, `GET /users/roles` answers `500` (`AuthzConfigError`). |
@@ -170,7 +196,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 - A role-only change, and an `Email` or `Login` sent unchanged, need only `users:update`.
 - An `Email` or `Login` change of the caller's own account needs fresh authentication but not the credential admin rule (users' rule refuses one's own account). The `Email` of a caller enrolled in an MFA step also needs a recent second factor; the client sends it to [`POST /auth/mfa/step-up`](../authn-http/08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries.
 - The caller's own new `Email` waits for confirmation and the answer is `{ EmailPending }`; another account's `Email` changes at once. When the write or the role batch fails after the request, the pending address stays; asking again replaces it.
-- An `Email` an administrator changed is unverified until its owner proves it: `updateUser()` clears `EmailVerifiedAt` and voids the verify, reset and invite links and the email code mailed to the old address. The old address gets the [`emailChanged` mail](../users/05-lifecycle-mails.md). Send the invite again after you fix the address of an invited account.
+- An `Email` an administrator changed is unverified until its owner proves it: `updateUser()` clears `EmailVerifiedAt` and voids the verify, reset and invite links and the email code mailed to the old address. The old address gets the [`emailChanged` mail](../users/05-lifecycle-mails.md). Send the invite again (`POST /users/:uuid/invite`) after you fix the address of an invited account.
 - `Metadata` is not accepted on `PATCH`; use the [metadata routes](04-user-metadata-routes.md).
 - What `PATCH /users/:uuid` writes goes through `updateUser()`, so the `users.update` [action hooks](../users/04-action-hooks.md) run on it (step 8), on a role-only change too. `POST /users` runs `users.create`, `DELETE /users/:uuid` runs `users.delete`, and `PATCH /users/:uuid/restore` runs `users.update`.
 - Only the route's own action and the role change (`authz.admin.command`, `authz.admin.batch`) map to `403 action_refused`. A refusal of another action it runs inside it is answered as that error is.
@@ -181,7 +207,8 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 
 - Build role pickers from `GET /users/roles`, not from the configured role list.
 - Send `reauthPassword` with every `PATCH` that may change `Email` or `Login`, and with `DELETE`, when the admin UI cannot tell how old the session is.
-- On `200` with `Incomplete.resendInvite: true`, offer "resend invite" instead of retrying `POST /users`: a retry answers `409`.
+- On `200` with `Incomplete.resendInvite: true`, offer "resend invite" with `POST /users/:uuid/invite` instead of retrying `POST /users`: a retry answers `409`.
+- Raise `authn.local.invite.ttlSeconds` (900 seconds by default) when links are passed on by hand. Show the link once, and do not store or log it in the client.
 - Filter soft-deleted accounts with `DeletedAt notnull` to build a recycle bin, then restore from it.
 
 ## Patterns and antipatterns

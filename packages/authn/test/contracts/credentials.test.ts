@@ -94,7 +94,7 @@ describe('credential, context and result contracts', () => {
 
   describe('AuthnContext', () => {
     it('has the design members', () => {
-      same<AuthnContext, { readonly ip?: string; readonly userAgent?: string; readonly now: Date; readonly session?: SessionHandle; readonly purpose: 'login' | 'request' | 'reauth' | 'link' }>(true);
+      same<AuthnContext, { readonly ip?: string; readonly userAgent?: string; readonly now: Date; readonly acceptedAt?: Date; readonly session?: SessionHandle; readonly purpose: 'login' | 'request' | 'reauth' | 'link' }>(true);
       same<AuthnContext['purpose'], 'login' | 'request' | 'reauth' | 'link'>(true);
     });
 
