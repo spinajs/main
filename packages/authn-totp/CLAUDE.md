@@ -38,7 +38,7 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
   `{ ok: true }` and keeps the real result aside ("no hook sees the provisioning URI or a recovery code").
 - **The step name `totp` is stored data.** It is part of the row key and of the authenticated data of the cipher text: a
   new name makes every stored secret unreadable.
-- **The root entry loads only `/cipher`, `/identity` and `/recovery-codes` of authn-orm**; from its main entry it may
+- **The root entry loads only `/identity` and `/recovery-codes` of authn-orm**; from its main entry it may
   import types only. The main entry registers a migration, tables and default services in every app that loads this
   package. `src/db.ts` is the place for it.
 - **`adminReset` works with the step and `AuthnAudit` alone.** `authn:mfa-reset` runs without sessions, throttle and
@@ -55,7 +55,7 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 ## Old patterns
 
 They break the rules of `using-di` and "Use what the framework has". Do not copy or extend them:
-`TotpServiceDeps`, `TotpMfaStepDeps` and the `deps.x ?? this.X ?? missing()` getters, `MfaKeyRing` and `mfaKeyRingFrom`,
-the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
+`TotpServiceDeps`, `TotpMfaStepDeps` and the `deps.x ?? this.X ?? missing()` getters, the `let result` around
+`refusable`, `fresh()`, `ipv6Prefix()`, the recovery code methods of `MfaSecretStore`.
 
 Only `TotpService` and `TotpMfaStep` are documented for use with `new`.

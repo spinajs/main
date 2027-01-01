@@ -22,11 +22,14 @@ From `packages/authn-local`, one file or one test:
   where no real one is due: reset 2, verification 2, email code 6 (`reset`, `email-change`, `email-code-step` tests).
 - **A write that follows a verify passes the verified hash as `expected` and never retries** (login rehash, `change`).
   Otherwise it undoes an expiry or a reset that landed meanwhile. `set`, a reset and an expiry always overwrite.
-- **A secret is issued only in `deliver()`**, and the address is read again after it. No `AuthnMailRequest`, job, event,
-  log line or hook holds a secret, code or stored address, except `PasswordResetOutput.address`.
+- **Issue a mailed secret or an invitation link through `issueTo`**, which reads the address again after it. No
+  `AuthnMailRequest`, job, event, log line or hook holds a secret, code, link or stored address, except
+  `PasswordResetOutput.address`. Only the answer of `inviteLink()` hands a link to the caller.
 - **Log the error name, never the error**: a store error can carry the hash in its message.
 - **`requestReset` and `requestCode` count the throttle, answer, and look the login up in deferred work.** A lookup
   before the answer shows by its time which logins exist (`reset.test.ts` SR-04).
+- **Mailed second-factor codes count in the `mfa` flow**, under the keys `completeMfa` and `stepUp` clear; login codes
+  stay in `reset`.
 - **`assertRevocable()` runs before `set` stores a password and before a reset secret is redeemed.** A process that
   cannot end the sessions and tokens must change nothing (`revocation-services.test.ts`). Skipped for `set` with
   `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens, so it needs only the

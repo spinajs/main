@@ -24,6 +24,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   IP gate then runs before the paid check and counts refused bodies. Tests: `rate-limit-routes`, `ip-throttle-gate`.
 - **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to a gate.** http runs all
   policies at once: a switched-off group would still cost an attempt.
+- **A route that gives out or removes a second factor calls `assertRequiredMfa` before the password check**, whatever
+  `requireMfa` says. 403 `fresh_mfa_required` means step up and retry. `/user/mfa/disable` takes a code instead.
 - **`AuthnSession` and `client.session` may be pending (before MFA).** Only `principal.authenticated` means signed in.
 - **The client address is `clientOf(req).ip`, never `req.ip`.** Express does not know authn's proxy setting.
 - **A principal resolver answers `undefined` for "not mine" and `null` for "mine, but refused".** `null` stops the

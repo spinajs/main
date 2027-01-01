@@ -32,10 +32,11 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   UUIDs or numbers.
 - **Refuse, never cut.** `checkedText` and `identityKey` throw on a value longer than its column: a cut key would belong
   to someone else.
-- **Stored forms are fixed**: cipher text `v1.<iv>.<tag>.<ct>` with `<identity>|<step>` as authenticated data, the key
-  id, recovery codes, `<type>:<id>` and the throttle row key. Existing rows stop matching when one changes. Pinned by
-  `mfa-key-vectors`, `mfa-cipher`, `recovery-codes` and, for the throttle row key, `throttle-config`.
-- **`/cipher`, `/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
+- **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle row key. Existing rows
+  stop matching when one changes. Pinned by `recovery-codes` and, for the throttle row key, `throttle-config`.
+- **A secret with a `value` of the caller is hashed with its identity and purpose** (`valueHash`): `secret_hash` is
+  unique, and several identities may hold the same short code.
+- **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
   them, and importing the root registers a migration, tables and default services.
 - **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).

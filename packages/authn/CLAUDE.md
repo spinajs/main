@@ -25,6 +25,9 @@ From `packages/authn`, one file or one test:
 - **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
   new field needs its place there, or it is lost when an impersonation ends.
 - **Only `service` and `agent` skip the status check**; an unknown type is refused (`VOUCHED_TYPES`). Test: `D4b`.
+- **A second factor is another factor than the one of the login**: the step whose `name` is the login's `method` is
+  refused (`same_factor`). A recovery code is exempt. `authn.freshAuth.requireMfa: true` needs a step in
+  `authn.mfa.steps`. Test: `test/flow/step-up.test.ts`.
 - **Read the status again after the second factor**, before `elevate` or `reissue`. Test: "banned between the two ...".
 - **Hooks get copies (`hookView`, `hookCopy`), the action reads its own values.** A changed `pending.id` must not choose
   the session that is elevated. Without a hook nothing is copied (`Hooks.has`). Test: `test/hooks/refs.test.ts`.
@@ -51,6 +54,7 @@ From `packages/authn`, one file or one test:
 - **`AuthnEventType`**: `audit-authn`, the events of `users`, `SseSessionEndListener` in `authz-http`, the credential
   admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
+- **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
 - **`credentialTag`, `identityTag`**: cache tags of the token, key and principal caches, sent between processes.
