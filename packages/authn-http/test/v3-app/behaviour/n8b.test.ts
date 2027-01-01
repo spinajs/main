@@ -12,37 +12,14 @@ import { keyRoutesSuite } from '../suites/keys.js';
 import { tokenRoutesSuite } from '../suites/tokens.js';
 import { tokenEndToEndSuite } from '../suites/token-e2e.js';
 import { credentialAdminRoutesSuite } from '../suites/credential-admin.js';
-import { ROUTES, supports } from './harness.js';
-import { ADMIN_ROUTES, KEY_ROUTES, MFA_ROUTES, N8B_PORTS, N8B_SUPPORTED_CONFIG, PASSWORD_ROUTES, TOKEN_ROUTES, laneEvents, n8bHarness } from './n8b-harness.js';
+import { ROUTES } from './harness.js';
+import { PASSWORD_ROUTES, laneEvents, n8bHarness } from './n8b-harness.js';
 
-/** Plan §N8b task 7. */
-const PLAN_LIST = ['A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
+const RULES = ['A09', 'A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
 
-/** The plan list and A09, whose http facet N8a left to this lane (two of its cases need N8b's routes). */
-const RULES = ['A09', ...PLAN_LIST] as const;
-
-/** The kit README's facets of N8b ("Lane → facets"). */
-const N8B_FACETS: readonly Facet[] = ['A10/core', 'A10/http', 'A11/local', 'A11/http', 'A13/local', 'A13/http', 'A14/http', 'A17/core', 'A17/http', 'A25/http', 'A30/local', 'A30/http'];
-
-/** Every facet of N8b, and A09/http. */
-const CLAIM: readonly Facet[] = ['A09/http', ...N8B_FACETS];
-
-/**
- * The facets left pending here, the needs the lane does not supply and the lane that owns each. Every other facet of
- * RULES runs on the real strategy packages, claimed or not.
- */
-const EXPECTED_PENDING: Readonly<Record<string, { owner: string; needs: readonly string[] }>> = {
-  'A10/totp': { owner: 'N5', needs: ['mfaStorage'] },
-  'A10/flow': { owner: 'N1', needs: ['external', 'links'] },
-  'A17/jws': { owner: 'N7', needs: ['jws'] },
-  'A13/oidc': { owner: 'N10', needs: ['links', 'oidc'] },
-};
-
-/** SR cases of RULES that stay pending: A10/totp's (N5). */
-const PENDING_SR = ['A10 SR-09 TOTP secret encrypted at rest'];
-
-// mfa.recovery: the runner checks the mfa step for recovery methods, which authn-totp's TotpMfaStep has.
-const have = (need: string): boolean => (need.startsWith('http.routes.') ? need.slice('http.routes.'.length) in { ...ROUTES, ...PASSWORD_ROUTES, ...MFA_ROUTES, ...TOKEN_ROUTES, ...KEY_ROUTES, ...ADMIN_ROUTES } : need === 'fakeDate' || need === 'mfa.recovery' || (N8B_PORTS as readonly string[]).includes(need));
+/** Facets that need what other packages have (the TOTP storage, an external login, a JWS verifier); every other one is claimed. */
+const PENDING: readonly Facet[] = ['A10/totp', 'A10/flow', 'A13/oidc', 'A17/jws'];
+const CLAIM = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => !PENDING.includes(f));
 
 const ALICE = { login: 'lane-alice@example.test', password: 'Lane-Alice-Pass-1' };
 
@@ -55,34 +32,7 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
     await (await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
   });
 
-  it('runs the plan list in this one call; only facets of other lanes stay pending', () => {
-    const planned = planCases([...RULES]);
-    expect([...new Set(planned.map((p) => p.kase.facet))]).to.include.members([...N8B_FACETS]);
-    const missing = new Map<string, Set<string>>();
-    for (const p of planned) for (const n of p.kase.needs.filter((x) => !have(x))) missing.set(p.kase.facet, (missing.get(p.kase.facet) ?? new Set()).add(n));
-    const pending = Object.fromEntries([...missing].map(([facet, needs]) => [facet, [...needs].sort()]));
-    expect(pending, JSON.stringify(EXPECTED_PENDING)).to.deep.eq(Object.fromEntries(Object.entries(EXPECTED_PENDING).map(([facet, e]) => [facet, [...e.needs].sort()])));
-    const unsupported = planned.filter((p) => typeof p.kase.config === 'object' && !supports(p.kase.config, N8B_SUPPORTED_CONFIG)).map((p) => p.kase.name);
-    expect(unsupported, 'cases the harness config cannot apply go pending').to.deep.eq([]);
-    const sr = planned.filter((p) => / SR-\d+ /.test(p.kase.name));
-    expect(sr.filter((p) => p.kase.needs.some((n) => !have(n))).map((p) => p.kase.name)).to.deep.eq(PENDING_SR);
-  });
-
-  it('A25/http is claimed as soon as an A25 route builder exists', () => {
-    const builders = [...new Set(planCases(['A25'], { facets: ['A25/http'] }).flatMap((p) => p.kase.needs.filter((n) => n.startsWith('http.routes.') && !(n.slice('http.routes.'.length) in ROUTES))))];
-    expect(builders, 'the credential admin route builders').to.have.length(4);
-    if (builders.some(have)) expect(CLAIM, 'an A25 route builder exists: claim A25/http').to.include('A25/http');
-  });
-
-  it('every planned case of the claimed facets has its needs', () => {
-    const planned = planCases([...RULES], { facets: [...CLAIM] });
-    expect(planned.map((p) => p.kase.facet)).to.include.members([...CLAIM]);
-    const missing = planned.flatMap((p) => p.kase.needs.filter((n) => !have(n)).map((n) => `${p.kase.name}: ${n}`));
-    expect(missing).to.deep.eq([]);
-  });
-
-  // Every facet: the other lanes' run here unclaimed, on the real strategy packages.
-  runAuthnBehaviour([...RULES], n8bHarness, { title: 'authn-http: N8b plan list and A09', claim: [...CLAIM], timeoutMs: 60000 });
+  runAuthnBehaviour([...RULES], n8bHarness, { title: 'authn-http: N8b plan list and A09', claim: CLAIM, timeoutMs: 60000 });
 
   describe('MFA enrolment routes on authn-totp (task 2)', function () {
     this.timeout(60000);

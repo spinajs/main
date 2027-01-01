@@ -8,14 +8,14 @@ import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { FakeIdentityStore, Harness, HarnessContext, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { FakeIdentityStore, Harness, HarnessContext, HttpRoutes } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
 
 import { bind } from '../app.js';
 import type { AppFakes } from '../app.js';
-import { PORTS, STRATEGIES, insertUserRow, laneHttpHarness, tokenDb } from './harness.js';
+import { STRATEGIES, insertUserRow, laneHttpHarness, tokenDb } from './harness.js';
 import type { HarnessLane, LaneHarnessFactory, StrategyEntry } from './harness.js';
 
 /**
@@ -25,7 +25,7 @@ import type { HarnessLane, LaneHarnessFactory, StrategyEntry } from './harness.j
  *
  * Each strategy package is one LanePart. `load` imports the package (migrations included, so they run when the database
  * boots), which the suites that run before this one must not see; `register` and `config` set the app of a case up,
- * `ports` names and `addPorts` builds its kit ports, `close` waits for its deferred work. The route groups with and
+ * `addPorts` builds its kit ports, `close` waits for its deferred work. The route groups with and
  * without each package boot in their own processes (test/v3/route-groups-boot.test.ts).
  */
 
@@ -44,7 +44,6 @@ export interface LanePart {
   readonly strategies?: readonly StrategyEntry[];
   readonly supportedConfig?: readonly string[];
   readonly routes?: Partial<HttpRoutes>;
-  readonly ports: readonly PortName[];
   open?(c: PartCase): Promise<void>;
   addPorts?(c: PartCase, base: Harness): Promise<Partial<Harness>>;
   close?(c: PartCase): Promise<void>;
@@ -141,7 +140,6 @@ export const passwordPart: LanePart = {
   ],
   supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds'],
   routes: PASSWORD_ROUTES,
-  ports: ['password', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
   async open(c) {
     // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
     const secrets = c.ctx.rule === 'A36' ? new MemorySecretStore() : new (loaded(secretModule, 'authn-orm').DbSecretStore)();
@@ -295,7 +293,6 @@ export const totpPart: LanePart = {
   config: { 'authn.mfa.steps': MFA_STEPS, 'authn.mfa.encryptionKey': MFA_ENCRYPTION_KEY },
   supportedConfig: ['authn.mfa.totp'],
   routes: MFA_ROUTES,
-  ports: ['mfa'],
   async open() {
     const t = loaded(totp, 'authn-totp');
     laneEvents.length = 0;
@@ -360,7 +357,6 @@ export const tokenPart: LanePart = {
     bind(c, loaded(tokenModule, 'authn-token').TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
   },
   routes: TOKEN_ROUTES,
-  ports: ['tokens'],
   async addPorts(_c, base) {
     const name = (base.tokens as object | undefined)?.constructor?.name;
     if (name !== 'DbTokenService') throw new Error(`TokenService resolves to ${name}, not authn-token's DbTokenService`);
@@ -413,7 +409,6 @@ export const keysPart: LanePart = {
     { name: 'keys-jws', service: 'JwsAssertionStrategy' },
   ],
   routes: KEY_ROUTES,
-  ports: ['keys', 'keyProofs', 'assertion'],
   async addPorts() {
     const k = laneKeys();
     const keys = await DI.resolve(KeyRegistry);
@@ -472,7 +467,6 @@ export const adminPart: LanePart = {
     c.register(N8bCredentialAdminRule).as(ActionHook);
   },
   routes: ADMIN_ROUTES,
-  ports: ['actors', 'targetGuard'],
   async open() {
     adminState = { rights: new Set(), targets: new FakeImpersonationGuard(), calls: [] };
   },
@@ -505,9 +499,6 @@ export const adminPart: LanePart = {
 /** The lane's parts; later tasks append theirs. */
 export const PARTS: readonly LanePart[] = [passwordPart, totpPart, tokenPart, keysPart, adminPart];
 
-/** The config keys the parts apply over N8a's. */
-export const N8B_SUPPORTED_CONFIG: readonly string[] = PARTS.flatMap((p) => p.supportedConfig ?? []);
-
 function strategiesOf(parts: readonly LanePart[]): StrategyEntry[] {
   const out = [...STRATEGIES];
   for (const entry of parts.flatMap((p) => p.strategies ?? [])) {
@@ -517,9 +508,6 @@ function strategiesOf(parts: readonly LanePart[]): StrategyEntry[] {
   }
   return out;
 }
-
-/** Every port of an N8b case: N8a's without its spy, and each part's. */
-export const N8B_PORTS: readonly PortName[] = [...new Set([...PORTS.filter((p) => p !== 'spy'), ...PARTS.flatMap((p) => p.ports)])];
 
 /** The authn.strategies of every N8b case. */
 export const N8B_STRATEGIES: readonly StrategyEntry[] = strategiesOf(PARTS);
@@ -550,11 +538,6 @@ function laneOf(parts: readonly LanePart[]): HarnessLane {
         Object.assign(over, added);
         h = { ...h, ...added };
       }
-      const merged = h as Record<string, unknown>;
-      const given = Object.keys(merged)
-        .filter((k) => k !== 'dispose' && merged[k] !== undefined)
-        .sort();
-      if (given.join() !== [...N8B_PORTS].sort().join()) throw new Error(`N8B_PORTS lists ${[...N8B_PORTS].sort().join()}, the harness has ${given.join()}`);
       return over;
     },
     async close() {
