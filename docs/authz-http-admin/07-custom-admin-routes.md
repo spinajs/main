@@ -12,7 +12,7 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 4. Build commands from the inputs. `decodeCommand` turns ISO 8601 expiry strings into `Date`s at the paths `AuthzAdmin` expects.
 5. Turn the query DTO into options with `readWriteOptions(options)`, or into a list query with `readAssignmentsQuery`, `readHoldersQuery` or `readPageQuery`.
 6. Call `admin.execute(principal, commands, options)` or `admin.list(principal, query)`.
-7. Answer a write with `respond(resultsStatus(results), { results })`, a list with `respond(200, page)`, and catch `AuthzAdminFailure` to answer `refused(e)`. `respond` and `refused` come from `@spinajs/authz-http`, see [Refused admin commands](../authz-http/01-protecting-routes.md#refused-admin-commands).
+7. Answer a write with `resultsAnswer(results)` and a list with `respond(200, page)`, and put `@OnError(AuthzAdminFailure, adminRefusalAnswer, { stages: ['action'] })` on the controller for what `AuthzAdmin` refuses. Do not catch the failure in the action: http then takes the route for a success, and an audited route ([`Audit`](../audit-http/01-audit.md)) records a refused change as `ok`. `respond` comes from `@spinajs/authz-http`, see [Refused admin commands](../authz-http/01-protecting-routes.md#refused-admin-commands).
 
 ## Helpers
 
@@ -34,6 +34,9 @@ Your route stays a thin layer: take validated inputs, build the commands, call `
 | `adminInputAnswer` | `(err: Error) => Response \| undefined` | The `@OnError` handler of the arguments stage, as in step 2. |
 | `inputFailure` | `(code, errors, prefix?, fallbackField?) => AuthzAdminFailure` | Validation errors as one failure naming the first offending field; the message never quotes the input. |
 | `resultsStatus` | `(results: readonly AuthzCommandResult[]) => number` | `200` when every result is ok, else the status of the failed one, as `adminErrorStatus` of `@spinajs/authz-http` gives it. |
+| `resultsAnswer` | `(results: readonly AuthzCommandResult[]) => Response` | `200 { results }` when every result is ok, else throws `CommandsRefused`. |
+| `CommandsRefused` | `class extends AuthzAdminFailure` | The `code`, message and `field` of the failed command, and all results in `Results`. |
+| `adminRefusalAnswer` | `(err: AuthzAdminFailure) => Response` | The `@OnError` handler of the action stage, as in step 7: `{ results }` for a `CommandsRefused`, else `{ error }`, with the status of the code. |
 | `NoStore` | `RouteMiddleware` | Re-exported from `@spinajs/http`. Sets `Cache-Control: no-store` and `Pragma: no-cache` before the route runs and again on every framework reply, error replies included, so a reply the route writes to `res` itself has them too; use it with `@Middleware(NoStore)` on a route whose answer can hold a link token. See [Built-in route middlewares](../http/33-built-in-route-middlewares.md#cachecontrol-and-nostore). |
 
 The DTOs check the types and caps (see [Input validation](01-admin-routes.md#input-validation)). The parsers throw `AuthzAdminFailure('invalid_query', message, field)` only for what a schema cannot say: a malformed `scope` or `subject`, `after` together with `offset`, and a holders query without `scope`.
@@ -57,7 +60,7 @@ The DTOs check the types and caps (see [Input validation](01-admin-routes.md#inp
 | --- | --- | --- | --- | --- |
 | `AuthzAdminController` | `BaseController`, loaded from the package's controllers dir | `AuthzAdminController` | your own controller | Write a controller with the helpers above, at your own base path. |
 
-`AuthzAdminController` has the protected members `AdminDomain` (`authz.http.admin.domain`), `Domains` (`AuthzDomains`), `guarded(fn, domain?)`, `single(domain, actor, options, build)` and `list(domain, actor, build)`. `guarded` runs `fn` on the domain's `AuthzAdmin` and answers an `AuthzAdminFailure` with `refused`; `single` runs the commands `build()` returns as one batch with `readWriteOptions(options)`; `list` answers `admin.list(actor, build())` with `200`.
+`AuthzAdminController` has the protected members `AdminDomain` (`authz.http.admin.domain`), `Domains` (`AuthzDomains`), `adminOf(domain?)`, `single(domain, actor, options, build)` and `list(domain, actor, build)`. `adminOf` gives the domain's `AuthzAdmin`; `single` runs the commands `build()` returns as one batch with `readWriteOptions(options)` and answers with `resultsAnswer`; `list` answers `admin.list(actor, build())` with `200`.
 
 <!-- TODO(docs-hook): verify whether a subclass of AuthzAdminController can replace the shipped one at /authz without both being registered (http loads the package's controllers dir) -->
 
@@ -95,8 +98,8 @@ import { AuthzAdminFailure, AuthzDomains, fieldSchema, idField } from '@spinajs/
 import type { AuthzCommand, Principal } from '@spinajs/authz';
 // authz-rbac adds `set.addMember` to AuthzCommand.
 import type {} from '@spinajs/authz-rbac';
-import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain, refused, respond } from '@spinajs/authz-http';
-import { AdminDomain, AdminQuery, AuthzWriteOptionsQuery, adminInputAnswer, readWriteOptions, resultsStatus } from '@spinajs/authz-http-admin';
+import { CurrentPrincipal, IsAuthenticated, UnknownAuthzDomain } from '@spinajs/authz-http';
+import { AdminDomain, AdminQuery, AuthzWriteOptionsQuery, adminInputAnswer, adminRefusalAnswer, readWriteOptions, resultsAnswer } from '@spinajs/authz-http-admin';
 import { Autoinject } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { BaseController, BasePath, OnError, Param, Policy, Post } from '@spinajs/http';
@@ -109,6 +112,7 @@ const USER = fieldSchema('authz.admin.param.user', idField);
 @Policy(IsAuthenticated)
 @BasePath('teams')
 @OnError([ValidationFailed, InvalidArgument, AuthzAdminFailure, UnknownAuthzDomain], adminInputAnswer, { stages: ['arguments'] })
+@OnError(AuthzAdminFailure, adminRefusalAnswer, { stages: ['action'] })
 export class TeamMembersController extends BaseController {
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
@@ -116,18 +120,12 @@ export class TeamMembersController extends BaseController {
   @Post(':team/members/:user')
   public async addMember(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @Param(TEAM) team: string, @Param(USER) user: string, @AdminQuery() options: AuthzWriteOptionsQuery) {
     const admin = (await this.Domains.service(domain)).admin();
-    try {
-      const command: AuthzCommand = {
-        kind: 'set.addMember',
-        set: { role: 'team.member', scope: { type: 'team', id: team } },
-        member: { type: 'user', id: user },
-      };
-      const results = await admin.execute(actor, [command], readWriteOptions(options));
-      return respond(resultsStatus(results), { results });
-    } catch (e) {
-      if (e instanceof AuthzAdminFailure) return refused(e);
-      throw e;
-    }
+    const command: AuthzCommand = {
+      kind: 'set.addMember',
+      set: { role: 'team.member', scope: { type: 'team', id: team } },
+      member: { type: 'user', id: user },
+    };
+    return resultsAnswer(await admin.execute(actor, [command], readWriteOptions(options)));
   }
 }
 ```

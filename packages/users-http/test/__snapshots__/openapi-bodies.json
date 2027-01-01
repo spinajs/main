@@ -286,6 +286,30 @@
       }
     }
   },
+  "Users_inviteUser": {
+    "route": "POST /users/{user}/invite",
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "mail": {
+                "type": "boolean",
+                "description": "Also mail the same link to the owner. Defaults to false."
+              },
+              "reauthPassword": {
+                "type": "string",
+                "description": "The caller's password, for fresh authentication"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  },
   "Users_removeUser": {
     "route": "DELETE /users/{user}",
     "requestBody": {

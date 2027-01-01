@@ -49,8 +49,8 @@ type Peek = (keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext
  * route by credential kind, count the attempt (strategy keys + ip) before verify (a per-request strategy over a throttle
  * with `peek`: peek before verify and count failures only, K5), audit every failure with its real reason, answer
  * status refusals as invalid_credentials, link or provision external subjects, run `authn.login.identified` before
- * any session, issue a pending session when MFA is required, elevate on completeMfa, reissue on stepUp, and re-authenticate without
- * touching the session. A fake, not N1's implementation: unlike the core it links before the status check.
+ * any session, issue a pending session when MFA is required, elevate on completeMfa, reissue on stepUp (both refuse the step
+ * named as the login's method), and re-authenticate without touching the session. A fake, not N1's implementation: unlike the core it links before the status check.
  */
 export class FakeAuthnService extends AuthnService {
   /** Subclasses may turn this off to claim the slot only after verification (the A05 mutation check). */
@@ -242,7 +242,7 @@ export class FakeAuthnService extends AuthnService {
   private async admit(s: AuthenticationStrategy, r: Extract<StrategyOutcome, { ok: true }>, id: IdentityRef, keys: readonly ThrottleKey[], ctx: AuthnContext, attributes: Readonly<Record<string, unknown>> | undefined): Promise<AuthenticationResult> {
     await this.d.throttle.succeed(keys, 'login');
     const external = r.external ? { external: { provider: r.external.provider, ...(typeof r.external.sid === 'string' && r.external.sid.length > 0 ? { sid: r.external.sid } : {}) } } : {};
-    const facts = { method: r.method, strategy: s.name, assurance: 'aal1' as const, mfa: [] as string[], ...external };
+    const facts = { method: r.method, strategy: s.name, assurance: r.assurance ?? ('aal1' as const), mfa: [] as string[], ...(s.interactive && r.mfaAt ? { mfaAt: r.mfaAt } : {}), ...external };
     const extra = { ...(r.ceiling ? { ceiling: r.ceiling } : {}), ...(r.delegation ? { delegation: r.delegation } : {}), ...(attributes && (r.attributes || Object.keys(attributes).length > 0) ? { attributes } : {}) };
     if (!s.interactive) {
       this.auditDetached(ctx, { type: s.kinds.some((k) => KEY_KINDS.has(k)) ? 'key.use' : 'token.use', outcome: 'success', strategy: s.name, identity: id });
@@ -284,6 +284,10 @@ export class FakeAuthnService extends AuthnService {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled' });
       return throttled(t.retryAfterSeconds);
     }
+    if (step === restored.facts.method) {
+      await this.audit(ctx, { type: 'mfa.verify', outcome: 'failure', identity: id, reason: 'same_factor' });
+      return failure('invalid_credentials');
+    }
     let ok = false;
     if (mfaStep) {
       ok = await mfaStep.verify(id, response);
@@ -295,7 +299,7 @@ export class FakeAuthnService extends AuthnService {
       return failure('invalid_credentials');
     }
     await this.d.throttle.succeed(keys, 'mfa');
-    const session = await this.d.sessions.elevate(pending, { assurance: 'aal2', mfa: [step] });
+    const session = await this.d.sessions.elevate(pending, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
     const now = await this.d.sessions.restore(session.id);
     const { authenticatedAt: _at, ...facts } = now!.facts;
     await this.announce(ctx, session, { type: 'mfa.verify', outcome: 'success', identity: id, session: facts.sessionHandle }, { type: 'login', outcome: 'success', strategy: facts.strategy, identity: id, session: facts.sessionHandle });
@@ -336,10 +340,6 @@ export class FakeAuthnService extends AuthnService {
       return failure('invalid_credentials');
     }
     const id = restored.identity;
-    if (restored.facts.assurance === 'aal2') {
-      const { authenticatedAt: _at, ...current } = restored.facts;
-      return { status: 'success', identity: id, facts: current, session: restored.handle };
-    }
     const keys = this.keysFor(
       [
         { kind: 'account', value: id.id },
@@ -352,6 +352,10 @@ export class FakeAuthnService extends AuthnService {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled' });
       return throttled(t.retryAfterSeconds);
     }
+    if (step === restored.facts.method) {
+      await this.audit(ctx, { type: 'mfa.verify', outcome: 'failure', identity: id, reason: 'same_factor' });
+      return failure('invalid_credentials');
+    }
     let ok = false;
     for (const s of this.d.steps) {
       if (!(await s.enrolled(id))) continue;
@@ -363,7 +367,7 @@ export class FakeAuthnService extends AuthnService {
       return failure('invalid_credentials');
     }
     await this.d.throttle.succeed(keys, 'mfa');
-    const next = await this.d.sessions.reissue(session, { assurance: 'aal2', mfa: [step] });
+    const next = await this.d.sessions.reissue(session, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
     const { authenticatedAt: _at, ...facts } = (await this.d.sessions.restore(next.id))!.facts;
     await this.announce(ctx, next, { type: 'mfa.verify', outcome: 'success', identity: id, session: facts.sessionHandle }, { type: 'session.rotate', outcome: 'success', reason: 'step_up', identity: id, session: facts.sessionHandle });
     return { status: 'success', identity: id, facts, session: next };

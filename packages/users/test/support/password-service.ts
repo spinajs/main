@@ -1,12 +1,12 @@
 import { AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
-import type { AddressVerificationRequestResult, AuthnContext, IdentityRef, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
+import type { AddressVerificationRequestResult, AuthnContext, IdentityRef, InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 
 import { testHasher } from './hasher.js';
 import { User } from '../../src/models/User.js';
 
 export interface PasswordCall {
-  readonly method: 'set' | 'invite' | 'requestReset' | 'redeemReset' | 'expire' | 'requestAddressChange' | 'notifyAccountExists';
+  readonly method: 'set' | 'invite' | 'inviteLink' | 'requestReset' | 'redeemReset' | 'expire' | 'requestAddressChange' | 'notifyAccountExists';
   readonly id?: IdentityRef;
   readonly login?: string;
   readonly secret?: string;
@@ -16,6 +16,8 @@ export interface PasswordCall {
   readonly actor?: PrincipalRef;
   readonly newIdentity?: boolean;
 }
+
+export const INVITE_LINK: InviteLink = { url: 'https://app.test/reset?token=s3cret-link&email=x', expiresAt: new Date('2030-01-01T00:00:00.000Z'), mailed: false };
 
 /** Every call since the last {@link resetPasswordCalls}. */
 export const passwordCalls: PasswordCall[] = [];
@@ -49,6 +51,11 @@ export class TestPasswordService extends PasswordService {
 
   public async invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
     passwordCalls.push({ method: 'invite', id, ctx, ...(opts?.actor ? { actor: opts.actor } : {}) });
+  }
+
+  public async inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<InviteLink> {
+    passwordCalls.push({ method: 'inviteLink', id, ctx, ...(opts?.actor ? { actor: opts.actor } : {}) });
+    return INVITE_LINK;
   }
 
   public policy(): PasswordPolicy {

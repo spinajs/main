@@ -40,7 +40,7 @@ The input and output types are exported from `@spinajs/users`: `UserView`, `User
 - A column a hook sets on `user` is on the inserted row (`IsActive`, `EmailVerifiedAt`, a column of your own). Only columns of the `User` model's descriptor count; any other key is dropped without an error. `Uuid`, `Password` (the password marker), `PasswordSetAt` and `DeletedAt` stay `create()`'s. `Email`, `Login` and `Id` set on `user` go through the same checks as in `data`, and win over the same field in `data`.
 - `roles` are the roles asked for, or `authz.rbac.defaultRoles` when none were. A hook sees the defaults already applied, and the list it leaves is the list granted: a hook that empties it creates the account with no role. The role dry run still applies to what is left.
 - `create()` writes `data.Metadata` itself, without the `users.metadata.set` hooks: the keys were checked with the create input, and a hook must not refuse an account that is already inserted.
-- `Invited` is `true` when no password was given: the account got authn-local's invite instead of the `created` mail.
+- `Invited` is `true` when no password was given: the account got authn-local's invite, by mail or as a link, instead of the `created` mail. No hook sees the link.
 - Nothing is written before the `before` hooks ran, so a refused create leaves no row. A duplicate, a protected key or a refused role is refused before any hook runs.
 - A failing `after` hook does not make `UserCreatedIncomplete`. That error is for `create()`'s own later steps (the metadata, the event, the invite).
 
