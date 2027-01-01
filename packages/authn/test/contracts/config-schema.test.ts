@@ -335,6 +335,15 @@ describe('authn.* configuration schema', () => {
       expect(check({ strategies: [{ name: 'recovery', service: 'A' }] }).ok).to.eq(true);
     });
 
+    it('refuses freshAuth.requireMfa without an mfa step, which nobody could be asked for', () => {
+      const without = (requireMfa: unknown) => ({ mfa: { steps: [] }, freshAuth: { requireMfa } });
+      for (const on of [true, 'true', 1]) refused(without(on), '/mfa/steps');
+      refused({ freshAuth: { requireMfa: true } }, '');
+      refused({ mfa: {}, freshAuth: { requireMfa: true } }, '/mfa');
+      expect(check(without(false)).errors).to.deep.eq([]);
+      expect(check({ mfa: { steps: [{ name: 'totp', service: 'TotpMfaStep' }] }, freshAuth: { requireMfa: true } }).errors).to.deep.eq([]);
+    });
+
     it('refuses a secret ref without secret', () => {
       refused({ mfa: { encryptionKey: { previous: [] } } }, '/mfa/encryptionKey');
       refused({ audit: { hashKey: {} } }, '/audit/hashKey');
