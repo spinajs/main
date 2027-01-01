@@ -9,7 +9,7 @@ import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, config, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
+import { expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
 export const ADMIN_ROUTES_V3 = ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'];
@@ -41,7 +41,7 @@ export function credentialAdminOffSuite(): void {
     for (const c of [anonymous, session]) {
       for (const route of ROUTE_NAMES) {
         const { method, path } = ADMIN_ROUTES[route]!(target);
-        const res = await c.send(method as 'POST' | 'DELETE', path, {});
+        const res = await c.send({ method, path, body: {} });
         expectNoRoute(res);
       }
     }
@@ -53,7 +53,7 @@ export function credentialAdminOffSuite(): void {
     const mark = { attempts: throttle.attempts.length, events: events.all().length };
     for (const route of ROUTE_NAMES) {
       const { method, path } = ADMIN_ROUTES[route]!(target);
-      expect((await session.send(method as 'POST' | 'DELETE', path, { reauthPassword: u.password })).status).to.eq(404);
+      expect((await session.send({ method, path, body: { reauthPassword: u.password } })).status).to.eq(404);
     }
     expect(throttle.attempts.slice(mark.attempts)).to.deep.eq([]);
     expect(events.all().slice(mark.events)).to.deep.eq([]);
@@ -83,7 +83,7 @@ export function credentialAdminRoutesSuite(): void {
   };
 
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new Client();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
@@ -95,7 +95,7 @@ export function credentialAdminRoutesSuite(): void {
     return { ...a, c: await login(a) };
   };
 
-  const principalId = async (c: LaneClient): Promise<string | null> => {
+  const principalId = async (c: Client): Promise<string | null> => {
     const res = await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
     return res.status === 200 ? body<{ principal: { id: string } | null }>(res).principal?.id ?? null : null;
   };
@@ -129,7 +129,7 @@ export function credentialAdminRoutesSuite(): void {
         expect(effects(), 'no effect was audited').to.deep.eq([]);
         expect(await h.outbox!.secretFor(t.ref, 'reset'), 'no reset mail').to.eq(null);
         // Last: a login with an enrolled factor opens a pending session, which ends nothing.
-        expect((await new LaneClient(h).send(ROUTES.login!(t.login, t.password))).status, "the target's password works").to.eq(200);
+        expect((await new Client().send(ROUTES.login!(t.login, t.password))).status, "the target's password works").to.eq(200);
       },
     };
   };
@@ -160,7 +160,7 @@ export function credentialAdminRoutesSuite(): void {
       expect(res.headers['cache-control']).to.eq('no-store');
       for (const s of [...bobs, impersonating]) expect(await principalId(s)).to.eq(null);
       expect(await tokenOk(token)).to.eq(false);
-      expect((await new LaneClient(h).send(ROUTES.login!(bob.login, bob.password))).status, 'the old password').to.eq(401);
+      expect((await new Client().send(ROUTES.login!(bob.login, bob.password))).status, 'the old password').to.eq(401);
       expect(await principalId(a.c), "the admin's own session").to.eq(a.ref.id);
 
       const changed = laneEvents.find((e) => e.type === 'password.change');
@@ -175,8 +175,8 @@ export function credentialAdminRoutesSuite(): void {
       expect(seen).to.not.include(secret!);
       // The owner's way back in.
       const next = 'Admin-Lane-Next-1';
-      expect((await new LaneClient(h).send(PASSWORD_ROUTES.passwordReset!(bob.login, secret!, next))).status).to.eq(200);
-      expect((await new LaneClient(h).send(ROUTES.login!(bob.login, next))).status).to.eq(200);
+      expect((await new Client().send(PASSWORD_ROUTES.passwordReset!(bob.login, secret!, next))).status).to.eq(200);
+      expect((await new Client().send(ROUTES.login!(bob.login, next))).status).to.eq(200);
     });
 
     it('sendReset false mails nothing; the old password is unusable all the same', async () => {
@@ -187,7 +187,7 @@ export function credentialAdminRoutesSuite(): void {
       expect(res.body).to.deep.eq({ expired: true, resetMailRequested: false });
       expect(await h.outbox!.secretFor(bob.ref, 'reset')).to.eq(null);
       expect((await h.secretStorage!.rows()).filter((r) => r.identity.id === bob.ref.id)).to.deep.eq([]);
-      expect((await new LaneClient(h).send(ROUTES.login!(bob.login, bob.password))).status).to.eq(401);
+      expect((await new Client().send(ROUTES.login!(bob.login, bob.password))).status).to.eq(401);
     });
 
     it('a sendReset that is not a boolean answers 400 invalid_send_reset before the guard and changes nothing', async () => {
@@ -458,7 +458,7 @@ export function credentialAdminRoutesSuite(): void {
 
     it('anonymous callers and pending sessions answer 401 on every route; the guard is not asked', async () => {
       const bob = await armed();
-      const anonymous = new LaneClient(h);
+      const anonymous = new Client();
       for (const route of ROUTE_NAMES) expectRefused(await anonymous.send(request(route, bob.ref)), 401, 'unauthenticated');
       const a = await h.actors!.admin({ credentialsRight: true });
       await h.mfa!.enrol(a.ref);
@@ -471,7 +471,7 @@ export function credentialAdminRoutesSuite(): void {
     it("a token principal is refused 403 session_required on every route, even the admin's own token", async () => {
       const bob = await armed();
       const a = await h.actors!.admin({ credentialsRight: true });
-      const viaToken = new LaneClient(h, { authorization: `Bearer ${await mint(a.ref)}` });
+      const viaToken = new Client(null, { authorization: `Bearer ${await mint(a.ref)}` });
       for (const route of ROUTE_NAMES) expectRefused(await viaToken.send(request(route, bob.ref)), 403, 'session_required');
       expect(laneAdminGuardCalls()).to.deep.eq([]);
       await bob.untouched();

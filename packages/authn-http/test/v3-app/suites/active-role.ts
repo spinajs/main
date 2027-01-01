@@ -194,8 +194,7 @@ export function activeRoleSuite(): void {
       const mfa = await pending.post('/auth/mfa/verify', { code: 'nope' });
       clock.tick(STALE_MS);
       const reauth = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
-      expect(login.text).to.eq(JSON.stringify(AUTHN_FAILURE_BODY));
-      expect([mfa.text, reauth.text]).to.deep.eq([login.text, login.text]);
+      for (const res of [login, mfa, reauth]) expect(JSON.stringify(res.body)).to.eq(JSON.stringify(AUTHN_FAILURE_BODY));
     });
 
     it('a RoleSource answer without a boolean requirePassword counts as true (fail safe, N8a-D9)', async () => {

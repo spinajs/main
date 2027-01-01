@@ -17,7 +17,7 @@ import type {
 import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
-import type { Res } from '../app.js';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -87,9 +87,9 @@ const fake = new RouteFakePasswordService();
 
 const RESET_ACK = { Ok: true };
 
-const clientIp = async (): Promise<string> => (await new Client().get(`/${AUTHN_PROBE_PATH}`)).body.clientIp;
+const clientIp = async (): Promise<string | null> => (await new Client().get(`/${AUTHN_PROBE_PATH}`)).body.clientIp;
 
-function expectFailureBody(res: Res, retryAfter?: string): void {
+function expectFailureBody(res: HttpResponse, retryAfter?: string): void {
   expect(res.status, JSON.stringify(res.body)).to.eq(401);
   expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
   expect(res.headers['cache-control']).to.eq('no-store');
@@ -261,7 +261,7 @@ export function passwordRoutesSuite(): void {
       const cookie = sessionSetCookie(res);
       expect(cookie, 'the rotated session cookie').to.not.eq(undefined);
       expect(c.cookie).to.not.eq(before);
-      expect(cookie!.attrs.has('httponly')).to.eq(true);
+      expect(cookie!.attributes.httponly).to.eq(true);
       expect((await c.get('/auth')).status, 'the rotated session works').to.eq(200);
       expect((await new Client(before).get('/auth')).status, 'the old id is gone').to.eq(401);
     });
@@ -365,7 +365,7 @@ export function passwordRoutesSuite(): void {
     answers.push(await new Client().post('/auth/password/reset', { login: marks.login, secret: marks.secret, password: marks.next }));
     answers.push(await c.patch('/user/password', { oldPassword: marks.old, password: marks.next, confirmPassword: `${marks.next}x` }));
     answers.push(await c.patch('/user/password', { oldPassword: marks.old, password: marks.next }));
-    const seen = [...answers.map((r) => `${r.text} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines()].join('\n');
+    const seen = [...answers.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines()].join('\n');
     for (const [name, value] of Object.entries(marks)) expect(seen, name).to.not.include(value);
   });
 

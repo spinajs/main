@@ -9,7 +9,7 @@ import { FakeClock } from '@spinajs/authn-testing';
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, V3AppResponseExtension, events, guard, identities, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
-import type { KitUser } from '../app.js';
+import type { KitUser, SessionRow } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
@@ -42,7 +42,7 @@ export function impersonationSuite(): void {
     const p = (await probe(c)).principal;
     expect(p.id).to.eq(target.ref.id);
     expect(p.authn.impersonator).to.deep.eq({ type: 'user', id: admin.ref.id });
-    const row = (await (await loggedIn(target)).get('/user/sessions')).body.find((s: { Current: boolean }) => !s.Current);
+    const row = (await (await loggedIn(target)).get<SessionRow[]>('/user/sessions')).body.find((s) => !s.Current)!;
     expect(row, 'the target sees the impersonation session with the stamped client').to.include({ UserAgent: 'v3-app-admin' });
     expect(row.Ip).to.be.a('string');
   });

@@ -5,10 +5,10 @@ import type { Harness, HttpResponse } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectRefused, later } from './mfa-enrolment.js';
+import { expectRefused, later } from './mfa-enrolment.js';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -54,16 +54,16 @@ export function tokenEndToEndSuite(): void {
     return t;
   };
 
-  const bearer = (plaintext: string) => new LaneClient(h, { authorization: `Bearer ${plaintext}` });
-  const apiKey = (plaintext: string) => new LaneClient(h, { 'x-api-key': plaintext });
-  const get = (c: LaneClient, path: string) => c.send({ method: 'GET', path });
-  const probe = async (c: LaneClient): Promise<Probe> => {
+  const bearer = (plaintext: string) => new Client(null, { authorization: `Bearer ${plaintext}` });
+  const apiKey = (plaintext: string) => new Client(null, { 'x-api-key': plaintext });
+  const get = (c: Client, path: string) => c.send({ method: 'GET', path });
+  const probe = async (c: Client): Promise<Probe> => {
     const res = await get(c, `/${AUTHN_PROBE_PATH}`);
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return body<Probe>(res);
   };
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new Client();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
@@ -105,7 +105,7 @@ export function tokenEndToEndSuite(): void {
       const u = await user();
       const t = await mint(u.ref);
       await h.tokens!.revoke(u.ref, t.record.id, { now: new Date(), purpose: 'request' });
-      for (const c of [new LaneClient(h), bearer('spt_' + 'A'.repeat(43)), bearer(t.plaintext), apiKey(t.plaintext)]) {
+      for (const c of [new Client(), bearer('spt_' + 'A'.repeat(43)), bearer(t.plaintext), apiKey(t.plaintext)]) {
         expectRefused(await get(c, GATED), 401, 'unauthenticated');
       }
     });
@@ -131,7 +131,7 @@ export function tokenEndToEndSuite(): void {
       const bob = await user();
       const t = await mint(bob.ref);
       const session = await login(alice);
-      const both = new LaneClient(h, { authorization: `Bearer ${t.plaintext}` });
+      const both = new Client(null, { authorization: `Bearer ${t.plaintext}` });
       both.cookie = session.cookie;
       const seen = await probe(both);
       expect(seen.principal).to.deep.include({ id: alice.ref.id, source: 'session' });

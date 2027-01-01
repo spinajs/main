@@ -1,8 +1,7 @@
-import chai from 'chai';
-import chaiHttp from 'chai-http';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import * as cs from 'cookie-signature';
+import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, normalize, resolve } from 'node:path';
 import { inspect } from 'node:util';
@@ -15,20 +14,20 @@ import { fsService } from '@spinajs/fs';
 import { MemoryTarget } from '@spinajs/log';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaStep, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
-import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
+import type { AuthnFacts, Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import type {} from '@spinajs/authn/hooks';
 import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
+import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
+import type { HttpPort, HttpRequest, HttpResponse, SetCookie } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from '../../src/rate-limit-config.js';
 // Registers the authn layer on the root container.
 import '../../src/v3/register.js';
 import { dropOwnCompiledDirs } from '../token-db-common.js';
-
-chai.use(chaiHttp);
+import { AUTHN_PROBE_PATH } from '../v3/probe.js';
 
 /**
  * The account routes: the authn layer on the root container, the v3 controllers scanned, kit fakes for the ports that
@@ -266,60 +265,137 @@ export function clearLog(): void {
   (DI.get(MemoryTarget) as MemoryTarget | undefined)?.clear();
 }
 
-export interface Res {
-  status: number;
-  body: any;
-  text: string;
-  headers: Record<string, string | string[] | undefined>;
-  setCookie: string[];
+function headerMap(raw: NodeJS.Dict<string | string[]>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (name === 'set-cookie' || value === undefined) continue;
+    out[name] = Array.isArray(value) ? value.join(', ') : value;
+  }
+  return out;
 }
 
-/** A browser on the app: keeps the session cookie between calls and sends the app's Origin on unsafe methods. */
+/**
+ * One request on its own connection (no keep-alive), so stopping the server never waits on a socket. A string body goes
+ * out as it is, any other as JSON.
+ */
+function request(req: HttpRequest): Promise<HttpResponse> {
+  const headers: Record<string, string> = { accept: 'application/json', connection: 'close' };
+  for (const [name, value] of Object.entries(req.headers ?? {})) headers[name.toLowerCase()] = value;
+  const cookies = Object.entries(req.cookies ?? {});
+  if (cookies.length > 0) headers.cookie = cookies.map(([n, v]) => `${n}=${v}`).join('; ');
+  let payload: Buffer | undefined;
+  if (req.body !== undefined) {
+    payload = Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+    headers['content-type'] ??= 'application/json';
+    headers['content-length'] = String(payload.length);
+  }
+  return new Promise((resolve, reject) => {
+    const r = httpRequest({ host: '127.0.0.1', port: appPort(), method: req.method, path: req.path, headers, agent: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const json = /json/i.test(res.headers['content-type'] ?? '');
+        let body: unknown = text === '' ? undefined : text;
+        if (json && text !== '') {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = text;
+          }
+        }
+        resolve({ status: res.statusCode ?? 0, headers: headerMap(res.headers), setCookie: res.headers['set-cookie'] ?? [], body });
+      });
+    });
+    r.on('error', reject);
+    r.end(payload);
+  });
+}
+
+type WireFacts = Omit<AuthnFacts, 'authenticatedAt' | 'mfaAt'> & { readonly authenticatedAt: string; readonly mfaAt: string };
+
+/** What the suites read of the answers. No answer has all of it; a check on a missing member fails. */
+export interface AnswerBody {
+  readonly error: string;
+  readonly principal: { readonly type: string; readonly id: string; readonly authn: WireFacts; readonly ceiling: Ceiling };
+  readonly clientIp: string | null;
+  readonly MfaRequired: string[];
+  readonly Identity: unknown;
+  readonly Authn: WireFacts;
+  readonly Access: { readonly roles: string[] | null };
+  readonly ActiveRole: string | null;
+  readonly Impersonator: unknown;
+  readonly Target: unknown;
+  readonly StartedAt: string;
+}
+
+/** A row of GET /user/sessions. */
+export interface SessionRow {
+  readonly Handle: string;
+  readonly Created: string;
+  readonly Current: boolean;
+  readonly UserAgent: string;
+  readonly Ip: string;
+}
+
+export interface Answer<T = AnswerBody> extends HttpResponse {
+  readonly body: T;
+}
+
+/** The running app as the kit's requests reach it. */
+export const appHttp = (): HttpPort => ({ send: request, origin: appOrigin(), sessionCookie: cookieName(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: {}, volatileBodyFields: [] });
+
+/** A browser on the app: its jar keeps the session cookie between calls, and unsafe methods carry the app's Origin. */
 export class Client {
-  public cookie: string | null = null;
+  public readonly answers: HttpResponse[] = [];
+  private readonly jar = new CookieJar();
 
-  constructor(cookie?: string) {
-    this.cookie = cookie ?? null;
+  /** `headers` go with every request. */
+  constructor(
+    cookie: string | null = null,
+    private readonly headers: Readonly<Record<string, string>> = {},
+  ) {
+    this.cookie = cookie;
   }
 
-  public get(path: string, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('GET', path, undefined, headers);
+  /** The session cookie as the server signed it. */
+  public get cookie(): string | null {
+    const value = this.jar.get(cookieName());
+    return value === undefined ? null : decodeURIComponent(value);
   }
 
-  public post(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('POST', path, body, headers);
-  }
-
-  public del(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('DELETE', path, body, headers);
-  }
-
-  public patch(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('PATCH', path, body, headers);
-  }
-
-  public async send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    const agent = chai.request(appOrigin());
-    let call = method === 'GET' ? agent.get(path) : method === 'POST' ? agent.post(path) : method === 'PATCH' ? agent.patch(path) : agent.delete(path);
-    call = call.set('Accept', 'application/json');
-    if (method !== 'GET') call = call.set('Origin', appOrigin());
-    if (this.cookie !== null) call = call.set('Cookie', `${cookieName()}=${encodeURIComponent(this.cookie)}`);
-    for (const [k, v] of Object.entries(headers)) call = call.set(k, v);
-    const res = body === undefined ? await call : await call.send(body as object);
-    const setCookie = ([] as string[]).concat(res.header['set-cookie'] ?? []);
-    const mine = setCookie.find((c) => c.startsWith(`${cookieName()}=`));
-    if (mine) {
-      const value = decodeURIComponent(mine.split(';')[0].slice(cookieName().length + 1));
-      this.cookie = value === '' ? null : value;
-    }
-    return { status: res.status, body: res.body, text: res.text, headers: res.header, setCookie };
+  public set cookie(value: string | null) {
+    if (value === null) this.jar.clear();
+    else this.jar.set(cookieName(), encodeURIComponent(value));
   }
 
   /** The raw session id behind the signed cookie value. */
   public get sessionId(): string | null {
-    if (this.cookie === null) return null;
-    const id = this.cookie.startsWith('s:') ? cs.unsign(this.cookie.slice(2), COOKIE_SECRET) : false;
+    const id = this.cookie?.startsWith('s:') ? cs.unsign(this.cookie.slice(2), COOKIE_SECRET) : false;
     return id === false ? null : id;
+  }
+
+  public get<T = AnswerBody>(path: string, headers?: Record<string, string>): Promise<Answer<T>> {
+    return this.send({ method: 'GET', path, headers });
+  }
+
+  public post<T = AnswerBody>(path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer<T>> {
+    return this.send({ method: 'POST', path, body, headers });
+  }
+
+  public del<T = AnswerBody>(path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer<T>> {
+    return this.send({ method: 'DELETE', path, body, headers });
+  }
+
+  public patch<T = AnswerBody>(path: string, body?: unknown, headers?: Record<string, string>): Promise<Answer<T>> {
+    return this.send({ method: 'PATCH', path, body, headers });
+  }
+
+  public async send<T = AnswerBody>(req: HttpRequest): Promise<Answer<T>> {
+    const res = await send({ http: appHttp() }, { ...req, headers: { ...this.headers, ...req.headers } }, this.jar);
+    this.answers.push(res);
+    return res as Answer<T>;
   }
 }
 
@@ -370,15 +446,8 @@ export function resetRecorders(): void {
   events.clear();
 }
 
-/** Parsed Set-Cookie of the session cookie: the value and the lower-cased attribute names and values. */
-export function sessionSetCookie(res: Res): { value: string; attrs: Map<string, string> } | undefined {
-  const raw = res.setCookie.find((c) => c.startsWith(`${cookieName()}=`));
-  if (!raw) return undefined;
-  const [pair, ...rest] = raw.split(';').map((p) => p.trim());
-  const attrs = new Map<string, string>();
-  for (const a of rest) {
-    const i = a.indexOf('=');
-    attrs.set((i < 0 ? a : a.slice(0, i)).toLowerCase(), i < 0 ? '' : a.slice(i + 1));
-  }
-  return { value: decodeURIComponent(pair.slice(pair.indexOf('=') + 1)), attrs };
+/** The session cookie an answer sets, its value as the server signed it. */
+export function sessionSetCookie(res: HttpResponse): SetCookie | undefined {
+  const set = sessionCookieOf({ http: appHttp() }, res);
+  return set && { ...set, value: decodeURIComponent(set.value) };
 }

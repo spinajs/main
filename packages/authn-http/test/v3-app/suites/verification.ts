@@ -5,7 +5,7 @@ import type { AddressVerificationRequestResult, AddressVerificationResult, Authn
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { Client, bind, loggedIn, seedUser, startApp, step, stopApp, tokens } from '../app.js';
-import type { Res } from '../app.js';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import { mountedRoutes } from './route-table.js';
 
 export const VERIFICATION_ROUTES_V3 = ['POST /auth/verify/request', 'POST /auth/verify'];
@@ -73,7 +73,7 @@ const fake = new VerifyingPasswordService();
 
 const ACK = { Ok: true };
 
-function expectInvalidSecret(res: Res): void {
+function expectInvalidSecret(res: HttpResponse): void {
   expect(res.status, JSON.stringify(res.body)).to.eq(400);
   expect(res.body).to.deep.eq({ error: 'invalid_secret', message: 'the verification link is invalid or has expired' });
   expect(res.headers['cache-control']).to.eq('no-store');
