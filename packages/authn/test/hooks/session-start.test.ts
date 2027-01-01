@@ -9,7 +9,7 @@ import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/
 import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 
-import { ACTIVE_ROLE_KEY, MemoryAuthnThrottle } from '../../src/index.js';
+import { MemoryAuthnThrottle, SessionKeys } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, AuthnSessionStartInput, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
@@ -77,7 +77,7 @@ describe('authn.session.start: the active session a login or an MFA completion i
     return { a, pending: r.pending };
   }
 
-  const activeRoleOf = async (p: CoreParts, handle: SessionHandle) => (await p.sessions.restore(handle.id))?.data.get(ACTIVE_ROLE_KEY);
+  const activeRoleOf = async (p: CoreParts, handle: SessionHandle) => (await p.sessions.restore(handle.id))?.data.get(SessionKeys.ActiveRole.name);
 
   it('runs once a login has issued the active session, with the kind, the session and the principal', async () => {
     const recorder = new RecordingActionHook(['authn.session.start']);

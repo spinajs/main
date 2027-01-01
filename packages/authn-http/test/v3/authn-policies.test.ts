@@ -16,7 +16,7 @@ import { BaseController, BasePolicy, Controllers, HttpServer, ServerMiddleware }
 import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -166,7 +166,7 @@ describe('3.0 authn policies and route args', function () {
     if (kind === 'pending' || kind === 'session' || kind === 'impersonation') {
       const facts = FACTS({ ...(kind === 'impersonation' ? { impersonator: bob } : {}), ...o.facts });
       const h = await s.issuer.issue(alice, facts, kind === 'pending' ? { pending: { steps: ['totp'] } } : undefined);
-      if (kind === 'impersonation') await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      if (kind === 'impersonation') await s.issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const restored = (await s.issuer.restore(h.id))!;
       storage.AuthnSession = restored;
       if (kind !== 'pending') storage.AuthnPrincipal = { type: alice.type, id: alice.id, authenticated: true, source: 'session', attributes: {}, authn: restored.facts } satisfies Principal;
@@ -787,7 +787,7 @@ describe('3.0 authn policies and route args', function () {
       expect((await get('no-token', { Cookie: cookieOf((await session()).id) })).status).to.eq(200);
 
       const imp = await s.issuer.issue(alice, FACTS({ impersonator: bob }));
-      await s.issuer.set(imp, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      await s.issuer.set(imp, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const impersonating = await get('no-impersonation', { Cookie: cookieOf(imp.id) });
       expect(impersonating.status).to.eq(403);
       expect(impersonating.body.error).to.eq('impersonating');

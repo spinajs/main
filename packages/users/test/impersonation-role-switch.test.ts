@@ -6,7 +6,7 @@ import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import { GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand } from '@spinajs/authz';
-import { ACTIVE_ROLE_KEY, AuthnImpersonationService, FreshAuthCheck } from '@spinajs/authn';
+import { AuthnImpersonationService, FreshAuthCheck, SessionKeys } from '@spinajs/authn';
 import { AuthnEventListener, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
@@ -87,7 +87,7 @@ describe('impersonation by an actor narrowed by a role switch (users guard, auth
     const svc = await child.resolve(AuthnImpersonationService);
 
     const narrowed = await sessions.issue(actor, facts());
-    await sessions.set(narrowed, ACTIVE_ROLE_KEY, 'support');
+    await sessions.set(narrowed, SessionKeys.ActiveRole.name, 'support');
     expect(await svc.start(narrowed, target, ctx())).to.deep.eq({ ok: false });
     expect(await sessions.restore(narrowed.id), 'the actor session stays').to.not.eq(null);
 

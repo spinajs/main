@@ -86,7 +86,7 @@ sequenceDiagram
 
 ### The active role
 
-A role switch narrows a session to one role. `@spinajs/authn-http` stores it under `ACTIVE_ROLE_KEY` (`ActiveRole`) and rotates the session. `activeRoleCeiling(session)` turns it into `{ roles: [role] }`; an empty value narrows to no role. The session principal is rebuilt with that ceiling. The roles to pick from come from a `RoleSource`; without one the role switch is off.
+A role switch narrows a session to one role. `@spinajs/authn-http` stores it under `SessionKeys.ActiveRole` and rotates the session. `session.roleCeiling` gives it as `{ roles: [role] }`; an empty value narrows to no role. The session principal is rebuilt with that ceiling. The roles to pick from come from a `RoleSource`; without one the role switch is off.
 
 ## Configuration
 

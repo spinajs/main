@@ -1153,7 +1153,7 @@ export declare abstract class PrincipalFactory {
 ```ts
 import type { IContainer } from "@spinajs/di";
 import type { IdentityRef } from "./credentials.js";
-import type { AuthnFacts, PrincipalRef } from "./principal.js";
+import type { AuthnFacts, Ceiling, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** A typed entry of session data. `decode` gets the stored value whenever the key is present, null included. */
 export interface SessionKey<T> {
@@ -1170,7 +1170,10 @@ export interface ImpersonationBlock {
 export declare const SessionKeys: Readonly<{
     /** Written by a role switch (D14); '' narrows to no role. */
     ActiveRole: SessionKey<string | undefined>;
-    /** Written by impersonation start; null when it cannot be read. */
+    /**
+     * Written by impersonation start as `{ startedAt, actorRoles? }`, the roles being the actor's role switch: under
+     * ActiveRole they would narrow the target. Null when it cannot be read.
+     */
     Impersonation: SessionKey<ImpersonationBlock | null>;
     Ip: SessionKey<string | undefined>;
     UserAgent: SessionKey<string | undefined>;
@@ -1196,6 +1199,8 @@ export declare class Session {
     get state(): SessionHandle["state"];
     get impersonator(): PrincipalRef | undefined;
     get activeRole(): string | undefined;
+    /** `activeRole` as the ceiling every principal of this session carries; undefined before any role switch. */
+    get roleCeiling(): Ceiling | undefined;
     /** undefined without a block, null for one that cannot be read. */
     get impersonation(): ImpersonationBlock | null | undefined;
     get ip(): string | undefined;
