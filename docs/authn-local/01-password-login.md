@@ -99,15 +99,15 @@ Subclass the strategy to act on a rehash, for example to count how many stored h
 import { Injectable } from '@spinajs/di';
 import { AuthenticationStrategy } from '@spinajs/authn';
 import type { IdentityRef } from '@spinajs/authn';
-import { LocalPasswordStrategy, PasswordHasher } from '@spinajs/authn-local';
+import { LocalPasswordStrategy } from '@spinajs/authn-local';
 
 /** Counts hashes rewritten on login, for a dashboard that tracks a pepper rotation. */
 @Injectable(AuthenticationStrategy)
 export class CountingPasswordStrategy extends LocalPasswordStrategy {
   public static rehashed = 0;
 
-  protected async rehash(hasher: PasswordHasher, id: IdentityRef, password: string, verified: string): Promise<void> {
-    await super.rehash(hasher, id, password, verified);
+  protected async rehash(id: IdentityRef, password: string, verified: string): Promise<void> {
+    await super.rehash(id, password, verified);
     CountingPasswordStrategy.rehashed++;
   }
 }
