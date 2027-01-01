@@ -12,10 +12,9 @@ import type { Principal } from '@spinajs/authz';
 
 import { NO_PASSWORD, USER_COMMON_METADATA, User, UserAlreadyExists, UserBanned, UserIdentityRegistrar, UserRestored } from '../../src/index.js';
 import type { UserDraft, UsersCreateInput, UsersCreateOutput } from '../../src/index.js';
-import { actorView } from '../../src/hooks.js';
 import { activate, ban, create, deactivate, deleteUser, expirePassword, restoreUser, setUserMeta, unban, updateUser } from '../../src/actions.js';
 import { globalRolesOf } from '../support/authz-host.js';
-import { passwordCalls, resetPasswordCalls } from '../support/password-service.js';
+import { TestPasswordService, passwordCalls, resetPasswordCalls } from '../support/password-service.js';
 import { RecordingSessionIssuer, registerRecordingSessionIssuer } from '../support/session-issuer.js';
 import { RecordingTokenService, registerRecordingTokenService } from '../support/token-service.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, seedUser, storedUser } from '../support/users-db.js';
@@ -241,6 +240,23 @@ describe('users actions on action hooks (HOOK-4)', function () {
       expect((await storedUser(u.Uuid)).Metadata['user:locale']).to.eq('de');
     });
 
+    it('metadata a hook changes after it ran does not reach the row', async () => {
+      const kept: Record<string, unknown> = { 'user:locale': 'de' };
+      const hook = new ScriptedActionHook();
+      hook.tamper('users.create', (input) => {
+        input.data.Metadata = kept;
+      });
+      // create() sets the password after the checks of what the hook left, and before it writes the metadata.
+      sinon.stub(TestPasswordService.prototype, 'set').callsFake(() => {
+        kept['user:locale'] = 'fr';
+        return Promise.resolve({ status: 'set' });
+      });
+
+      const { User: u } = await withHook(hook, () => create({ Email: 'meta-kept@spinajs.pl', Login: 'meta-kept', Password: PASSWORD }));
+
+      expect((await storedUser(u.Uuid)).Metadata['user:locale']).to.eq('de');
+    });
+
     it('an unknown role a hook adds is refused by the role dry run', async () => {
       const hook = new ScriptedActionHook();
       hook.tamper('users.create', (input) => {
@@ -350,11 +366,15 @@ describe('users actions on action hooks (HOOK-4)', function () {
       });
     }
 
-    it('a nested attribute is frozen in the view and is a copy of the actor s own', () => {
+    it('a nested attribute is frozen in the view and is a copy of the actor s own', async () => {
       const team = { lead: { name: 'ann' }, tags: ['a'] };
-      const view = actorView({ type: 'user', id: 'u1', authenticated: true, source: 'session', attributes: { team } });
+      const { actor } = await signedInAdmin();
+      const hook = new ScriptedActionHook();
+      await withHook(hook, async () => {
+        await deactivate(await storedUser((await seedUser({ login: 'deactivated-by-team' })).user.Uuid), { ...actor, attributes: { team } });
+      });
 
-      const seen = view.attributes.team as typeof team;
+      const seen = (hook.callsOf('users.deactivate')[0].input as { actor: Principal }).actor.attributes.team as typeof team;
       expect(seen).to.deep.eq(team);
       expect(seen).to.not.eq(team);
       expect(Object.isFrozen(seen)).to.eq(true);
