@@ -68,23 +68,45 @@ export async function reportTicket(userId: string, reportId: string): Promise<st
 5. Verify on the other service. `checkPublicJwk` keeps only the key's own members and takes the algorithm from the key type; `StrictJwsVerifier` checks the header, the signature with that algorithm, then the claims in a fixed order.
 
 ```ts sample
-import { DI } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { JwsVerifier } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsKey } from '@spinajs/authn/contracts';
 import { checkPublicJwk, isValidKid } from '@spinajs/authn-keys';
+import { RefreshingCache } from '@spinajs/util';
 
 const ISSUER = 'https://api.example.com';
-const JWKS_MAX_AGE_MS = 5 * 60 * 1000;
 
 interface ReportTicket extends JwsClaims {
   readonly sub: string;
   readonly report: string;
 }
 
-let jwks: { keys: readonly JwsKey[]; fetchedAt: number } | undefined;
+/** Reads the tickets of the API with the public keys it publishes. */
+@Injectable()
+export class ReportTickets {
+  @Autoinject(JwsVerifier)
+  protected Verifier: JwsVerifier;
 
-async function issuerKeys(): Promise<readonly JwsKey[]> {
-  if (!jwks || Date.now() - jwks.fetchedAt > JWKS_MAX_AGE_MS) {
+  private readonly keys = new RefreshingCache({ load: () => this.issuerKeys(), maxAgeMs: 5 * 60 * 1000 });
+
+  /** The ticket's claims, or null with any failure. */
+  public async read(token: string): Promise<ReportTicket | null> {
+    const keys = await this.keys.get();
+    const result = await this.Verifier.verify<ReportTicket>(token, {
+      typ: 'report-ticket+jwt',
+      algorithms: ['EdDSA', 'ES256'],
+      keys: async (kid) => keys.find((key) => key.kid === kid) ?? null,
+      claims: (payload) => (typeof payload.sub === 'string' && typeof payload.report === 'string' ? (payload as unknown as ReportTicket) : null),
+      issuer: ISSUER,
+      audience: 'report-service',
+      now: new Date(),
+      skewSeconds: 30,
+      maxLifetimeSeconds: 300,
+    });
+    return result.ok ? result.claims : null;
+  }
+
+  private async issuerKeys(): Promise<readonly JwsKey[]> {
     const body = (await (await fetch(`${ISSUER}/.well-known/jwks.json`)).json()) as { keys?: Array<Record<string, unknown>> };
     const keys: JwsKey[] = [];
     for (const entry of body.keys ?? []) {
@@ -93,27 +115,8 @@ async function issuerKeys(): Promise<readonly JwsKey[]> {
         keys.push({ ...material, kid: entry.kid });
       }
     }
-    jwks = { keys, fetchedAt: Date.now() };
+    return keys;
   }
-  return jwks.keys;
-}
-
-/** The ticket's claims, or null with any failure. */
-export async function readReportTicket(token: string): Promise<ReportTicket | null> {
-  const keys = await issuerKeys();
-  const verifier = await DI.resolve(JwsVerifier);
-  const result = await verifier.verify<ReportTicket>(token, {
-    typ: 'report-ticket+jwt',
-    algorithms: ['EdDSA', 'ES256'],
-    keys: async (kid) => keys.find((key) => key.kid === kid) ?? null,
-    claims: (payload) => (typeof payload.sub === 'string' && typeof payload.report === 'string' ? (payload as unknown as ReportTicket) : null),
-    issuer: ISSUER,
-    audience: 'report-service',
-    now: new Date(),
-    skewSeconds: 30,
-    maxLifetimeSeconds: 300,
-  });
-  return result.ok ? result.claims : null;
 }
 ```
 
