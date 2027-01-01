@@ -196,8 +196,8 @@ describe('User model tests', function () {
     expect(user.Login).to.eq('middlewareuser');
 
     // before runs ahead of the insert, after once the account exists
-    expect(hook.calls('users.create').map((c) => c.phase)).to.deep.eq(['before', 'after']);
-    expect((hook.calls('users.create')[1].output as UsersCreateOutput).User.Uuid).to.eq(U.Uuid);
+    expect(hook.calls.filter((c) => c.action === 'users.create').map((c) => c.phase)).to.deep.eq(['before', 'after']);
+    expect((hook.calls.filter((c) => c.action === 'users.create')[1].output as UsersCreateOutput).User.Uuid).to.eq(U.Uuid);
 
     expect(U).to.be.instanceOf(User);
   });
@@ -283,7 +283,7 @@ describe('User model tests', function () {
     const hook = new ScriptedActionHook();
 
     await expect(withHook(hook, () => create({ Email: 'test@spinajs.pl', Login: 'whoever', Password: 'bbbb1234' }, ['admin']))).to.be.rejected;
-    expect(hook.calls('users.create'), 'no hook runs for a refused creation').to.deep.eq([]);
+    expect(hook.calls.filter((c) => c.action === 'users.create'), 'no hook runs for a refused creation').to.deep.eq([]);
   });
 
   /**

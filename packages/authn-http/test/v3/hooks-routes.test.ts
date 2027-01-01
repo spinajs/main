@@ -181,7 +181,7 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       expect(answerOf(await callRoute(logout(w), 'logout', w.request())).status).to.equal(200);
       expect(await w.sessions.restore(w.session.handle.id)).to.equal(null);
-      expect(w.hook.calls('authn.logout').map((c) => c.phase)).to.deep.equal(['before', 'after']);
+      expect(w.hook.calls.filter((c) => c.action === 'authn.logout').map((c) => c.phase)).to.deep.equal(['before', 'after']);
     });
   });
 
@@ -193,7 +193,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.refuse('authn.sessions.revoke', CODE);
       expectRefused(await callRoute(w.wire(new AuthnSessionsController()), 'revoke', withParams(w.request(), { handle: row.handle })), 403);
       expect(await w.sessions.restore(other.id)).to.not.equal(null);
-      expect(w.hook.calls('authn.sessions.revoke')[0].input.handle).to.equal(row.handle);
+      expect(w.hook.calls.filter((c) => c.action === 'authn.sessions.revoke')[0].input).to.have.property('handle', row.handle);
     });
 
     it('a hook writing ctx.session in place does not move what revokeOthers keeps', async () => {
@@ -214,7 +214,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.refuse('authn.sessions.revoke', CODE);
       expectRefused(await callRoute(w.wire(new AuthnSessionsController()), 'revokeOthers', w.request()), 403);
       expect(await w.sessions.restore(other.id)).to.not.equal(null);
-      expect(w.hook.calls('authn.sessions.revoke')[0].input.handle).to.equal('others');
+      expect(w.hook.calls.filter((c) => c.action === 'authn.sessions.revoke')[0].input).to.have.property('handle', 'others');
     });
   });
 
@@ -300,7 +300,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.hook.refuse('authn.admin.credentials', CODE);
       expectRefused(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })), 403);
       expect(revoked).to.deep.equal([]);
-      expect(w.hook.calls('authn.admin.credentials')[0].input).to.deep.include({ action: 'sessions', target: { type: 'user', id: TARGET_UUID } });
+      expect(w.hook.calls.filter((c) => c.action === 'authn.admin.credentials')[0].input).to.deep.include({ action: 'sessions', target: { type: 'user', id: TARGET_UUID } });
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['session.revoke', 'failure', `hook:${CODE}`]]);
     });
 
@@ -337,7 +337,7 @@ describe('action hooks on the 3.0 routes', function () {
         expect(a.body).to.not.have.property('code');
         expect(a.headers['Cache-Control']).to.equal('no-store');
         expect(revoked).to.deep.equal([]);
-        expect(w.hook.calls()).to.deep.equal([]);
+        expect(w.hook.calls).to.deep.equal([]);
         expect(w.events).to.deep.equal([]);
       });
     }
@@ -579,7 +579,7 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world();
       w.hook.refuse('authn.request', CODE);
       expect(await authenticate(w, {})).to.equal(null);
-      expect(w.hook.calls('authn.request')).to.deep.equal([]);
+      expect(w.hook.calls.filter((c) => c.action === 'authn.request')).to.deep.equal([]);
     });
 
     it('on, a refusal answers 403 { code }', async () => {
@@ -588,7 +588,7 @@ describe('action hooks on the 3.0 routes', function () {
       const err = await authenticate(w, { 'authn.http.hooks.request': true });
       expect(err).to.be.instanceOf(Forbidden);
       expect((err as { code?: unknown }).code).to.equal(CODE);
-      expect(w.hook.calls('authn.request')[0].input).to.deep.include({ method: 'GET', path: '/api/things', ip: '192.0.2.7' });
+      expect(w.hook.calls.filter((c) => c.action === 'authn.request')[0].input).to.deep.include({ method: 'GET', path: '/api/things', ip: '192.0.2.7' });
     });
 
     it('on, a refusal is audited as request.refuse with hook:<code>', async () => {
@@ -623,7 +623,7 @@ describe('action hooks on the 3.0 routes', function () {
     it('on, a request the hooks allow gets its principal', async () => {
       const w = await world();
       expect(await authenticate(w, { 'authn.http.hooks.request': true })).to.equal(null);
-      expect(w.hook.calls('authn.request').map((c) => c.phase)).to.deep.equal(['before', 'after']);
+      expect(w.hook.calls.filter((c) => c.action === 'authn.request').map((c) => c.phase)).to.deep.equal(['before', 'after']);
     });
   });
 });

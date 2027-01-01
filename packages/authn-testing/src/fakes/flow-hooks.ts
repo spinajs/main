@@ -1,6 +1,7 @@
-import { ActionHook, DefaultHooks } from '@spinajs/hooks';
-import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, Hooks } from '@spinajs/hooks';
-import type { FlowHookCall, FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
+import { DefaultHooks, matches } from '@spinajs/hooks';
+import type { ActionHook, ActionName, AfterContext, BeforeContext, Hooks } from '@spinajs/hooks';
+import { RecordingActionHook } from '@spinajs/hooks/testing';
+import type { FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
 
 /** Writes into what a hook is handed, in place, as a careless hook might. */
 export type FlowHookWrite = (value: Record<string, any>) => void;
@@ -10,19 +11,10 @@ type Script = { readonly pattern: string } & ({ readonly kind: 'refuse'; readonl
 /** What a scripted `fail` throws; the runner turns it into ActionHookFailed with reason 'error'. */
 export class ScriptedHookFailure extends Error {}
 
-const matches = (pattern: string, action: string): boolean => pattern === '*' || (pattern.endsWith('.*') ? action.startsWith(pattern.slice(0, -1)) : pattern === action);
-
-/** One hook on every action that records each phase and refuses, fails or changes the input as the case scripts it. */
-export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
-  readonly actions: readonly ActionPattern[] = ['*'];
-
-  private readonly recorded: FlowHookCall[] = [];
+/** A recorder on every action that also refuses, fails or changes the input as the case scripts it. */
+export class ScriptedActionHook extends RecordingActionHook implements FlowHooksPort {
   private readonly writes: string[] = [];
   private scripts: Script[] = [];
-
-  calls(action?: string): readonly FlowHookCall[] {
-    return action === undefined ? [...this.recorded] : this.recorded.filter((c) => c.action === action);
-  }
 
   refuse(pattern: string, code: string): void {
     this.scripts.push({ pattern, kind: 'refuse', code });
@@ -49,7 +41,7 @@ export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
   }
 
   reset(): void {
-    this.recorded.length = 0;
+    this.calls.length = 0;
     this.writes.length = 0;
     this.scripts = [];
   }
@@ -66,9 +58,9 @@ export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
     }
   }
 
-  before(ctx: BeforeContext<ActionName>): void {
+  override before(ctx: BeforeContext<ActionName>): void {
+    super.before(ctx);
     const input = ctx.input as unknown as Record<string, unknown>;
-    this.recorded.push({ phase: 'before', action: ctx.action, input: { ...input } });
     this.tamperWith(ctx.action, 'before', input);
     for (const script of this.scripts.filter((s) => matches(s.pattern, ctx.action))) {
       if (script.kind === 'tamper') continue;
@@ -78,13 +70,9 @@ export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
     }
   }
 
-  after(ctx: AfterContext<ActionName>): void {
-    this.recorded.push({ phase: 'after', action: ctx.action, input: { ...(ctx.input as object) }, output: ctx.output });
+  override after(ctx: AfterContext<ActionName>): void {
+    super.after(ctx);
     this.tamperWith(ctx.action, 'after', ctx.output);
-  }
-
-  failed(ctx: FailedContext<ActionName>): void {
-    this.recorded.push({ phase: 'failed', action: ctx.action, input: { ...(ctx.input as object) }, error: ctx.error });
   }
 }
 

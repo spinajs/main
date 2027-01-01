@@ -20,11 +20,11 @@ export class RecordingActionHook extends ActionHook {
   }
 
   after(ctx: AfterContext<ActionName>): void {
-    this.calls.push({ phase: 'after', action: ctx.action, input: ctx.input, output: ctx.output });
+    this.calls.push({ phase: 'after', action: ctx.action, input: { ...(ctx.input as object) }, output: ctx.output });
   }
 
   failed(ctx: FailedContext<ActionName>): void {
-    this.calls.push({ phase: 'failed', action: ctx.action, input: ctx.input, error: ctx.error });
+    this.calls.push({ phase: 'failed', action: ctx.action, input: { ...(ctx.input as object) }, error: ctx.error });
   }
 }
 

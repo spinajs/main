@@ -154,7 +154,7 @@ export class DefaultHooks extends Hooks {
     }
 
     const refusals = new WeakSet<object>();
-    const ctx = this.createContext(action, input, depth, refusals);
+    const ctx = this.createContext(action, input, depth, opts.refusable ?? true, refusals);
     const state: RunState<A> = { action, depth, input, lastGood: ctx.input, bag: ctx.bag, hooks: new Map() };
 
     await this.runBefore(entries, ctx, state, opts, refusals);
@@ -174,12 +174,13 @@ export class DefaultHooks extends Hooks {
   }
 
   /** Called once per run that has a matching hook, never on the path without one; the after and failed contexts share its bag. */
-  protected createContext<A extends ActionName>(action: A, input: InputOf<A>, depth: number, refusals: WeakSet<object>): BeforeContext<A> {
+  protected createContext<A extends ActionName>(action: A, input: InputOf<A>, depth: number, refusable: boolean, refusals: WeakSet<object>): BeforeContext<A> {
     return {
       action,
       input: { ...(input as object) } as InputOf<A>,
       bag: new Map<string, unknown>(),
       depth,
+      refusable,
       refuse(code: string, message?: string): never {
         if (!REFUSAL_CODE.test(code)) throw new InvalidRefusalCode();
         const refusal = new ActionRefused(action, code, message);
@@ -256,7 +257,7 @@ export class DefaultHooks extends Hooks {
 
   private async runBefore<A extends ActionName>(entries: HookEntry[], ctx: BeforeContext<A>, state: RunState<A>, opts: RunOptions<A>, refusals: WeakSet<object>): Promise<void> {
     const mutable = new Set<PropertyKey>(opts.mutable as readonly PropertyKey[]);
-    const refusable = opts.refusable ?? true;
+    const { refusable } = ctx;
     for (const entry of entries) {
       if (!entry.phases.before) continue;
 
@@ -275,7 +276,7 @@ export class DefaultHooks extends Hooks {
       const snapshot = this.snapshotOf(entry.name, ctx, state, refusable);
       const previous = ctx.input;
       try {
-        const own: BeforeContext<A> = { action: ctx.action, input: ctx.input, bag: ctx.bag, depth: ctx.depth, refuse: (code, message) => ctx.refuse(code, message) };
+        const own: BeforeContext<A> = { action: ctx.action, input: ctx.input, bag: ctx.bag, depth: ctx.depth, refusable, refuse: (code, message) => ctx.refuse(code, message) };
         try {
           await this.bounded(state.depth, () => hook.before!(own));
         } finally {

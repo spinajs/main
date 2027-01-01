@@ -47,11 +47,11 @@ describe('DefaultKeyRegistry action hooks', () => {
   it('register runs its hooks once the key is checked: an invalid key reaches no hook', async () => {
     const w = await world();
     assert.deepStrictEqual(await w.registry.register({ owner: SVC, actor: ADMIN, jwk: { kty: 'oct' } as never }, w.ctx()), { ok: false, code: 'invalid_key' });
-    assert.deepStrictEqual(w.hook.calls(), []);
+    assert.strictEqual(w.hook.calls.length, 0);
     const { result } = w.register();
     assert.strictEqual((await result).ok, true);
     assert.deepStrictEqual(
-      w.hook.calls('authn.key.register').map((c) => c.phase),
+      w.hook.calls.filter((c) => c.action === 'authn.key.register').map((c) => c.phase),
       ['before', 'after'],
     );
   });

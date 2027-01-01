@@ -111,6 +111,7 @@ describe('authn-oidc contracts', () => {
         input: { identity: { type: 'user', id: 'alice' }, strategy: 'oidc:corp', method: 'oidc', external, attributes: {}, ctx: { now: new Date(), purpose: 'login' } },
         bag: new Map(),
         depth: 1,
+        refusable: true,
         refuse: () => {
           throw new Error('not refused here');
         },

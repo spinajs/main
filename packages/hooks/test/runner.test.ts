@@ -289,6 +289,23 @@ describe('DefaultHooks.run', function () {
       expect(TestLog.of('hooks').some((l) => l.text.includes('Stalling'))).to.be.true;
     });
 
+    it('tells a before hook whether the action can be refused', async () => {
+      const seen: boolean[] = [];
+      class Asking extends ActionHook<'run.account'> {
+        readonly actions: readonly ActionPattern[] = ['run.account'];
+        before(ctx: BeforeContext<'run.account'>): void {
+          seen.push(ctx.refusable);
+        }
+      }
+      const { hooks } = await boot({}, (c) => {
+        for (const h of [new Asking(), new Asking()]) addHook(c, h);
+      });
+
+      await hooks.run('run.account', account(), created, { mutable: [] });
+      await hooks.run('run.account', account(), created, { mutable: [], refusable: false });
+      expect(seen).to.deep.eq([true, true, false, false]);
+    });
+
     it('with refusable: false, logs a refusal and a throw and runs the action', async () => {
       const seen: string[] = [];
       const impl = sinon.spy(created);

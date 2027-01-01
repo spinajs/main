@@ -116,7 +116,7 @@ describe('LocalPasswordService.inviteLink', function () {
       expect(err).to.be.instanceOf(InvalidArgument);
       expect(err.message).to.equal('The account does not wait for an invitation');
       expect(x.secrets.rows()).to.have.length(0);
-      expect(x.hook.calls('authn.password.invite')).to.have.length(0);
+      expect(x.hook.calls.filter((c) => c.action === 'authn.password.invite')).to.have.length(0);
       const [e] = x.events.ofType('password.reset.request');
       expect(e).to.deep.include({ outcome: 'failure', reason: 'status', identity: x.dave, actor: ADMIN, data: { purpose: 'invite', via: 'link' } });
     });
@@ -163,9 +163,9 @@ describe('LocalPasswordService.inviteLink', function () {
 
     const [e] = x.events.ofType('password.reset.request');
     expect(e).to.deep.include({ outcome: 'success', identity: x.dave, actor: ADMIN, data: { purpose: 'invite', via: 'link', mailed: true } });
-    expect(x.hook.calls('authn.password.invite').map((c) => c.phase)).to.deep.equal(['before', 'after']);
+    expect(x.hook.calls.filter((c) => c.action === 'authn.password.invite').map((c) => c.phase)).to.deep.equal(['before', 'after']);
 
-    const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls(), x.dispatcher!.requests]);
+    const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls, x.dispatcher!.requests]);
     const secret = secretOf(link);
     for (const s of [secret, createHash('sha256').update(secret).digest('hex'), RESET_URL]) {
       expect(seen).to.not.contain(s);

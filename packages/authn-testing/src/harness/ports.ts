@@ -1,6 +1,7 @@
 import type { KeyObject } from 'node:crypto';
 import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { ActionHook } from '@spinajs/hooks';
+import type { RecordingActionHook } from '@spinajs/hooks/testing';
 import type { PrincipalOfCall } from '../fakes/principals.js';
 import type { ConfigOverrides, AppEnv } from './config.js';
 import type { HttpPort, HttpRoutes } from './http.js';
@@ -297,22 +298,13 @@ export interface WebAuthnPort {
   readonly origin: string;
 }
 
-export interface FlowHookCall {
-  readonly phase: 'before' | 'after' | 'failed';
-  readonly action: string;
-  /** A shallow copy taken when the phase ran. */
-  readonly input: Readonly<Record<string, unknown>>;
-  readonly output?: unknown;
-  readonly error?: unknown;
-}
-
 /** Assigned onto the before input; a function gets a copy of it. Only the keys the action declares mutable reach it. */
 export type FlowHookPatch = Readonly<Record<string, unknown>> | ((input: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>);
 
 /** Patterns as ActionHook takes them: an action, a prefix glob ('authn.token.*') or '*'. Scripts apply to later before calls. */
 export interface FlowHooksPort {
-  /** Every phase seen so far, in order; only those of `action` when given. */
-  calls(action?: string): readonly FlowHookCall[];
+  /** Every phase seen so far, in order. */
+  readonly calls: RecordingActionHook['calls'];
   refuse(pattern: string, code: string): void;
   /** The before hook throws something other than a refusal: the action answers as for ActionHookFailed. */
   fail(pattern: string): void;
