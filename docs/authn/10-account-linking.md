@@ -30,7 +30,7 @@ Then the `authn.link` or `authn.unlink` [action hooks](14-action-hooks.md) run a
 
 `link` checks that `external` has a provider and a subject and is not linked yet, and writes the link. The store's unique `(provider, subject)` index decides a race between two links of one subject.
 
-`unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time within a process.
+`unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time in one `AccountLinkService`, and each container has its own.
 
 Refusals answer `{ ok: false }` only, so the answer never tells whether a subject is linked to someone else. The reason goes to the `identity.link` or `identity.unlink` event:
 
@@ -69,7 +69,7 @@ These keys do not touch `AccountLinkService`. The core reads them when it decide
 | `AccountLinkService` | Class token, per child container | `AccountLinkService` | None | Not meant to be replaced |
 | `linkingFor(external)` | Optional method of `AuthenticationStrategy` | None | `OidcStrategy`, `JwtBearerStrategy` | Implement it on your strategy |
 
-Across processes, the link store must guard the check and the delete of an unlink itself.
+Across processes, and across containers that share a link store, that store must guard the check and the delete of an unlink itself.
 
 ## Important behaviour
 

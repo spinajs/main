@@ -71,8 +71,9 @@ refuses to remove the last usable credential. Another link counts, as does a
 password hash (when a `PasswordCredentialStore` is registered) and a key that
 is neither revoked nor expired (when a `KeyRegistry` is). "Usable" means
 present: a link whose provider is no longer configured still counts. Unlinks
-of one identity in a process run one at a time; across processes the link
-store must guard the check and the delete.
+of one identity run one at a time in one service; across processes, or
+containers that share a link store, that store must guard the check and the
+delete.
 
 ```ts
 import type { AccountLinkService, AuthnContext, Credentials, ExternalSubject, IdentityLink, SessionHandle } from '@spinajs/authn';
