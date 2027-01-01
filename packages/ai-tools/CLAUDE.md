@@ -46,6 +46,8 @@ of every file.
 
 - **`src/index.ts`** is the contract; `test/exports.test.ts` pins its run-time names. A new optional option is a
   minor change. Renaming or removing an export, or changing the type of an option, breaks every reader.
+- **A new option in `src/options.ts`** also needs a line in `MarkReader.read` (`src/compiler/mark-reader.ts`): a member
+  the plugin does not know is skipped without a diagnostic.
 - **The messages of `assertToolName`** are matched by tests of the marks (`is not a tool name`, `the limit is`,
   `reserved group '<group>'`).
 - **The key `'__ai_tool_targets__'`** is read by other packages, through the token `AI_TOOL_TARGETS`.

@@ -30,21 +30,20 @@ The plugin is the subpath `@spinajs/ai-tools/compiler`. The package entry does n
 
 ## Build errors
 
-Each one is an error, so `spinajs build` fails, and the mark gets no entry.
+Each one is an error, so `spinajs build` fails, and the mark gets no entry:
 
-| Code | When |
-| --- | --- |
-| [AIT100](../compiler/diagnostics/AIT100.md) | The build cannot read an option of the mark: a call (`name: prefix()`), a template with `${}`, a `let`. Or the options, or `access`, are not an object literal at the mark. The message names the option |
-| [AIT101](../compiler/diagnostics/AIT101.md) | `aiToolForRoute` names no route the build knows: the handler is not a route of the controller, or the controller is in a dependency that ships no manifest fragment |
-| [AIT102](../compiler/diagnostics/AIT102.md) | The mark says `effect: 'read'` on a `PUT`, `PATCH` or `DELETE` route |
+- [AIT100](../compiler/diagnostics/AIT100.md): the build cannot read the mark.
+- [AIT101](../compiler/diagnostics/AIT101.md): `aiToolForRoute` names no route the build knows.
+- [AIT102](../compiler/diagnostics/AIT102.md): a `PUT`, `PATCH` or `DELETE` route is marked as a read.
 
 ## Important behaviour
 
 - Whether a method mark is a route tool depends on the routes of its controller only, never on `access`.
-- A mark on a route of an abstract base controller is recorded as a service tool of the base, because the base serves no route. Mark the route with `aiToolForRoute` on the controller that serves it.
+- `@AiTool` on a route of an abstract base controller is recorded as a **service** tool of the base, with the effect `write` even for a `GET` when the mark states none. A doctor rule for service tools judges it, while a reader of the running app sees a route of the subclass. Mark the route with `aiToolForRoute` on the subclass instead. The fragment of a SpinaJS package has the same entry for a mark in its own controller outside its `controllers` dirs.
+- `aiToolForRoute` on an abstract base is an `AIT101` in the package that declares the base. For a base of a dependency it records a route of the base, which no app serves.
 - The options are read where the mark is written. A value may be a literal, a `const` (also an imported one), an enum member, or a constant of a dependency whose type is one string. The compiler also reports the info [CMP001](../compiler/diagnostics/CMP001.md) for a value it cannot read.
-- An option that a spread or a shorthand member adds is **not** read: the entry is written as if the mark did not state it. A `name` added that way is an `AIT100`. Write `name: value`.
-- `run` of `defineAiTool` is **not** read, and a mark on a method of a class without a name is **not** recorded.
+- Every member of the options and of `access` is written as `name: value`. A spread or a shorthand member is an `AIT100`. `run` of `defineAiTool` is **not** read and may be a method.
+- A mark on a method of a class without a name, or on a property that holds an arrow function, is **not** recorded and **not** reported.
 - `export` of a function tool is recorded only for `export const <name> = defineAiTool(...)`. A tool exported by an `export { name }` list or as the default has no `export` in its entry.
 - A tool that a dependency marks in its own source is in the fragment the dependency was built with.
 - A duplicate name and a missing `access` are **not** judged at build time.

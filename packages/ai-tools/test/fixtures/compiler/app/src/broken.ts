@@ -31,4 +31,13 @@ export class UnreadableOptions {
 
   @AiTool({ name: 'billing.broken.input', input: schema() })
   public async computedInput(): Promise<void> {}
+
+  @AiTool({ name: 'billing.broken.partial', output: { enum: ['a', dynamic()] } })
+  public async partlyReadSchema(): Promise<void> {}
+
+  @AiTool({ ...shared, name: 'billing.broken.spread' })
+  public async spreadOptions(): Promise<void> {}
+
+  @AiTool({ name: 'billing.broken.guard', access: { ...access } })
+  public async spreadAccess(): Promise<void> {}
 }

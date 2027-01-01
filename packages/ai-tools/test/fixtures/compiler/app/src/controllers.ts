@@ -1,4 +1,4 @@
-import { BaseController, BasePath, Get, Ok, Put } from '@spinajs/http';
+import { BaseController, BasePath, Get, Ok, Post, Put } from '@spinajs/http';
 import { AiTool } from '@spinajs/ai-tools';
 import { InvoiceView } from './dto.js';
 
@@ -19,5 +19,21 @@ export class InvoicesController extends BaseController {
   @Get('plain')
   public async plain() {
     return new Ok();
+  }
+}
+
+export abstract class ArchiveController extends BaseController {
+  @Get('archived')
+  public async archived() {
+    return new Ok([]);
+  }
+}
+
+@BasePath('reports')
+export class ReportsController extends ArchiveController {
+  @AiTool({ name: 'billing.report.search', effect: 'read' })
+  @Post('search')
+  public async search() {
+    return new Ok([]);
   }
 }

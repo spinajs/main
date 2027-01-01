@@ -368,7 +368,7 @@ export interface PersonalDataEntry {
   source: SourceRef;
 }
 
-/** `route` is the id of the route's entry point in `authz.entryPoints` (`GET /invoices/:id`); `export` is the name a function tool is exported under, when it is. */
+/** `route` is the id of the route, `GET /invoices/:id`, as `routeKey` gives it;`export` is the name a function tool is exported under, when it is. */
 export type AiToolTarget =
   | { kind: 'route'; controller: string; handler: string; route: string }
   | { kind: 'service'; className: string; member: string }

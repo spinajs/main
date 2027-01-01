@@ -17,6 +17,8 @@ describe('the compiler plugin of @spinajs/ai-tools', function () {
     return found;
   };
 
+  const reported = (code: string) => fragment.diagnostics.filter((d) => d.code === code).map((d) => [d.severity, d.source?.file, d.source?.line, d.message]);
+
   before(async () => {
     fragment = await analyzePackage({ tsconfig: `${FIXTURE}/tsconfig.json`, packageRoot: FIXTURE, plugins: [plugin] });
   });
@@ -25,7 +27,11 @@ describe('the compiler plugin of @spinajs/ai-tools', function () {
     expect(fragment.aiTools?.map((t) => [t.name, t.target.kind, t.source.file])).to.deep.equal([
       ['billing.invoice.list', 'route', 'src/controllers.ts'],
       ['billing.invoice.close', 'route', 'src/controllers.ts'],
+      ['billing.report.search', 'route', 'src/controllers.ts'],
       ['billing.invoice.plain', 'route', 'src/foreign.ts'],
+      ['billing.report.archived', 'route', 'src/foreign.ts'],
+      ['billing.payment.list', 'route', 'src/foreign.ts'],
+      ['billing.payment.refund', 'route', 'src/foreign.ts'],
       ['ops.ping', 'function', 'src/functions.ts'],
       ['ops.report', 'function', 'src/functions.ts'],
       ['billing.invoice.archive', 'service', 'src/services.ts'],
@@ -44,10 +50,18 @@ describe('the compiler plugin of @spinajs/ai-tools', function () {
     expect(routeIds).to.include.members(['GET /invoices/open', 'GET /invoices/plain']);
   });
 
+  it('places aiToolForRoute on an inherited route, and on a controller of a dependency, also one outside its declared dirs', () => {
+    expect(tool('billing.report.archived').target).to.deep.equal({ kind: 'route', controller: 'ReportsController', handler: 'archived', route: 'GET /reports/archived' });
+    expect(tool('billing.payment.list').target).to.deep.equal({ kind: 'route', controller: 'PaymentsController', handler: 'list', route: 'GET /payments' });
+    expect(tool('billing.payment.refund').target).to.deep.equal({ kind: 'route', controller: 'PaymentsAdmin', handler: 'refund', route: 'POST /admin/payments/refund' });
+  });
+
   it('takes the effect of the mark, else of the HTTP verb for a route and the default for everything else', () => {
     expect(tool('billing.invoice.list').effect).to.equal('read');
     expect(tool('billing.invoice.plain').effect).to.equal('read');
     expect(tool('billing.invoice.close').effect).to.equal('write');
+    expect(tool('billing.report.search').effect).to.equal('read');
+    expect(tool('billing.payment.refund').effect).to.equal('write');
     expect(tool('billing.invoice.archive').effect).to.equal('write');
     expect(tool('billing.invoice.export').effect).to.equal('read');
     expect(tool('ops.ping').effect).to.equal('read');
@@ -77,7 +91,14 @@ describe('the compiler plugin of @spinajs/ai-tools', function () {
     expect(tool('billing.invoice.archive').inputSchema).to.equal(inline);
     expect(fragment.schemas).to.have.deep.property(inline, { $id: inline, type: 'object', properties: { before: { type: 'string' } } });
     expect(tool('ops.ping')).to.not.have.property('inputSchema');
-    expect(fragment.schemas['spinajs/ai-tools-fixture/aiTools/ops.ping/output']).to.deep.equal({ $id: 'spinajs/ai-tools-fixture/aiTools/ops.ping/output', type: 'string' });
+  });
+
+  it('publishes a shared schema constant under each tool, in place of its own $id', () => {
+    for (const name of ['ops.ping', 'ops.report']) {
+      const id = `spinajs/ai-tools-fixture/aiTools/${name}/output`;
+      expect(tool(name).outputSchema).to.equal(id);
+      expect(fragment.schemas).to.have.deep.property(id, { $id: id, type: 'string' });
+    }
   });
 
   it('reads a mark under another import name, a constant and a fixed resource, and gives no export to a tool of an export list', () => {
@@ -86,34 +107,29 @@ describe('the compiler plugin of @spinajs/ai-tools', function () {
     expect(access).to.deep.equal({ permissions: ['report:read'], resource: { type: 'report', id: 'monthly' } });
   });
 
-  it('names in AIT100 the option it cannot read', () => {
-    const messageAt = (line: number) => fragment.diagnostics.find((d) => d.code === 'AIT100' && d.source?.line === line)?.message;
-    expect([23, 26, 29, 32].map(messageAt)).to.deep.equal([
-      `this AI tool mark cannot be read: its options have no name: value member; ${LEFT_OUT}`,
-      `this AI tool mark cannot be read: access must state permission or public at the mark; ${LEFT_OUT}`,
-      `this AI tool mark cannot be read: resource must be fromArg(arg, type) or { type, id }, with literal values; ${LEFT_OUT}`,
-      `this AI tool mark cannot be read: input must be a class or a JSON Schema literal; ${LEFT_OUT}`,
+  it('refuses with AIT100 what it cannot read, and publishes no schema it read only in part', () => {
+    const unread = (line: number, problem: string) => ['error', 'src/broken.ts', line, `this AI tool mark cannot be read: ${problem}; ${LEFT_OUT}`];
+    expect(reported('AIT100')).to.deep.equal([
+      unread(8, 'name must be a string, as a literal or a constant'),
+      unread(11, 'its options must be an object literal at the mark'),
+      unread(23, "the member 'name' must be written as name: value"),
+      unread(26, 'access must be an object literal at the mark'),
+      unread(29, 'resource must be fromArg(arg, type) or { type, id }, with literal values'),
+      unread(32, 'input must be a class or a JSON Schema of literal values'),
+      unread(35, 'output must be a class or a JSON Schema of literal values'),
+      unread(38, "the member '...shared' must be written as name: value"),
+      unread(41, "the member '...access' must be written as name: value"),
     ]);
+    expect(Object.keys(fragment.schemas).filter((id) => id.includes('billing.broken'))).to.deep.equal([]);
   });
 
-  it('reports a mark it cannot read or place as an error at the mark, and records no tool for it', () => {
-    const found = fragment.diagnostics.filter((d) => d.code.startsWith('AIT'));
-    expect(found.map((d) => [d.code, d.severity, d.source?.file, d.source?.line])).to.deep.equal([
-      ['AIT100', 'error', 'src/broken.ts', 8],
-      ['AIT100', 'error', 'src/broken.ts', 11],
-      ['AIT101', 'error', 'src/broken.ts', 15],
-      ['AIT102', 'error', 'src/broken.ts', 16],
-      ['AIT100', 'error', 'src/broken.ts', 23],
-      ['AIT100', 'error', 'src/broken.ts', 26],
-      ['AIT100', 'error', 'src/broken.ts', 29],
-      ['AIT100', 'error', 'src/broken.ts', 32],
+  it('refuses with AIT101 a handler that is no route of the controller', () => {
+    expect(reported('AIT101')).to.deep.equal([['error', 'src/broken.ts', 15, `aiToolForRoute(InvoicesController, 'missing') names no route the build knows; ${LEFT_OUT}`]]);
+  });
+
+  it("refuses with AIT102 effect: 'read' on a PUT route", () => {
+    expect(reported('AIT102')).to.deep.equal([
+      ['error', 'src/broken.ts', 16, `this AI tool is marked effect: 'read' on PUT /invoices/close; a PUT, PATCH or DELETE route is never a read. Remove the effect or mark it 'write'; ${LEFT_OUT}`],
     ]);
-    expect(found.slice(0, 4).map((d) => d.message)).to.deep.equal([
-      `this AI tool mark cannot be read: name must be a string, as a literal or a constant; ${LEFT_OUT}`,
-      `this AI tool mark cannot be read: its options must be an object literal at the mark; ${LEFT_OUT}`,
-      `aiToolForRoute(InvoicesController, 'missing') names no route the build knows; ${LEFT_OUT}`,
-      `this AI tool is marked effect: 'read' on PUT /invoices/close; a PUT, PATCH or DELETE route is never a read. Remove the effect or mark it 'write'; ${LEFT_OUT}`,
-    ]);
-    expect(fragment.aiTools?.some((t) => t.name.startsWith('billing.broken') || t.name.startsWith('billing.dynamic'))).to.equal(false);
   });
 });

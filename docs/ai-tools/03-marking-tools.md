@@ -42,6 +42,7 @@ What a mark states depends on where it sits:
 - When that second call gives another name, the old name stays taken in `AI_TOOL_TARGETS`, without a mark.
 - `@AiTool` on a static method throws `InvalidArgument`. On a property that is not a method it is not refused at run time.
 - `aiToolForRoute` does not check that the controller has the handler.
+- A mark on a route of an abstract base controller is a route tool of the subclass at run time, but `spinajs build` [records it as a service tool](06-compiler-plugin.md#important-behaviour). Use `aiToolForRoute` on the subclass.
 - The stored options are a frozen shallow copy: `access`, `input` and `output` are still the objects you passed.
 
 ## Best practices

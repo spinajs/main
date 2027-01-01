@@ -79,7 +79,9 @@ export class AiToolMarks {
     const own = this.controllers.get(cls);
     const owner = declaringPackage(cls);
     if (own !== undefined || owner === this.ctx.packageName) return own;
-    return this.ctx.dependencyFragment(owner)?.controllers.find((c) => c.className === cls.name?.text);
+    const fragment = this.ctx.dependencyFragment(owner);
+    // A package lists a controller outside its declared dirs under `controllerBases`; an app can still mount it.
+    return [...(fragment?.controllers ?? []), ...(fragment?.controllerBases ?? [])].find((c) => c.className === cls.name?.text);
   }
 
   private add(mark: ts.Node, options: ts.Expression | undefined, target: AiToolTarget, route?: RouteEntry): void {

@@ -51,10 +51,10 @@ export class MarkReader {
 
   /** What the options give the entry, or `undefined` when the mark was refused. */
   public read(options: ts.Expression | undefined): MarkFacts | undefined {
-    const object = options === undefined ? undefined : unwrapExpression(options);
-    if (object === undefined || !ts.isObjectLiteralExpression(object)) return this.refuse(this.mark, 'its options must be an object literal at the mark');
+    const object = this.literal(options, this.mark, 'its options');
+    if (object === undefined) return undefined;
     const name = this.option(object, 'name', asString, 'a string');
-    if (name === undefined) return this.refused ? undefined : this.refuse(this.mark, 'its options have no name: value member');
+    if (name === undefined) return undefined;
     const facts: MarkFacts = {
       name,
       origin: this.option(object, 'origin', oneOf(ORIGINS), "'trusted' or 'untrusted'") ?? AI_TOOL_DEFAULTS.origin,
@@ -70,6 +70,18 @@ export class MarkReader {
     return this.refused ? undefined : facts;
   }
 
+  /** The object literal `expr` is. A member written in another way than `name: value` is refused: `propertyInitializer` would not see it. */
+  private literal(expr: ts.Expression | undefined, at: ts.Node, subject: string): ts.ObjectLiteralExpression | undefined {
+    const object = expr === undefined ? undefined : unwrapExpression(expr);
+    if (object === undefined || !ts.isObjectLiteralExpression(object)) return this.refuse(at, `${subject} must be an object literal at the mark`);
+    for (const member of object.properties) {
+      // The body of a function tool is often a method, and the manifest holds nothing of it.
+      if (ts.isPropertyAssignment(member) || member.name?.getText() === 'run') continue;
+      this.refuse(member, `the member '${member.getText()}' must be written as name: value`);
+    }
+    return object;
+  }
+
   /** The value of `name: expr` in `object` as `accept` takes it; `undefined` when the member is absent, or refused. */
   private option<T>(object: ts.Expression, name: string, accept: (value: unknown) => T | undefined, expected: string): T | undefined {
     const stated = propertyInitializer(object, name);
@@ -80,12 +92,10 @@ export class MarkReader {
   /** `{ permission, resource?, domain? }` or `{ public: reason }`, written at the mark. */
   private access(stated: ts.Expression | undefined): AiToolAccessEntry | undefined {
     if (stated === undefined) return undefined;
-    const access = unwrapExpression(stated);
-    if (propertyInitializer(access, 'public') !== undefined) {
-      const reason = this.option(access, 'public', asString, 'a string');
-      return reason === undefined ? undefined : { public: reason };
-    }
-    if (propertyInitializer(access, 'permission') === undefined) return this.refuse(stated, 'access must state permission or public at the mark');
+    const access = this.literal(stated, stated, 'access');
+    if (access === undefined) return undefined;
+    const reason = this.option(access, 'public', asString, 'a string');
+    if (reason !== undefined) return { public: reason };
     const permissions = this.option(access, 'permission', permissionsOf, 'a permission or a list of permissions');
     if (permissions === undefined) return undefined;
     const resource = this.resource(propertyInitializer(access, 'resource'));
@@ -109,10 +119,16 @@ export class MarkReader {
     // Before `literalValue`: it reads the name of a class as a string.
     const cls = classNamed(stated, this.ctx.checker);
     if (cls !== undefined) return this.ctx.typeRef(this.ctx.checker.getTypeAtLocation(cls), stated).schema;
-    const literal = literalValue(stated, this.ctx);
-    if (!isPlainObject(literal)) return this.refuse(stated, `${option} must be a class or a JSON Schema literal`);
+    // `literalValue` leaves out a part it cannot read and notes it; a schema without that part would accept or reject other values.
+    let partial = false;
+    const info: PluginContext['info'] = (...note) => {
+      partial = true;
+      this.ctx.info(...note);
+    };
+    const literal = literalValue(stated, { checker: this.ctx.checker, info });
+    if (partial ||!isPlainObject(literal)) return this.refuse(stated, `${option} must be a class or a JSON Schema of literal values`);
     const id = `spinajs/${this.ctx.packageName}/aiTools/${tool}/${option}`;
-    this.ctx.publishSchema(id, { $id: id, ...literal });
+    this.ctx.publishSchema(id, { ...literal, $id: id });
     return id;
   }
 
