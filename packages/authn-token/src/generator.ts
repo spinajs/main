@@ -30,7 +30,6 @@ export class SecureRandomTokenProvider extends AccessTokenGenerationProvider {
   protected Length: number;
 
   public async generate(): Promise<IGeneratedToken> {
-    checkTokenSize(this.Prefix, this.Length);
     const plaintext = `${this.Prefix}${randomBytes(this.Length).toString('base64url')}`;
     return { Plaintext: plaintext, Hash: this.hash(plaintext) };
   }

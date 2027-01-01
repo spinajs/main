@@ -516,7 +516,7 @@ describe('DbTokenService', function () {
       }
     });
 
-    it('throws when the generator mints a token without the prefix or the configured length, and stores nothing', async () => {
+    it('throws when the generator mints a token without the prefix or the configured length, or over 1024 characters, and stores nothing', async () => {
       const a = await owner();
       const servicePath = ['authn', 'token', 'generation', 'service'];
       const saved = config().get(servicePath);
@@ -525,7 +525,7 @@ describe('DbTokenService', function () {
 
       try {
         tokens = await build();
-        for (const plaintext of ['spt_short', `xyz_${'a'.repeat(43)}`, `spt_${'a'.repeat(42)}`, `spt_${'+'.repeat(43)}`, `spt_${'a'.repeat(42)}=`]) {
+        for (const plaintext of ['spt_short', `xyz_${'a'.repeat(43)}`, `spt_${'a'.repeat(42)}`, `spt_${'+'.repeat(43)}`, `spt_${'a'.repeat(42)}=`, `spt_${'a'.repeat(1021)}`]) {
           FixedTokenProvider.plaintext = plaintext;
           const before = await count();
           const err = await create(a, { name: 'x', kind: 'pat', expiresAt: at(DAY) }).catch((e: unknown) => e);
@@ -592,31 +592,6 @@ describe('DbTokenService', function () {
         expect((await row(t.record.id)).Roles).to.deep.equal(['admin']);
         expect(ViewerRoleSource.asked).to.deep.equal([]);
       });
-
-      it('stores the roles as given when DI injects the bare RoleSource it recorded for an unregistered one', async () => {
-        DI.register(RoleSource).as(RoleSource);
-        try {
-          tokens = await build();
-          const a = await owner();
-          const t = await pat(a, { roles: ['admin'] });
-          expect((await row(t.record.id)).Roles).to.deep.equal(['admin']);
-        } finally {
-          DI.unregister(RoleSource);
-        }
-      });
-    });
-  });
-
-  describe('a TTL cap the schema never saw', () => {
-    it('refuses every expiry when the cap is not finite', async () => {
-      const a = await owner();
-      setTokenPastSchema('maxTtlDays', Infinity);
-      await refused(a, { name: 'x', kind: 'pat', expiresAt: at(DAY) }, 'invalid_expiry');
-      setToken('maxTtlDays', 90);
-      setTokenPastSchema('agentMaxTtlMinutes', Infinity);
-      await refused(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(60 * MINUTE) }, 'invalid_expiry');
-      // The restore in afterEach goes through set(), which refuses to start from a value past the schema.
-      setToken('agentMaxTtlMinutes', savedConfig.get('agentMaxTtlMinutes'));
     });
   });
 

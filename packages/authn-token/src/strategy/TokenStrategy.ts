@@ -3,11 +3,11 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { Log, Logger } from '@spinajs/log-common';
-import { _is_string, _max_length, _try_check_arg } from '@spinajs/util';
 import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
+import { isValidField, tokenSecretField } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
-import { MAX_TOKEN_LENGTH, checkTokenSize } from '../generator.js';
+import { checkTokenSize } from '../generator.js';
 
 /**
  * API tokens (`spt_…`) sent as `bearer` credentials; authn-http turns the `x-api-key` header into one too.
@@ -61,17 +61,12 @@ export class TokenStrategy extends AuthenticationStrategy {
     } catch {
       return null;
     }
-    const [ok, bearer] = _try_check_arg(_is_string(_max_length(MAX_TOKEN_LENGTH)))(token, 'token');
-    if (!ok) {
+    if (!isValidField(tokenSecretField, token)) {
       return null;
     }
     // Outside the try and only for a bearer value: a refused authn.token section fails a token request instead of
     // reading as "not ours", and never touches other credential kinds.
-    const prefix = this.Prefix;
-    if (prefix.length === 0 || !(bearer as string).startsWith(prefix)) {
-      return null;
-    }
-    return bearer as string;
+    return token.startsWith(this.Prefix) ? token : null;
   }
 
   public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {

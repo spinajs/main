@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. The method runs the checks that need no hook first: `create` checks the token format, `ctx.now` and, with a `profile`, the [profile policy](09-token-profile-policy.md), so a hook sees only a profile the policy allows; `revoke` answers `false` for an empty `id`; `rotate` checks `ctx.now` and `graceSeconds` (`InvalidArgument`).
+1. The method runs the checks that need no hook first: `create` checks `ctx.now` and, with a `profile`, the [profile policy](09-token-profile-policy.md), so a hook sees only a profile the policy allows; `revoke` answers `false` for an empty `id`; `rotate` checks `ctx.now` and `graceSeconds` (`InvalidArgument`).
 2. `create` reads `ctx.now` and parses what the caller asked for (`kind`, `roles`, `scope`, `profile`) before any hook runs.
 3. The method calls `runHookedAction` (`@spinajs/authn/hooks`). With no matching hook (`Hooks.has(action)` is false), it runs alone and copies nothing.
 4. The `before` hooks run. They may replace `opts` of a create or an update, or refuse with `ctx.refuse(code)`.

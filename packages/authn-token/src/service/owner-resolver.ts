@@ -2,7 +2,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { IdentifierQuoter, Orm, RawQuery, modelDriver } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
+import { isNonEmptyString } from '@spinajs/util';
 
 import { AccessToken } from '../models/AccessToken.js';
 
@@ -47,12 +47,11 @@ export class UsersTableTokenOwnerResolver extends TokenOwnerResolver {
   protected Orm: Orm;
 
   public async rowIdOf(owner: IdentityRef): Promise<number | null> {
-    const [ok, uuid] = _try_check_arg(_is_string(_non_empty()))(owner?.id, 'owner.id');
-    if (owner?.type !== 'user' || !ok) {
+    if (owner?.type !== 'user' || !isNonEmptyString(owner.id)) {
       return null;
     }
 
-    const row = (await this.connection().select().from(USERS_TABLE).columns([USER_ID]).where({ [USER_UUID]: uuid }).first()) as { [USER_ID]: number } | undefined;
+    const row = (await this.connection().select().from(USERS_TABLE).columns([USER_ID]).where({ [USER_UUID]: owner.id }).first()) as { [USER_ID]: number } | undefined;
     return row ? Number(row[USER_ID]) : null;
   }
 
