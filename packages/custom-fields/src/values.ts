@@ -5,6 +5,7 @@ import { DateTime } from 'luxon';
 import type { CustomFieldsSpec, MetadataRows } from './custom-field-models.js';
 import type { CustomFieldDefinitionSet, CustomFieldsMode } from './definition-set.js';
 import { CustomFieldDefinitions } from './definitions.js';
+import type { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
 import { FIELD_TYPES, STORAGE_PREFIX, storageKey } from './types.js';
 import type { CustomFieldType } from './types.js';
 
@@ -73,6 +74,14 @@ export class CustomFieldValues {
     return this;
   }
 
+  /** Stages the default of each field that has neither a stored value nor an unsaved change. Needs `load()`. */
+  public applyDefaults(): this {
+    for (const { Key, Default } of this.Definitions?.fields ?? []) {
+      if (Default !== null && !this.Changes.has(Key) && this.Stored?.has(Key) === false) this.Changes.set(Key, Default);
+    }
+    return this;
+  }
+
   public stage(values: Record<string, unknown>): this {
     for (const [key, value] of Object.entries(values)) this.set(key, value);
     return this;
@@ -82,8 +91,9 @@ export class CustomFieldValues {
   public async validate(mode: CustomFieldsMode): Promise<void> {
     const service = await this.service();
     const definitions = (this.Definitions ??= await service.of(this.spec.entity));
-    const values = Object.fromEntries([...this.Changes].map(([key, value]) => [key, clientForm(definitions.get(key)?.Type, value)]));
-    service.validateValues(definitions, values, mode);
+    const changes = Object.fromEntries([...this.Changes].map(([key, value]) => [key, clientForm(definitions.get(key)?.Type, value)]));
+    // An upsert is an insert too: a required field it does not set can be stored already.
+    service.validateValues(definitions, mode === 'insert' ? { ...this.toObject(), ...changes } : changes, mode);
   }
 
   /** Checks the unsaved changes and stores them. */
@@ -93,31 +103,40 @@ export class CustomFieldValues {
     await this.persist();
   }
 
-  /** Stores the unsaved changes without a check, for a caller that ran `validate()`. */
+  /**
+   * Stores the unsaved changes without a check, for a caller that ran `validate()`. They stay unsaved until the outermost
+   * transaction commits, so a retry after a rollback stores them again.
+   */
   public async persist(): Promise<void> {
     const fields = (this.Definitions?.fields ?? []).filter((f) => this.Changes.has(f.Key));
     if (fields.length === 0) return;
-    const relation = this.relation();
-    await this.row.driver().transaction(async () => {
+    const values = new Map(fields.map((f): [string, unknown] => [f.Key, this.Changes.get(f.Key)]));
+    const list = this.relation();
+    // Of its own: update() writes every new entry of a list, and save() of the row writes those of the model's list itself.
+    const written = new MetadataRelation<MetadataModel<unknown>, ModelBase>(this.row, this.spec.model.getRelationDescriptor(this.spec.relation));
+    const driver = this.row.driver();
+    await driver.transaction(async () => {
       for (const field of fields) {
         const key = storageKey(field.Key);
-        const value = this.Changes.get(field.Key);
-        if (value === null) {
-          await relation.delete(key);
-          continue;
-        }
-        const row = relation.find((m) => m.Key === key) ?? this.addRow(relation, key);
-        row.Value = FIELD_TYPES[field.Type].toStored(value);
-        // After Value, whose setter derives a Type.
-        row.Type = FIELD_TYPES[field.Type].stored;
+        const value = values.get(field.Key);
+        if (value === null) await list.delete(key);
+        else written.push(this.newRow(key, field.Type, value));
       }
-      await relation.update();
+      await written.update();
+      // Without them a later sync() of the list deletes the values.
+      list.remove((m) => written.some((w) => w.Key === m.Key));
+      list.push(...written);
+      await driver.Transactions.afterCommit(() => this.settle(values, fields));
     });
-    for (const field of fields) {
-      const value = this.Changes.get(field.Key);
-      if (value === null) this.Stored?.delete(field.Key);
-      else this.Stored?.set(field.Key, FIELD_TYPES[field.Type].toStored(value));
-      this.Changes.delete(field.Key);
+  }
+
+  protected settle(values: ReadonlyMap<string, unknown>, fields: readonly CustomFieldDefinition[]): void {
+    for (const { Key, Type } of fields) {
+      const value = values.get(Key);
+      if (value === null) this.Stored?.delete(Key);
+      else this.Stored?.set(Key, FIELD_TYPES[Type].toStored(value));
+      // Set again in the meantime: still unsaved.
+      if (this.Changes.get(Key) === value) this.Changes.delete(Key);
     }
   }
 
@@ -134,10 +153,12 @@ export class CustomFieldValues {
     return relation;
   }
 
-  protected addRow(relation: ValueRelation, key: string): MetadataModel<unknown> {
+  protected newRow(key: string, type: CustomFieldType, value: unknown): MetadataModel<unknown> {
     const row = new this.spec.metadata();
     row.Key = key;
-    relation.push(row);
+    row.Value = FIELD_TYPES[type].toStored(value);
+    // After Value, whose setter derives a Type.
+    row.Type = FIELD_TYPES[type].stored;
     return row;
   }
 }

@@ -1,12 +1,13 @@
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
+import { DI } from '@spinajs/di';
 import { Archived, BelongsTo, Connection, HasMany, Hidden, MetadataModel, MetadataRelation, Migration, Model, ModelBase, OrmMigration, Primary, SingleRelation, SoftDelete } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DateTime } from 'luxon';
-import { CustomFieldDefinition, CustomFields } from '../src/index.js';
+import { CustomFieldDefinition, CustomFieldModels, CustomFieldValues, CustomFields } from '../src/index.js';
 import type { CustomFieldsRow } from '../src/index.js';
 
 const CONFIG = {
@@ -78,6 +79,8 @@ export class CustomerMetadata extends MetadataModel<CustomerMetadata> {
 export class Customer extends ModelBase<Customer> {
   declare customFields: CustomFieldsRow['customFields'];
 
+  declare _customFields: CustomFieldsRow['_customFields'];
+
   @Primary()
   public Id: number;
 
@@ -131,6 +134,19 @@ export async function storeValue(owner: { customer_id?: number; supplier_id?: nu
   row.Value = value;
   row.Type = type;
   await row.insert();
+}
+
+/** Fails once the removals ran, before the other values are written. */
+class FailingValues extends CustomFieldValues {
+  protected override newRow(): never {
+    throw new Error('the next statement failed');
+  }
+}
+
+export function failingValues(row: Customer): CustomFieldValues {
+  const spec = DI.resolve(CustomFieldModels).of(Customer);
+  if (spec === undefined) throw new Error('Customer is not marked');
+  return new FailingValues(row, spec);
 }
 
 /** `customer 1 cf:color string` per value. Raw rows, because a hydrated metadata row derives its Type from its value. */

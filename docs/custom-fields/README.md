@@ -130,15 +130,51 @@ export class CustomerForm {
 | `toObject()` | The fields that have a value, in the form a client reads: a date as `2026-12-19`, a datetime as ISO 8601 in UTC. `undefined` before `load()` |
 | `set(key, value)`, `stage(values)` | Change values until `save()`. `null` removes the value, `undefined` changes nothing |
 | `validate(mode)` | Checks the changes. `'insert'` also demands each required field |
+| `applyDefaults()` | Sets the default of each field that has no value. Needs `load()` |
 | `save()` | Checks the changes and stores them in one transaction. Needs no `load()`; does nothing without changes |
 | `persist()` | The same without the check, for code that called `validate()` |
 
 - A change that breaks a definition throws `ValidationFailed` and nothing is written. `details` names each field as `/<key>`, and `(root)` for a key that is not defined. `null` is refused for a required field.
 - After `load()`, `dehydrate()`, `dehydrateWithRelations()` and `toJSON()` answer `toObject()` under `meta`. Without it they have no `meta`.
-- The request and the response schema of a marked model have the property `meta`, an object with any keys. `fill()` does not take it: pass the values to `stage()`.
-- `update()` and `save()` of the row do not store custom fields, and `new Model()` followed by `insert()` checks no required field. Call `customFields().save()` once the row has its key.
 - A row keeps the definitions it was first checked with until you call `load()`. When tenants share a model and have definitions of their own, read the row again in each tenant.
+- The request and the response schema of a marked model have the property `meta`, an object with any keys.
+- A change stays unsaved until the outermost transaction commits. After a rollback the same call stores it again.
 - Mark the metadata relation `@Hidden()`, as in the quick start. Otherwise `dehydrateWithRelations()` answers its rows too.
+
+## Inserting and updating a row
+
+`new Customer(data)`, `fill(data)` and `update(data)` take the custom fields from `data.meta`:
+
+```ts
+const customer = new Customer({ Name: 'Acme', meta: { rating: 5 } });
+await customer.insert(); // the row, { rating: 5 } and the defaults of the other fields
+
+await customer.update({ Name: 'Acme Ltd', meta: { rating: 4 } }); // a column changed: stores both
+
+customer.fill({ meta: { rating: 3 } });
+await customer.customFields().save(); // no column changed, so update() would store nothing
+```
+
+| Write | What happens to the custom fields |
+| --- | --- |
+| `insert()`, `Model.insert()` with instances, `save()` of a new row | The defaults are added, a missing required field is refused, then the row and the values are stored in one transaction |
+| `update()`, `archive()`, `save()` of a row with a changed column | The unsaved changes are checked and stored with the row |
+| `update()`, `save()` of a row without a changed column. `save()` of its parent, and `update()` or `sync()` of the list it is in, skip such a row too | Nothing: no hook runs. Call `customFields().save()`, which does nothing when they are stored already |
+| `Model.insert()` with plain objects, `Model.update()` | Nothing: they have no row. Required fields are not checked |
+
+- `meta` must be a plain object, or `fill()` throws `InvalidArgument`. Its keys and values are checked when the row is written. A model that is not marked drops `meta`, as any unknown key.
+- Each inserted row reads the definitions with a query of its own. A row that has its key before the insert, such as a UUID, also reads its stored values.
+- An update of a marked model always runs in a transaction, also without a change of a custom field.
+- An insert with `InsertBehaviour.InsertOrUpdate` is checked as an insert, also when it updates a stored row. When the object has its key, the stored values count and the defaults leave them alone. Without the key, required fields must be in `meta` and the defaults replace stored values.
+- Such an upsert with the key checks the stored values too. It is refused when one of them no longer fits changed `options`, also when `meta` does not name that field.
+- After `insert()`, `dehydrate()` has `meta`. After `update()` it has it only when `load()` ran before: call `load()` when the reply of a PATCH is the row.
+- `clone()` copies no custom fields. Do not copy them with `clone({ relations: ['Metadata'] })`: `save()` of that copy fails when a field is required or has a default. Stage the values on a plain copy:
+
+```ts
+const copy = customer.clone();
+copy.customFields().stage((await customer.customFields().load()).toObject() ?? {});
+await copy.insert();
+```
 
 ## Changing definitions
 
@@ -189,8 +225,6 @@ The migration creates the table `custom_field_definitions` on the default connec
 - A change and its effect on the stored values are one transaction when both tables are on the default connection. Values on another connection are written outside it.
 - Values of deleted and archived rows follow a definition too, so a restored row has them. Values of rows that a query of the model does not reach for another reason stay as they are.
 - Removing the value of a field that has a default makes the row answer the default again.
-- `save()` writes through the metadata relation of the row, so other unsaved entries of that relation are written too.
-- A `save()` that fails in the database leaves the entries of the metadata relation changed in memory, as for any model. Load the row again before you retry.
 - New `options` are not checked against the values that exist: a value outside the new choices stays stored.
 - A value that is saved while its field is renamed or removed can stay under the old key. A later rename to that key fails with `UniqueViolation`, and a later field with that key reads the old value.
 - The field `color` is the metadata key `cf:color`. `storageKey('color')` returns it. Other metadata keys, such as `newsletter:opt-in`, are not custom fields.
