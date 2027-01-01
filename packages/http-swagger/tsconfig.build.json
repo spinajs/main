@@ -36,6 +36,9 @@
       "path": "../reflection/tsconfig.build.json"
     },
     {
+      "path": "../templates/tsconfig.build.json"
+    },
+    {
       "path": "../cli/tsconfig.build.json"
     },
     {

@@ -329,6 +329,7 @@ The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` whe
 - **`@Deadline`** sends no 504 once `ExportResponse` reads the first row; it only aborts the signal.
 - **`HEAD`** reads every row and sends only the headers.
 - **No `@ResponseCache`** of `@spinajs/cache-http` on a route that exports. A reply from that cache can lack `Vary: Accept`, and the scopes `tenant` and `shared` refuse the route at start.
+- **API documents.** `@spinajs/http-swagger` documents the export types, the 406 and the 400 [by itself](../http-swagger/02-documenting-routes.md#paged-lists-and-exports). With a return type such as the union above, name the rows with `@returns {OrderRow[]}`.
 - **The file name.** `filename` has no extension; the renderer adds it. Quotes, slashes and control characters become `_`. A name with other than Latin-1 letters is also sent as `filename*`.
 - **`Vary: Accept`** is on every reply from the moment the arguments are read, so a cache does not hand the JSON to a client that asked for a file. A 401 or 403 of a policy comes earlier and lacks it.
 
