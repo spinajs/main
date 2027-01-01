@@ -130,7 +130,7 @@ DI.register(TrimmingFromQuery).as(FromQuery);
 
 ## Best practices
 
-- Write an argument instead of a call at the top of the action that reads or checks a value of the request, its session or its principal. The signature then shows what the action needs, and a new action cannot forget the check.
+- Write an argument instead of a call at the top of the action that reads or checks a value of the request, its session or its principal. The signature then shows what the action needs, and an action that takes the value cannot skip its check.
 - Keep "who may call this route" in a [policy](13-policies.md). The argument hands over the value and refuses a request without it.
 - Name the class and the decorator string identically.
 - Reuse `tryHydrateParam()` so your argument gets schemas, hydrators and input filters for free.
@@ -160,7 +160,7 @@ export class TenantIdArg extends RouteArgs {
 ```
 
 ```ts
-// Don't: every action repeats the call, and a new action can forget it.
+// Don't: every action repeats the call, and each must remember its check.
 @Get('orders')
 public async list(@Req() req: Request) {
   const principal = apiPrincipalOf(req);
