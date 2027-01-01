@@ -10,7 +10,7 @@ A key strategy follows the steps the shipped ones do:
 2. Refuse oversized input before parsing: `MAX_CREDENTIAL_LENGTH` is 8,192.
 3. Do every check that needs no key first.
 4. `this.usableKey(kid, ctx)` returns `{ key }` for a key that is neither revoked nor expired at `ctx.now` (`isUsableKey`), or `{ key: null, reason, alg? }` with `reason` `invalid_credentials`, `revoked` or `expired`.
-5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`) and return `this.failure(reason)`. The failure then costs what a real verification costs (A02), and `reason` reaches audit only.
+5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`) and return `this.failure(reason)`. The failure then costs what a real verification costs, and `reason` reaches audit only.
 6. `this.Signatures.verify(key, data, signature)` checks the signature with the key's own algorithm.
 7. Claim any single-use value after the signature holds. `claimOnce(scope, key, value, expiresAt, ctx)` of `SingleUseKeyStrategy` does it, and claims nothing when `ctx.acceptedAt` is set: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
 8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
