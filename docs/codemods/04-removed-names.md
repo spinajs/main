@@ -66,6 +66,9 @@ Every function with an underscore is gone. Most take the same arguments without 
 
 | Package | Removed | Write instead |
 | --- | --- | --- |
+| `authn-orm`, `authn-orm/cipher` | `mfaKeyFrom(secret)`, type `MfaKey` | `cipherKeyRingFrom({ secret }, 'authn.mfa.encryptionKey')` of `@spinajs/util/crypto`; the key id is `ring.currentKeyId` |
+| `authn-orm`, `authn-orm/cipher` | `encryptMfaSecret`, `decryptMfaSecret` | `ring.encrypt(context, text)` and `ring.decrypt(context, enc, keyId)`. Your rows still decrypt only with the context `authn-orm` used: the identity and the step, as in [The stored secret](../authn-orm/05-mfa-store.md#the-stored-secret) |
+| `authn-totp` | `mfaKeyRingFrom(options)`, `MfaKeyRing`, type `MfaEncryptionKeyOptions` | `cipherKeyRingFrom(options, 'authn.mfa.encryptionKey')`, types `CipherKeyRing`, `CipherKeyOptions` of `@spinajs/util/crypto`. `encrypt` takes the same context and returns `enc` where `MfaKeyRing` returned `secretEnc` |
 | `cli` | `CommanderArgument` | `Argument` of `commander` |
 | `cli` | `Help`, `createCommand`, `createOption`, `createArgument`, types `ExecutableCommandOptions`, `OptionValues`, `OptionValueSource`, `HookEvent`, `OutputConfiguration`, `ParseOptions` | The same name of `commander`; add it to your dependencies |
 | `configuration` | `_cfg(path)` | `() => cfg(path)` |

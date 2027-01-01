@@ -11,7 +11,7 @@ The `Users` controller is the administrative API for accounts at `/users`: list 
 | `GET` | `/users/:uuid` | `users:read` on that row | | `User` |
 | `GET` | `/users/byLogin/:login` | `users:read` on that row | | `User` |
 | `POST` | `/users` | `users:create` on every user | a signed-in user caller; `AuthzAdmin` per role | `User` (inactive, invite sent), maybe `Incomplete` |
-| `PATCH` | `/users/:uuid` | `users:update` on that row | a signed-in user caller; fresh auth and the `authn.admin.credentials` action when `Email` or `Login` changes; `AccountGuard.assertCanDemote` when a role is removed; `AuthzAdmin` | `200` |
+| `PATCH` | `/users/:uuid` | `users:update` on that row | a signed-in user caller; fresh auth and the `authn.admin.credentials` action when `Email` or `Login` changes, and a recent second factor of an enrolled caller for the own `Email`; `AccountGuard.assertCanDemote` when a role is removed; `AuthzAdmin` | `200` |
 | `DELETE` | `/users/:uuid` | `users:delete` on that row | fresh auth; the `authn.admin.credentials` action (`sessions`); `AccountDisableHook` on `users.delete` | `200` |
 | `POST` | `/users/:uuid/invite` | `users:update` on that row | fresh auth; the `authn.admin.credentials` action (`password-reset`) | `{ url, expiresAt, mailed }`, `Cache-Control: no-store` |
 | `PATCH` | `/users/:uuid/restore` | `users:delete` on every user | | `200` |
@@ -82,8 +82,9 @@ The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'lin
 1. `userActor()`, then `userRowFor(users:update)`: the row is loaded as `SYSTEM` with its metadata and a conditional grant is decided on it.
 2. A new `Login` must not be reserved (`assertLoginNotReserved`, `400`). A `Role` that normalises to `[]` answers `400`.
 3. When `Email` or `Login` actually changes:
-   1. fresh authentication (`freshAuthRefusal()`): a login within `authn.freshAuth.maxAgeSeconds`, or `reauthPassword` in the body; `403 fresh_auth_required`, `session_required`, `impersonating`, or the login failure `401`;
-   2. on another account, steps 5 to 10 run inside `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` refuses with `403 forbidden`, `protected_role` or `escalation`, or `404 not_found`; another hook of the action answers `403 { error: 'action_refused', code }`.
+   1. for the caller's own `Email`, a recent second factor (`assertRecentMfa()`) when the caller is enrolled in a step of `authn.mfa.steps`: one verified within `authn.freshAuth.maxAgeSeconds`, else `403 fresh_mfa_required`, whatever `authn.freshAuth.requireMfa` says;
+   2. fresh authentication (`freshAuthRefusal()`): a login within `authn.freshAuth.maxAgeSeconds`, or `reauthPassword` in the body; `403 fresh_auth_required`, `fresh_mfa_required` (under `authn.freshAuth.requireMfa`), `session_required`, `impersonating`, or the login failure `401`;
+   3. on another account, steps 5 to 10 run inside `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` refuses with `403 forbidden`, `protected_role` or `escalation`, or `404 not_found`; another hook of the action answers `403 { error: 'action_refused', code }`.
 4. `reauthPassword` is dropped from the DTO.
 5. With `Role`: `target.globalRoles()` of `@spinajs/users` reads the current GLOBAL roles, `replacementCommands()` builds a grant per added role and a `revokeWhere` per removed one. A removal first asks `AccountGuard.assertCanDemote(caller, target, kept)`.
 6. The `AuthzAdmin` batch runs as a **dry run**: a refusal answers the [status of its code](../authz-http/01-protecting-routes.md#refused-admin-commands) before anything is written: `403` (`escalation`, `protected_role`, `forbidden`, `self_lockout`, `last_holder`, or an `authz.admin.command` or `authz.admin.batch` [action hook](../authz/15-action-hooks.md) that refuses, with `error: 'action_refused'` and the hook's `code` in the body), or `400` (`unknown_role`, `not_assignable`, `wrong_scope_type`). A hook that crashes answers `500`. A removed role the caller could not grant is refused here too (`escalation`).
@@ -102,6 +103,7 @@ sequenceDiagram
   participant Z as AuthzAdmin
   C->>U: PATCH /users/:uuid { Email, Role, reauthPassword }
   U->>U: userRowFor(users:update)
+  U->>F: own Email of an enrolled caller: a recent second factor
   U->>F: fresh authentication (Email changes)
   U->>G: withCredentialAdmin(caller, target, password-reset): rule and hooks, then the rest
   U->>A: assertCanDemote(caller, target, kept)
@@ -130,7 +132,7 @@ When the addressed account is the caller's own, the new mailbox must be proven f
 
 An address another account holds gets the same answer: nothing is pending, no link is mailed, and the holder is told. So the `Email` field does not reveal which addresses have an account. The `Login` field still does: a login may be an email address, and one that another account holds as its login or email answers `409`.
 
-What this gives: the new mailbox is proven to exist and to be read by whoever asked, the current address is told before anything moves, and a password change or reset cancels the change as long as the link was not used. What it does not give: it does not stop someone who holds a session younger than `authn.freshAuth.maxAgeSeconds`. They can enter a mailbox of their own and open the link there.
+What this gives: the new mailbox is proven to exist and to be read by whoever asked, the current address is told before anything moves, and a password change or reset cancels the change as long as the link was not used. Who asks is proven before that: by a recent login or the password, and for a caller enrolled in an MFA step by a recent second factor too. An enrolled user who can no longer answer any step and has no recovery code left needs an administrator to change the address.
 
 This needs a `PasswordService` with `requestAddressChange()`, such as `@spinajs/authn-local`. Without one, the caller's own email change fails with `500`; an administrator's change of another account still works.
 
@@ -192,7 +194,7 @@ For every role of authz-rbac's `RoleStore` whose `assignable` is not `false`, it
 - `Role` **replaces** the GLOBAL roles. Roles at other scopes are not touched. A list with the current roles plus one adds that one.
 - The update is not one transaction: the row is written first, then the role batch. The dry run before them catches every refusal `AuthzAdmin` can give in advance; if the batch still fails, the login, the email and its verified mark are written back to their previous values and the error is returned. Secrets mailed to the new address meanwhile are void. What the write already did is not undone: the links mailed to the address before stay void, and the `emailChanged` mail was sent.
 - A role-only change, and an `Email` or `Login` sent unchanged, need only `users:update`.
-- An `Email` or `Login` change of the caller's own account needs fresh authentication but not the credential admin rule (users' rule refuses one's own account).
+- An `Email` or `Login` change of the caller's own account needs fresh authentication but not the credential admin rule (users' rule refuses one's own account). The `Email` of a caller enrolled in an MFA step also needs a recent second factor; the client sends it to [`POST /auth/mfa/step-up`](../authn-http/08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries.
 - The caller's own new `Email` waits for confirmation and the answer is `{ EmailPending }`; another account's `Email` changes at once. When the write or the role batch fails after the request, the pending address stays; asking again replaces it.
 - An `Email` an administrator changed is unverified until its owner proves it: `updateUser()` clears `EmailVerifiedAt` and voids the verify, reset and invite links and the email code mailed to the old address. The old address gets the [`emailChanged` mail](../users/05-lifecycle-mails.md). Send the invite again (`POST /users/:uuid/invite`) after you fix the address of an invited account.
 - `Metadata` is not accepted on `PATCH`; use the [metadata routes](04-user-metadata-routes.md).

@@ -17,8 +17,8 @@
 | `issue(identity, facts, { pending? })` | A new session. With `pending: { steps }`, a pre-MFA session that yields no principal and expires after `authn.session.pendingTtlSeconds` |
 | `restore(rawId)` | Looks the session up by `sha256(rawId)` only, so a stored hash never works as an id |
 | `rotate(handle)` | New id, same data |
-| `elevate(handle, facts)` | `pending` to `active` at `aal2`, with a new id. Refuses an active session |
-| `reissue(handle, change)` | An active session under a new id with `change` (`assurance: 'aal2'`, `mfa`, `authenticatedAt`) merged into its facts; data, subject and impersonator kept. Refuses a pending session. A revocation during the move stays in force |
+| `elevate(handle, facts)` | `pending` to `active` at `aal2`, with a new id. Stores `facts.mfaAt`, the time of the verified step. Refuses an active session |
+| `reissue(handle, change)` | An active session under a new id with `change` (`assurance: 'aal2'`, `mfa`, `authenticatedAt`, `mfaAt`) merged into its facts; data, subject and impersonator kept. Refuses a pending session. A revocation during the move stays in force |
 | `set(handle, key, value)` | Writes one data entry. Never changes the subject, the impersonator or the state; the issuer refuses its reserved keys |
 | `revoke(handle)` | Resolves `true` only for the call that ended the session, so of parallel revokes exactly one gets `true` |
 | `revokeAll(subject, { except?, includeImpersonations? })` | Ends every session of an identity and returns the count. `includeImpersonations` also ends sessions where it is the impersonator |

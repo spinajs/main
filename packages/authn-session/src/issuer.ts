@@ -75,6 +75,7 @@ interface StoredFacts {
   assurance: 'aal1' | 'aal2';
   mfa: string[];
   authenticatedAt: number;
+  mfaAt?: number;
   external?: { provider: string; sid?: string };
 }
 
@@ -119,7 +120,7 @@ function externalOf(v: unknown): StoredFacts['external'] {
 
 function toStored(f: AuthnFacts): StoredFacts {
   const external = externalOf(f.external);
-  return { method: f.method, strategy: f.strategy, assurance: f.assurance, mfa: [...f.mfa], authenticatedAt: f.authenticatedAt.getTime(), ...(external ? { external } : {}) };
+  return { method: f.method, strategy: f.strategy, assurance: f.assurance, mfa: [...f.mfa], authenticatedAt: f.authenticatedAt.getTime(), ...(f.mfaAt ? { mfaAt: f.mfaAt.getTime() } : {}), ...(external ? { external } : {}) };
 }
 
 /** ISession.ExternalKey of a row holding these facts. */
@@ -262,6 +263,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
         assurance: 'aal2',
         mfa: facts.mfa ?? stored.mfa,
         authenticatedAt: facts.authenticatedAt ?? new Date(stored.authenticatedAt),
+        ...(facts.mfaAt ? { mfaAt: facts.mfaAt } : {}),
         ...(stored.external ? { external: stored.external } : {}),
       }),
     );
@@ -291,6 +293,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       assurance: change.assurance === 'aal2' ? 'aal2' : stored.assurance,
       mfa: Array.isArray(change.mfa) ? [...change.mfa] : stored.mfa,
       authenticatedAt: change.authenticatedAt instanceof Date ? change.authenticatedAt.getTime() : stored.authenticatedAt,
+      ...(change.mfaAt instanceof Date ? { mfaAt: change.mfaAt.getTime() } : {}),
     } satisfies StoredFacts);
     return this.moveTo(session, data, {});
   }
@@ -380,6 +383,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       assurance: stored.assurance,
       mfa: [...stored.mfa],
       authenticatedAt: new Date(stored.authenticatedAt),
+      ...(typeof stored.mfaAt === 'number' ? { mfaAt: new Date(stored.mfaAt) } : {}),
       ...(session.Impersonator ? { impersonator: ref(session.Impersonator) as PrincipalRef } : {}),
       ...(external ? { external } : {}),
       sessionHandle: sessionHandleOf(session.SessionId),

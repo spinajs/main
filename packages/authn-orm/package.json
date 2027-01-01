@@ -8,10 +8,6 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
     },
-    "./cipher": {
-      "types": "./lib/mfa/cipher.d.ts",
-      "import": "./lib/mfa/cipher.js"
-    },
     "./identity": {
       "types": "./lib/identity.d.ts",
       "import": "./lib/identity.js"
@@ -23,9 +19,6 @@
   },
   "typesVersions": {
     "*": {
-      "cipher": [
-        "lib/mfa/cipher.d.ts"
-      ],
       "identity": [
         "lib/identity.d.ts"
       ],

@@ -34,8 +34,9 @@ import '@spinajs/authn-webauthn/db';
 // config
 authn: {
   strategies: [{ name: 'passkey', service: 'PasskeyStrategy' }],
+  mfa: { steps: [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] },
   webauthn: { rpId: 'example.com', rpName: 'Example', origins: ['https://example.com'] },
 }
 ```
 
-The browser then runs two ceremonies: `POST /user/passkeys/options` and `POST /user/passkeys` to register a passkey from a fresh session, and `POST /auth/passkeys/challenge` and `POST /auth/passkeys/login` to log in with it.
+The MFA step makes the passkeys count as a [second factor](04-second-factor.md) too: after a password login the user confirms with one. The browser then runs two ceremonies: `POST /user/passkeys/options` and `POST /user/passkeys` to register a passkey from a fresh session, and `POST /auth/passkeys/challenge` and `POST /auth/passkeys/login` to log in with it.

@@ -7,6 +7,7 @@ import type { Facet, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-t
 
 import { clearLog, logLines } from '../app.js';
 import { mfaEnrolmentRoutesSuite } from '../suites/mfa-enrolment.js';
+import { ownFactorSuite } from '../suites/own-factor.js';
 import { keyRoutesSuite } from '../suites/keys.js';
 import { tokenRoutesSuite } from '../suites/tokens.js';
 import { tokenEndToEndSuite } from '../suites/token-e2e.js';
@@ -96,6 +97,11 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
   describe('MFA enrolment routes on authn-totp (task 2)', function () {
     this.timeout(60000);
     mfaEnrolmentRoutesSuite();
+  });
+
+  describe('the factor of the login and the second factor', function () {
+    this.timeout(60000);
+    ownFactorSuite();
   });
 
   describe('token routes on authn-token (task 3)', function () {

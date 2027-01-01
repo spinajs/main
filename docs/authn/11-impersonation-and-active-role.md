@@ -17,7 +17,7 @@ The service refuses at the first failed check, in this order. The reason goes to
 | The target is an identity ref, not the actor, and a `user` | `invalid_target`, `self`, `non_user_target` |
 | The session is `aal2`, when `authn.impersonation.requireMfa` | `mfa_required` |
 | The actor may still log in | `unknown_identity`, `deleted`, `banned`, `inactive` |
-| The session is fresh or `reauth` re-authenticates it, when `authn.impersonation.requirePassword` | `not_fresh` |
+| The session is fresh or `reauth` re-authenticates it, with the second factor `authn.freshAuth.requireMfa` asks for, when `authn.impersonation.requirePassword` | `not_fresh` |
 | The target may log in | `target_<status>` |
 | A before hook watches `authn.impersonation.start` | `no_guard` |
 
