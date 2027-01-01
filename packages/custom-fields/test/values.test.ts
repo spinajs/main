@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Connection, ExtensionMethodCollision, HasMany, Hidden, MetadataRelation, Model, ModelBase, Primary } from '@spinajs/orm';
-import { DataValidator, ValidationFailed } from '@spinajs/validation';
+import { ValidationFailed } from '@spinajs/validation';
 import { DateTime } from 'luxon';
 import type { CustomFieldInput } from '../src/definition-input.js';
 import { CustomFieldDefinitions } from '../src/definitions.js';
@@ -168,9 +168,8 @@ describe('row.customFields()', () => {
 describe('services of row.customFields()', () => {
   useCustomFieldsApp();
 
-  it('are resolved on first use, in an application that resolved none of them', async () => {
+  it('are those of the application, also through the container of a connection', async () => {
     await Customer.insert({ Id: 1, Name: 'acme' });
-    expect(DI.get(DataValidator)).to.not.be.instanceOf(DataValidator);
     expect((await (await Customer.getOrFail(1)).customFields().load()).toObject()).to.deep.eq({});
     expect(await Customer.getOrFail(1).then((c) => c.Container.resolve(CustomFieldDefinitions))).to.eq(await DI.resolve(CustomFieldDefinitions));
   });

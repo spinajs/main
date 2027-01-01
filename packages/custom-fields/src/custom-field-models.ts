@@ -1,10 +1,11 @@
 import { Injectable, Singleton } from '@spinajs/di';
 import type { Constructor } from '@spinajs/di';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { DeclaredModels, MetadataModel, RelationType, extractModelDescriptor, isModelClass } from '@spinajs/orm';
 import type { IModelDescriptor, IModelStatic, ModelBase } from '@spinajs/orm';
 import { CUSTOM_FIELDS_PROPERTY, DECLARED_CUSTOM_FIELD_MODELS } from './declaration.js';
 import type { CustomFieldsDeclaration } from './declaration.js';
+import type { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
 
 export type MetadataModelClass = Constructor<MetadataModel<unknown>> & IModelStatic;
 
@@ -43,6 +44,16 @@ export class CustomFieldModels extends DeclaredModels<CustomFieldsDeclaration, C
   public of(model: unknown): CustomFieldsSpec | undefined {
     const declared = this.declared(model);
     return declared === undefined ? undefined : this.index()?.byModel.get(declared.model);
+  }
+
+  /** The spec of `model`, the model of a query that names `field`. */
+  public specFor(model: unknown, field: CustomFieldDefinition): CustomFieldsSpec {
+    const spec = this.of(model);
+    if (spec?.entity !== field.Entity) {
+      const name = isModelStatic(model) ? model.name : 'a query without a model';
+      throw new InvalidArgument(`custom field ${field.Key} belongs to ${field.Entity}, not to ${spec?.entity ?? name}`, field.Key);
+    }
+    return spec;
   }
 
   public byEntity(entity: string): CustomFieldsSpec | undefined {

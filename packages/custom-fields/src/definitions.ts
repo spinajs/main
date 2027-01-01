@@ -1,6 +1,6 @@
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
-import type { ISelectQueryBuilder, MetadataModel } from '@spinajs/orm';
+import type { ISelectQueryBuilder, IWhereBuilder, MetadataModel, WhereFunction } from '@spinajs/orm';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 import { CustomFieldModels } from './custom-field-models.js';
 import type { CustomFieldsSpec, MetadataRows } from './custom-field-models.js';
@@ -8,8 +8,9 @@ import type { CustomFieldChange, CustomFieldChangeOptions, CustomFieldInput } fr
 import { CustomFieldDefinitionSet } from './definition-set.js';
 import type { CustomFieldsMode } from './definition-set.js';
 import { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
-import { CHOICE_VALUE, CUSTOM_FIELD_KEY, CUSTOM_FIELD_TYPES, FIELD_TYPES, storageKey } from './types.js';
-import type { CustomFieldType, ICustomFieldOptions } from './types.js';
+import { OPERATORS, filterByStoredValue } from './query.js';
+import { CHOICE_VALUE, CUSTOM_FIELD_KEY, CUSTOM_FIELD_TYPES, FIELD_TYPES, clientForm, storageKey } from './types.js';
+import type { CustomFieldOperator, CustomFieldType, ICustomFieldOptions } from './types.js';
 
 const MAX_CHOICES = 200;
 
@@ -101,6 +102,48 @@ export class CustomFieldDefinitions {
     const present = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== null || definitions.get(key)?.Required !== false));
     const [valid, errors] = this.Validator.tryValidateRuntimeSchema(schema, present);
     if (!valid) throw new ValidationFailed(`custom fields of ${definitions.entity} are invalid`, errors ?? [], schema);
+  }
+
+  /**
+   * The condition of one field, for `where()`, `orWhere()` and the where groups of a query of the field's model.
+   * `whereCustomField()` adds the same one to a select.
+   *
+   * @param value - as a client sends it, or a Luxon DateTime; `between`, `in`, `in-set` and their negations take a list
+   * @throws InvalidArgument when the type of the field does not take the operator or the value, and from the query when
+   *   it reads another model
+   */
+  public condition(field: CustomFieldDefinition, operator: CustomFieldOperator, value?: unknown): WhereFunction<unknown> {
+    const values = this.operands(field, operator, value);
+    const models = this.Models;
+    return function (this: IWhereBuilder<unknown>): void {
+      filterByStoredValue(this, models.specFor('Model' in this ? this.Model : undefined, field), field, operator, values);
+    };
+  }
+
+  protected operands(field: CustomFieldDefinition, operator: CustomFieldOperator, value: unknown): unknown[] {
+    const refuse = (reason: string) => new InvalidArgument(`custom field ${field.Key} (${field.Type}) ${reason}`, field.Key);
+    if (!FIELD_TYPES[field.Type].operators.includes(operator)) throw refuse(`does not take the operator ${operator}`);
+    const { takes } = OPERATORS[operator];
+    if (takes === 'nothing') return [];
+    if (takes !== 'one' && !(Array.isArray(value) && (takes === 'list' || value.length === 2))) {
+      throw refuse(`takes a list of ${takes === 'pair' ? 'two ' : ''}values for ${operator}`);
+    }
+    return (Array.isArray(value) && takes !== 'one' ? value : [value]).map((v: unknown) => {
+      const compared = this.comparedValue(field, v);
+      if (compared === null) throw refuse(`got a value that it cannot be compared with by ${operator}`);
+      return compared;
+    });
+  }
+
+  /** What a condition binds for `value`; null, which would compile to IS NULL, when it is no value of the field. */
+  protected comparedValue({ Type, Options }: CustomFieldDefinition, value: unknown): unknown {
+    const type = FIELD_TYPES[Type];
+    const form = clientForm(Type, value);
+    return this.accepts(type.operand(Options ?? {}), form) ? type.compared(form) : null;
+  }
+
+  protected accepts(schema: Record<string, unknown>, value: unknown): boolean {
+    return this.Validator.tryValidateRuntimeSchema({ type: 'object', required: ['value'], properties: { value: schema } }, { value })[0];
   }
 
   protected specOf(entity: string): CustomFieldsSpec {
@@ -212,7 +255,6 @@ export class CustomFieldDefinitions {
       throw new InvalidArgument(`custom field ${key}: no ${type} value can match its options`, 'options');
     }
     if (value === undefined || value === null) return;
-    const [valid] = this.Validator.tryValidateRuntimeSchema({ type: 'object', properties: { value: schema } }, { value });
-    if (!valid) throw new InvalidArgument(`custom field ${key}: the default is not a valid ${type} value`, 'default');
+    if (!this.accepts(schema, value)) throw new InvalidArgument(`custom field ${key}: the default is not a valid ${type} value`, 'default');
   }
 }

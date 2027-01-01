@@ -1,3 +1,4 @@
+import { toInstant } from '@spinajs/orm';
 import type { MetadataModel } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
@@ -33,6 +34,8 @@ export interface IFieldType {
   readonly operators: readonly CustomFieldOperator[];
   /** JSON schema of one value as a client sends it. */
   schema(options: ICustomFieldOptions): Record<string, unknown>;
+  /** JSON schema of one value a condition compares with. It knows no limits: `gt 0` is a question also when `min` is 1. */
+  operand(options: ICustomFieldOptions): Record<string, unknown>;
   /** A validated input value as it is assigned to the metadata row. */
   toStored(value: unknown): unknown;
   /** What the metadata row holds, as the application reads it. */
@@ -64,20 +67,28 @@ function schemaOf(type: string, keywords: Record<string, number | string | undef
   return Object.fromEntries(Object.entries({ type, ...keywords }).filter(([, v]) => v !== undefined));
 }
 
+/** A value as a client sends and reads it. An invalid DateTime becomes a text that no date schema takes. */
+export function clientForm(type: CustomFieldType | undefined, value: unknown): unknown {
+  if (!DateTime.isDateTime(value)) return value;
+  return (type === 'date' ? value.toISODate() : value.toUTC().toISO()) ?? value.toString();
+}
+
 function utcDate(value: unknown): string | null {
   return DateTime.isDateTime(value) ? value.toISODate() : DateTime.fromISO(String(value), { zone: 'utc' }).toISODate();
 }
 
-function utcInstant(value: unknown): DateTime {
-  return (DateTime.isDateTime(value) ? value : DateTime.fromISO(String(value))).toUTC();
-}
+const choiceSchema = (options: ICustomFieldOptions): Record<string, unknown> => ({ type: 'string', enum: choiceValues(options) });
+const dateSchema = (): Record<string, unknown> => schemaOf('string', { format: 'date' });
+const datetimeSchema = (): Record<string, unknown> => schemaOf('string', { format: 'date-time' });
+const booleanSchema = (): Record<string, unknown> => schemaOf('boolean');
 
-const TEXT = { stored: 'string', numeric: false, toStored: same, fromStored: same, compared: String } as const;
+const TEXT = { stored: 'string', numeric: false, operand: () => schemaOf('string'), toStored: same, fromStored: same, compared: String } as const;
 const NUMBER = {
   numeric: true,
   sortable: true,
   searchable: false,
   operators: ['eq', 'neq', ...RANGE, 'in', 'nin', ...NULLS],
+  operand: () => schemaOf('number'),
   toStored: same,
   fromStored: Number,
   compared: Number,
@@ -106,7 +117,8 @@ export const FIELD_TYPES: Readonly<Record<CustomFieldType, IFieldType>> = Object
     sortable: true,
     searchable: false,
     operators: ['eq', 'neq', ...NULLS],
-    schema: () => schemaOf('boolean'),
+    schema: booleanSchema,
+    operand: booleanSchema,
     toStored: same,
     fromStored: same,
     compared: (v) => (v ? 'true' : 'false'),
@@ -117,7 +129,8 @@ export const FIELD_TYPES: Readonly<Record<CustomFieldType, IFieldType>> = Object
     sortable: true,
     searchable: false,
     operators: ['eq', 'neq', ...RANGE, ...NULLS],
-    schema: () => schemaOf('string', { format: 'date' }),
+    schema: dateSchema,
+    operand: dateSchema,
     toStored: utcDate,
     fromStored: (v) => DateTime.fromISO(String(v), { zone: 'utc' }),
     compared: utcDate,
@@ -128,17 +141,19 @@ export const FIELD_TYPES: Readonly<Record<CustomFieldType, IFieldType>> = Object
     sortable: true,
     searchable: false,
     operators: ['eq', 'neq', ...RANGE, ...NULLS],
-    schema: () => schemaOf('string', { format: 'date-time' }),
-    toStored: utcInstant,
+    schema: datetimeSchema,
+    operand: datetimeSchema,
+    toStored: (v) => toInstant(v),
     fromStored: same,
-    compared: (v) => utcInstant(v).toISO(),
+    compared: (v) => toInstant(v)?.toISO() ?? null,
   },
   enum: {
     ...TEXT,
     sortable: true,
     searchable: false,
     operators: ['eq', 'neq', 'in', 'nin', ...NULLS],
-    schema: (o) => ({ type: 'string', enum: choiceValues(o) }),
+    schema: choiceSchema,
+    operand: choiceSchema,
   },
   'multi-enum': {
     stored: 'string',
@@ -146,7 +161,8 @@ export const FIELD_TYPES: Readonly<Record<CustomFieldType, IFieldType>> = Object
     sortable: false,
     searchable: false,
     operators: ['in-set', 'nin-set', ...NULLS],
-    schema: (o) => ({ type: 'array', uniqueItems: true, items: { type: 'string', enum: choiceValues(o) } }),
+    schema: (o) => ({ type: 'array', uniqueItems: true, items: choiceSchema(o) }),
+    operand: choiceSchema,
     toStored: (v) => (Array.isArray(v) ? [...new Set(v.map(String))].sort().join(SET_DELIMITER) : v),
     fromStored: (v) => (typeof v === 'string' && v !== '' ? v.split(SET_DELIMITER) : []),
     compared: same,
