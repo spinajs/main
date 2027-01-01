@@ -409,7 +409,7 @@ describe('authn-oidc contracts', () => {
     });
 
     it('OidcConfig, OidcMappedClaims and OidcExternalSubject are exactly the chosen shapes', () => {
-      same<OidcConfig, { readonly providers: Readonly<Record<string, OidcProviderConfig>>; readonly redirects?: { readonly success?: OidcAppPath; readonly failure?: OidcAppPath }; readonly rateLimit?: { readonly begin?: OidcRateLimitSetting; readonly callback?: OidcRateLimitSetting } }>(true);
+      same<OidcConfig, { readonly providers: Readonly<Record<string, OidcProviderConfig>>; readonly redirects?: { readonly success?: OidcAppPath; readonly failure?: OidcAppPath }; readonly rateLimit?: { readonly begin?: OidcRateLimitSetting; readonly callback?: OidcRateLimitSetting; readonly link?: OidcRateLimitSetting; readonly reauth?: OidcRateLimitSetting } }>(true);
       same<OidcMappedClaims, { readonly name?: string; readonly groups?: readonly string[]; readonly raw: Readonly<Record<string, unknown>> }>(true);
       same<OidcExternalSubject, { readonly provider: OidcStrategyName; readonly subject: string; readonly email?: string; readonly emailVerified?: boolean; readonly claims: OidcMappedClaims; readonly sid?: string }>(true);
       const asCore: ExternalSubject = { provider: 'oidc:corp', subject: 's', claims: { raw: {} } } satisfies OidcExternalSubject;
