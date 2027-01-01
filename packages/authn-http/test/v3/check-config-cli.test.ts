@@ -63,7 +63,7 @@ class N8aOptionsStore extends MemorySessionStore {
     super();
   }
 
-  public async checkConfiguration(): Promise<void> {
+  public async resolve(): Promise<void> {
     if (this.Options.service !== N8aOptionsStore.name) throw new Error('another store');
   }
 }

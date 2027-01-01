@@ -10,7 +10,6 @@ import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import type { AuthnConfigSource } from '@spinajs/authn/env';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
 import { SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
@@ -95,10 +94,6 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   @Config('authn.session.touchThresholdSeconds')
   protected TouchThresholdSeconds!: number;
-
-  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
-    await this.Store.checkConfiguration?.(booting);
-  }
 
   public async issue(identity: IdentityRef, facts: AuthnFacts, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> {
     const now = DateTime.now();

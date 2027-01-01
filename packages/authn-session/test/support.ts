@@ -11,6 +11,9 @@ let registered = false;
 
 /** Config for authn-session tests: the schema defaults plus per-test overrides, with a silent logger. */
 export class SessionTestConfiguration extends FrameworkConfiguration {
+  // MemorySessionStore refuses a process that names no env.
+  protected Env = 'test';
+
   // The file sources would load the config of every installed @spinajs package.
   protected loadSources(): void {
     this.Sources = [];
