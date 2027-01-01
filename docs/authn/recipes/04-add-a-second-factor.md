@@ -139,7 +139,7 @@ See [MFA policy and steps](../04-mfa-policy-and-steps.md#the-mfastep-contract) f
 
 ## Pitfalls
 
-- **Enrolment over the `/user/mfa` routes.** Those routes of `@spinajs/authn-http` enrol TOTP only, through `MfaEnrolmentService`. Call `beginEnrolment` and `confirmEnrolment` from your own route, and check fresh authentication with `FreshAuthCheck` first.
+- **Enrolment over the `/user/mfa` routes.** Those routes of `@spinajs/authn-http` enrol TOTP only, through `MfaEnrolmentService`. Call `beginEnrolment` and `confirmEnrolment` from your own route, and check fresh authentication with `FreshAuthCheck` first, for an enrolled user `lacksRecentMfa` too ([Another second factor for an enrolled identity](../09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
 - **A reusable code.** `verify` must accept a code once, or a code read over a shoulder works twice.
 - **Checking a recovery code in `verify`.** `verify` takes step codes only; recovery codes go through `verifyRecovery`.
 - **An entry name that differs from `name`.** The boot fails.

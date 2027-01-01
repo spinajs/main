@@ -32,7 +32,7 @@ A login flow with the step is: password login, `mfa_required` with `['email-code
 
 Enrolment is a mark per identity and step, kept as a confirmed `authn_mfa` row by `DbMfaEnrolmentMarks`. `MfaEnrolments` sees it, so an identity enrolled in `email-code` while `authn.mfa.steps` does not list it is refused at login, like any stored factor.
 
-There are no HTTP routes to enrol, confirm or disable the step yet: the `/user/mfa` routes serve TOTP only. Call `beginEnrolment`, `confirmEnrolment` and `disable` from your own routes or admin tooling, after your own fresh-authentication check.
+There are no HTTP routes to enrol, confirm or disable the step yet: the `/user/mfa` routes serve TOTP only. Call `beginEnrolment`, `confirmEnrolment` and `disable` from your own routes or admin tooling, after your own fresh-authentication check, and for a user enrolled in a step already after `FreshAuthCheck.lacksRecentMfa` ([Another second factor for an enrolled identity](../authn/09-fresh-authentication.md#another-second-factor-for-an-enrolled-identity)).
 
 ## Login: `EmailCodeStrategy`
 

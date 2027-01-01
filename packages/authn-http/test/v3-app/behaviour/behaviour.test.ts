@@ -158,6 +158,42 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       expect((await stepUp(alice.c, signed(await stepUpChallenge(alice.c), alice.key))).status).to.eq(200);
     });
 
+    const options = (c: LaneClient, reauthPassword?: string) => c.send({ method: 'POST', path: '/user/passkeys/options', body: reauthPassword ? { reauthPassword } : {} });
+    const register = (c: LaneClient, ceremony: Ceremony<SoftCreationOptions>, key: SoftAuthenticator) => c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId: ceremony.challengeId, response: key.create(ceremony.options, LANE_RP.origin) } });
+    const remove = (c: LaneClient, key: SoftAuthenticator) => c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` });
+
+    it('the first passkey needs the login alone; another one, and deleting one, a recent second factor the password does not replace', async () => {
+      const login = 'passkey-second@example.test';
+      const { c, key } = await signedIn(login);
+      const other = new SoftAuthenticator({ seed: `${login}-2` });
+      expectRefused(await options(c), 403, 'fresh_mfa_required');
+      expectRefused(await options(c, `Pass-${login}-1`), 403, 'fresh_mfa_required');
+      expectRefused(await remove(c, key), 403, 'fresh_mfa_required');
+
+      expect((await stepUp(c, signed(await stepUpChallenge(c), key))).status).to.eq(200);
+      const ceremony = (await options(c)).body as Ceremony<SoftCreationOptions>;
+      expect((await register(c, ceremony, other)).status).to.eq(200);
+      expect((await remove(c, key)).status).to.eq(200);
+    });
+
+    it('registering asks for the second factor itself, also with options handed out before the first passkey', async () => {
+      const user = { login: 'passkey-register@example.test', password: 'Passkey-Register-1' };
+      await h.seed!.user(user);
+      const c = new LaneClient(h);
+      expect((await c.send(ROUTES.login!(user.login, user.password))).status).to.eq(200);
+      const [first, second] = [(await options(c)).body, (await options(c)).body] as Ceremony<SoftCreationOptions>[];
+      expect((await register(c, first, new SoftAuthenticator({ seed: 'register-1' }))).status).to.eq(200);
+      expectRefused(await register(c, second, new SoftAuthenticator({ seed: 'register-2' })), 403, 'fresh_mfa_required');
+    });
+
+    it('a passkey login with user verification is a recent second factor for another passkey', async () => {
+      const { c, key } = await signedIn('passkey-verified@example.test');
+      await passkeyLogin(c, key, true);
+      expect((await options(c)).status).to.eq(200);
+      await passkeyLogin(c, key, false);
+      expectRefused(await options(c), 403, 'fresh_mfa_required');
+    });
+
     it('without a purpose an active session signs in again, which renews authenticatedAt', async () => {
       const { c, key } = await signedIn('passkey-again@example.test');
       const before = await authnOf(c);

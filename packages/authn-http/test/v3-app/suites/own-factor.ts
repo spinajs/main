@@ -2,11 +2,11 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { MfaEnrolmentMarks } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { FakeClock } from '@spinajs/authn-testing';
+import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
 
 import { ROUTES } from '../behaviour/harness.js';
-import { MFA_STEPS, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
+import { MFA_STEPS, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 
 const STEP = 'email-code';
@@ -89,6 +89,14 @@ export function ownFactorSuite(): void {
       expect((await gated(c)).status).to.eq(200);
     });
 
+    it('of a code login gets new recovery codes only after another factor', async () => {
+      const u = await user('totp', STEP);
+      const { c } = await codeLogin(u);
+      expectRefused(await c.recoveryCodes(), 403, 'fresh_mfa_required');
+      expect((await c.stepUp(await h.mfa!.code(u.ref))).status).to.eq(200);
+      expect((await c.recoveryCodes()).status).to.eq(200);
+    });
+
     it('of a code login steps up with a recovery code', async () => {
       const u = await user('totp', STEP);
       const { c } = await codeLogin(u);
@@ -104,6 +112,29 @@ export function ownFactorSuite(): void {
       await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
       expect((await post(c, '/auth/mfa/step-up', { step: STEP, code: await challenged(c, u.ref) })).status).to.eq(200);
       expect((await gated(c)).status).to.eq(200);
+    });
+
+    it('enrolled in another step since the TOTP enrolment began confirms it after a recent second factor', async () => {
+      const u = await user();
+      const c = new LaneClient(h);
+      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const { provisioning } = (await c.begin()).body as { provisioning: string };
+      await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
+      const stepUp = async () => expect((await c.stepUp(await challenged(c, u.ref), STEP)).status).to.eq(200);
+      const refused = async () => {
+        for (const code of [totpFromProvisioning(provisioning, new Date()), '000000']) expectRefused(await c.confirm(code), 403, 'fresh_mfa_required');
+        expect(laneEvents.filter((e) => e.type === 'mfa.enrol'), 'no code was checked').to.deep.eq([]);
+      };
+
+      await refused();
+      await stepUp();
+      await later(301, async () => {
+        await refused();
+        await stepUp();
+        const confirmed = await c.confirm(totpFromProvisioning(provisioning, new Date()));
+        expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
+        expect((confirmed.body as { recoveryCodes: string[] }).recoveryCodes).to.have.length(10);
+      });
     });
   });
 

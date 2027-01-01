@@ -48,7 +48,7 @@ class PolicySuiteConfiguration extends TestConfiguration {
           { name: 'local', service: 'PolicySuitePasswordStrategy' },
           { name: 'token', service: 'PolicySuiteTokenStrategy' },
         ],
-        mfa: { policy: { service: 'PolicySuiteMfaPolicy' } },
+        mfa: { policy: { service: 'PolicySuiteMfaPolicy' }, steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
         freshAuth: { maxAgeSeconds: 300 },
       },
     };
@@ -563,6 +563,41 @@ describe('3.0 authn policies and route args', function () {
         expect(reauthAttempts(), 'the attempt reached core').to.have.length(1);
         const refused = s.events.ofType('reauth').filter((e) => e.identity?.id === alice.id);
         expect(refused.map((e) => [e.outcome, e.reason])).to.deep.eq([['failure', 'banned']]);
+      });
+    });
+
+    describe('authn.freshAuth.requireMfa', () => {
+      const setRequireMfa = (on: boolean) => s.child.get(Configuration)!.set('authn.freshAuth.requireMfa', on);
+      beforeEach(() => {
+        setRequireMfa(true);
+        s.step.enrol(alice);
+      });
+      afterEach(() => setRequireMfa(false));
+
+      it('an enrolled identity needs a recent second factor: 403 fresh_mfa_required, before any password is verified', async () => {
+        const verified = s.passwordStrategy.verifyCalls.length;
+        expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('403 fresh_mfa_required');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) }, body: { reauthPassword: ALICE_PASSWORD } }))).to.eq('403 fresh_mfa_required');
+        expect(s.passwordStrategy.verifyCalls).to.have.length(verified);
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { mfaAt: secondsAgo(200) } }))).to.eq('pass');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { mfaAt: secondsAgo(200), authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
+      });
+
+      it('the age of the route counts for both', async () => {
+        expect(await run(resolve(FreshAuth, [100]), await requestOf('session', { facts: { mfaAt: secondsAgo(200) } }))).to.eq('403 fresh_mfa_required');
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts: { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(400) } }))).to.eq('pass');
+      });
+
+      it('a route age above the configured one takes the right password of a stale login while the second factor is within it', async () => {
+        const facts = { mfaAt: secondsAgo(400), authenticatedAt: secondsAgo(700) };
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts, body: { reauthPassword: ALICE_PASSWORD } }))).to.eq('pass');
+        expect(await run(resolve(FreshAuth, [600]), await requestOf('session', { facts, body: { reauthPassword: BOB_PASSWORD } }))).to.eq('401 E_AUTH_FAILED');
+      });
+
+      it('an identity enrolled in no step keeps the password rule', async () => {
+        await s.step.disable(alice);
+        expect(await run(resolve(FreshAuth), await requestOf('session'))).to.eq('pass');
+        expect(await run(resolve(FreshAuth), await requestOf('session', { facts: { authenticatedAt: secondsAgo(400) } }))).to.eq('403 fresh_auth_required');
       });
     });
 

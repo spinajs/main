@@ -525,7 +525,7 @@ export class Users extends BaseController {
    * @response 200 User updated successfully; `{ EmailPending }` when the caller's own new email waits for confirmation
    * @response 400 Validation error — invalid field format, a reserved login, an empty role list or an unknown or non-assignable role
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
+   * @response 403 Forbidden — no `users:update` on this user, the caller is not a signed-in user, AuthzAdmin refused the role change (a hook of it: `action_refused` with its `code`), the account guard refused it (own privilege, last active privileged account), no fresh authentication for an e-mail or login change (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), or the credential admin guard refused that change of another account (`forbidden`, `protected_role`, `escalation`)
    * @response 409 Login, or another account's new email, already in use, naming the clashing field in `parameter`
    * @response 404 User not found
    * @response 429 Too many email change requests for this account (Retry-After)
@@ -651,7 +651,7 @@ export class Users extends BaseController {
    * @param user User UUID path parameter
    * @response 200 User deleted
    * @response 401 Unauthorized — no signed-in principal, or a wrong `reauthPassword`
-   * @response 403 Forbidden — no `users:delete` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.delete` hook refused it (`action_refused` with its `code`)
+   * @response 403 Forbidden — no `users:delete` on this user, the caller is not a signed-in user, no fresh authentication (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`), refused by the credential admin guard (`forbidden`, the caller's own account included, `protected_role`, `escalation`), or by the account guard (last privileged account), or a `users.delete` hook refused it (`action_refused` with its `code`)
    * @response 404 User not found
    */
   @Del(':user')

@@ -40,7 +40,7 @@ Refusals answer `{ ok: false }` only, so the answer never tells whether a subjec
 | `wrong_purpose` | `ctx.purpose` is not `'link'` |
 | `impersonating` | The session is an impersonation |
 | `unknown_identity`, `deleted`, `banned`, `inactive` | The holder may not log in |
-| `not_fresh` | The session is stale and `reauth` is missing or fails |
+| `not_fresh` | The session is stale and `reauth` is missing or fails, or `authn.freshAuth.requireMfa` asks for a recent second factor |
 | `invalid_subject` | `external` has no provider or subject |
 | `already_linked`, `linked_elsewhere` | The subject is linked to this identity, or to another |
 | `unknown_link` | `linkId` is not among the holder's links |

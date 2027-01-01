@@ -7,7 +7,7 @@ import { AUTHN_FAILURE_BODY, FreshAuth, authnFailureResponse } from '@spinajs/au
  * authn-http's fresh auth (a recent login, or the caller's password in `reauthPassword`), run in the handler: http runs
  * a route's policies at once, so as a policy it would verify and count a password while `@Access` refuses. The package
  * exports the FreshAuth policy, not its `assertFreshAuth`. Answers the 401 of a failed re-authentication, else null;
- * throws the 403s (`fresh_auth_required`, `session_required`, `impersonating`).
+ * throws the 403s (`fresh_auth_required`, `fresh_mfa_required`, `session_required`, `impersonating`).
  */
 export async function freshAuthRefusal(req: Request, controller: IController): Promise<ReturnType<typeof authnFailureResponse> | null> {
   try {
