@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { AuthnContext, Credentials, KeyOwner, SignedRequest } from '@spinajs/authn/contracts';
 import { FakeClock, contentDigest, generateKeyPair, runStrategyConformance, signHttpRequest } from '@spinajs/authn-testing';
 import type { HttpSigParams, KitKeyPair } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { digestMatches, parseByteSequenceDictionary, parseSignatureInput } from '../src/httpsig/index.js';
 import { signRaw } from '../src/jwk/index.js';
 import { keysOptionsFor } from './support/keys-options.js';
@@ -73,6 +74,8 @@ function resign(req: SignedRequest, kp: KitKeyPair, input: string, components: r
 }
 
 describe('HttpSignatureStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('accepts any label, an alg naming the key, and more components', async () => {
     const w = await world();
     const ed = await w.add();
@@ -221,8 +224,9 @@ runStrategyConformance(
       unknown: async () => w.cred(w.signed(other, other.kid)),
       sameId: async () => w.cred(w.signed(kp, kid)),
       secretsOf: (c) => [String((c as { request?: SignedRequest }).request?.headers.signature)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: HttpSignatureStrategy conformance' },

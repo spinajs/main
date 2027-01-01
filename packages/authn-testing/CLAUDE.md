@@ -31,7 +31,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
   import of their types would close a cycle. Change both sides together.
 - **The fixtures in `fixtures/c8` are bytes from another repository.** Their SHA-256 is in `C8_SOURCE` and in
   `SOURCE.md`, and `.gitattributes` keeps the line ends. Replace the files, both hashes and the commit at once.
-- **Importing the package registers no authn service in DI.** Import `@spinajs/authn` through its subpaths
+- **Importing the root entry registers no authn service in DI.** What boots the real service belongs in `src/core.ts`,
+  the entry `/core`, and nothing that the root entry reaches may import it. Import `@spinajs/authn` through its subpaths
   (`/contracts`, `/audit`, `/hooks`): its root entry registers the real service, throttle and policy.
 
 ## Where a change reaches further
@@ -55,7 +56,7 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 
 They break the rules of the root guide and its skills. Do not copy or extend them: `FakeAuthnService`,
 `EnrolledMfaPolicy`, the own backoff of `FakeBackoffThrottle` (copies of classes that run in
-memory; the kit has no replacement yet, so use them but add nothing to them); `kitHooks()` (use
+memory; use `createTestAuthn` of `/core` in a new test and add nothing to them); `kitHooks()` (use
 `docs/hooks/recipes/04-test-hooks.md`); the copies of `matches` in `harness/hooks.ts` and `fakes/flow-hooks.ts`;
 `KIT_NOT_REFUSABLE`, `DEFAULT_THROTTLE`; the local `keyOf` and `samePair` (`principalKey` and `sameRef` of
 `@spinajs/authn/contracts`); `skips` in `conformance/run.ts`, `activeClock` in `runner.ts`; the cast in `routes()`;

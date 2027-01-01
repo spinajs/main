@@ -11,6 +11,7 @@ import authnKeysConfig from '../src/config/authn-keys.js';
 import { keysParts } from './harness.js';
 import type { KeysParts } from './harness.js';
 import { renderTemplate } from '@spinajs/log';
+import { disposeTestApps } from '@spinajs/testing';
 
 const text = (first: unknown, template?: string): string => (typeof first === 'string' ? first : renderTemplate(template ?? '', first as Record<string, unknown>));
 
@@ -25,6 +26,8 @@ function command<T extends AddKey | ListKeys | RevokeKey>(Type: new () => T, p: 
 }
 
 describe('authn:key-add, authn:key-list, authn:key-revoke', () => {
+  afterEach(disposeTestApps);
+
   let dir: string;
   before(() => {
     dir = mkdtempSync(join(tmpdir(), 'authn-keys-cli-'));

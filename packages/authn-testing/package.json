@@ -8,7 +8,18 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
     },
+    "./core": {
+      "types": "./lib/core.d.ts",
+      "import": "./lib/core.js"
+    },
     "./fixtures/c8/*": "./fixtures/c8/*"
+  },
+  "typesVersions": {
+    "*": {
+      "core": [
+        "lib/core.d.ts"
+      ]
+    }
   },
   "type": "module",
   "private": false,
@@ -49,9 +60,12 @@
   "homepage": "https://github.com/spinajs/main#readme",
   "dependencies": {
     "@spinajs/authn": "3.0.23",
+    "@spinajs/authn-session": "3.0.23",
     "@spinajs/configuration-common": "3.0.23",
+    "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/hooks": "3.0.23",
+    "@spinajs/testing": "3.0.23",
     "@spinajs/util": "3.0.23",
     "@sinonjs/fake-timers": "^10.3.0"
   },

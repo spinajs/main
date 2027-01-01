@@ -15,6 +15,15 @@
       "path": "../authn/tsconfig.json"
     },
     {
+      "path": "../authn-session/tsconfig.json"
+    },
+    {
+      "path": "../di/tsconfig.json"
+    },
+    {
+      "path": "../testing/tsconfig.json"
+    },
+    {
       "path": "../configuration-common/tsconfig.json"
     },
     {

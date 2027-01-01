@@ -4,6 +4,7 @@ import { sign } from 'node:crypto';
 import type { AuthnContext, Credentials, KeyAlgorithm, KeyChallenge, KeyOwner } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { challengeSigningInput, signChallenge } from '../src/challenge/index.js';
 import { keysOptionsFor } from './support/keys-options.js';
 import { KeyChallengeStrategy } from '../src/strategies/index.js';
@@ -33,6 +34,8 @@ async function world(clock = new FakeClock()) {
 }
 
 describe('KeyChallengeStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('signs spinajs-key-login:<nonce> and logs in once, for Ed25519 and P-256 keys', async () => {
     const w = await world();
     for (const alg of ['EdDSA', 'ES256'] as const) {
@@ -143,8 +146,9 @@ runStrategyConformance(
       invalid: async () => w.login(kid, await w.challenge(kid), other),
       unknown: async () => w.login(other.kid, await w.challenge(other.kid), other),
       secretsOf: (c) => [String((c as { signature?: unknown }).signature), String((c as { challengeId?: unknown }).challengeId)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: KeyChallengeStrategy conformance' },

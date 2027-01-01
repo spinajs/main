@@ -263,11 +263,6 @@
       "count": 1
     }
   },
-  "packages/authn-keys/test/k5-throttle.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "packages/authn-local/src/cli/SetUserPassword.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

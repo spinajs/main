@@ -5,6 +5,7 @@ import type { AuthnContext, Credentials, KeyAlgorithm, KeyOwner, KeyRegistry } f
 import { FakeClock, generateKeyPair, runStrategyConformance, signCompactJws } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
+import { disposeTestApps } from '@spinajs/testing';
 import { keysOptionsFor } from './support/keys-options.js';
 import { JwsAssertionStrategy, assertionIssuer } from '../src/strategies/index.js';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
@@ -31,6 +32,8 @@ async function world(clock = new FakeClock()) {
 }
 
 describe('JwsAssertionStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('accepts an assertion of a registered key: identity = owner, method jws, ceiling = scope', async () => {
     const w = await world();
     const { kp, kid } = await w.add(generateKeyPair('ES256'), { scope: { roles: ['runner'] } });
@@ -232,8 +235,9 @@ runStrategyConformance(
       unknown: async () => w.assertion(other, other.kid),
       sameId: async () => w.assertion(kp, kid),
       secretsOf: (c) => [String((c as { jws?: unknown }).jws)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: JwsAssertionStrategy conformance' },

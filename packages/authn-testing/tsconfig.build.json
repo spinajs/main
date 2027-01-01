@@ -15,6 +15,15 @@
       "path": "../authn/tsconfig.build.json"
     },
     {
+      "path": "../authn-session/tsconfig.build.json"
+    },
+    {
+      "path": "../di/tsconfig.build.json"
+    },
+    {
+      "path": "../testing/tsconfig.build.json"
+    },
+    {
       "path": "../configuration-common/tsconfig.build.json"
     },
     {

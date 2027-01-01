@@ -82,10 +82,12 @@ pending (or fail when claimed).
 { title })` checks one `AuthenticationStrategy`; pass a `title`, the default
 names no strategy. `runIdentityStoreConformance` covers `IdentityStore`.
 
-### Fakes for the `service` port
+### The `service` port
 
-Lanes that do not own `AuthnService` (N3, N6, N7, N10) build the `service`
-port from kit fakes until N1 lands: `FakeAuthnService` (the login, MFA and
+Take the `service` port from `createTestAuthn` of
+`@spinajs/authn-testing/core`: the real service over your strategies, with
+sessions and throttle in memory. Some harnesses still build it from kit
+fakes: `FakeAuthnService` (the login, MFA and
 re-authentication flow over the contracts) with `FakeBackoffThrottle`,
 `MemorySessionIssuer`, `FakeIdentityStore`, `MemoryLinkStore`,
 `EnrolledMfaPolicy`, `RecordingEventListener`, `RecordingPrincipalFactory` and
@@ -158,7 +160,7 @@ Per lane, today:
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |
 | N5 | A10/step, A10/totp | none |
 | N6 | A14/token, A15/token, A16/jwt (service from the fakes above), strategy conformance | two `bearer` strategies; JWT JIT switch |
-| N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from the fakes above), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
+| N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
 | N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26, A31 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
 | N10 | A02/external (service from the fakes above), A19/oidc, A27 | none |

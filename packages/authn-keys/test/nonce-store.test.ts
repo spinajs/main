@@ -9,6 +9,7 @@ import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { DbNonceStore } from '@spinajs/authn-orm';
 import { FakeClock, generateKeyPair, signCompactJws, signHttpRequest } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { StrictJwsVerifier } from '../src/jws/index.js';
 import { HttpSignatureStrategy, JwsAssertionStrategy, assertionIssuer, nonceKey } from '../src/index.js';
 import { keysOptionsFor } from './support/keys-options.js';
@@ -52,6 +53,8 @@ async function withNonceStore<T>(store: Class<NonceStore> | null, registry: KeyR
 }
 
 describe('key strategies resolve the core NonceStore', () => {
+  afterEach(disposeTestApps);
+
   describe('without a registered NonceStore', () => {
     it('JwsAssertionStrategy refuses to boot and names @spinajs/authn-orm', async () => {
       const p = await keysParts({}, 'memory');
@@ -117,10 +120,11 @@ describe('key strategies resolve the core NonceStore', () => {
 
   it('the strategy resolved from DI uses the registered NonceStore', async () => {
     const clock = new FakeClock();
+    // The DI-built strategy reads @Config('authn.keys') from the root Configuration; bootSqlite registers and resolves it.
+    // Before the app: disposing the app drops what the root container resolved since the app was created.
+    await bootSqlite();
     const p = await keysParts({}, 'memory');
     const { kp, kid, ctx, nowS } = await registered(p, clock);
-    // The DI-built strategy reads @Config('authn.keys') from the root Configuration; bootSqlite registers and resolves it.
-    await bootSqlite();
     await withNonceStore(MemoryNonceStore, p.registry, async () => {
       const strategy = await DI.resolve(HttpSignatureStrategy);
       assert.ok((strategy as unknown as { nonces: NonceStore }).nonces instanceof MemoryNonceStore);

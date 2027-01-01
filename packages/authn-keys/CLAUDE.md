@@ -6,8 +6,9 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 ## Test
 
 - The command of the root `CLAUDE.md` works as it is. No server is needed: the database is in-memory sqlite.
-- `keysParts()` (`test/harness.ts`) builds the registry, the strategies and a fake core over one store. `bootSqlite()`
-  (`test/db.ts`) registers its configuration in the root container once per run: call `clearKeys()` before each test.
+- `keysParts()` (`test/harness.ts`) boots the real login service with the registry and the strategies over one store;
+  the file that calls it runs `disposeTestApps` after each test. `bootSqlite()` (`test/db.ts`) registers its
+  configuration in the root container once per run: call it before `keysParts()`, and `clearKeys()` before each test.
 - Classes built with `new` and a deps object skip injection and configuration: add a test that resolves from DI too.
 - `late-schema`, `cli-orm-boot` and `signer-entry` start processes over the built `lib/`: build this package first.
 

@@ -21,6 +21,7 @@ Take the smallest boot that reaches the code:
 | A request without a network | `http.port` `0`, start `HttpServer`, `fetch` its address on `127.0.0.1` | `recipes/10-test-the-app.md` |
 | Replies checked against their types | `contractTesting: true` | `testing/02-contract-tests.md` |
 | A boot from a manifest | `testManifest()`, `withManifest()` | `testing/03-manifests.md` |
+| A whole login, a strategy or an MFA step | `createTestAuthn` of `@spinajs/authn-testing/core` | `authn-testing/09-test-login-service.md` |
 | A signed-in user, a permission | `@spinajs/authn-testing`, `testHost` of `@spinajs/authz-testing` | `authn-testing/README.md`, `authz-testing/README.md` |
 | Jobs without a broker | `MemoryQueueClient` of `@spinajs/queue/testing` | `queue/recipes/08-test-without-a-broker.md` |
 | A store on DynamoDB, without AWS | `FakeDynamo` of `@spinajs/dynamodb/testing` | `dynamodb/README.md` |

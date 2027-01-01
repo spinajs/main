@@ -1,14 +1,10 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Credentials, KeyOwner } from '@spinajs/authn/contracts';
-import { MemoryAuthnThrottle } from '@spinajs/authn';
-import { FakeClock, FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
+import { FakeClock, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
 import type { ConfigOverrides, KitKeyPair } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { assertionIssuer } from '../src/strategies/index.js';
 import { KIT_AUDIENCE, keysParts } from './harness.js';
 
@@ -18,46 +14,9 @@ const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'runner-k5' }
 const ADMIN = { type: 'user', id: 'admin' };
 const IP = '192.0.2.10';
 
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = { [name]: () => value }[name];
-  child.register(factory).as(base);
-}
-
-function configurationOf(values: Record<string, unknown>): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class K5KeysConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      this.Env = 'test';
-    }
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
-
 async function world(config: ConfigOverrides = {}) {
   const clock = new FakeClock();
-  const p = await keysParts({}, 'memory');
-  const throttle = new MemoryAuthnThrottle(throttleParams(config) as ConstructorParameters<typeof MemoryAuthnThrottle>[0]);
-  const listed = [
-    { name: p.strategies[0].name, service: 'K5Assertion', instance: p.strategies[0] },
-    { name: p.strategies[1].name, service: 'K5HttpSig', instance: p.strategies[1] },
-  ];
-  const child = DI.RootContainer.child();
-  child.register(configurationOf({ authn: { strategies: listed.map(({ name, service }) => ({ name, service })), throttle: { service: 'MemoryAuthnThrottle' }, audit: {} } })).as(Configuration);
-  // AuthnService's dependencies resolve together, and StrategyRegistry reads @Config in its resolve: the Configuration must be resolved first.
-  await child.resolve(Configuration);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
-  bind(child, IdentityStore, 'K5IdentityStore', new FakeIdentityStore());
-  bind(child, PrincipalFactory, 'K5PrincipalFactory', new RecordingPrincipalFactory());
-  bind(child, SessionIssuer, 'K5SessionIssuer', new MemorySessionIssuer());
-  bind(child, AuthnEventListener, 'K5Events', new RecordingEventListener());
-  for (const s of listed) bind(child, AuthenticationStrategy, s.service, s.instance);
-  const service = (await child.resolve(AuthnService)) as AuthnService;
+  const p = await keysParts(config, 'memory');
 
   const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx({ purpose: 'request', ip: IP, ...over });
   const add = async (kp: KitKeyPair = generateKeyPair('EdDSA')) => {
@@ -74,8 +33,8 @@ async function world(config: ConfigOverrides = {}) {
     kind: 'http-signature',
     request: signHttpRequest({ method: 'GET', targetUri: 'https://api.kit.test/v1/items' }, kp, kid, { created: nowS(), expires: nowS() + 300, nonce: randomUUID() }),
   });
-  const auth = (c: Credentials, over: Partial<AuthnContext> = {}) => service.authenticate(c, ctx(over));
-  return { clock, throttle, service, add, assertion, signed, auth, dispose: () => child.dispose() };
+  const auth = (c: Credentials, over: Partial<AuthnContext> = {}) => p.service.authenticate(c, ctx(over));
+  return { clock, add, assertion, signed, auth };
 }
 
 const statuses = (rs: readonly AuthenticationResult[]): Record<string, number> => {
@@ -90,19 +49,16 @@ const statuses = (rs: readonly AuthenticationResult[]): Record<string, number> =
 describe('authn-keys per-request throttling (K5, K6, DefaultAuthnService)', function () {
   this.timeout(30_000);
 
-  let w: Awaited<ReturnType<typeof world>> | undefined;
+  let w: Awaited<ReturnType<typeof world>>;
 
-  afterEach(async () => {
-    await w?.dispose();
-    w = undefined;
-  });
+  afterEach(disposeTestApps);
 
   it('lets 30 parallel valid assertions and 30 parallel valid signed requests of one key through', async () => {
     w = await world();
     const { kp, kid } = await w.add();
-    const assertions = await Promise.all(Array.from({ length: 30 }, () => w!.auth(w!.assertion(kp, kid))));
+    const assertions = await Promise.all(Array.from({ length: 30 }, () => w.auth(w.assertion(kp, kid))));
     assert.deepStrictEqual(statuses(assertions), { success: 30 });
-    const requests = await Promise.all(Array.from({ length: 30 }, () => w!.auth(w!.signed(kp, kid))));
+    const requests = await Promise.all(Array.from({ length: 30 }, () => w.auth(w.signed(kp, kid))));
     assert.deepStrictEqual(statuses(requests), { success: 30 });
   });
 
