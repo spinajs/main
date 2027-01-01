@@ -3,7 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { KeyedBackoff, MemoryThrottleStore } from '@spinajs/throttle';
-import type { KeyedBackoffOptions } from '@spinajs/throttle';
+import type { KeyedBackoffOptions, ThrottleOptions } from '@spinajs/throttle';
 import { deepFreeze } from '@spinajs/util';
 
 import { AuthnThrottle, backoffDelayMs } from '../contracts/throttle.js';
@@ -12,7 +12,6 @@ import { checkThrottleMaxRows, checkThrottleParams } from '../service/boot/env.j
 import { DEFAULT_THROTTLE_MAX_ROWS } from './params.js';
 import type { ThrottleConfig } from './params.js';
 import { StoreAuthnThrottle } from './store-throttle.js';
-import type { AuthnThrottleStore } from './store-throttle.js';
 
 export interface MemoryThrottleOptions {
   /** Overrides `authn.throttle.maxRows`. */
@@ -38,7 +37,7 @@ class FlowTables extends MemoryThrottleStore {
 /**
  * Backoff per key, never a lock (A05, A06, H31), for a single app instance. `attempt` checks every gating key and
  * claims the slot with no `await` in between, so parallel attempts are atomic. Rows are keyed by an HMAC of
- * `flow|kind|value` under a random secret of the store (D7).
+ * `flow|kind|value` under a random secret of the store.
  *
  * Capacity: each flow has its own table of at most `maxRows` rows (schema default 1,000,000; a fresh login
  * attempt adds 3, 4 with `global`), so traffic in one flow never evicts another flow's rows. Each attempt sweeps a
@@ -88,7 +87,7 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
     return this.loaded;
   }
 
-  protected async store(): Promise<AuthnThrottleStore> {
+  protected async store(): Promise<ThrottleOptions['store']> {
     return this.tables;
   }
 

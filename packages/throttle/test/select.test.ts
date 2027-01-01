@@ -42,6 +42,11 @@ describe('throttle.service', () => {
     expect(await failure(chosen({}, RedisThrottleStore, MongoThrottleStore))).to.contain('throttle.service').and.contain('"RedisThrottleStore"').and.contain('"MongoThrottleStore"');
   });
 
+  it('unset with a store registered by a factory without a name stops the start', async () => {
+    const app = await createTestApp({ scope: 'child', bootstrap: false, register: (c) => void c.register(() => new RedisThrottleStore()).as(ThrottleStore) });
+    expect(await failure(app.container.resolve(Limiter) as Promise<unknown>)).to.contain('throttle.service').and.contain('without a name');
+  });
+
   it('set: that store; a name nobody registered stops the start', async () => {
     expect(await chosen({ service: 'MemoryThrottleStore' }, RedisThrottleStore)).to.equal('MemoryThrottleStore');
     expect(await failure(chosen({ service: 'RedisStore' }))).to.contain('throttle.service "RedisStore"').and.contain('"MemoryThrottleStore"');
