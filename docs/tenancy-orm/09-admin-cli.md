@@ -71,6 +71,10 @@ With `@spinajs/tenancy/fs` among the bridges, the same file imports the package 
 such as `@spinajs/fs-s3`, also when no tenant uses that provider. Otherwise `tenant:delete` stops at the files with
 `Type fsS3 not registered`, and the tenant stays `deleting`. Add the import and run the same command again to finish.
 
+With `@spinajs/tenancy/sessions`, it also imports the package of the session store, such as
+`@spinajs/session-provider-db`. Otherwise the deletion stops at the sessions with
+`Type SessionIssuer is not registered`.
+
 With a manifest (`system.manifest.mode` `prefer` or `require`) the CLI imports the files the manifest lists. The
 build lists a file of `system.dirs.cli` that holds no command as a scan file, so the CLI imports it, **if the manifest
 was built after the file was added**. Build the manifest again whenever you add or change this file. With a manifest

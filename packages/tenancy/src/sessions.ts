@@ -22,7 +22,8 @@ export class TenantSessionsPart extends TenantDataPart {
 
   public override async sweep(context: TenantDataPartContext): Promise<number> {
     assertDeletingTenant(context, 'the sessions');
-    const issuer = await DI.resolve(SessionIssuer);
+    // checked: without a session package, DI would build the abstract class
+    const issuer = await DI.resolve(SessionIssuer, true);
     return issuer.revokeTenant(context.tenant.id);
   }
 }
