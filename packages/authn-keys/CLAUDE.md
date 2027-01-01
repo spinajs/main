@@ -50,8 +50,9 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   accepted before the deploy is accepted once more. `key-challenge:<rid>` must fit 32 characters in `authn_secret`.
 - **`KeyRegistry` and the JWS types are declared in `authn/src/contracts`.** `authn-testing` copies the shape of
   `KeyStore` as `KeyStorePort` and holds the behaviour cases A17, A18 and A38.
-- **`authn-http` repeats rules of this package:** the audience fallback (`keys/gate.ts`), and the `typ` that marks an
-  assertion (`extractors/bearer.ts`). For that reader `assertion.typ` is in the schema of `authn`, not in this one.
+- **`authn-http` repeats rules of this package:** the audience fallback (`@MountWhen` of
+  `AuthnKeysController.ts`), and the `typ` that marks an assertion (`extractors/bearer.ts`). For that reader
+  `assertion.typ` is in the schema of `authn`, not in this one.
 - **`proofHolds` in `registry.ts` and `KeyChallengeStrategy.verify` check the answer to a challenge.** Change both.
 - **A new per-request credential kind goes into both `KEY_KINDS`**: `authn/src/service/default-authn-service.ts`, or its
   audit events are called `token.use`, and `authn-http/src/resolvers/credential.ts`, or no request is signed in with it.

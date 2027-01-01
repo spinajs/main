@@ -23,8 +23,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **Anonymous route with a body: `@AuthnRateLimit`, `@BotCheck`, `@IpThrottle`, `@OnInvalidInput`, in this order.** The
   IP gate then runs before the paid check and counts refused bodies. Tests: `rate-limit-routes`, `ip-throttle-gate`.
   The passkey challenge counts in its handler instead, because only a login challenge counts there.
-- **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to a gate.** http runs all
-  policies at once: a switched-off group would still cost an attempt.
+- **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to another one.** http
+  runs all policies at once: a caller that `RouteOn` or `NoTokenAuthPolicy` refuses would still cost an attempt.
 - **A route that gives out or removes a second factor calls `assertRequiredMfa` before the password check**, whatever
   `requireMfa` says. 403 `fresh_mfa_required` means step up and retry. `/user/mfa/disable` takes a code instead.
 - **`AuthnSession` and `client.session` may be pending (before MFA).** Only `principal.authenticated` means signed in.
@@ -34,8 +34,10 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **A body without raw bytes gives the signature check random bytes** (`bodyOf` in `middleware/authn.ts`): it never
   verifies as "no body".
 - **Session ids and cookie values reach a log only through `logHash`**: the plain sha256 of an id is its storage key.
-- **A gate is the first `@Policy` of the controller and extends `GroupGate`**, so `SwitchedOffGroups` can answer the 404
-  of an unknown path. `route-groups-boot.test.ts` pins this and the next rule.
+- **A controller that needs a service says so with `@MountWhen`** and a condition of `src/route-groups.ts`. A condition
+  asks `hasRegistered` before it resolves, or a missing service stops the start. Only what can change while the app runs,
+  or differs per route, uses the policy `RouteOn`, first in the only group of its scope. A route left without a policy
+  carries `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
 - **New code takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot of
   an app that does not have them. Today's controllers still call `this.Container.resolve(X)` per call.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp

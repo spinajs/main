@@ -1,4 +1,4 @@
-import { AuthenticationFailed, Forbidden, ResourceNotFound } from '@spinajs/exceptions';
+import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { withProblemFields } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 
@@ -15,11 +15,6 @@ export function unauthenticated(message: string): AuthenticationFailed {
 /** 403: an authenticated caller (or a pending session) that the policy refuses; `code` is stable for clients. */
 export function refused(code: string, message: string): Forbidden {
   return withProblemFields(new Forbidden(message), { error: code });
-}
-
-/** 404 with a stable code. */
-export function notFound(code: string, message: string): ResourceNotFound {
-  return withProblemFields(new ResourceNotFound(message), { error: code });
 }
 
 /** 401 with the A02 body. Never carries retry information (N3: no Retry-After on a throttled re-authentication). */

@@ -1,18 +1,12 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
-import { Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { KeyRegistry } from '@spinajs/authn/contracts';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
-import { KeyRoutesOn } from '../../../src/keys/gate.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { clearLog, logLines, rebuildServer } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, laneEvents, laneKeysConfig, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
@@ -38,43 +32,6 @@ const asChallenge = (w: WireChallenge): KeyChallenge => ({ id: w.id, nonce: w.no
 
 /** A proof that is well formed but names no challenge. */
 const FAKE_PROOF = { challengeId: 'x', signature: 'y' };
-
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-keys. */
-export function keyGateSuite(): void {
-  it('the gate asks the container it resolves from: a KeyRegistry and an audience in its configuration open it', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    const gate = new KeyRoutesOn();
-    expect(gate.isEnabled(route, ctrl)).to.eq(true);
-    const answer = async (container: IContainer): Promise<'open' | 'not_found'> => {
-      (gate as unknown as { Container: unknown }).Container = container;
-      bindConfigurationContainer(gate, container);
-      try {
-        await gate.execute(req, route, ctrl);
-        return 'open';
-      } catch (e) {
-        expect((e as object).constructor.name).to.eq('ResourceNotFound');
-        expect((e as { error?: unknown }).error).to.eq('not_found');
-        return 'not_found';
-      }
-    };
-    /** A container with a KeyRegistry and a configuration that holds `values` (config path → value) only. */
-    const withConfig = (values: Record<string, unknown>): IContainer => {
-      const c = new Container().child();
-      c.register({ StubKeyRegistry: () => ({}) }.StubKeyRegistry).as(KeyRegistry);
-      c.register({ StubConfiguration: () => ({ get: (path: string) => values[path] }) }.StubConfiguration).as(Configuration);
-      return c;
-    };
-    const CHALLENGE = 'authn.keys.challenge.audience';
-    const ASSERTION = 'authn.keys.assertion.audience';
-    expect(await answer(new Container()), 'no KeyRegistry').to.eq('not_found');
-    expect(await answer(withConfig({})), 'no audience').to.eq('not_found');
-    expect(await answer(withConfig({ [CHALLENGE]: '', [ASSERTION]: '' })), 'empty audiences').to.eq('not_found');
-    expect(await answer(withConfig({ [ASSERTION]: KEYS_AUDIENCE })), 'assertion.audience').to.eq('open');
-    expect(await answer(withConfig({ [CHALLENGE]: KEYS_AUDIENCE })), 'challenge.audience').to.eq('open');
-  });
-}
 
 let users = 0;
 
@@ -629,6 +586,7 @@ export function keyRoutesSuite(): void {
       const u = await user();
       const { kid } = await mintKey(u.ref);
       laneKeysConfig({ 'assertion.audience': null });
+      await rebuildServer();
       const session = await login(u);
       for (const c of [session, new LaneClient(h)]) for (const res of await all(c, kid)) expectNoRoute(res);
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
@@ -637,6 +595,7 @@ export function keyRoutesSuite(): void {
     it('authn.keys.challenge.audience alone turns them on', async () => {
       const u = await user();
       laneKeysConfig({ 'assertion.audience': null, 'challenge.audience': KEYS_AUDIENCE });
+      await rebuildServer();
       const res = await list(await login(u));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
     });
