@@ -87,22 +87,38 @@ GET /orders/summary?aggregate={"groupBy":["Status"],"measures":[{"name":"total",
 → [{ "Status": "paid", "total": 750, "orders": 2 }, { "Status": "open", "total": 200, "orders": 3 }]
 ```
 
+## Totals next to a list
+
+`readAggregates(model, { filter?, search?, aggregate }, options?)` runs the steps above over the rows that `readList` counts for the same request. Give the totals a route of their own, with the arguments of the list route: the client asks for them when the filter changes, not on every page.
+
+```ts
+@Get()
+public async list(@Filter(Order) filter: IFilterRequest, @Query() pagination: PaginationDTO) {
+  const page = await readList(Order, { filter, pagination });
+  return new Ok(page.rows, { Headers: [{ Name: 'X-Total-Count', Value: `${page.total}` }] });
+}
+
+@Get('totals')
+public async totals(@Filter(Order) filter: IFilterRequest, @Aggregate(Order) aggregate: IAggregateRequest) {
+  return new Ok(await readAggregates(Order, { filter, aggregate }));
+}
+```
+
 ## Limits
 
 - No relation paths: `Customer.Name` can be neither grouped nor measured.
 - No date buckets (by day, month) and no `HAVING` on a measure.
-- `readList` answers the aggregates of the same filter next to a page of rows; see [Lists and includes](12-lists-and-includes.md).
 
 ## Semantics
 
 - `count` without a column counts rows. `count` with a column counts the rows where that column is not null; an empty string counts.
 - `groupBy` keeps null and the empty string apart: they are two groups, answered as `null` and `""`.
 - Where a null group sorts is the database's: SQLite puts it first in ascending order, PostgreSQL last.
-- Under `readList`'s `columns` option, only the answered columns can be grouped or measured; see [Lists and includes](12-lists-and-includes.md#scope-projection-and-cancellation).
+- Under the `columns` option of `readAggregates`, only the answered columns can be grouped or measured; see [Lists and includes](12-lists-and-includes.md#scope-projection-and-cancellation).
 - A model with no `@Groupable` and no `@Aggregatable` column answers only a count of rows: a request that groups or counts by a column is refused with `400`.
 
 ## Related
 
 - [Filtering](03-filtering.md): the filter an aggregate is computed over.
-- [Lists and includes](12-lists-and-includes.md): a page of rows, its total and its aggregates in one answer.
+- [Lists and includes](12-lists-and-includes.md): a page of rows and its total, and the `scope` and `columns` options.
 - [Model statics and builder extension](10-model-statics-and-builder-extension.md): `aggregateColumns()`, `aggregateSchema()` and `SelectQueryBuilder.prototype.aggregate`.

@@ -33,6 +33,7 @@ A filter column can carry its own SQL: `IColumnFilter.query` receives the client
 | --- | --- | --- | --- | --- |
 | Per-column SQL | `IColumnFilter.query`, a plain function, no DI | built-in operator map in `builders.ts` | any function returning a `WhereFunction` | Pass it to `@Filterable()` or put it in an `IColumnFilter` list. |
 | Column set | `IModelDescriptor.FilterableColumns` (from `@Filterable`), or an `IColumnFilter[]` you pass | the model's `filterColumns()` | inline lists | Pass the list to `@Filter(list)` and `.filter(filters, op, list)`. |
+| Columns another package adds | `ListColumnSource`, all registrations, singletons | none | any class that extends it | `@Injectable(ListColumnSource)`; see [Columns added by other packages](#columns-added-by-other-packages). |
 
 ### IColumnFilter.query: search two name columns as one
 
@@ -68,6 +69,74 @@ export class Person extends ModelBase<Person> {
   public FullName: string;
 }
 ```
+
+### Columns added by other packages
+
+A package can add filter columns, sort columns and a search condition to the lists of a model it does not own, with names and types known only at run time. It can also add keys to the rows. It registers a `ListColumnSource`. `readList`, `readAggregates` and `@Filter(Model)` ask every registered source about the model on each request.
+
+```ts sample
+import { Injectable } from '@spinajs/di';
+import { InvalidArgument } from '@spinajs/exceptions';
+import { LikeLiteral, ModelBase, Wrapper } from '@spinajs/orm';
+import { IListColumns, ListColumnSource } from '@spinajs/orm-http';
+
+@Injectable(ListColumnSource)
+export class CityColumns extends ListColumnSource {
+  public async columns(model: typeof ModelBase): Promise<IListColumns | undefined> {
+    if (model.getModelDescriptor().TableName !== 'customers') {
+      return undefined; // no columns for this model
+    }
+
+    return {
+      filters: [
+        {
+          column: 'address.city',
+          operators: ['eq'],
+          query: (_operator, value: unknown) => {
+            // Nothing has checked the value yet.
+            if (typeof value !== 'string' || value === '') {
+              throw new InvalidArgument('The city filter needs a name', 'address.city');
+            }
+            return function () {
+              this.whereExist('Address', function () {
+                this.where('City', value);
+              });
+            };
+          },
+        },
+      ],
+      search: (text) => function () {
+        this.whereExist('Address', function () {
+          this.where(Wrapper.Lower('City'), 'like', LikeLiteral.contains(text.toLowerCase()));
+        });
+      },
+    };
+  }
+}
+```
+
+| `IListColumns` | Meaning |
+| --- | --- |
+| `filters` | `IColumnFilter[]`, allowed next to the model's `@Filterable()` columns. Their `value` schema has no effect. |
+| `sorts` | Optional. `IListSortColumn[]`: `{ column, apply(query, order) }`. A list request may name `column` in `sorting.by`; `apply` adds the `ORDER BY` at that place. A join it adds must match at most one row, or the page repeats rows that `total` counts once. |
+| `search(text)` | Optional. The condition for the trimmed `search` text of a list, ORed with the model's `@Searchable()` columns. |
+| `expandRows(rows)` | Optional. Called once with the dehydrated rows of the page; it may add keys to them, for example with one query for the whole page. Keep `rows` itself: the list answers that array. It is not called for an empty page. |
+
+A route that calls `query.filter()` itself injects the service `ListColumns` and passes the full column set:
+
+```ts
+@Autoinject(ListColumns)
+protected Columns: ListColumns;
+
+// in the handler
+await Customer.query().filter(filter?.filters, filter?.op, await this.Columns.filterColumns(Customer));
+```
+
+- `columns()` runs on each request: keep what it reads in a cache.
+- Use names that are no property of the model, for example with a prefix. For an equal name a filter uses the model's column and a sort the added one.
+- `filter()` checks the column and the operator of a condition and answers `400` for one that is not allowed. The request schema does not check the value of an added column. `query(operator, value)` gets it as the client sent it and must refuse a wrong one with `InvalidArgument`. The columns of the model keep their schema.
+- A list with the `columns` option offers none of these columns: a filter or a sort on one is refused with `400`, their search condition is left out, and `expandRows` is not called.
+- The OpenAPI document lists only the columns of the model.
 
 ## Important behaviour
 

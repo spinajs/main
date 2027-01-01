@@ -10,7 +10,7 @@ import { TestConfiguration } from './common.js';
 import '../src/extension.js';
 import '../src/builders.js';
 import '../src/aggregate.js';
-import { Aggregatable, Filterable, Groupable, Includable } from '../src/decorators.js';
+import { Aggregatable, Filterable, Groupable, Includable, Searchable } from '../src/decorators.js';
 import { installFilterStatics } from './filter-statics.js';
 
 @Migration('default')
@@ -86,6 +86,7 @@ export class Order extends ModelBase {
 
   @Groupable()
   @Sortable()
+  @Searchable()
   @Filterable(['eq', 'neq', 'in'])
   public Status: string;
 
@@ -94,6 +95,7 @@ export class Order extends ModelBase {
   @Filterable(['eq', 'gt', 'gte', 'lt', 'lte'])
   public Amount: number;
 
+  @Searchable()
   @Filterable(['like', 'nlike', 'b-like', 'nb-like', 'e-like', 'ne-like', 'empty', 'nempty', 'isnull'])
   public Note: string;
 

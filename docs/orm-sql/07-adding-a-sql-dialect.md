@@ -138,6 +138,7 @@ On top of `SqlDriver.resolve()`. "shared" means the `@spinajs/orm-sql` class, cl
 | `StartsWithStatement` | `SqliteStartsWithStatement` (`GLOB`, case-sensitive) | (SqlDriver) | `MsSqlStartsWithStatement` | (SqlDriver) |
 | `TextWrapper` | (SqlDriver, `TEXT`) | `MySqlTextWrapper` (`CHAR`) | `MsSqlTextWrapper` (`NVARCHAR(4000)`) | (SqlDriver, `TEXT`) |
 | `NumberWrapper` | (SqlDriver, `CAST(... AS DECIMAL(38,10))`) | `MySqlNumberWrapper` (`CAST(... AS DECIMAL(65,30))`) | `MsSqlNumberWrapper` (`TRY_CAST(... AS DECIMAL(38,10))`) | `PostgresNumberWrapper` (a `CASE` that casts numeric text only) |
+| `LowerWrapper` | (SqlDriver, `LOWER()`) | (SqlDriver) | (SqlDriver) | (SqlDriver) |
 | `JoinStatement` | `SqlLiteJoinStatement` | (SqlDriver) | `MsSqlJoinStatement` | `PostgresJoinStatement` |
 | `WhereStatement` | (SqlDriver) | (SqlDriver) | `MsSqlWhereStatement` | (SqlDriver) |
 | `DateTimeWrapper` | (SqlDriver, `DATETIME()`) | `MySqlDateTimeWrapper` (`CAST(... AS DATETIME(6))`) | `MsSqlDateTimeWrapper` (`CAST(... AS DATETIMEOFFSET)`) | `PostgresDateTimeWrapper` (`CAST(... AS TIMESTAMP)`) |

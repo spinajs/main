@@ -17,6 +17,9 @@ declare module '@spinajs/orm' {
     /** Relations a request may load through `include`; absent means the model does not restrict `@FromModel`. */
     IncludableRelations?: Set<string>;
 
+    /** Columns a list's `search` text is matched against (`@Searchable`). */
+    SearchableColumns?: Set<string>;
+
     /** Group levels a filter request may nest (`@FilterGroupDepth`); absent means 1. */
     FilterGroupDepth?: number;
   }
@@ -49,9 +52,10 @@ declare module '@spinajs/orm' {
   namespace ModelBase {
     // TODO: maybe proper return type
     /**
+     * @param open also admit conditions on columns the model does not declare, as list column sources add them; only `filter()` checks those
      * @returns json schema of filterable columns
      */
-    export function filterSchema(): any;
+    export function filterSchema(open?: boolean): any;
 
     export function filterColumns(): IColumnFilter<unknown>[];
 

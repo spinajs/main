@@ -5,7 +5,7 @@ import { SelectQueryBuilder } from '@spinajs/orm';
 import { SCHEMA_SYMBOL } from '@spinajs/validation';
 import { PaginationDTO } from '../src/dto.js';
 import { FilterableLogicalOperators, FilterableOperators, IFilter, IFilterEntry } from '../src/interfaces.js';
-import { readList } from '../src/list.js';
+import { readAggregates, readList } from '../src/list.js';
 import { MAX_PAGE_LIMIT, readPage } from '../src/paging.js';
 import { bootListFixture, compileSchema, idsOf, Memo } from './list-fixture.js';
 
@@ -65,8 +65,7 @@ describe('list semantics a client relies on', function () {
 
   describe('aggregates', () => {
     it('count with a column counts the rows where it is not null; an empty string counts', async () => {
-      const answer = await readList(Memo, {
-        pagination: { limit: 0 },
+      const rows = await readAggregates(Memo, {
         aggregate: {
           measures: [
             { name: 'texts', fn: 'count', column: 'Text' },
@@ -74,13 +73,13 @@ describe('list semantics a client relies on', function () {
           ],
         },
       });
-      expect(answer.aggregates).to.deep.equal([{ texts: 5, rows: 6 }]);
+      expect(rows).to.deep.equal([{ texts: 5, rows: 6 }]);
     });
 
     it('groupBy keeps null and the empty string as two groups', async () => {
-      const answer = await readList(Memo, { pagination: { limit: 0 }, aggregate: { groupBy: ['Kind'], measures: [{ name: 'n', fn: 'count' }] } });
-      expect(answer.aggregates).to.have.length(3);
-      expect(answer.aggregates).to.have.deep.members([
+      const rows = await readAggregates(Memo, { aggregate: { groupBy: ['Kind'], measures: [{ name: 'n', fn: 'count' }] } });
+      expect(rows).to.have.length(3);
+      expect(rows).to.have.deep.members([
         { Kind: 'a', n: 3 },
         { Kind: null, n: 1 },
         { Kind: '', n: 2 },
