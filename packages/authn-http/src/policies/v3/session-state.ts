@@ -26,7 +26,7 @@ export function ownSession(session: Session | null | undefined): Session {
   return session;
 }
 
-/** `ownSession` as a policy. */
+/** 401 without a session, 403 `impersonating` for an impersonation: the routes that challenge the caller's own second factor. */
 export class OwnSessionOnly extends BasePolicy {
   public isEnabled(_action: IRoute, _instance: IController): boolean {
     return true;
