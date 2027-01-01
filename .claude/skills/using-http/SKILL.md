@@ -32,6 +32,16 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 
 ## Rules
 
+- **An action takes its values as arguments. It does not fetch or check them itself.** A first line such as
+  `const session = sessionOf(client)` or `if (!req.storage.x) throw ...` becomes a parameter decorator on a `RouteArgs`
+  class that gives the valid value or throws.
+  - Look for an existing one first, in the package that owns the value (`authn-http`, `authz-http`, `users-http`,
+    `orm-http`). Extend it when it almost fits.
+  - Several `@Header` or `@Query` arguments that the action only puts together are one argument.
+  - The fields of a body are checked by its DTO. Who may call the route is a policy; the argument does not replace it.
+  - When one argument must run before another, set `Priority`. Do not rely on the place in the parameter list.
+  - The check stays in the action only when some requests of the route need the value and others do not, or when it is
+    the result of the operation itself.
 - Return a `Response` or throw. A direct write to `res` skips the `onAfter` hooks. In `onAround`, use `sendReply`.
 - Throw the exceptions of `@spinajs/exceptions`, or subclasses, from services: the status follows from the class. Do not
   catch and convert in the action. Give an exception class a name no other package uses: the error map keys by name.

@@ -130,6 +130,8 @@ DI.register(TrimmingFromQuery).as(FromQuery);
 
 ## Best practices
 
+- Write an argument instead of a call at the top of the action that reads or checks a value of the request, its session or its principal. The signature then shows what the action needs, and a new action cannot forget the check.
+- Keep "who may call this route" in a [policy](13-policies.md). The argument hands over the value and refuses a request without it.
 - Name the class and the decorator string identically.
 - Reuse `tryHydrateParam()` so your argument gets schemas, hydrators and input filters for free.
 - Make the handler `@NewInstance()` when it keeps state across `extract()` calls of one request, as the multipart handlers do.
@@ -154,6 +156,21 @@ export class TenantIdArg extends RouteArgs {
     const tenant = req.headers['x-tenant-id'] as string;
     return { CallData: callData, Args: tenant };
   }
+}
+```
+
+```ts
+// Don't: every action repeats the call, and a new action can forget it.
+@Get('orders')
+public async list(@Req() req: Request) {
+  const principal = apiPrincipalOf(req);
+  return new Ok(await this.Orders.of(principal.id));
+}
+
+// Do: the argument gives a valid principal, or the request ends before the action.
+@Get('orders')
+public async list(@ApiPrincipal() principal: IApiPrincipal) {
+  return new Ok(await this.Orders.of(principal.id));
 }
 ```
 
