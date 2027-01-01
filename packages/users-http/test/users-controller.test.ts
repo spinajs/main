@@ -411,7 +411,7 @@ describe('Admin user controllers', function () {
 
       const created = await User.query().whereLogin('premade').firstOrFail();
       expect(created.IsActive).to.eq(true);
-      expect(hook.calls.filter((c) => c.action === 'users.create').map((c) => c.phase)).to.deep.eq(['before', 'after']);
+      expect(hook.callsOf('users.create').map((c) => c.phase)).to.deep.eq(['before', 'after']);
     });
 
     it('answers a refused users.create with 403 action_refused and its code, and creates nothing', async () => {
@@ -713,7 +713,7 @@ describe('Admin user controllers', function () {
         await withHook(hook, async () => usersController.updateUser(await admin(), USER_UUID, { Login: 'renamed' } as any, undefined as any));
 
         expect((await byUuid(USER_UUID)).Login).to.eq('hooked');
-        expect(hook.calls.filter((c) => c.action === 'users.update').map((c) => c.phase)).to.deep.eq(['before', 'after']);
+        expect(hook.callsOf('users.update').map((c) => c.phase)).to.deep.eq(['before', 'after']);
       });
 
       it('checks the login a hook set against the other accounts', async () => {
@@ -778,7 +778,7 @@ describe('Admin user controllers', function () {
 
       expect(result).to.be.instanceOf(Ok);
       expect((await byUuid(INACTIVE_UUID)).DeletedAt).to.be.null;
-      const [before] = seen.calls.filter((c) => c.action === 'users.restore');
+      const [before] = seen.callsOf('users.restore');
       expect((before.input as { actor: Principal }).actor).to.include({ type: 'service', id: 'svc' });
     });
 

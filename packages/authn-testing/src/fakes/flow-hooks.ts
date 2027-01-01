@@ -1,9 +1,9 @@
 import { Configuration } from '@spinajs/configuration';
 import { CONFIGURATION_SCHEMA, ConfigurationSource } from '@spinajs/configuration-common';
 import { Container } from '@spinajs/di';
-import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks, matches } from '@spinajs/hooks';
+import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks } from '@spinajs/hooks';
 import type { ActionName, AfterContext, BeforeContext } from '@spinajs/hooks';
-import { RecordingActionHook } from '@spinajs/hooks/testing';
+import { RecordingActionHook, matches } from '@spinajs/hooks/testing';
 import { configurationOf } from '@spinajs/testing';
 
 /** Assigned onto the before input; a function gets a copy of it. Only the keys the action declares mutable reach it. */
@@ -87,7 +87,7 @@ export class ScriptedActionHook extends RecordingActionHook {
 
 /**
  * The Hooks of an application with no hook but `hooks`. The container has no parent: in a child of the root the hooks
- * of every package the process imports would run too.
+ * of every package the process imports would run too. Nothing disposes it; it holds nothing open.
  */
 export async function kitHooks(hooks: readonly ActionHook[]): Promise<Hooks> {
   const container = new Container();
