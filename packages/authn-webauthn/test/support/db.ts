@@ -22,7 +22,10 @@ export async function bootDb(): Promise<TestDb> {
     scope: 'child',
     config: { logger: SILENT_LOGGER, db: { DefaultConnection: 'default', Connections: [database.config] }, authn: { webauthn: webauthnOptions() } },
   });
-  const orm = await database.migrate(app.container);
+  const orm = await database.migrate(app.container).catch(async (err) => {
+    await app.dispose();
+    throw err;
+  });
   const driver = orm.Connections.get('default')!;
   return {
     container: app.container,
