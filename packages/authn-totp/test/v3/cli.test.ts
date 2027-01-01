@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { META_COMMAND } from '@spinajs/cli';
 import type { ICommand } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { DbAuthnThrottle } from '@spinajs/authn-orm';
+import type { Class } from '@spinajs/di';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
@@ -152,27 +151,24 @@ describe('v3 cli: authn:mfa-reset', () => {
       }
     }
     before(async () => {
-      DI.clearCache();
-      // Other files in this run load @spinajs/authn-totp/db, which registers authn-orm's DB defaults; the reset needs none.
-      DI.unregister(DbAuthnThrottle);
-      DI.register(KitSink).as(AuthnEventListener);
-      DI.register(KitIdentities).as(IdentityStore);
-      DI.register(KitTotp).as(TotpService);
-      // DI.clearCache() dropped the schema registered at import; AuthnAudit reads authn.audit when MfaReset resolves.
-      DI.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-      await DI.resolve(Configuration);
+      await createTestApp({
+        bootstrap: false,
+        register: (c) => {
+          // Other files in this run load packages that register their own; the reset needs none of them.
+          for (const service of [SessionIssuer, AuthnService, AuthnThrottle] as Class<unknown>[]) {
+            for (const type of [...(c.getRegisteredTypes(service) ?? [])]) c.unregister(type);
+          }
+          c.register(KitSink).as(AuthnEventListener);
+          c.register(KitIdentities).as(IdentityStore);
+          c.register(KitTotp).as(TotpService);
+        },
+      });
     });
 
-    after(() => {
-      DI.unregister(KitSink);
-      DI.unregister(KitIdentities);
-      DI.unregister(KitTotp);
-      DI.register(DbAuthnThrottle).as(AuthnThrottle);
-      DI.clearCache();
-    });
+    after(disposeTestApps);
 
     it('adminReset needs only the step and the listeners', async () => {
-      for (const t of [SessionIssuer, AuthnService, AuthnThrottle]) {
+      for (const t of [SessionIssuer, AuthnService, AuthnThrottle] as Class<unknown>[]) {
         assert.strictEqual(DI.hasImplementation<unknown>(t), false, t.name);
       }
       await enrol();

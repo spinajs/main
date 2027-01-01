@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, parseOtpauth, throttleParams, totp } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort, parseOtpauth, totp } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, MfaStoragePort } from '@spinajs/authn-testing';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
@@ -71,7 +72,7 @@ export async function disposeTotpHarnessDb(): Promise<void> {
   await (await pending)?.dispose();
 }
 
-/** The real TotpMfaStep over the kit fakes (design §10.3), on the memory store or DbMfaSecretStore on sqlite. */
+/** The login service with the real TotpMfaStep, on the memory store or DbMfaSecretStore on sqlite. */
 export async function totpHarness(ctx: HarnessContext, kind: StoreKind = 'memory'): Promise<Harness> {
   checkConfig(ctx.config);
   const options = totpOpts((ctx.config.authn?.mfa?.totp ?? {}) as Partial<TotpOptions>);
@@ -79,21 +80,11 @@ export async function totpHarness(ctx: HarnessContext, kind: StoreKind = 'memory
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: randomBytes(32).toString('hex') }, 'authn.mfa.encryptionKey'), options, identities });
-  const params = throttleParams(ctx.config);
-  const throttle = new FakeBackoffThrottle(params);
-  const events = new RecordingEventListener();
-  const sessions = new MemorySessionIssuer();
-  const service = new FakeAuthnService({
-    strategies: [FakeStrategy.password({ identities, passwords })],
-    throttle,
+  const authn = await createTestAuthn({
     identities,
-    links: new MemoryLinkStore(),
-    linking: { jit: false, byVerifiedEmail: false },
-    policy: new EnrolledMfaPolicy([step]),
+    strategies: [FakeStrategy.password({ identities, passwords })],
     steps: [step],
-    sessions,
-    listeners: [events],
-    principals: new RecordingPrincipalFactory(),
+    config: { authn: { throttle: ctx.config.authn?.throttle } },
   });
 
   const seeds = new Map<string, string>();
@@ -105,11 +96,8 @@ export async function totpHarness(ctx: HarnessContext, kind: StoreKind = 'memory
   };
 
   return {
-    service,
+    ...authn,
     seed: fakeSeedPort(identities, passwords),
-    sessions,
-    throttle: { throttle, params },
-    events,
     mfa: {
       step,
       async enrol(id) {

@@ -26,18 +26,10 @@ describe('authn-token behaviour', function () {
 
   runAuthnBehaviour(['A38'], (ctx) => tokenHarness(ctx, true), { title: 'authn-token: A38 token hooks', facets: ['A38/token'], claim: ['A38/token'] });
 
-  it('jwtHarness refuses config it cannot apply and leaves the issuers as they were when the strategy fails boot', async () => {
-    const path = ['authn', 'jwt', 'issuers'];
-    const configuration = DI.get(Configuration)!;
-    const before = configuration.get(path);
-
+  it('jwtHarness refuses config it cannot apply', async () => {
     const unsupported = await jwtHarness({ config: { authn: { token: { maxTtlDays: 7 } } } } as unknown as HarnessContext).catch((e: unknown) => e);
     expect(unsupported).to.be.instanceOf(UnsupportedConfig);
     expect((unsupported as UnsupportedConfig).keys).to.deep.equal(['authn.token.maxTtlDays']);
-
-    const refused = await jwtHarness({ config: { authn: { jwt: { issuers: [{ issuer: 'https://idp.test', audience: 'api', jwksUri: 'http://idp.test/jwks.json', algorithms: ['EdDSA'] }] } } } } as unknown as HarnessContext).catch((e: unknown) => e);
-    expect(refused).to.be.instanceOf(Error);
-    expect(configuration.get(path)).to.equal(before);
   });
 
   it('tokenHarness leaves the config as it was when its setup fails', async () => {

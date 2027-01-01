@@ -1,107 +1,60 @@
 /** The strategy under N1's real StrategyRegistry and DefaultAuthnService (merged after the lane started). */
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer, StrategyRegistry } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnService, MemoryNonceStore, NonceStore, StrategyRegistry } from '@spinajs/authn';
 import type { AuthenticationResult, AuthnLoginIdentifiedInput, Credentials, ExternalSubject, IdentityRef } from '@spinajs/authn';
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
+import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore } from '@spinajs/authn-testing';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
+import type { TestAuthn } from '@spinajs/authn-testing/core';
 
 import { encodeFlow } from '../src/flow/cookie.js';
-import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcLogin } from '../src/login.js';
 import { CoreOidcAccountLinks, OidcAccountLinks } from '../src/links.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
-import { createTestApp } from '@spinajs/testing';
-import type { TestApp } from '@spinajs/testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 
-function configurationOf(values: Record<string, unknown>): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class CoreTestConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      this.Env = 'test';
-    }
-
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
-
-/** Registries find services by registration name, so each value goes in as a named factory. */
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = { [name]: () => value }[name];
-  child.register(factory).as(base);
-}
-
-interface Core {
-  child: IContainer;
-  service: AuthnService;
-  idp: FakeIdp;
-  identities: FakeIdentityStore;
-  links: MemoryLinkStore;
-  sessions: MemorySessionIssuer;
-  events: RecordingEventListener;
+interface Core extends TestAuthn {
+  readonly idp: FakeIdp;
+  readonly identities: FakeIdentityStore;
+  readonly links: MemoryLinkStore;
   credentials(sub: string, extra?: Record<string, unknown>): Promise<Credentials>;
 }
 
-async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, providerLinking: { jit?: boolean; byVerifiedEmail?: boolean } = {}, hooks: (sessions: MemorySessionIssuer) => readonly ActionHook[] = () => []): Promise<Core> {
+async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, providerLinking: { jit?: boolean; byVerifiedEmail?: boolean } = {}, hook?: ActionHook): Promise<Core> {
   const idp = await FakeIdp.create(FAKE_ISSUER, ['RS256']);
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const links = new MemoryLinkStore();
-  const sessions = new MemorySessionIssuer();
-  const step = new FakeMfaStep();
-  const child = DI.RootContainer.child();
-  // The provider defaults come from the schema.
-  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
-  child.register(
-    configurationOf({
+  const authn = await createTestAuthn({
+    identities,
+    links,
+    strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
+    steps: [new FakeMfaStep()],
+    config: {
       authn: {
-        strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
-        throttle: { service: 'MemoryAuthnThrottle' },
-        mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
         linking,
         oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking: providerLinking } } },
       },
-    }),
-  ).as(Configuration);
-  await child.resolve(Configuration);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS));
-  bind(child, IdentityStore, 'KitIdentityStore', identities);
-  bind(child, IdentityLinkStore, 'KitIdentityLinkStore', links);
-  bind(child, SessionIssuer, 'KitSessionIssuer', sessions);
-  bind(child, PrincipalFactory, 'KitPrincipalFactory', new RecordingPrincipalFactory());
-  bind(child, MfaStep, 'KitMfaStep', step);
-  const events = new RecordingEventListener();
-  bind(child, AuthnEventListener, 'KitEvents', events);
-  bind(child, OidcHttpClient, 'KitIdp', idp);
-  bind(child, NonceStore, 'KitNonces', new MemoryNonceStore());
-  registerOidcStrategies(['corp'], child);
-  // The runner reads its hooks when it resolves, before the service that injects it.
-  child.register(DefaultHooks).as(Hooks);
-  hooks(sessions).forEach((h, i) => bind(child, ActionHook, `CoreActionHook${i}`, h));
-  // Named here, so a factory another suite left in the root never stands in for the core service.
-  child.register(DefaultAuthnService).as(AuthnService);
-  const service = await child.resolve(AuthnService);
-  const providers = await child.resolve(OidcProviders);
+    },
+    register: (container) => {
+      container.register(() => idp).as(OidcHttpClient);
+      container.register(MemoryNonceStore).as(NonceStore);
+      registerOidcStrategies(['corp'], container);
+      if (hook) container.register(() => hook).as(ActionHook);
+    },
+  });
+  const providers = await authn.container.resolve(OidcProviders);
   const credentials = async (sub: string, extra: Record<string, unknown> = {}): Promise<Credentials> => {
     const { flow, location } = await providers.strategy('corp').provider.begin({ redirectUri: `${ORIGIN}/auth/oidc/corp/callback`, mode: 'login', now: new Date() });
     return { kind: 'external', provider: 'oidc:corp', payload: { flow: encodeFlow(flow), query: idp.authorize(location, { claims: { sub, ...extra } }) } };
   };
-  return { child, service, idp, identities, links, sessions, events, credentials };
+  return { ...authn, idp, identities, links, credentials };
 }
 
 const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
@@ -110,30 +63,21 @@ const statusOf = (r: AuthenticationResult) => (r.status === 'failure' ? `failure
 describe('authn-oidc under the core service', function () {
   this.timeout(30000);
   // DataValidator, which the controller takes, is a singleton: it reads the root container's Configuration.
-  let root: TestApp;
-  before(async () => (root = await createTestApp({ bootstrap: false, config: {} })));
-  after(() => root.dispose());
-  const opened: IContainer[] = [];
-  const open = async (...a: Parameters<typeof core>) => {
-    const c = await core(...a);
-    opened.push(c.child);
-    return c;
-  };
-
-  after(async () => {
-    for (const c of opened) await c.dispose();
+  before(async () => {
+    await createTestApp({ bootstrap: false, config: {} });
   });
+  after(disposeTestApps);
 
   it('the registry lists the oidc:<name> service and picks it only for its own provider', async () => {
-    const c = await open({ jit: false, byVerifiedEmail: false });
-    const registry = await c.child.resolve(StrategyRegistry);
+    const c = await core({ jit: false, byVerifiedEmail: false });
+    const registry = await c.container.resolve(StrategyRegistry);
     expect(registry.strategies().map((s: AuthenticationStrategy) => s.name)).to.deep.eq(['oidc:corp']);
     expect(registry.candidates({ kind: 'external', provider: 'oidc:corp', payload: {} }).map((s: AuthenticationStrategy) => s.name)).to.deep.eq(['oidc:corp']);
     expect(registry.candidates({ kind: 'external', provider: 'oidc:other', payload: {} })).to.deep.eq([]);
   });
 
   it('a linked subject logs in; an unlinked one fails with not_linked', async () => {
-    const c = await open({ jit: false, byVerifiedEmail: false });
+    const c = await core({ jit: false, byVerifiedEmail: false });
     const alice = c.identities.add({ login: 'alice' });
     await c.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
     const ok = await c.service.authenticate(await c.credentials('kc-1'), ctx());
@@ -143,7 +87,7 @@ describe('authn-oidc under the core service', function () {
   });
 
   it('the audit tells an unreachable provider from a refused login; the caller gets one reason', async () => {
-    const c = await open({ jit: false, byVerifiedEmail: false });
+    const c = await core({ jit: false, byVerifiedEmail: false });
     const credentials = await c.credentials('kc-1');
     c.idp.fail(c.idp.tokenUrl, new TypeError('fetch failed'));
     expect(statusOf(await c.service.authenticate(credentials, ctx()))).to.eq('failure:invalid_credentials');
@@ -159,14 +103,14 @@ describe('authn-oidc under the core service', function () {
     ['jit: provider on, global off', { jit: false, byVerifiedEmail: false }, { jit: true }, 'failure:not_linked'],
   ] as const) {
     it(`provisions only with both switches (${label})`, async () => {
-      const c = await open(global, own);
+      const c = await core(global, own);
       expect(statusOf(await c.service.authenticate(await c.credentials('new-1', { email: 'new@example.test' }), ctx()))).to.eq(expected);
       expect(c.identities.calls.provision.length).to.eq(expected === 'success' ? 1 : 0);
     });
   }
 
   it('links by a verified email only to the stored email, never provisioning with the provider jit off', async () => {
-    const c = await open({ jit: true, byVerifiedEmail: true }, { byVerifiedEmail: true });
+    const c = await core({ jit: true, byVerifiedEmail: true }, { byVerifiedEmail: true });
     const alice = c.identities.add({ login: 'alice', email: 'alice@example.test' });
     c.identities.add({ login: 'bob@example.test', email: 'bob-real@example.test' });
     const byEmail = await c.service.authenticate(await c.credentials('e-1', { email: 'alice@example.test', email_verified: true }), ctx());
@@ -180,18 +124,15 @@ describe('authn-oidc under the core service', function () {
     const calls: [IdentityRef, ExternalSubject | undefined, number][] = [];
     class CoreHook extends ActionHook<'authn.login.identified'> {
       readonly actions: readonly ActionPattern[] = ['authn.login.identified'];
-      constructor(private readonly sessions: MemorySessionIssuer) {
-        super();
-      }
       async before(ctx: BeforeContext<'authn.login.identified'>): Promise<void> {
         const input: AuthnLoginIdentifiedInput = ctx.input;
-        calls.push([input.identity, input.external, (await this.sessions.storage.storedKeys()).length]);
+        calls.push([input.identity, input.external, (await c.sessionStorage.storedKeys()).length]);
       }
     }
-    const c = await open({ jit: false, byVerifiedEmail: false }, {}, (sessions) => [new CoreHook(sessions)]);
+    const c = await core({ jit: false, byVerifiedEmail: false }, {}, new CoreHook());
     const alice = c.identities.add({ login: 'alice' });
     await c.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-    const providers = await c.child.resolve(OidcProviders);
+    const providers = await c.container.resolve(OidcProviders);
     const login = new OidcLogin({
       strategies: providers.strategies(),
       service: c.service,
@@ -213,13 +154,13 @@ describe('authn-oidc under the core service', function () {
   });
 
   it('OidcController builds its OidcLogin once, with the AuthnService of the container that resolves it', async () => {
-    const c = await open({ jit: false, byVerifiedEmail: false });
+    const c = await core({ jit: false, byVerifiedEmail: false });
     class Probe extends OidcController {
       public flow$(): Promise<OidcLogin> {
         return this.login();
       }
     }
-    const controller = await c.child.resolve(Probe);
+    const controller = await c.container.resolve(Probe);
     const [first, second] = await Promise.all([controller.flow$(), controller.flow$()]);
     expect(first).to.eq(second);
     expect(await controller.flow$()).to.eq(first);
@@ -227,13 +168,13 @@ describe('authn-oidc under the core service', function () {
   });
 
   it("links and refuses to unlink the last credential through the core's AccountLinkService", async () => {
-    const c = await open({ jit: false, byVerifiedEmail: false });
-    c.child.register(CoreOidcAccountLinks).as(OidcAccountLinks);
-    const linker = await c.child.resolve(OidcAccountLinks);
+    const c = await core({ jit: false, byVerifiedEmail: false });
+    c.container.register(CoreOidcAccountLinks).as(OidcAccountLinks);
+    const linker = await c.container.resolve(OidcAccountLinks);
     expect(linker).to.be.instanceOf(CoreOidcAccountLinks);
     const alice = c.identities.add({ login: 'alice' });
     const session = await c.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-    const providers = await c.child.resolve(OidcProviders);
+    const providers = await c.container.resolve(OidcProviders);
     const login = new OidcLogin({
       strategies: providers.strategies(),
       service: c.service,

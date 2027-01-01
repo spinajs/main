@@ -422,11 +422,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/core.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/test/flow.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
