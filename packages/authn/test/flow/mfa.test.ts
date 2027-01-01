@@ -224,7 +224,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
         [[LogLevel.Warn, 'RangeError']],
       );
       assert.ok(lines[0].Variables.message.includes('authn.mfa.policy.forceForRoles') && lines[0].Variables.message.includes('RangeError'), lines[0].Variables.message);
-      assert.ok(!lines[0].Variables.message.includes('tenat'), lines[0].Variables.message);
+      assert.ok(!JSON.stringify(lines[0].Variables).includes('tenat'), 'no field of the entry carries the text of the error');
     });
 
     describe('enrolments in steps authn.mfa.steps does not list', () => {
