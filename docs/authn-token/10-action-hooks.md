@@ -35,12 +35,12 @@ The input and output types are exported from `@spinajs/authn-token`: `TokenCreat
 
 ## What hooks never see
 
-- **No plaintext.** The create output is `{ ok: true, record }` and the rotate output `{ ok: true, token }`; failure results pass as they are. The caller still gets the plaintext.
+- **No plaintext.** The output of a create and of a rotation is `{ ok: true, token }`; failure results pass as they are. The caller still gets the plaintext.
 - **No presented secret.** `authn.token.selfRevoke` runs before the plaintext is looked up, so its input is `ctx` alone and names no token.
 
 ## What a hook may change
 
-- **Create.** `opts` goes through every check of a create without hooks: the kind, the scope shape, `authn.token.maxTtlDays` and `authn.token.agentMaxTtlMinutes`, the name, the owner's roles. It may then only narrow what the caller asked for: the same `kind` and `profile`, `roles` and `scope.permissions` a subset of the caller's, `scope.resources` among the caller's. A widening answers `{ ok: false, code: 'invalid_scope' }`, an expiry past the cap `invalid_expiry`, a bad name throws `InvalidArgument`.
+- **Create.** `opts` goes through every check of a create without hooks: the kind, the scope shape, `authn.token.maxTtlDays` and `authn.token.agentMaxTtlMinutes`, the name, the owner's roles. It may then only narrow what the caller asked for: the same `kind` and `profile`, `roles` and `scope.permissions` a subset of the caller's, `scope.resources` among the caller's. A widening answers `{ ok: false, reason: 'invalid_scope' }`, an expiry past the cap `invalid_expiry`, a bad name throws `InvalidArgument`.
 - **Update.** `opts` goes through the narrowing check of `update` as it is: `roles` a subset of the token's (for a token without roles, roles the owner holds; none on an agent token), `expiresAt` after `ctx.now` and not after the token's expiry, `name` 1 to 128 characters. The check compares with the stored token, not with what the caller asked for.
 - **Nothing else.** `owner`, `id`, `actor` and `ctx` are fixed: the action reads them from its own arguments, so a change to them is dropped.
 

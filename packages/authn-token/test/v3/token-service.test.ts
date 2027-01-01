@@ -199,10 +199,10 @@ describe('DbTokenService', function () {
     return AccessToken.where('Uuid', uuid).firstOrFail();
   }
 
-  async function refused(o: IdentityRef, opts: Record<string, unknown>, code: 'invalid_expiry' | 'invalid_scope', label = JSON.stringify(opts)): Promise<void> {
+  async function refused(o: IdentityRef, opts: Record<string, unknown>, reason: 'invalid_expiry' | 'invalid_scope', label = JSON.stringify(opts)): Promise<void> {
     const before = await count();
     const r = await create(o, opts);
-    expect({ ...r }, label).to.deep.equal({ ok: false, code });
+    expect({ ...r }, label).to.deep.equal({ ok: false, reason });
     expect(await count(), `${label}: nothing stored`).to.equal(before);
   }
 
@@ -214,8 +214,8 @@ describe('DbTokenService', function () {
       const t = await pat(a, { name: '  ci token  ', roles: ['user', 'user', 'editor'] });
 
       expect(t.plaintext).to.match(/^spt_[A-Za-z0-9_-]{43}$/);
-      expect(t.record).to.deep.equal({
-        id: t.record.id,
+      expect(t.token).to.deep.equal({
+        id: t.token.id,
         owner: a,
         name: 'ci token',
         kind: 'pat',
@@ -224,7 +224,7 @@ describe('DbTokenService', function () {
         expiresAt: at(DAY),
       });
 
-      const stored = await row(t.record.id);
+      const stored = await row(t.token.id);
       expect(stored.Token).to.equal(sha256(t.plaintext));
       expect(stored.Name).to.equal('ci token');
       expect(stored.Kind).to.equal('pat');
@@ -238,7 +238,7 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a, { expiresAt: at(7 * DAY) });
 
-      const stored = await row(t.record.id);
+      const stored = await row(t.token.id);
       expect(stored.ExpiresAt?.toMillis()).to.equal(at(7 * DAY).getTime());
       expect(stored.CreatedAt.toMillis()).to.equal(NOW.getTime());
     });
@@ -247,7 +247,7 @@ describe('DbTokenService', function () {
     it('binds the token to the owner row found by users.Uuid', async () => {
       const a = await owner();
       const t = await pat(a);
-      expect((await row(t.record.id)).user_id).to.equal(rowIds.get(a.id));
+      expect((await row(t.token.id)).user_id).to.equal(rowIds.get(a.id));
     });
 
     it('SR-08 token without expiry refused', async () => {
@@ -376,14 +376,14 @@ describe('DbTokenService', function () {
         scope: { permissions: ['file:read'], resources: [{ type: 'file', id: '7', extra: 1 }, { type: 'dir' }], admin: true, agent: false },
       });
       const expected = { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }, { type: 'dir' }] };
-      expect(t.record.scope).to.deep.equal(expected);
-      expect((await row(t.record.id)).Scope).to.deep.equal(expected);
+      expect(t.token.scope).to.deep.equal(expected);
+      expect((await row(t.token.id)).Scope).to.deep.equal(expected);
 
       const empty = await pat(a, { scope: { permissions: [], resources: [] } });
-      expect(empty.record.scope).to.deep.equal({ permissions: [], resources: [] });
+      expect(empty.token.scope).to.deep.equal({ permissions: [], resources: [] });
 
       const agentToken = await agent(a, { scope: { agent: true, permissions: ['file:read'], other: 'x' } });
-      expect(agentToken.record.scope).to.deep.equal({ agent: true, permissions: ['file:read'] });
+      expect(agentToken.token.scope).to.deep.equal({ agent: true, permissions: ['file:read'] });
     });
 
     it('pins a profile only when the policy allows it', async () => {
@@ -391,8 +391,8 @@ describe('DbTokenService', function () {
       profiles.allowed = ['editor'];
 
       const t = await pat(a, { profile: 'editor' });
-      expect(t.record.profile).to.equal('editor');
-      expect((await row(t.record.id)).Profile).to.equal('editor');
+      expect(t.token.profile).to.equal('editor');
+      expect((await row(t.token.id)).Profile).to.equal('editor');
 
       await refused(a, { name: 'x', kind: 'pat', profile: 'admin', expiresAt: at(DAY) }, 'invalid_scope');
       await refused(a, { name: 'x', kind: 'pat', profile: '', expiresAt: at(DAY) }, 'invalid_scope');
@@ -465,7 +465,7 @@ describe('DbTokenService', function () {
       }
 
       const longest = await pat(a, { name: 'n'.repeat(128) });
-      expect(longest.record.name).to.have.length(128);
+      expect(longest.token.name).to.have.length(128);
     });
 
     it('throws InvalidOperation for an owner without a users row, or of another type', async () => {
@@ -494,8 +494,8 @@ describe('DbTokenService', function () {
       await refused(a, { name: 'x', kind: 'pat', expiresAt: Object.create(Date.prototype) }, 'invalid_expiry', 'a Date without a time value');
 
       const t = await pat(a, { expiresAt: new LyingDate(at(2 * DAY).getTime()) });
-      expect((await row(t.record.id)).ExpiresAt?.toMillis()).to.equal(at(2 * DAY).getTime());
-      expect(t.record.expiresAt.getTime()).to.equal(at(2 * DAY).getTime());
+      expect((await row(t.token.id)).ExpiresAt?.toMillis()).to.equal(at(2 * DAY).getTime());
+      expect(t.token.expiresAt.getTime()).to.equal(at(2 * DAY).getTime());
     });
 
     it('refuses roles longer than the Roles column and more than 1000 permissions or resources', async () => {
@@ -580,7 +580,7 @@ describe('DbTokenService', function () {
         await resolveWithRoleSource();
         const a = await owner();
 
-        expect((await pat(a, { roles: ['viewer'] })).record.roles).to.deep.equal(['viewer']);
+        expect((await pat(a, { roles: ['viewer'] })).token.roles).to.deep.equal(['viewer']);
         await pat(a);
         await agent(a);
         expect(ViewerRoleSource.asked).to.have.length(1);
@@ -589,7 +589,7 @@ describe('DbTokenService', function () {
       it('stores a role the owner lacks when no RoleSource is registered (authz-rbac drops it at check time)', async () => {
         const a = await owner();
         const t = await pat(a, { roles: ['admin'] });
-        expect((await row(t.record.id)).Roles).to.deep.equal(['admin']);
+        expect((await row(t.token.id)).Roles).to.deep.equal(['admin']);
         expect(ViewerRoleSource.asked).to.deep.equal([]);
       });
     });
@@ -628,10 +628,10 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       sink.clear();
       for (const [label, now] of bad) {
-        const err = await tokens.revoke(a, t.record.id, badCtx(now)).catch((e: unknown) => e);
+        const err = await tokens.revoke(a, t.token.id, badCtx(now)).catch((e: unknown) => e);
         expect(err, label).to.be.instanceOf(Error);
       }
-      expect((await row(t.record.id)).RevokedAt).to.equal(null);
+      expect((await row(t.token.id)).RevokedAt).to.equal(null);
       expect((await validate(t.plaintext)).ok).to.equal(true);
       expect(sink.all()).to.deep.equal([]);
     });
@@ -644,7 +644,7 @@ describe('DbTokenService', function () {
         const err = await tokens.revokeAllFor(a, badCtx(now)).catch((e: unknown) => e);
         expect(err, label).to.be.instanceOf(Error);
       }
-      expect((await row(t.record.id)).RevokedAt).to.equal(null);
+      expect((await row(t.token.id)).RevokedAt).to.equal(null);
       expect((await validate(t.plaintext)).ok).to.equal(true);
       expect(sink.all()).to.deep.equal([]);
     });
@@ -658,12 +658,12 @@ describe('DbTokenService', function () {
       const expired = await pat(a, { name: 'expired', expiresAt: at(SECOND) });
       const revoked = await pat(a, { name: 'revoked' });
       await pat(b, { name: 'other' });
-      expect(await tokens.revoke(a, revoked.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, revoked.token.id, ctx())).to.equal(true);
 
       const listed = await tokens.list(a);
       expect(listed.map((r) => r.name).sort()).to.deep.equal(['expired', 'live']);
-      expect(listed.find((r) => r.id === live.record.id)).to.deep.equal(live.record);
-      expect(listed.find((r) => r.id === expired.record.id)).to.deep.equal(expired.record);
+      expect(listed.find((r) => r.id === live.token.id)).to.deep.equal(live.token);
+      expect(listed.find((r) => r.id === expired.token.id)).to.deep.equal(expired.token);
 
       const json = JSON.stringify(listed);
       for (const secret of [live.plaintext, sha256(live.plaintext), expired.plaintext, sha256(expired.plaintext)]) {
@@ -679,7 +679,7 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       const [listed] = await tokens.list(a);
       expect(Object.keys(listed).sort()).to.deep.equal(['createdAt', 'expiresAt', 'id', 'kind', 'name', 'owner']);
-      expect(listed).to.deep.equal(t.record);
+      expect(listed).to.deep.equal(t.token);
     });
 
     it('maps profile, scope and last use when they are set', async () => {
@@ -690,10 +690,10 @@ describe('DbTokenService', function () {
         .update()
         .in(TABLE)
         .update({ LastUsedAt: DateTime.fromJSDate(at(MINUTE)), LastUsedIp: '192.0.2.1' })
-        .where({ Uuid: t.record.id });
+        .where({ Uuid: t.token.id });
 
       const [listed] = await tokens.list(a);
-      expect(listed).to.deep.equal({ ...t.record, lastUsedAt: at(MINUTE), lastUsedIp: '192.0.2.1' });
+      expect(listed).to.deep.equal({ ...t.token, lastUsedAt: at(MINUTE), lastUsedIp: '192.0.2.1' });
     });
 
     it('answers [] for an unknown owner', async () => {
@@ -709,9 +709,9 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       const keep = await pat(a);
 
-      expect(await tokens.revoke(a, t.record.id, ctx(at(MINUTE)))).to.equal(true);
-      expect((await row(t.record.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
-      expect((await row(keep.record.id)).RevokedAt).to.equal(null);
+      expect(await tokens.revoke(a, t.token.id, ctx(at(MINUTE)))).to.equal(true);
+      expect((await row(t.token.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
+      expect((await row(keep.token.id)).RevokedAt).to.equal(null);
       expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'revoked' });
     });
 
@@ -720,20 +720,20 @@ describe('DbTokenService', function () {
       const b = await owner();
       const t = await pat(a);
 
-      expect(await tokens.revoke(b, t.record.id, ctx()), 'another owner').to.equal(false);
+      expect(await tokens.revoke(b, t.token.id, ctx()), 'another owner').to.equal(false);
       expect(await tokens.revoke(a, randomUUID(), ctx()), 'unknown id').to.equal(false);
       expect(await tokens.revoke(a, 7 as unknown as string, ctx()), 'non-string id').to.equal(false);
-      expect(await tokens.revoke({ type: 'user', id: randomUUID() }, t.record.id, ctx()), 'unknown owner').to.equal(false);
+      expect(await tokens.revoke({ type: 'user', id: randomUUID() }, t.token.id, ctx()), 'unknown owner').to.equal(false);
       expect((await validate(t.plaintext)).ok).to.equal(true);
 
-      expect(await tokens.revoke(a, t.record.id, ctx())).to.equal(true);
-      expect(await tokens.revoke(a, t.record.id, ctx()), 'second call').to.equal(false);
+      expect(await tokens.revoke(a, t.token.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx()), 'second call').to.equal(false);
     });
 
     it('revokes an expired token, which then leaves the list', async () => {
       const a = await owner();
       const t = await pat(a, { expiresAt: at(SECOND) });
-      expect(await tokens.revoke(a, t.record.id, ctx(at(DAY)))).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx(at(DAY)))).to.equal(true);
       expect(await tokens.list(a)).to.deep.equal([]);
     });
 
@@ -744,12 +744,12 @@ describe('DbTokenService', function () {
       const g = await agent(a);
       const gone = await pat(a);
       const other = await pat(b);
-      expect(await tokens.revoke(a, gone.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, gone.token.id, ctx())).to.equal(true);
 
       expect(await tokens.revokeAllFor(a, ctx(at(MINUTE)))).to.equal(2);
-      expect((await row(p.record.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
-      expect((await row(g.record.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
-      expect((await row(gone.record.id)).RevokedAt?.toMillis(), 'the earlier revocation stays').to.equal(NOW.getTime());
+      expect((await row(p.token.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
+      expect((await row(g.token.id)).RevokedAt?.toMillis()).to.equal(at(MINUTE).getTime());
+      expect((await row(gone.token.id)).RevokedAt?.toMillis(), 'the earlier revocation stays').to.equal(NOW.getTime());
       expect((await validate(other.plaintext)).ok).to.equal(true);
 
       expect(await tokens.revokeAllFor(a, ctx())).to.equal(0);
@@ -763,7 +763,7 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       const long = 'u'.repeat(65);
-      await AccessToken.update({ Uuid: long }).where('Uuid', t.record.id);
+      await AccessToken.update({ Uuid: long }).where('Uuid', t.token.id);
 
       expect(await tokens.revoke(a, long, ctx())).to.equal(false);
       expect(await tokens.revokeById(long, ctx())).to.equal(false);
@@ -775,7 +775,7 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       const long = t.plaintext.padEnd(1025, 'x');
       const hash = (tokens as unknown as { Generator: AccessTokenGenerationProvider }).Generator.hash(long);
-      await AccessToken.update({ Token: hash }).where('Uuid', t.record.id);
+      await AccessToken.update({ Token: hash }).where('Uuid', t.token.id);
 
       expect(await validate(long)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
     });
@@ -801,7 +801,7 @@ describe('DbTokenService', function () {
     it('checks revocation before expiry', async () => {
       const a = await owner();
       const t = await pat(a, { expiresAt: at(SECOND) });
-      await tokens.revoke(a, t.record.id, ctx());
+      await tokens.revoke(a, t.token.id, ctx());
       expect(await validate(t.plaintext, ctx(at(DAY)))).to.deep.equal({ ok: false, reason: 'revoked' });
     });
 
@@ -836,7 +836,7 @@ describe('DbTokenService', function () {
 
       const b = await owner();
       const u = await pat(b);
-      await v3Connection().update().in(TABLE).update({ user_id: 999_999 }).where({ Uuid: u.record.id });
+      await v3Connection().update().in(TABLE).update({ user_id: 999_999 }).where({ Uuid: u.token.id });
       expect(await validate(u.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
     });
 
@@ -862,17 +862,17 @@ describe('DbTokenService', function () {
         method: 'token',
         ceiling: { roles: ['user'], permissions: ['file:read'], resources: [{ type: 'file', id: '7' }] },
         profile: 'editor',
-        token: t.record,
+        token: t.token,
       });
     });
 
     it('omits the ceiling of an unrestricted token and keeps empty lists', async () => {
       const a = await owner();
       const plain = await pat(a, { kind: 'service' });
-      expect(await validate(plain.plaintext)).to.deep.equal({ ok: true, identity: a, method: 'token', token: plain.record });
+      expect(await validate(plain.plaintext)).to.deep.equal({ ok: true, identity: a, method: 'token', token: plain.token });
 
       const empty = await pat(a, { scope: { resources: [] } });
-      expect(await validate(empty.plaintext)).to.deep.equal({ ok: true, identity: a, method: 'token', ceiling: { resources: [] }, token: empty.record });
+      expect(await validate(empty.plaintext)).to.deep.equal({ ok: true, identity: a, method: 'token', ceiling: { resources: [] }, token: empty.token });
     });
 
     it('returns an agent identity acting for the owner inside an out_of_scope ceiling', async () => {
@@ -881,21 +881,21 @@ describe('DbTokenService', function () {
 
       expect(await validate(g.plaintext)).to.deep.equal({
         ok: true,
-        identity: { type: 'agent', id: g.record.id },
+        identity: { type: 'agent', id: g.token.id },
         method: 'token',
         ceiling: { permissions: ['file:read'], resources: [{ type: 'dir', id: 'd' }], reason: 'out_of_scope' },
         delegation: { onBehalfOf: a, mode: 'inherit' },
-        token: g.record,
+        token: g.token,
       });
 
       const bare = await agent(a);
       expect(await validate(bare.plaintext)).to.deep.equal({
         ok: true,
-        identity: { type: 'agent', id: bare.record.id },
+        identity: { type: 'agent', id: bare.token.id },
         method: 'token',
         ceiling: { reason: 'out_of_scope' },
         delegation: { onBehalfOf: a, mode: 'inherit' },
-        token: bare.record,
+        token: bare.token,
       });
     });
 
@@ -903,7 +903,7 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       await validate(t.plaintext);
-      const stored = await row(t.record.id);
+      const stored = await row(t.token.id);
       expect(stored.LastUsedAt).to.equal(null);
       expect(stored.LastUsedIp).to.equal(null);
     });
@@ -921,9 +921,9 @@ describe('DbTokenService', function () {
     it('stores the hash of the new secret, and with a grace the hash of the old one until the grace ends', async () => {
       const a = await owner();
       const t = await pat(a);
-      const r = await ok(a, t.record.id, ctx(at(MINUTE)), { graceSeconds: 60 });
+      const r = await ok(a, t.token.id, ctx(at(MINUTE)), { graceSeconds: 60 });
 
-      const stored = await row(t.record.id);
+      const stored = await row(t.token.id);
       expect(stored.Token).to.equal(sha256(r.plaintext));
       expect(stored.PreviousToken).to.equal(sha256(t.plaintext));
       expect(stored.PreviousValidUntil?.toMillis()).to.equal(at(2 * MINUTE).getTime());
@@ -937,11 +937,11 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
 
-      await ok(a, t.record.id, ctx(), { graceSeconds: 60 });
-      expect((await row(t.record.id)).PreviousToken).to.be.a('string');
+      await ok(a, t.token.id, ctx(), { graceSeconds: 60 });
+      expect((await row(t.token.id)).PreviousToken).to.be.a('string');
 
-      const last = await ok(a, t.record.id);
-      const stored = await row(t.record.id);
+      const last = await ok(a, t.token.id);
+      const stored = await row(t.token.id);
       expect(stored.Token).to.equal(sha256(last.plaintext));
       expect(stored.PreviousToken ?? null).to.equal(null);
       expect(stored.PreviousValidUntil ?? null).to.equal(null);
@@ -951,10 +951,10 @@ describe('DbTokenService', function () {
       const a = await owner();
       profiles.allowed = ['viewer'];
       const t = await pat(a, { name: 'ci', roles: ['viewer'], profile: 'viewer', scope: { permissions: ['conf:read'], resources: [{ type: 'project', id: 'p1' }] } });
-      const before = await row(t.record.id);
+      const before = await row(t.token.id);
 
-      const r = await ok(a, t.record.id, ctx(at(HOUR)));
-      const after = await row(t.record.id);
+      const r = await ok(a, t.token.id, ctx(at(HOUR)));
+      const after = await row(t.token.id);
       for (const column of ['Id', 'Uuid', 'Name', 'Kind', 'Profile', 'user_id'] as const) {
         expect(after[column], column).to.deep.equal(before[column]);
       }
@@ -969,11 +969,11 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       for (const graceSeconds of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 604_801, '60', null, {}]) {
-        const err = await tokens.rotate(a, t.record.id, ctx(), { graceSeconds: graceSeconds as number }).catch((e: unknown) => e);
+        const err = await tokens.rotate(a, t.token.id, ctx(), { graceSeconds: graceSeconds as number }).catch((e: unknown) => e);
         expect(err, `graceSeconds ${JSON.stringify(graceSeconds)}`).to.be.instanceOf(InvalidArgument);
       }
-      expect((await row(t.record.id)).Token).to.equal(sha256(t.plaintext));
-      expect((await tokens.rotate(a, t.record.id, ctx(), { graceSeconds: 604_800 })).ok).to.equal(true);
+      expect((await row(t.token.id)).Token).to.equal(sha256(t.plaintext));
+      expect((await tokens.rotate(a, t.token.id, ctx(), { graceSeconds: 604_800 })).ok).to.equal(true);
     });
 
     it('answers not_found for another owner, an unknown or non-string id, an owner without a row, a revoked and an expired token', async () => {
@@ -982,24 +982,24 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       const gone = await pat(a);
       const short = await pat(a, { expiresAt: at(MINUTE) });
-      expect(await tokens.revoke(a, gone.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, gone.token.id, ctx())).to.equal(true);
 
       const notFound = { ok: false, reason: 'not_found' };
-      expect({ ...(await tokens.rotate(b, t.record.id, ctx())) }, 'another owner').to.deep.equal(notFound);
+      expect({ ...(await tokens.rotate(b, t.token.id, ctx())) }, 'another owner').to.deep.equal(notFound);
       expect({ ...(await tokens.rotate(a, randomUUID(), ctx())) }, 'unknown id').to.deep.equal(notFound);
       expect({ ...(await tokens.rotate(a, 7 as unknown as string, ctx())) }, 'non-string id').to.deep.equal(notFound);
-      expect({ ...(await tokens.rotate({ type: 'user', id: randomUUID() }, t.record.id, ctx())) }, 'unknown owner').to.deep.equal(notFound);
-      expect({ ...(await tokens.rotate(a, gone.record.id, ctx())) }, 'revoked').to.deep.equal(notFound);
-      expect({ ...(await tokens.rotate(a, short.record.id, ctx(at(MINUTE)))) }, 'expired at once').to.deep.equal(notFound);
-      expect((await row(t.record.id)).Token).to.equal(sha256(t.plaintext));
+      expect({ ...(await tokens.rotate({ type: 'user', id: randomUUID() }, t.token.id, ctx())) }, 'unknown owner').to.deep.equal(notFound);
+      expect({ ...(await tokens.rotate(a, gone.token.id, ctx())) }, 'revoked').to.deep.equal(notFound);
+      expect({ ...(await tokens.rotate(a, short.token.id, ctx(at(MINUTE)))) }, 'expired at once').to.deep.equal(notFound);
+      expect((await row(t.token.id)).Token).to.equal(sha256(t.plaintext));
     });
 
     it('throws InvalidOperation for an invalid ctx.now and leaves the token as it was', async () => {
       const a = await owner();
       const t = await pat(a);
-      const err = await tokens.rotate(a, t.record.id, { now: new Date(Number.NaN), purpose: 'request' }).catch((e: unknown) => e);
+      const err = await tokens.rotate(a, t.token.id, { now: new Date(Number.NaN), purpose: 'request' }).catch((e: unknown) => e);
       expect(err).to.be.instanceOf(InvalidOperation);
-      expect((await row(t.record.id)).Token).to.equal(sha256(t.plaintext));
+      expect((await row(t.token.id)).Token).to.equal(sha256(t.plaintext));
     });
 
     it('of two rotations racing for one token only one wins, and its plaintext is the token', async () => {
@@ -1007,7 +1007,7 @@ describe('DbTokenService', function () {
       const t = await pat(a);
       const racing = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([sink]), type: RacingTokens });
       racing.writeAfterBothRead();
-      const answers = await Promise.all([racing.rotate(a, t.record.id, ctx()), racing.rotate(a, t.record.id, ctx())]);
+      const answers = await Promise.all([racing.rotate(a, t.token.id, ctx()), racing.rotate(a, t.token.id, ctx())]);
 
       const won = answers.filter((r) => r.ok);
       expect(won).to.have.length(1);
@@ -1020,7 +1020,7 @@ describe('DbTokenService', function () {
     it('a secret in grace stops at PreviousValidUntil, and the token expiry still ends it', async () => {
       const a = await owner();
       const t = await pat(a, { expiresAt: at(2 * MINUTE) });
-      await ok(a, t.record.id, ctx(), { graceSeconds: 3600 });
+      await ok(a, t.token.id, ctx(), { graceSeconds: 3600 });
 
       expect((await validate(t.plaintext, ctx(at(MINUTE)))).ok).to.equal(true);
       expect(await validate(t.plaintext, ctx(at(2 * MINUTE)))).to.deep.equal({ ok: false, reason: 'expired' });
@@ -1029,10 +1029,10 @@ describe('DbTokenService', function () {
     it('does not let a stored previous hash outlive its PreviousValidUntil, whatever the clock of the row', async () => {
       const a = await owner();
       const t = await pat(a);
-      await ok(a, t.record.id, ctx(), { graceSeconds: 60 });
+      await ok(a, t.token.id, ctx(), { graceSeconds: 60 });
 
       expect(await validate(t.plaintext, ctx(at(60 * SECOND)))).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-      await AccessToken.update({ PreviousValidUntil: null } as never).where('Uuid', t.record.id);
+      await AccessToken.update({ PreviousValidUntil: null } as never).where('Uuid', t.token.id);
       expect(await validate(t.plaintext, ctx(at(SECOND)))).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
     });
   });
@@ -1052,12 +1052,12 @@ describe('DbTokenService', function () {
     it('writes the name, the narrowed roles and the earlier expiry, and nothing else', async () => {
       const a = await owner();
       const t = await pat(a, { roles: ['editor', 'viewer'], scope: { permissions: ['conf:read'] } });
-      const before = await row(t.record.id);
+      const before = await row(t.token.id);
 
-      const r = await ok(a, t.record.id, { name: '  renamed  ', roles: ['viewer', 'viewer'], expiresAt: at(HOUR) });
-      expect(r.token).to.deep.equal({ ...t.record, name: 'renamed', roles: ['viewer'], expiresAt: at(HOUR) });
+      const r = await ok(a, t.token.id, { name: '  renamed  ', roles: ['viewer', 'viewer'], expiresAt: at(HOUR) });
+      expect(r.token).to.deep.equal({ ...t.token, name: 'renamed', roles: ['viewer'], expiresAt: at(HOUR) });
 
-      const after = await row(t.record.id);
+      const after = await row(t.token.id);
       expect(after.Name).to.equal('renamed');
       expect(after.Roles).to.deep.equal(['viewer']);
       expect(after.ExpiresAt?.toMillis()).to.equal(at(HOUR).getTime());
@@ -1071,8 +1071,8 @@ describe('DbTokenService', function () {
     it('updates an agent token name and expiry, and refuses roles on it', async () => {
       const a = await owner();
       const g = await agent(a);
-      expect((await ok(a, g.record.id, { name: 'renamed', expiresAt: at(30 * MINUTE) })).token.expiresAt).to.deep.equal(at(30 * MINUTE));
-      await refusedWith(a, g.record.id, { roles: ['viewer'] }, 'invalid_scope', 'agent roles');
+      expect((await ok(a, g.token.id, { name: 'renamed', expiresAt: at(30 * MINUTE) })).token.expiresAt).to.deep.equal(at(30 * MINUTE));
+      await refusedWith(a, g.token.id, { roles: ['viewer'] }, 'invalid_scope', 'agent roles');
     });
 
     it('refuses a role the token lacks, an empty or malformed list and a comma, and stores nothing', async () => {
@@ -1087,9 +1087,9 @@ describe('DbTokenService', function () {
         ['a comma', ['viewer,editor']],
         ['blank', ['']],
       ] as const) {
-        await refusedWith(a, t.record.id, { name: 'renamed', roles }, 'invalid_scope', label);
+        await refusedWith(a, t.token.id, { name: 'renamed', roles }, 'invalid_scope', label);
       }
-      const stored = await row(t.record.id);
+      const stored = await row(t.token.id);
       expect(stored.Roles).to.deep.equal(['editor', 'viewer']);
       expect(stored.Name).to.equal('pat');
     });
@@ -1098,31 +1098,31 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       for (const [label, expiresAt] of [
-        ['one millisecond later', new Date(t.record.expiresAt.getTime() + 1)],
+        ['one millisecond later', new Date(t.token.expiresAt.getTime() + 1)],
         ['now', NOW],
         ['the past', at(-MINUTE)],
         ['invalid date', new Date(Number.NaN)],
         ['a string', at(HOUR).toISOString()],
         ['null', null],
       ] as const) {
-        await refusedWith(a, t.record.id, { name: 'renamed', expiresAt }, 'invalid_expiry', label);
+        await refusedWith(a, t.token.id, { name: 'renamed', expiresAt }, 'invalid_expiry', label);
       }
-      const stored = await row(t.record.id);
-      expect(stored.ExpiresAt?.toMillis()).to.equal(t.record.expiresAt.getTime());
+      const stored = await row(t.token.id);
+      expect(stored.ExpiresAt?.toMillis()).to.equal(t.token.expiresAt.getTime());
       expect(stored.Name).to.equal('pat');
 
-      await ok(a, t.record.id, { expiresAt: t.record.expiresAt });
+      await ok(a, t.token.id, { expiresAt: t.token.expiresAt });
     });
 
     it('throws InvalidArgument for a blank, over-long or non-string name, and stores nothing', async () => {
       const a = await owner();
       const t = await pat(a);
       for (const name of ['', '   ', 'n'.repeat(129), 7, null]) {
-        const err = await tokens.update(a, t.record.id, { name } as never, ctx()).catch((e: unknown) => e);
+        const err = await tokens.update(a, t.token.id, { name } as never, ctx()).catch((e: unknown) => e);
         expect(err, `name ${JSON.stringify(name)}`).to.be.instanceOf(InvalidArgument);
       }
-      expect((await row(t.record.id)).Name).to.equal('pat');
-      expect((await ok(a, t.record.id, { name: 'n'.repeat(128) })).token.name).to.have.length(128);
+      expect((await row(t.token.id)).Name).to.equal('pat');
+      expect((await ok(a, t.token.id, { name: 'n'.repeat(128) })).token.name).to.have.length(128);
     });
 
     it('is owner-bound: another owner, an unknown id, an owner without a row and a revoked token are not_found', async () => {
@@ -1130,29 +1130,29 @@ describe('DbTokenService', function () {
       const b = await owner();
       const t = await pat(a);
       const gone = await pat(a);
-      expect(await tokens.revoke(a, gone.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, gone.token.id, ctx())).to.equal(true);
 
-      await refusedWith(b, t.record.id, { name: 'taken' }, 'not_found', 'another owner');
+      await refusedWith(b, t.token.id, { name: 'taken' }, 'not_found', 'another owner');
       await refusedWith(a, randomUUID(), { name: 'x' }, 'not_found', 'unknown id');
-      await refusedWith({ type: 'user', id: randomUUID() }, t.record.id, { name: 'x' }, 'not_found', 'unknown owner');
-      await refusedWith(a, gone.record.id, { name: 'x' }, 'not_found', 'revoked');
-      expect((await row(t.record.id)).Name).to.equal('pat');
+      await refusedWith({ type: 'user', id: randomUUID() }, t.token.id, { name: 'x' }, 'not_found', 'unknown owner');
+      await refusedWith(a, gone.token.id, { name: 'x' }, 'not_found', 'revoked');
+      expect((await row(t.token.id)).Name).to.equal('pat');
     });
 
     it('with nothing to change answers the token and writes nothing', async () => {
       const a = await owner();
       const t = await pat(a);
       sink.clear();
-      const r = await ok(a, t.record.id, {});
-      expect(r.token).to.deep.equal(t.record);
+      const r = await ok(a, t.token.id, {});
+      expect(r.token).to.deep.equal(t.token);
       expect(sink.all()).to.deep.equal([]);
     });
 
     it('ignores keys it does not know, so a body cannot reach the kind, the profile or the scope', async () => {
       const a = await owner();
       const t = await pat(a);
-      await ok(a, t.record.id, { kind: 'agent', profile: 'admin', scope: { agent: true }, Token: 'x', user_id: 99 } as never);
-      const stored = await row(t.record.id);
+      await ok(a, t.token.id, { kind: 'agent', profile: 'admin', scope: { agent: true }, Token: 'x', user_id: 99 } as never);
+      const stored = await row(t.token.id);
       expect(stored.Kind).to.equal('pat');
       expect(stored.Profile ?? null).to.equal(null);
       expect(stored.Token).to.equal(sha256(t.plaintext));
@@ -1182,18 +1182,18 @@ describe('DbTokenService', function () {
       it('may be pinned to roles the owner holds, never to others', async () => {
         const a = await owner();
         const t = await pat(a);
-        await refusedWith(a, t.record.id, { roles: ['admin'] }, 'invalid_scope', 'a role the owner lacks');
-        await refusedWith(a, t.record.id, { roles: ['viewer', 'admin'] }, 'invalid_scope', 'one the owner lacks among others');
-        expect((await ok(a, t.record.id, { roles: ['viewer'] })).token.roles).to.deep.equal(['viewer']);
-        expect((await row(t.record.id)).Roles).to.deep.equal(['viewer']);
+        await refusedWith(a, t.token.id, { roles: ['admin'] }, 'invalid_scope', 'a role the owner lacks');
+        await refusedWith(a, t.token.id, { roles: ['viewer', 'admin'] }, 'invalid_scope', 'one the owner lacks among others');
+        expect((await ok(a, t.token.id, { roles: ['viewer'] })).token.roles).to.deep.equal(['viewer']);
+        expect((await row(t.token.id)).Roles).to.deep.equal(['viewer']);
       });
 
       it('asks the RoleSource nothing for a token that already has roles', async () => {
         const a = await owner();
         const t = await pat(a, { roles: ['viewer'] });
         ViewerRoleSource.asked.length = 0;
-        await refusedWith(a, t.record.id, { roles: ['admin'] }, 'invalid_scope', 'not a subset');
-        await ok(a, t.record.id, { roles: ['viewer'] });
+        await refusedWith(a, t.token.id, { roles: ['admin'] }, 'invalid_scope', 'not a subset');
+        await ok(a, t.token.id, { roles: ['viewer'] });
         expect(ViewerRoleSource.asked).to.deep.equal([]);
       });
     });
@@ -1205,15 +1205,15 @@ describe('DbTokenService', function () {
       const t = await pat(a, { roles: ['editor', 'viewer'] });
       sink.clear();
 
-      const r = await tokens.rotate(a, t.record.id, ctx(at(MINUTE), { ip: '192.0.2.9' }), { graceSeconds: 30 });
+      const r = await tokens.rotate(a, t.token.id, ctx(at(MINUTE), { ip: '192.0.2.9' }), { graceSeconds: 30 });
       expect(r.ok).to.equal(true);
-      expect((await tokens.update(a, t.record.id, { name: 'renamed', roles: ['viewer'], expiresAt: at(HOUR) }, ctx(at(2 * MINUTE)))).ok).to.equal(true);
-      expect((await tokens.rotate(a, t.record.id, ctx(at(3 * MINUTE)))).ok).to.equal(true);
+      expect((await tokens.update(a, t.token.id, { name: 'renamed', roles: ['viewer'], expiresAt: at(HOUR) }, ctx(at(2 * MINUTE)))).ok).to.equal(true);
+      expect((await tokens.rotate(a, t.token.id, ctx(at(3 * MINUTE)))).ok).to.equal(true);
 
       expect(sink.all()).to.deep.equal([
-        { type: 'token.rotate', at: at(MINUTE), outcome: 'success', identity: a, ip: '192.0.2.9', data: { token: t.record.id, kind: 'pat', graceSeconds: 30 } },
-        { type: 'token.update', at: at(2 * MINUTE), outcome: 'success', identity: a, data: { token: t.record.id, kind: 'pat', fields: ['name', 'roles', 'expiresAt'] } },
-        { type: 'token.rotate', at: at(3 * MINUTE), outcome: 'success', identity: a, data: { token: t.record.id, kind: 'pat', graceSeconds: 0 } },
+        { type: 'token.rotate', at: at(MINUTE), outcome: 'success', identity: a, ip: '192.0.2.9', data: { token: t.token.id, kind: 'pat', graceSeconds: 30 } },
+        { type: 'token.update', at: at(2 * MINUTE), outcome: 'success', identity: a, data: { token: t.token.id, kind: 'pat', fields: ['name', 'roles', 'expiresAt'] } },
+        { type: 'token.rotate', at: at(3 * MINUTE), outcome: 'success', identity: a, data: { token: t.token.id, kind: 'pat', graceSeconds: 0 } },
       ]);
 
       const json = JSON.stringify(sink.all());
@@ -1228,12 +1228,12 @@ describe('DbTokenService', function () {
       const t = await pat(a, { roles: ['viewer'] });
       sink.clear();
 
-      await tokens.rotate(b, t.record.id, ctx());
+      await tokens.rotate(b, t.token.id, ctx());
       await tokens.rotate(a, randomUUID(), ctx());
-      await tokens.rotate(a, t.record.id, ctx(), { graceSeconds: -1 }).catch(() => undefined);
-      await tokens.update(b, t.record.id, { name: 'x' }, ctx());
-      await tokens.update(a, t.record.id, { roles: ['admin'] }, ctx());
-      await tokens.update(a, t.record.id, { expiresAt: at(2 * DAY) }, ctx());
+      await tokens.rotate(a, t.token.id, ctx(), { graceSeconds: -1 }).catch(() => undefined);
+      await tokens.update(b, t.token.id, { name: 'x' }, ctx());
+      await tokens.update(a, t.token.id, { roles: ['admin'] }, ctx());
+      await tokens.update(a, t.token.id, { expiresAt: at(2 * DAY) }, ctx());
       expect(sink.all()).to.deep.equal([]);
     });
 
@@ -1241,7 +1241,7 @@ describe('DbTokenService', function () {
       tokens = await build({ auditor: AuthnAudit.over([new ThrowingTokenSink()]) });
       const a = await owner();
       const t = await pat(a);
-      const r = await tokens.rotate(a, t.record.id, ctx());
+      const r = await tokens.rotate(a, t.token.id, ctx());
       expect(r.ok).to.equal(true);
       expect((await validate((r as { plaintext: string }).plaintext)).ok).to.equal(true);
     });
@@ -1252,7 +1252,7 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       const g = await agent(a);
-      const next = await tokens.rotate(a, t.record.id, ctx(at(MINUTE)), { graceSeconds: 300 });
+      const next = await tokens.rotate(a, t.token.id, ctx(at(MINUTE)), { graceSeconds: 300 });
       if (!next.ok) {
         throw new Error('not rotated');
       }
@@ -1262,8 +1262,8 @@ describe('DbTokenService', function () {
       expect(await tokens.revokeByPlaintext(t.plaintext, ctx(at(3 * MINUTE)))).to.equal(true);
 
       expect(sink.all()).to.deep.equal([
-        { type: 'token.revoke', at: at(2 * MINUTE), outcome: 'success', reason: 'self', identity: a, ip: '192.0.2.9', data: { token: g.record.id, kind: 'agent' } },
-        { type: 'token.revoke', at: at(3 * MINUTE), outcome: 'success', reason: 'self', identity: a, data: { token: t.record.id, kind: 'pat' } },
+        { type: 'token.revoke', at: at(2 * MINUTE), outcome: 'success', reason: 'self', identity: a, ip: '192.0.2.9', data: { token: g.token.id, kind: 'agent' } },
+        { type: 'token.revoke', at: at(3 * MINUTE), outcome: 'success', reason: 'self', identity: a, data: { token: t.token.id, kind: 'pat' } },
       ]);
 
       const json = JSON.stringify(sink.all());
@@ -1276,9 +1276,9 @@ describe('DbTokenService', function () {
       const a = await owner();
       const t = await pat(a);
       const old = await pat(a);
-      expect((await tokens.rotate(a, old.record.id, ctx(), { graceSeconds: 30 })).ok).to.equal(true);
+      expect((await tokens.rotate(a, old.token.id, ctx(), { graceSeconds: 30 })).ok).to.equal(true);
       const gone = await pat(a);
-      expect(await tokens.revoke(a, gone.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, gone.token.id, ctx())).to.equal(true);
       sink.clear();
 
       for (const raw of ['spt_unknown', '', gone.plaintext, t.plaintext + 'x']) {
@@ -1301,7 +1301,7 @@ describe('DbTokenService', function () {
       const t = await pat(banned);
       identities.setStatus(banned, { banned: true });
       expect(await tokens.revokeByPlaintext(t.plaintext, ctx())).to.equal(true);
-      expect((await row(t.record.id)).RevokedAt?.toMillis()).to.equal(NOW.getTime());
+      expect((await row(t.token.id)).RevokedAt?.toMillis()).to.equal(NOW.getTime());
     });
   });
 
@@ -1312,13 +1312,13 @@ describe('DbTokenService', function () {
       const g = await agent(a);
       const actor = { type: 'user', id: 'admin-1' };
 
-      expect(await tokens.revoke(a, t.record.id, ctx(at(MINUTE), { ip: '192.0.2.9' }), { actor })).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx(at(MINUTE), { ip: '192.0.2.9' }), { actor })).to.equal(true);
       expect(await tokens.revokeAllFor(a, ctx(at(2 * MINUTE)), { actor })).to.equal(1);
 
       expect(sink.all()).to.deep.equal([
-        { type: 'token.create', at: NOW, outcome: 'success', identity: a, data: { token: t.record.id, kind: 'pat' } },
-        { type: 'token.create', at: NOW, outcome: 'success', identity: a, data: { token: g.record.id, kind: 'agent' } },
-        { type: 'token.revoke', at: at(MINUTE), outcome: 'success', identity: a, actor, ip: '192.0.2.9', data: { token: t.record.id, kind: 'pat' } },
+        { type: 'token.create', at: NOW, outcome: 'success', identity: a, data: { token: t.token.id, kind: 'pat' } },
+        { type: 'token.create', at: NOW, outcome: 'success', identity: a, data: { token: g.token.id, kind: 'agent' } },
+        { type: 'token.revoke', at: at(MINUTE), outcome: 'success', identity: a, actor, ip: '192.0.2.9', data: { token: t.token.id, kind: 'pat' } },
         { type: 'token.revoke', at: at(2 * MINUTE), outcome: 'success', identity: a, actor, data: { count: 1 } },
       ]);
 
@@ -1344,7 +1344,7 @@ describe('DbTokenService', function () {
       tokens = await build({ auditor: AuthnAudit.over([]) });
       const a = await owner();
       const t = await pat(a);
-      expect(await tokens.revoke(a, t.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx())).to.equal(true);
     });
 
     it('keeps a stored token and a completed revoke when a sink throws', async () => {
@@ -1355,7 +1355,7 @@ describe('DbTokenService', function () {
       expect(t.plaintext).to.match(/^spt_/);
       expect((await validate(t.plaintext)).ok).to.equal(true);
 
-      expect(await tokens.revoke(a, t.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx())).to.equal(true);
       expect(await validate(t.plaintext)).to.deep.equal({ ok: false, reason: 'revoked' });
 
       await pat(a);
@@ -1371,7 +1371,7 @@ describe('DbTokenService', function () {
 
       const t = await pat(a);
       expect(t.plaintext).to.match(/^spt_/);
-      expect(await tokens.revoke(a, t.record.id, ctx())).to.equal(true);
+      expect(await tokens.revoke(a, t.token.id, ctx())).to.equal(true);
 
       expect(Date.now() - started).to.be.below(2000);
       expect(sink.all().map((e) => e.type)).to.deep.equal(['token.create', 'token.revoke']);

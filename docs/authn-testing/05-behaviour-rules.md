@@ -102,7 +102,7 @@ The cases also pin down what hooks see:
 - `authn.password.reset.request` input has only `ctx` and `login`, and `authn.address.verify` input only `ctx`: neither names an identity.
 - The `after` output of `authn.password.reset.redeem` is `{ status: 'reset', purpose: 'reset', id }`, the identity it reset.
 - A `mutate` of `login` on `authn.password.reset.request` is dropped: the mail goes to the login the caller asked for.
-- On `authn.token.create`, a hook-raised expiry past the cap answers `{ ok: false, code: 'invalid_expiry' }`; an added permission or a dropped scope answers `{ ok: false, code: 'invalid_scope' }`. The token case sets `authn.token.maxTtlDays` to `90`.
+- On `authn.token.create`, a hook-raised expiry past the cap answers `{ ok: false, reason: 'invalid_expiry' }`; an added permission or a dropped scope answers `{ ok: false, reason: 'invalid_scope' }`. The token case sets `authn.token.maxTtlDays` to `90`.
 - A token create that throws runs `before` and `failed`, once each, and rethrows.
 
 ## Services and extension points

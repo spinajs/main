@@ -204,10 +204,10 @@ class HarnessTokenService extends TokenService {
 
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
     if ((opts.kind === 'agent') !== (opts.scope?.agent === true)) {
-      return { ok: false, code: 'invalid_scope' };
+      return { ok: false, reason: 'invalid_scope' };
     }
     if (opts.expiresAt.getTime() <= ctx.now.getTime()) {
-      return { ok: false, code: 'invalid_expiry' };
+      return { ok: false, reason: 'invalid_expiry' };
     }
     const plaintext = `kit_${randomBytes(32).toString('base64url')}`;
     const record: TokenRecord = {
@@ -220,7 +220,7 @@ class HarnessTokenService extends TokenService {
       expiresAt: opts.expiresAt,
     };
     this.tokens.push({ hash: sha256hex(plaintext), record, revoked: false });
-    return { ok: true, plaintext, record };
+    return { ok: true, plaintext, token: record };
   }
 
   public async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {

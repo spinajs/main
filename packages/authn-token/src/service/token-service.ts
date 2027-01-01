@@ -37,14 +37,11 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
 /** The longest grace a rotation may leave the old secret: seven days. */
 const MAX_GRACE_SECONDS = 604_800;
 
-type Refusal = Extract<TokenCreateResult, { ok: false }>;
 type Failure = Extract<TokenValidation, { ok: false }>;
 
-const INVALID_SCOPE: Refusal = Object.freeze({ ok: false, code: 'invalid_scope' });
-const INVALID_EXPIRY: Refusal = Object.freeze({ ok: false, code: 'invalid_expiry' });
-const NOT_FOUND: Extract<TokenRotateResult, { ok: false }> = Object.freeze({ ok: false, reason: 'not_found' });
-const UPDATE_INVALID_SCOPE: Extract<TokenUpdateResult, { ok: false }> = Object.freeze({ ok: false, reason: 'invalid_scope' });
-const UPDATE_INVALID_EXPIRY: Extract<TokenUpdateResult, { ok: false }> = Object.freeze({ ok: false, reason: 'invalid_expiry' });
+const INVALID_SCOPE = Object.freeze({ ok: false, reason: 'invalid_scope' } as const);
+const INVALID_EXPIRY = Object.freeze({ ok: false, reason: 'invalid_expiry' } as const);
+const NOT_FOUND = Object.freeze({ ok: false, reason: 'not_found' } as const);
 const fail = (reason: AuthnFailure): Failure => ({ ok: false, reason });
 
 /** What a create asked for, parsed before the hooks run: a hook may only narrow it. */
@@ -263,7 +260,7 @@ export class DbTokenService extends TokenService {
     try {
       return await runHookedAction(this.Hooks, 'authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
         mutable: ['opts'],
-        output: (r) => (r.ok ? { ok: true as const, record: r.record } : r),
+        output: (r) => (r.ok ? { ok: true as const, token: r.token } : r),
       });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.create', ctx, 'token.create', owner);
@@ -341,7 +338,7 @@ export class DbTokenService extends TokenService {
     const record = this.recordOf(token, owner);
     await this.announceCreated(ctx, now, owner, record);
 
-    return { ok: true, plaintext: generated.Plaintext, record };
+    return { ok: true, plaintext: generated.Plaintext, token: record };
   }
 
   /**
@@ -790,18 +787,18 @@ export class DbTokenService extends TokenService {
   /** Why `update` cannot make these changes to `token`, or null; a change may only narrow it. */
   private async narrowingRefusal(owner: IdentityRef, token: AccessToken, roles: string[] | undefined | null, expiresAt: number | undefined, now: number): Promise<Extract<TokenUpdateResult, { ok: false }> | null> {
     if (roles === null) {
-      return UPDATE_INVALID_SCOPE;
+      return INVALID_SCOPE;
     }
     if (roles !== undefined) {
       const current = (token.Roles ?? []).filter(isNonEmptyString);
       // A token without roles holds all its owner's; pinning it to some narrows it, but only to roles the owner has.
       const allowed = token.Kind === 'agent' ? false : current.length > 0 ? roles.every((r) => current.includes(r)) : await this.ownerHolds(owner, roles);
       if (!allowed) {
-        return UPDATE_INVALID_SCOPE;
+        return INVALID_SCOPE;
       }
     }
     if (expiresAt !== undefined && !(expiresAt > now && expiresAt <= (toDate(token.ExpiresAt)?.getTime() ?? 0))) {
-      return UPDATE_INVALID_EXPIRY;
+      return INVALID_EXPIRY;
     }
     return null;
   }

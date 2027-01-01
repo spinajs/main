@@ -115,7 +115,7 @@ export async function reportAssistantToken(userUuid: string, projectId: string):
     { now, purpose: 'request' },
   );
   if (!result.ok) {
-    throw new Error(`agent token refused: ${result.code}`);
+    throw new Error(`agent token refused: ${result.reason}`);
   }
   return result.plaintext;
 }
@@ -139,7 +139,7 @@ export async function ciToken(userUuid: string): Promise<string> {
     { now, purpose: 'request' },
   );
   if (!result.ok) {
-    throw new Error(`token refused: ${result.code}`);
+    throw new Error(`token refused: ${result.reason}`);
   }
   return result.plaintext;
 }

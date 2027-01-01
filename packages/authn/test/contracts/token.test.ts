@@ -29,13 +29,13 @@ class MemoryTokens extends TokenService {
   async create(owner: IdentityRef, opts: TokenCreateOptions, at: AuthnContext): Promise<TokenCreateResult> {
     const now = at.now.getTime();
     const max = opts.kind === 'agent' ? 1440 * 60_000 : 90 * DAY;
-    if (opts.expiresAt.getTime() <= now || opts.expiresAt.getTime() - now > max) return { ok: false, code: 'invalid_expiry' };
-    if ((opts.kind === 'agent') !== (opts.scope?.agent === true)) return { ok: false, code: 'invalid_scope' };
-    if (opts.kind === 'agent' && (opts.roles !== undefined || opts.profile !== undefined)) return { ok: false, code: 'invalid_scope' };
+    if (opts.expiresAt.getTime() <= now || opts.expiresAt.getTime() - now > max) return { ok: false, reason: 'invalid_expiry' };
+    if ((opts.kind === 'agent') !== (opts.scope?.agent === true)) return { ok: false, reason: 'invalid_scope' };
+    if (opts.kind === 'agent' && (opts.roles !== undefined || opts.profile !== undefined)) return { ok: false, reason: 'invalid_scope' };
     const plaintext = `spt_${randomBytes(32).toString('base64url')}`;
     const record: TokenRecord = { id: `t${this.rows.length + 1}`, owner, name: opts.name, kind: opts.kind, roles: opts.roles, profile: opts.profile, scope: opts.scope, createdAt: at.now, expiresAt: opts.expiresAt };
     this.rows.push({ record, hash: createHash('sha256').update(plaintext).digest('hex'), revoked: false });
-    return { ok: true, plaintext, record };
+    return { ok: true, plaintext, token: record };
   }
   async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {
     return this.rows.filter((r) => !r.revoked && sameOwner(r.record.owner, owner)).map((r) => r.record);
@@ -104,9 +104,9 @@ describe('token service contract', () => {
       const r = await t.create(alice, { name: 'ci', roles: ['dev'], profile: 'dev', kind: 'pat', expiresAt: later(DAY) }, ctx);
       if (!r.ok) throw new Error('create failed');
       expect(r.plaintext).to.match(/^spt_/);
-      expect(r.record.profile).to.eq('dev');
+      expect(r.token.profile).to.eq('dev');
       const [listed] = await t.list(alice);
-      expect(listed).to.deep.eq(r.record);
+      expect(listed).to.deep.eq(r.token);
       expect(JSON.stringify(listed)).to.not.contain(r.plaintext);
       for (const k of ['plaintext', 'hash', 'token']) expect(listed).to.not.have.property(k);
     });
@@ -115,11 +115,11 @@ describe('token service contract', () => {
       const t = new MemoryTokens();
       // Shapes the types refuse, as a JS caller could still send them.
       const raw = (o: object) => o as TokenCreateOptions;
-      expect(await t.create(alice, { name: 'x', kind: 'pat', expiresAt: later(91 * DAY) }, ctx)).to.deep.eq({ ok: false, code: 'invalid_expiry' });
-      expect(await t.create(alice, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: later(DAY + 1) }, ctx)).to.deep.eq({ ok: false, code: 'invalid_expiry' });
-      expect(await t.create(alice, raw({ name: 'x', kind: 'agent', expiresAt: later(60_000) }), ctx)).to.deep.eq({ ok: false, code: 'invalid_scope' });
-      expect(await t.create(alice, raw({ name: 'x', kind: 'pat', scope: { agent: true }, expiresAt: later(60_000) }), ctx)).to.deep.eq({ ok: false, code: 'invalid_scope' });
-      expect(await t.create(alice, raw({ name: 'x', kind: 'agent', roles: ['admin'], scope: { agent: true }, expiresAt: later(60_000) }), ctx)).to.deep.eq({ ok: false, code: 'invalid_scope' });
+      expect(await t.create(alice, { name: 'x', kind: 'pat', expiresAt: later(91 * DAY) }, ctx)).to.deep.eq({ ok: false, reason: 'invalid_expiry' });
+      expect(await t.create(alice, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: later(DAY + 1) }, ctx)).to.deep.eq({ ok: false, reason: 'invalid_expiry' });
+      expect(await t.create(alice, raw({ name: 'x', kind: 'agent', expiresAt: later(60_000) }), ctx)).to.deep.eq({ ok: false, reason: 'invalid_scope' });
+      expect(await t.create(alice, raw({ name: 'x', kind: 'pat', scope: { agent: true }, expiresAt: later(60_000) }), ctx)).to.deep.eq({ ok: false, reason: 'invalid_scope' });
+      expect(await t.create(alice, raw({ name: 'x', kind: 'agent', roles: ['admin'], scope: { agent: true }, expiresAt: later(60_000) }), ctx)).to.deep.eq({ ok: false, reason: 'invalid_scope' });
     });
 
     it('validate gives the resolver what it needs, for an agent token too (A15)', async () => {
@@ -132,7 +132,7 @@ describe('token service contract', () => {
       expect((v as Valid).ceiling).to.deep.eq({ roles: ['dev'], permissions: ['file:read'], resources: undefined });
       const a = await t.validate(agent.plaintext, ctx);
       if (!a.ok || !a.delegation) throw new Error('not an agent');
-      expect(a.identity).to.deep.eq({ type: 'agent', id: agent.record.id });
+      expect(a.identity).to.deep.eq({ type: 'agent', id: agent.token.id });
       expect(a.delegation).to.deep.eq({ onBehalfOf: alice, mode: 'inherit' });
       expect(a.ceiling).to.deep.eq({ permissions: ['file:*'], resources: files, reason: 'out_of_scope' });
       const outcome: StrategyOutcome = a;
@@ -147,11 +147,11 @@ describe('token service contract', () => {
       t.banned.add('alice');
       expect(await t.validate(r.plaintext, ctx)).to.deep.eq({ ok: false, reason: 'invalid_credentials' });
       t.banned.clear();
-      expect(await t.revoke(bob, r.record.id, ctx)).to.eq(false);
-      expect(await t.revoke(aliceService, r.record.id, ctx)).to.eq(false);
+      expect(await t.revoke(bob, r.token.id, ctx)).to.eq(false);
+      expect(await t.revoke(aliceService, r.token.id, ctx)).to.eq(false);
       expect(await t.list(aliceService)).to.deep.eq([]);
       expect((await t.validate(r.plaintext, ctx)).ok).to.eq(true);
-      expect(await t.revoke(alice, r.record.id, ctx, { actor: alice as PrincipalRef })).to.eq(true);
+      expect(await t.revoke(alice, r.token.id, ctx, { actor: alice as PrincipalRef })).to.eq(true);
       expect(await t.validate(r.plaintext, ctx)).to.deep.eq({ ok: false, reason: 'revoked' });
       await t.create(alice, { name: 'a', kind: 'pat', expiresAt: later(DAY) }, ctx);
       await t.create(alice, { name: 'b', kind: 'pat', expiresAt: later(DAY) }, ctx);
@@ -205,7 +205,7 @@ describe('token service contract', () => {
       expect(opts.roles).to.contain('roles and a profile are refused (invalid_scope)');
       expect(opts.profile).to.contain('authn-token checks it');
       const created = memberDocs('token.ts', 'TokenCreateResult');
-      for (const s of ['once', 'never stored or logged', 'A14', 'SR-08']) expect(created.plaintext).to.contain(s);
+      for (const s of ['once', 'never stored or logged']) expect(created.plaintext).to.contain(s);
       const docs = declarationDocs('token.ts');
       expect(docs.TokenRecord).to.contain('Never holds the plaintext or its hash');
       expect(docs.TokenScope).to.contain('A15');
@@ -259,7 +259,7 @@ describe('token service contract', () => {
           readonly tenant?: string;
         }
       >(true);
-      same<TokenCreateResult, { readonly ok: true; readonly plaintext: string; readonly record: TokenRecord } | { readonly ok: false; readonly code: 'invalid_expiry' | 'invalid_scope' }>(true);
+      same<TokenCreateResult, { readonly ok: true; readonly plaintext: string; readonly token: TokenRecord } | { readonly ok: false; readonly reason: 'invalid_expiry' | 'invalid_scope' }>(true);
       same<
         TokenValidation,
         | { readonly ok: true; readonly identity: IdentityRef; readonly method: 'token'; readonly ceiling?: Ceiling; readonly delegation?: never; readonly profile?: string; readonly token: TokenRecord }

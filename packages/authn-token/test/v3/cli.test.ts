@@ -442,15 +442,15 @@ describe('token cli commands', function () {
       const t = await mint(a.ref);
 
       const before = Date.now();
-      const output = await remove(t.record.id);
+      const output = await remove(t.token.id);
 
-      const revokedAt = (await row(t.record.id))!.RevokedAt!.toMillis();
+      const revokedAt = (await row(t.token.id))!.RevokedAt!.toMillis();
       expect(revokedAt).to.be.within(before, Date.now());
       expect(
-        output.some((m) => m.includes(t.record.id) && /revoked/.test(m) && !/not found/.test(m)),
+        output.some((m) => m.includes(t.token.id) && /revoked/.test(m) && !/not found/.test(m)),
         JSON.stringify(output),
       ).to.equal(true);
-      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data])).to.deep.equal([[a.ref, { type: 'system', id: 'cli' }, { token: t.record.id, kind: 'pat' }]]);
+      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data])).to.deep.equal([[a.ref, { type: 'system', id: 'cli' }, { token: t.token.id, kind: 'pat' }]]);
       expect(process.exitCode).to.equal(undefined);
 
       const validation = await (await service()).validate(t.plaintext, ctx(new Date()));
@@ -461,10 +461,10 @@ describe('token cli commands', function () {
     it('reports an unknown or already revoked token instead of rejecting', async () => {
       const a = await owner();
       const t = await mint(a.ref);
-      await remove(t.record.id);
+      await remove(t.token.id);
       sink.clear();
 
-      for (const uuid of ['not-a-uuid', randomUUID(), t.record.id]) {
+      for (const uuid of ['not-a-uuid', randomUUID(), t.token.id]) {
         const output = await remove(uuid);
         expect(
           output.some((m) => /not found or already revoked/.test(m)),
@@ -498,13 +498,13 @@ describe('token cli commands', function () {
       const noExpiry = await stored(a.rowId, 'no expiry', {});
       const dead = await stored(a.rowId, 'dead', { ExpiresAt: DateTime.now().minus({ minutes: 1 }) as DateTime<true> });
       const revoked = await mint(a.ref);
-      await (await service()).revoke(a.ref, revoked.record.id, ctx(new Date()));
+      await (await service()).revoke(a.ref, revoked.token.id, ctx(new Date()));
 
       const cmd = await DI.resolve(DeleteExpiredTokens);
       const output = capture(cmd);
       await cmd.execute();
 
-      expect((await rows()).map((t) => t.Uuid)).to.have.members([live.record.id, future.Uuid]);
+      expect((await rows()).map((t) => t.Uuid)).to.have.members([live.token.id, future.Uuid]);
       expect(await row(dead.Uuid)).to.equal(undefined);
       expect(await row(noExpiry.Uuid)).to.equal(undefined);
       expect(output().all).to.include('Deleted 3 expired or revoked token(s)');
@@ -535,11 +535,11 @@ describe('token cli commands', function () {
       const tokens = await service();
       sink.clear();
 
-      expect(await tokens.revokeById(t.record.id, ctx(now), { actor })).to.equal(true);
-      expect((await row(t.record.id))!.RevokedAt!.toMillis()).to.equal(now.getTime());
-      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data, e.at])).to.deep.equal([[a.ref, actor, { token: t.record.id, kind: 'pat' }, now]]);
+      expect(await tokens.revokeById(t.token.id, ctx(now), { actor })).to.equal(true);
+      expect((await row(t.token.id))!.RevokedAt!.toMillis()).to.equal(now.getTime());
+      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data, e.at])).to.deep.equal([[a.ref, actor, { token: t.token.id, kind: 'pat' }, now]]);
 
-      expect(await tokens.revokeById(t.record.id, ctx(now))).to.equal(false);
+      expect(await tokens.revokeById(t.token.id, ctx(now))).to.equal(false);
       expect(sink.all()).to.have.length(1);
     });
 
@@ -557,15 +557,15 @@ describe('token cli commands', function () {
         const lookup = sinon.stub(UsersTableTokenOwnerResolver.prototype, 'refOf').callsFake(refOf);
         const now = new Date();
 
-        expect(await tokens.revokeById(t.record.id, ctx(now), { actor }), label).to.equal(true);
+        expect(await tokens.revokeById(t.token.id, ctx(now), { actor }), label).to.equal(true);
         lookup.restore();
 
-        expect((await row(t.record.id))!.RevokedAt!.toMillis(), label).to.equal(now.getTime());
+        expect((await row(t.token.id))!.RevokedAt!.toMillis(), label).to.equal(now.getTime());
         const events = sink.ofType('token.revoke');
         expect(
           events.map((e) => [e.actor, e.data]),
           label,
-        ).to.deep.equal([[actor, { token: t.record.id, kind: 'pat' }]]);
+        ).to.deep.equal([[actor, { token: t.token.id, kind: 'pat' }]]);
         expect(events[0], label).to.not.have.property('identity');
       }
     });

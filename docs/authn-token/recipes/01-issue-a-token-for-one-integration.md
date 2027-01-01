@@ -49,9 +49,9 @@ export async function issueWarehouseToken(owner: IdentityRef, shopId: string): P
   );
   if (!result.ok) {
     // invalid_scope: a malformed scope or role; invalid_expiry: past, or beyond the cap.
-    throw new Error(`token refused: ${result.code}`);
+    throw new Error(`token refused: ${result.reason}`);
   }
-  return { id: result.record.id, plaintext: result.plaintext, expiresAt: result.record.expiresAt };
+  return { id: result.token.id, plaintext: result.plaintext, expiresAt: result.token.expiresAt };
 }
 ```
 
@@ -129,7 +129,7 @@ export class ScopedServiceTokens extends ActionHook<'authn.token.create'> {
 
 ## Pitfalls
 
-- **Logging the result.** `result.plaintext` is the credential. Log `result.record.id`.
+- **Logging the result.** `result.plaintext` is the credential. Log `result.token.id`.
 - **Expecting `update` to change the scope.** It reads only `name`, `roles` and `expiresAt`. For other permissions or resources, create a new token and revoke the old one.
 - **`resources: []`.** An empty list covers nothing, so the token can do nothing. Leave `resources` out for "any resource".
 - **No expiry.** There is no token that never expires. Plan a [rotation or a new token](03-rotate-and-revoke-tokens.md) before `maxTtlDays` runs out.

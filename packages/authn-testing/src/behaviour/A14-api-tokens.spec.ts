@@ -68,7 +68,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
         // The type makes the expiry mandatory, so a rejection also counts as a refusal.
         const result = row.lenient ? await attempt.catch(() => undefined) : await attempt;
         if (result !== undefined) {
-          assert.deepStrictEqual({ ...result }, { ok: false, code: 'invalid_expiry' });
+          assert.deepStrictEqual({ ...result }, { ok: false, reason: 'invalid_expiry' });
         }
         assert.strictEqual((await h.tokens.list(a)).length, 0, 'no token was stored');
       },
@@ -118,11 +118,11 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
       const b = await seedUser(h, BOB);
       const t = await mint(h, k, a);
       const request = () => h.tokens.validate(t.plaintext, k.ctx({ purpose: 'request' }));
-      assert.strictEqual(await h.tokens.revoke(b, t.record.id, k.ctx()), false, 'another identity cannot revoke it');
+      assert.strictEqual(await h.tokens.revoke(b, t.token.id, k.ctx()), false, 'another identity cannot revoke it');
       assert.strictEqual((await request()).ok, true);
-      assert.strictEqual(await h.tokens.revoke(a, t.record.id, k.ctx()), true);
+      assert.strictEqual(await h.tokens.revoke(a, t.token.id, k.ctx()), true);
       assert.strictEqual((await request()).ok, false);
-      assert.ok(!(await h.tokens.list(a)).some((r) => r.id === t.record.id), 'a revoked token is not listed');
+      assert.ok(!(await h.tokens.list(a)).some((r) => r.id === t.token.id), 'a revoked token is not listed');
     },
   }),
   defineCase({
@@ -135,7 +135,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
       const v = await h.tokens.validate(t.plaintext, k.ctx({ purpose: 'request', now: after(k, 3601 * SECOND) }));
       assert.strictEqual(v.ok, false);
       assert.ok(
-        (await h.tokens.list(a)).some((r) => r.id === t.record.id),
+        (await h.tokens.list(a)).some((r) => r.id === t.token.id),
         'an expired token is still listed',
       );
     },
@@ -195,7 +195,7 @@ export const A14: AuthnRule = defineRule('A14', 'API tokens are strong, bounded,
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const t = await mint(h, k, a);
-      assert.strictEqual(await h.tokens.revoke(a, t.record.id, k.ctx()), true);
+      assert.strictEqual(await h.tokens.revoke(a, t.token.id, k.ctx()), true);
       const res = await send(h, { ...probe(h, 'GET'), headers: bearer(t.plaintext) });
       // The probe has no policy, so a 401 from the middleware is as good as a null principal.
       assert.ok(res.status !== 200 || (res.body as { principal?: unknown }).principal === null, `status ${res.status}, body ${JSON.stringify(res.body)}`);
