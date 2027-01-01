@@ -93,7 +93,7 @@ Setting `pepper.secret` to `null` stops peppering new hashes. Keep the old peppe
 
 - `hashWith(password, { argon2?, pepper? })`: a hash in the stored format under explicit argon2 cost or another pepper (`null`: none). For tests and data migrations; production code calls `hash()`.
 - `stats`: the live counters of its limiter, `active`, `queued`, `peak` and `runs` (`ConcurrencyLimiterStats` of `@spinajs/util`).
-- A constructor seam: `new Argon2PasswordHasher({ maxConcurrent?, maxQueue?, pepper?, legacyHashes? })` reads no configuration. `maxConcurrent` defaults to `defaultMaxConcurrent()` there, and `maxQueue` to `AUTHN_LOCAL_DEFAULTS.hasher.maxQueue` (64). The values are not checked there: with a `maxConcurrent` of 0 or `NaN` no operation ever starts. The configuration is checked by the schema.
+- Settings from the configuration only. A script or a test that needs others gives its own configuration other `authn.local` values.
 
 The stored-format helpers are exported: `pepperInput()`, `formatStored()`, `parseStored()`, and `EXPIRED_PASSWORD_MARKER` (`'!expired'`).
 
@@ -184,13 +184,18 @@ export async function argon2Pressure(): Promise<Record<string, number>> {
 
 ### Hash imported passwords without a pepper in a migration script
 
+Run it from a [CLI command](../cli/02-commands.md): the configuration is loaded there, and the hasher reads it.
+
 ```ts sample
+import { DI } from '@spinajs/di';
 import { Argon2PasswordHasher } from '@spinajs/authn-local';
+import { _concurrent } from '@spinajs/util';
 
 /** Hashes a batch of plain passwords from a vendor export, under no pepper, so the first login applies the current one. */
 export async function hashImported(passwords: readonly string[]): Promise<string[]> {
-  const hasher = new Argon2PasswordHasher({ maxConcurrent: 2 });
-  return Promise.all(passwords.map((p) => hasher.hashWith(p, { pepper: null })));
+  const hasher = await DI.resolve(Argon2PasswordHasher);
+  // Two at a time: started all at once, a list longer than `maxConcurrent` + `maxQueue` would be refused.
+  return _concurrent((password: string) => hasher.hashWith(password, { pepper: null }), 2)([...passwords]);
 }
 ```
 

@@ -44,23 +44,29 @@ export interface LocalAppOptions extends Fakes {
   readonly register?: (container: IContainer) => unknown;
 }
 
-/** authn-local in an app of its own. `warnings` gets what its classes log; end it with `disposeTestApps()`. */
-export async function startLocal({ local = {}, register, ...fakes }: LocalAppOptions) {
+/** An app of its own with this `authn.local`. `warnings` gets what the classes of the package log; end it with `disposeTestApps()`. */
+export async function localApp(local: Record<string, unknown> = {}, register?: (container: IContainer) => unknown) {
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
     schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
     config: { authn: { local } },
-    register: (c) => {
-      for (const key of Object.keys(CONTRACTS) as (keyof Fakes)[]) {
-        const fake = fakes[key];
-        if (fake) c.register(() => fake).as(CONTRACTS[key]);
-      }
-      return register?.(c);
-    },
+    register,
   });
   const warnings: string[] = [];
   mock.method(DI.resolve(Log, ['authn-local']), 'warn', (...args: unknown[]) => void warnings.push(logLine(...args)));
+  return { app, warnings };
+}
+
+/** `localApp` over the fakes, with the hasher and the password service resolved. */
+export async function startLocal({ local, register, ...fakes }: LocalAppOptions) {
+  const { app, warnings } = await localApp(local, (c) => {
+    for (const key of Object.keys(CONTRACTS) as (keyof Fakes)[]) {
+      const fake = fakes[key];
+      if (fake) c.register(() => fake).as(CONTRACTS[key]);
+    }
+    return register?.(c);
+  });
   return {
     app,
     warnings,

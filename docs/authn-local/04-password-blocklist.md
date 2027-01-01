@@ -53,9 +53,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Blocklist | `PasswordBlocklist`; the class is found by name at boot and resolved once, on first use, with the lifetime of its own decorators | `HibpPasswordBlocklist` outside development and test | your `PasswordBlocklist` | Extend `PasswordBlocklist`, implement `isBlocked(password, ctx?): Promise<boolean>`, register it under `PasswordBlocklist` before the boot resolves the policy, and name it in `authn.local.policy.blocklist`. Subclass `HibpPasswordBlocklist` to change its warning (`passUnchecked()`) or where it reads its settings (`url()`, `timeoutMs()`). |
-
-`new HibpPasswordBlocklist({ url?, timeoutMs?, log? })` reads no configuration; a missing field falls back to `AUTHN_LOCAL_DEFAULTS.hibp`.
+| Blocklist | `PasswordBlocklist`; the class is found by name at boot and resolved once, on first use, with the lifetime of its own decorators | `HibpPasswordBlocklist` outside development and test | your `PasswordBlocklist` | Extend `PasswordBlocklist`, implement `isBlocked(password, ctx?): Promise<boolean>`, register it under `PasswordBlocklist` before the boot resolves the policy, and name it in `authn.local.policy.blocklist`. Subclass `HibpPasswordBlocklist` to change its warning (`passUnchecked()`). |
 
 ### Blocklist: custom implementation
 
