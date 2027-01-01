@@ -65,7 +65,7 @@ export const SUPPORTED_CONFIG: readonly string[] = [
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.
 const TOKEN_LIB = new URL('../../../../authn-token/lib/', import.meta.url);
 const TOKEN_MODULES = ['generator.js', 'models/AccessToken.js', 'service/index.js', 'strategy/TokenStrategy.js', 'migrations/RbacHttpTokenInitial_2026_08_11_01_00_00.js', 'migrations/AuthnTokenRotation_2026_10_21_00_00_00.js'];
-const tokenModule = async () => (await import(new URL('service/index.js', TOKEN_LIB).href)) as Record<'TokenLimits' | 'TokenOwnerResolver' | 'UsersTableTokenOwnerResolver', Class<unknown>>;
+const tokenModule = async () => (await import(new URL('service/index.js', TOKEN_LIB).href)) as Record<'TokenLimits' | 'TokenOwnerResolver' | 'TokenValidator' | 'UsersTableTokenOwnerResolver', Class<unknown>>;
 const DB_CONNECTION = 'sqlite';
 
 export const ROUTES: Partial<HttpRoutes> = {
@@ -252,7 +252,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.AuthnImpersonationService, authn.AccountLinkService, tokens.TokenLimits]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.AuthnImpersonationService, authn.AccountLinkService, tokens.TokenLimits, tokens.TokenValidator]) DI.uncache(type as Class<unknown>);
 }
 
 function freshFakes(): CaseFakes {

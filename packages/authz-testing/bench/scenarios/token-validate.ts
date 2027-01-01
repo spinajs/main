@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { IdentityStatusCheck } from '@spinajs/authn';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
-import { AccessTokenGenerationProvider, DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '@spinajs/authn-token';
+import { AccessTokenGenerationProvider, DbTokenService, TokenLimits, TokenOwnerResolver, TokenProfilePolicy, TokenValidator, UsersTableTokenOwnerResolver } from '@spinajs/authn-token';
 import { DI } from '@spinajs/di';
 
 import type { Scenario } from '../lib.js';
@@ -60,7 +60,7 @@ export default {
   warmup: 500,
   setup: async () => {
     boot = await bootAuthn({});
-    boot.own(IdentityStore, IdentityStatusCheck, TokenService, DbTokenService, TokenLimits, TokenOwnerResolver, UsersTableTokenOwnerResolver, TokenProfilePolicy, AccessTokenGenerationProvider, ActiveIdentityStore);
+    boot.own(IdentityStore, IdentityStatusCheck, TokenService, DbTokenService, TokenLimits, TokenValidator, TokenOwnerResolver, UsersTableTokenOwnerResolver, TokenProfilePolicy, AccessTokenGenerationProvider, ActiveIdentityStore);
     DI.register(ActiveIdentityStore).as(IdentityStore);
 
     const owner: IdentityRef = { type: 'user', id: randomUUID() };
