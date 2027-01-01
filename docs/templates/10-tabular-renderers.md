@@ -8,7 +8,7 @@ A [`TemplateRenderer`](06-custom-renderers.md) returns a string or writes a file
 
 1. `@Injectable(TabularRenderer)` runs when your module is imported and registers your class under `TabularRenderer`.
 2. The caller resolves the renderers as a list, or as a map by `MediaType`, and picks one. `Templates` does not use them.
-3. The caller passes the columns, the rows and an open `Writable` to `renderRows(columns, rows, out)`.
+3. The caller passes the columns, the rows and an open `Writable` to `renderRows(columns, rows, out)`. `ExportResponse` of `@spinajs/http` is such a caller: it sends the table as a download, in the type the `Accept` header asks for.
 4. `renderRows()` reads the rows one at a time, takes each cell with `this.cell(column, row)`, writes the table and ends `out`.
 
 ## Contract
@@ -89,4 +89,5 @@ export async function exportOrders(orders: AsyncIterable<Row>): Promise<void> {
 ## Related
 
 - [Custom renderers](06-custom-renderers.md): a string or a file from a template or a model.
+- [Exports through `Accept`](../http/10-responses.md#exports-through-accept): the same list route as JSON or as a file.
 - [Multiple implementations](../di/06-multiple-implementations.md): inject the renderers as a list or a map.

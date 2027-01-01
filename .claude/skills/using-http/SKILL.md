@@ -20,7 +20,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 | Any other allow or refuse decision | `BasePolicy`, `@Policy` | `13-policies.md` |
 | Code around one route or controller | `RouteMiddleware`, `@Middleware` | `14-route-middlewares.md`; shipped ones: `33-built-in-route-middlewares.md` |
 | Code around every request | `ServerMiddleware` with an `Order` | `15-server-middlewares.md` |
-| A reply, page of a list, file or stream | `Ok`, `PagedOk` / `CursorOk` with `@Paged()`, `FileResponse`, `SseResponse`, own `Response` | `10-responses.md`, `30-server-sent-events.md` |
+| A reply, page of a list, CSV/XLSX export, file or stream | `Ok`, `PagedOk` / `CursorOk` with `@Paged()`, `ExportResponse` with `@ExportRequest()`, `FileResponse`, `SseResponse`, own `Response` | `10-responses.md`, `30-server-sent-events.md` |
 | A thrown error with its own status or code | `@HandleException`, `@OnError`, `CodedHttpException` | `11-error-handling.md` |
 | Check, change or store an upload | `FileUploadMiddleware`, `FormFileUploader` | `09-upload-middlewares-and-uploaders.md` |
 | Limit how often a route is called | `@RateLimit`, `configuredRateLimit` | `18-throttling.md` |
