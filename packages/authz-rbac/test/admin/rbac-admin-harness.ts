@@ -68,7 +68,7 @@ export function rbacAdminHarness(opts: RbacAdminHarnessOptions = {}): BehaviourH
       const rbacStore = {
         insertAssignment: (): Promise<void> => Promise.reject(new Error('rbacAdminHarness: rbacStore cannot plant assignment rows')),
         // The raw rows are what the kit inspects, and MemoryLinkStore keeps them private.
-        linkRows: async () => [...links['rows'].values()].map((r) => ({ ...r.link, hash: r.hash.toString('hex') })),
+        linkRows: async () => links['rows'].all().map((r) => ({ ...r.link, hash: r.hash.toString('hex') })),
       };
       return {
         admin: (session.authz as unknown as AuthzService).admin(),
