@@ -731,11 +731,6 @@
       "count": 2
     }
   },
-  "packages/authn/test/flow/readme-examples.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn/test/impersonation/impersonation-service.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2

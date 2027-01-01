@@ -1270,6 +1270,14 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').length, 0);
     });
 
+    it('takes any of the required steps, not only the first', async () => {
+      const second = new StubStep('second', { enrolled: true, accepts: 'x' });
+      const p = await boot(undefined, withSteps([second]));
+      const { pending } = await pendingAlice(p);
+      const r = success(await p.service.completeMfa(pending, 'second', 'x', ctx()));
+      assert.deepStrictEqual([...r.facts.mfa], ['second']);
+    });
+
     it('refuses a step the pending session does not require, verifying nothing', async () => {
       const second = new StubStep('second', { enrolled: false, accepts: 'x' });
       const p = await boot(undefined, withSteps([second]));
