@@ -8,8 +8,9 @@ import { TeamsRateLimit } from '../rate-limits.js';
 
 import { NO_STORE, done } from '../http/answers.js';
 import { teamsErrorResponse } from '../http/errors.js';
+import { PAGE_QUERY, SIZE_QUERY } from '../http/page-query.js';
 import { TEAM } from '../http/refs.js';
-import { definedOnly, pageOf, pageQuery, sizeQuery, TEAMS_PAGE_LINKS } from '../http/request.js';
+import { definedOnly, pageOf, TEAMS_PAGE_LINKS } from '../http/request.js';
 import { CreateInvitationBody } from '../schemas/bodies.js';
 
 /**
@@ -38,7 +39,7 @@ export class TeamInvitationsController extends BaseController {
   @Get(':team/invitations')
   @Access('team:invitations.manage', { resource: TEAM })
   @Paged()
-  public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
+  public async list(@CurrentPrincipal() caller: Principal, @Param() team: string, @Query({ ...PAGE_QUERY }) page?: number, @Query({ ...SIZE_QUERY }) size?: number) {
     const window = pageOf(page, size);
     const { items, total } = await this.Invitations.list(caller, team, window);
     return new PagedOk(items, { total, ...window, links: TEAMS_PAGE_LINKS });

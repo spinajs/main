@@ -7,8 +7,9 @@ import '../schemas/provider.js';
 
 import { done, memberJson } from '../http/answers.js';
 import { teamsErrorResponse } from '../http/errors.js';
+import { PAGE_QUERY, SIZE_QUERY } from '../http/page-query.js';
 import { GROUP } from '../http/refs.js';
-import { definedOnly, pageOf, pageQuery, sizeQuery, TEAMS_PAGE_LINKS } from '../http/request.js';
+import { definedOnly, pageOf, TEAMS_PAGE_LINKS } from '../http/request.js';
 import { AddGroupMemberBody, MoveGroupBody, UpdateGroupBody } from '../schemas/bodies.js';
 
 /**
@@ -101,7 +102,7 @@ export class GroupsController extends BaseController {
   @Get(':group/members')
   @Access('group:read', { resource: GROUP })
   @Paged()
-  public async members(@CurrentPrincipal() caller: Principal, @Param() group: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
+  public async members(@CurrentPrincipal() caller: Principal, @Param() group: string, @Query({ ...PAGE_QUERY }) page?: number, @Query({ ...SIZE_QUERY }) size?: number) {
     const window = pageOf(page, size);
     const { items, total } = await this.Groups.members(caller, group, window);
     return new PagedOk(items.map(memberJson), { total, ...window, links: TEAMS_PAGE_LINKS });

@@ -25,7 +25,7 @@ import { Access, fromParam } from '@spinajs/authz-http';
 import { AccessResource, Parent } from '@spinajs/authz-orm';
 import { BaseController, BasePath, Body, Del, Get, Ok, OnError, Paged, PagedOk, Param, Patch, Post, Query } from '@spinajs/http';
 import { Model, ModelBase, Primary } from '@spinajs/orm';
-import { TEAM, TEAMS_PAGE_LINKS, done, pageOf, pageQuery, sizeQuery, teamsErrorResponse } from '@spinajs/teams-http';
+import { TEAM, TEAMS_PAGE_LINKS, done, pageOf, teamsErrorResponse } from '@spinajs/teams-http';
 import { Schema } from '@spinajs/validation';
 
 @AccessResource('project')
@@ -55,7 +55,7 @@ export class TeamProjectsController extends BaseController {
   @Get(':team/projects')
   @Access('project:read', { resource: TEAM })
   @Paged()
-  public async list(@Param() team: string, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
+  public async list(@Param() team: string, @Query({ type: 'integer', minimum: 0 }) page?: number, @Query({ type: 'integer', minimum: 1, maximum: 200 }) size?: number) {
     const window = pageOf(page, size);
     const query = () => Project.query().within({ type: 'team', id: team }).accessible('project:read');
     const total = Number(await query().selectCount());

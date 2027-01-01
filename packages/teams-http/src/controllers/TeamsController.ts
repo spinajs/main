@@ -9,8 +9,9 @@ import { TeamsRateLimit } from '../rate-limits.js';
 
 import { done } from '../http/answers.js';
 import { teamsErrorResponse } from '../http/errors.js';
+import { PAGE_QUERY, SIZE_QUERY } from '../http/page-query.js';
 import { PARENT_TEAM, TEAM } from '../http/refs.js';
-import { definedOnly, pageOf, pageQuery, sizeQuery, TEAMS_PAGE_LINKS } from '../http/request.js';
+import { definedOnly, pageOf, TEAMS_PAGE_LINKS } from '../http/request.js';
 import { parseUser } from '../http/subjects.js';
 import { CreateTeamBody, MoveTeamBody, TransferTeamBody, UpdateTeamBody } from '../schemas/bodies.js';
 
@@ -40,7 +41,7 @@ export class TeamsController extends BaseController {
   @Get('/')
   @Access('team:read')
   @Paged()
-  public async list(@CurrentPrincipal() caller: Principal, @Query({ type: 'string', minLength: 1 }) parentId?: string, @Query() root?: boolean, @Query(pageQuery()) page?: number, @Query(sizeQuery()) size?: number) {
+  public async list(@CurrentPrincipal() caller: Principal, @Query({ type: 'string', minLength: 1 }) parentId?: string, @Query() root?: boolean, @Query({ ...PAGE_QUERY }) page?: number, @Query({ ...SIZE_QUERY }) size?: number) {
     if (root && parentId !== undefined) throw new InvalidArgument('root and parentId exclude each other', 'root');
     const parent = root ? { parentId: null } : parentId !== undefined ? { parentId } : {};
     const window = pageOf(page, size);
