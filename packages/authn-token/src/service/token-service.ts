@@ -150,7 +150,7 @@ function updateValues(name: string | undefined, roles: string[] | undefined, exp
   const values: Partial<AccessToken> = {
     ...(name !== undefined ? { Name: name } : {}),
     ...(roles !== undefined ? { Roles: roles } : {}),
-    ...(expiresAt !== undefined ? { ExpiresAt: DateTime.fromMillis(expiresAt) as DateTime<true> } : {}),
+    ...(expiresAt !== undefined ? { ExpiresAt: DateTime.fromMillis(expiresAt) } : {}),
   };
   const fields = [name !== undefined && 'name', roles !== undefined && 'roles', expiresAt !== undefined && 'expiresAt'].filter((f): f is string => f !== false);
   return { values, fields };
@@ -329,8 +329,8 @@ export class DbTokenService extends TokenService {
       Token: generated.Hash,
       Roles: roles ?? [],
       Kind: kind as TokenKind,
-      ExpiresAt: DateTime.fromMillis(expiresAt) as DateTime<true>,
-      CreatedAt: DateTime.fromMillis(now) as DateTime<true>,
+      ExpiresAt: DateTime.fromMillis(expiresAt),
+      CreatedAt: DateTime.fromMillis(now),
       user_id: rowId,
       ...(asked.profile !== undefined ? { Profile: asked.profile } : {}),
       ...(scope !== undefined ? { Scope: scope } : {}),
@@ -441,7 +441,7 @@ export class DbTokenService extends TokenService {
       Token: generated.Hash,
       PreviousToken: grace ? token.Token : null,
       PreviousValidUntil: grace ? DateTime.fromMillis(now + graceSeconds * 1000) : null,
-    } as unknown as Partial<AccessToken>;
+    };
     // Conditional on the stored hash, so of two racing rotations only one wins and no caller holds a secret that is already dead.
     const result = await AccessToken.update(values)
       .where('Id', token.Id)
@@ -575,7 +575,7 @@ export class DbTokenService extends TokenService {
     }
 
     // Agent tokens acting for the owner carry the owner's user_id, so they are included.
-    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) as DateTime<true> })
+    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) })
       .where('user_id', rowId)
       .whereNull('RevokedAt');
     const count = this.affected(result);
@@ -592,7 +592,7 @@ export class DbTokenService extends TokenService {
       throw new InvalidArgument(`authn-token: ${JSON.stringify(tenant)} is not a tenant id; the tokens bound across all tenants are not revoked by tenant`);
     }
     const now = this.nowOf(ctx);
-    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) as DateTime<true> })
+    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) })
       .where('Tenant', tenant)
       .whereNull('RevokedAt');
     const count = this.affected(result);
@@ -751,8 +751,8 @@ export class DbTokenService extends TokenService {
     }
 
     const ip = typeof ctx.ip === 'string' && ctx.ip.length > 0 ? ctx.ip.slice(0, MAX_IP_LENGTH) : null;
-    // The model types LastUsedIp as optional, but a use without an ip must clear the previous one, so null is written.
-    const values = { LastUsedAt: DateTime.fromMillis(now) as DateTime<true>, LastUsedIp: ip } as unknown as Partial<AccessToken>;
+    // A use without an ip clears the address of the previous one.
+    const values = { LastUsedAt: DateTime.fromMillis(now), LastUsedIp: ip };
     const staleBefore = new Date(now - intervalSeconds * 1000);
     // The interval sits in the WHERE clause, so of several requests racing past the same stale read only one writes.
     const result = await AccessToken.update(values)
@@ -906,7 +906,7 @@ export class DbTokenService extends TokenService {
     }
 
     // Conditional on RevokedAt, so of two concurrent revokes only one answers true.
-    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) as DateTime<true> })
+    const result = await AccessToken.update({ RevokedAt: DateTime.fromMillis(now) })
       .where('Id', token.Id)
       .whereNull('RevokedAt');
     return this.affected(result) === 0 ? null : token;

@@ -1,13 +1,13 @@
 import 'mocha';
+import { randomUUID } from 'node:crypto';
 import { expect } from 'chai';
-import { v4 as uuidv4 } from 'uuid';
 import { DateTime } from 'luxon';
 
 import { bootV3Db, insertUserRow, shutdownV3Db } from './v3/db.js';
 import { AccessToken } from '../src/models/AccessToken.js';
 
 // A bare `users` row: the suite boots only this package's migrations.
-const insertOwner = async (): Promise<{ Id: number }> => ({ Id: await insertUserRow(uuidv4()) });
+const insertOwner = async (): Promise<{ Id: number }> => ({ Id: await insertUserRow(randomUUID()) });
 
 describe('AccessToken model', function () {
   this.timeout(15000);
@@ -31,7 +31,6 @@ describe('AccessToken model', function () {
       Name: 'test token',
       Token: 'a'.repeat(64),
       Roles: ['user'],
-      // omitted: the column is nullable and the property is optional, see AccessToken.ExpiresAt
       user_id: owner.Id,
     });
     await token.insert();
@@ -64,7 +63,6 @@ describe('AccessToken model', function () {
       Name: 'hidden fields',
       Token: 'c'.repeat(64),
       Roles: ['user'],
-      // omitted: the column is nullable and the property is optional, see AccessToken.ExpiresAt
       user_id: owner.Id,
     });
     await token.insert();
@@ -89,6 +87,13 @@ describe('AccessToken model', function () {
 
     const loaded = await AccessToken.where('Uuid', token.Uuid).firstOrFail();
     expect(loaded.Profile).to.equal('admin.primespot');
+  });
+
+  it('gives a new token an id of its own', () => {
+    const [first, second] = [new AccessToken(), new AccessToken()];
+
+    expect(first.Uuid).to.match(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    expect(second.Uuid).to.not.equal(first.Uuid);
   });
 
   it('leaves Profile undefined for a token without a profile', async () => {
