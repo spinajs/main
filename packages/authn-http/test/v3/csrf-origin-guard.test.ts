@@ -5,7 +5,7 @@ import { readdirSync } from 'node:fs';
 import { MemoryTarget } from '@spinajs/log';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, CSRF_REFUSED_BODY, HTTP_CONFIGURATION_SCHEMA, HttpServer, isCsrfExempt, parseTrustProxy } from '@spinajs/http';
 import type { IControllerDescriptor } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
@@ -25,7 +25,6 @@ const HOST = 'app_upstream:1337';
 const OWN = `http://${HOST}`;
 const PARTNER = 'https://partner.example.org';
 const OTHER = 'https://other.example.org';
-const EVIL = 'https://evil.example.net';
 
 interface Settings {
   http?: Record<string, unknown>;
@@ -38,7 +37,7 @@ interface Settings {
 const LOGGER = { targets: [{ name: 'Memory', type: 'MemoryTarget' }], rules: [{ name: '*', level: 'warn', target: 'Memory' }], filters: shipped.logger.filters };
 
 async function appWith({ http = {}, csrf, cookie = {}, env }: Settings = {}, scope: TestAppOptions['scope'] = 'child'): Promise<IContainer> {
-  const { container } = await createTestApp({ scope, bootstrap: false, schemas: SCHEMAS, env, config: { logger: LOGGER, http: { csrf: http }, authn: { http: csrf === undefined ? {} : { csrf }, session: { cookie } } } });
+  const { container } = await createTestApp({ scope, bootstrap: false, schemas: SCHEMAS, env, config: { logger: LOGGER, http: { csrf: http, cookie: { secret: 'a'.repeat(64) } }, authn: { http: csrf === undefined ? {} : { csrf }, session: { cookie } } } });
   return container;
 }
 
@@ -144,6 +143,18 @@ describe('CsrfOriginGuard: what authn adds to the CsrfGuard of @spinajs/http', f
         await expect(guardWith({ csrf })).to.be.rejectedWith(InvalidOption, hint);
       });
     }
+
+    it('enabled: false as the one setting of an app: its http server does not start, whether http.csrf is on or off', async () => {
+      const start = async (settings: Settings) => {
+        const app = await appWith(settings, 'root');
+        await app.resolve(HttpServer);
+        await disposeTestApps();
+      };
+      await start({});
+      await expect(start({ csrf: { enabled: false } })).to.be.rejectedWith(InvalidOption, 'http.csrf.enabled');
+      await disposeTestApps();
+      await expect(start({ csrf: { enabled: false }, http: { enabled: false } })).to.be.rejectedWith(InvalidOption, 'http.csrf.enabled');
+    });
   });
 
   it('http.csrf.enabled: false switches the guard off', async () => {
