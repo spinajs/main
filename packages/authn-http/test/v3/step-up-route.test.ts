@@ -50,6 +50,10 @@ class StubAuthnService extends AuthnService {
     throw new Error('not used');
   }
 
+  public async reauthenticateSession(): Promise<never> {
+    throw new Error('not used');
+  }
+
   public strategies(): never {
     throw new Error('not used');
   }
