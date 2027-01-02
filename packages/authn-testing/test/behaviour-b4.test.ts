@@ -7,7 +7,6 @@ import { UnsupportedConfig } from '../src/harness/index.js';
 import type { Harness } from '../src/harness/index.js';
 import { referenceHarness } from './reference/harness.js';
 import type { ReferenceExtras } from './reference/harness.js';
-import { referenceHttpHarness } from './reference/http-app.js';
 import { ReferenceLogSink, withLoginHints } from './reference/log-sink.js';
 
 /** A19/store over MemoryLinkStore, the reference semantics of the link store facet (design §2.13). */
@@ -34,8 +33,6 @@ const coreFactory =
 runAuthnBehaviour(['A19'], linkStoreHarness, { title: 'kit fakes: MemoryLinkStore', facets: ['A19/store'], claim: ['A19/store'] });
 
 runAuthnBehaviour(['A21'], coreFactory(), { title: 'reference: A21/log', facets: ['A21/log'], claim: ['A21/log'] });
-
-runAuthnBehaviour(['A23'], (ctx) => referenceHttpHarness(ctx), { title: 'reference http app: A23/http', facets: ['A23/http'], claim: ['A23/http'] });
 
 describe('A21 SR-19 log mutant', () => {
   const NAME = 'A21 SR-19 failed logins log no login string';

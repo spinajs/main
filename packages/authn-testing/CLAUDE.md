@@ -11,7 +11,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 
 - `test/reference/` holds the harnesses the rules must pass on, `mutation*.test.ts` and `behaviour-b*.test.ts` the
   broken versions they must fail on. A broken version of a real class lives in the package of that class
-  (`test/mutation/` in `authn` and `authn-keys`).
+  (`test/mutation/` in `authn` and `authn-keys`, `test/v3-app/behaviour/http-mutants.test.ts` in
+  `authn-http`).
 - `real-mocha.test.ts` starts a second mocha (12 s) and expects exact counts of passed and pending cases.
 
 ## Invariants
