@@ -362,7 +362,7 @@ describe('DefaultSessionIssuer', () => {
       expect(await issuer.restore(h.id)).to.be.null;
     });
 
-    it('revokeHandle answers false for a handle longer than 128 characters without reading the store', async () => {
+    it('revokeHandle answers false for a handle that is empty, longer than 128 characters or no string, without reading the store', async () => {
       const { issuer, store } = await setup();
       await issuer.issue(alice, facts());
       let reads = 0;
@@ -372,7 +372,7 @@ describe('DefaultSessionIssuer', () => {
         return listBySubject(...args);
       };
 
-      expect(await issuer.revokeHandle(alice, 'h'.repeat(129))).to.be.false;
+      for (const bad of ['', 'h'.repeat(129), undefined, 42]) expect(await issuer.revokeHandle(alice, bad as string), String(bad)).to.be.false;
       expect(reads).to.equal(0);
       expect(await issuer.revokeHandle(alice, 'h'.repeat(128))).to.be.false;
       expect(reads).to.equal(1);

@@ -1,4 +1,4 @@
-import { settleWithin } from '@spinajs/util';
+import { _is_string, _max_length, _non_empty, _try_check_arg, settleWithin } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
@@ -6,7 +6,7 @@ import './register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { isValidField, loginField, secretField } from '@spinajs/authn/schemas';
+import { loginField, secretField } from '@spinajs/authn/schemas';
 import { Log, Logger } from '@spinajs/log';
 import { Hooks } from '@spinajs/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
@@ -370,7 +370,7 @@ export class LocalPasswordService extends PasswordService {
    */
   public async requestReset(login: string, ctx: AuthnContext): Promise<PasswordResetRequestResult> {
     // No account has such a login: the answer of an unknown one, without a throttle key or a lookup.
-    if (!isValidField(loginField, login)) {
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(loginField.maxLength)))(login, 'login')[0]) {
       return { status: 'accepted' };
     }
     const keys: ThrottleKey[] = [{ kind: 'account', value: normalizeLogin(login) }, this.resetIpKey(ctx)];
@@ -619,7 +619,7 @@ export class LocalPasswordService extends PasswordService {
    * known and unknown logins (SR-04).
    */
   public async requestCode(login: string, ctx: AuthnContext): Promise<CodeRequestResult> {
-    if (!isValidField(loginField, login)) {
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(loginField.maxLength)))(login, 'login')[0]) {
       return { status: 'accepted' };
     }
     const keys: ThrottleKey[] = [{ kind: 'account', value: `code:${normalizeLogin(login)}` }, this.resetIpKey(ctx)];
@@ -652,7 +652,7 @@ export class LocalPasswordService extends PasswordService {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'verify' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
-    if (!isValidField(secretField, secret)) return this.malformedVerification(ctx);
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(secretField.maxLength)))(secret, 'secret')[0]) return this.malformedVerification(ctx);
     // Before the secret is read: a refusal spends no secret.
     try {
       return await this.runHooked('authn.address.verify', { ctx }, () => this.redeemVerificationNow(secret, ctx, verifier), { mutable: [] });

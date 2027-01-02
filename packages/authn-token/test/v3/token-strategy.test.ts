@@ -188,6 +188,7 @@ describe('TokenStrategy', function () {
     const rows: Array<[string, unknown]> = [
       ['a password credential', { kind: 'password', login: 'spt_login', password: 'spt_password' }],
       ['a bearer without a token', { kind: 'bearer' }],
+      ['a bearer with an empty token', { kind: 'bearer', token: '' }],
       ['a bearer with a numeric token', { kind: 'bearer', token: 7 }],
       ['a bearer with an object token', { kind: 'bearer', token: { startsWith: () => true } }],
       ['a value without the prefix', { kind: 'bearer', token: `abc_${'a'.repeat(43)}` }],
@@ -226,6 +227,10 @@ describe('TokenStrategy', function () {
         expect(tokens.validated).to.deep.equal([]);
       });
     }
+
+    it('accepts a value of 1024 characters', () => {
+      expect(strategy.accepts({ kind: 'bearer', token: `spt_${'a'.repeat(1020)}` })).to.equal(true);
+    });
 
     it('reads the token once per call, so a getter cannot swap the value after the format check', async () => {
       const values = [`spt_${'b'.repeat(43)}`, 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ1In0.c2lnbmF0dXJl'];

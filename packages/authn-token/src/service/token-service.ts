@@ -9,9 +9,9 @@ import { Hooks } from '@spinajs/hooks';
 import { hookFailure } from '@spinajs/authn/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
-import { _between, _check_arg, _finite, _gte, _integer, _is_number, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
+import { _between, _check_arg, _finite, _gte, _integer, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { ALL_CREDENTIALS_TAG, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
-import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
+import { tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
 import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
 
@@ -176,7 +176,7 @@ export class DbTokenService extends TokenService {
   }
 
   public async revoke(owner: IdentityRef, id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
-    if (!isValidField(tokenIdField, id)) {
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(tokenIdField.maxLength)))(id, 'id')[0]) {
       return false;
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
@@ -274,7 +274,7 @@ export class DbTokenService extends TokenService {
 
   public async revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
     const now = this.nowOf(ctx);
-    if (!isValidField(tokenIdField, id)) {
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(tokenIdField.maxLength)))(id, 'id')[0]) {
       return false;
     }
 
@@ -345,7 +345,7 @@ export class DbTokenService extends TokenService {
 
   protected async revokeByPlaintextNow(raw: string, ctx: AuthnContext): Promise<boolean> {
     const now = this.nowOf(ctx);
-    if (!isValidField(tokenSecretField, raw)) {
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(tokenSecretField.maxLength)))(raw, 'raw')[0]) {
       return false;
     }
 

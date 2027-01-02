@@ -10,7 +10,7 @@ import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
+import { sessionHandleField } from '@spinajs/authn/schemas';
 import { SessionExpirationProvider, SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
@@ -324,7 +324,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   public async revokeHandle(subject: IdentityRef, handle: string): Promise<boolean> {
-    if (!isValidField(sessionHandleField, handle)) {
+    if (!_try_check_arg(_is_string(_non_empty(), _max_length(sessionHandleField.maxLength)))(handle, 'handle')[0]) {
       return false;
     }
     for (const session of await this.Store.listBySubject(ref(subject))) {

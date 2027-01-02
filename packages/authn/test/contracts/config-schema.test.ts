@@ -369,8 +369,8 @@ describe('authn config boundary', () => {
     expect(Object.keys(contracts)).to.not.include.members(['AUTHN_CONFIGURATION_SCHEMA']);
   });
 
-  // fields.ts reads PASSWORD_HARD_CAP from the contracts and checks values with its own ajv; neither has side effects.
-  it('src/schemas imports nothing but its own files, the password contract, ajv and the exceptions', () => {
+  // fields.ts reads PASSWORD_HARD_CAP from the contracts, which has no side effects.
+  it('src/schemas imports nothing but its own files, the password contract and the exceptions', () => {
     const files = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith('.ts'));
     expect(files).to.have.members(['authn.configuration.ts', 'fields.ts', 'index.ts']);
     const outside = files.flatMap((f) =>
@@ -379,6 +379,6 @@ describe('authn config boundary', () => {
         .importedFiles.map((i) => i.fileName)
         .filter((s) => !/^\.\/[\w.-]+\.js$/.test(s)),
     );
-    expect(outside).to.have.members(['ajv', 'ajv', '@spinajs/exceptions', '../contracts/password.js']);
+    expect(outside).to.have.members(['@spinajs/exceptions', '../contracts/password.js']);
   });
 });
