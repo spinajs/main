@@ -531,9 +531,6 @@ interface AdminState {
   readonly calls: { actor: Principal; target: IdentityRef; action: CredentialAdminAction }[];
 }
 
-/** The case name of the credential admin suite. */
-export const ADMIN_CASE = 'credential admin';
-
 let adminState: AdminState | undefined;
 let adminBound = false;
 let admins = 0;
@@ -587,11 +584,6 @@ export const adminPart: LanePart = {
   ports: [],
   async open() {
     adminState = { rights: new Set(), targets: new FakeImpersonationGuard(), calls: [] };
-  },
-  async addPorts(c) {
-    // TotpService (adminReset's mfa.disable) resolves its listeners with Array.ofType, which skips N8a's factory listener behind
-    // the events port; the class recorder gets every event. Only for the admin suite, so the rules' event counts stay as claimed.
-    return c.ctx.caseName === ADMIN_CASE ? { events: { all: () => [...laneEvents], clear: () => void (laneEvents.length = 0) } } : {};
   },
   async close() {
     adminState = undefined;

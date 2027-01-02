@@ -16,7 +16,7 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { ADMIN_CASE, ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdmin, laneAdminGuardCalls, laneEvents, laneMfaConfig, laneTargetGuard, n8bHarness } from '../behaviour/n8b-harness.js';
+import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdmin, laneAdminGuardCalls, laneEvents, laneMfaConfig, laneTargetGuard, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -158,7 +158,7 @@ export function credentialAdminRoutesSuite(): void {
   let h: Harness;
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A13', facet: 'A13/http', caseName: ADMIN_CASE, clock: new FakeClock(), config });
+    h = await n8bHarness({ rule: 'A13', facet: 'A13/http', caseName: 'credential admin', clock: new FakeClock(), config });
     clearLog();
   };
 
@@ -262,7 +262,7 @@ export function credentialAdminRoutesSuite(): void {
 
       const secret = await h.outbox!.secretFor(bob.ref, 'reset');
       expect(secret, 'the owner got a reset mail').to.be.a('string');
-      const seen = [JSON.stringify(a.c.answers.map((r) => [r.body, r.headers, r.setCookie])), logLines().join('\n'), JSON.stringify(laneEvents), JSON.stringify(h.events!.all())].join('\n');
+      const seen = [JSON.stringify(a.c.answers.map((r) => [r.body, r.headers, r.setCookie])), logLines().join('\n'), JSON.stringify(laneEvents)].join('\n');
       expect(seen).to.not.include(secret!);
       // The owner's way back in.
       const next = 'Admin-Lane-Next-1';
@@ -501,7 +501,7 @@ export function credentialAdminRoutesSuite(): void {
         expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
       });
       expect(laneAdminGuardCalls()).to.deep.eq([]);
-      const reauth = h.events!.all().filter((e) => e.type === 'reauth');
+      const reauth = laneEvents.filter((e) => e.type === 'reauth');
       expect(reauth.filter((e) => e.outcome === 'success')).to.deep.eq([]);
       expect(reauth.map((e) => e.reason)).to.include('password_too_long');
       await bob.untouched();
@@ -510,13 +510,13 @@ export function credentialAdminRoutesSuite(): void {
     it('a throttled re-authentication answers the login failure body without Retry-After, also to the right password, and changes nothing', async () => {
       const bob = await armed();
       const a = await admin();
-      const blocks = () => h.events!.all().filter((e) => e.type === 'throttle.block').length;
+      const blocks = () => laneEvents.filter((e) => e.type === 'throttle.block').length;
       await later(331, async () => {
         for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
         expect(blocks(), 'the reauth throttle blocked').to.eq(1);
         for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: a.password })));
       });
-      expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
+      expect(laneEvents.filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
       expect(laneAdminGuardCalls()).to.deep.eq([]);
       await bob.untouched();
     });
@@ -531,12 +531,7 @@ export function credentialAdminRoutesSuite(): void {
         expectRefused(await a.c.send(request('adminSessionsRevoke', bob.ref)), 403, 'fresh_auth_required');
       });
       expect(await principalId(bobs)).to.eq(null);
-      expect(
-        h
-          .events!.all()
-          .filter((e) => e.type === 'reauth')
-          .map((e) => e.outcome),
-      ).to.deep.eq(['success']);
+      expect(laneEvents.filter((e) => e.type === 'reauth').map((e) => e.outcome)).to.deep.eq(['success']);
       expect(logLines().join('\n')).to.not.include(a.password);
     });
   });
