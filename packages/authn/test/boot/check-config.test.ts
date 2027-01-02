@@ -5,12 +5,14 @@ import type { IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
+import sinon from 'sinon';
 
 import { AuthenticationStrategy, AuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
 import type { AuthnConfigFinding } from '../../src/service/boot/index.js';
 import { bind, configurationOf, useAuthnSchema } from '../behaviour/harness.js';
 import { useTestLog } from '../audit/test-log.js';
+import { FakeMfaEnrolments } from '../support/mfa-enrolments.js';
 
 const expect = chai.expect;
 
@@ -144,49 +146,40 @@ describe('authn:check-config', () => {
   });
 
   describe('enrolments in unlisted MFA steps', () => {
-    class Enrolments extends MfaEnrolments {
-      constructor(private readonly names: readonly string[] | Error) {
-        super();
-      }
-      async stepsOf(): Promise<readonly string[]> {
-        return [];
-      }
-      async stepNames(): Promise<readonly string[]> {
-        if (this.names instanceof Error) throw this.names;
-        return this.names;
-      }
-    }
+    const confirmed = (...steps: string[]) => new FakeMfaEnrolments({ alice: steps });
 
     const withSources =
-      (...sources: Enrolments[]) =>
+      (...sources: FakeMfaEnrolments[]) =>
       (c: IContainer): void =>
         sources.forEach((s, i) => bind(c, MfaEnrolments, `KitEnrolments${i}`, s));
 
     it('reports confirmed steps authn.mfa.steps does not list as an error: those users cannot log in', async () => {
-      const f = await check(sound(), { register: withSources(new Enrolments(['totp', 'fake']), new Enrolments(['webauthn', 'totp'])) });
+      const f = await check(sound(), { register: withSources(confirmed('totp', 'fake'), confirmed('webauthn', 'totp')) });
       expect(topics(f)).to.deep.eq(['mfa:error']);
       expect(f[0].message).to.contain('2 MFA step(s)').and.contain('"totp"').and.contain('"webauthn"').and.contain('authn.mfa.steps').and.contain('refused').and.contain('TotpMfaStep').and.not.contain('"fake"');
     });
 
     it('under another authn.mfa.policy.service says DefaultMfaPolicy refuses these logins and the configured policy decides', async () => {
       const custom = (c: IContainer): void => {
-        withSources(new Enrolments(['totp']))(c);
+        withSources(confirmed('totp'))(c);
         bind(c, MfaPolicy, 'CustomMfaPolicy', { required: async () => [], steps: async () => new Map() });
       };
       const f = await check(merge(sound(), { authn: { mfa: { policy: { service: 'CustomMfaPolicy' } } } }), { register: custom });
       expect(topics(f)).to.deep.eq(['mfa:error']);
       expect(f[0].message).to.contain('"totp"').and.contain('DefaultMfaPolicy refuses').and.contain('"CustomMfaPolicy"').and.contain('decides').and.not.contain('their password logins are refused');
-      const ours = await check(sound(), { register: withSources(new Enrolments(['totp'])) });
+      const ours = await check(sound(), { register: withSources(confirmed('totp')) });
       expect(ours[0].message).to.contain('their password logins are refused').and.not.contain('DefaultMfaPolicy refuses');
     });
 
     it('finds nothing when every confirmed step is listed, or no source is registered', async () => {
-      expect(await check(sound(), { register: withSources(new Enrolments(['fake']), new Enrolments([])) })).to.deep.eq([]);
+      expect(await check(sound(), { register: withSources(confirmed('fake'), confirmed()) })).to.deep.eq([]);
       expect(await check(merge(sound(), { authn: { mfa: { steps: [] } } }))).to.deep.eq([]);
     });
 
     it('reports a source that fails instead of throwing, without its message', async () => {
-      const f = await check(sound(), { register: withSources(new Enrolments(new RangeError('db password hunter2 refused'))) });
+      const source = confirmed();
+      sinon.stub(source, 'stepNames').rejects(new RangeError('db password hunter2 refused'));
+      const f = await check(sound(), { register: withSources(source) });
       expect(topics(f)).to.deep.eq(['mfa:error']);
       expect(f[0].message).to.contain('RangeError').and.not.contain('hunter2');
     });

@@ -6,7 +6,8 @@ import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 
 import { AccountLinkService, AuthnImpersonationService } from '../../src/index.js';
 import type { AuthnFacts, ExternalSubject } from '../../src/index.js';
-import { aliceSession, ctx, keysOf, login, pendingAlice, seed, success, useHooked } from './hooked.js';
+import { aliceSession, callKeys, ctx, login, pendingAlice, seed, success } from '../support/core-app.js';
+import { useHooked } from './hooked.js';
 
 const T0 = new Date('2026-10-03T10:00:00Z');
 
@@ -47,7 +48,8 @@ describe('action hooks get copies: a write in place never reaches the action', f
     await seed(p);
     success(await login(p));
     assert.deepStrictEqual(hook.landed, [], 'the write fails on a frozen copy');
-    assert.ok(!keysOf(p).some((k) => k.includes(IP_B)), keysOf(p).join());
+    const keys = callKeys(p.attempts).flat();
+    assert.ok(!keys.some((k) => k.includes(IP_B)), keys.join());
     for (const e of p.events.all()) assert.strictEqual(e.ip, IP_A);
   });
 

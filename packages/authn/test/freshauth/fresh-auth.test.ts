@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { fakeHash } from '@spinajs/authn-testing';
+import { ALICE, WRONG, pw } from '@spinajs/authn-testing';
 
 import { FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
-import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
-import { buildCore } from '../behaviour/harness.js';
+import type { AuthnContext, AuthnFacts, IdentityRef, SessionHandle } from '../../src/index.js';
 import type { CoreParts } from '../behaviour/harness.js';
+import { ctx as contextOf, seed, useCoreApp, verifyCalls } from '../support/core-app.js';
 
 const SECOND = 1000;
 const T0 = new Date('2026-10-03T10:00:00Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
-const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
-const pw = (password: string): Credentials => ({ kind: 'password', login: ALICE.login, password });
+const password = pw(ALICE.login, ALICE.password);
 
 describe('fresh auth', function () {
   this.timeout(30000);
@@ -52,22 +51,15 @@ describe('fresh auth', function () {
   });
 
   describe('FreshAuthCheck', () => {
-    let parts: CoreParts | undefined;
-
-    afterEach(async () => {
-      await parts?.dispose();
-      parts = undefined;
-    });
+    const start = useCoreApp();
 
     async function boot(freshAuth?: unknown): Promise<{ p: CoreParts; fresh: FreshAuthCheck; a: IdentityRef }> {
-      parts = await buildCore({}, freshAuth === undefined ? {} : { raw: { authn: { freshAuth } } });
-      const a = parts.identities.add({ login: ALICE.login });
-      await parts.passwords.set(a, fakeHash(ALICE.password));
-      return { p: parts, fresh: await parts.child.resolve(FreshAuthCheck), a };
+      const p = await start(freshAuth === undefined ? {} : { raw: { authn: { freshAuth } } });
+      return { p, fresh: await p.child.resolve(FreshAuthCheck), a: await seed(p) };
     }
 
     const issue = (p: CoreParts, a: IdentityRef, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> => p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0 }, opts);
-    const ctx = (now: Date, session: SessionHandle): AuthnContext => ({ now, session, ip: '192.0.2.10', purpose: 'reauth' });
+    const ctx = (now: Date, session: SessionHandle): AuthnContext => contextOf({ now, session, purpose: 'reauth' });
 
     it('reads the configured authn.freshAuth.maxAgeSeconds', async () => {
       assert.strictEqual((await boot({ maxAgeSeconds: 60 })).fresh.maxAgeSeconds, 60);
@@ -85,10 +77,9 @@ describe('fresh auth', function () {
     it('passes a session authenticated within maxAgeSeconds, up to the boundary, without verifying', async () => {
       const { p, fresh, a } = await boot();
       const s = await issue(p, a);
-      const local = p.strategies[0].instance as unknown as { verifyCalls: unknown[] };
       assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND), s)), true);
-      assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND), s), pw('wrong')), true, 'a fresh session needs no re-authentication');
-      assert.strictEqual(local.verifyCalls.length, 0);
+      assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND), s), pw(ALICE.login, WRONG)), true, 'a fresh session needs no re-authentication');
+      assert.strictEqual(verifyCalls(p), 0);
       assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND + 1), s)), false);
     });
 
@@ -97,8 +88,8 @@ describe('fresh auth', function () {
       const s = await issue(p, a);
       const late = ctx(at(301 * SECOND), s);
       assert.strictEqual(await fresh.check(s, late), false);
-      assert.strictEqual(await fresh.check(s, late, pw('Wrong-Pass-9876')), false);
-      assert.strictEqual(await fresh.check(s, late, pw(ALICE.password)), true);
+      assert.strictEqual(await fresh.check(s, late, pw(ALICE.login, WRONG)), false);
+      assert.strictEqual(await fresh.check(s, late, password), true);
       assert.strictEqual((await p.sessions.restore(s.id))?.facts.authenticatedAt.getTime(), T0.getTime(), 're-authentication changes no session');
       assert.strictEqual(await fresh.check(s, late), false, 'and counts for that request only');
     });
@@ -120,7 +111,7 @@ describe('fresh auth', function () {
         assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND), s)), true);
         const late = ctx(at(301 * SECOND), s);
         assert.strictEqual(await fresh.check(s, late), false);
-        assert.strictEqual(await fresh.check(s, late, pw(ALICE.password)), true);
+        assert.strictEqual(await fresh.check(s, late, password), true);
       });
 
       it('on: an enrolled identity needs a step verified within maxAgeSeconds, which no password replaces', async () => {
@@ -128,11 +119,11 @@ describe('fresh auth', function () {
         p.step.enrol(a);
         const without = await issueWith(p, a);
         assert.strictEqual(await fresh.check(without, ctx(T0, without)), false);
-        assert.strictEqual(await fresh.check(without, ctx(T0, without), pw(ALICE.password)), false);
+        assert.strictEqual(await fresh.check(without, ctx(T0, without), password), false);
 
         const s = await issueWith(p, a, at(100 * SECOND));
-        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND), s), pw(ALICE.password)), true);
-        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND + 1), s), pw(ALICE.password)), false);
+        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND), s), password), true);
+        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND + 1), s), password), false);
       });
     });
 
@@ -153,7 +144,7 @@ describe('fresh auth', function () {
       const { p, fresh, a } = await boot();
       const pending = await issue(p, a, { pending: { steps: ['fake'] } });
       assert.strictEqual(await fresh.check(pending, ctx(T0, pending)), false);
-      assert.strictEqual(await fresh.check(pending, ctx(T0, pending), pw(ALICE.password)), false);
+      assert.strictEqual(await fresh.check(pending, ctx(T0, pending), password), false);
       const gone: SessionHandle = { id: 'no-such-session', state: 'active' };
       assert.strictEqual(await fresh.check(gone, ctx(T0, gone)), false);
     });
@@ -162,7 +153,7 @@ describe('fresh auth', function () {
       const { fresh } = await boot();
       for (const missing of [{}, { id: 42 }, { id: '' }]) {
         const h = missing as unknown as SessionHandle;
-        assert.strictEqual(await fresh.check(h, { now: T0, purpose: 'reauth' }, pw(ALICE.password)), false, JSON.stringify(missing));
+        assert.strictEqual(await fresh.check(h, { now: T0, purpose: 'reauth' }, password), false, JSON.stringify(missing));
       }
     });
   });

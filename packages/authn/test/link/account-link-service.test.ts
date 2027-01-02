@@ -1,33 +1,26 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { fakeHash } from '@spinajs/authn-testing';
+import { ALICE, BOB, IP_A, WRONG, pw } from '@spinajs/authn-testing';
+import sinon from 'sinon';
 
 import { AccountLinkService, KeyRegistry } from '../../src/index.js';
-import type { AuthnContext, AuthnEvent, Credentials, ExternalSubject, IdentityLink, IdentityRef, KeyRecord, SessionHandle } from '../../src/index.js';
-import { bind, buildCore } from '../behaviour/harness.js';
+import type { AuthnContext, AuthnEvent, ExternalSubject, IdentityLink, IdentityRef, KeyRecord, SessionHandle } from '../../src/index.js';
+import { bind } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
+import { ctx as contextOf, seed, useCoreApp } from '../support/core-app.js';
 
 const SECOND = 1000;
 const T0 = new Date('2026-10-03T10:00:00Z');
 const at = (ms: number) => new Date(T0.getTime() + ms);
-const IP = '192.0.2.10';
-const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
-const BOB = { login: 'bob@example.test', password: 'Bob-Pass-1234' };
 const G1: ExternalSubject = { provider: 'kit-g', subject: 'g-alice', email: 'alice@g.example' };
 
-const ctx = (session: SessionHandle, now: Date = T0, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, session, ip: IP, purpose: 'link', ...over });
-const pw = (password: string): Credentials => ({ kind: 'password', login: ALICE.login, password });
+const ctx = (session: SessionHandle, now: Date = T0, over: Partial<AuthnContext> = {}): AuthnContext => contextOf({ now, session, purpose: 'link', ...over });
+const password = pw(ALICE.login, ALICE.password);
 
 /** A KeyRegistry that only lists; `keys` are returned for every owner, as a careless implementation might. */
 class ListingKeys extends KeyRegistry {
-  listCalls = 0;
   keys: readonly KeyRecord[] = [];
-  constructor(private readonly broken = false) {
-    super();
-  }
   async list(): Promise<readonly KeyRecord[]> {
-    this.listCalls++;
-    if (this.broken) throw new TypeError('db down');
     return this.keys;
   }
   register(): never {
@@ -51,12 +44,7 @@ const withKeys = (registry: KeyRegistry): CoreOptions => ({ register: (c) => bin
 describe('AccountLinkService', function () {
   this.timeout(30000);
 
-  let parts: CoreParts | undefined;
-
-  afterEach(async () => {
-    await parts?.dispose();
-    parts = undefined;
-  });
+  const start = useCoreApp();
 
   interface Booted {
     p: CoreParts;
@@ -66,12 +54,9 @@ describe('AccountLinkService', function () {
   }
 
   async function boot(opts: CoreOptions & { alicePassword?: boolean } = {}): Promise<Booted> {
-    parts = await buildCore({}, opts);
-    const a = parts.identities.add({ login: ALICE.login });
-    if (opts.alicePassword !== false) await parts.passwords.set(a, fakeHash(ALICE.password));
-    const b = parts.identities.add({ login: BOB.login });
-    await parts.passwords.set(b, fakeHash(BOB.password));
-    return { p: parts, svc: await parts.child.resolve(AccountLinkService), a, b };
+    const p = await start(opts);
+    const a = opts.alicePassword === false ? p.identities.add({ login: ALICE.login }) : await seed(p);
+    return { p, svc: await p.child.resolve(AccountLinkService), a, b: await seed(p, BOB) };
   }
 
   const issue = (p: CoreParts, id: IdentityRef, over: { pending?: boolean; impersonator?: IdentityRef } = {}): Promise<SessionHandle> => p.sessions.issue(id, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0, ...(over.impersonator ? { impersonator: over.impersonator } : {}) }, over.pending ? { pending: { steps: ['fake'] } } : undefined);
@@ -90,7 +75,7 @@ describe('AccountLinkService', function () {
       assert.strictEqual(e.outcome, 'success');
       assert.deepStrictEqual(e.identity, a);
       assert.deepStrictEqual(e.data, { provider: 'kit-g', link: r.link.id });
-      assert.strictEqual(e.ip, IP);
+      assert.strictEqual(e.ip, IP_A);
       assert.ok(e.session && e.session !== s.id, 'the listed handle, never the raw id');
       assert.ok(!JSON.stringify(p.events.all()).includes('g-alice'), 'the subject never reaches an event');
       assert.ok(!JSON.stringify(p.events.all()).includes(s.id));
@@ -101,13 +86,13 @@ describe('AccountLinkService', function () {
       const s = await issue(p, a);
       const late = ctx(s, at(301 * SECOND));
       assert.deepStrictEqual(await svc.link(s, G1, late), { ok: false });
-      assert.deepStrictEqual(await svc.link(s, G1, late, pw('Wrong-Pass-9876')), { ok: false });
+      assert.deepStrictEqual(await svc.link(s, G1, late, pw(ALICE.login, WRONG)), { ok: false });
       assert.strictEqual(await p.links.find('kit-g', 'g-alice'), null);
       assert.deepStrictEqual(
         events(p, 'identity.link').map((e) => e.reason),
         ['not_fresh', 'not_fresh'],
       );
-      const r = await svc.link(s, G1, late, pw(ALICE.password));
+      const r = await svc.link(s, G1, late, password);
       assert.ok(r.ok);
       assert.strictEqual(p.events.ofType('reauth').filter((e) => e.outcome === 'success').length, 1);
     });
@@ -187,16 +172,14 @@ describe('AccountLinkService', function () {
     it("maps the store's unique-index error (a parallel link) to a refusal with the error class only", async () => {
       const { p, svc, a, b } = await boot();
       const s = await issue(p, a);
-      const store = p.links;
-      const original = store.find.bind(store);
       // The check sees no link; another request links the subject before the insert.
-      store.find = async (provider, subject) => {
-        const r = await original(provider, subject);
-        if (r === null) await store.link(b, G1);
-        return r;
-      };
+      const find = sinon.stub(p.links, 'find').callsFake(async () => {
+        await p.links.link(b, G1);
+        return null;
+      });
       assert.deepStrictEqual(await svc.link(s, G1, ctx(s)), { ok: false });
-      assert.deepStrictEqual((await original('kit-g', 'g-alice'))?.identity, b);
+      find.restore();
+      assert.deepStrictEqual((await p.links.find('kit-g', 'g-alice'))?.identity, b);
       const [e] = events(p, 'identity.link');
       assert.deepStrictEqual([e.reason, e.data], ['store_error', { error: 'Error' }]);
       assert.ok(!JSON.stringify(e).includes('duplicate'), 'no message');
@@ -250,12 +233,9 @@ describe('AccountLinkService', function () {
 
     it('refuses a link store that fails to list, auditing the error class only', async () => {
       const { p, svc, a, s, ls } = await linked();
-      const list = p.links.list.bind(p.links);
-      p.links.list = async () => {
-        throw new TypeError('db down');
-      };
+      const list = sinon.stub(p.links, 'list').rejects(new TypeError('db down'));
       assert.deepStrictEqual(await svc.unlink(s, ls[0].id, ctx(s)), { ok: false });
-      p.links.list = list;
+      list.restore();
       assert.strictEqual((await p.links.list(a)).length, 1);
       const [e] = events(p, 'identity.unlink');
       assert.deepStrictEqual([e.reason, e.data], ['store_error', { error: 'TypeError' }]);
@@ -275,7 +255,7 @@ describe('AccountLinkService', function () {
         events(p, 'identity.unlink').map((e) => e.reason),
         ['not_fresh', 'not_active', 'impersonating', 'wrong_purpose'],
       );
-      assert.deepStrictEqual(await svc.unlink(s, ls[0].id, late, pw(ALICE.password)), { ok: true });
+      assert.deepStrictEqual(await svc.unlink(s, ls[0].id, late, password), { ok: true });
     });
 
     describe('the last usable credential', () => {
@@ -304,10 +284,11 @@ describe('AccountLinkService', function () {
 
       it('removes the only link when the registered KeyRegistry lists a usable key of the identity', async () => {
         const registry = new ListingKeys();
+        const list = sinon.spy(registry, 'list');
         const { p, svc, a, s, ls } = await linked({ alicePassword: false, ...withKeys(registry) });
         registry.keys = [key(a, { expiresAt: at(3600 * SECOND) })];
         assert.deepStrictEqual(await svc.unlink(s, ls[0].id, ctx(s)), { ok: true });
-        assert.strictEqual(registry.listCalls, 1);
+        assert.strictEqual(list.callCount, 1);
         assert.strictEqual((await p.links.list(a)).length, 0);
       });
 
@@ -320,7 +301,9 @@ describe('AccountLinkService', function () {
       });
 
       it('refuses when a store fails, auditing the error class only', async () => {
-        const { p, svc, a, s, ls } = await linked({ alicePassword: false, ...withKeys(new ListingKeys(true)) });
+        const registry = new ListingKeys();
+        sinon.stub(registry, 'list').rejects(new TypeError('db down'));
+        const { p, svc, a, s, ls } = await linked({ alicePassword: false, ...withKeys(registry) });
         assert.deepStrictEqual(await svc.unlink(s, ls[0].id, ctx(s)), { ok: false });
         assert.strictEqual((await p.links.list(a)).length, 1);
         const [e] = events(p, 'identity.unlink');
@@ -329,9 +312,7 @@ describe('AccountLinkService', function () {
 
       it('refuses when the password store fails, auditing the error class only', async () => {
         const { p, svc, a, s, ls } = await linked();
-        p.passwords.get = async () => {
-          throw new RangeError('db down');
-        };
+        sinon.stub(p.passwords, 'get').rejects(new RangeError('db down'));
         assert.deepStrictEqual(await svc.unlink(s, ls[0].id, ctx(s)), { ok: false });
         assert.strictEqual((await p.links.list(a)).length, 1);
         const [e] = events(p, 'identity.unlink');
@@ -340,9 +321,10 @@ describe('AccountLinkService', function () {
 
       it('does not ask the key registry when a password or another link remains', async () => {
         const registry = new ListingKeys();
+        const list = sinon.spy(registry, 'list');
         const { svc, s, ls } = await linked(withKeys(registry));
         assert.deepStrictEqual(await svc.unlink(s, ls[0].id, ctx(s)), { ok: true });
-        assert.strictEqual(registry.listCalls, 0);
+        assert.strictEqual(list.callCount, 0);
       });
     });
   });

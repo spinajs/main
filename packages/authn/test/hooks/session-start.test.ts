@@ -7,7 +7,8 @@ import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/
 import { ACTIVE_ROLE_KEY } from '../../src/index.js';
 import type { AuthnSessionStartInput, SessionHandle } from '../../src/index.js';
 import type { CoreParts } from '../behaviour/harness.js';
-import { INVALID, ctx, failuresOf, login, pendingAlice, reasonsOf, seed, success, useHooked } from './hooked.js';
+import { ctx, failuresOf, INVALID, login, pendingAlice, reasonsOf, seed, success } from '../support/core-app.js';
+import { useHooked } from './hooked.js';
 
 class Throwing extends ActionHook<'authn.session.start'> {
   readonly actions: readonly ActionPattern[] = ['authn.session.start'];
