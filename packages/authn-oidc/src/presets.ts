@@ -6,6 +6,9 @@ const OIDC_SCOPES = ['openid', 'email', 'profile'];
 
 export const DEFAULT_CLAIMS: OidcClaimsMapping = deepFreeze({ subject: 'sub', email: 'email', emailVerified: 'email_verified', name: 'name', groups: 'groups' });
 
+/** What a provider configured by its `issuer` alone starts from. */
+export const GENERIC_PRESET: Omit<OidcPreset, 'id'> = deepFreeze({ idToken: true, scopes: OIDC_SCOPES, claims: DEFAULT_CLAIMS, tokenEndpointAuth: 'client_secret_basic' });
+
 const GITHUB_HOST = 'github.com';
 
 export const OIDC_PRESETS: Readonly<Record<OidcPresetId, OidcPreset>> = deepFreeze({

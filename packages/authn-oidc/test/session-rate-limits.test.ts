@@ -137,9 +137,9 @@ describe('authn-oidc: the limits of link and reauth', function () {
       expect(refused.answer).to.be.instanceOf(OidcThrottledResponse);
       const throttled = refused.answer as OidcThrottledResponse;
       expect(throttled.retryAfterSeconds).to.be.within(1, DEFAULTS[name].windowSeconds);
-      const fetched = throttled.answerFor(request({ accept: 'application/json' }), undefined, undefined);
+      const fetched = throttled.answerFor(request({ accept: 'application/json' }), undefined);
       expect([fetched.statusCode, fetched.data, headerOf(fetched, 'Retry-After')]).to.deep.eq([401, AUTHN_FAILURE_BODY, String(throttled.retryAfterSeconds)]);
-      expect(throttled.answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined, undefined).statusCode).to.eq(303);
+      expect(throttled.answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined).statusCode).to.eq(303);
       expect(refused.set).to.deep.eq({});
       expect((await m.hit(signedIn(BOB))).passed).to.eq(true);
     });

@@ -40,7 +40,7 @@ describe('authn-oidc without any app env (SR-16)', () => {
 
   it('a named development env still accepts http endpoints', () => {
     expect(appEnvOf(named('development'))).to.eq('development');
-    expect(readOidcOptions({ providers: { a: generic } }, appEnvOf(named('development'))).providers.get('a')!.issuer).to.eq(generic.issuer);
+    expect(readOidcOptions({ providers: { a: generic } }, appEnvOf(named('development'))).get('a')!.issuer).to.eq(generic.issuer);
   });
 
   describe('the default http client', () => {

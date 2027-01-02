@@ -36,7 +36,7 @@ describe('authn-oidc presets', () => {
   for (const [id, config] of Object.entries(PRESET_CONFIGS)) {
     describe(id, () => {
       it('resolves its issuer to the one of the recorded discovery document, which validates', async () => {
-        const options = readOidcOptions({ providers: { p: { ...config, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } }, 'production').providers.get('p')!;
+        const options = readOidcOptions({ providers: { p: { ...config, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } }, 'production').get('p')!;
         const doc = recorded(id);
         expect(options.issuer).to.eq(doc.issuer);
         const idp = await idpOf(id);

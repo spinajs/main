@@ -16,6 +16,7 @@ import type { ICookie, IResponseOptions, Response } from '@spinajs/http';
 import { OIDC_ROUTE_PREFIX } from './dto.js';
 import type { OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery } from './dto.js';
 import { failureResponse } from './failure.js';
+import type { ConfiguredOidc } from './options/options.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
@@ -72,6 +73,9 @@ export class OidcLogin {
   @Config('authn.session.cookie')
   protected SessionCookie: ISessionCookieConfig;
 
+  @Config('authn.oidc.redirects')
+  protected Redirects: ConfiguredOidc['redirects'];
+
   @Autoinject(OidcProviders)
   protected Providers: OidcProviders;
 
@@ -117,7 +121,7 @@ export class OidcLogin {
     await this.keepIdToken(strategy, handle, capture);
     // The login has succeeded either way: without them only the list of sessions shows less.
     await this.attempt('keeping the client address and browser', strategy, () => stampClient(this.Sessions, handle, req.ctx));
-    return this.moveOn(req, flow?.r ?? this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(handle)]);
+    return this.moveOn(req, flow?.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(handle)]);
   }
 
   /** What `run` answers; undefined when it throws, which is logged by the class of the error only. */
@@ -158,7 +162,7 @@ export class OidcLogin {
     if (!next) return this.failure(req);
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
     await this.keepIdToken(strategy, next, capture);
-    return this.moveOn(req, flow.r ?? this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(next)]);
+    return this.moveOn(req, flow.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(next)]);
   }
 
   /**
@@ -221,7 +225,7 @@ export class OidcLogin {
       return this.Linker.link(session, external, ctx);
     });
     if (!linked?.ok) return this.failure(req);
-    return this.moveOn(req, this.Providers.options.redirects.success, [clearFlowCookie(this.Providers.env)]);
+    return this.moveOn(req, this.Redirects.success, [clearFlowCookie(this.Providers.env)]);
   }
 
   /**
@@ -264,7 +268,7 @@ export class OidcLogin {
 
   /** One answer for every failure; a browser goes to the failure page with no reason in the URL. */
   public failure(req: Pick<OidcRequest, 'navigation'>, retryAfterSeconds?: number): Response {
-    return failureResponse(req.navigation, this.Providers.options.redirects.failure, this.Providers.env, retryAfterSeconds);
+    return failureResponse(req.navigation, this.Redirects.failure, this.Providers.env, retryAfterSeconds);
   }
 }
 

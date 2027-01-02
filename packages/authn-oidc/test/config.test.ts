@@ -6,10 +6,9 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import type { OidcProviderSource } from '../src/contracts.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_PROVIDER_SCHEMA, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
-import type { OidcOptions, OidcProviderOptions } from '../src/options/options.js';
+import type { OidcProviderOptions } from '../src/options/options.js';
 import { OIDC_PRESETS, resolveEndpoints, resolveIssuer } from '../src/presets.js';
 import { readOidcOptions } from './support/oidc-config.js';
-import { recordingLog } from './support/recording-log.js';
 
 type Validate = ((data: unknown) => boolean) & { errors?: unknown[] | null };
 
@@ -29,8 +28,8 @@ const ISSUER = 'https://idp.example.test/realms/corp';
 
 const client = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ clientId: 'canvas', clientSecret: { secret: SECRET }, ...over });
 const generic = (over: Record<string, unknown> = {}): Record<string, unknown> => client({ issuer: ISSUER, ...over });
-const read = (providers: Record<string, unknown>, env?: string, rest: Record<string, unknown> = {}): OidcOptions => readOidcOptions({ providers, ...rest }, env);
-const one = (provider: Record<string, unknown>, env?: string, name = 'corp'): OidcProviderOptions => read({ [name]: provider }, env).providers.get(name)!;
+const read = (providers: Record<string, unknown>, env?: string): ReadonlyMap<string, OidcProviderOptions> => readOidcOptions({ providers }, env);
+const one = (provider: Record<string, unknown>, env?: string, name = 'corp'): OidcProviderOptions => read({ [name]: provider }, env).get(name)!;
 
 /** Asserts an InvalidOption naming the provider and every given key, and never the secret. */
 function refused(fn: () => unknown, ...mentions: string[]): string {
@@ -53,21 +52,12 @@ const refusedProvider = (provider: Record<string, unknown>, key: string, env?: s
 
 describe('authn-oidc config', () => {
   describe('defaults', () => {
-    it('reads an absent authn.oidc as no providers with the default redirects', () => {
-      for (const raw of [undefined, null, {}]) {
-        const options = readOidcOptions(raw, undefined);
-        expect(options.providers.size).to.eq(0);
-        expect(options.redirects).to.deep.eq({ success: '/', failure: '/' });
-      }
-    });
-
     it('fills every default of a generic provider configured by its issuer only', () => {
       const p = one(generic());
       expect(p).to.deep.eq({
         name: 'corp',
         strategy: 'oidc:corp',
         preset: null,
-        source: { issuer: ISSUER },
         idToken: true,
         issuer: ISSUER,
         issuerAliases: [],
@@ -137,11 +127,6 @@ describe('authn-oidc config', () => {
       expect(one(client({ preset: 'github', tokenEndpointAuth: 'client_secret_basic' })).tokenEndpointAuth).to.eq('client_secret_basic');
     });
 
-    it('reads the redirects', () => {
-      expect(read({}, undefined, { redirects: { success: '/app', failure: '/login?failed' } }).redirects).to.deep.eq({ success: '/app', failure: '/login?failed' });
-      expect(read({}, undefined, { redirects: { failure: '/login' } }).redirects).to.deep.eq({ success: '/', failure: '/login' });
-    });
-
     it('ignores members set to undefined', () => {
       const p = one(generic({ preset: undefined, scopes: undefined, claims: { email: undefined } }));
       expect(p.preset).to.eq(null);
@@ -150,15 +135,15 @@ describe('authn-oidc config', () => {
 
     it('keeps several providers by name', () => {
       const options = read({ corp: generic(), google: client({ preset: 'google' }), 'git_hub-2': client({ preset: 'github' }) });
-      expect([...options.providers.keys()]).to.deep.eq(['corp', 'google', 'git_hub-2']);
-      expect(options.providers.get('git_hub-2')!.strategy).to.eq('oidc:git_hub-2');
+      expect([...options.keys()]).to.deep.eq(['corp', 'google', 'git_hub-2']);
+      expect(options.get('git_hub-2')!.strategy).to.eq('oidc:git_hub-2');
     });
   });
 
   describe('presets', () => {
     it('google resolves to its issuer and alias', () => {
       const p = one(client({ preset: 'google' }));
-      expect(p).to.deep.include({ preset: 'google', idToken: true, issuer: 'https://accounts.google.com', endpoints: null, source: { preset: 'google' } });
+      expect(p).to.deep.include({ preset: 'google', idToken: true, issuer: 'https://accounts.google.com', endpoints: null });
       expect(p.issuerAliases).to.deep.eq(['accounts.google.com']);
     });
 
@@ -275,15 +260,14 @@ describe('authn-oidc config', () => {
 
     it('warns when a provider linking switch is on while the global one is off', () => {
       const warnings: string[] = [];
-      const log = recordingLog(warnings);
-      readOidcOptions({ providers: { corp: generic({ linking: { jit: true, byVerifiedEmail: true } }) } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, log });
+      readOidcOptions({ providers: { corp: generic({ linking: { jit: true, byVerifiedEmail: true } }) } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, warnings });
       expect(warnings).to.have.length(2);
       expect(warnings[0]).to.contain('authn.oidc.providers.corp.linking.jit').and.contain('authn.linking.jit');
       expect(warnings[1]).to.contain('authn.oidc.providers.corp.linking.byVerifiedEmail').and.contain('authn.linking.byVerifiedEmail');
 
       warnings.length = 0;
-      readOidcOptions({ providers: { corp: generic({ linking: { jit: true, byVerifiedEmail: true } }) } }, undefined, { linking: { jit: true, byVerifiedEmail: true }, log });
-      readOidcOptions({ providers: { corp: generic({ linking: { jit: false } }) } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, log });
+      readOidcOptions({ providers: { corp: generic({ linking: { jit: true, byVerifiedEmail: true } }) } }, undefined, { linking: { jit: true, byVerifiedEmail: true }, warnings });
+      readOidcOptions({ providers: { corp: generic({ linking: { jit: false } }) } }, undefined, { linking: { jit: false, byVerifiedEmail: false }, warnings });
       expect(warnings).to.deep.eq([]);
     });
 

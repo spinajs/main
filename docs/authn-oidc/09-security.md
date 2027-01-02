@@ -52,7 +52,7 @@ The userinfo `sub` must then equal the ID token's.
 
 | Guarantee | Enforced by |
 | --- | --- |
-| Every IdP URL is https outside development and test: issuer, discovery endpoints, JWKS, token, userinfo, and a configured `redirectUri`. A derived `http` redirect URI only logs a warning. | `checkedUrl()`, `buildOidcOptions()`, `OidcDiscovery`, `FetchOidcHttpClient` |
+| Every IdP URL is https outside development and test: issuer, discovery endpoints, JWKS, token, userinfo, and a configured `redirectUri`. A derived `http` redirect URI only logs a warning. | `checkedUrl()`, `OidcProviders`, `OidcDiscovery`, `FetchOidcHttpClient` |
 | The discovery `issuer` equals the configured issuer. | `OidcDiscovery.validate()` |
 | No redirects followed, JSON answers only, 5-second timeout, 1 MiB body cap. | `FetchOidcHttpClient` |
 | Published keys with private members, a non-signing `use` or `key_ops`, RSA under 2048 bits, or another curve are refused. | `OidcJwks` |
@@ -62,11 +62,11 @@ The userinfo `sub` must then equal the ID token's.
 
 | Guarantee | Enforced by |
 | --- | --- |
-| The subject mapping never names a mutable claim (`email`, `upn`, `preferred_username`, `login`, `name`): nOAuth. | `buildOidcOptions()` |
+| The subject mapping never names a mutable claim (`email`, `upn`, `preferred_username`, `login`, `name`): nOAuth. | `OidcProviders` |
 | A first login links by email only with both switches on, a boolean `true` verified flag from the same document as the email, and the identity's own stored email. | `DefaultAuthnService`, `OidcStrategy.linkingFor()`, `mapClaims()` |
 | JIT needs both switches on. | `DefaultAuthnService`, `OidcStrategy.linkingFor()` |
 | Every failure answers like a wrong password (401 `E_AUTH_FAILED`, or 303 to `redirects.failure` with no reason). | `OidcLogin.failure()` |
-| The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `buildOidcOptions()` |
+| The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `OidcProviders` |
 | Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcLogin` |
 
 ### Route inputs

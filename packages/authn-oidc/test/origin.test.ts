@@ -4,6 +4,7 @@ import { parseTrustProxy } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 
 import { OidcProviders } from '../src/providers.js';
+import type { OidcStrategy } from '../src/strategy.js';
 import { readOidcOptions } from './support/oidc-config.js';
 import { recordingLog } from './support/recording-log.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -11,6 +12,11 @@ import { bindConfigurationContainer } from '@spinajs/configuration';
 
 class Probe extends OidcProviders {
   public readonly lines: string[] = [];
+  public built: ReadonlyMap<string, OidcStrategy> = new Map();
+
+  public override strategies(): ReadonlyMap<string, OidcStrategy> {
+    return this.built;
+  }
 
   public warnings(): string[] {
     this.warnRequestOrigins();
@@ -74,7 +80,7 @@ describe('authn-oidc request origin', () => {
     const generic = (over: Record<string, unknown> = {}) => ({ issuer: 'https://idp.example.test/realms/corp', clientId: 'canvas', clientSecret: { secret: 'S'.repeat(32) }, ...over });
     const providersWith = (env: string | undefined, publicOrigin: string | null, providers: Record<string, unknown>) => {
       const p = probe(env, publicOrigin);
-      p.options = readOidcOptions({ providers }, env);
+      p.built = new Map([...readOidcOptions({ providers }, env)].map(([name, options]) => [name, { provider: { options } } as OidcStrategy]));
       return p;
     };
 
