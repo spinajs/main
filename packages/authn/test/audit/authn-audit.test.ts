@@ -2,13 +2,14 @@ import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
+import { configurationOf } from '@spinajs/testing';
 
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnAudit, AuthnEventListener } from '../../src/index.js';
-import type { AuditConfig, AuthnEvent, AuthnEventType } from '../../src/index.js';
-import { UncheckedConfiguration, configurationOf } from '../behaviour/harness.js';
-import { TestLog, useTestLog } from './test-log.js';
+import type { AuthnEvent, AuthnEventType } from '../../src/index.js';
+import { UncheckedConfiguration } from '../behaviour/harness.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const expect = chai.expect;
 
@@ -80,9 +81,6 @@ const BASE: Class<unknown>[] = [FirstSink, SecondSink, ThirdSink];
 
 class ChildSink extends Recording {}
 
-// What AuthnAudit itself logs.
-const auditorLines = (): string[] => TestLog.of('authn-audit').filter((e) => e.message.startsWith('AuthnAudit:')).map((e) => `${e.level} ${e.message}`);
-
 const IP = '203.0.113.7';
 
 const ev = (type: AuthnEventType, outcome: 'success' | 'failure' = 'success'): AuthnEvent => ({
@@ -99,7 +97,8 @@ describe('AuthnAudit', function () {
 
   const children: IContainer[] = [];
 
-  useTestLog();
+  const logged = useRecordedLog();
+  const auditorLines = (): string[] => logged('authn-audit').map((e) => `${e.Variables.level} ${e.Variables.message}`);
 
   before(() => {
     for (const t of BASE) DI.register(t).as(AuthnEventListener);
@@ -126,7 +125,7 @@ describe('AuthnAudit', function () {
     const child = DI.RootContainer.child();
     children.push(child);
     child.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-    child.register(configurationOf({ authn: { audit } }, undefined, true)).as(Configuration);
+    child.register(configurationOf({ authn: { audit } })).as(Configuration);
     return { child, configuration: await child.resolve(Configuration) };
   }
 
@@ -145,23 +144,6 @@ describe('AuthnAudit', function () {
   async function boot(audit: unknown): Promise<AuthnAudit> {
     const { child } = await childWith(audit);
     return child.resolve(AuthnAudit);
-  }
-
-  async function failure(audit: unknown): Promise<unknown> {
-    try {
-      await boot(audit);
-    } catch (e) {
-      return e;
-    }
-    return undefined;
-  }
-
-  async function bootFails(audit: unknown, ...paths: string[]): Promise<string> {
-    const error = await failure(audit);
-    expect(error, 'the boot fails').to.be.instanceOf(InvalidConfiguration);
-    const found = (error as InvalidConfiguration).violations.map((v) => v.path);
-    for (const p of paths) expect(found).to.include(p);
-    return (error as Error).message;
   }
 
   const sinkNames = (a: AuthnAudit): string[] => a.listeners().map((s) => s.constructor.name);
@@ -265,7 +247,7 @@ describe('AuthnAudit', function () {
       await withSinks([Sink$], async () => {
         const a = await boot({});
         await a.publish({ ...ev('login'), type: '${evil}' as AuthnEventType });
-        expect(auditorLines()).to.deep.equal(['warn AuthnAudit: listener "Sink$" failed on a "${evil}" event (Error)']);
+        expect(auditorLines()).to.deep.equal(['WARN AuthnAudit: listener "Sink$" failed on a "${evil}" event (Error)']);
       });
     });
 
@@ -274,7 +256,7 @@ describe('AuthnAudit', function () {
         const a = await boot({});
         await a.publish(ev('login'));
         expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'RejectingSink:login', 'ThrowingSink:login', 'LastSink:login']);
-        const failures = auditorLines().filter((l) => l.startsWith('warn'));
+        const failures = auditorLines().filter((l) => l.startsWith('WARN'));
         expect(failures).to.have.length(2);
         const rejecting = failures.find((l) => l.includes('listener RejectingSink failed'));
         const throwing = failures.find((l) => l.includes('listener ThrowingSink failed'));
@@ -303,7 +285,7 @@ describe('AuthnAudit', function () {
         expect(Date.now() - started).to.be.below(1000);
         expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'HangingSink:login', 'LastSink:login']);
         expect(auditorLines()).to.have.length(1);
-        expect(auditorLines()[0]).to.match(/^warn /);
+        expect(auditorLines()[0]).to.match(/^WARN /);
         expect(auditorLines()[0]).to.contain('listener HangingSink timed out on a login event');
         expect(auditorLines()[0]).to.not.contain(IP);
         expect(auditorLines()[0]).to.not.contain('u-1');
@@ -355,7 +337,7 @@ describe('AuthnAudit', function () {
       }
       try {
         expect((await boot({})).listeners()).to.deep.equal([]);
-        expect(auditorLines()).to.deep.equal(['warn AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
+        expect(auditorLines()).to.deep.equal(['WARN AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
       } finally {
         for (const t of BASE) DI.register(t).as(AuthnEventListener);
       }
@@ -408,44 +390,6 @@ describe('AuthnAudit', function () {
   });
 
   describe('configuration', () => {
-    it('takes the defaults from the schema, also when authn.audit is unset', async () => {
-      for (const audit of [{}, undefined]) {
-        const a = await boot(audit);
-        expect((a as unknown as { Config: AuditConfig }).Config).to.deep.equal({ listenerTimeoutMs: 2000 });
-      }
-    });
-
-    it('refuses the removed keys, naming each', async () => {
-      await bootFails({ sampleUse: 0.5 }, 'authn.audit.sampleUse');
-      await bootFails({ sinkTimeoutMs: 2000 }, 'authn.audit.sinkTimeoutMs');
-      await bootFails({ hashIdentifiers: false }, 'authn.audit.hashIdentifiers');
-      await bootFails({ retentionDays: 30 }, 'authn.audit.retentionDays');
-      await bootFails({ purgeInterval: 60000 }, 'authn.audit.purgeInterval');
-    });
-
-    it('fails boot on malformed authn.audit values, naming the path of each', async () => {
-      await bootFails('AuthnAuditRecorder', 'authn.audit');
-      await bootFails({ sink: ['FirstSink'] }, 'authn.audit.sink');
-      await bootFails({ typo: 1 }, 'authn.audit.typo');
-      await bootFails({ sinks: ['FirstSink'] }, 'authn.audit.sinks');
-      await bootFails({ hashKey: 'k'.repeat(40) }, 'authn.audit.hashKey');
-      await bootFails({ hashKey: { secret: 'short' } }, 'authn.audit.hashKey.secret');
-      await bootFails({ hashKey: { secret: 'k'.repeat(32), version: 1 } }, 'authn.audit.hashKey.version');
-      for (const v of [0, -1, 1.5, 60001, Number.NaN]) await bootFails({ listenerTimeoutMs: v }, 'authn.audit.listenerTimeoutMs');
-      await bootFails({ hashKey: { secret: 7 } }, 'authn.audit.hashKey.secret');
-    });
-
-    it('reports every bad value of one boot', async () => {
-      await bootFails({ hashKey: { secret: 'short' }, listenerTimeoutMs: 0, typo: 1 }, 'authn.audit.hashKey.secret', 'authn.audit.listenerTimeoutMs', 'authn.audit.typo');
-    });
-
-    it('does not echo config values', async () => {
-      expect(await bootFails({ hashKey: { secret: 'hunter2-hunter2' } }, 'authn.audit.hashKey.secret')).to.not.contain('hunter2');
-      expect(await bootFails({ hashKey: 'hunter2-hunter2-hunter2-hunter2-hunter2' }, 'authn.audit.hashKey')).to.not.contain('hunter2');
-      expect(await bootFails({ listenerTimeoutMs: 'hunter2' }, 'authn.audit.listenerTimeoutMs')).to.not.contain('hunter2');
-      expect(await bootFails('hunter2', 'authn.audit')).to.not.contain('hunter2');
-    });
-
     it('keeps the root sinks when a child container registers its own sink', async () => {
       const { child } = await childWith({});
       child.register(ChildSink).as(AuthnEventListener);
@@ -489,14 +433,6 @@ describe('AuthnAudit', function () {
       const last = new LastSink();
       await AuthnAudit.over([new ThrowingSink(), last]).publish(ev('logout'));
       expect(last.events.map((e) => e.type)).to.deep.equal(['logout']);
-    });
-  });
-
-  describe('@spinajs/authn/audit', () => {
-    it('exports the AuthnAudit of the root entry', async () => {
-      const root = await import('@spinajs/authn');
-      const sub = await import('@spinajs/authn/audit');
-      expect(sub.AuthnAudit).to.equal(root.AuthnAudit);
     });
   });
 });

@@ -1,3 +1,2 @@
 export * from './schema.js';
-export * from './security-event.js';
-export { AuthnAuditRecorder, logRedaction } from './recorder.js';
+export { AuthnAuditRecorder } from './recorder.js';

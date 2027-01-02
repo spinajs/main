@@ -4,7 +4,7 @@ import { FakeStrategy } from '@spinajs/authn-testing';
 
 import { AuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, PeekVerdict, PeekableThrottle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.44';
@@ -45,8 +45,6 @@ function success(r: AuthenticationResult): void {
 
 describe('DefaultAuthnService writes nothing to the throttle for a clean per-request success', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

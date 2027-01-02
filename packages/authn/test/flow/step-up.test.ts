@@ -7,7 +7,7 @@ import type { IContainer } from '@spinajs/di';
 
 import { MemoryAuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -48,8 +48,6 @@ function success(r: AuthenticationResult): Success {
 
 describe('AuthnService.stepUp (FLOW-1)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let throttle: RecordingThrottle | undefined;

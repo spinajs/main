@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import 'mocha';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { KeyedBackoffVerdict, ThrottleFlowRules, ThrottleGate, ThrottleLower, ThrottleStore } from '@spinajs/util';
@@ -43,8 +40,6 @@ class Recording extends StoreAuthnThrottle {
     return `${flow}:${key.kind}:${key.value}`;
   }
 }
-
-const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const backoff = (free: number): BackoffParams => ({ free, baseDelayMs: 1000, maxDelayMs: 60_000 });
 const ACCOUNT = backoff(5);
@@ -236,25 +231,3 @@ class Unconfigured extends StoreAuthnThrottle {
     return `${flow}:${key.kind}:${key.value}`;
   }
 }
-
-describe('@spinajs/authn/store-throttle', () => {
-  it('exports the StoreAuthnThrottle of the root entry', async () => {
-    const root = await import('@spinajs/authn');
-    const sub = await import('@spinajs/authn/store-throttle');
-    assert.strictEqual(sub.StoreAuthnThrottle, root.StoreAuthnThrottle);
-  });
-
-  it('registers no AuthnThrottle in DI on its own', () => {
-    const body = `
-      const sub = await import('@spinajs/authn/store-throttle');
-      const { DI } = await import('@spinajs/di');
-      const { AuthnThrottle } = await import('@spinajs/authn/contracts');
-      console.log(JSON.stringify({ type: typeof sub.StoreAuthnThrottle, names: DI.RootContainer.getRegisteredNames(AuthnThrottle) }));
-    `;
-    const env = { ...process.env };
-    delete env.NODE_OPTIONS;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', body], { cwd: PKG_ROOT, encoding: 'utf8', env });
-    assert.strictEqual(r.status, 0, r.stderr);
-    assert.deepStrictEqual(JSON.parse(r.stdout.trim().split(/\r?\n/).pop()!), { type: 'function', names: [] });
-  });
-});

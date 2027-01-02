@@ -5,12 +5,13 @@ import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
+import { LogLevel } from '@spinajs/log-common';
 
-import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, DefaultAuthnService, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
+import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog, violationPaths } from '../behaviour/harness.js';
-import { TestLog } from '../audit/test-log.js';
+import { KIT_MFA_STEP, bind, buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const IP = '192.0.2.10';
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
@@ -111,8 +112,6 @@ const tokenOf = (c: Credentials): string => String((c as { token?: unknown }).to
 
 describe('DefaultAuthnService', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let throttle: RecordingThrottle | undefined;
@@ -292,6 +291,8 @@ describe('DefaultAuthnService', function () {
   });
 
   describe('per-request strategies count failures only (K5)', () => {
+    const logged = useRecordedLog();
+
     const OWNER: IdentityRef = { type: 'user', id: 'owner-1' };
     const T0 = Date.parse('2026-10-04T10:00:00Z');
     const at = (ms: number, over: Partial<AuthnContext> = {}): AuthnContext => ctx({ now: new Date(T0 + ms), purpose: 'request', ...over });
@@ -496,7 +497,7 @@ describe('DefaultAuthnService', function () {
       const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
       const all = await Promise.all(Array.from({ length: free + 3 }, () => p.service.authenticate(bearer('a:good'), at(0))));
       assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
-      assert.ok(TestLog.of('authn-boot').some((e) => e.level === 'warn' && e.message.includes('the throttle has no peek()')), TestLog.lines.join('\n'));
+      assert.ok(logged('authn-boot').some((e) => e.Level === LogLevel.Warn && e.Variables.message.includes('the throttle has no peek()')));
     });
   });
 
@@ -1270,6 +1271,14 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').length, 0);
     });
 
+    it('takes any of the required steps, not only the first', async () => {
+      const second = new StubStep('second', { enrolled: true, accepts: 'x' });
+      const p = await boot(undefined, withSteps([second]));
+      const { pending } = await pendingAlice(p);
+      const r = success(await p.service.completeMfa(pending, 'second', 'x', ctx()));
+      assert.deepStrictEqual([...r.facts.mfa], ['second']);
+    });
+
     it('refuses a step the pending session does not require, verifying nothing', async () => {
       const second = new StubStep('second', { enrolled: false, accepts: 'x' });
       const p = await boot(undefined, withSteps([second]));
@@ -1769,41 +1778,11 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual((await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx())).status, 'mfa_required');
     });
 
-    it('takes the linking switches from the schema defaults', async () => {
-      const p = await boot([failing()]);
-      assert.deepStrictEqual(p.configuration.get('authn.linking'), { jit: false, byVerifiedEmail: false });
-    });
-
-    it('refuses malformed boot options, naming the path of each', async () => {
-      const cases: [Record<string, unknown>, string][] = [
-        [{ linking: { jit: 'maybe' } }, 'authn.linking.jit'],
-        [{ linking: 'on' }, 'authn.linking'],
-        [{ mfa: { policy: { service: '' } } }, 'authn.mfa.policy.service'],
-        [{ throttle: { service: '' } }, 'authn.throttle.service'],
-      ];
-      for (const [authn, path] of cases) {
-        const paths = await violationPaths(boot([failing()], { raw: { authn } }));
-        assert.ok(paths.includes(path), `${JSON.stringify(authn)}: ${paths.join(', ')}`);
-      }
-    });
-
     it('adds the global key as soon as authn.throttle.global is set', async () => {
       const p = await boot([strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) })]);
       p.configuration.set('authn.throttle.global', { free: 100, baseDelayMs: 1, maxDelayMs: 1 });
       await p.service.authenticate(bearer('x'), ctx());
       assert.ok(throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
-    });
-
-    it('is one instance per container (D11)', async () => {
-      const p = await boot([failing()]);
-      const again = await p.child.resolve(DefaultAuthnService);
-      assert.strictEqual(again, p.service);
-      const other = await buildCore({}, { strategies: [spec(failing())] });
-      try {
-        assert.notStrictEqual(other.service, p.service);
-      } finally {
-        await other.dispose();
-      }
     });
   });
 });

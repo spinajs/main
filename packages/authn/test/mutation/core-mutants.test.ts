@@ -5,7 +5,7 @@ import type { HarnessFactory, PlannedCase } from '@spinajs/authn-testing';
 
 import { AuthnImpersonationService, DefaultAuthnService, IdentityStatusCheck, MemoryAuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnThrottle, Credentials, IdentityRef, Principal, SessionHandle, ThrottleParams } from '../../src/index.js';
-import { buildCore, coreHarness, coreHarnessOf, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, coreHarness, coreHarnessOf } from '../behaviour/harness.js';
 import { Lockout, SuccessClearsIp } from './throttle-mutants.js';
 
 /** Mutant (A05): verify first, count only what failed. */
@@ -101,8 +101,6 @@ const throttle = withThrottle((p) => new MemoryAuthnThrottle(p));
 
 describe('N1 mutation checks', function () {
   this.timeout(600_000);
-  useHarnessLog();
-
   it('a service that verifies before counting fails the A05 burst case', () => bites('A05 a parallel burst of logins verifies only free attempts', coreHarness, withService(VerifyBeforeCount)));
 
   it('a locking throttle fails the A06 owner case', () =>
