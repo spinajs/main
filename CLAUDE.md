@@ -88,6 +88,8 @@ Run the smallest test that covers the change; CI runs the package suites on ever
 - Integration and end-to-end tests: only when the change touches what they cover.
 - Repository-wide build, lint, `deps`, `knip` and `check:packages`: once, on the last branch of a stack. A branch that adds a
   package, changes exports or changes shared config runs the ones that read those files itself.
+- A hook refuses a test or lint run of the whole repository, and a mocha call that names a file but runs the suite.
+  For a full run on the last branch of a stack, put `FULL_RUN=1` before the command.
 - Do not repeat a suite whose result later edits cannot change. Report what passed, what failed and what was not run.
 
 ## Always
