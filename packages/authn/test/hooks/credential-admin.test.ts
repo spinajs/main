@@ -45,14 +45,8 @@ class Watcher extends ActionHook {
 
 const input = (action: CredentialAdminAction = 'sessions'): CredentialAdminInput => ({ actor: ACTOR, target: TARGET, action });
 
-async function refusalOf(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  return assert.fail('expected a refusal');
-}
+/** What a refusal of the action with `code` rejects with. */
+const refused = (code: string) => (e: unknown) => e instanceof ActionRefused && e.action === 'authn.admin.credentials' && e.code === code;
 
 describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', () => {
   it('runs the effect once a rule allowed it, and the after hooks see its answer', async () => {
@@ -83,37 +77,31 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
   it("refuses with the rule's code and never runs the effect", async () => {
     for (const code of ['forbidden', 'protected_role', 'escalation', 'not_found']) {
       let ran = false;
-      const err = await refusalOf(
+      await assert.rejects(
         runCredentialAdmin(await kitHooks([new AnsweringRule(() => ({ ok: false, code }))]), input(), async () => {
           ran = true;
         }),
+        refused(code),
       );
-      assert.ok(err instanceof ActionRefused, code);
-      assert.equal(err.action, 'authn.admin.credentials');
-      assert.equal(err.code, code);
       assert.equal(ran, false, code);
     }
   });
 
   it('refuses forbidden for any answer but ok: true', async () => {
     for (const verdict of [undefined, null, {}, { ok: 'true' }, { ok: 1 }, { ok: false }, { ok: false, code: 'something' }, { ok: false, code: 'toString' }, 'ok']) {
-      const err = await refusalOf(runCredentialAdmin(await kitHooks([new AnsweringRule(() => verdict)]), input(), async () => ({})));
-      assert.ok(err instanceof ActionRefused, JSON.stringify(verdict));
-      assert.equal(err.code, 'forbidden', JSON.stringify(verdict));
+      await assert.rejects(runCredentialAdmin(await kitHooks([new AnsweringRule(() => verdict)]), input(), async () => ({})), refused('forbidden'), JSON.stringify(verdict));
     }
   });
 
   it('refuses forbidden without a rule, also when other hooks match the action', async () => {
     for (const hooks of [await kitHooks([]), await kitHooks([new Watcher()])]) {
       let ran = false;
-      const err = await refusalOf(
+      await assert.rejects(
         runCredentialAdmin(hooks, input(), async () => {
           ran = true;
         }),
+        refused('forbidden'),
       );
-      assert.ok(err instanceof ActionRefused);
-      assert.equal(err.action, 'authn.admin.credentials');
-      assert.equal(err.code, 'forbidden');
       assert.equal(ran, false);
     }
   });
@@ -122,7 +110,7 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
     const watcher = new Watcher();
     const rule = new AnsweringRule(() => ({ ok: false, code: 'escalation' }));
     assert.equal(rule.order, CREDENTIAL_ADMIN_RULE_ORDER);
-    await refusalOf(runCredentialAdmin(await kitHooks([watcher, rule]), input(), async () => ({})));
+    await assert.rejects(runCredentialAdmin(await kitHooks([watcher, rule]), input(), async () => ({})), refused('escalation'));
     assert.deepEqual(watcher.seen, []);
   });
 
@@ -131,24 +119,23 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
     const rule = new AnsweringRule(() => {
       throw new Error('store down');
     });
-    const err = await refusalOf(
+    await assert.rejects(
       runCredentialAdmin(await kitHooks([rule]), input(), async () => {
         ran = true;
       }),
+      (e) => e instanceof ActionHookFailed && e.action === 'authn.admin.credentials',
     );
-    assert.ok(err instanceof ActionHookFailed);
-    assert.equal(err.action, 'authn.admin.credentials');
     assert.equal(ran, false);
   });
 
   it("a refusal of an action the effect runs is that action's, not this one's", async () => {
     const nested = new ActionRefused('users.delete', 'nope');
-    const err = await refusalOf(
+    await assert.rejects(
       runCredentialAdmin(await kitHooks([new AnsweringRule(() => ({ ok: true }))]), input(), async () => {
         throw nested;
       }),
+      (e) => e === nested,
     );
-    assert.equal(err, nested);
   });
 
   describe('credentialAdminRuleRegistered', () => {

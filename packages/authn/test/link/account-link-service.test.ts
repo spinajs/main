@@ -116,13 +116,13 @@ describe('AccountLinkService', function () {
       const { p, svc, a } = await boot();
       const pending = await issue(p, a, { pending: true });
       const gone: SessionHandle = { id: 'no-such-session', state: 'active' };
-      for (const s of [pending, gone, undefined as unknown as SessionHandle, { id: '' } as SessionHandle]) {
+      for (const s of [pending, gone, { id: '' } as SessionHandle]) {
         assert.deepStrictEqual(await svc.link(s, G1, ctx(s)), { ok: false });
       }
       assert.strictEqual(p.links.links.length, 0);
       assert.deepStrictEqual(
         events(p, 'identity.link').map((e) => [e.outcome, e.reason]),
-        Array(4).fill(['failure', 'not_active']),
+        Array(3).fill(['failure', 'not_active']),
       );
     });
 

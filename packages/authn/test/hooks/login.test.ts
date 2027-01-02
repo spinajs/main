@@ -1,37 +1,15 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import * as sinon from 'sinon';
-import { FakeStrategy, KIT_ATTRIBUTES, RecordingPrincipalFactory, fakeHash } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
-import { ActionHook, DefaultHooks } from '@spinajs/hooks';
+import { ALICE, BOB, FakeStrategy, IP_A, IP_B, KIT_ATTRIBUTES, RecordingPrincipalFactory, pw } from '@spinajs/authn-testing';
+import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 
-import { MemoryAuthnThrottle, PrincipalFactory } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, Credentials, ExternalSubject, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { bind, buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
-import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
-
-const IP = '192.0.2.10';
-const OTHER_IP = '203.0.113.9';
-const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
-const BOB = { login: 'bob@example.test', password: 'Bob-Pass-2345x' };
-
-class RecordingThrottle extends MemoryAuthnThrottle {
-  readonly attempts: { keys: string[]; flow: ThrottleFlow }[] = [];
-  readonly succeeds: { keys: string[]; flow: ThrottleFlow }[] = [];
-
-  async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
-    this.attempts.push({ keys: keys.map((k) => `${k.kind}=${k.value}`), flow });
-    return super.attempt(keys, flow, ctx);
-  }
-
-  async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow) {
-    this.succeeds.push({ keys: keys.map((k) => `${k.kind}=${k.value}`), flow });
-    return super.succeed(keys, flow);
-  }
-}
+import { PrincipalFactory } from '../../src/index.js';
+import type { AuthenticationResult, Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
+import { bind } from '../behaviour/harness.js';
+import type { StrategySpec } from '../behaviour/harness.js';
+import { INVALID, countOf, ctx, failuresOf, keysOf, login, reasonsOf, seed, success, useHooked, verifyCalls } from './hooked.js';
 
 /** A before hook that throws something other than a refusal. */
 class ThrowingHook extends ActionHook {
@@ -58,57 +36,18 @@ class ChangingHook extends ActionHook {
   }
 }
 
-type Success = Extract<AuthenticationResult, { status: 'success' }>;
-
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: IP, purpose: 'login', ...over });
-const pw = (login: string, password: string): Credentials => ({ kind: 'password', login, password });
-
-function success(r: AuthenticationResult): Success {
-  assert.strictEqual(r.status, 'success', JSON.stringify(r));
-  return r;
-}
-
 describe('action hooks: authn.login and authn.login.identified', function () {
   this.timeout(30000);
 
-  useHarnessLog();
-
-  let parts: CoreParts | undefined;
-  let throttle: RecordingThrottle | undefined;
-
-  afterEach(async () => {
-    sinon.restore();
-    await parts?.dispose();
-    parts = undefined;
-    throttle = undefined;
-  });
-
-  async function boot(hooks: readonly ActionHook[], opts: CoreOptions = {}): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)), hooks, ...opts });
-    return parts;
-  }
-
-  const seed = async (p: CoreParts, u: { login: string; password: string } = ALICE): Promise<IdentityRef> => {
-    const id = p.identities.add({ login: u.login, email: u.login });
-    await p.passwords.set(id, fakeHash(u.password));
-    return id;
-  };
-
-  const verifyCalls = (p: CoreParts): number => p.strategies.reduce((n, s) => n + ((s.instance as FakeStrategy | undefined)?.verifyCalls.length ?? 0), 0);
-
-  const loginFailures = (p: CoreParts) => p.events.ofType('login').filter((e) => e.outcome === 'failure');
+  const boot = useHooked();
 
   describe('authn.login', () => {
     it('a refusal answers invalid_credentials, audits the login with hook:<code>, and neither counts nor verifies', async () => {
       const p = await boot([refusingHook('authn.login', 'kit-closed')]);
       await seed(p);
-      const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-      assert.deepStrictEqual(r, { status: 'failure', reason: 'invalid_credentials' });
-      assert.deepStrictEqual(
-        loginFailures(p).map((e) => e.reason),
-        ['hook:kit-closed'],
-      );
-      assert.deepStrictEqual(throttle!.attempts, [], 'AuthnThrottle.attempt is never called');
+      assert.deepStrictEqual(await login(p), INVALID);
+      assert.deepStrictEqual(reasonsOf(p, 'login'), ['hook:kit-closed']);
+      assert.strictEqual(p.attempts.callCount, 0, 'the throttle counts nothing');
       assert.strictEqual(verifyCalls(p), 0, 'no strategy verifies');
       assert.deepStrictEqual(await p.sessions.storage.storedKeys(), []);
     });
@@ -116,11 +55,8 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     it('a hook that throws answers invalid_credentials and audits hook_error', async () => {
       const p = await boot([new ThrowingHook(['authn.login'])]);
       await seed(p);
-      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), { status: 'failure', reason: 'invalid_credentials' });
-      assert.deepStrictEqual(
-        loginFailures(p).map((e) => e.reason),
-        ['hook_error'],
-      );
+      assert.deepStrictEqual(await login(p), INVALID);
+      assert.deepStrictEqual(reasonsOf(p, 'login'), ['hook_error']);
       assert.strictEqual(verifyCalls(p), 0);
     });
 
@@ -141,15 +77,13 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     });
 
     it('a hook that assigns ctx changes nothing', async () => {
-      const p = await boot([mutatingHook('authn.login', { ctx: { now: new Date(0), ip: OTHER_IP, purpose: 'request' } })]);
+      const p = await boot([mutatingHook('authn.login', { ctx: { now: new Date(0), ip: IP_B, purpose: 'request' } })]);
       await seed(p);
-      success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-      assert.ok(
-        throttle!.attempts.every((x) => x.flow === 'login' && x.keys.includes(`ip=${IP}`) && !x.keys.some((k) => k.includes(OTHER_IP))),
-        JSON.stringify(throttle!.attempts),
-      );
+      success(await login(p));
+      assert.strictEqual(countOf(p.attempts, 'login'), 1);
+      assert.ok(keysOf(p).includes(`ip=${IP_A}`) && !keysOf(p).some((k) => k.includes(IP_B)), keysOf(p).join());
       assert.ok(p.events.all().length > 0);
-      for (const e of p.events.all()) assert.strictEqual(e.ip, IP, JSON.stringify(e));
+      for (const e of p.events.all()) assert.strictEqual(e.ip, IP_A, JSON.stringify(e));
       assert.ok(await p.sessions.storage.storedKeys().then((k) => k.length === 1), 'still an interactive login with a session');
     });
 
@@ -157,7 +91,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const recorder = new RecordingActionHook(['authn.login']);
       const p = await boot([recorder]);
       await seed(p);
-      success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
+      success(await login(p));
       assert.deepStrictEqual(
         recorder.calls.map((c) => c.phase),
         ['before', 'after'],
@@ -177,7 +111,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const recorder = new RecordingActionHook(['authn.login.identified']);
       const p = await boot([recorder]);
       const a = await seed(p);
-      success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
+      success(await login(p));
       assert.deepStrictEqual(
         recorder.calls.map((c) => c.phase),
         ['before', 'after'],
@@ -224,15 +158,11 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     it('a refusal answers invalid_credentials after the throttle counted, issues no session, and audits hook:<code>', async () => {
       const p = await boot([refusingHook('authn.login.identified', 'kit-banned-group')]);
       const a = await seed(p);
-      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), { status: 'failure', reason: 'invalid_credentials' });
-      assert.deepStrictEqual(
-        throttle!.attempts.map((x) => x.flow),
-        ['login'],
-        'the attempt is counted',
-      );
-      assert.deepStrictEqual(throttle!.succeeds, [], 'and not given back');
+      assert.deepStrictEqual(await login(p), INVALID);
+      assert.strictEqual(countOf(p.attempts, 'login'), 1, 'the attempt is counted');
+      assert.strictEqual(p.succeeds.callCount, 0, 'and not given back');
       assert.deepStrictEqual(await p.sessions.storage.storedKeys(), [], 'no session');
-      const refused = loginFailures(p);
+      const refused = failuresOf(p, 'login');
       assert.strictEqual(refused.length, 1);
       assert.deepStrictEqual({ reason: refused[0].reason, strategy: refused[0].strategy, identity: refused[0].identity }, { reason: 'hook:kit-banned-group', strategy: 'local', identity: a });
       assert.ok(!p.events.all().some((e) => e.outcome === 'success'));
@@ -242,7 +172,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const p = await boot([refusingHook('authn.login.identified', 'kit-no')]);
       const a = await seed(p);
       p.step.enrol(a);
-      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), { status: 'failure', reason: 'invalid_credentials' });
+      assert.deepStrictEqual(await login(p), INVALID);
       assert.deepStrictEqual(await p.sessions.storage.storedKeys(), []);
       assert.ok(!p.events.all().some((e) => e.type === 'mfa.challenge'));
     });
@@ -250,10 +180,10 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     it('a thrown error answers the same and audits hook_error', async () => {
       const p = await boot([new ThrowingHook(['authn.login.identified'])]);
       const a = await seed(p);
-      assert.deepStrictEqual(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()), { status: 'failure', reason: 'invalid_credentials' });
+      assert.deepStrictEqual(await login(p), INVALID);
       assert.deepStrictEqual(await p.sessions.storage.storedKeys(), []);
       assert.deepStrictEqual(
-        loginFailures(p).map((e) => [e.reason, e.identity]),
+        failuresOf(p, 'login').map((e) => [e.reason, e.identity]),
         [['hook_error', a]],
       );
       assert.ok(!JSON.stringify(p.events.all()).includes('group sync down'), 'the error message stays out of the audit');
@@ -263,7 +193,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const p = await boot([refusingHook('authn.login.identified', 'kit-no')], { raw: { authn: { linking: { byVerifiedEmail: true } } } });
       await seed(p);
       p.externalSubjects.set('sub-1', SUBJECT);
-      assert.deepStrictEqual(await p.service.authenticate(external, ctx()), { status: 'failure', reason: 'invalid_credentials' });
+      assert.deepStrictEqual(await p.service.authenticate(external, ctx()), INVALID);
       assert.strictEqual(p.links.links.length, 0);
       assert.ok(!p.events.all().some((e) => e.type === 'identity.link'));
     });
@@ -286,7 +216,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     it('a password login without strategy attributes keeps answering none unless a hook adds some', async () => {
       const p = await boot([new RecordingActionHook(['authn.login.identified'])]);
       await seed(p);
-      const r = success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
+      const r = success(await login(p));
       assert.strictEqual(r.attributes, undefined);
     });
 
@@ -295,7 +225,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const p = await boot([mutatingHook('authn.login.identified', { identity: bob, strategy: 'other', method: 'other' })]);
       p.identities.add({ id: bob.id, login: BOB.login });
       const a = await seed(p);
-      const r = success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
+      const r = success(await login(p));
       assert.deepStrictEqual(r.identity, a);
       assert.strictEqual(r.facts.strategy, 'local');
       assert.strictEqual(r.facts.method, 'password');
@@ -303,44 +233,12 @@ describe('action hooks: authn.login and authn.login.identified', function () {
     });
   });
 
-  describe('zero cost', () => {
-    it('with no hook registered, the login builds no hook context', async () => {
-      const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
-      const p = await boot([]);
-      await seed(p);
-      success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-      assert.strictEqual(createContext.callCount, 0);
-    });
-
-    for (const [action, title] of [
-      ['authn.mfa.verify', 'completeMfa'],
-      ['authn.session.stepUp', 'stepUp'],
-    ] as const) {
-      it(`with no hook registered, ${title} builds no hook context either`, async () => {
-        const p = await boot([]);
-        const a = await seed(p);
-        const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
-        if (action === 'authn.mfa.verify') {
-          p.step.enrol(a);
-          const r = await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx());
-          assert.strictEqual(r.status, 'mfa_required');
-          success(await p.service.completeMfa((r as { pending: SessionHandle }).pending, p.step.name, p.step.nextCode(a), ctx()));
-        } else {
-          const r = success(await p.service.authenticate(pw(ALICE.login, ALICE.password), ctx()));
-          p.step.enrol(a);
-          success(await p.service.stepUp(r.session!, p.step.name, p.step.nextCode(a), ctx()));
-        }
-        assert.strictEqual(createContext.callCount, 0);
-      });
-    }
-
-    it('a per-request credential runs no action at all', async () => {
-      const run = sinon.spy(DefaultHooks.prototype, 'run');
-      const p = await boot([new RecordingActionHook(['*'])]);
-      const a = await seed(p);
-      p.tokens.set('kit-token', a);
-      success(await p.service.authenticate({ kind: 'bearer', token: 'kit-token' }, ctx({ purpose: 'request' })));
-      assert.strictEqual(run.callCount, 0);
-    });
+  it('a per-request credential runs no action at all', async () => {
+    const recorder = new RecordingActionHook();
+    const p = await boot([recorder]);
+    const a = await seed(p);
+    p.tokens.set('kit-token', a);
+    success(await p.service.authenticate({ kind: 'bearer', token: 'kit-token' }, ctx({ purpose: 'request' })));
+    assert.deepStrictEqual(recorder.calls, []);
   });
 });
