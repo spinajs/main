@@ -13,7 +13,7 @@ export const DAY = 24 * HOUR;
 
 export const NOW = new Date('2026-10-03T10:00:00.000Z');
 export const at = (ms: number, from: Date = NOW): Date => new Date(from.getTime() + ms);
-export const ctx = (now: Date = NOW, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
+export const ctx = (now: Date = new Date(NOW), over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
 export const bearer = (token: unknown): Credentials => ({ kind: 'bearer', token });
 
 export type Minted = Extract<TokenCreateResult, { ok: true }>;
