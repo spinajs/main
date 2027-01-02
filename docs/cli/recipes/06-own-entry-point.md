@@ -124,7 +124,7 @@ npx acme users:invite ann@example.com --env production
   class AuditedMigrateUpCommand extends MigrateUpCommand {
     public async execute(options: IMigrateUpCommandOptions): Promise<IMigrateUpResult | void> {
       const result = await super.execute(options);
-      console.log(`[audit] migrate-up by ${process.env.USER ?? 'unknown'}`);
+      this.Log.info({ user: process.env.USER ?? 'unknown' }, 'migrate-up by ${user}');
       return result;
     }
   }

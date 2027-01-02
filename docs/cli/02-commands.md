@@ -66,8 +66,11 @@ export class RenameUserCommand extends CliCommand {
 ```ts
 @Command({ nameAndArgs: 'report:tenants', description: 'Prints every tenant', dependencies: [Orm] })
 export class ReportTenants extends CliCommand {
+  @Logger('reports')
+  protected Log: Log;
+
   public async execute(): Promise<void> {
-    for (const row of await TenantModel.all()) console.log(row.id);
+    for (const row of await TenantModel.all()) this.Log.info({ tenant: row.id }, 'tenant ${tenant}');
   }
 }
 ```
@@ -86,6 +89,18 @@ export class PurgeSessionsCommand extends CliCommand { /* ... */ }
 
 `@SystemTask` grants nothing: it only records the reason, which `spinajs build` writes into the manifest and `spinajs doctor` asks for ([AUTHZ009](../compiler/diagnostics/AUTHZ009.md)). `@spinajs/cli` re-exports it and `systemTaskOf(target)`, which reads the reason, from `@spinajs/util`. See [System tasks](../util/18-system-tasks.md) and [Run code without a user](../authz/recipes/03-run-code-without-a-user.md).
 
+### What a command prints
+
+| Output | Write it with |
+| --- | --- |
+| A result or a message for a person | The command's `@Logger` property |
+| Data for a program, such as the JSON of a `--json` option | The file of an `--out` option, or `process.stdout.write()` |
+| A secret that is shown once, or a QR code | `process.stdout.write()`: a log target may store the line |
+
+- Do not use `console`. Its output misses the log targets, and a log rule cannot turn it off.
+- Put values into the fields of the call, not into the message: `this.Log.info({ tenant }, 'tenant ${tenant}')`. See [Logging API](../log/01-logging-api.md).
+- The logger is silent while no `Log` is registered, so the command prints nothing. Importing `@spinajs/log` registers one. A package that ships commands imports `Log` and `Logger` from `@spinajs/log-common`, and the app loads `@spinajs/log`.
+
 ## Subcommands
 
 Give the child `parent: '<parent name>'`. Nesting is unlimited, and the file order does not matter: `Cli` builds every command first and assembles the tree afterwards.
@@ -93,8 +108,11 @@ Give the child `parent: '<parent name>'`. Nesting is unlimited, and the file ord
 ```ts
 @Command({ nameAndArgs: 'cache', description: 'Cache maintenance' })
 export class CacheCommand extends CliCommand {
+  @Logger('cache')
+  protected Log: Log;
+
   public async execute(): Promise<void> {
-    console.log('Use: spinajs cache clear | spinajs cache warm');
+    this.Log.info('Use: spinajs cache clear | spinajs cache warm');
   }
 }
 
@@ -149,7 +167,7 @@ export abstract class TenantCommand extends CliCommand {
 
   protected requireTenant(name: string): void {
     if (!this.tenants().includes(name)) {
-      console.error(`Unknown tenant "${name}". Known: ${this.tenants().join(', ')}`);
+      this.Log.error({ tenant: name, known: this.tenants() }, 'Unknown tenant ${tenant}. Known: ${known}');
       process.exitCode = 1;
     }
   }
@@ -158,7 +176,7 @@ export abstract class TenantCommand extends CliCommand {
 @Command('tenant:list', 'Lists configured tenants')
 export class TenantListCommand extends TenantCommand {
   public async execute(): Promise<void> {
-    this.tenants().forEach((t) => console.log(t));
+    this.tenants().forEach((tenant) => this.Log.info({ tenant }, 'tenant ${tenant}'));
   }
 }
 
@@ -191,7 +209,7 @@ export class AuditedMigrateUpCommand extends MigrateUpCommand {
   public async execute(options: IMigrateUpCommandOptions): Promise<IMigrateUpResult | void> {
     const startedAt = new Date().toISOString();
     const result = await super.execute(options);
-    console.log(`[audit] migrate-up started ${startedAt} by ${process.env.USER ?? 'unknown'}, fake=${options.fake === true}`);
+    this.Log.info({ startedAt, user: process.env.USER ?? 'unknown', fake: options.fake === true }, 'migrate-up started ${startedAt} by ${user}, fake=${fake}');
     return result;
   }
 }
@@ -215,7 +233,7 @@ DI.register(AuditedMigrateUpCommand).as(MigrateUpCommand);
 - Name commands `<area>:<verb>` (`configuration:dump`, `tenant:suspend`), or group them under a parent command when there are more than a few in one area.
 - Keep constructors and property initializers free of side effects; do I/O in `execute()` or `resolve()`.
 - Write the file of an `--out` option with `writeOutput(path, text)` from `@spinajs/cli`: it creates the missing folders and returns the absolute path.
-- Write data a script consumes to stdout with `console.log`; use `@Logger` for diagnostics. Log levels and targets can hide logger output.
+- Print through the command's `@Logger`, never with `console`; see [What a command prints](#what-a-command-prints). Log rules and targets decide which lines reach the terminal.
 
 ## Patterns and antipatterns
 
@@ -258,8 +276,11 @@ import { CliCommand, Command, Option } from '@spinajs/cli';
   helpText: [{ position: 'after', text: '\nExamples:\n  $ spinajs db vacuum --full' }],
 })
 export class DbCommand extends CliCommand {
+  @Logger('db')
+  protected Log: Log;
+
   public async execute(): Promise<void> {
-    console.log('Run `spinajs db --help` to list database commands.');
+    this.Log.info('Run `spinajs db --help` to list database commands.');
   }
 }
 

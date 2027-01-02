@@ -26,7 +26,7 @@ import { afterEach, describe, it } from 'node:test';
 import { Autoinject, DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { Argument, Cli, CLI_ARGV_PROVIDER, CliCommand, Command, CommanderError, Option } from '@spinajs/cli';
-import '@spinajs/log';
+import { Log, Logger } from '@spinajs/log';
 
 // The service and the command live in src/; they are inlined to keep the sample complete.
 export class Mailer {
@@ -40,12 +40,15 @@ export class Mailer {
 @Argument('login', true, 'user login')
 @Option('-s, --subject <text>', true, 'mail subject')
 export class RemindUserCommand extends CliCommand {
+  @Logger('users')
+  protected Log: Log;
+
   @Autoinject()
   protected Mailer: Mailer;
 
   public async execute(login: string, options: { subject: string }): Promise<void> {
     if (login === 'ghost') {
-      console.log(`unknown user ${login}`);
+      this.Log.error({ login }, 'unknown user ${login}');
       process.exitCode = 1;
       return;
     }

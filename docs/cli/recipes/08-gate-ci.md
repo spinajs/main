@@ -44,6 +44,7 @@ npx spinajs migrate-status --app api --env production
 5. Add your own checks as commands that report with `process.exitCode`.
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { Autoinject } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { CliCommand, Command, Option } from '@spinajs/cli';
@@ -52,12 +53,15 @@ import { CliCommand, Command, Option } from '@spinajs/cli';
 @Command('config:require', 'Exits with code 1 when a configuration key is missing')
 @Option({ flags: '-k, --keys <path...>', description: 'dotted configuration paths', defaultValue: ['mail.from', 'http.port'] })
 export class RequireConfigCommand extends CliCommand {
+  @Logger('config')
+  protected Log: Log;
+
   @Autoinject()
   protected Config: Configuration;
 
   public async execute(options: { keys: string[] }): Promise<void> {
     const missing = options.keys.filter((key) => this.Config.get(key) === undefined);
-    missing.forEach((key) => console.log(`MISSING ${key}`));
+    missing.forEach((key) => this.Log.error({ key }, 'MISSING ${key}'));
     if (missing.length > 0) {
       process.exitCode = 1;
     }
