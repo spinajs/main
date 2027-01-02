@@ -3,6 +3,6 @@
 '@spinajs/authn-http': major
 ---
 
-`RoleSwitchService` is the role switch for code that is no HTTP route. `held(session)` lists the roles a session may switch to; `switchTo(session, role, password, ctx)` checks the role and the fresh authentication, runs the `authn.role.switch` hooks and answers the new session with the narrowed principal, or the code of the first failed check.
+`AuthnRoleSwitchService` is the role switch for code that is no HTTP route. `held(session)` lists the roles a session may switch to; `switchTo(session, role, password, ctx)` checks the role and the fresh authentication, runs the `authn.role.switch` hooks and answers the new session with the narrowed principal, or the code of the first failed check.
 
 - `RoleSwitchInput` and the types of the action `authn.role.switch` moved to `@spinajs/authn`: import `RoleSwitchInput` from `@spinajs/authn/hooks`, no longer from `@spinajs/authn-http`.

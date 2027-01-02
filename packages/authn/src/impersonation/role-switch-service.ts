@@ -25,7 +25,7 @@ export type RoleSwitchResult = { readonly ok: true; readonly session: SessionHan
 
 /** The role switch (A26, D14): a session narrows its principal to one role its identity holds. */
 @PerChildInstance()
-export class RoleSwitchService extends AsyncService {
+export class AuthnRoleSwitchService extends AsyncService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 

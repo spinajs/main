@@ -28,7 +28,7 @@ and the role ceiling, so it is described here too.
   `@spinajs/users` implements it over authz (`authn.*` never imports authz).
   `start` asks it, and `principalOf` on every request of an impersonation
   session.
-- `RoleSwitchService`: `held(session)` lists the roles a session may switch to,
+- `AuthnRoleSwitchService`: `held(session)` lists the roles a session may switch to,
   `switchTo(session, role, password, ctx)` checks the role and the fresh
   authentication, runs the `authn.role.switch` hooks, moves the session to a
   new id and stores the role.

@@ -80,7 +80,7 @@ sequenceDiagram
 
 A role switch narrows a session to one role. `@spinajs/authn-http` stores it under `SessionKeys.ActiveRole` and rotates the session. `session.roleCeiling` gives it as `{ roles: [role] }`; an empty value narrows to no role. The session principal is rebuilt with that ceiling. The roles to pick from come from a `RoleSource`; without one the role switch is off.
 
-`RoleSwitchService` is the same switch for code that is no HTTP route, such as a socket message or a command:
+`AuthnRoleSwitchService` is the same switch for code that is no HTTP route, such as a socket message or a command:
 
 - `held(session)` lists the roles of the identity without the current narrowing, each with `requirePassword`.
 - `switchTo(session, role, password, ctx)` answers `{ ok: true, session, principal }` with the new session id and the narrowed principal. Otherwise it answers `{ ok: false, code }` at the first failed check:
@@ -115,7 +115,7 @@ authn: { impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 3
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `AuthnImpersonationService` | Class token, per child container | `AuthnImpersonationService` | None | Not meant to be replaced. Needs `SessionIssuer`, `IdentityStore` and `PrincipalFactory` |
-| `RoleSwitchService` | Class token, per child container | `RoleSwitchService` | None | Not meant to be replaced. Needs `SessionIssuer`, `IdentityStore`, `PrincipalFactory` and `RoleSource` |
+| `AuthnRoleSwitchService` | Class token, per child container | `AuthnRoleSwitchService` | None | Not meant to be replaced. Needs `SessionIssuer`, `IdentityStore`, `PrincipalFactory` and `RoleSource` |
 | `ImpersonationGuard` | `ImpersonationGuard`, optional; asked at the start and on every request of an impersonation session | None: every start is refused | `AuthzImpersonationGuard` ([`@spinajs/users`](../users/README.md)) | `@Injectable(ImpersonationGuard)`; answer `{ ok: true }` or `{ ok: false, code }` |
 | `RoleSource` | `RoleSource`, optional | None: the role switch is off | `RbacRoleSource` ([`@spinajs/users`](../users/README.md)) | `@Injectable(RoleSource)`; see [Integration hooks](12-integration-hooks.md#rolesource) |
 

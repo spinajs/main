@@ -5,7 +5,7 @@ import { FakeRoleSource, fakeHash } from '@spinajs/authn-testing';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, refusingHook } from '@spinajs/hooks/testing';
 
-import { RoleSource, RoleSwitchService, SessionKeys } from '../../src/index.js';
+import { RoleSource, AuthnRoleSwitchService, SessionKeys } from '../../src/index.js';
 import type { AuthnContext, AuthnFacts, IdentityRef, Session, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
@@ -15,7 +15,7 @@ const T0 = new Date('2026-10-03T10:00:00Z');
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
 const FACTS: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0 };
 
-describe('RoleSwitchService', function () {
+describe('AuthnRoleSwitchService', function () {
   this.timeout(30000);
 
   useHarnessLog();
@@ -39,7 +39,7 @@ describe('RoleSwitchService', function () {
       { role: 'editor', requirePassword: false },
       { role: 'root', requirePassword: true },
     ]);
-    const svc = await p.child.resolve(RoleSwitchService);
+    const svc = await p.child.resolve(AuthnRoleSwitchService);
     const issue = async (over: Partial<AuthnFacts> = {}, pending = false): Promise<Session> => stored(p, await p.sessions.issue(a, { ...FACTS, ...over }, pending ? { pending: { steps: ['fake'] } } : undefined));
     return { p, a, roles, svc, issue };
   }
