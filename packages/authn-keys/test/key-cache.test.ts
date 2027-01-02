@@ -167,10 +167,8 @@ describe('DefaultKeyRegistry key cache', () => {
     assert.strictEqual(after.key?.expiresAt, undefined);
   });
 
-  it('refuses a cache that does not stay in the memory of the process', async () => {
-    const { registry } = await keysApp({}, { cache: { store: 'TieredCacheStore' } });
-
-    await assert.rejects(registry.byId('k-1'), /cache\.caches\.authn-keys\.store is 'TieredCacheStore'/);
+  it('does not start with a cache that leaves the memory of the process', async () => {
+    await assert.rejects(keysApp({}, { cache: { store: 'TieredCacheStore' } }), /cache\.caches\.authn-keys\.store is 'TieredCacheStore'/);
   });
 
   it('ttlSeconds 0 turns the cache off', async () => {

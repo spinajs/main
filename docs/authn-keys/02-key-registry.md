@@ -64,7 +64,7 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 `byId` keeps each key it finds in the cache `authn-keys` of [`@spinajs/cache`](../cache/README.md), unless `authn.keys.cache.ttlSeconds` is `0`:
 
 1. A key that was found is served from memory for `ttlSeconds` (10 s), each time as a copy of its own. An unknown kid is not cached, so a key registered right after a miss is found at once.
-2. `register`, `revoke` and `touch` evict that kid. Do not read a key with `byId` inside the transaction that registers it: the read caches it, and after a rollback this process accepts it for up to `ttlSeconds`.
+2. `revoke` and `touch` evict that kid. Do not read a key with `byId` inside the transaction that registers it: the read caches it, and after a rollback this process accepts it for up to `ttlSeconds`.
 3. `revoke` also publishes the [tag](../authn/16-credential-changes.md#tags) `authn:key:<kid>` on the message bus, also when the key was already revoked. Inside your own transaction on the key table's connection, the publish, and a second eviction of the kid, happen after that transaction commits; a revoke that rolls back publishes nothing. If the publish fails after the commit (the logger `cache` logs it), or the process stops between the commit and the publish, other processes accept the key until their cache entry expires: at most `authn.keys.cache.ttlSeconds`. The revocation itself stays committed, and `revoke` still answers `true`. Every tag the bus delivers evicts: `authn:key:<kid>` that kid, `authn:identity:<type>:<id>` every key of that owner, `authn:all` every key. So does a gap of the bus.
 4. A read stores nothing when anything was invalidated while it ran, so none that a revoke overtook is kept.
 
@@ -93,7 +93,7 @@ The commands run through the `spinajs` bin (`npx spinajs <command>`). They act a
 | `authn.keys.challenge.ttlSeconds` | `integer` | `120` | `1`-`3600` | Lifetime of the register challenge behind a proof |
 | `authn.keys.challenge.audience` | `string \| null` | `null` | non-empty string or `null` | Audience of the proof signature; `null` uses `assertion.audience` |
 | `authn.keys.cache.ttlSeconds` | `integer` | `10` | `0`-`300` | Seconds `byId` serves a key from memory; `0` turns the [key cache](#key-cache) off |
-| `cache.caches.authn-keys.maxEntries` | `integer` | `10000` | `>= 0` | Cached keys held at most; the least recently used goes first. The other keys of a [named cache](../cache/README.md#configuration) work too, except `store`: with anything but `MemoryCacheStore` every key lookup fails, because keys stay in the memory of the process. |
+| `cache.caches.authn-keys.maxEntries` | `integer` | `10000` | `>= 0` | Cached keys held at most; the least recently used goes first. The other keys of a [named cache](../cache/README.md#configuration) work too, except `store`: with anything but `MemoryCacheStore` the application does not start, because keys stay in the memory of the process. |
 
 The full table is in [Setup and configuration](01-setup-and-configuration.md#configuration).
 

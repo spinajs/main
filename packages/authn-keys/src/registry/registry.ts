@@ -95,6 +95,12 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return this.Caches.cache(CACHE);
   });
 
+  public override resolve(): void {
+    // Here, so that a wrong store stops the start and not the first request with a key.
+    this.keys();
+    super.resolve();
+  }
+
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
     return this.Audit.publishIn(ctx, e);
   }
@@ -162,9 +168,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   /** Stores the key the checks of register passed. */
   protected async insertKey(key: KeyRecord, ctx: AuthnContext): Promise<KeyRegisterResult> {
     const { owner, kid, createdBy } = key;
-    const stored = await this.Store.insert(key);
-    await this.Caches.apply([credentialTag('key', kid)]);
-    if (stored === 'duplicate') {
+    if ((await this.Store.insert(key)) === 'duplicate') {
       await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, reason: 'duplicate' });
       return { ok: false, code: 'duplicate' };
     }
@@ -250,8 +254,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     try {
       await this.Store.touch(kid, at);
     } finally {
-      // Not awaited: a shared store of another cache may be slow.
-      void this.Caches.apply([credentialTag('key', kid)]);
+      await this.keys().delete(kid);
     }
   }
 

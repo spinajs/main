@@ -36,8 +36,8 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
 - **`lookup()` comes before `Store.get` in `byId`**, and `fill()` gets the tag of the owner, or a revoke that overtakes
   the read is lost ("a read that the tag of the key overtook stores nothing"). Unknown kids stay out of the cache
   ("finds a key registered right after a lookup missed it").
-- **Keys stay in the memory of the process**: the registry refuses another store than `MemoryCacheStore`. Who can write
-  to a shared store could add a key that verifies.
+- **Keys stay in the memory of the process**: the registry refuses another store than `MemoryCacheStore` when it
+  resolves. Who can write to a shared store could add a key that verifies.
 - **The order of the checks in `StrictJwsVerifier` is its error code**, and `parseStrictJson` refuses what the Rust
   verifier of the canvas project refuses. `c8.test.ts` pins both with its tickets, and the signer byte for byte.
 - **`Signature-Input` goes into the signature base as sent**, so its parser must keep accepting one spelling only.

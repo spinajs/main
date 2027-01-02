@@ -16,6 +16,7 @@ const resolveCommand = (command: string, db: string, migrate: boolean): ICliResu
   cliProcess<ICliResult>(
     {
       logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      cache: { caches: { 'authn-keys': {} } },
       // authn_nonce comes with authn-orm's migration, which this process does not load.
       db: { StrictTableCheck: false, DefaultConnection: 'default', Connections: [{ Driver: 'orm-driver-sqlite', Filename: db, Name: 'default' }] },
     },

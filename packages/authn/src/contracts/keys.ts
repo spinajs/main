@@ -1,3 +1,4 @@
+import { SyncService } from '@spinajs/di';
 import type { AuthnContext, IdentityRef } from './credentials.js';
 import type { Ceiling, PrincipalRef } from './principal.js';
 
@@ -83,7 +84,7 @@ export interface KeyChallenge {
 export type KeyChallengeResult = { readonly ok: true; readonly challenge: KeyChallenge } | { readonly ok: false; readonly retryAfterSeconds: number };
 
 /** Implemented by @spinajs/authn-keys over authn_key: Ed25519 and P-256 public keys only (A17). */
-export abstract class KeyRegistry {
+export abstract class KeyRegistry extends SyncService {
   /**
    * POST /user/keys (fresh auth, A13) with a proof; an admin route or authn:key-add for services and agents. Refuses a user's key without
    * a valid proof, whatever the caller. Checks the key, then the proof, then that kid and thumbprint are unused.
