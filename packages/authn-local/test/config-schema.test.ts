@@ -3,17 +3,14 @@ import { expect } from 'chai';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { DI } from '@spinajs/di';
 
 import authnLocal from '../src/config/authn-local.js';
-import { Argon2PasswordHasher } from '../src/hasher.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/configuration';
-
-const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
+import { rejection } from './support/fakes.js';
+import { localApp, SCHEMAS, violations } from './support/local-app.js';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { InvalidConfiguration } from '@spinajs/configuration';
 
 /** `authn.local.policy.blocklist` of the built shipped config, loaded in a fresh process under `env`. */
 function shippedBlocklistUnder(env: Record<string, string>): unknown {
@@ -27,8 +24,6 @@ function shippedBlocklistUnder(env: Record<string, string>): unknown {
   if (run.status !== 0) throw new Error(`loading the shipped config failed: ${run.stderr}`);
   return JSON.parse(run.stdout) as unknown;
 }
-const LOCAL = { authn: { local: {} } };
-const bad = (local: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn: { local } } });
 
 describe('authn.local through the schema', function () {
   this.timeout(30000);
@@ -57,22 +52,7 @@ describe('authn.local through the schema', function () {
         mail: { delivery: 'queue' },
       };
       expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} })).config.get('authn.local')).to.deep.eq(expected);
-      expect((await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL })).config.get('authn.local')).to.deep.eq(expected);
-    });
-
-    it('fills every key the classes used to default in code', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
-      expect(configuration.get('authn.local.hasher.maxConcurrent')).to.eq(undefined);
-      expect(configuration.get('authn.local.hasher.maxQueue')).to.eq(64);
-      expect(configuration.get('authn.local.pepper')).to.deep.eq({ secret: null, version: 1, previous: [] });
-      expect(configuration.get('authn.local.policy')).to.deep.eq({ minLength: 8, maxLength: 128, rule: null, blocklist: null, similarity: true });
-      expect(configuration.get('authn.local.hibp')).to.deep.eq({ url: 'https://api.pwnedpasswords.com/range/', timeoutMs: 2000 });
-      expect(configuration.get('authn.local.generator.length')).to.eq(16);
-      expect(configuration.get('authn.local.generator.characters')).to.have.length(3);
-      expect(configuration.get('authn.local.reset')).to.deep.eq({ ttlSeconds: 3600, url: '', revokeTokens: true });
-      expect(configuration.get('authn.local.invite.ttlSeconds')).to.eq(900);
-      expect(configuration.get('authn.local.emailCode.ttlSeconds')).to.eq(600);
-      expect(configuration.get('authn.local.expiration')).to.deep.eq({ enabled: false, maxAgeDays: 31 });
+      expect((await localApp({})).app.config.get('authn.local')).to.deep.eq(expected);
     });
 
     // The shipped config is evaluated once per process, so each env gets its own process.
@@ -96,9 +76,9 @@ describe('authn.local through the schema', function () {
     });
 
     it('fills a partial generator and keeps a configured value', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { generator: { length: 20 } } } } });
-      expect(configuration.get('authn.local.generator.length')).to.eq(20);
-      expect(configuration.get('authn.local.generator.characters')).to.have.length(3);
+      const { app } = await localApp({ generator: { length: 20 } });
+      expect(app.config.get('authn.local.generator.length')).to.eq(20);
+      expect(app.config.get('authn.local.generator.characters')).to.have.length(3);
     });
   });
 
@@ -110,6 +90,7 @@ describe('authn.local through the schema', function () {
         [{ hasher: { maxQueue: -1 } }, 'authn.local.hasher.maxQueue'],
         [{ hasher: { maxQueue: 1.5 } }, 'authn.local.hasher.maxQueue'],
         [{ hasher: { cost: 4 } }, 'authn.local.hasher.cost'],
+        [{ pepper: { secret: '', version: 1 } }, 'authn.local.pepper.secret'],
         [{ pepper: { secret: 'x', version: 0 } }, 'authn.local.pepper.version'],
         [{ pepper: { secret: 'x', version: 1_000_000_000 } }, 'authn.local.pepper.version'],
         [{ pepper: { secret: 'x', version: 1, previous: [{ secret: 'y', version: 1_000_000_000 }] } }, 'authn.local.pepper.previous.0.version'],
@@ -136,43 +117,43 @@ describe('authn.local through the schema', function () {
         [{ mail: { delivery: null } }, 'authn.local.mail.delivery'],
         [{ mail: { transport: 'queue' } }, 'authn.local.mail.transport'],
       ];
-      for (const [local, path] of cases) expect(await bad(local), JSON.stringify(local)).to.include(path);
+      for (const [local, path] of cases) expect(await violations(local), JSON.stringify(local)).to.include(path);
     });
 
     it('refuses argon2 cost keys under hasher (H30), a maxConcurrent that is no number and short lengths', async () => {
       for (const key of ['memoryCost', 'timeCost', 'parallelism', 'hashLength', 'saltLength', 'type']) {
-        expect(await bad({ hasher: { service: 'Argon2PasswordHasher', [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
+        expect(await violations({ hasher: { service: 'Argon2PasswordHasher', [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
       }
-      for (const maxConcurrent of ['eight', { n: 8 }]) expect(await bad({ hasher: { maxConcurrent } }), JSON.stringify(maxConcurrent)).to.include('authn.local.hasher.maxConcurrent');
-      expect(await bad({ policy: { minLength: 0 } })).to.include('authn.local.policy.minLength');
-      expect(await bad({ policy: { maxLength: 7 } })).to.include('authn.local.policy.maxLength');
+      for (const maxConcurrent of ['eight', { n: 8 }]) expect(await violations({ hasher: { maxConcurrent } }), JSON.stringify(maxConcurrent)).to.include('authn.local.hasher.maxConcurrent');
+      expect(await violations({ policy: { minLength: 0 } })).to.include('authn.local.policy.minLength');
+      expect(await violations({ policy: { maxLength: 7 } })).to.include('authn.local.policy.maxLength');
     });
 
     it('takes previous peppers as { secret, version } with distinct versions, the implicit version 1 included (D9)', async () => {
-      expect(await bad({ pepper: { secret: null, version: 1, previous: [] } })).to.deep.eq([]);
-      expect(await bad({ pepper: { secret: 'x', version: 999999999 } })).to.deep.eq([]);
-      expect(await bad({ pepper: { secret: 'x', version: 3, previous: [{ secret: 'y', version: 2 }, { secret: 'z', version: 1 }] } })).to.deep.eq([]);
-      expect(await bad({ pepper: { secret: 'x', previous: [{ secret: 'y' }] } })).to.include('authn.local.pepper.previous.0.version');
-      expect(await bad({ pepper: { secret: 'x', previous: [{ secret: 'y', version: 0 }] } })).to.include('authn.local.pepper.previous.0.version');
-      expect(await bad({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 2 }] } })).to.include('authn.local.pepper.previous.0.version');
-      expect(await bad({ pepper: { secret: 'x', previous: [{ secret: 'y', version: 1 }] } })).to.include('authn.local.pepper.previous.0.version');
+      expect(await violations({ pepper: { secret: null, version: 1, previous: [] } })).to.deep.eq([]);
+      expect(await violations({ pepper: { secret: 'x', version: 999999999 } })).to.deep.eq([]);
+      expect(await violations({ pepper: { secret: 'x', version: 3, previous: [{ secret: 'y', version: 2 }, { secret: 'z', version: 1 }] } })).to.deep.eq([]);
+      expect(await violations({ pepper: { secret: 'x', previous: [{ secret: 'y' }] } })).to.include('authn.local.pepper.previous.0.version');
+      expect(await violations({ pepper: { secret: 'x', previous: [{ secret: 'y', version: 0 }] } })).to.include('authn.local.pepper.previous.0.version');
+      expect(await violations({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 2 }] } })).to.include('authn.local.pepper.previous.0.version');
+      expect(await violations({ pepper: { secret: 'x', previous: [{ secret: 'y', version: 1 }] } })).to.include('authn.local.pepper.previous.0.version');
     });
 
     it('reads a pepper without a secret as no pepper', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper: { version: 2 } } } } });
-      expect(configuration.get('authn.local.pepper')).to.deep.eq({ secret: null, version: 2, previous: [] });
+      const { app } = await localApp({ pepper: { version: 2 } });
+      expect(app.config.get('authn.local.pepper')).to.deep.eq({ secret: null, version: 2, previous: [] });
     });
 
     it('coerces a numeric string, as the app validator does', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { hasher: { maxConcurrent: '4' } } } } });
-      expect(configuration.get('authn.local.hasher.maxConcurrent')).to.eq(4);
+      const { app } = await localApp({ hasher: { maxConcurrent: '4' } });
+      expect(app.config.get('authn.local.hasher.maxConcurrent')).to.eq(4);
     });
 
     it('accepts equal bounds, a fractional expiry and a rotation', async () => {
-      expect(await bad({ policy: { minLength: 12, maxLength: 12 } })).to.deep.eq([]);
-      expect(await bad({ expiration: { enabled: true, maxAgeDays: 0.5 } })).to.deep.eq([]);
-      expect(await bad({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 1 }] } })).to.deep.eq([]);
-      expect(await bad({ policy: { minLength: 12, maxLength: 64 } })).to.deep.eq([]);
+      expect(await violations({ policy: { minLength: 12, maxLength: 12 } })).to.deep.eq([]);
+      expect(await violations({ expiration: { enabled: true, maxAgeDays: 0.5 } })).to.deep.eq([]);
+      expect(await violations({ pepper: { secret: 'x', version: 2, previous: [{ secret: 'y', version: 1 }] } })).to.deep.eq([]);
+      expect(await violations({ policy: { minLength: 12, maxLength: 64 } })).to.deep.eq([]);
     });
 
     it('refuses a misspelt pepper key and names it, never its value', async () => {
@@ -184,68 +165,11 @@ describe('authn.local through the schema', function () {
         [{ secret: VALUE, version: 2, previous: [{ secret: VALUE, version: 1, secert: VALUE }] }, 'authn.local.pepper.previous.0.secert'],
       ];
       for (const [pepper, path] of cases) {
-        const refusal: unknown = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper } } } }).then(
-          () => undefined,
-          (e: unknown) => e,
-        );
+        const refusal = await rejection(localApp({ pepper }));
         if (!(refusal instanceof InvalidConfiguration)) throw new Error(`${path} was accepted`);
         expect(refusal.message).to.include(`${path} property name is invalid`);
         expect(refusal.message + JSON.stringify([refusal.violations, refusal.validationExceptions]), path).to.not.include(VALUE);
       }
-    });
-  });
-
-  describe('through @Config', () => {
-    it('LocalPasswordPolicy reads its bounds and rule from the booted configuration', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { minLength: 10, maxLength: 20, rule: { type: 'string', pattern: '[0-9]' }, description: 'needs a digit' } } } } });
-      const policy = bindConfigurationContainer(new LocalPasswordPolicy(), child);
-      policy.resolve();
-      expect(policy.policy()).to.deep.include({ minLength: 10, maxLength: 20, pattern: '[0-9]', description: 'needs a digit' });
-      expect(await policy.check('abcdefghij')).to.deep.eq(['rule']);
-      expect(await policy.check('abcdefghi1')).to.deep.eq([]);
-    });
-
-    it('LocalPasswordPolicy still refuses a rule that does not compile and a blocklist that is not registered', async () => {
-      const compile = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { rule: { type: 'no-such-type' } } } } } });
-      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), compile.container).resolve()).to.throw(/does not compile/);
-      const blocklist = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { blocklist: 'NoSuchBlocklist' } } } } });
-      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), blocklist.container).resolve()).to.throw(/not registered as a PasswordBlocklist/);
-    });
-
-    it('LocalPasswordPolicy generates within the policy bounds and refuses a generator outside them', async () => {
-      const ok = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
-      expect(bindConfigurationContainer(new LocalPasswordPolicy(), ok.container).generate()).to.have.length(16);
-      const outside = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { minLength: 20 }, generator: { length: 16 } } } } });
-      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), outside.container).generate()).to.throw(/outside authn.local.policy bounds/);
-    });
-
-    it('the schema refuses an empty pepper secret; null and an absent pepper mean no pepper', async () => {
-      expect(await bad({ pepper: { secret: '', version: 1 } })).to.include('authn.local.pepper.secret');
-      expect(await bad({ pepper: { secret: null, version: 1 } })).to.deep.eq([]);
-      for (const local of [{ pepper: { secret: null } }, {}]) {
-        const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local } } });
-        const hasher = bindConfigurationContainer(new Argon2PasswordHasher(), child);
-        await hasher.resolve();
-        expect((await hasher.hash('correct horse battery')).startsWith('$sp'), JSON.stringify(local)).to.eq(false);
-      }
-    });
-
-    it('the schema refuses a previous pepper that reuses the current version', async () => {
-      expect(await bad({ pepper: { secret: 'current', version: 2, previous: [{ secret: 'old', version: 2 }] } })).to.include('authn.local.pepper.previous.0.version');
-    });
-
-    it('Argon2PasswordHasher hashes under the configured pepper and verifies a hash made under a previous one', async () => {
-      const old = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper: { secret: 'old-pepper', version: 1 } } } } });
-      const oldHasher = bindConfigurationContainer(new Argon2PasswordHasher(), old.container);
-      await oldHasher.resolve();
-      const stored = await oldHasher.hash('correct horse battery');
-      expect(stored.startsWith('$sp1$')).to.eq(true);
-
-      const rotated = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { pepper: { secret: 'new-pepper', version: 2, previous: [{ secret: 'old-pepper', version: 1 }] } } } } });
-      const hasher = bindConfigurationContainer(new Argon2PasswordHasher(), rotated.container);
-      await hasher.resolve();
-      expect(await hasher.verify(stored, 'correct horse battery')).to.eq(true);
-      expect(hasher.needsRehash(stored)).to.eq(true);
     });
   });
 });

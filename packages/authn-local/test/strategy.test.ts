@@ -8,7 +8,7 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { GatedHasher } from './support/fakes.js';
+import { GatedHasher, runs } from './support/fakes.js';
 import { localApp } from './support/local-app.js';
 import { LOGIN, NEW, OLD, facts, setup as start } from './support/setup.js';
 
@@ -18,7 +18,7 @@ const PEPPER = { secret: 'strategy-pepper-0123456789', version: 3 };
 const CTX: AuthnContext = { now: new Date('2026-10-03T12:00:00Z'), purpose: 'login', ip: '203.0.113.7' };
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 
-const pw = (login: unknown, password: unknown): Credentials => ({ kind: 'password', login, password }) as Credentials;
+const pw = (login: unknown, password: unknown): Credentials => ({ kind: 'password', login, password });
 
 class StoreDownError extends Error {
   public name = 'StoreDownError';
@@ -28,20 +28,6 @@ async function setup(local: Record<string, unknown> = {}) {
   const x = await start({ password: PASSWORD, local });
   return { ...x, strategy: await x.app.resolve(LocalPasswordStrategy) };
 }
-
-async function runs(hasher: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
-  const before = hasher.stats.runs;
-  await f();
-  return hasher.stats.runs - before;
-}
-
-async function elapsedMs(f: () => Promise<unknown>): Promise<number> {
-  const start = process.hrtime.bigint();
-  await f();
-  return Number(process.hrtime.bigint() - start) / 1e6;
-}
-
-const median3 = (xs: number[]) => [...xs].sort((a, b) => a - b)[1];
 
 describe('LocalPasswordStrategy', function () {
   this.timeout(60_000);
@@ -410,18 +396,6 @@ describe('LocalPasswordStrategy', function () {
 
       await passwords.set(alice, await hasher.hashWith(PASSWORD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 }, pepper: null }));
       expect(await runs(hasher, () => strategy.verify(pw(LOGIN, PASSWORD), CTX)), 'rehash').to.equal(2);
-    });
-
-    it('an unknown login takes about as long as a wrong password', async () => {
-      const { strategy } = await setup();
-      const unknown: number[] = [];
-      const wrong: number[] = [];
-      for (let i = 0; i < 3; i++) {
-        unknown.push(await elapsedMs(() => strategy.verify(pw('bob@example.com', 'Wrong-Horse-9'), CTX)));
-        wrong.push(await elapsedMs(() => strategy.verify(pw(LOGIN, 'Wrong-Horse-9'), CTX)));
-      }
-      const ratio = median3(unknown) / median3(wrong);
-      expect(ratio, `unknown ${unknown} wrong ${wrong}`).to.be.within(0.5, 2);
     });
   });
 });

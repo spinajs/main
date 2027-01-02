@@ -245,7 +245,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
         return x.secrets.redeems.length;
       };
       const counts = [await count(() => x.step.verify(x.alice, otherThan(code))), await count(() => x.step.verify(x.alice, 'abc')), await count(() => x.step.verify(x.alice, code))];
-      expect(new Set(counts).size, counts.join(',')).to.equal(1);
+      expect(counts).to.deep.equal([6, 6, 6]);
     });
   });
 

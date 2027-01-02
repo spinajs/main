@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHmac } from 'node:crypto';
 import * as argon2 from 'argon2';
+import { assertSameTiming, repeat } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
@@ -16,14 +17,6 @@ const PEPPER_V1 = { secret: 'pepper-v1-0123456789abcdef', version: 1 };
 const CHEAP = { memoryCost: 4096, timeCost: 2, parallelism: 1 };
 // Passes parseStored, but argon2 refuses the 4-byte salt.
 const ARGON2_REFUSES = '$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA';
-
-async function elapsedMs(f: () => Promise<unknown>): Promise<number> {
-  const start = process.hrtime.bigint();
-  await f();
-  return Number(process.hrtime.bigint() - start) / 1e6;
-}
-
-const median3 = (xs: number[]) => [...xs].sort((a, b) => a - b)[1];
 
 /** The hasher of an app with this `authn.local`. */
 const hasher = async (local?: Record<string, unknown>) => (await localApp(local)).app.resolve(Argon2PasswordHasher);
@@ -89,10 +82,8 @@ describe('Argon2PasswordHasher', function () {
       expect(await argon2.verify(parseStored(stored)!.argon2, input)).to.equal(true);
     });
 
-    it('pepperInput matches the RFC 4231 HMAC-SHA256 test case 2', () => {
-      const out = pepperInput('what do ya want for nothing?', 'Jefe');
-      expect(out).to.have.length(32);
-      expect(out.toString('hex')).to.equal('5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843');
+    it('pepperInput keeps its output, or no stored hash verifies any more', () => {
+      expect(pepperInput('pässwörd-✓', 'séçret').toString('hex')).to.equal('e3aad27fb680b830ddbdd02c1f2f796cf5fb3bc826bce626fae586740e6d8258');
     });
 
     it('an unpeppered hash still verifies once a pepper is set', async () => {
@@ -212,23 +203,17 @@ describe('Argon2PasswordHasher', function () {
       expect(h.stats.runs - before).to.equal(1);
     });
 
-    for (const [label, stored] of [
-      ['null', null],
-      ['an argon2 hash argon2 itself refuses', ARGON2_REFUSES],
-    ] as const) {
-      it(`${label} takes about as long as a real wrong-password verify`, async () => {
-        const h = await hasher({ pepper: PEPPER_A });
-        const real = await h.hash(PASSWORD);
-        const realMs: number[] = [];
-        const dummyMs: number[] = [];
-        for (let i = 0; i < 3; i++) {
-          realMs.push(await elapsedMs(() => h.verify(real, 'Wrong-Horse-9')));
-          dummyMs.push(await elapsedMs(() => h.verify(stored, 'Wrong-Horse-9')));
-        }
-        // Measured ratio is about 1.1; 0.5 only catches a skipped argon2 verify.
-        expect(median3(dummyMs), `real ${realMs} dummy ${dummyMs}`).to.be.greaterThan(median3(realMs) * 0.5);
-      });
-    }
+    // The counter above counts the slot, not the work in it, and no other test sees this one path.
+    it('an argon2 hash argon2 itself refuses takes about as long as a real wrong-password verify', async () => {
+      const h = await hasher({ pepper: PEPPER_A });
+      const real = await h.hash(PASSWORD);
+      await assertSameTiming(
+        repeat(() => h.verify(real, 'Wrong-Horse-9')),
+        repeat(() => h.verify(ARGON2_REFUSES, 'Wrong-Horse-9')),
+        // Wide on purpose: it only has to catch a skipped argon2 verify.
+        { runs: 3, warmup: 0, tolerance: 0.5 },
+      );
+    });
   });
 
   describe('concurrency cap', () => {

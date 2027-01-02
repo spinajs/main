@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import { expect } from 'chai';
 import { ActionRefused } from '@spinajs/hooks';
@@ -153,9 +152,9 @@ describe('the action hooks of the password services', function () {
       const x = await setup();
       const bob = x.identities.add({ login: 'bob@example.com', email: 'bob@example.com' });
       x.hook.tamper('authn.password.change', (i) => {
-        i.ctx.ip = '203.0.113.9';
-        i.session.id = 'forged';
-        i.id.id = bob.id;
+        Object.assign(i.ctx, { ip: '203.0.113.9' });
+        Object.assign(i.session, { id: 'forged' });
+        Object.assign(i.id, { id: bob.id });
       });
       const r = await x.service.change(x.alice, OLD, NEW, x.session, ctx({ purpose: 'reauth' }));
       expect(r.status).to.equal('changed');
@@ -170,13 +169,13 @@ describe('the action hooks of the password services', function () {
       const bob = x.identities.add({ login: 'bob@example.com', email: 'bob@example.com', status: { addressVerified: false } });
       x.identities.setStatus(x.alice, { addressVerified: false });
       x.hook.tamper('authn.password.*', (i) => {
-        i.id.id = bob.id;
+        Object.assign(i.id, { id: bob.id });
       });
       x.hook.tamper('authn.address.verify.request', (i) => {
-        i.id.id = bob.id;
+        Object.assign(i.id, { id: bob.id });
       });
       x.hook.tamper('authn.password.expire', (i) => {
-        i.opts.cause = 'aged';
+        Object.assign(i.opts, { cause: 'aged' });
       });
       expect((await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).status).to.equal('set');
       expect(await x.passwords.get(bob)).to.equal(null);
