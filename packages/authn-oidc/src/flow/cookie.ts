@@ -1,10 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { _is_string, _max_length, _non_empty, _reg_match, _try_check_arg } from '@spinajs/util';
-import { encodeB64url, sha256 } from '@spinajs/util/crypto';
+import { clearCookie, hostPrefixedCookie } from '@spinajs/http';
 import type { ICookie } from '@spinajs/http';
+import { isPlainObject } from '@spinajs/util';
+import { decodeB64url, encodeB64url, randomToken, sha256 } from '@spinajs/util/crypto';
 
-import { checkedUrl, isPlainObject } from '../support.js';
-import { isDevOrTestEnv } from '@spinajs/configuration-common';
+import { OIDC_RETURN_TO_MAX } from '../dto.js';
+import { checkedUrl } from '../support.js';
 import { OIDC_APP_PATH_PATTERN, OIDC_PROVIDER_NAME_PATTERN } from '../options/schema.js';
 
 /**
@@ -44,7 +44,6 @@ export const OIDC_FLOW_TTL_SECONDS = 600;
 export const OIDC_FLOW_FUTURE_SKEW_SECONDS = 60;
 export const OIDC_FLOW_COOKIE_BASE_NAME = 'spinajs-oidc';
 export const OIDC_FLOW_COOKIE_MAX_LENGTH = 2048;
-const RETURN_TO_MAX_LENGTH = 1024;
 const SEED_BYTES = 32;
 const KEYS = ['v', 'p', 's', 't', 'r', 'u', 'm', 'h'];
 const APP_PATH = new RegExp(OIDC_APP_PATH_PATTERN);
@@ -59,12 +58,12 @@ const b64urlSha256 = (s: string): string => sha256(s, 'base64url');
 export const sessionBindingOf = (rawSessionId: string): string => sha256(`spinajs-oidc:session\0${rawSessionId}`);
 
 /** RFC 7636 §4.2, S256. */
-export const codeChallengeOf = (verifier: string): string => createHash('sha256').update(verifier, 'ascii').digest('base64url');
+export const codeChallengeOf = (verifier: string): string => b64urlSha256(verifier);
 
 /** A returnTo is kept only as an app-relative path (no open redirect). */
 export function appPathOrNull(v: unknown): string | null {
   // Printable ASCII only, so a long multi-byte path cannot push the cookie over its read cap.
-  return typeof v === 'string' && v.length <= RETURN_TO_MAX_LENGTH && APP_PATH.test(v) && PRINTABLE_ASCII.test(v) ? v : null;
+  return typeof v === 'string' && v.length <= OIDC_RETURN_TO_MAX && APP_PATH.test(v) && PRINTABLE_ASCII.test(v) ? v : null;
 }
 
 /** Fixed member order, so the state does not depend on how a cookie was serialized. */
@@ -76,7 +75,7 @@ export function newFlow(input: { provider: string; redirectUri: string; returnTo
   return Object.freeze({
     v: 1,
     p: input.provider,
-    s: randomBytes(SEED_BYTES).toString('base64url'),
+    s: randomToken(SEED_BYTES),
     t: Math.floor(input.now.getTime() / 1000),
     r: input.mode === 'link' ? null : appPathOrNull(input.returnTo),
     u: input.redirectUri,
@@ -99,13 +98,11 @@ export const encodeFlow = (f: OidcFlow): string => encodeB64url(canonical(f));
 
 /** The flow in a cookie value, or null for anything malformed. */
 export function decodeFlow(value: unknown): OidcFlow | null {
-  const [wellFormed, encoded] = _try_check_arg(_is_string(_non_empty(), _max_length(OIDC_FLOW_COOKIE_MAX_LENGTH), _reg_match(/^[A-Za-z0-9_-]+$/)))(value, 'value');
-  if (!wellFormed) {
-    return null;
-  }
+  const json = typeof value === 'string' && value.length <= OIDC_FLOW_COOKIE_MAX_LENGTH ? decodeB64url(value) : null;
+  if (json === null) return null;
   let f: unknown;
   try {
-    f = JSON.parse(Buffer.from(encoded as string, 'base64url').toString('utf8'));
+    f = JSON.parse(json.toString('utf8'));
   } catch {
     return null;
   }
@@ -137,20 +134,11 @@ export function stateClaim(f: OidcFlow, state: string): { key: string; expiresAt
 }
 
 /** `__Host-` and Secure unless the env is development or test, as the session cookie. */
-export function flowCookieName(env: string | undefined): string {
-  return isDevOrTestEnv(env) ? OIDC_FLOW_COOKIE_BASE_NAME : `__Host-${OIDC_FLOW_COOKIE_BASE_NAME}`;
-}
-
-function options(env: string | undefined, maxAgeMs: number): ICookie['Options'] {
+function cookieOf(value: string, env: string | undefined): ICookie {
   // Lax, not Strict: the callback is a cross-site top-level GET from the provider, which Strict would send without it.
-  // domain undefined overrides a domain from http.cookie.options, which a __Host- cookie must not carry.
-  return { httpOnly: true, secure: !isDevOrTestEnv(env), sameSite: 'lax', path: '/', domain: undefined, maxAge: maxAgeMs, signed: false };
+  return hostPrefixedCookie(OIDC_FLOW_COOKIE_BASE_NAME, value, { httpOnly: true, sameSite: 'lax', maxAge: OIDC_FLOW_TTL_SECONDS * 1000, signed: false }, env);
 }
 
-export function flowCookie(f: OidcFlow, env: string | undefined): ICookie {
-  return { Name: flowCookieName(env), Value: encodeFlow(f), Options: options(env, OIDC_FLOW_TTL_SECONDS * 1000) };
-}
-
-export function clearFlowCookie(env: string | undefined): ICookie {
-  return { Name: flowCookieName(env), Value: '', Options: options(env, 0) };
-}
+export const flowCookieName = (env: string | undefined): string => cookieOf('', env).Name;
+export const flowCookie = (f: OidcFlow, env: string | undefined): ICookie => cookieOf(encodeFlow(f), env);
+export const clearFlowCookie = (env: string | undefined): ICookie => clearCookie(cookieOf('', env));

@@ -1,12 +1,12 @@
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, ExternalLinkingSwitches, ExternalSubject, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { AuthenticationFailed } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 
 import type { OidcExternalSubject, OidcStrategyName } from './contracts.js';
 import { decodeFlow, sessionBindingOf } from './flow/cookie.js';
 import type { OidcFlow } from './flow/cookie.js';
 import type { OidcCallbackQuery, OidcCallbackResult, OidcProvider } from './provider.js';
-import { isPlainObject } from './support.js';
 
 /** The ID token of a login, for its logout: the core answers a session and no data of the strategy. */
 export interface OidcTokenCapture {

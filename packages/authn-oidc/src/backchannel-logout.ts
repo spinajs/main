@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { hookView } from '@spinajs/authn/hooks';
@@ -7,12 +6,13 @@ import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { HTTP_STATUS_CODE, Json, NO_STORE } from '@spinajs/http';
 import type { Response } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
+import { isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { AUTHN_LOGOUT_BACKCHANNEL } from './hooks.js';
 import { OidcProviders } from './providers.js';
 import type { OidcStrategy } from './strategy.js';
-import { isPlainObject } from './support.js';
 import { validateLogoutToken } from './token/logout-token.js';
 import type { LogoutTokenClaims, LogoutTokenRules } from './token/logout-token.js';
 
@@ -21,7 +21,7 @@ const logoutDone = (): Response => new Json(undefined, { Headers: [NO_STORE] });
 export const logoutInvalid = (): Response => new Json({ error: 'invalid_request' }, { StatusCode: HTTP_STATUS_CODE.BAD_REQUEST, Headers: [NO_STORE] });
 
 /** NonceStore keys are at most 160 chars: the jti goes in hashed, with the issuer that minted it. */
-const jtiKey = (provider: string, iss: string, jti: string): string => `oidc-logout:${createHash('sha256').update(`${provider}\0${iss}\0${jti}`).digest('hex')}`;
+const jtiKey = (provider: string, iss: string, jti: string): string => `oidc-logout:${sha256(`${provider}\0${iss}\0${jti}`)}`;
 
 /**
  * `POST /auth/oidc/:provider/backchannel-logout` (OpenID Back-Channel Logout 1.0). A token with `sid` ends the sessions

@@ -1,7 +1,8 @@
 import { NonceStore } from '@spinajs/authn/contracts';
 import { AsyncService, Autoinject, NewInstance } from '@spinajs/di';
 import { AuthenticationFailed, UnexpectedServerError } from '@spinajs/exceptions';
-import { _is_string, _max_length, _non_empty, _try_check_arg, formUrlEncode } from '@spinajs/util';
+import { basicAuthHeader } from '@spinajs/http';
+import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 import { timingSafeEqualStr } from '@spinajs/util/crypto';
 
 import type { OidcExternalSubject } from './contracts.js';
@@ -14,7 +15,7 @@ import type { OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { authorizationUrl } from './flow/authorize.js';
 import { validateIdToken } from './token/id-token.js';
 import { hasRequiredClaims, mapClaims, rawClaims } from './claims.js';
-import { isNonEmptyString, isPlainObject } from './support.js';
+import { OIDC_QUERY_VALUE_MAX, OIDC_TOKEN_MAX } from './dto.js';
 
 export interface OidcEndpointSet {
   readonly authorization: string;
@@ -43,9 +44,6 @@ export interface OidcCallbackQuery {
   readonly iss?: string;
   readonly error?: string;
 }
-
-const MAX_CODE_LENGTH = 4096;
-const MAX_TOKEN_LENGTH = 16_384;
 
 /**
  * One configured provider at run time. It keeps one discovery and one JWKS cache for the life of the process, so their
@@ -134,15 +132,14 @@ export class OidcProvider extends AsyncService {
     const claim = stateClaim(flow, secrets.state);
     if (!(await this.Nonces.claim(claim.key, claim.expiresAt, now))) refuse('state already used');
     if (query.error !== undefined) refuse('the provider answered an error');
-    const [codeOk] = _try_check_arg(_is_string(_non_empty(), _max_length(MAX_CODE_LENGTH)))(query.code, 'query.code');
-    if (!codeOk) refuse('code');
+    if (!isNonEmptyString(query.code) || query.code.length > OIDC_QUERY_VALUE_MAX) return refuse('code');
 
     const endpoints = await this.endpoints(now);
     const issuer = this.options.issuer ?? this.options.endpoints?.issuer;
     if (query.iss !== undefined && query.iss !== issuer) refuse('iss');
     if (query.iss === undefined && endpoints.issParameter) refuse('iss missing');
 
-    const tokens = await this.exchangeCode(endpoints.token, { code: query.code!, redirectUri: flow.u, codeVerifier: secrets.codeVerifier });
+    const tokens = await this.exchangeCode(endpoints.token, { code: query.code, redirectUri: flow.u, codeVerifier: secrets.codeVerifier });
 
     const idClaims =
       tokens.idToken === undefined
@@ -183,7 +180,7 @@ export class OidcProvider extends AsyncService {
       form.client_id = clientId;
       form.client_secret = clientSecret.secret;
     } else {
-      headers.authorization = `Basic ${Buffer.from(`${formUrlEncode(clientId)}:${formUrlEncode(clientSecret.secret)}`, 'utf8').toString('base64')}`;
+      headers.authorization = basicAuthHeader(clientId, clientSecret.secret, { formEncode: true });
     }
     const { status, json } = await this.Http.postForm(endpoint, form, headers);
     // RFC 6749 §5.2, and GitHub's own name for it (sent with HTTP 200): the code is at fault, not the provider or the client's settings.
@@ -197,13 +194,13 @@ export class OidcProvider extends AsyncService {
     if (typeof tokenType !== 'string' || tokenType.toLowerCase() !== 'bearer') {
       throw new UnexpectedServerError('authn-oidc: the token endpoint answered no Bearer token');
     }
-    if (!isNonEmptyString(accessToken) || accessToken.length > MAX_TOKEN_LENGTH) {
+    if (!isNonEmptyString(accessToken) || accessToken.length > OIDC_TOKEN_MAX) {
       throw new UnexpectedServerError('authn-oidc: the token endpoint answered no access token');
     }
     if (!this.options.idToken) {
       return { accessToken };
     }
-    if (!isNonEmptyString(idToken) || idToken.length > MAX_TOKEN_LENGTH) {
+    if (!isNonEmptyString(idToken) || idToken.length > OIDC_TOKEN_MAX) {
       throw new UnexpectedServerError('authn-oidc: the token endpoint answered no ID token');
     }
     return { accessToken, idToken };

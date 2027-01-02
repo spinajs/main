@@ -4,12 +4,10 @@ import '@spinajs/authn-http/register-schema';
 import type { Session } from '@spinajs/authn/contracts';
 import { AuthnLogoutExtension } from '@spinajs/authn-http';
 import type { Request } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 import { OidcProviders } from './providers.js';
-
-export { OIDC_ID_TOKEN_KEY };
 
 /** `logout.postLogoutRedirectUri`, else `/` on the origin of the provider's `redirectUri`, else on `origin`. */
 function postLogoutRedirectOf(options: { readonly logout: { readonly postLogoutRedirectUri: string | null }; readonly redirectUri: string | null }, origin: string | undefined): string | undefined {

@@ -8,7 +8,8 @@ import { parseTrustProxy } from '@spinajs/http';
 import type { RealIp, Request } from '@spinajs/http';
 
 import { OidcDiscovery } from '../src/discovery.js';
-import { OIDC_ID_TOKEN_KEY, OidcLogoutExtension } from '../src/logout-extension.js';
+import { OIDC_ID_TOKEN_KEY } from '../src/id-token-key.js';
+import { OidcLogoutExtension } from '../src/logout-extension.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcProviders } from '../src/providers.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
