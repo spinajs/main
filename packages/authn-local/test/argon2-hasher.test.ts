@@ -201,17 +201,17 @@ describe('Argon2PasswordHasher', function () {
     for (const [label, stored] of values) {
       it(label, async () => {
         const h = await hasher({ pepper: PEPPER_A });
-        const before = h.limiter.runs;
+        const before = h.stats.runs;
         expect(await h.verify(stored, PASSWORD)).to.equal(false);
-        expect(h.limiter.runs - before).to.equal(1);
+        expect(h.stats.runs - before).to.equal(1);
       });
     }
 
     it('the expired marker also never verifies without a pepper', async () => {
       const h = await hasher();
-      const before = h.limiter.runs;
+      const before = h.stats.runs;
       expect(await h.verify(EXPIRED_PASSWORD_MARKER, EXPIRED_PASSWORD_MARKER)).to.equal(false);
-      expect(h.limiter.runs - before).to.equal(1);
+      expect(h.stats.runs - before).to.equal(1);
     });
 
     for (const [label, stored] of [
@@ -243,7 +243,7 @@ describe('Argon2PasswordHasher', function () {
       const h = await hasher({ maxConcurrent: 2 });
       const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => h.hash(`Kit-Pass-${i}-xyz`)));
       expect(results.filter((r) => r.status === 'fulfilled')).to.have.length(8);
-      expect(h.limiter.peak).to.equal(2);
+      expect(h.stats.peak).to.equal(2);
     });
 
     it('verifies, dummy verifies included, share the cap', async () => {
@@ -252,7 +252,7 @@ describe('Argon2PasswordHasher', function () {
       const results = await Promise.all([...Array.from({ length: 3 }, () => h.verify(stored, PASSWORD)), ...Array.from({ length: 3 }, () => h.verify(null, PASSWORD)), h.hash(PASSWORD)]);
       expect(results.slice(0, 3)).to.deep.equal([true, true, true]);
       expect(results.slice(3, 6)).to.deep.equal([false, false, false]);
-      expect(h.limiter.peak).to.equal(2);
+      expect(h.stats.peak).to.equal(2);
     });
   });
 
@@ -313,7 +313,9 @@ describe('Argon2PasswordHasher config wiring', function () {
   it('resolved through DI honours authn.local.hasher and authn.local.pepper', async () => {
     const h = await DI.resolve(PasswordHasher);
     expect(h).to.be.instanceOf(Argon2PasswordHasher);
-    expect((h as Argon2PasswordHasher).limiter.max).to.equal(3);
+
+    await Promise.all(Array.from({ length: 4 }, () => h.hash(PASSWORD)));
+    expect((h as Argon2PasswordHasher).stats.peak).to.equal(3);
 
     const stored = await h.hash(PASSWORD);
     expect(stored.startsWith(`$sp4$${ARGON2_DEFAULT_PREFIX}`), stored).to.equal(true);
