@@ -1,7 +1,7 @@
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { MODELS, ORM_CONNECTION } from '../tokens.js';
-import { OrmConnectionMissing, OrmNotResolved } from '../exceptions.js';
+import { OrmConnectionMissing, OrmException, OrmNotResolved } from '../exceptions.js';
 import { whereVisible } from '../visibility.js';
 import type { OrmDriver } from '../driver.js';
 import type { ModelBase } from '../model.js';
@@ -31,6 +31,13 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
     throw new Error(`model ${model.name} does not have model descriptor. Use @model decorator on class`);
   }
 
+  const registered = injectModel ? DI.getRegisteredTypes<ModelBase>(MODELS.key)?.find((x) => x.name === model.name) : undefined;
+
+  // Query middlewares, hooks and observers choose by this model.
+  if (injectModel && !registered) {
+    throw new OrmException(`model ${model.name} has no @Model() of its own; give it its own @Model(), or query the model it extends`);
+  }
+
   if (!DI.check('OrmConnection')) {
     throw new OrmNotResolved(`${model.name}: the Orm has not created its connections yet; inject or resolve the Orm first`);
   }
@@ -44,8 +51,7 @@ export function createQuery<T extends QueryBuilder>(model: Class<any>, query: Cl
   const driver = via ?? own;
 
   const cnt = driver.Container;
-  const models = DI.getRegisteredTypes<ModelBase>(MODELS.key) ?? [];
-  const qr = cnt.resolve<T>(query, [driver, injectModel ? models.find((x) => x.name === model.name) : undefined]);
+  const qr = cnt.resolve<T>(query, [driver, registered]);
 
   // Query scopes bind to every statement type that can carry a WHERE clause, not just selects.
   // `ModelBase.destroy()` and `ModelBase.update()` already DECLARE the scope intersection in
