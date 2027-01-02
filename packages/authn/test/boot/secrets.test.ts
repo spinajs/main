@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import * as chai from 'chai';
 import 'mocha';
 import { readFileSync } from 'node:fs';
@@ -263,30 +264,15 @@ describe('DefaultAuthnService boot: secrets', function () {
   this.timeout(20000);
 
   const unresolvableStep = { http: { cookie: { secret: STRONG } }, authn: { mfa: { steps: [{ name: 'totp', service: 'NotRegistered' }], encryptionKey: { secret: null } } } };
+  const stepsNotSecrets = ({ message }: Error): boolean => /authn\.mfa\.steps.*NotRegistered/.test(message) && !message.includes('encryptionKey');
 
   it('fails boot with the policy own message when an interactive strategy lists steps that cannot be resolved', async () => {
-    let error: unknown;
-    try {
-      const p = await buildCore({ env: 'production' }, { raw: unresolvableStep });
-      await p.dispose();
-    } catch (e) {
-      error = e;
-    }
-    expect(error).to.be.instanceOf(Error);
-    expect((error as Error).message).to.contain('authn.mfa.steps').and.contain('NotRegistered').and.not.contain('encryptionKey');
+    await assert.rejects(buildCore({ env: 'production' }, { raw: unresolvableStep }), stepsNotSecrets);
   });
 
   for (const env of ['production', 'development'] as const) {
     it(`fails boot in ${env} with the steps error, before the secrets check, when no strategy is listed and the steps cannot be resolved`, async () => {
-      let error: unknown;
-      try {
-        const p = await buildCore({ env }, { strategies: [], raw: unresolvableStep });
-        await p.dispose();
-      } catch (e) {
-        error = e;
-      }
-      expect(error).to.be.instanceOf(Error);
-      expect((error as Error).message).to.contain('authn.mfa.steps').and.contain('NotRegistered').and.not.contain('encryptionKey');
+      await assert.rejects(buildCore({ env }, { strategies: [], raw: unresolvableStep }), stepsNotSecrets);
     });
   }
 
@@ -303,15 +289,7 @@ describe('DefaultAuthnService boot: secrets', function () {
     });
 
     it('SR-16 a deployment without any env refuses the public cookie secret', async () => {
-      let error: unknown;
-      try {
-        const p = await buildCore({}, { strategies: [], unsetEnv: true, raw: cookie(AUTHN_PUBLIC_COOKIE_SECRET) });
-        await p.dispose();
-      } catch (e) {
-        error = e;
-      }
-      expect(error).to.be.instanceOf(InvalidOption);
-      expect((error as Error).message).to.contain('http.cookie.secret');
+      await assert.rejects(buildCore({}, { strategies: [], unsetEnv: true, raw: cookie(AUTHN_PUBLIC_COOKIE_SECRET) }), (e) => e instanceof InvalidOption && e.message.includes('http.cookie.secret'));
     });
 
     it('boots with the public cookie secret when development is named', async () => {
