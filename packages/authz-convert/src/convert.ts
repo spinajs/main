@@ -206,6 +206,7 @@ export function convertLayers(layers: ConfigLayers, opts: Omit<ConvertOptions, '
       if (mine === undefined || base === undefined) continue;
       if (!_.isEqual(mine, base)) {
         o.findings.manual('env-array', `${k} differs in common and in env '${o.name}'; the env file replaces the common value. Check that it holds everything that env needs.`, k);
+        continue;
       }
       // Equal to common it adds nothing.
       for (let n = p.length; n > 0; n--) {
