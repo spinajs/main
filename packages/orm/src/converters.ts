@@ -13,9 +13,15 @@ import { keyOfTarget } from './relation-keys.js';
 /** How a datetime stored in a numeric column counts from the Unix epoch. */
 export type DateTimeUnit = 'seconds' | 'milliseconds';
 
-/** Options of the datetime converters, set by `@DateTime({ unit })`. */
+/** Options of the datetime converters, set by `@DateTime({ unit, unreadable })`. */
 export interface IDateTimeConverterOptions {
   unit?: DateTimeUnit;
+
+  /**
+   * How a stored value that is no valid datetime is read: as `null`, the default, or as an invalid DateTime, for a
+   * column where NULL has a meaning of its own, such as "never expires".
+   */
+  unreadable?: 'null' | 'invalid';
 }
 
 /** Options of the boolean converters, set by `@Bool({ nullable })`. */

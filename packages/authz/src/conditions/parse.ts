@@ -1,8 +1,9 @@
-import Ajv from 'ajv';
+import type { ErrorObject } from 'ajv';
 import { UNSAFE_KEYS, deepFreeze, compareStrings } from '@spinajs/util';
 
 import { AuthzConfigError } from '../contracts/errors.js';
 import type { ResourceType } from '../contracts/principal.js';
+import { validatorOf } from '../schemas/compile.js';
 import { CONDITION_SCHEMA } from './schema.js';
 
 export const MAX_CONDITION_DEPTH = 32;
@@ -58,7 +59,8 @@ const VALUE_ROOTS: ReadonlySet<string> = new Set(['principal', 'actor', 'env', '
 export function parseCondition(input: unknown, options: ParseConditionOptions): ParsedCondition {
   const where = options.where ?? 'condition';
   const data = snapshot(input, where);
-  if (!validator()(data)) throw new AuthzConfigError(`${where}: ${describeAjvError(validator().errors ?? [])}`);
+  const validate = validatorOf(CONDITION_SCHEMA);
+  if (!validate(data)) throw new AuthzConfigError(`${where}: ${describeAjvError(validate.errors ?? [])}`);
   const counter = { nodes: 0 };
   return build(data as Json, '', 0, counter, where, options.functions);
 }
@@ -114,24 +116,6 @@ function snapshot(input: unknown, where: string): Json {
 
 // ---- AJV ----
 
-type Validate = ((data: unknown) => boolean) & { errors?: readonly AjvError[] | null };
-interface AjvError {
-  readonly instancePath: string;
-  readonly keyword: string;
-  readonly message?: string;
-  readonly params: Record<string, unknown>;
-}
-
-let compiled: Validate | undefined;
-
-function validator(): Validate {
-  if (compiled) return compiled;
-  // ajv's CJS default export is the class itself; under ESM interop it sits on `.default`.
-  const AjvClass = ((Ajv as unknown as { default?: unknown }).default ?? Ajv) as new (opts: object) => { compile(schema: object): Validate };
-  compiled = new AjvClass({ allErrors: false, strict: false }).compile(CONDITION_SCHEMA);
-  return compiled;
-}
-
 const OPERANDS: Readonly<Record<string, string>> = {
   eq: 'a string, number, boolean, null or {ref}',
   ne: 'a string, number, boolean, null or {ref}',
@@ -146,7 +130,7 @@ const OPERANDS: Readonly<Record<string, string>> = {
   wildcard: 'a string or {ref}',
 };
 
-function describeAjvError(errors: readonly AjvError[]): string {
+function describeAjvError(errors: readonly ErrorObject[]): string {
   // An anyOf error comes after its branches' errors and says more than any of them;
   // `if` errors only say which branch failed, the branch's own error follows them.
   const e = [...errors].reverse().find((x) => x.keyword === 'anyOf') ?? errors.find((x) => x.keyword !== 'if') ?? errors[0];

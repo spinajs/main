@@ -25,7 +25,7 @@ A token can only narrow what its owner may do. `roles`, `scope` and `profile` se
 6. At check time authz applies them:
    - **`ceiling.permissions`**: a permission that no glob matches is denied, with the ceiling's `reason` (`ceiling` by default, `out_of_scope` for an agent).
    - **`ceiling.resources`**: each ref covers itself and its descendants. A check on a resource outside all of them is denied; a list query is limited to rows under them. `[]` covers nothing.
-   - **`ceiling.roles`**: [`@spinajs/authz-rbac`](../authz-rbac/README.md) keeps only the owner's assignments of those roles, after removing `authz.token.excludedRoles` and the roles its `TokenRolePolicy` drops. A role the owner lacks grants nothing. Without `ceiling.roles`, the owner's roles go through the same filter.
+   - **`ceiling.roles`**: [`@spinajs/authz-rbac`](../authz-rbac/README.md) keeps only the owner's assignments of those roles and of deny roles, after removing `authz.token.excludedRoles` and the roles its `TokenRolePolicy` drops. A role the owner lacks grants nothing. Without `ceiling.roles`, the owner's roles go through the same filter.
    - **Agent delegation**: under `inherit` the models run as the owner, narrowed by the agent's ceiling, so the agent never gets more than its owner.
 
 See the [check flow](../authz/storage-and-check-flow.md#4-engine-pipeline) for where the ceiling and the delegation run, and [Concepts](../authz/01-check-flow.md#concepts) for globs and resource trees.

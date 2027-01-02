@@ -16,7 +16,7 @@ export const NOT_ON_S3: Readonly<Record<string, Readonly<Record<string, string>>
     'enforce: unzip needs fs:read on arch.zip and fs:write on unz': NO_UNZIP,
   },
   'B16.fs-owner': {
-    "moving a directory onto another user's directory does not take it over, so its files cannot be deleted": 'S3 has no directories: fsS3.isDir is always false, so AuthzFsMiddleware checks the directory as a key and moves only its rows, and fsS3.move moves one key',
+    "moving a directory onto another user's directory does not take it over, so its files cannot be deleted": 'S3 has no directories: fsS3.move moves the one key of that name, not the keys under it',
     "unzipping into another user's directory does not take it over, so its files cannot be deleted": NO_UNZIP,
   },
 };

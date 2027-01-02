@@ -2,11 +2,11 @@ import * as chai from 'chai';
 import 'mocha';
 import type { IContainer } from '@spinajs/di';
 
-import shipped from '../../src/config/authz.js';
 import { childWith } from './support.js';
 
 const defaults = {
   authz: {
+    combine: { default: { algorithm: 'deny-overrides' } },
     decisionLog: { mode: 'deny', allowSampleRate: 0.01, batch: { size: 100, flushMs: 1000 } },
     principals: { anonymous: { enabled: true }, companions: 'allow' },
     impersonation: { permission: 'user:impersonate' },
@@ -36,10 +36,6 @@ describe('authz configuration defaults', function () {
     children.push(child);
     return configuration.get<Section>(['authz']);
   }
-
-  it('leave the combine algorithm to the package config', () => {
-    expect(shipped).to.deep.equal({ authz: { combine: { default: { algorithm: 'deny-overrides' } } } });
-  });
 
   it('come from the schema', async () => {
     expect(await validated(defaults)).to.deep.equal(await validated({}));

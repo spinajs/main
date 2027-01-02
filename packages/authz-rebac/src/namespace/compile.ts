@@ -185,6 +185,20 @@ function* walk(r: CompiledRewrite): Generator<Extract<CompiledRewrite, { kind: '
   } else for (const c of r.children) yield* walk(c);
 }
 
+function firstOf<T>(items: readonly T[], fn: (item: T) => string | undefined): string | undefined {
+  for (const item of items) {
+    const found = fn(item);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** What NamespaceSchema.find() looks for. */
+export interface ReachTest {
+  readonly relation?: (rel: CompiledRelation, key: string, tupleset: boolean) => boolean;
+  readonly rewrite?: (r: CompiledRewrite) => boolean;
+}
+
 /** Namespaces and the permission map, checked and compiled (design §3.3). */
 export class NamespaceSchema {
   /** Permission -> the relation or permission it asks for. */
@@ -252,33 +266,57 @@ export class NamespaceSchema {
     let out = this.reachable.get(key);
     if (out === undefined) {
       const found = new Set<string>();
-      this.collectCaveats(type, name, new Set(), found);
+      this.find(type, name, {
+        relation: (rel, _key, tupleset) => {
+          // An arrow follows the tupleset's object subjects only, so a caveat on one of its subject sets is not reached.
+          for (const c of rel.conditional) if (!tupleset || c.relation === undefined) found.add(c.caveat);
+          return false;
+        },
+      });
       out = [...found].sort();
       this.reachable.set(key, out);
     }
     return out;
   }
 
-  private collectCaveats(type: ResourceType, name: string, seen: Set<string>, found: Set<string>): void {
-    const key = `${type}#${name}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const rel = this.relation(type, name);
-    if (rel) {
-      for (const c of rel.conditional) found.add(c.caveat);
-      for (const s of [...rel.sets, ...rel.conditional]) if (s.relation !== undefined) this.collectCaveats(s.type, s.relation, seen, found);
-      return;
-    }
-    for (const node of walk(this.permission(type, name) ?? { kind: 'union', children: [] })) {
-      if (node.kind === 'computed') {
-        this.collectCaveats(type, node.name, seen, found);
-        continue;
+  /**
+   * The first relation or permission `type#name` reaches through rewrites, subject sets (plain and conditional) and
+   * arrows for which `test` holds, as `type#name`: `relation` is asked of every relation, with `tupleset` true for the
+   * tupleset of an arrow, `rewrite` of every rewrite node.
+   */
+  find(type: ResourceType, name: string, test: ReachTest): string | undefined {
+    const seen = new Set<string>();
+    const visit = (t: ResourceType, n: string): string | undefined => {
+      const key = `${t}#${n}`;
+      if (seen.has(key)) return undefined;
+      seen.add(key);
+      const rel = this.relation(t, n);
+      if (!rel) {
+        const r = this.permission(t, n);
+        return r ? inRewrite(t, key, r) : undefined;
       }
-      const tupleset = this.relation(type, node.tupleset);
-      if (!tupleset) continue;
-      for (const c of tupleset.conditional) if (c.relation === undefined) found.add(c.caveat);
-      for (const t of objectTypesOf(tupleset)) if (this.has(t, node.computed)) this.collectCaveats(t, node.computed, seen, found);
-    }
+      if (test.relation?.(rel, key, false)) return key;
+      return firstOf([...rel.sets, ...rel.conditional], (s) => (s.relation === undefined ? undefined : visit(s.type, s.relation)));
+    };
+    const inRewrite = (t: ResourceType, key: string, r: CompiledRewrite): string | undefined => {
+      if (test.rewrite?.(r)) return key;
+      switch (r.kind) {
+        case 'computed':
+          return visit(t, r.name);
+        case 'ttu': {
+          const tupleset = this.relation(t, r.tupleset);
+          if (!tupleset) return undefined;
+          // An arrow follows the tupleset's object subjects only, never its subject sets.
+          if (test.relation?.(tupleset, `${t}#${r.tupleset}`, true)) return `${t}#${r.tupleset}`;
+          return firstOf(objectTypesOf(tupleset), (x) => visit(x, r.computed));
+        }
+        case 'exclusion':
+          return inRewrite(t, key, r.base) ?? inRewrite(t, key, r.subtract);
+        default:
+          return firstOf(r.children, (c) => inRewrite(t, key, c));
+      }
+    };
+    return visit(type, name);
   }
 
   /** Changes with any namespace, permission-map or caveat change. */

@@ -1,9 +1,11 @@
 import { CustomFieldModels } from '@spinajs/custom-fields';
-import type { CustomFieldsDeclaration, CustomFieldsSpec } from '@spinajs/custom-fields';
+import type { CustomFieldsDeclaration, CustomFieldsScope, CustomFieldsSpec } from '@spinajs/custom-fields';
 import { Autoinject, Injectable, Singleton } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import type { IModelStatic } from '@spinajs/orm';
+import { currentTenant } from '@spinajs/tenancy';
 
+import { TENANT_TYPE } from '../authz/names.js';
 import { TenantModels, nameOf } from '../tenant-models.js';
 
 /**
@@ -15,6 +17,11 @@ import { TenantModels, nameOf } from '../tenant-models.js';
 export class TenantCustomFieldModels extends CustomFieldModels {
   @Autoinject(TenantModels)
   protected Tenants: TenantModels;
+
+  public override definitionsScope(): CustomFieldsScope | undefined {
+    const tenant = currentTenant();
+    return tenant && { type: TENANT_TYPE, id: tenant.id };
+  }
 
   protected override specOf(model: IModelStatic, declared: CustomFieldsDeclaration): CustomFieldsSpec {
     const spec = super.specOf(model, declared);

@@ -5,6 +5,7 @@ import type { FragmentBinding, IRFragment, RelationDef, Rewrite, TypeDef } from 
 
 import type { RuleDef } from './contracts.js';
 import type { CompiledGrant, GrantIndex } from './model/grants.js';
+import { ruleCanMatch } from './model/list/support.js';
 import type { RoleGraph } from './model/roles.js';
 import { uniqueBy } from '@spinajs/util';
 
@@ -189,7 +190,7 @@ class Compiler {
     this.defaults.permissions[can] = anywhere.length === 0 ? reach(can) : { union: [...dedupe(anywhere), reach(can)] };
     const out: Omit<FragmentBinding, 'source' | 'list'> = { type: resourceType, ...(types.length > 1 ? { also: types.slice(1) } : {}) };
     if (this.grants.granted(p)) out.permit = this.permitRelation(p, types, can, local);
-    const deny = this.denyTerms(p);
+    const deny = this.denyTerms(p, types);
     if (deny.length > 0) {
       const name = rbacDenyRelation(p);
       for (const t of types) this.type(t).permissions[name] = union(deny);
@@ -252,9 +253,9 @@ class Compiler {
     return { intersection: [{ computed: this.held(role) }, ...parts] };
   }
 
-  private denyTerms(p: Permission): Rewrite[] {
+  private denyTerms(p: Permission, types: readonly ResourceType[]): Rewrite[] {
     const terms: Rewrite[] = this.graph.names.filter((r) => this.graph.get(r)!.def.deny === true && this.grants.denies(r, p) && this.at(r).length > 0).map((r) => ({ computed: roleRelation(r) }));
-    for (const rule of this.options.rules ?? []) if (rule.kind !== 'threshold' || rule.permissions === undefined || rule.permissions.includes(p)) terms.push(this.opaqueTerm(`rbac rule ${rule.id}`));
+    for (const rule of this.options.rules ?? []) if (types.some((t) => ruleCanMatch(rule, p, t))) terms.push(this.opaqueTerm(`rbac rule ${rule.id}`));
     const store = this.options.storedRules === true ? 'db' : this.options.storedRules;
     if (typeof store === 'string') terms.push(this.opaqueTerm(storedPolicyName(this.options.model ?? 'rbac', store)));
     return terms;

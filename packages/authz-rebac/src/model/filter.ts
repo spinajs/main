@@ -38,58 +38,6 @@ export interface RebacListPlanInput {
 
 const q = (v: unknown): string => JSON.stringify(v);
 
-/**
- * The first relation or permission `type#name` reaches through rewrites, subject sets (plain and conditional) and arrows
- * for which `test` holds, as `type#name`: `relation` is asked of every relation (a tupleset included), `rewrite` of
- * every rewrite node.
- */
-export function reachFind(schema: NamespaceSchema, type: ResourceType, name: string, test: { readonly relation?: (rel: CompiledRelation, key: string) => boolean; readonly rewrite?: (r: CompiledRewrite) => boolean }): string | undefined {
-  const seen = new Set<string>();
-  const visit = (t: ResourceType, n: string): string | undefined => {
-    const key = `${t}#${n}`;
-    if (seen.has(key)) return undefined;
-    seen.add(key);
-    const rel = schema.relation(t, n);
-    if (!rel) {
-      const r = schema.permission(t, n);
-      return r ? inRewrite(t, key, r) : undefined;
-    }
-    if (test.relation?.(rel, key)) return key;
-    for (const s of [...rel.sets, ...rel.conditional]) {
-      const found = s.relation === undefined ? undefined : visit(s.type, s.relation);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  const inRewrite = (t: ResourceType, key: string, r: CompiledRewrite): string | undefined => {
-    if (test.rewrite?.(r)) return key;
-    switch (r.kind) {
-      case 'computed':
-        return visit(t, r.name);
-      case 'ttu': {
-        const tupleset = schema.relation(t, r.tupleset);
-        if (!tupleset) return undefined;
-        // An arrow follows the tupleset's object subjects only, never its subject sets.
-        if (test.relation?.(tupleset, `${t}#${r.tupleset}`)) return `${t}#${r.tupleset}`;
-        return firstOf(objectTypesOf(tupleset), (x) => visit(x, r.computed));
-      }
-      case 'exclusion':
-        return inRewrite(t, key, r.base) ?? inRewrite(t, key, r.subtract);
-      default:
-        return firstOf(r.children, (c) => inRewrite(t, key, c));
-    }
-  };
-  return visit(type, name);
-}
-
-function firstOf<T>(items: readonly T[], fn: (item: T) => string | undefined): string | undefined {
-  for (const item of items) {
-    const found = fn(item);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 /** The namespaces a tupleset's object subjects may have, with or without a caveat. */
 function objectTypes(schema: NamespaceSchema, rel: CompiledRelation): ResourceType[] {
   return objectTypesOf(rel).filter((t) => schema.namespaces.has(t));
@@ -112,7 +60,7 @@ const maybeConditional = (rel: CompiledRelation, s: TupleSubject): boolean => re
 export function rebacListSupport(schema: NamespaceSchema, permission: Permission, type: ResourceType): ListSupport {
   const target = schema.targets.get(permission);
   if (!target || target.type !== type) return { reason: `rebac: ${permission} does not map to a relation or permission of ${type}` };
-  const exclusion = reachFind(schema, target.type, target.name, { rewrite: (r) => r.kind === 'exclusion' });
+  const exclusion = schema.find(target.type, target.name, { rewrite: (r) => r.kind === 'exclusion' });
   if (exclusion === undefined) return true;
   return { reason: `rebac: ${permission} on ${type} reaches the exclusion of ${exclusion}, which a list plan cannot express; filter() still answers it row by row` };
 }

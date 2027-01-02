@@ -135,7 +135,7 @@ Details: [Transactions](../02-transactions.md) on this driver, [Transactions](..
 ## Variations
 
 - **Lock the rows instead of retrying.** Under the default `READ COMMITTED`, `shop.select().from('accounts').where('id', id).forUpdate()` compiles `... FOR UPDATE` and makes concurrent writers of that row wait. `forShare()` compiles `FOR SHARE`.
-- **Keep writers off a whole table.** `await shop.Transactions.lockTableShared('orders')` inside the transaction runs `LOCK TABLE "orders" IN SHARE MODE`; readers go on.
+- **Keep writers off a whole table.** `await shop.Transactions.lockTableShared('orders')` inside the transaction runs `LOCK TABLE "orders" IN SHARE ROW EXCLUSIVE MODE`; readers go on. `limitLockWait(5)` before it gives up after 5 s with `LockTimeout`.
 - **`REPEATABLE READ`.** `{ isolation: 'REPEATABLE READ' }` also fails with `40001` when a row you update was changed by a transaction that committed after yours began. Retry it the same way.
 - **Bound every statement and lock wait of a transaction.** Override `_begin()` in a driver subclass and run `SET LOCAL statement_timeout` and `SET LOCAL lock_timeout` there; see [Transaction primitives: custom implementation](../02-transactions.md#transaction-primitives-custom-implementation).
 

@@ -228,7 +228,7 @@ class MyModel extends AuthorizationModel {
 ```
 
 `plan.cache` holds a key (the domain, the principal's whole state, the permission, the type, the models' `version()`
-values and the store generation a consistency token named), the tags of a type-level
+values), the tags of a type-level
 decision of the principal (`*`, `model:<name>` of the planning models, `subject:` of the principal, its companions and
 its delegation chain, `scope:*`, plus the tags of nested checks and loaded scope nodes) and a TTL:
 `authz.cache.ttlSeconds`, capped by `validUntil` and by the `validUntil` of every nested check the plans rested on. A
@@ -249,6 +249,10 @@ nothing is cached.
 ## Best practices
 
 - Read your own config section through `ctx.config(path, default)` in `init`: it reads `authz.<name>.<path>`.
+- Give the section a schema and call `registerModelConfiguration(SCHEMA, this.name, ctx.container)` first in `init`. The
+  section `authz.<name>` is then checked and defaulted under any model name, now and at a later `set()`, and the call
+  returns its path. `SCHEMA` needs an `$id`, and `$configurationModule` names the default section
+  (`AUTHZ_ABAC_CONFIGURATION_SCHEMA` is an example). Register `SCHEMA` with `registerConfigurationSchemaAtImport` too: that puts the default section into the generated config types. It throws `AuthzConfigError` when another schema covers the section.
 - Return `validUntil` for every grant that expires, so cached decisions die with it.
 - Test with `runModelConformance()` and the behaviour fixtures of [`@spinajs/authz-testing`](../authz-testing/README.md).
 

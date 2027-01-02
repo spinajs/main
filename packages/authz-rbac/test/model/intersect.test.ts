@@ -6,8 +6,9 @@ import type { FakeRow } from '@spinajs/authz-testing';
 import * as chai from 'chai';
 import 'mocha';
 
-import { ConfigRuleStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel, createRbacExtensions } from '../../src/index.js';
+import { MemoryAssignmentStore, MemoryRoleStore, RbacModel, createRbacExtensions } from '../../src/index.js';
 import type { RoleDef, RuleStore } from '../../src/index.js';
+import { ruleStoreOf } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -48,7 +49,7 @@ async function world(opts: WorldOptions) {
     { id: 'a1', subject: { type: 'user', id: 'bob' }, role: 'viewer', scope: opts.bobAt, source: 'test' },
     { id: 'a2', subject: { type: 'service', id: 'svc' }, role: 'viewer', scope: opts.svcAt ?? GLOBAL, source: 'test' },
   ];
-  const config = new ConfigRuleStore((opts.rules ?? []).map((r) => ({ ...r, source: 'test' })));
+  const config = ruleStoreOf((opts.rules ?? []).map((r) => ({ ...r, source: 'test' })));
   const remote: RuleStore = { name: 'remote', forPath: () => Promise.resolve([]), version: () => Promise.resolve('remote:0') };
   const base = { roles: new MemoryRoleStore(ROLES, [{ name: 'project', roles: ['viewer', 'editor'] }]), assignments: new MemoryAssignmentStore(assignments), rules: opts.db ? [config, remote] : config };
   const model = new RbacModel({ ...base, extensions: createRbacExtensions(base), log: { warn: () => undefined } });

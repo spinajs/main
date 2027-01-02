@@ -1,6 +1,7 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Container, Inject, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { quote } from '@spinajs/util';
 
 import { commandBatch } from './primitives.js';
 import type { JsonSchema } from './primitives.js';
@@ -13,8 +14,6 @@ export abstract class AuthzCommandSchemaSource {
   /** Command kind -> the JSON schema of that command, `kind` included. */
   abstract schemas(): Readonly<Record<string, object>>;
 }
-
-const q = (v: unknown): string => JSON.stringify(v);
 
 function namesKind(schema: object, kind: string): boolean {
   const property = (schema as { properties?: { kind?: { enum?: unknown } } }).properties?.kind;
@@ -35,8 +34,8 @@ export class AuthzCommandSchemaRegistry {
       const name = source.constructor.name;
       for (const [kind, schema] of Object.entries(source.schemas())) {
         const other = owners.get(kind);
-        if (other !== undefined) throw new AuthzConfigError(`Two AuthzCommandSchemaSources describe command kind ${q(kind)}: ${other} and ${name}`);
-        if (!namesKind(schema, kind)) throw new AuthzConfigError(`${name}: the schema of command kind ${q(kind)} must have properties.kind.enum [${q(kind)}]`);
+        if (other !== undefined) throw new AuthzConfigError(`Two AuthzCommandSchemaSources describe command kind ${quote(kind)}: ${other} and ${name}`);
+        if (!namesKind(schema, kind)) throw new AuthzConfigError(`${name}: the schema of command kind ${quote(kind)} must have properties.kind.enum [${quote(kind)}]`);
         owners.set(kind, name);
         out[kind] = schema as JsonSchema;
       }

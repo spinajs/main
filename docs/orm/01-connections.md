@@ -149,7 +149,7 @@ this.Config = _.merge(this.Config, {
 | `Log` | The connection's logger, `orm-driver-<Name>`. |
 | `SupportedIsolationLevels` | Isolation levels `transaction()` accepts. Empty by default. |
 | `ResponseSchemaTypes` | Driver-specific JSON-schema shapes for response schemas. See [JSON schema](11-json-schema.md). |
-| `Transactions` | The connection's `Transactions` service: `Current` (the `ITransactionContext` in scope on this async path, or `undefined`), `InScope` (the transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight), `afterCommit()`, `lockTableShared()`, `schemaChange()`, `outsideTransaction()`, `writtenTables()`, `sessionSettings()`. See [Transactions](08-transactions.md). |
+| `Transactions` | The connection's `Transactions` service: `Current` (the `ITransactionContext` in scope on this async path, or `undefined`), `InScope` (the transaction a statement issued now runs in or waits for, also while its COMMIT or ROLLBACK is in flight), `afterCommit()`, `lockTableShared()`, `limitLockWait()`, `schemaChange()`, `outsideTransaction()`, `writtenTables()`, `sessionSettings()`. See [Transactions](08-transactions.md). |
 | `execute(builder)` | Abstract. Executes a builder on the database. |
 | `executeStream(builder, { batchSize })` | Reads a select through a server-side cursor. The base throws `StreamNotSupported`. Call [`query.stream()`](20-streams.md) instead: it falls back to pages. |
 | `canStreamNatively()` | Whether a stream started now may hold a cursor: the driver has the `streaming` feature, no transaction is in scope and no session settings apply. It opens a deferred connection first, because some drivers know the answer only once connected. |

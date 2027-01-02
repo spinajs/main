@@ -1,6 +1,7 @@
 import type { ChangeRecord } from '@spinajs/authz';
 
-import type { CurrentItem, HistoryContributor, HistoryEdge, KeyState, MemoryChangeLog, ObjectRef, RelationDef, Rewrite, StoredEdge, StoredPlaceholder, StoredPolicySplicer, TupleSubjectRef } from '../../src/index.js';
+import type { CurrentItem, HistoryContributor, HistoryEdge, KeyState, ObjectRef, RelationDef, Rewrite, StoredEdge, StoredPlaceholder, StoredPolicySplicer, TupleSubjectRef } from '../../src/index.js';
+import type { MemoryChangeLog } from './memory-changelog.js';
 
 export interface Tuple {
   object: ObjectRef;

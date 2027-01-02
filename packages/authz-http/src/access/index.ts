@@ -1,7 +1,6 @@
 export { ACCESS_CLASS, accessDescriptorOf } from './descriptor.js';
 export type { AccessKey, IAccessDescriptor, IAccessRule } from './descriptor.js';
-export { typedExtractor, extractorType, extractorInfo } from './extractors.js';
-export type { ExtractorInfo } from './extractors.js';
+export { typedExtractor } from './extractors.js';
 export { AuthzDomainResolver, StaticDomainResolver, UnknownAuthzDomain, resolveAuthzDomain } from './domain-resolver.js';
 export { AccessDomain, AccessDomainArg } from './domain-arg.js';
 export { AccessPolicy } from './policy.js';

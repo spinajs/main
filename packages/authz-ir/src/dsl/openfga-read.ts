@@ -80,7 +80,7 @@ class Reader {
   }
 }
 
-function addDefine(def: TypeDef, name: string, parsed: Parsed, source: Pick<RelationDef, 'source' | 'companionsHold'>, typeOf: (n: string) => string): void {
+function addDefine(def: TypeDef, name: string, parsed: Parsed, source: Pick<RelationDef, 'source' | 'setsWithin' | 'companionsHold'>, typeOf: (n: string) => string): void {
   if (parsed.allowed !== undefined) def.relations[name] = { allowed: parsed.allowed.map((a) => mapType(a, typeOf)), ...source };
   if (parsed.rewrite !== undefined) def.permissions[name] = parsed.rewrite;
 }
@@ -127,11 +127,12 @@ function json(text: string, at: string): unknown {
   }
 }
 
-function sourceOf(comment: string, at: string): Pick<RelationDef, 'source' | 'companionsHold'> {
+function sourceOf(comment: string, at: string): Pick<RelationDef, 'source' | 'setsWithin' | 'companionsHold'> {
   const m = /^spina:(tuples|column|ancestor|self|resolver)\s*(\{.*\})?(\s+\+companions)?$/.exec(comment);
   if (!m) return { source: DEFAULT_SOURCE };
   try {
-    return { source: { kind: m[1], ...(JSON.parse(m[2] ?? '{}') as object) } as RelationDef['source'], ...(m[3] === undefined ? {} : { companionsHold: true as const }) };
+    const { setsWithin, ...source } = JSON.parse(m[2] ?? '{}') as Pick<RelationDef, 'setsWithin'>;
+    return { source: { kind: m[1], ...source } as RelationDef['source'], ...(setsWithin === undefined ? {} : { setsWithin }), ...(m[3] === undefined ? {} : { companionsHold: true as const }) };
   } catch {
     throw new OpenFgaParseError(`${at}: # spina:${m[1]} carries malformed JSON`);
   }
