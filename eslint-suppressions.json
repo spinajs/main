@@ -29,7 +29,7 @@
   },
   "packages/authn-http/test/v3-app/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/authn-http/test/v3-app/behaviour/n8b-harness.ts": {
@@ -7677,7 +7677,7 @@
   },
   "packages/users/test/acceptance.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/users/test/access-response.test.ts": {
