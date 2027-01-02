@@ -13,7 +13,6 @@ The converter left these out (or wrote them as found) because it cannot convert 
 
 Converted, but 3.0 behaves differently here, or the app must act.
 
-- [common] `rbac.grants.system.$extend`: 2.x joined this $extend with the package's ["admin"]; only the app's part was written. No 3.0 package defines a 'system' role, so it no longer extends ["admin"]: add them to its extends if its holders need them. (package-extends)
 - [common] `rbac.grants.user.user["read:own"]`: :own on 'user' became relation 'self' (the caller's own account). If the app registered a default OrmPermission policy for 'user', 2.x used it here and 'self' ignores it; pass --self-resources without 'user' to get relation 'owner' instead. (self-relation)
 - [common] `rbac.grants.user.user["update:own"]`: :own on 'user' became relation 'self' (the caller's own account). If the app registered a default OrmPermission policy for 'user', 2.x used it here and 'self' ignores it; pass --self-resources without 'user' to get relation 'owner' instead. (self-relation)
 - [common] `rbac.roles[0]`: Declared role 'Admin' differs from the granted role 'admin' only in case, so it was not written (names keep their case, H17). In 2.x a user holding 'Admin' with other roles got no permission at all (accesscontrol refused the role list); in 3.0 'Admin' is ignored and the other roles apply. (role-case)
@@ -29,8 +28,9 @@ Converted, but 3.0 behaves differently here, or the app must act.
 - [common] `http.cookie.secret`: http.cookie.secret is not set, so 2.x signed cookies with the public @spinajs/http default. Set a secret of your own through a secret reference (env or a secret store). (cookie-secret)
 - [common] `rbac.session.cookie`: The session cookie becomes '__Host-ssid' outside development and test (authn.session.cookie.hostPrefix 'auto'). Every 2.x session is logged out at the upgrade, and clients that send 'ssid' by name must change. (cookie-rename)
 - [common] `rbac.session.cookie.secure`: secure: false alone no longer relaxes the cookie: hostPrefix 'auto' forces Secure outside development and test. For local http set authn.session.cookie.hostPrefix: false in a development config. (cookie-secure)
+- [common] `rbac.grants.admin`: @spinajs/users gives role 'admin' the permission user:impersonate, which no 2.x package role had. Set authz.rbac.roles.admin.revoke: ['user:impersonate'] to keep the 2.x rights. (admin-impersonates)
 
-## Notes (25)
+## Notes (24)
 
 Converted as the migration guide describes.
 
@@ -49,7 +49,6 @@ Converted as the migration guide describes.
 - [common] `rbac.grants.user["user.metadata"]["read:own"]`: A 2.x package grants the same key; 2.x joined the lists and 3.0 keeps both grants, which is the same union. (package-grant)
 - [common] `rbac.grants.user["user.metadata"]["update:own"]`: A 2.x package grants the same key; 2.x joined the lists and 3.0 keeps both grants, which is the same union. (package-grant)
 - [common] `rbac.grants.user["user.metadata"]["delete:own"]`: A 2.x package grants the same key; 2.x joined the lists and 3.0 keeps both grants, which is the same union. (package-grant)
-- [common] `rbac.grants.admin.$extend`: 2.x joined this $extend with the package's ["admin.users"]; only the app's part was written, and the 3.0 packages define their own 'admin'. (package-extends)
 - [common] `rbac.password.generator.characters`: 2.x joined rbac.password.generator.characters with the package value ["abcdefghijklmnopqrstuvwxyz","ABCDEFGHIJKLMNOPQRSTUVWXYZ","0123456789"]; both parts were written. (package-array)
 - [common] `rbac.requireKnownRole`: Removed: 3.0 always refuses unknown roles. (removed)
 - [common] `rbac.systemRole`: Removed: SYSTEM is a principal in 3.0; the role 'system' stays an ordinary role. (removed)

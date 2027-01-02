@@ -275,5 +275,4 @@ export const B06 = fixture('B06', [
       },
     ],
   },
-  { name: 'rules', facets: ['engine', 'rbac', 'rules', 'list'], lanes: ['L1b'], note: 'Worlds with RBAC rules on the type come with the rule fixtures of B35, or from L1b by RFC.', cases: [] },
 ]);

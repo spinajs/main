@@ -1,9 +1,9 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 import { AuthzDomains } from '@spinajs/authz';
 import type { PolicyIR } from '@spinajs/authz-ir';
-import { Command, Option } from '@spinajs/cli';
+import { Command, Option, writeOutput } from '@spinajs/cli';
 import type { ModelBase } from '@spinajs/orm';
 
 import { ormDomain } from '../../host.js';
@@ -60,8 +60,7 @@ export class CompileCommand extends AuthzOrmCliCommand {
           this.out(`up to date ${policy.hash}`);
           return;
         }
-        await mkdir(dirname(out), { recursive: true });
-        await writeFile(out, `${JSON.stringify(JSON.parse(policy.canonical), null, 2)}\n`);
+        await writeOutput(out, `${JSON.stringify(JSON.parse(policy.canonical), null, 2)}\n`);
         this.out(`wrote ${out}`);
         this.out(`policyHash ${policy.hash}${stored === 'include' ? ' (effective policy, not a policy version)' : ''}`);
         const opaque = policy.ir.opaque.map((o) => o.name);

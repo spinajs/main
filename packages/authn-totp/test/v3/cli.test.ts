@@ -9,7 +9,7 @@ import { DbAuthnThrottle } from '@spinajs/authn-orm';
 import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
-import { mfaKeyRingFrom } from '../../src/cipher/index.js';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { totpOpts } from './support/totp-defaults.js';
@@ -56,7 +56,7 @@ describe('v3 cli: authn:mfa-reset', () => {
     identities = new FakeIdentityStore();
     alice = identities.add({ login: 'alice', email: 'alice@example.com' });
     store = new MemoryMfaSecretStore();
-    step = new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(), identities: null });
+    step = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
     events = new RecordingEventListener();
     const sessions = new MemorySessionIssuer();
     const throttle = new FakeBackoffThrottle(throttleParams());

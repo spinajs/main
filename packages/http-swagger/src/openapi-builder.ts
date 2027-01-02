@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { Autoinject, ClassInfo, DI, NewInstance, isTypedArray, type TypedArray } from '@spinajs/di';
 import { BaseController, FromBody, IRoute, IRouteParameter, PROBLEM_DETAILS_SCHEMA, ParameterType, RouteType } from '@spinajs/http';
-import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IRouteMiddlewareDoc, RouteMiddleware } from '@spinajs/http';
+import type { IDocumentedAnswer, IDocumentedHeader, IDocumentedRequestHeader, IExportRequestOptions, IRouteMiddlewareDoc, RouteMiddleware } from '@spinajs/http';
 import { Logger, Log } from '@spinajs/log';
 import { controllerMountPath, routeFullPath, servedPath, withRoutePrefix } from '@spinajs/manifest';
+import { TabularRenderer } from '@spinajs/templates';
 import { DataValidator, SCHEMAS, SchemaProvider, schemaOfClass } from '@spinajs/validation';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { safeParse, tryStringify } from '@spinajs/util';
@@ -131,6 +132,11 @@ function isStructured(mediaType: string): boolean {
   return base === 'application/json' || base.endsWith('+json') || base === 'application/xml' || base === 'text/xml' || base.endsWith('+xml');
 }
 
+/** A body the document describes no further: text, else binary. */
+function opaqueBody(mediaType: string): IOpenApiSchema {
+  return mediaType.trim().toLowerCase().startsWith('text/') ? { type: 'string' } : { type: 'string', format: 'binary' };
+}
+
 /**
  * The content of a success response. Without `@produces` it is what it always was: the file or stream media type of a
  * framework response class, else JSON. With it, one entry per media type: a file or stream class keeps its own schema,
@@ -149,7 +155,7 @@ function successContent(
     produces.map((mediaType) => {
       if (fixed) return [mediaType, { schema: { ...fixed } }];
       if (isStructured(mediaType)) return [mediaType, { schema: (schema ??= documented()) }];
-      return [mediaType, { schema: mediaType.trim().toLowerCase().startsWith('text/') ? { type: 'string' } : { type: 'string', format: 'binary' } }];
+      return [mediaType, { schema: opaqueBody(mediaType) }];
     }),
   );
 }
@@ -340,6 +346,10 @@ export class OpenApiBuilder {
   @Autoinject(FromBody)
   protected BodyArg!: FromBody;
 
+  /** What `@ExportRequest()` picks from when it answers a request. */
+  @Autoinject(TabularRenderer)
+  protected Renderers!: TabularRenderer[];
+
   @Logger('http-swagger')
   protected Log!: Log;
 
@@ -430,7 +440,8 @@ export class OpenApiBuilder {
       this.applyPolicies(operation, docCache, methodNameStr);
       if (controller.instance) this.applyMiddlewares(operation, controller.instance, methodName, route, `${httpMethod.toUpperCase()} ${fullPath}`);
       // After the middlewares: a 400 one of them documents (idempotency) says more than the generic one.
-      if (readsArguments) this.implyBadRequest(operation);
+      this.addExportContent(operation, route);
+      if (readsArguments) this.implyResponse(operation, '400');
 
       if (!this.document.paths[fullPath]) {
         this.document.paths[fullPath] = {};
@@ -518,9 +529,7 @@ export class OpenApiBuilder {
 ${line}` : line;
 
     for (const code of ['401', '403']) {
-      if (operation.responses[code]) continue;
-      const refName = this.registerStandardResponse(code);
-      if (refName) operation.responses[code] = { $ref: `#/components/responses/${refName}` };
+      this.implyResponse(operation, code);
     }
   }
 
@@ -769,7 +778,8 @@ ${line}` : line;
       }
 
       if (location) {
-        otherParams.push(this.buildParameter(param, location, paramDoc, this.emittedParamName(param)));
+        const keys = param.Type === 'QueryFieldRouteArgs' ? this.queryKeysOf(param) : [];
+        otherParams.push(...(keys.length > 0 ? keys : [this.buildParameter(param, location, paramDoc, this.emittedParamName(param))]));
         if (!UNREFUSED_PARAMS.has(param.Type)) otherReads++;
       } else if (param.Type === 'FromDbModel') {
         otherReads++;
@@ -842,11 +852,33 @@ ${line}` : line;
     return { operation, readsArguments };
   }
 
-  /** The 400 of an operation that reads arguments, unless the JSDoc, `@Access` or a middleware documents one. */
-  private implyBadRequest(operation: IOpenApiOperation): void {
-    if (operation.responses['400']) return;
-    const badRequest = this.registerStandardResponse('400');
-    if (badRequest) operation.responses['400'] = { $ref: `#/components/responses/${badRequest}` };
+  /** A standard error answer, unless the JSDoc, `@Access` or a middleware documents that status. */
+  private implyResponse(operation: IOpenApiOperation, status: string): void {
+    if (operation.responses[status]) return;
+    const name = this.registerStandardResponse(status);
+    if (name) operation.responses[status] = { $ref: `#/components/responses/${name}` };
+  }
+
+  /**
+   * A route with `@ExportRequest()` also answers its 200 in every table type it exports, 406 when the client takes no
+   * type on offer and 400 when the rows pass the cap.
+   */
+  private addExportContent(operation: IOpenApiOperation, route: IRoute): void {
+    const exported = [...route.Parameters.values()].find((param) => param.Type === 'ExportRequestArg');
+    if (!exported) return;
+
+    const { types } = (exported.Options ?? {}) as IExportRequestOptions;
+    const offered = this.Renderers.map((renderer) => renderer.MediaType).filter((type) => types?.includes(type) ?? true);
+    if (offered.length === 0) return;
+
+    const ok = operation.responses['200'];
+    if (ok && !ok.$ref) {
+      ok.content ??= { 'application/json': {} };
+      for (const type of offered) ok.content[type] ??= { schema: opaqueBody(type) };
+    }
+    // Not the NotAcceptable component: this 406 is no problem document.
+    operation.responses['406'] ??= { description: 'The Accept header names no type this route answers' };
+    this.implyResponse(operation, '400');
   }
 
   /**
@@ -1208,6 +1240,19 @@ ${line}` : line;
       schema,
       ...(isArray && location === 'query' ? { style: 'form', explode: true } : {}),
     };
+  }
+
+  /** One parameter per property of a `@QueryField()` class with a `@Schema`: the client sends each as its own key. */
+  private queryKeysOf(param: IRouteParameter): IOpenApiParameter[] {
+    const { properties = {}, required } = this.schemaFromParam(param);
+    return Object.entries(properties).map(([name, schema]) => ({
+      name,
+      in: 'query',
+      description: schema.description,
+      required: required?.includes(name) === true,
+      schema,
+      ...(schema.type === 'array' ? { style: 'form', explode: true } : {}),
+    }));
   }
 
   /**

@@ -49,7 +49,7 @@ Without `--no-config` the `spec` glob in `.mocharc.json` is added and the whole 
   - the tables in `docs/fs/07-middlewares.md` and `13-wrapping-providers.md`.
 - **A new `FsAccess` kind** is a new `fs:<kind>` permission in `authz-fs`, and must be added to `KINDS` in
   `packages/audit-fs/src/rules.ts` and the enum in its `schema.ts`; otherwise audit skips it.
-- **Action names are read elsewhere:** `packages/authz-fs/src/middleware/index.ts` treats `rm`, `move`, `rename`, `list`
-  and `signedUrl` specially, and `audit-fs` puts the name into its events.
+- **Action names are read elsewhere:** `packages/authz-fs/src/middleware/index.ts` treats `rm`, `copy`, `move`,
+  `rename`, `zip`, `list` and `signedUrl` specially, and `audit-fs` puts the name into its events.
 - **The output of `normalizeFsPath` is stored**: as the ACL path and its hash (`packages/authz-fs/src/acl/shared.ts`)
   and in audit subject ids (`packages/audit-fs/src/rules.ts`). A different normal form orphans those rows.

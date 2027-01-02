@@ -134,6 +134,12 @@ describe('options schemas', () => {
       expect(refusal(() => checkOptions(Timed, { timeout: '1e999' })).violations).to.deep.equal([{ path: 'Timed.timeout', schema: 'Timed', message: 'must be a finite number' }]);
     });
 
+    it('reports a key refused with { not: {}, description } with the description', () => {
+      @OptionsSchema({ type: 'object', properties: { url: { not: {}, description: 'Removed in 4.0: set host.' } } })
+      class Moved {}
+      expect(refusal(() => checkOptions(Moved, { url: SECRET })).message).to.equal('Invalid configuration: Moved.url Removed in 4.0: set host. ( class Moved )');
+    });
+
     it('keeps functions, class instances and buffers by reference', () => {
       class Credentials {
         #key = SECRET;

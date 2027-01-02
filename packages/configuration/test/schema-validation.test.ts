@@ -65,6 +65,16 @@ const ESCAPED = {
   properties: { 'a/b': { type: 'integer', minimum: 5 }, 'c~d': { type: 'integer', minimum: 5 } },
 };
 
+const REMOVED_KEY = {
+  $id: 'test-removed-key',
+  $configurationModule: 'mailer',
+  type: 'object',
+  properties: {
+    password: { type: 'string', not: { pattern: '^vault://' }, description: 'Password of the SMTP account.' },
+    smtp: { type: 'object', properties: { 'auth/50%': { not: {}, description: 'Removed in 4.0: set mailer.password.' }, legacy: { not: {} } } },
+  },
+};
+
 const booted: IContainer[] = [];
 
 async function boot(values: Record<string, unknown>, ...schemas: object[]) {
@@ -164,6 +174,28 @@ describe('configuration schema validation', () => {
   it('decodes JSON Pointer escapes in the path', async () => {
     const violations = await violationsOf({ escaped: { 'a/b': 1, 'c~d': 1 } }, ESCAPED);
     expect(violations.map((v) => v.path)).to.have.members(['escaped.a/b', 'escaped.c~d']);
+  });
+
+  describe('a key refused with { not: {}, description }', () => {
+    it('is reported with the description, in the violations and in the message', async () => {
+      const error = await boot({ mailer: { smtp: { 'auth/50%': 'x' } } }, REMOVED_KEY).then(() => null, (e: unknown) => e as InvalidConfiguration);
+      expect(error?.violations).to.deep.equal([{ path: 'mailer.smtp.auth/50%', schema: 'test-removed-key', message: 'Removed in 4.0: set mailer.password.' }]);
+      expect(error?.message).to.equal('Invalid configuration: mailer.smtp.auth/50% Removed in 4.0: set mailer.password. ( schema test-removed-key )');
+    });
+
+    it('leaves the message of any other `not` as it is', async () => {
+      const violations = await violationsOf({ mailer: { password: 'vault://smtp', smtp: { legacy: 1 } } }, REMOVED_KEY);
+      expect(violations.map((v) => [v.path, v.message])).to.have.deep.members([
+        ['mailer.password', 'must NOT be valid'],
+        ['mailer.smtp.legacy', 'must NOT be valid'],
+      ]);
+    });
+
+    it('puts no value into the error', async () => {
+      const error = await boot({ mailer: { password: 'vault://hunter2', smtp: { 'auth/50%': 'hunter2' } } }, REMOVED_KEY).then(() => null, (e: unknown) => e as InvalidConfiguration);
+      expect(error?.violations).to.have.length(2);
+      expect(JSON.stringify({ ...error, message: error?.message })).to.not.include('hunter2');
+    });
   });
 
   it('reports the violations of every schema, not only the first failing one', async () => {

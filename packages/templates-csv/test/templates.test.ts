@@ -163,7 +163,19 @@ describe('templates-csv', () => {
 
     for (const start of ['=', '+', '-', '@', '\t', '\r', '\n', '\uFF1D', '\uFF0B', '\uFF0D', '\uFF20']) {
       it(`should prefix text that starts with ${JSON.stringify(start)}`, async () => {
-        expect(await cell({ escapeFormulas: true }, `${start}1`)).to.eq(`"'${start}1"`);
+        expect(await cell({ escapeFormulas: true }, `${start}A1`)).to.eq(`"'${start}A1"`);
+      });
+    }
+
+    for (const value of ['-1', '-120.50', '-9007199254740993']) {
+      it(`should leave the number ${value}, as a database driver returns it in text`, async () => {
+        expect(await cell({ escapeFormulas: true }, value)).to.eq(`"${value}"`);
+      });
+    }
+
+    for (const value of ['-1+1', '-1e5', '- 1', '-1\n', '-1.', '-.5', '-1.2.3', '--1', '+1', '\uFF0D1']) {
+      it(`should prefix ${JSON.stringify(value)}, which is no plain negative number`, async () => {
+        expect(await cell({ escapeFormulas: true }, value)).to.eq(`"'${value}"`);
       });
     }
 

@@ -1,6 +1,6 @@
 # CSV format options
 
-The `templates.csv` config section sets the CSV format for every render: delimiter, line ending, header row, BOM, default value, row transforms and cell formatters. `Csv` passes the section to json2csv as parser options; only `escapeFormulas` is its own.
+The `templates.csv` config section sets the CSV format for every render: delimiter, line ending, header row, BOM, default value, row transforms and cell formatters. `Csv` passes the section to json2csv as parser options; only `escapeFormulas` is its own. The streamed [tabular export](04-tabular-export.md) reads the same section, with the differences listed there.
 
 ## How it works
 
@@ -75,6 +75,7 @@ Excel runs a text cell that starts with `=`, `+`, `-` or `@` as a formula. With 
 - It covers string cells, header labels, and `object` and `symbol` cells. Your own `string` formatter gets the text with the prefix already added.
 - It does not cover the output of your own `header`, `object`, `symbol` or `number` formatter: escape there yourself.
 - Numbers are not touched: `-15` stays a number.
+- Text that is a plain negative number gets no prefix: `-`, digits, and optionally `.` and digits. A `DECIMAL` column often arrives as such text, eg. `-120.50`, and a spreadsheet can still sum it. `-1+1`, `-1e5` and `- 1` get the prefix.
 - Harmless text gets the prefix too, eg. `+48 123 456` or `-5 °C`, and a program other than a spreadsheet sees the `'`. Leave the option off for files that systems read.
 
 ## Services and extension points

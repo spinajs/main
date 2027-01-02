@@ -9,7 +9,7 @@ A principal that authenticated with a token (an API key, a personal access token
 3. On every check, its `gather` runs last. It acts when the principal or the actor authenticated with a token (`principal.authn.method === 'token'`; an unreadable `authn` counts as a token).
 4. The candidate roles are the token's `ceiling.roles`, or every defined role when the token has none. Roles matching `excludedRoles` go.
 5. `TokenRolePolicy.allowedRoles(owner, roles, profile)` picks from the rest; `profile` is the principal's `attributes.profile`. The answer is cut to the candidates, so a policy cannot widen.
-6. Only assignments of the allowed roles stay, and the principal's `ceiling.roles` becomes the allowed list, so implied roles and set memberships follow the same rule.
+6. Only assignments of the allowed roles and of deny roles stay, and the principal's `ceiling.roles` becomes the allowed list, so implied roles and set memberships follow the same rule.
 
 With no excluded roles and the default policy, the extension does nothing.
 

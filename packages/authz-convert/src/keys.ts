@@ -1,7 +1,7 @@
-import { getOwnPath, isStringArray } from '@spinajs/util';
+import { getOwnPath, isStrictPlainObject, isStringArray } from '@spinajs/util';
 import type { Findings } from './findings.js';
 import { RBAC_2X_ARRAYS, RBAC_2X_DEFAULTS } from './legacy.js';
-import { copy, firstNonData, isPlain, keyPath, setPath } from './values.js';
+import { copy, firstNonData, keyPath, setPath } from './values.js';
 import type { Plain } from './values.js';
 
 /** The three 3.0 roots one layer converts into, each holding its root key (`{ authz: … }`). */
@@ -42,7 +42,7 @@ class Writer {
   }
 
   private keepData(value: unknown, at: string): unknown {
-    if (isPlain(value)) {
+    if (isStrictPlainObject(value)) {
       const out: Plain = {};
       for (const [k, v] of Object.entries(value)) {
         const kept = this.keepData(v, keyPath(at, k));
@@ -99,7 +99,7 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
   const w = new Writer(f);
   const rbac = layer.rbac;
   if (rbac === undefined) return w.out;
-  if (!isPlain(rbac)) {
+  if (!isStrictPlainObject(rbac)) {
     f.refuse('rbac must be an object');
     return w.out;
   }
@@ -152,7 +152,7 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
         break;
 
       case 'roleSwitch': {
-        if (!isPlain(value)) {
+        if (!isStrictPlainObject(value)) {
           f.refuse(`${at} must be an object`);
           break;
         }
@@ -165,7 +165,7 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
       }
 
       case 'impersonation': {
-        if (!isPlain(value)) {
+        if (!isStrictPlainObject(value)) {
           f.refuse(`${at} must be an object`);
           break;
         }
@@ -198,7 +198,7 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
         break;
 
       case 'email': {
-        if (!isPlain(value) || value.changePassword === undefined) {
+        if (!isStrictPlainObject(value) || value.changePassword === undefined) {
           w.data(at, value, 'users.email');
           break;
         }
@@ -213,7 +213,7 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
       }
 
       case 'auth': {
-        if (!isPlain(value)) {
+        if (!isStrictPlainObject(value)) {
           f.refuse(`${at} must be an object`);
           break;
         }
@@ -252,7 +252,7 @@ export function convertKeys(layer: Plain, merged: Plain, f: Findings, common?: P
 
 /** D17: 3.0 has no create middleware, so its lists become findings; the other keys of rbac.actions are carried as found. */
 function convertActions(value: unknown, at: string, w: Writer, f: Findings): void {
-  if (!isPlain(value) || !isPlain(value.create)) {
+  if (!isStrictPlainObject(value) || !isStrictPlainObject(value.create)) {
     w.data(at, value, 'users.actions');
     return;
   }
@@ -275,7 +275,7 @@ function convertActions(value: unknown, at: string, w: Writer, f: Findings): voi
 }
 
 function convertAdmin(value: unknown, at: string, m: (path: string) => unknown, w: Writer, f: Findings): void {
-  if (!isPlain(value)) {
+  if (!isStrictPlainObject(value)) {
     f.refuse(`${at} must be an object`);
     return;
   }
@@ -283,7 +283,7 @@ function convertAdmin(value: unknown, at: string, m: (path: string) => unknown, 
   const guard = value.roleGuard;
   if (guard === undefined) return;
   const gat = `${at}.roleGuard`;
-  if (!isPlain(guard)) {
+  if (!isStrictPlainObject(guard)) {
     f.refuse(`${gat} must be an object`);
     return;
   }
@@ -344,15 +344,15 @@ function convertAdmin(value: unknown, at: string, m: (path: string) => unknown, 
 }
 
 function convertToken(value: unknown, at: string, w: Writer, f: Findings): void {
-  if (!isPlain(value)) {
+  if (!isStrictPlainObject(value)) {
     f.refuse(`${at} must be an object`);
     return;
   }
   unknownKeys(value, ['rolePolicy', 'excludedRoles', 'prefix', 'length', 'generation', 'headerName', 'lastUsedUpdateInterval'], at, f);
   if (value.rolePolicy !== undefined) {
     const rp = value.rolePolicy;
-    const service = isPlain(rp) ? rp.service : undefined;
-    if (!isPlain(rp) || typeof service !== 'string' || Object.keys(rp).some((k) => k !== 'service')) {
+    const service = isStrictPlainObject(rp) ? rp.service : undefined;
+    if (!isStrictPlainObject(rp) || typeof service !== 'string' || Object.keys(rp).some((k) => k !== 'service')) {
       f.manual('token-role-policy', `${at}.rolePolicy is not { service }; set authz.token.rolePolicy by hand.`, `${at}.rolePolicy`);
     } else {
       w.set('authz.token.rolePolicy', { service });
@@ -389,7 +389,7 @@ function convertToken(value: unknown, at: string, w: Writer, f: Findings): void 
 }
 
 function convertPassword(value: unknown, at: string, w: Writer, f: Findings, withPackage: (path: string, values: string[]) => string[]): void {
-  if (!isPlain(value)) {
+  if (!isStrictPlainObject(value)) {
     f.refuse(`${at} must be an object`);
     return;
   }
@@ -403,14 +403,14 @@ function convertPassword(value: unknown, at: string, w: Writer, f: Findings, wit
   }
   if (value.generator !== undefined) {
     w.data(`${at}.generator`, value.generator, 'authn.local.generator');
-    const chars = isPlain(value.generator) ? value.generator.characters : undefined;
+    const chars = isStrictPlainObject(value.generator) ? value.generator.characters : undefined;
     if (isStringArray(chars)) w.set('authn.local.generator.characters', withPackage('password.generator.characters', chars));
   }
 
   const validation = value.validation;
   if (validation !== undefined) {
     const vat = `${at}.validation`;
-    if (!isPlain(validation)) f.refuse(`${vat} must be an object`);
+    if (!isStrictPlainObject(validation)) f.refuse(`${vat} must be an object`);
     else {
       unknownKeys(validation, ['service', 'rule', 'description'], vat, f);
       if (validation.service !== undefined && validation.service !== VALIDATION_SERVICE) {
@@ -427,7 +427,7 @@ function convertPassword(value: unknown, at: string, w: Writer, f: Findings, wit
   const expiration = value.expiration;
   if (expiration !== undefined) {
     const eat = `${at}.expiration`;
-    if (!isPlain(expiration)) f.refuse(`${eat} must be an object`);
+    if (!isStrictPlainObject(expiration)) f.refuse(`${eat} must be an object`);
     else {
       unknownKeys(expiration, ['enabled', 'passwordExpirationTime'], eat, f);
       if (expiration.enabled !== undefined) {
@@ -450,7 +450,7 @@ function convertPassword(value: unknown, at: string, w: Writer, f: Findings, wit
   }
   if (value.invite !== undefined) {
     const iat = `${at}.invite`;
-    if (!isPlain(value.invite)) f.refuse(`${iat} must be an object`);
+    if (!isStrictPlainObject(value.invite)) f.refuse(`${iat} must be an object`);
     else {
       unknownKeys(value.invite, ['waitTime'], iat, f);
       if (value.invite.waitTime !== undefined) {
@@ -485,7 +485,7 @@ function convertPassword(value: unknown, at: string, w: Writer, f: Findings, wit
 }
 
 function convertMfa(value: unknown, at: string, m: (path: string) => unknown, w: Writer, f: Findings): void {
-  if (!isPlain(value)) {
+  if (!isStrictPlainObject(value)) {
     f.refuse(`${at} must be an object`);
     return;
   }

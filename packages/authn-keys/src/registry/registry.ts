@@ -3,16 +3,15 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
-// Registers the default CredentialChangeBus.
-import '@spinajs/authn/bus';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, CredentialChangeBus, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnThrottle, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
+import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
@@ -82,8 +81,8 @@ export interface DefaultKeyRegistryDeps {
   readonly options?: KeysOptions;
   /** Otherwise `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix`; default 64. */
   readonly ipv6Prefix?: number;
-  /** Told about revoked keys, and evicts the key cache; otherwise the registered CredentialChangeBus. */
-  readonly bus?: CredentialChangeBus;
+  /** Told about revoked keys, and evicts the key cache; otherwise the injected MessageBus. */
+  readonly bus?: MessageBus;
   /** Otherwise the registered Hooks; built with `new` and without it, no action hooks run. */
   readonly hooks?: Hooks;
 }
@@ -115,8 +114,8 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
 
-  @Autoinject(CredentialChangeBus, { optional: true })
-  protected Bus: CredentialChangeBus | undefined;
+  @Autoinject(MessageBus)
+  protected Bus: MessageBus | undefined;
 
   @Logger('authn-keys')
   protected Log: Log;
@@ -144,7 +143,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return this.cached.store;
   }
 
-  protected get bus(): CredentialChangeBus | undefined {
+  protected get bus(): MessageBus | undefined {
     return this.Deps?.bus ?? this.Bus;
   }
 
@@ -164,7 +163,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
     // Built with `new` and without deps.hooks, nothing injects Hooks.
     const hooks = this.Deps?.hooks ?? this.Hooks;
-    return hooks ? runHookedAction(hooks, action, input, impl, opts) : impl(input);
+    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
   }
 
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
@@ -246,9 +245,8 @@ export class DefaultKeyRegistry extends KeyRegistry {
       await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, reason: 'duplicate' });
       return { ok: false, code: 'duplicate' };
     }
-    const stored = (await this.store.get(kid)) ?? key;
-    await this.publish(ctx, { type: 'key.register', outcome: 'success', identity: owner, ...(createdBy ? { actor: createdBy } : {}), data: { kid, thumbprint: stored.thumbprint, alg: stored.alg } });
-    return { ok: true, key: stored };
+    await this.publish(ctx, { type: 'key.register', outcome: 'success', identity: owner, ...(createdBy ? { actor: createdBy } : {}), data: { kid, thumbprint: key.thumbprint, alg: key.alg } });
+    return { ok: true, key };
   }
 
   async list(owner: IdentityRef): Promise<readonly KeyRecord[]> {
@@ -283,13 +281,13 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return true;
   }
 
-  /** Tells the other caches once the revoke is committed; a revoke that rolls back tells nobody. */
+  /** Tells the other caches once the revoke is committed; a revoke that rolls back tells nobody. The store evicted its own. */
   protected changed(kid: string): Promise<void> {
     return this.store.afterCommit(async () => {
       try {
-        await this.bus?.publish({ kind: 'key', id: kid });
+        await this.bus?.publish([credentialTag('key', kid)]);
       } catch (err) {
-        this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}');
+        this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}; the other processes drop it when their cache TTL ends');
       }
     });
   }

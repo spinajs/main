@@ -122,6 +122,8 @@ export interface ISocketHandshake {
   readonly query: Readonly<Record<string, unknown>>;
   readonly secure: boolean;
   readonly issuedAt: number;
+  /** When `AuthnCredentialSource` had the credential accepted; never client input, and unset again on a recovered connection. */
+  acceptedAt?: Date;
 }
 
 /** How a `SocketPrincipalSource` judged a live connection's principal. */

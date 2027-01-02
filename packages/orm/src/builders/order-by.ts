@@ -100,7 +100,7 @@ export class OrderByBuilder implements IOrderByBuilder {
       // compiles - appended instead, it would come after any fallback ordered here meanwhile.
       const slot = Symbol(column);
       (this as any as SelectQueryBuilder).populate(relation, function (this: SelectQueryBuilder) {
-        this.order({ column: rest, order, fills: slot } as Partial<ISort>);
+        this.order({ column: rest, order, wrapper: sort.wrapper, fills: slot } as Partial<ISort>);
       });
       this._sorts.push({ column: '', order, awaits: slot, fills: (sort as IRelationSort).fills } as IRelationSort);
 

@@ -58,7 +58,7 @@ sequenceDiagram
 | 200 | Target principal summary plus extensions (kind `impersonation`), `Set-Cookie` with the impersonation session; `{ "Active": false }` with a cleared cookie when the new session yields no principal |
 | 400 | `invalid_target`, `invalid_field` |
 | 401 | login failure body (wrong or throttled password) |
-| 403 | `impersonation_refused`, `session_required`, `impersonating`, `fresh_auth_required`, `mfa_required` |
+| 403 | `impersonation_refused`, `session_required`, `impersonating`, `fresh_auth_required`, `fresh_mfa_required`, `mfa_required` |
 | 404 | `not_found`: no `ImpersonationGuard` |
 
 ### `DELETE /auth/impersonate`

@@ -29,6 +29,7 @@ The `Configuration` contract:
 | `resolve()` | From `AsyncService`; build the tree here, before readers use it. |
 | `RunApp`, `AppBaseDir` | App name and apps directory; empty strings when not used. |
 | `NamedEnv` | Optional. The environment name something named; leave it `undefined` when you run on a default. |
+| `isSetByFile(path)` | Already implemented for a configuration without [config files](01-configuration-service.md#values-a-config-file-sets): `false`. |
 | `isBranched(path)`, `activeBranches()`, `setBranch(branch, path, value)` | Already implemented for a configuration without [branches](11-configuration-branches.md): `false`, an empty list, and `false` for "not set". Override them only when yours keeps branches. |
 
 What each choice keeps:

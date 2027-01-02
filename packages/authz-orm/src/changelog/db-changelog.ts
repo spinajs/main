@@ -1,10 +1,11 @@
-import { AuthzConfigError, CHANGE_KINDS, ChangeLog, ambientTraceId, currentPrincipal, principalKey, thrownError } from '@spinajs/authz';
+import { AuthzConfigError, CHANGE_KINDS, ChangeLog, ambientTraceId, currentPrincipal, principalKey } from '@spinajs/authz';
 import type { ChangeEntry, ChangeKind, ChangeOp, ChangeQuery, ChangeRecord, ResourceType } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 import type { ISelectQueryBuilder, OrmDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
-import { ormLog } from '../host.js';
 import { recordDriver, selectFrom } from '../records.js';
 import { classesOf, entryOf, registeredTypes } from '../registry.js';
 import { LostRecord, columnFingerprint, coverageStart, horizonType, recordCoverage } from './horizon.js';
@@ -99,9 +100,10 @@ function limitOf(q: ChangeQuery | undefined): number {
 @Singleton()
 @Injectable(ChangeLog)
 export class DbChangeLog extends ChangeLog {
+  @Logger('authz-orm')
+  protected Log: Log;
+
   private readonly tracked = new Set<ChangeKind>();
-  private coverageWarned = false;
-  private lostWarned = false;
   private markersExist = false;
   private readonly marks = new WeakMap<object, Map<string, Mark>>();
 
@@ -206,8 +208,7 @@ export class DbChangeLog extends ChangeLog {
 
   private async mark(kind: ChangeKind, type: string, reason: string | undefined): Promise<void> {
     if (!this.markersExist && (await tableMissing(LostRecord, LOST_TABLE))) {
-      if (!this.lostWarned) ormLog().warn({ kind, resourceType: type || '*', reason: reason ?? 'unknown' }, 'authz-orm: authz_change_log_lost does not exist, so a ${kind} write that escaped the changelog leaves no marker; run the authz migrations');
-      this.lostWarned = true;
+      this.Log.warnOnce('lost-table', { kind, resourceType: type || '*', reason: reason ?? 'unknown' }, 'authz-orm: authz_change_log_lost does not exist, so a ${kind} write that escaped the changelog leaves no marker; run the authz migrations');
       return;
     }
     this.markersExist = true;
@@ -227,9 +228,7 @@ export class DbChangeLog extends ChangeLog {
       const optedOut = types.filter((t) => classesOf(t).some((m) => entryOf(m)?.changelog === false));
       await recordCoverage([...this.tracked], columns, optedOut, now);
     } catch (e) {
-      if (this.coverageWarned) return;
-      this.coverageWarned = true;
-      ormLog().warn({ error: thrownError(e) }, 'authz-orm: authz_change_log_horizon could not be written, so replays cannot tell since when the changelog is complete; run the authz migrations');
+      this.Log.warnOnce('horizon-table', { error: toError(e) }, 'authz-orm: authz_change_log_horizon could not be written, so replays cannot tell since when the changelog is complete; run the authz migrations');
     }
   }
 

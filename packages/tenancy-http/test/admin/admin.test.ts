@@ -1,7 +1,7 @@
 import 'mocha';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import { accessDescriptorOf, extractorType } from '@spinajs/authz-http';
+import { accessDescriptorOf } from '@spinajs/authz-http';
 import { DI } from '@spinajs/di';
 import { Conflict } from '@spinajs/http';
 import { InvalidArgument, ResourceNotFound } from '@spinajs/exceptions';
@@ -101,7 +101,7 @@ describe('the tenant admin routes', function () {
     const access = accessDescriptorOf(TenantsAdmin)?.Access;
     // `at` is the type of the resource the check runs on. No route may leave it out: a check without a resource is
     // type-level and passes for a role held at any one tenant.
-    const rule = (method: string) => ({ permissions: access?.get(method)?.permissions, at: extractorType(access?.get(method)?.options.resource) });
+    const rule = (method: string) => ({ permissions: access?.get(method)?.permissions, at: access?.get(method)?.options.resource?.info?.type });
     const methods = ['list', 'get', 'create', 'suspend', 'resume', 'migrate', 'export', 'remove', 'setDomains', 'setSetting', 'unsetSetting', 'addMember', 'removeMember'];
     expect([...(access?.keys() ?? [])]).to.have.members(methods);
     for (const method of methods) {

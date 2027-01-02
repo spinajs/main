@@ -146,4 +146,9 @@ type doc
     delete marked.types.doc.relations.banned.companionsHold;
     expect(irToRebacConfig(marked).namespaces.doc.permissions).to.have.property('open');
   });
+
+  it('names a relation with setsWithin, which ReBAC does not check', () => {
+    const ir = readOpenFga('model\n  schema 1.1\ntype doc\n  relations\n    define viewer: [org#member] # spina:tuples {"setsWithin":["org"],"store":"t"}\n');
+    expect(irToRebacConfig(ir).problems).to.deep.equal(['doc#viewer: ReBAC does not limit the objects that hold a subject set (setsWithin)']);
+  });
 });

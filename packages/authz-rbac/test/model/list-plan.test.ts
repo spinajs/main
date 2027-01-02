@@ -21,7 +21,7 @@ const alice = userPrincipal('alice');
 const ALICE = ['user:*', 'user:alice'];
 
 const role = (name: string, grants: readonly (string | GrantDef)[] = [], extra: Partial<RoleDef> = {}): RoleDef => ({ name, extends: [], assignable: true, source: 'test', ...extra, grants: grants.map((g) => (typeof g === 'string' ? { permission: g } : g)) });
-const ROLES = [role('viewer', ['doc:read']), role('editor', ['doc:read']), role('pm', [{ permission: 'doc:read', grantedAt: ['project'] }]), role('billing', [{ permission: 'doc:read', requiresTag: 'paid' }]), role('member', [{ permission: 'doc:read', relation: 'owner' }]), role('worker', [{ permission: 'doc:read', relation: 'assignee' }]), role('lead', [], { implies: [{ role: 'viewer', at: 'descendants' }] }), role('org.member', [], { subjectSet: true }), { ...role('blocked', ['doc:read']), deny: true }];
+const ROLES = [role('viewer', ['doc:read']), role('editor', ['doc:read']), role('pm', [{ permission: 'doc:read', grantedAt: ['project'] }]), role('billing', [{ permission: 'doc:read', requiresTag: 'paid' }]), role('member', [{ permission: 'doc:read', relation: 'owner' }]), role('worker', [{ permission: 'doc:read', relation: 'assignee' }]), role('lead', [], { implies: [{ role: 'viewer', at: 'descendants' }] }), role('org.member', [], { subjectSet: true }), { ...role('blocked', ['doc:read']), deny: true }, role('orgonly', ['doc:read'], { scopeTypes: ['org'] }), role('projects', [{ permission: 'doc:read', on: [{ type: 'project' }] }])];
 const row = (id: string, roleName: string, scope: ResourceRef = GLOBAL, extra: Partial<Assignment> = {}, subject: AssignmentSubject = { type: 'user', id: 'alice' }): Assignment => ({ id, subject, role: roleName, scope, source: 'test', ...extra });
 
 class Closure extends MembershipStore {
@@ -159,6 +159,43 @@ describe('authz-rbac listPlan (design §6.2)', () => {
     expect(await plan(rows)).to.deep.equal({ kind: 'terms', permit: [assignmentTerm([{ role: 'viewer' }], { subjects: ['org:o1#org.member', ...ALICE] })], deny: [] });
     const nested = [row('n', 'viewer', P1, {}, { set: { role: 'org.member', scope: { type: 'org', id: 'o2' } } })];
     expect(await plan(nested, { membership: new Closure({ 'user:alice': ['org:o2#org.member'] }) })).to.deep.equal({ kind: 'terms', permit: [assignmentTerm([{ role: 'viewer' }], { subjects: ['org:o2#org.member', ...ALICE] })], deny: [] });
+  });
+
+  describe('sets under a ceiling', () => {
+    const SET: AssignmentSubject = { set: { role: 'org.member', scope: O1 } };
+    const capped = withCeiling(alice, { roles: ['viewer'] });
+    const own = row('v', 'viewer', P2);
+    const viewers = assignmentTerm([{ role: 'viewer' }]);
+    const reached: [string, Assignment[], MembershipStore?][] = [
+      ['a direct set', [row('m', 'org.member', O1)]],
+      ['a nested set', [], new Closure({ 'user:alice': ['org:o1#org.member'] })],
+    ];
+    for (const [name, rows, membership] of reached) {
+      it(`${name} is no holder of a permit`, async () => {
+        expect(await plan([own, ...rows, row('s', 'viewer', P1, {}, SET)], { principal: capped, membership })).to.deep.equal({ kind: 'terms', permit: [viewers], deny: [] });
+      });
+
+      it(`a deny held by ${name} stays`, async () => {
+        const deny = assignmentTerm([{ role: 'blocked' }], { subjects: ['org:o1#org.member', ...ALICE], global: true, deny: true });
+        expect(await plan([own, ...rows, row('b', 'blocked', P1, {}, SET)], { principal: capped, membership })).to.deep.equal({ kind: 'terms', permit: [viewers], deny: [deny] });
+      });
+    }
+  });
+
+  it('a deny at the bare type denies the whole list', async () => {
+    expect((await plan([row('v', 'viewer'), row('b', 'blocked', { type: 'doc' })])).kind).to.equal('deny-all');
+  });
+
+  it("a role's scopeTypes are on its entry", async () => {
+    expect(await plan([row('o', 'orgonly', O1)])).to.deep.equal({ kind: 'terms', permit: [assignmentTerm([{ role: 'orgonly', scopeTypes: ['org'] }])], deny: [] });
+  });
+
+  it('grantedAt leaves a $global assignment out', async () => {
+    expect(await plan([row('p', 'pm')])).to.deep.equal({ kind: 'abstain' });
+  });
+
+  it('an on pattern of another type gives nothing', async () => {
+    expect(await plan([row('p', 'projects')])).to.deep.equal({ kind: 'abstain' });
   });
 
   it('many sets stay explicit subjects: there is no subject limit any more', async () => {

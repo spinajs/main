@@ -1,8 +1,9 @@
 import { ROLE_NAME_MAX_LENGTH, ROLE_NAME_PATTERN, isFieldGlob, isPermission, normalizeFieldGlobs } from '@spinajs/authz';
+import { isStrictPlainObject } from '@spinajs/util';
 
 import type { Findings } from './findings.js';
 import { RBAC_2X_PACKAGE_EXTENDS, RBAC_2X_PACKAGE_GRANTS } from './legacy.js';
-import { isPlain, keyPath, sameList } from './values.js';
+import { keyPath, sameList } from './values.js';
 import type { Plain } from './values.js';
 
 export const VERBS = ['create', 'read', 'update', 'delete'] as const;
@@ -212,10 +213,10 @@ function toGrant(permission: string, verb: Verb, g: VerbGrant): Grant {
   return out.relation === undefined && out.fields === undefined ? permission : out;
 }
 
-/** Reports the package roles 2.x joined into the `$extend` of `role`. */
-function packageExtends(role: string, where: string, f: Findings): void {
+/** Reports the package roles 2.x joined into the `$extend` of `role`, unless the app wrote them itself. */
+function packageExtends(role: string, written: readonly string[], where: string, f: Findings): void {
   const pkg = RBAC_2X_PACKAGE_EXTENDS[role];
-  if (!pkg) return;
+  if (!pkg || pkg.every((r) => written.includes(r))) return;
   const joined = `2.x joined this $extend with the package's ${JSON.stringify(pkg)}; only the app's part was written`;
   if (PACKAGE_ROLES_3.has(role)) f.info('package-extends', `${joined}, and the 3.0 packages define their own '${role}'.`, where);
   else f.warn('package-extends', `${joined}. No 3.0 package defines a '${role}' role, so it no longer extends ${JSON.stringify(pkg)}: add them to its extends if its holders need them.`, where);
@@ -263,14 +264,14 @@ export function convertGrants(rbac: Plain, opts: GrantsOptions, f: Findings, ctx
   };
 
   const grants = rbac.grants;
-  if (grants !== undefined && !isPlain(grants)) f.refuse('rbac.grants must be an object of roles');
-  for (const [role, def] of Object.entries(isPlain(grants) ? grants : {})) {
+  if (grants !== undefined && !isStrictPlainObject(grants)) f.refuse('rbac.grants must be an object of roles');
+  for (const [role, def] of Object.entries(isStrictPlainObject(grants) ? grants : {})) {
     const at = keyPath('rbac.grants', role);
     if (role.trim() === '' || ['*', '!', '$', '$extend'].includes(role)) {
       f.refuse(`${at}: '${role}' is not a valid role name`);
       continue;
     }
-    if (!isPlain(def)) {
+    if (!isStrictPlainObject(def)) {
       f.refuse(`${at} must be an object`);
       continue;
     }
@@ -283,12 +284,12 @@ export function convertGrants(rbac: Plain, opts: GrantsOptions, f: Findings, ctx
         else if (actions.length > 0) {
           out.extends = [...new Set(actions as string[])];
           for (const r of out.extends) checkName(r, keyPath(at, '$extend'));
-          packageExtends(role, keyPath(at, '$extend'), f);
+          packageExtends(role, out.extends, keyPath(at, '$extend'), f);
         }
         continue;
       }
       const rat = keyPath(at, resource);
-      if (!isPlain(actions)) {
+      if (!isStrictPlainObject(actions)) {
         f.refuse(`${rat} must be an object of actions`);
         continue;
       }
@@ -337,7 +338,7 @@ export function convertGrants(rbac: Plain, opts: GrantsOptions, f: Findings, ctx
     else {
       declared.forEach((entry, i) => {
         const at = `rbac.roles[${i}]`;
-        if (!isPlain(entry) || typeof entry.Name !== 'string' || entry.Name.trim() === '') {
+        if (!isStrictPlainObject(entry) || typeof entry.Name !== 'string' || entry.Name.trim() === '') {
           f.refuse(`${at} must be an object with a non-empty Name`);
           return;
         }

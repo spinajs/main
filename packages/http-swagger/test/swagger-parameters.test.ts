@@ -1,8 +1,18 @@
 import 'mocha';
 import { expect } from 'chai';
 import { IRoute, IRouteParameter, ParameterType, RouteType } from '@spinajs/http';
+import { Schema } from '@spinajs/validation';
 import { OpenApiBuilder } from '../src/openapi-builder.js';
 import { IMethodDocumentation, ISwaggerConfig } from '../src/interfaces.js';
+
+@Schema({
+  type: 'object',
+  properties: { limit: { type: 'integer', minimum: 1, description: 'page size' }, tags: { type: 'array', items: { type: 'string' } } },
+  required: ['limit'],
+})
+class ListQuery {}
+
+class PlainQuery {}
 
 describe('Swagger parameters, bodies and paths', function () {
   function param(Index: number, Type: string, Name: string, Options?: unknown): IRouteParameter {
@@ -50,6 +60,24 @@ describe('Swagger parameters, bodies and paths', function () {
     expect(tenant.schema).to.deep.include({ type: 'string', maxLength: 32, pattern: '^[a-z0-9-]{1,32}$' });
     expect(trace.schema).to.not.have.any.keys('maxLength', 'pattern');
     expect(region.schema, 'a flag the OpenAPI pattern cannot carry: left out rather than documented stricter').to.not.have.property('pattern');
+  });
+
+  it('documents a @QueryField() class with a @Schema as one query parameter per property', () => {
+    const query = { ...param(0, ParameterType.QueryField, 'query'), RuntimeType: ListQuery } as IRouteParameter;
+    const spec = build({ params: [query], doc: { params: { query: { name: 'query', type: 'ListQuery' } } } });
+    const { parameters } = (operation(spec) as { get: { parameters: object[] } }).get;
+
+    expect(parameters).to.deep.equal([
+      { name: 'limit', in: 'query', description: 'page size', required: true, schema: { type: 'integer', minimum: 1, description: 'page size' } },
+      { name: 'tags', in: 'query', description: undefined, required: false, schema: { type: 'array', items: { type: 'string' } }, style: 'form', explode: true },
+    ]);
+  });
+
+  it('documents a @QueryField() class without a @Schema as one parameter', () => {
+    const spec = build({ params: [{ ...param(0, ParameterType.QueryField, 'query'), RuntimeType: PlainQuery } as IRouteParameter] });
+    const { parameters } = (operation(spec) as { get: { parameters: { name: string }[] } }).get;
+
+    expect(parameters.map((p) => p.name)).to.deep.equal(['query']);
   });
 
   it('documents @UserAgent() and @Referer() as header parameters', () => {

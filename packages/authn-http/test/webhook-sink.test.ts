@@ -9,7 +9,8 @@ import { AuthnEventListener, AuthnListenerFailed } from '@spinajs/authn/contract
 import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemorySessionIssuer, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
-import { WEBHOOK_SIGNATURE_HEADER, WebhookAuthnEventListener, signWebhook } from '../src/index.js';
+import { WebhookAuthnEventListener } from '../src/index.js';
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
 import type { AuthnWebhookTarget } from '../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -73,7 +74,7 @@ function sinkFor(targets: readonly AuthnWebhookTarget[]) {
   return { sink, warn };
 }
 
-const target = (url: string, over: Partial<AuthnWebhookTarget> = {}): AuthnWebhookTarget => ({ url, secret: { secret: SECRET }, ...over });
+const target = (url: string, over: Partial<AuthnWebhookTarget> = {}): AuthnWebhookTarget => ({ url, secret: { secret: SECRET }, timeoutMs: 2000, ...over });
 
 const logged = (warn: sinon.SinonSpy): string => JSON.stringify(warn.args);
 
@@ -268,11 +269,12 @@ describe('WebhookAuthnEventListener', function () {
       const url = rx.url;
       await rx.close();
       open.splice(open.indexOf(rx), 1);
-      const { sink, warn } = sinkFor([target(url)]);
+      const { sink, warn } = sinkFor([target(`${url}?token=url-token-value`)]);
 
       await sink.on(event());
 
       expect(warn.callCount).to.equal(1);
+      expect(warn.args[0][0]).to.deep.equal({ target: new URL(url).origin, eventType: 'login', errorClass: 'TypeError' });
     });
 
     it('does not follow a redirect and counts it as a failure', async () => {

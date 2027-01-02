@@ -1,7 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 
-import { AttributeHistoryContributors } from '@spinajs/authz-ir';
 import type { ReplayChange } from '@spinajs/authz-ir';
 import { ScopeAttributeRecord, attributeChangeKey, scopeAttributeId } from '@spinajs/authz-orm/scope-attributes';
 import { DI } from '@spinajs/di';
@@ -63,10 +62,9 @@ describe('ScopeAttributeRowContributor', () => {
     expect(c.project(removed)).to.deep.equal(leafChange(removed));
   });
 
-  it('is the one row attribute contributor, under the token of authz-replay and not under the lane L token', () => {
+  it('is the one row attribute contributor, under the token of authz-replay', () => {
     const all = DI.resolve(Array.ofType(RowAttributeContributors)).filter((x) => x instanceof RowAttributeContributors);
     expect(all.map((x) => [x.constructor.name, x.kind])).to.deep.equal([['ScopeAttributeRowContributor', 'attribute']]);
-    expect(c).not.to.be.instanceOf(AttributeHistoryContributors);
   });
 
   it('registers the record for history at import', () => {

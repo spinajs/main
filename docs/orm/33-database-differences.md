@@ -15,6 +15,8 @@ Read it when you support more than one database, or when your tests run on SQLit
 | `where('Name', 'like', 'é%')` finds `Émile` | no | no | no | yes | yes |
 | `where('Name', 'like', 'E%')` finds `Émile` | no | no | no | yes | no |
 | `whereStartsWith('Name', 'a')` finds `Ann` | no | no | no | yes | yes |
+| `where(Wrapper.Lower('Name'), 'like', LikeLiteral.contains('ann'))` finds `Ann` | yes | yes | yes | yes | yes |
+| `where(Wrapper.Lower('Name'), 'like', LikeLiteral.contains('émile'))` finds `Émile` | yes | yes | no | yes | yes |
 | `orderBy('Name')` | `Ann, bob, Cid` | `Ann, Cid, bob` | `Ann, Cid, bob` | `Ann, bob, Cid` | `Ann, bob, Cid` |
 
 For text, MySQL, SQL Server and the sort order of PostgreSQL follow the collation of the column. The table shows the usual defaults: `utf8mb4_0900_ai_ci` on MySQL 8.4, `SQL_Latin1_General_CP1_CI_AS` on SQL Server 2022, `en_US.utf8` in the `postgres` Docker image. A column or database with another collation answers by its own rules.
@@ -77,7 +79,17 @@ When you cannot change the column, `whereExactly('Name', value)` compares byte f
 
 ## Search text regardless of case and accents
 
-Do not rely on a collation that ignores case: PostgreSQL has none by default, and SQLite ignores only the case of `a` to `z`. Store a second, folded copy of the text and search that one with a folded term:
+Do not rely on a collation that ignores case: PostgreSQL has none by default, and SQLite ignores only the case of `a` to `z`.
+
+When only the case may differ, lower-case both sides:
+
+```ts
+Customer.where(Wrapper.Lower('Name'), 'like', LikeLiteral.contains(term.toLowerCase()));
+```
+
+This finds `Ann` for `ann` on every driver. It does not ignore accents, and on SQLite `É` stays different from `é`, because its `LOWER()` changes only `A` to `Z`.
+
+To ignore accents too, store a second, folded copy of the text and search that one with a folded term:
 
 ```ts sample
 import { BeforeInsert, BeforeUpdate, Connection, LikeLiteral, Model, ModelBase, Primary } from '@spinajs/orm';

@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import 'mocha';
-import { DecisionReplay, ReplayBusy, ReplayInTransaction } from '@spinajs/authz';
+import { DecisionReplay, DecisionReplayBusy, ReplayInTransaction } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport } from '@spinajs/authz';
 import { DI } from '@spinajs/di';
 import { OrmMigrationGuard } from '@spinajs/orm';
@@ -151,18 +151,18 @@ describe('authz:replay', () => {
 
   it('waits while the replays of the process are busy, and says so once on stderr', async () => {
     replay.answers.push(
-      async () => Promise.reject(new ReplayBusy(2)),
-      async () => Promise.reject(new ReplayBusy(2)),
+      async () => Promise.reject(new DecisionReplayBusy(2)),
+      async () => Promise.reject(new DecisionReplayBusy(2)),
     );
     await run();
     expect(replay.options).to.have.length(3);
-    expect(out.slice(0, 2)).to.deep.equal([`WARN ${new ReplayBusy(2).message}; asking again every 1 ms`, 'faithful (evidence: outcome)']);
+    expect(out.slice(0, 2)).to.deep.equal([`WARN ${new DecisionReplayBusy(2).message}; asking again every 1 ms`, 'faithful (evidence: outcome)']);
     expect(process.exitCode).to.equal(undefined);
   });
 
   // A replayer abandoned at its timeout keeps its slot until it settles, which one that ignores its signal never does.
   it('fails when the replays stay busy past the wait, naming why', async () => {
-    replay.answers = Array.from({ length: 10_000 }, () => async () => Promise.reject(new ReplayBusy(1)));
+    replay.answers = Array.from({ length: 10_000 }, () => async () => Promise.reject(new DecisionReplayBusy(1)));
     await run({}, ID, 20);
     expect(failed('still busy after 20 ms: a replayer of the process that ignores its signal keeps its slot')).to.equal(true);
     expect(out.filter((l) => l.startsWith('WARN'))).to.have.length(1);

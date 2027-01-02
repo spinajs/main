@@ -33,6 +33,16 @@ class MillisGrant extends ModelBase<MillisGrant> {
   public ExpiresAt: DateTime | null;
 }
 
+@Connection('sqlite')
+@Model('dt_invalid_grant')
+class StrictGrant extends ModelBase<StrictGrant> {
+  @Primary()
+  public Id: number;
+
+  @DateTimeColumn({ nullable: true, unreadable: 'invalid' })
+  public ExpiresAt: DateTime | null;
+}
+
 const NOT_AN_INSTANT: Array<[string, () => unknown]> = [
   ['DateTime.invalid', () => DateTime.invalid('test')],
   ['DateTime.fromMillis(NaN)', () => DateTime.fromMillis(NaN)],
@@ -139,6 +149,34 @@ describe('sqlite @DateTime refuses a present value that is not a valid instant',
       }
     });
   }
+
+  describe("a stored value that is no valid datetime, under unreadable: 'invalid'", () => {
+    beforeEach(async () => {
+      await driver().executeOnDb("INSERT INTO dt_invalid_grant (Id, ExpiresAt) VALUES (2, 'not a date'), (3, NULL)", [], QueryContext.Insert);
+    });
+
+    it('reads as an invalid DateTime, and as null without the option', async () => {
+      const strict = await StrictGrant.query().orderBy('Id');
+
+      expect(strict[0].ExpiresAt!.toMillis()).to.eq(Date.parse(LIVE));
+      expect(strict[1].ExpiresAt!.isValid).to.eq(false);
+      expect(strict[2].ExpiresAt).to.eq(null);
+      expect((await Grant.where('Id', 2).first()).ExpiresAt).to.eq(null);
+    });
+
+    it('is no change of the model, and is refused in a statement and in toJSON()', async () => {
+      const grant = await StrictGrant.where('Id', 2).first();
+
+      expect(grant.changeSet()).to.deep.eq([]);
+      expect(() => grant.toJSON()).to.throw(InvalidArgument, /^column ExpiresAt: /);
+      expect(await rejection(() => StrictGrant.update({ ExpiresAt: grant.ExpiresAt }).where('Id', 1))).to.be.instanceOf(InvalidArgument);
+    });
+
+    it('an unreadable value given to the constructor is refused on write instead of stored as NULL', async () => {
+      expect(await rejection(new StrictGrant({ Id: 4, ExpiresAt: 'not a date' as never }).insert())).to.be.instanceOf(InvalidArgument);
+      expect((await rows('dt_invalid_grant')).map((r) => r.Id)).to.deep.eq([1, 2, 3]);
+    });
+  });
 
   describe('what stays as it is', () => {
     it('null writes NULL on insert and on update', async () => {

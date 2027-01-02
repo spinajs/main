@@ -20,7 +20,7 @@ Shipped sources:
 `ServicePrincipalSource.authenticate(req)`, per configured service:
 
 1. Reads the request header the entry names (header names are compared lower-case).
-2. Skips an absent or empty header, and one longer than 1024 characters (`serviceTokenField`).
+2. Skips an absent header, one sent on more than one line, and one longer than 1024 characters (`serviceTokenField`).
 3. Compares the whole header value with every token of the entry: SHA-256 digests, compared with `timingSafeEqual`. Every token is compared, matched or not.
 4. A match returns the service principal. A wrong token yields nothing, so the request falls through to the authn principal: the header may be one other credentials share.
 
@@ -29,9 +29,9 @@ Shipped sources:
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authz.http.services` | `ServiceEntry[]` | `[]` | list of entries below | Header-token service principals. |
-| `authz.http.services[].name` | `string` | required | non-empty | The principal id: the service is `service:<name>`. An entry without a name never authenticates. |
+| `authz.http.services[].name` | `string` | required | non-empty | The principal id: the service is `service:<name>`. An entry without a name stops the boot. |
 | `authz.http.services[].header` | `string` | required | non-empty header name | The header that carries the token. |
-| `authz.http.services[].token` | `string \| string[]` | required | non-empty string, or a non-empty list of them | Accepted tokens; list several to rotate without downtime. |
+| `authz.http.services[].token` | `string \| string[]` | required | non-empty string, or a non-empty list of them; a reference that was not loaded (`name://...`) is refused | Accepted tokens; list several to rotate without downtime. |
 | `authz.http.services[].attributes` | `object` | `{}` | any object | Copied, frozen, to `principal.attributes`; conditions read them as `principal.*`. |
 | `authz.http.services[].authenticated` | `boolean` | `true` | `true`, `false` | `false` makes `principal.authenticated` false. The service keeps the permissions your model grants it, but `IsAuthenticated` and an `@Access` without `@AllowAnonymous` answer 401 to it. Use it for a credential meant for a few routes only, such as a scrape token. |
 
@@ -57,7 +57,7 @@ AJV checks `authz.http.*` at boot and fails with the full path of a malformed va
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `PrincipalSource` (abstract: `name`, `order`, `authenticate(req)`) | `PrincipalSource` list, `@Injectable(PrincipalSource)`, injected into `PrincipalMiddleware` when it resolves; each source is a singleton | `ServicePrincipalSource`, `AuthnPrincipalSource`, `LinkPrincipalSource` | your sources | Add one with `@Injectable(PrincipalSource)` and an `order` that places it. Remove one with `DI.unregister(ServicePrincipalSource)`. Register both before `HttpServer` resolves. |
-| `ServicePrincipalSource` | as above | | | Subclass to change matching; `servicePrincipals(entries)` normalises the configured entries (lower-case header, token list, frozen attributes). |
+| `ServicePrincipalSource` | as above | | | Subclass to change matching. |
 | `AuthnPrincipalSource` | as above | | | Not meant to be replaced: it only copies what authn-http left. |
 
 `PrincipalSource` resolves `AuthzService` per call when it needs it: sources are built with `PrincipalMiddleware`, before the root domain boots, so they must not inject it.

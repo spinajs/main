@@ -293,6 +293,12 @@ describe('convertGrants', () => {
       expect(finding.message).to.not.contain('define their own');
       expect(finding.message).to.contain('No 3.0 package defines').and.to.contain('["admin"]');
     });
+
+    it('says nothing about a package $extend the app wrote itself', () => {
+      const { r, f } = run({ grants: { system: { $extend: ['admin', 'x'] }, admin: { $extend: ['admin.users'] }, x: {} } });
+      expect(r.roles.get('system')!.extends).to.deep.equal(['admin', 'x']);
+      expect(f.list.filter((x) => x.code === 'package-extends')).to.deep.equal([]);
+    });
   });
 
   describe('refusals', () => {

@@ -24,6 +24,8 @@ spinajs generate:openapi --title "Notes API" --doc-version 1.2.0 --server-url ht
 
 The command also reads `http.etag` of the configuration: with `false` it passes `etag: false`, so the document shows no `ETag` and no 304 ([Caching headers](02-how-the-manifest-maps.md#caching-headers)).
 
+The command cannot know which table formats the app exports: a renderer states its media type in code that runs in the app, and the build does not record it. A route with a bare `@ExportRequest()` is therefore documented without its files. Name the types, `@ExportRequest({ types: ['text/csv'] })`, or call the function with `exportTypes`.
+
 A route served only by a registration (a manifest entry with `mountedBy`) is left out: nothing static says that the registration runs. The exception is a subclass that [replaces a loaded controller](02-how-the-manifest-maps.md#paths-and-operations).
 
 ## Sample output
@@ -99,6 +101,7 @@ const doc = manifestToOpenApi(manifest, {
 | `security` | Overrides the document-wide requirement |
 | `basePath`, `routePrefix` | As the CLI options above |
 | `etag` | `false` when the app runs with `http.etag: false`: no `ETag` header and no 304 are documented. Default `true`; the CLI reads it from the configuration |
+| `exportTypes` | Media types the app exports lists in: the `MediaType` of every registered [`TabularRenderer`](../templates/10-tabular-renderers.md). See [Paged lists and exports](02-how-the-manifest-maps.md#paged-lists-and-exports). The CLI passes none; the document `@spinajs/http-swagger` serves passes those of the running app |
 | `errorSchema`, `errorSchemaId` | The `$id` of the problem+json schema (default `spinajs/http/ProblemDetails`) and its body when the manifest lacks it |
 
 The CLI passes no security schemes: call the function to add them.

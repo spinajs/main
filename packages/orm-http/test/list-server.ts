@@ -4,6 +4,7 @@ import { Controllers, HttpServer } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
+import '@spinajs/templates-csv';
 import '../src/index.js';
 import { TestConfiguration } from './common.js';
 import { installFilterStatics } from './filter-statics.js';

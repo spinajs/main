@@ -46,7 +46,7 @@ sequenceDiagram
 | Command | Fields | Needs at | Effect |
 | --- | --- | --- | --- |
 | `link.create` | `scope`, `role`, `tags?`, `expiresAt?`, `attributes?` | `scope` | Creates the link and its grant; returns `id` and `token`. |
-| `link.update` | `id`, `expiresAt?`, `attributes?`, `role?`, `tags?` | the link's scope | A new role replaces the grant; new tags update it. |
+| `link.update` | `id`, `expiresAt?`, `attributes?`, `role?`, `tags?` | the link's scope | A new `expiresAt` moves the expiry of the link and of its assignments. A new role replaces the grant with one that expires with the link; new tags update it. |
 | `link.revoke` | `id` | the link's scope | Removes the link and its assignments. |
 
 All three need `authz:links.manage`. Sugar: `createLink(actor, l)`, `revokeLink(actor, id)`. Events: `LinkCreated`, `LinkUpdated`, `LinkRevoked`. Change tags: `link:<id>` and `subject:link:<id>`.
@@ -69,7 +69,7 @@ authz: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Link store | `LinkStore`, `AdminLinkStore`; per child container; by `registerRbacStores` | `DbLinkStore` | `MemoryLinkStore` (SHA-256 of the token, not registered) | `authz.rbac.stores.links`; see [Custom stores](11-custom-stores.md). |
+| Link store | `LinkStore`, `AdminLinkStore`; per child container; by `registerRbacStores` | `DbLinkStore` | `MemoryLinkStore` (SHA-256 of the token, not registered; injects `AdminAssignmentStore` and writes the grants there) | `authz.rbac.stores.links`; see [Custom stores](11-custom-stores.md) and [Config-only roles, no database](02-database-storage.md#config-only-roles-no-database). |
 | `LinkResolver` (authz-http) | resolved from the root container per request | none: without it every link is dead | `RbacLinkResolver` | `RbacModel` registers one in the container of the domain that lists it, so links work when root lists it: `authz.models: ['RbacModel']`. `'RbacModel'` in a child domain's `models` only registers it in that child's container, which authz-http does not read. |
 | `RbacLinkHandler` | `AuthzWriteHandler`, singleton, at import | `RbacLinkHandler` | none | Add a before hook on `authz.admin.command` to refuse links your product forbids. |
 
@@ -81,6 +81,7 @@ authz: {
 - **Changing the secret kills every link**: no stored hash matches any more.
 - **A link's grant is the link's.** `assignment.*` commands on a `link:<id>` subject fail with `conflict`; change it with `link.update` or `link.revoke`.
 - **A signed-in user's own access joins only when nothing would be lost.** A companion with a ceiling (role switch, token scopes) or an agent is left out, so the link gives its own access only. Its attributes and authn facts never reach conditions inside the link scope.
+- **The grant expires with the link.** `DbLinkStore` and `MemoryLinkStore` write the link's `expiresAt` on its assignment at `link.create` (and at preload), and move it at every `link.update` that names `expiresAt`. An assignment of a link that has no expiry while the link has one gets it from the next `link.update` that names `expiresAt`; access through the link ends at the link's expiry in any case, through the principal's ceiling.
 - **Expired links** keep their `expiresAt`, and the engine judges it at its own clock.
 - **Deleting the resource** forgets its links (`scope.forget`).
 - **Links need RBAC in root.** authz-http reads `LinkResolver` from the root container. With `'RbacModel'` listed only in a child domain's `models`, every link is dead; list it in `authz.models` as well.

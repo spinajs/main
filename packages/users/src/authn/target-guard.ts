@@ -1,5 +1,5 @@
-import { AuthzConfigError, AuthzDomains, AuthzService, GLOBAL } from '@spinajs/authz';
-import type { EvaluationContext, Principal } from '@spinajs/authz';
+import { AuthzConfigError, AuthzDomains, GLOBAL } from '@spinajs/authz';
+import type { AuthzService, EvaluationContext, Principal } from '@spinajs/authz';
 import { PrincipalFactory } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
 import { RbacService } from '@spinajs/authz-rbac';
@@ -34,10 +34,6 @@ export interface AuthzTargetGuardOptions {
 }
 
 export async function accessDomain(name: string): Promise<AccessDomain> {
-  if (name === 'root') {
-    return { name, container: DI.RootContainer, service: async () => (await DI.resolve(AuthzService)) as AuthzService };
-  }
-
   const domains = (await DI.resolve(AuthzDomains)) as AuthzDomains;
   return { name, container: domains.container(name), service: () => domains.service(name) };
 }
@@ -57,6 +53,7 @@ export function actingFacts(facts: AuthnFacts): AuthnFacts {
     assurance: facts.assurance,
     mfa: facts.mfa,
     authenticatedAt: facts.authenticatedAt,
+    ...(facts.mfaAt ? { mfaAt: facts.mfaAt } : {}),
     ...(facts.sessionHandle ? { sessionHandle: facts.sessionHandle } : {}),
   };
 }

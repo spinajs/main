@@ -28,7 +28,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [dir, file, cls] = process.argv.slice(1);
 const Command = (await import(pathToFileURL(join(dir, file)).href))[cls];
-await new Command().prepare();
+const cmd = new Command();
+cmd.Container = DI.RootContainer;
+await cmd.prepare();
 console.log(JSON.stringify({
   stores: ['ConfigRoleStore', 'ConfigRuleStore', 'DbAssignmentStore', 'DbLinkStore', 'DbMembershipStore'].filter((n) => DI.RootContainer.hasRegistered(n)),
   handlers: (DI.getRegisteredTypes(AuthzWriteHandler) ?? []).map((t) => t.name).includes('RbacAssignmentHandler'),
@@ -44,7 +46,9 @@ import { pathToFileURL } from 'node:url';
 const [dir, file, cls] = process.argv.slice(1);
 const Command = (await import(pathToFileURL(join(dir, file)).href))[cls];
 DI.RootContainer.Cache.add(Orm, { Models: [], lateModel() {} });
-console.log(JSON.stringify(await new Command().prepare().then(() => null, (e) => ({ name: e.constructor.name, message: e.message }))));
+const cmd = new Command();
+cmd.Container = DI.RootContainer;
+console.log(JSON.stringify(await cmd.prepare().then(() => null, (e) => ({ name: e.constructor.name, message: e.message }))));
 `;
 
 describe('authz cli discovery', function () {

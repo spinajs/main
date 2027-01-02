@@ -1,5 +1,5 @@
 import { NewInstance } from '@spinajs/di';
-import { _columnWrap, SqlDateTimeWrapper, SqlInSetStatement, SqlLiteralQuoter, SqlTextWrapper } from '@spinajs/orm-sql';
+import { _columnWrap, SqlDateTimeWrapper, SqlInSetStatement, SqlLiteralQuoter, SqlNumberWrapper, SqlTextWrapper } from '@spinajs/orm-sql';
 import * as mysql from 'mysql2';
 
 /**
@@ -38,5 +38,13 @@ export class MySqlDateTimeWrapper extends SqlDateTimeWrapper {
 export class MySqlTextWrapper extends SqlTextWrapper {
   protected textType(): string {
     return 'CHAR';
+  }
+}
+
+/** The widest DECIMAL of MySQL: it keeps 30 digits after the point. */
+@NewInstance()
+export class MySqlNumberWrapper extends SqlNumberWrapper {
+  protected cast(column: string): string {
+    return `CAST(${column} AS DECIMAL(65,30))`;
   }
 }

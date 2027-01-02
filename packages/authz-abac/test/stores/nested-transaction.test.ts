@@ -53,7 +53,7 @@ for (const kind of DB_KINDS) {
       for (const p of policies) await db.driver.transaction(() => store.put(p, alice, { driver: db.driver }, NOW));
       const reg = registry();
       const model = new AbacModel({ stores: [store], retryMs: 600_000 });
-      await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+      await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
       const ctx = fakeEvaluationContext({ now: NOW, permissions: reg, conditions: new DefaultConditionCompiler() });
       const req = { principal: alice, permission: 'file:read', resource: { type: 'file' }, env: { now: NOW } };
       await model.evaluate(req, ctx);
@@ -148,7 +148,7 @@ for (const kind of DB_KINDS) {
       await db.driver.del().from(AUTHZ_POLICY_TABLE).where(true);
       const reg = registry();
       const model = new AbacModel({ stores: [new OpaqueStore(inner)], retryMs: 600_000 });
-      await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+      await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
       const ctx = fakeEvaluationContext({ now: NOW, permissions: reg, conditions: new DefaultConditionCompiler() });
       const evaluate = async () => answer(await model.evaluate({ principal: alice, permission: 'file:read', resource: { type: 'file' }, env: { now: NOW } }, ctx));
       await db.driver.transaction(() => inner.put(OPEN, alice, { driver: db.driver }, NOW));
@@ -167,7 +167,7 @@ for (const kind of DB_KINDS) {
       const store = new DbPolicyStore();
       const reg = registry();
       const model = new AbacModel({ stores: [store, new MemoryPolicyStore([])], retryMs: 600_000 });
-      await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+      await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
       const ctx = fakeEvaluationContext({ now: NOW, permissions: reg, conditions: new DefaultConditionCompiler() });
       const evaluate = async () => answer(await model.evaluate({ principal: alice, permission: 'file:read', resource: { type: 'file' }, env: { now: NOW } }, ctx));
       await evaluate();
@@ -296,7 +296,7 @@ for (const kind of DB_KINDS) {
       await db.driver.transaction(() => store.put({ id: 'open', effect: 'permit', permissions: ['file:read'] }, alice, { driver: db.driver }, NOW));
       const reg = registry();
       const model = new AbacModel({ stores: [store], retryMs: 600_000 });
-      await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+      await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
       const a = new Authorizer({ domain: 'root', models: [model], registry: reg, combine: { default: { algorithm: 'deny-overrides' } }, conditions: new DefaultConditionCompiler(), clock: () => NOW });
       const req = { principal: alice, permission: 'file:read', resource: { type: 'file' } };
       const real = store.load.bind(store);

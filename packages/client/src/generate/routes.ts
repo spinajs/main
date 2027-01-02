@@ -29,6 +29,9 @@ export interface PaginationModel {
   firstPage?: number;
 }
 
+/** The body is the rows of a page, which the runtime folds with its headers into `{ items, total }` or `{ items, next }`. */
+export type HeaderPage = NonNullable<RouteDefinition['headerPage']>;
+
 export interface RouteModel {
   controllerKey: string;
   name: string;
@@ -37,11 +40,14 @@ export interface RouteModel {
   fullPath: string;
   kind: RouteKind;
   args: ArgumentModel[];
-  /** TypeScript expression of the reply. */
+  /** TypeScript expression of what the call resolves to. */
   returns: string;
   /** The named types `returns` mentions. */
   returnTypeNames: string[];
+  /** Manifest schema id of the reply body. */
   returnSchema?: string;
+  /** Set for a `@Paged()` list; `returns` is then the page, and `returnSchema` the rows. */
+  headerPage?: HeaderPage;
   /** The route-table literal `client.ts` prints. */
   definition: string;
   /** Absent on a route that returns no page, and on a page without a page parameter (doctor HTTP007). */
@@ -126,6 +132,8 @@ function wireLiteral(wire: ParamWire): string {
   return `{ ${parts.join(', ')} }`;
 }
 
+const headerPageLiteral = (page: HeaderPage) => `{ kind: ${literal(page.kind)}${page.kind === 'cursor' ? `, param: ${literal(page.param)}` : ''} }`;
+
 // A file route is a download link, not cached data, and a HEAD reply has no body to cache.
 function routeKind(method: RouteEntry['method']): RouteKind {
   if (method === 'get') return 'query';
@@ -142,17 +150,37 @@ function paginationModel(route: RouteEntry, args: ArgumentModel[]): PaginationMo
   return pagination.kind === 'offset' ? { ...located, firstPage: pagination.firstPage ?? 1 } : located;
 }
 
+// `after` is where `CursorOk` puts the cursor of a route that names no other parameter.
+function headerPageOf({ pagination }: RouteEntry, args: ArgumentModel[]): HeaderPage | undefined {
+  if (pagination?.wire !== 'headers') return undefined;
+  if (pagination.kind === 'offset') return { kind: 'offset' };
+  const param = pagination.param?.path[0] ?? args.find((a) => a.name === pagination.param?.arg)?.wire.name;
+  return { kind: 'cursor', param: param ?? 'after' };
+}
+
+/** The schema of the page a header-paged call resolves to, around the schema of its rows. */
+export function headerPageSchema({ kind }: HeaderPage, items: unknown): Record<string, unknown> {
+  const properties = kind === 'offset' ? { items, total: { type: 'integer', minimum: 0 } } : { items, next: { type: ['string', 'null'] } };
+  return { type: 'object', required: Object.keys(properties), properties };
+}
+
+function returnsOf(body: string, headerPage: HeaderPage | undefined): string {
+  if (!headerPage) return body;
+  return `{ items: ${body}; ${headerPage.kind === 'offset' ? 'total: number' : 'next: string | null'} }`;
+}
+
 export function routeModel(controller: ControllerEntry, route: RouteEntry, ctx: TypeContext): RouteModel {
   const label = routeLabel(controller, route);
   const path = pathOf(label, route);
   const args = routeArguments(label, route, path, ctx);
   const { type, names } = ctx.withNames(() => ctx.typeOf(route.returnType));
   const redacted = type !== 'void' && [...route.middlewares, ...controller.middlewares].some((m) => m.type === 'AuthzFieldsMiddleware');
-  const returns = redacted ? ctx.redacted(type) : type;
+  const headerPage = headerPageOf(route, args);
+  const returns = returnsOf(redacted ? ctx.redacted(type) : type, headerPage);
   // client.ts re-exports Redacted, so a companion imports it with the route's other types
   const returnTypeNames = redacted ? [...names, 'Redacted'].sort() : names;
   const method = route.method === 'file' ? 'get' : route.method;
-  const parts = [`method: ${literal(method)}`, `path: ${literal(path.template)}`, `args: [${args.map((a) => wireLiteral(a.wire)).join(', ')}]`, ...(returns === 'void' ? ['void: true'] : [])];
+  const parts = [`method: ${literal(method)}`, `path: ${literal(path.template)}`, `args: [${args.map((a) => wireLiteral(a.wire)).join(', ')}]`, ...(returns === 'void' ? ['void: true'] : []), ...(headerPage ? [`headerPage: ${headerPageLiteral(headerPage)}`] : [])];
   return {
     controllerKey: controllerKey(controller),
     name: route.handler,
@@ -163,6 +191,7 @@ export function routeModel(controller: ControllerEntry, route: RouteEntry, ctx: 
     returns,
     returnTypeNames,
     ...(route.returnType.schema !== undefined ? { returnSchema: route.returnType.schema } : {}),
+    ...(headerPage ? { headerPage } : {}),
     definition: `{ ${parts.join(', ')} }`,
     ...withPagination(paginationModel(route, args)),
   };

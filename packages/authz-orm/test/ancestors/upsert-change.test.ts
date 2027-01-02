@@ -36,12 +36,7 @@ describe('an upsert that hides or shows a resource', function () {
   const published: AuthzChange[] = [];
   const undo: (() => void)[] = [];
 
-  const setConfig = (path: string[], value: unknown) => {
-    const config = testHost.config();
-    const prev = config.get<unknown>(path);
-    config.set(path, value);
-    undo.push(() => (prev === undefined ? config.unset(path) : config.set(path, prev)));
-  };
+  const setConfig = (path: string[], value: unknown) => undo.push(testHost.setConfig(path, value));
 
   const canRead = async (type: string, id: string) => (await service.check({ principal: alice, permission: 'item:read', resource: { type, id } })).allowed;
   const tags = () => published.map((p) => p.tags);

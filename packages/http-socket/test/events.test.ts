@@ -152,6 +152,9 @@ export class EvtTestDomains extends AuthzDomains {
   public async service(): Promise<AuthzService> {
     return new EvtTestAuthz();
   }
+  public resolved(): undefined {
+    return unused('resolved');
+  }
   public create(): IContainer {
     return unused('create');
   }

@@ -29,11 +29,11 @@ The server side:
    3. the parameters are as listed above;
    4. coverage holds: `@method`, `@target-uri`, `content-digest` with a body, and every required component;
    5. a covered `content-digest` matches the body (`digestMatches()`), or the empty body when the request has none;
-   6. the window holds: `created <= now + skewSeconds`, `created < expires`, `expires - created <= maxAgeSeconds`, `now < expires`.
+   6. the window holds: `created <= now + skewSeconds`, `created < expires`, `expires - created <= maxAgeSeconds`, `now < expires`. `now` is `ctx.now`, or `ctx.acceptedAt` when a socket [checks its principal again](../http-socket/09-revalidation.md#credentials-that-work-once).
 5. `signatureBase()` builds the RFC 9421 §2.5 base: one line `"<name>": <value>` per covered component, then `"@signature-params": <the Signature-Input member value as sent>`. A component it cannot hold (an unknown `@` name, a header that is absent, a value with CR or LF) returns `invalid_credentials`.
 6. `usableKey(registry, keyid, ctx)` reads the key. No usable key: one dummy verification (`unknownKeyWork`), then `invalid_credentials`, `revoked` or `expired`.
 7. The `alg` parameter, when sent, must name the key's algorithm. `verifySignature()` checks the signature with the key's own algorithm. Failure returns `invalid_credentials`.
-8. `NonceStore.claim(nonceKey('sig', kid, nonce), expires + skewSeconds, ctx.now)` accepts the nonce once. A replay returns `invalid_credentials`.
+8. `NonceStore.claim(nonceKey('sig', kid, nonce), expires + skewSeconds, ctx.now)` accepts the nonce once. A replay returns `invalid_credentials`. With `ctx.acceptedAt` set the nonce was claimed at the handshake, and this step is skipped.
 9. The protected `success()` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it, and returns the key owner as the identity, method `http-signature`, and the key's `scope` as the ceiling. A failed stamp is logged and never fails the login.
 
 Derived component values:

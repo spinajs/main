@@ -109,13 +109,14 @@ export default {
 | `@Query(schema?, options?)` | parameter | JSON schema; `{ required?: boolean }` | `req.query[name]`; a name starting with `_` falls back to the name without it. Converted and validated. |
 | `@Param(schema?, options?)` | parameter | JSON schema; `{ required?: boolean }` | `req.params[name]`, same `_` fallback. Converted and validated. |
 | `@Body(options?)` | parameter | `{ required?: boolean; sensitive?: string[] }` | `req.body[name]` when the body has that field; the whole body when the route has exactly one `@Body` and its type is not read as one value (a `string`, `number`, `boolean` or `bigint`, `DateTime`, a hydrator with `ReadsValue`); else `null`. Converted and validated. |
-| `@BodyField()` | parameter | none | The whole `req.body`, through the input filters, without hydration. Checked only against the schema of the manifest. |
+| `@BodyField(options?)` | parameter | `{ required?: boolean }` | The whole `req.body`, through the input filters. See [Whole request parts](#whole-request-parts). |
 | `@Header(key?, schema?, options?)` | parameter | header name in any case (default: the parameter name); JSON schema; `IHeaderArgOptions`: `{ required?, once?, maxLength?, pattern? }` | `req.headers[key]`, looked up in lower case. Converted and validated. With `once`, `maxLength` or `pattern`, a header the client sent that fails them answers 400; see [Strict headers](#strict-headers). |
 | `@Cookie(secure = false)` | parameter | `secure`: verify the signature | `req.cookies[name]`; see [Cookies](20-cookies.md). |
 | `@FromXml(options?)` | parameter | `fast-xml-parser` `X2jOptions` | Parses an XML body (`application/xml`, `text/xml`, `*+xml`). `ignoreAttributes` is `false` unless you set it. Invalid XML throws `BadRequest` (400). |
 | `@RawBody()` | parameter | none | `req.rawBody`: the exact JSON body bytes as a `Buffer`, for webhook signatures; `undefined` for other content types. |
 | `@RequestStream(options?)` | parameter | `{ maxBytes?: number }` | The unparsed body as a stream, capped at `maxBytes` (413 past it); 415 when a body parser took the body. See [Raw request bodies and digests](24-raw-body-and-digests.md). |
 | `@ContentDigest(options?)` | parameter | `{ required?: boolean; algorithms?: string[] }` | The RFC 9530 `Content-Digest` header as `Map<algorithm, Buffer>`; 400 when malformed, or absent while `required`. See [Raw request bodies and digests](24-raw-body-and-digests.md). |
+| `@ExportRequest(options?)` | parameter | `{ types?: string[]; maxRows?: number }` | `IExportRequest` (`{ renderer, maxRows }`) when `Accept` asks for a table format such as `text/csv`, else `undefined`. Adds `Vary: Accept` to the reply. See [Exports through `Accept`](10-responses.md#exports-through-accept). |
 | `@Ip()` | parameter | none | `req.storage.realIp`; see [Client IP](17-client-ip-and-trust-proxy.md). |
 | `@RequestId()` | parameter | none | `req.storage.requestId`, the value of the `x-request-id` response header. |
 | `@UserAgent()` | parameter | none | `User-Agent` header. |
@@ -127,11 +128,37 @@ export default {
 | `@PKey(type = ParameterType.FromParams)` | parameter | the parameter source | Number with schema `{ type: 'number', minimum: 0 }`. |
 | `@Uuid(type = ParameterType.FromParams)` | parameter | the parameter source | 36-character UUID string with lower-case hex digits, of any version. |
 | `@Type(type)` | parameter | a class or `Array.ofType(X)` | Overrides the runtime type, which TypeScript erases for arrays. Combine with another parameter decorator. |
-| `@HeadersField()` | parameter | none | All headers, `req.headers`. |
-| `@QueryField()` | parameter | none | The whole `req.query`. |
-| `@ParamField()` | parameter | none | The whole `req.params`. |
+| `@HeadersField()` | parameter | none | All headers, `req.headers`. See [Whole request parts](#whole-request-parts). |
+| `@QueryField()` | parameter | none | The whole `req.query`. See [Whole request parts](#whole-request-parts). |
+| `@ParamField()` | parameter | none | The whole `req.params`. See [Whole request parts](#whole-request-parts). |
 
 `@PKey` and `@Uuid` take the source as a `ParameterType`: `@PKey(ParameterType.FromQuery)` reads the query string.
+
+### Whole request parts
+
+`@QueryField()`, `@BodyField()`, `@ParamField()` and `@HeadersField()` give the action a whole part of the request as one object:
+
+```ts
+@Schema({ type: 'object', properties: { limit: { type: 'integer', minimum: 1 }, tag: { type: 'string' } }, additionalProperties: false })
+class ListQuery {
+  public limit?: number;
+  public tag?: string;
+
+  constructor(data: Partial<ListQuery>) {
+    Object.assign(this, data);
+  }
+}
+
+@Get()
+public list(@QueryField() query: ListQuery) {} // ?limit=20&tag=new
+```
+
+- A class with a `@Schema` is checked and built as for `@Body()`: a part that fails the schema answers 400, and the argument is an instance of the class. Give the class a constructor that copies its data; without one the instance is empty, and when the schema has `required` every request answers 400.
+- Any other type gets the part as it is, checked only against the [schema of the manifest](#validation-from-the-manifest).
+- The validator coerces by default (`validation.coerceTypes`), so `limit` is a number; `1e2` is read as 100 and `0x10` as 16.
+- A list in the query needs two or more values, or `validation.coerceTypes: 'array'`: `?tags=a` arrives as the text `a` and fails `type: 'array'`.
+- A request without a body gives `undefined`; `@BodyField({ required: true })` answers 400 instead. A request with `Content-Type: application/json` and `Content-Length: 0` counts as the body `{}`, so only `required` in the schema refuses it.
+- Do not set `additionalProperties: false` on a class for `@HeadersField()`: every request has headers the class does not name. On a class for `@QueryField()` it also refuses a key that another argument of the route reads, such as `@Query() other`.
 
 ### Strict headers
 
@@ -176,7 +203,7 @@ export class TenantController extends BaseController {
 | `FromXml` | `FromXmlRouteArgs` | `FromXmlRouteArgs` |
 | `RawBody`, `Ip`, `RequestId`, `UserAgent`, `Referer` | `RawBodyRouteArgs`, `IpRouteArgs`, `RequestIdRouteArgs`, `UserAgentRouteArgs`, `RefererRouteArgs` | same names |
 | `RequestType` | `RequestTypeRouteArgs` | `RequestTypeRouteArgs` |
-| none (string types) | `RequestStreamArg`, `ContentDigestArg` | same names |
+| none (string types) | `RequestStreamArg`, `ContentDigestArg`, `ExportRequestArg` | same names |
 | `FromDi` | `FromDi` | `FromDi` |
 | `Req`, `Res` | `ArgAsRequest`, `ArgAsResponse` | same names |
 | `FromFile`, `FromCSV`, `FormField`, `FromForm` | `FromFile`, `FromCSV`, `FromFormField`, `FromForm` | same names |

@@ -5,6 +5,8 @@ import { isThenable } from '@spinajs/util';
 import { subjectKey } from '../assignments.js';
 import { withinCeiling } from '../ceiling.js';
 import type { LiveAssignment, RbacExtension, RbacExtensionFactory, RbacInput, RbacSources, RbacState, RbacStep } from '../evaluate.js';
+import { assignmentProblem } from '../roles.js';
+import type { RoleGraph } from '../roles.js';
 import { memberKeysOf, parseSetKey } from './keys.js';
 import { isSetResolver } from './resolver.js';
 import type { SetSubject } from './resolver.js';
@@ -36,6 +38,7 @@ export class SetsExtension implements RbacExtension {
       for (const { setKey, expiresAt } of found) {
         const set = parseSetKey(setKey);
         if (!set) throw new Error(`rbac: the membership store returned ${JSON.stringify(setKey)}, which is no set key`);
+        if (!joinable(input.roles, set.set)) continue;
         const key = subjectKey(set);
         if (!baseKeys.has(key) && !memberships.has(key)) nested.set(key, Object.freeze({ subject: set, ...(expiresAt ? { expiresAt } : {}) }));
       }
@@ -53,6 +56,13 @@ export class SetsExtension implements RbacExtension {
     return sources.setsOf(memberKeysOf(base), ctx).then(finish);
   }
 }
+
+/**
+ * A stored closure outlives the roles it was built from. As for direct rows (RbacSubjectResolver.memberships), the
+ * set role must still be one, and a role that holds it, the set role itself or one above it, assignable at the scope.
+ */
+const joinable = (roles: RoleGraph, { role, scope }: SetSubject['set']): boolean =>
+  roles.get(role)?.def.subjectSet === true && (!assignmentProblem(roles, role, scope) || roles.names.some((name) => roles.get(name)!.closure.includes(role) && !assignmentProblem(roles, name, scope)));
 
 export const setsExtension: RbacExtensionFactory = () => new SetsExtension();
 

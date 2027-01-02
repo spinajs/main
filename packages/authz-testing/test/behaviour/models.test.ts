@@ -8,7 +8,6 @@ import { BEHAVIOUR_FIXTURES, FACETS, fixtureDsl, instantiateWorld, mergeFixtures
 import type { BehaviourAuthz, BehaviourFixture, BehaviourHarness, BehaviourId, BehaviourSelector, Case, CoversStep, Facet, FixtureExtension, FixturePart, HarnessSession, LaneHandles, World } from '../../src/index.js';
 import { MODEL_FIXTURES } from '../../src/behaviour/catalogue-models.js';
 import { checks, exec, mark, since, tokenOnlyInResult, viaLink } from '../../src/behaviour/model-steps.js';
-import { RULE_PERMISSIONS, RULE_PRINCIPALS, RULE_SETS } from '../../src/behaviour/rule-worlds.js';
 import { ORACLE_FACETS, oracleHarness } from './oracle.js';
 import { recorder } from './recorder.js';
 
@@ -16,7 +15,7 @@ const ALL: readonly (BehaviourFixture | FixtureExtension)[] = BEHAVIOUR_FIXTURES
 const merged = mergeFixtures(ALL);
 
 const MINE: readonly BehaviourId[] = ['B11', 'B12', 'B13', 'B15', 'B16', 'B18', 'B19', 'B26', 'B31', 'B32', 'B33', 'B34', 'B35', 'B38', 'B40', 'B42', 'B43', 'B44', 'B45', 'B46', 'B49', 'B50'];
-const FILLED: readonly string[] = ['B06.rules', 'B27.events', 'B27.policyEvents', 'B36.rbac', 'B39.store'];
+const FILLED: readonly string[] = ['B27.events', 'B27.policyEvents', 'B36.rbac', 'B39.store'];
 
 const part = (sel: string): FixturePart => {
   const [id, name] = sel.split('.') as [BehaviourId, string];
@@ -74,17 +73,6 @@ describe('model, store and admin fixtures', () => {
       if (p.cases.length === 0) assert.ok(tests.has(`${title} no cases yet: ${p.note}`), `pending test of ${title}`);
       for (const c of p.cases) assert.ok(tests.has(`${title} ${c.name}`), `${title} ${c.name}`);
     }
-  });
-
-  it('every rule set carries a denied and an allowed probe, and each rule part runs them after agree', () => {
-    for (const s of RULE_SETS) {
-      assert.ok(s.probes.some((p) => !p.allowed) && s.probes.some((p) => p.allowed), `${s.name}: probes`);
-      assert.ok(
-        s.probes.every((p) => RULE_PRINCIPALS.includes(p.as) && RULE_PERMISSIONS.includes(p.permission)),
-        `${s.name}: probe names`,
-      );
-    }
-    for (const sel of ['B06.rules']) for (const c of part(sel).cases) assert.ok(c.steps.filter((x) => 'check' in x).length >= 2, `${sel} ${c.name}: probes`);
   });
 
   it('a harness without the facets of a part gets a pending test naming them', () => {

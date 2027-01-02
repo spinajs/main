@@ -4,6 +4,7 @@ import { DefaultConditionCompiler, PermissionRegistryImpl } from '@spinajs/authz
 import { IREvaluator, MemoryTupleSource, boundTypes, mergeFragments, storedPolicyName, validateIR } from '@spinajs/authz-ir';
 import type { CaveatContext, PolicyIR, PrincipalFacts, Truth } from '@spinajs/authz-ir';
 import { fakeModelInitContext } from '@spinajs/authz-testing';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { AbacModel, ConfigPolicyStore, MemoryPolicyStore, abacToIR, loadPolicy } from '../src/index.js';
 import type { Policy } from '../src/index.js';
@@ -71,6 +72,25 @@ describe('authz-abac: abacToIR', () => {
     expect(validateIR(ir)).to.deep.equal([]);
   });
 
+  it('policies whose ids give one caveat name each keep their own condition', async () => {
+    const fragment = abacToIR(
+      load([
+        { id: 'x-1', effect: 'permit', permissions: ['invoice:read'], principalTypes: ['user'] },
+        { id: 'x_1', effect: 'permit', permissions: ['invoice:*'], principalTypes: ['service'] },
+        { id: 'x.1', effect: 'deny', permissions: ['invoice:update'], principalTypes: ['agent'] },
+      ]),
+      registry(),
+    );
+    const caveat = (type: string) => ({ params: {}, expr: { all: [] }, principalTypes: [type] });
+    expect(fragment.caveats).to.deep.equal({ abac_x_1: caveat('user'), [`abacid_${sha256('x_1')}`]: caveat('service'), [`abacid_${sha256('x.1')}`]: caveat('agent') });
+    expect(fragment.opaque).to.deep.equal([]);
+    const { ir } = mergeFragments([fragment]);
+    expect(validateIR(ir)).to.deep.equal([]);
+    const user = { type: 'user', id: 'u1' };
+    const service = { type: 'service', id: 's1' };
+    expect([await truth(ir, 'invoice:read', user), await truth(ir, 'invoice:update', user), await truth(ir, 'invoice:update', service)]).to.deep.equal(['allow', 'deny', 'allow']);
+  });
+
   it('stored stores: every registered permission gets a stored placeholder in its permit and deny relations', () => {
     const fragment = abacToIR(load(POLICIES), registry(), { storedStores: ['db'] });
     const name = storedPolicyName('abac', 'db');
@@ -120,6 +140,12 @@ describe('authz-abac: a permission of several resource types', () => {
     expect(boundTypes(ir.permissions['fs:read'])).to.deep.equal(['dir', 'file']);
     const truthOn = async (type: string): Promise<Truth> => (await new IREvaluator(ir, new MemoryTupleSource(ir)).check({ principal: { type: 'user', id: 'u1' }, permission: 'fs:read', resource: { type, id: 'x:a' } })).truth;
     expect([await truthOn('file'), await truthOn('dir')]).to.deep.equal(['allow', 'deny']);
+  });
+
+  it('one policy on several types holds one caveat', () => {
+    const fragment = abacToIR(load([{ id: 'staff-files', effect: 'permit', permissions: ['fs:read'], principalTypes: ['user'], when: { attr: 'principal.attributes.dept', eq: 'it' } }]), files());
+    expect(Object.keys(fragment.types!)).to.deep.equal(['fs', 'dir', 'file']);
+    expect(Object.keys(fragment.caveats!)).to.deep.equal(['abac_staff_files']);
   });
 
   it('compiles a permission of one type to the same IR as before', () => {

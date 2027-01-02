@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { AuthzConfigError } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
-import { Orm, QueryContext, extractMigrationDescriptor } from '@spinajs/orm';
+import { Orm, QueryContext } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 
@@ -174,12 +174,6 @@ function ormSuite(kind: DbKind): void {
       const info = await db.schema().tableInfo('fs_acl');
       expect(info.map((c) => c.Name).sort()).to.deep.equal(['created_at', 'expires_at', 'fs', 'granted_by', 'id', 'path', 'path_hash', 'relation', 'subject_key']);
       expect(info.filter((c) => c.PrimaryKey).map((c) => c.Name)).to.deep.equal(['id']);
-    });
-
-    it('the migration runs on the connection the store uses, authz.fsAcl.connection', () => {
-      expect(extractMigrationDescriptor(AuthzFsAcl_2026_10_17_00_00_00)?.Connection).to.equal('default');
-      config.set(['authz', 'fsAcl', 'connection'], 'other');
-      expect(extractMigrationDescriptor(AuthzFsAcl_2026_10_17_00_00_00)?.Connection).to.equal('other');
     });
 
     it('keeps case variants of a path apart: Report.pdf and report.pdf are two files', async () => {

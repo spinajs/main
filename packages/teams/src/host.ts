@@ -1,5 +1,5 @@
-import { AuthzDomains, AuthzService, SYSTEM, runWithPrincipal } from '@spinajs/authz';
-import type { AuthzCommand, AuthzCommandResult, Permission, Principal, ResourceRef } from '@spinajs/authz';
+import { AuthzDomains, SYSTEM, runWithPrincipal } from '@spinajs/authz';
+import type { AuthzCommand, AuthzCommandResult, AuthzService, Permission, Principal, ResourceRef } from '@spinajs/authz';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -13,20 +13,14 @@ export async function teamsDomain(): Promise<string> {
 }
 
 export async function domainService(): Promise<AuthzService> {
-  const domain = await teamsDomain();
-  if (domain === 'root') return (await DI.resolve(AuthzService)) as AuthzService;
-  return (await DI.resolve(AuthzDomains)).service(domain);
+  return (await DI.resolve(AuthzDomains)).service(await teamsDomain());
 }
 
 export async function domainContainer(): Promise<IContainer> {
-  const domain = await teamsDomain();
-  if (domain === 'root') return DI.RootContainer;
-  return (await DI.resolve(AuthzDomains)).container(domain);
+  return (await DI.resolve(AuthzDomains)).container(await teamsDomain());
 }
 
 export const asSystem = <T>(fn: () => Promise<T>): Promise<T> => runWithPrincipal(SYSTEM, fn);
-
-export const asActor = <T>(actor: Principal, fn: () => Promise<T>): Promise<T> => runWithPrincipal(actor, fn);
 
 /** @throws AccessDenied */
 export async function assertAllowed(actor: Principal, permission: Permission, resource: ResourceRef): Promise<void> {

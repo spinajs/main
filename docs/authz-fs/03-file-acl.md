@@ -13,7 +13,7 @@ The file ACL stores who holds which relation on which path, in the ORM table `fs
 
 ### `fs_acl`
 
-Migration `AuthzFsAcl_2026_10_17_00_00_00`, run on `authz.fsAcl.connection`. The rows are the ORM model `FsAclRecord`, exported by `@spinajs/authz-fs`; its key `id` is a UUID the store assigns, as text.
+Migration `AuthzFsAcl_2026_10_17_00_00_00`, run on the connection of the model. The rows are the ORM model `FsAclRecord`, exported by `@spinajs/authz-fs`; its key `id` is a UUID the store assigns, as text.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Migration `AuthzFsAcl_2026_10_17_00_00_00`, run on `authz.fsAcl.connection`. The
 
 ### Connection
 
-`FsAclRecord` is declared on the ORM connection alias `authz-fs-acl` (`FS_ACL_CONNECTION`). The package maps the alias to the connection `authz.fsAcl.connection` names when the ORM boots (`default` when the key is not set), so the model reads and writes where the migrations create the table. To keep the table elsewhere, set the key:
+`FsAclRecord` and its two migrations are declared on the ORM connection alias `authz-fs-acl` (`FS_ACL_CONNECTION`). The package maps the alias to the connection `authz.fsAcl.connection` names when the ORM boots (`default` when the key is not set). To keep the table elsewhere, set the key:
 
 ```ts
 {
@@ -42,7 +42,7 @@ Migration `AuthzFsAcl_2026_10_17_00_00_00`, run on `authz.fsAcl.connection`. The
 }
 ```
 
-An app may set `db.Aliases['authz-fs-acl']` itself; it must then name the same connection as `authz.fsAcl.connection`. When the two differ, the store throws `AuthzConfigError` on its first call and changes nothing. A key that names a connection the ORM does not have fails the same way at the first ACL call, not at boot: the ORM skips the alias with a warning. The key is read once per process, at the first boot of the ORM: a later change of it, also in a second ORM boot of the same process, is refused the same way.
+An app may set `db.Aliases['authz-fs-acl']` itself. The alias then wins over the key, for the model, the migrations and the store alike. When it points at a connection the ORM does not have, the ORM skips the alias and both migrations with a warning, and the store throws `AuthzConfigError` at its first call, not at boot. The key is read once per process, at the first boot of the ORM: a later change of it does nothing.
 
 ## Services and extension points
 
