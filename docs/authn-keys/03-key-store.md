@@ -8,14 +8,14 @@
 
 | Method | `OrmKeyStore` | Returns |
 | --- | --- | --- |
-| `insert(key)` | Reads by `kid` and by `thumbprint`; when neither exists, inserts a row. When the insert throws and a row with that `kid` or thumbprint now exists, another insert won a race. | `'inserted'` or `'duplicate'`; any other insert error is rethrown |
+| `insert(key)` | Inserts a row. The unique `kid` and thumbprint of the table refuse a second one | `'inserted'`, or `'duplicate'` for a `UniqueViolation`; any other insert error is rethrown |
 | `get(kid)` | Reads by `kid` and keeps only the row whose `kid` matches exactly, case included | `KeyRecord` or `null` |
 | `listByOwner(owner)` | Reads by `owner_type` and `owner_id` | Every record of the owner, revoked and expired ones included |
 | `revoke(owner, kid, at)` | Reads the key; when it exists, belongs to `owner` and is not revoked, sets `revoked_at` where `kid` matches and `revoked_at` is null | `'revoked'`, `'already'` or `'none'` |
 | `touch(kid, at)` | Sets `last_used_at` | nothing |
 | `afterCommit(cb)` | Runs `cb` after the commit of the transaction open on the `AuthnKey` connection, at once outside one; drops it on a rollback | nothing |
 
-A row becomes a frozen `KeyRecord`: `jwk` is parsed from JSON, `scope` from JSON with its `expiresAt` back to a `Date`, `created_by` from `<type>:<id>`, and every datetime to a `Date`. An `expires_at` or `revoked_at` that holds no readable datetime becomes an invalid `Date`, so the key is not usable: see [Unreadable `expires_at` or `revoked_at`](#unreadable-expires_at-or-revoked_at).
+A row becomes a frozen `KeyRecord`: `jwk` and `scope` are JSON columns of the model, and the `expiresAt` of the `scope` becomes a `Date`. `created_by` is read from `<type>:<id>`, and every datetime becomes a `Date`. An `expires_at` or `revoked_at` that holds no readable datetime becomes an invalid `Date`, so the key is not usable: see [Unreadable `expires_at` or `revoked_at`](#unreadable-expires_at-or-revoked_at). The same happens to a key with an [unreadable `scope` or `jwk`](#unreadable-scope-or-jwk).
 
 `OrmKeyStore` injects `Orm`. The CLI resolves only the command it runs; an `authn:key-*` command injects `KeyRegistry`, which injects the `KeyStore`, so resolving the command boots the ORM and binds the `AuthnKey` model. A `KeyStore` of your own that queries models injects the `Orm` too. The boot fails while a migration is pending or failed, so run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) first.
 
@@ -58,6 +58,7 @@ A custom `KeyStore` implements five methods. Keep these rules, `DefaultKeyRegist
 - `revoke` returns `'none'` when the key belongs to another owner type or id, and never moves an existing `revokedAt`.
 - `listByOwner` includes revoked and expired keys.
 - `get` and `listByOwner` never leave out an `expiresAt` or `revokedAt` the row holds but the store cannot read: give it as an invalid `Date` (`new Date(NaN)`), which `isUsableKey` reads as expired and revoked. A missing member means never expires or not revoked. A subclass of `OrmKeyStore` that overrides `get` or `listByOwner` takes this on itself.
+- They never leave out a `scope` they cannot read: a key without one has no limits. Give such a key an invalid `expiresAt`, so it does not work.
 - `afterCommit(cb)` runs `cb` at once by default. A store that writes inside a transaction overrides it to run `cb` after the commit, so the registry publishes a revoke only once it is visible. A store that delegates to another store forwards `afterCommit` to it, as `CachedKeyStore` does; otherwise it runs `cb` at once.
 
 ### Key store: custom implementation
@@ -93,6 +94,7 @@ DI.register(MemoryKeyStore).as(KeyStore);
 - Datetimes are stored and read as UTC instants, so the process time zone does not change a stored `expires_at` or `revoked_at`. On MySQL this holds unless the connection sets `TimeZone: 'SYSTEM'`.
 - `OrmKeyStore.revoke` is a conditional update (`revoked_at IS NULL`), so two parallel revocations keep the first time. When the driver reports no affected-row count, the call answers `'revoked'`.
 - On a case-insensitive collation (the MySQL default), `get` still returns only the exact `kid`. `insert` treats a `kid` that differs only in case as taken.
+- In a transaction of your own on PostgreSQL, a `duplicate` leaves the transaction aborted, as every failed statement does: roll it back, or register the key outside it.
 - `MemoryKeyStore` loses every key when the process ends, and each process has its own. Never use it in an app with several instances.
 
 ### Unreadable `expires_at` or `revoked_at`
@@ -114,6 +116,10 @@ SELECT kid FROM authn_key WHERE expires_at IS NOT NULL
 ```
 
 Repair a revocation with a real instant, the same statement on every driver: `UPDATE authn_key SET revoked_at = CURRENT_TIMESTAMP WHERE kid = '<kid>'`. Setting `revoked_at` to `NULL` makes the key usable again. Repair an expiry with a real instant, or with `NULL` only for a key that should never expire.
+
+### Unreadable `scope` or `jwk`
+
+A `scope` that is not a `Ceiling` as JSON makes the key unusable, and so does a `jwk` that is not a JSON object. The registry never writes such a value; a statement of your own can. It covers text that is not JSON, the JSON `null`, a list, a field that a `Ceiling` does not have, and an `expiresAt` that is not an ISO 8601 instant with a zone. The key reads as expired, `OrmKeyStore` logs a warning naming the kid and the column, and `authn:key-list` prints `expires unreadable`. Only SQL `NULL` means a key without a scope. Revoke the key and register a new one, or repair the JSON.
 
 ## Best practices
 

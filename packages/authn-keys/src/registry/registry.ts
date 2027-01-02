@@ -4,9 +4,9 @@ import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf, principalKey } from '@spinajs/authn/contracts';
-import type { AuthnContext, Ceiling, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { isValidField, kidField } from '@spinajs/authn/schemas';
-import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
+import { _between, _contains, _is_string, _try_check_arg, isPlainObject } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
@@ -17,12 +17,12 @@ import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
 import type { KeyCacheOptions } from './cache.js';
-import { decodeCeiling, encodeCeiling, KEY_OWNER_TYPES, KeyStore } from './store.js';
+import { ceilingOf, isCeiling } from './ceiling.js';
+import { KEY_OWNER_TYPES, KeyStore } from './store.js';
 
 const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
 const MAX_CREATED_BY = 100;
-const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
 
 type UserOwner = KeyOwner & { readonly type: 'user' };
 
@@ -50,15 +50,6 @@ function principalRefOf(v: unknown): PrincipalRef | null {
   }
   const ref = Object.freeze({ type: type as string, id: id as string });
   return principalKey(ref).length <= MAX_CREATED_BY ? ref : null;
-}
-
-/** The Ceiling shape (design §5), so a malformed scope never reaches storage. */
-function isCeiling(v: unknown): v is Ceiling {
-  if (!isPlainObject(v) || Object.keys(v).some((k) => !CEILING_KEYS.includes(k))) {
-    return false;
-  }
-  const resources = v.resources;
-  return (v.roles === undefined || isStringArray(v.roles)) && (v.permissions === undefined || isStringArray(v.permissions)) && (resources === undefined || (Array.isArray(resources) && resources.every((r) => isPlainObject(r) && typeof r.type === 'string' && (r.id === undefined || typeof r.id === 'string')))) && (v.expiresAt === undefined || (v.expiresAt instanceof Date && !Number.isNaN(v.expiresAt.getTime()))) && (v.reason === undefined || typeof v.reason === 'string');
 }
 
 /** Usable for verification: neither revoked nor expired at `now`, and created at a readable instant. */
@@ -133,7 +124,9 @@ export class DefaultKeyRegistry extends KeyRegistry {
     const badExpiry = expiresAt !== undefined && (!(expiresAt instanceof Date) || !(expiresAt.getTime() > ctx.now.getTime()));
     // Names reach admin terminals (authn:key-list): no control characters.
     const badName = r.name !== undefined && (!nonEmpty(r.name, MAX_NAME) || /[\u0000-\u001f\u007f-\u009f]/.test(r.name));
-    const badScope = r.scope !== undefined && !isCeiling(r.scope);
+    // A copy through the stored form, so the memory store keeps what the ORM store would return.
+    const scope = isCeiling(r.scope) ? ceilingOf(JSON.parse(JSON.stringify(r.scope))) : undefined;
+    const badScope = r.scope !== undefined && !scope;
     if (!material || !isValidField(kidField, kid) || badExpiry || badName || badScope) {
       return fail('invalid_key');
     }
@@ -158,8 +151,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
       owner,
       thumbprint: thumbprint(material.jwk),
       ...(r.name !== undefined ? { name: r.name as string } : {}),
-      // A copy through the stored form, so the memory store keeps what the ORM store would return.
-      ...(r.scope !== undefined ? { scope: decodeCeiling(encodeCeiling(r.scope as Ceiling)) } : {}),
+      ...(scope ? { scope } : {}),
       createdAt: ctx.now,
       ...(createdBy ? { createdBy } : {}),
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt.getTime()) } : {}),

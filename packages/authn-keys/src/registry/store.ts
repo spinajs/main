@@ -1,4 +1,4 @@
-import type { Ceiling, IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
 import { sameRef } from '@spinajs/authn/contracts';
 
 export const KEY_OWNER_TYPES: readonly KeyOwner['type'][] = ['user', 'service', 'agent'];
@@ -17,15 +17,6 @@ export abstract class KeyStore {
   async afterCommit(cb: () => void | Promise<void>): Promise<void> {
     await cb();
   }
-}
-
-export function encodeCeiling(scope: Ceiling): string {
-  return JSON.stringify(scope);
-}
-
-export function decodeCeiling(text: string): Ceiling {
-  const raw = JSON.parse(text) as Ceiling & { expiresAt?: string };
-  return Object.freeze(raw.expiresAt === undefined ? raw : { ...raw, expiresAt: new Date(raw.expiresAt) });
 }
 
 const freeze = (k: KeyRecord): KeyRecord => Object.freeze({ ...k, owner: Object.freeze({ ...k.owner }), jwk: Object.freeze({ ...k.jwk }) }) as KeyRecord;

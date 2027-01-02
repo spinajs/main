@@ -5,7 +5,7 @@ import type { KeyRecord } from '@spinajs/authn/contracts';
 import { generateKeyPair } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { Orm } from '@spinajs/orm';
+import { Orm, SelectQueryBuilder } from '@spinajs/orm';
 import { disposeTestApps } from '@spinajs/testing';
 import { keyLine } from '../src/cli/ListKeys.js';
 import { thumbprint } from '../src/jwk/index.js';
@@ -82,9 +82,10 @@ describe('OrmKeyStore', () => {
     assert.strictEqual(await store.insert({ ...key, kid: 'k-3' }), 'duplicate');
     const other = generateKeyPair('EdDSA');
     assert.strictEqual(await store.insert({ ...key, jwk: other.publicJwk, thumbprint: thumbprint(other.publicJwk) } as KeyRecord), 'duplicate');
+    await assert.rejects(store.insert({ ...key, kid: 'k-5', jwk: other.publicJwk, thumbprint: null } as never), /thumbprint cannot be null/, 'another error is not a duplicate');
   });
 
-  describe('an expires_at or revoked_at no datetime converter reads', () => {
+  describe('a stored value the store cannot read', () => {
     const OWNER = { type: 'service', id: 's' } as const;
     // The SQLite column keeps any text; the converter reads each of these as null, as it reads NULL.
     const UNREADABLE = ['not a date', '', 'now', '0000-00-00 00:00:00', '1e300'];
@@ -92,7 +93,7 @@ describe('OrmKeyStore', () => {
     afterEach(() => sinon.restore());
 
     /** Writes past the model's converter, as an operator's SQL would, and checks the value the table now holds. */
-    const write = async (kid: string, column: 'expires_at' | 'revoked_at' | 'created_at', value: string): Promise<void> => {
+    const write = async (kid: string, column: 'expires_at' | 'revoked_at' | 'created_at' | 'scope' | 'jwk', value: string): Promise<void> => {
       const connection = DI.get(Orm)!.Connections.get('sqlite')!;
       await connection.update().in('authn_key').update({ [column]: value }).where('kid', kid);
       const [stored] = await connection.select<Record<string, unknown>[]>().from('authn_key').columns([column]).where('kid', kid);
@@ -109,10 +110,18 @@ describe('OrmKeyStore', () => {
 
     const warnings = (): sinon.SinonSpy => sinon.spy(DI.resolve(Log, ['authn-keys']), 'warn');
 
+    /** One warning per read, each with these fields only: the kid and the column, no key material. */
+    const assertWarned = (warn: sinon.SinonSpy, times: number, kid: string, columns: string): void => {
+      assert.deepStrictEqual(
+        warn.getCalls().map((c): unknown => c.args[0]),
+        Array.from({ length: times }, () => ({ kid, columns })),
+      );
+    };
+
     for (const value of UNREADABLE) {
       it(`treats a key whose revoked_at holds ${JSON.stringify(value)} as revoked, through get and listByOwner`, async () => {
         const store = new OrmKeyStore();
-        const key = await seed(store, 'k-6');
+        await seed(store, 'k-6');
         await write('k-6', 'revoked_at', value);
         const warn = warnings();
 
@@ -125,13 +134,8 @@ describe('OrmKeyStore', () => {
         assert.strictEqual(await store.revoke(OWNER, 'k-6', new Date()), 'already', value);
         assert.strictEqual(await store.revoke(OWNER, 'k-6', new Date()), 'already', `${value}: the stored value was not overwritten`);
 
-        // get, listByOwner and the two reads of revoke: one warning each, naming the kid and no key material
-        const messages = warn.getCalls().map((c) => String(c.lastArg));
-        assert.strictEqual(messages.length, 4, value);
-        assert.ok(
-          messages.every((m) => m.includes('k-6') && m.includes('revoked_at') && !m.includes(key.thumbprint) && !m.includes(key.jwk.x)),
-          value,
-        );
+        // get, listByOwner and the two reads of revoke
+        assertWarned(warn, 4, 'k-6', 'revoked_at');
       });
     }
 
@@ -177,7 +181,7 @@ describe('OrmKeyStore', () => {
 
     it('reads a key whose created_at no converter reads as unusable instead of throwing, and lists it', async () => {
       const store = new OrmKeyStore();
-      const key = await seed(store, 'k-9');
+      await seed(store, 'k-9');
       await write('k-9', 'created_at', 'not a date');
       const warn = warnings();
       class Lookup extends HttpSignatureStrategy {
@@ -192,10 +196,44 @@ describe('OrmKeyStore', () => {
       assert.deepStrictEqual(await (await app.resolve(Lookup)).find('k-9'), { key: null, reason: 'expired', alg: 'ES256' });
       assert.match(keyLine((await store.listByOwner(OWNER))[0]), /created unreadable/);
 
-      // get, the registry's get and listByOwner: one warning each, naming the kid and no key material
-      const messages = warn.getCalls().map((c) => String(c.lastArg));
-      assert.strictEqual(messages.length, 3);
-      assert.ok(messages.every((m) => m.includes('k-9') && m.includes('created_at') && !m.includes(key.thumbprint) && !m.includes(key.jwk.x)));
+      // get, the registry's get and listByOwner
+      assertWarned(warn, 3, 'k-9', 'created_at');
+    });
+
+    for (const [column, value] of [
+      ['scope', 'not json'],
+      ['scope', 'null'],
+      ['scope', '5'],
+      ['scope', '["r"]'],
+      ['scope', '{"role":["r"]}'],
+      ['scope', '{"expiresAt":null}'],
+      ['scope', '{"expiresAt":"2099-02-30T00:00:00Z"}'],
+      ['jwk', 'not json'],
+    ] as const) {
+      it(`treats a key whose ${column} holds ${value} as expired, never as one without limits`, async () => {
+        const store = new OrmKeyStore();
+        await seed(store, 'k-10');
+        await write('k-10', column, value);
+        const warn = warnings();
+
+        const read = await store.get('k-10');
+        assert.ok(read?.expiresAt instanceof Date && Number.isNaN(read.expiresAt.getTime()));
+        assert.strictEqual(read.scope, undefined);
+        assert.strictEqual(isUsableKey(read, new Date()), false);
+        assertWarned(warn, 1, 'k-10', column);
+        assert.strictEqual(await store.revoke(OWNER, 'k-10', new Date()), 'revoked');
+      });
+    }
+
+    it('reads the scope of a row that came without its flags', async () => {
+      const store = new OrmKeyStore();
+      await seed(store, 'k-11');
+      await write('k-11', 'scope', '{"roles":["r"]}');
+      sinon.stub(SelectQueryBuilder.prototype, 'selectCondition').returnsThis();
+
+      assert.deepStrictEqual((await store.get('k-11'))?.scope, { roles: ['r'] });
+      await write('k-11', 'scope', '5');
+      assert.strictEqual(isUsableKey((await store.get('k-11'))!, new Date()), false);
     });
   });
 });
