@@ -61,6 +61,18 @@ class MemoryTokens extends TokenService {
     if (row) row.revoked = true;
     return !!row;
   }
+  async touch(): Promise<never> {
+    throw new Error('not implemented: MemoryTokens.touch');
+  }
+  async revokeById(): Promise<never> {
+    throw new Error('not implemented: MemoryTokens.revokeById');
+  }
+  async revokeTenant(): Promise<never> {
+    throw new Error('not implemented: MemoryTokens.revokeTenant');
+  }
+  async deleteExpired(): Promise<never> {
+    throw new Error('not implemented: MemoryTokens.deleteExpired');
+  }
   async validate(raw: string, at: AuthnContext): Promise<TokenValidation> {
     const row = this.rows.find((r) => r.hash === createHash('sha256').update(raw).digest('hex'));
     if (!row) return { ok: false, reason: 'invalid_credentials' };
@@ -163,6 +175,10 @@ describe('token service contract', () => {
             { name: 'revokeAllFor', modifiers: ['abstract'], optional: false, params: ['owner', 'ctx', 'opts'] },
             { name: 'revokeByPlaintext', modifiers: ['abstract'], optional: false, params: ['raw', 'ctx'] },
             { name: 'validate', modifiers: ['abstract'], optional: false, params: ['raw', 'ctx'] },
+            { name: 'touch', modifiers: ['abstract'], optional: false, params: ['id', 'ctx', 'intervalSeconds'] },
+            { name: 'revokeById', modifiers: ['abstract'], optional: false, params: ['id', 'ctx', 'opts'] },
+            { name: 'revokeTenant', modifiers: ['abstract'], optional: false, params: ['tenant', 'ctx', 'opts'] },
+            { name: 'deleteExpired', modifiers: ['abstract'], optional: false, params: ['now'] },
           ],
         },
       });

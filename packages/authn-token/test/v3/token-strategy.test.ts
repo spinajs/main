@@ -483,17 +483,6 @@ describe('TokenStrategy', function () {
       expect(await strategy.verify(bearer(t.plaintext), ctx())).to.deep.equal({ ok: true, identity: a, method: 'token', ceiling: { roles: ['user'] } });
       expect(millis((await row(t.record.id)).LastUsedAt)).to.equal(null);
     });
-
-    it('skips the stamp for a TokenService that cannot record use', async () => {
-      const a = await owner();
-      const t = await mint(a);
-      const plain: TokenService = { validate: (raw: string, c: AuthnContext) => tokens.validate(raw, c) } as unknown as TokenService;
-      const s = tokenStrategyOver(plain);
-      await s.resolve();
-
-      expect((await s.verify(bearer(t.plaintext), ctx())).ok).to.equal(true);
-      expect(tokens.touched).to.deep.equal([]);
-    });
   });
 
   describe('side effects', () => {

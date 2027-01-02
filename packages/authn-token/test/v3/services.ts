@@ -1,12 +1,12 @@
 import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
+import type { Class } from '@spinajs/di';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { IdentityStore, TokenService } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { MessageBus } from '@spinajs/message-bus';
 import { kitHooks } from '@spinajs/authn-testing';
 
-import { DbTokenService, TokenProfileHook, TokenProfilePolicy } from '../../src/service/index.js';
+import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 
 export interface TokenServiceDoubles<T extends DbTokenService> {
@@ -16,15 +16,12 @@ export interface TokenServiceDoubles<T extends DbTokenService> {
   readonly auditor?: AuthnAuditor;
   /** Otherwise the registered MessageBus. */
   readonly bus?: MessageBus;
-  /** Otherwise a runner of a TokenProfileHook over the service's TokenProfilePolicy. */
+  /** Otherwise a runner without hooks. */
   readonly hooks?: Hooks;
   readonly type?: Class<T>;
 }
 
-/**
- * Built by DI in a fresh child container, so the injected IdentityStore and profile policy are these doubles. The root
- * runner's TokenProfileHook asks the root's policy, so the service gets its own runner, whose hook asks the child's.
- */
+/** Built by DI in a fresh child container, so the injected IdentityStore and profile policy are these doubles. */
 export async function tokenServiceOver<T extends DbTokenService = DbTokenService>(doubles: TokenServiceDoubles<T>): Promise<T> {
   const { identities, profiles, auditor, bus } = doubles;
   const type = doubles.type ?? (DbTokenService as unknown as Class<T>);
@@ -36,7 +33,7 @@ export async function tokenServiceOver<T extends DbTokenService = DbTokenService
   if (bus) {
     child.register(() => bus).as(MessageBus);
   }
-  const hooks = doubles.hooks ?? (await kitHooks([profileHookIn(child)]));
+  const hooks = doubles.hooks ?? (await kitHooks([]));
   child.register(() => hooks).as(Hooks);
   // Registered in the child too: DI builds a type in the container that registered it.
   child.register(type).as(type);
@@ -48,9 +45,4 @@ export function tokenStrategyOver<T extends TokenStrategy = TokenStrategy>(token
   const strategy = new type();
   (strategy as unknown as { Tokens: TokenService }).Tokens = tokens;
   return strategy;
-}
-
-/** A TokenProfileHook that asks the TokenProfilePolicy `container` resolves. */
-export function profileHookIn(container: IContainer): TokenProfileHook {
-  return Object.defineProperty(new TokenProfileHook(), 'Container', { value: container });
 }

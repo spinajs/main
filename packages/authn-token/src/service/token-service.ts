@@ -24,7 +24,6 @@ import { TokenValidationCache } from './cache.js';
 import type { TokenCacheConfig, ValidatedToken } from './cache.js';
 import { TokenOwnerResolver } from './owner-resolver.js';
 import { TokenProfilePolicy } from './profile-policy.js';
-import { PROFILE_REFUSED } from './profile-hook.js';
 import { ambientTenant, isTokenTenant } from './tenant.js';
 
 const MAX_NAME_LENGTH = 128;
@@ -56,7 +55,8 @@ interface AskedToken {
   readonly kind: unknown;
   readonly roles: string[] | undefined | null;
   readonly scope: TokenScope | undefined | null;
-  readonly profile: unknown;
+  /** Allowed by the TokenProfilePolicy. */
+  readonly profile: string | undefined;
 }
 
 const sameResource = (a: ResourceRef, b: ResourceRef): boolean => a.type === b.type && a.id === b.id;
@@ -67,7 +67,7 @@ function within<T>(limit: readonly T[] | undefined, got: readonly T[] | undefine
 }
 
 /** False when the hooked request asks for more than the caller did: another kind or profile, a role, a permission or a resource it left out. */
-function narrows(asked: AskedToken, kind: unknown, roles: string[] | undefined, scope: TokenScope | undefined, profile: string | undefined): boolean {
+function narrows(asked: AskedToken, kind: unknown, roles: string[] | undefined, scope: TokenScope | undefined, profile: unknown): boolean {
   if (kind !== asked.kind || profile !== asked.profile || asked.roles === null || asked.scope === null) {
     return false;
   }
@@ -255,18 +255,19 @@ export class DbTokenService extends TokenService {
     this.checkFormat();
     const raw: Record<string, unknown> = isPlainObject(opts) ? opts : {};
     const agent = raw.kind === 'agent';
-    // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
-    const asked: AskedToken = { kind: raw.kind, roles: parseRoles(raw.roles), scope: parseScope(raw.scope, agent), profile: raw.profile };
     const now = this.nowOf(ctx);
+    const { profile } = raw;
+    if (profile !== undefined && !(isNonEmptyString(profile) && (await this.profileAllowed(owner, profile)))) {
+      return INVALID_SCOPE;
+    }
+    // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
+    const asked: AskedToken = { kind: raw.kind, roles: parseRoles(raw.roles), scope: parseScope(raw.scope, agent), profile };
     try {
       return await this.runHooked('authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
         mutable: ['opts'],
         output: (r) => (r.ok ? { ok: true as const, record: r.record } : r),
       });
     } catch (err) {
-      if (hookRefusalOf(err, 'authn.token.create')?.code === PROFILE_REFUSED) {
-        return INVALID_SCOPE;
-      }
       await this.publishRefusal(err, 'authn.token.create', ctx, 'token.create', owner);
       throw err;
     }
@@ -297,16 +298,6 @@ export class DbTokenService extends TokenService {
       return INVALID_SCOPE;
     }
 
-    // Whether the policy allows the profile is TokenProfileHook's, before this runs.
-    let profile: string | undefined;
-    if (raw.profile !== undefined) {
-      const [ok, requested] = _try_check_arg(_is_string(_non_empty()))(raw.profile, 'profile');
-      if (!ok) {
-        return INVALID_SCOPE;
-      }
-      profile = requested;
-    }
-
     const expiresAt = instant(raw.expiresAt);
     if (!Number.isFinite(expiresAt)) {
       return INVALID_EXPIRY;
@@ -319,7 +310,7 @@ export class DbTokenService extends TokenService {
       return INVALID_EXPIRY;
     }
 
-    if (!narrows(asked, kind, roles, scope, profile)) {
+    if (!narrows(asked, kind, roles, scope, raw.profile)) {
       return INVALID_SCOPE;
     }
 
@@ -347,7 +338,7 @@ export class DbTokenService extends TokenService {
       ExpiresAt: DateTime.fromMillis(expiresAt) as DateTime<true>,
       CreatedAt: DateTime.fromMillis(now) as DateTime<true>,
       user_id: rowId,
-      ...(profile !== undefined ? { Profile: profile } : {}),
+      ...(asked.profile !== undefined ? { Profile: asked.profile } : {}),
       ...(scope !== undefined ? { Scope: scope } : {}),
       ...(tenant !== undefined ? { Tenant: tenant } : {}),
     });
@@ -513,10 +504,6 @@ export class DbTokenService extends TokenService {
     return { ok: true, token: this.recordOf(token, owner) };
   }
 
-  /**
-   * Revokes a token whoever owns it, for operator tools such as `authn:token-delete`. Not part of the TokenService
-   * contract, which only revokes on behalf of an owner.
-   */
   public async revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
     const now = this.nowOf(ctx);
     const [ok] = _try_check_arg(_is_string(_non_empty()))(id, 'id');
@@ -542,10 +529,7 @@ export class DbTokenService extends TokenService {
     return true;
   }
 
-  /**
-   * Housekeeping: deletes tokens that expired at or before `now`, revoked ones and rows without an expiry, which never
-   * validate (SR-08); returns how many.
-   */
+  /** A row without an expiry never validates, so it goes too. */
   public async deleteExpired(now: Date): Promise<number> {
     const at = instant(now);
     if (!Number.isFinite(at)) {
@@ -609,10 +593,6 @@ export class DbTokenService extends TokenService {
     return count;
   }
 
-  /**
-   * Revokes every live token bound to tenant `tenant`, for the deletion of a tenant; answers how many. Not part of the
-   * TokenService contract. Tokens bound across all tenants ('*') are not revoked by tenant.
-   */
   public async revokeTenant(tenant: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
     if (tenant === '*' || !isTokenTenant(tenant)) {
       throw new InvalidArgument(`authn-token: ${JSON.stringify(tenant)} is not a tenant id; the tokens bound across all tenants are not revoked by tenant`);
@@ -727,7 +707,7 @@ export class DbTokenService extends TokenService {
     if (!(status.exists && status.active && !status.banned && !status.deleted)) {
       return fail('invalid_credentials');
     }
-    if (token.Profile && !(await this.Profiles.allowedProfiles(owner)).includes(token.Profile)) {
+    if (token.Profile && !(await this.profileAllowed(owner, token.Profile))) {
       return fail('invalid_credentials');
     }
 
@@ -765,10 +745,6 @@ export class DbTokenService extends TokenService {
     };
   }
 
-  /**
-   * Stamps LastUsedAt and LastUsedIp unless the stored stamp is younger than `intervalSeconds`; true when it wrote.
-   * Not part of the TokenService contract: TokenStrategy calls it after a successful validate.
-   */
   public async touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean> {
     const now = this.nowOf(ctx);
     const [validInterval] = _try_check_arg(_is_number(_finite(), _gte(0)))(intervalSeconds, 'intervalSeconds');
@@ -840,6 +816,10 @@ export class DbTokenService extends TokenService {
     const principal: Principal = { type: owner.type, id: owner.id, authenticated: true, source: 'token', attributes: {} };
     const held = new Set((await source.rolesOf(principal)).map((r) => r.role));
     return roles.every((r) => held.has(r));
+  }
+
+  private async profileAllowed(owner: IdentityRef, profile: string): Promise<boolean> {
+    return (await this.Profiles.allowedProfiles(owner)).includes(profile);
   }
 
   /** Evicts this process's cache, then tells the other caches; a bus failure never undoes the revocation. */

@@ -20,15 +20,14 @@ Three `spinajs` commands manage API tokens from a terminal or a scheduler: creat
 
 ### `authn:token-delete <uuid>`
 
-1. It calls `DbTokenService.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })`, with `CLI_ACTOR = { type: 'system', id: 'cli' }` from `@spinajs/authn/contracts`: the token is revoked whoever owns it.
+1. It calls `TokenService.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })`, with `CLI_ACTOR = { type: 'system', id: 'cli' }` from `@spinajs/authn/contracts`: the token is revoked whoever owns it.
 2. It logs `Token <uuid> revoked`, or a warning when the token is unknown or already revoked (exit code `0`).
-3. The row is revoked, not deleted; `authn:token-delete-expired` removes it later. A `TokenService` without `revokeById` fails the command with `InvalidOperation`.
+3. The row is revoked, not deleted; `authn:token-delete-expired` removes it later.
 
 ### `authn:token-delete-expired`
 
-1. It calls `DbTokenService.deleteExpired(new Date())`.
+1. It calls `TokenService.deleteExpired(new Date())`.
 2. It logs the number of deleted rows: tokens expired at or before now, tokens without an expiry, and revoked tokens.
-3. A `TokenService` without `deleteExpired` fails the command with `InvalidOperation`.
 
 ## Decorators
 
@@ -55,7 +54,7 @@ npx spinajs authn:token-delete-expired
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Token service | `TokenService`, `@Autoinject` per command | `DbTokenService` | | See [Issuing and revoking tokens](01-token-service.md#services-and-extension-points). `authn:token-delete` needs `revokeById`, `authn:token-delete-expired` needs `deleteExpired`. |
+| Token service | `TokenService`, `@Autoinject` per command | `DbTokenService` | | See [Issuing and revoking tokens](01-token-service.md#services-and-extension-points). |
 
 ### Token service: custom command
 
