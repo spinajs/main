@@ -1,15 +1,10 @@
 import { Autoinject, Injectable } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
 import { errorClassOf } from '@spinajs/exceptions';
-import '@spinajs/authn-http/register-schema';
-import type { Session } from '@spinajs/authn/contracts';
-import { AuthnLogoutExtension, publicOriginOf } from '@spinajs/authn-http';
-import { isTrustedPeer, requestProxyTrust } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
+import { AuthnLogoutExtension } from '@spinajs/authn-http';
 import { Log, Logger } from '@spinajs/log';
 
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
-import { checkedRequestOrigin } from './origin.js';
 import { OidcProviders } from './providers.js';
 import type { OidcStrategy } from './strategy.js';
 
@@ -74,10 +69,7 @@ export class OidcLogoutExtension extends AuthnLogoutExtension {
   @Autoinject(OidcProviders)
   protected Providers: OidcProviders;
 
-  @Config('authn.http.publicOrigin')
-  protected PublicOrigin: string | null | undefined;
-
-  public async afterLogout(session: Session, req: Request): Promise<{ readonly redirect?: string } | void> {
+  public async afterLogout(session: Session, _ctx: AuthnContext, origin: string | undefined): Promise<{ readonly redirect?: string } | void> {
     // The session is already revoked: a logger that cannot be built must not fail the logout.
     const log = {
       warn: (...args: unknown[]) => {
@@ -88,20 +80,7 @@ export class OidcLogoutExtension extends AuthnLogoutExtension {
         }
       },
     };
-    const url = await new OidcRpLogout(this.Providers.strategies(), log).endSessionUrl(session, this.originOf(req));
+    const url = await new OidcRpLogout(this.Providers.strategies(), log).endSessionUrl(session, origin);
     return url === undefined ? undefined : { redirect: url };
-  }
-
-  /** `authn.http.publicOrigin` when set; else the request's origin, undefined when it is no valid origin. */
-  protected originOf(req: Request): string | undefined {
-    const configured = publicOriginOf(this.PublicOrigin);
-    if (configured !== undefined) return configured;
-
-    const socket = req.socket as { encrypted?: boolean; remoteAddress?: string };
-    const trust = requestProxyTrust(req);
-    return checkedRequestOrigin(
-      { encrypted: socket.encrypted === true, peer: socket.remoteAddress, host: req.get('host'), forwardedProto: req.get('x-forwarded-proto'), forwardedHost: req.get('x-forwarded-host') },
-      (peer) => isTrustedPeer(trust, peer),
-    );
   }
 }

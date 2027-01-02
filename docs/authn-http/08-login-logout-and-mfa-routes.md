@@ -75,17 +75,20 @@ sequenceDiagram
 
 Logout revokes the session (an impersonation ends with it), audits `logout`, and for an impersonation also `impersonation.end` with reason `logout`. It is `POST`, so no cross-site link can log anyone out, and the [CSRF origin guard](04-csrf-origin-guard.md) checks it.
 
-After the revoke, every registered `AuthnLogoutExtension` runs in registration order, with the revoked `Session` and the request. The first redirect any of them answers wins; the others still run. A navigation request (`Sec-Fetch-Mode: navigate`, or `Accept` lists `text/html`) gets `303`, any other client `200 { endSession }`. An extension that throws is logged by name and skipped: the session is already revoked. `@spinajs/authn-oidc` registers one that ends the provider's session ([RP-initiated logout](../authn-oidc/12-rp-initiated-logout.md)).
+After the revoke, every registered `AuthnLogoutExtension` runs in registration order, with the revoked `Session`, the `AuthnContext` of the request and the app's origin: `authn.http.publicOrigin`, else the one of the request, `undefined` when that is no valid origin. The first redirect any of them answers wins; the others still run. A navigation request (`Sec-Fetch-Mode: navigate`, or `Accept` lists `text/html`) gets `303`, any other client `200 { endSession }`. An extension that throws is logged by name and skipped: the session is already revoked. `@spinajs/authn-oidc` registers one that ends the provider's session ([RP-initiated logout](../authn-oidc/12-rp-initiated-logout.md)).
 
 ```ts
 import { Injectable } from '@spinajs/di';
 import { AuthnLogoutExtension } from '@spinajs/authn-http';
-import type { Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 @Injectable(AuthnLogoutExtension)
 export class SignedOutPage extends AuthnLogoutExtension {
-  public async afterLogout(session: Session) {
-    return session.facts.method === 'saml' ? { redirect: 'https://sso.example.com/saml/logout' } : undefined;
+  public async afterLogout(session: Session, _ctx: AuthnContext, origin: string | undefined) {
+    if (session.facts.method !== 'saml') return undefined;
+    const url = new URL('https://sso.example.com/saml/logout');
+    if (origin !== undefined) url.searchParams.set('return', `${origin}/`);
+    return { redirect: url.toString() };
   }
 }
 ```

@@ -108,9 +108,7 @@ export class LoginAnswers {
   /** The principal summary, then each registered AuthnResponseExtension in turn (users adds `Access`). */
   public async answerFor(kind: AnswerKind, principal: Principal, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
     const body: Record<string, unknown> = { ...summaryOf(principal), ...extra };
-    const extensions = await this.Extensions;
-    // A resolve of the abstract base itself would leave an instance of it in the list; it extends nothing.
-    for (const ext of extensions.filter((e) => e?.constructor !== AuthnResponseExtension && typeof e?.extend === 'function')) await ext.extend(kind, principal, body);
+    for (const ext of await this.Extensions) await ext.extend(kind, principal, body);
     return body;
   }
 
