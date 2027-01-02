@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DateTime } from 'luxon';
-import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
+import { _check_arg, _custom, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString } from '@spinajs/util';
 import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
@@ -10,7 +10,7 @@ import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
+import { sessionHandleField } from '@spinajs/authn/schemas';
 import { SessionExpirationProvider, SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
@@ -324,7 +324,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   public async revokeHandle(subject: IdentityRef, handle: string): Promise<boolean> {
-    if (!isValidField(sessionHandleField, handle)) {
+    if (!isNonEmptyString(handle) || handle.length > sessionHandleField.maxLength) {
       return false;
     }
     for (const session of await this.Store.listBySubject(ref(subject))) {

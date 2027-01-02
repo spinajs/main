@@ -1,11 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
+import { Ajv } from 'ajv';
 import { getRegisteredSchema } from '@spinajs/validation';
-import { isValidField } from '@spinajs/authn';
 
 import { BackchannelForm, OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery, oidcProviderParam } from '../src/dto.js';
 
-const ok = (schema: object, value: unknown): boolean => isValidField(schema, value);
+const ajv = new Ajv({ logger: false });
+const ok = (schema: object, value: unknown): boolean => ajv.compile(schema)(value);
 const schemaOf = (type: { name: string }): object => getRegisteredSchema(type.name)!;
 
 describe('OIDC route inputs (HARD-VAL3)', () => {

@@ -134,6 +134,27 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     assert.ok(p.events.ofType('throttle.block').length > 0);
   });
 
+  for (const [label, step, response, reason] of [
+    ['an empty step', '', '000000', 'malformed'],
+    ['a step that is no string', 42, '000000', 'malformed'],
+    ['a step of 64 characters', 's'.repeat(64), '000000', 'unknown_step'],
+    ['an empty response', undefined, '', 'malformed'],
+    ['a response that is no string', undefined, 42, 'malformed'],
+    ['a response of 65536 characters', undefined, '0'.repeat(65536), 'invalid_code'],
+  ] as [string, unknown, unknown, string][]) {
+    it(`${label} fails and is audited as ${reason}`, async () => {
+      const p = await boot();
+      const { session } = await aal1Alice(p);
+      p.events.clear();
+
+      failure(await p.service.stepUp(session, (step ?? p.step.name) as string, response as string, ctx()), 'invalid_credentials');
+      assert.deepStrictEqual(
+        p.events.ofType('mfa.verify').map((e) => `${e.outcome}:${e.reason}`),
+        [`failure:${reason}`],
+      );
+    });
+  }
+
   it('a step longer than 64 or a response longer than 65536 characters fails as malformed, verifying nothing', async () => {
     const p = await boot();
     const { a, session } = await aal1Alice(p);

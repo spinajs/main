@@ -1,5 +1,5 @@
 import { AuthenticationFailed } from '@spinajs/exceptions';
-import { isValidField, oidcGroupField, oidcGroupsField } from '@spinajs/authn/schemas';
+import { oidcGroupField, oidcGroupsField } from '@spinajs/authn/schemas';
 import type { OidcClaimPath, OidcClaimsMapping, OidcExternalSubject, OidcStrategyName } from './contracts.js';
 import { isPlainObject } from './support.js';
 
@@ -37,7 +37,7 @@ function sidOf(v: unknown): { sid?: string } {
   return typeof v === 'string' && v.length > 0 && v.length <= MAX_SID_LENGTH ? { sid: v } : {};
 }
 
-const isGroup = (g: unknown): g is string => isValidField(oidcGroupField, g);
+const isGroup = (g: unknown): g is string => typeof g === 'string' && g.length <= oidcGroupField.maxLength;
 
 function groupsOf(v: unknown): readonly string[] | undefined {
   if (typeof v === 'string') return Object.freeze(isGroup(v) ? [v] : []);

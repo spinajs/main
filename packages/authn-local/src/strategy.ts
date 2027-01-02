@@ -3,7 +3,8 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
-import { isValidField, loginField } from '@spinajs/authn/schemas';
+import { loginField } from '@spinajs/authn/schemas';
+import { isNonEmptyString } from '@spinajs/util';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { PasswordHasher } from './hasher.js';
@@ -111,7 +112,7 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
     const fields = passwordFields(c);
 
     // An empty password keeps the dummy verify cheap for an over-long input; the work is the same argon2 verify.
-    if (!fields || !isLoginLength(fields.password) || !isValidField(loginField, fields.login)) {
+    if (!fields || !isLoginLength(fields.password) || !isNonEmptyString(fields.login) || fields.login.length > loginField.maxLength) {
       await hasher.verify(null, '');
       return isPasswordKind(c) ? INVALID : UNSUPPORTED;
     }

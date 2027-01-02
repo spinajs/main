@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationStrategy, IdentityStore, SecretStore } from '@spinajs/authn/contracts';
-import { isValidField, loginField } from '@spinajs/authn/schemas';
+import { loginField } from '@spinajs/authn/schemas';
+import { isNonEmptyString } from '@spinajs/util';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { EmailCodes } from './codes.js';
@@ -18,7 +19,7 @@ export interface EmailCodeStrategyDeps {
 
 function codeFields(c: Credentials): { login: string; code: string } | null {
   const { login, code } = c as { login?: unknown; code?: unknown };
-  return isValidField(loginField, login) && typeof code === 'string' ? { login, code } : null;
+  return isNonEmptyString(login) && login.length <= loginField.maxLength && typeof code === 'string' ? { login, code } : null;
 }
 
 /**

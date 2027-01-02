@@ -37,7 +37,7 @@ import { canPeek } from '../throttle/peek.js';
 import { timedThrottle } from '../throttle/timing.js';
 import type { PeekableThrottle } from '../throttle/peek.js';
 import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
-import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
+import { mfaResponseField, mfaStepField } from '../schemas/fields.js';
 import { AUTHN_ENV_FALLBACK_WARNING, authnEnvFellBack } from './boot/env.js';
 import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
@@ -633,7 +633,7 @@ export class DefaultAuthnService extends AuthnService {
 
   /** Checked past the throttle, so it counts, and before the action hooks, which never see malformed input. */
   private async malformedMfa(step: string, response: string, ctx: AuthnContext, about: MfaAbout): Promise<boolean> {
-    if (isValidField(mfaStepField, step) && isValidField(mfaResponseField, response)) return false;
+    if (isNonEmptyString(step) && step.length <= mfaStepField.maxLength && isNonEmptyString(response) && response.length <= mfaResponseField.maxLength) return false;
     await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'malformed', ...about });
     return true;
   }

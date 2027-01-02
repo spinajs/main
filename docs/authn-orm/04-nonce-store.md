@@ -32,7 +32,7 @@ A nonce store answers "is this the first use of this value?" for single-use valu
 
 ### `MemoryNonceStore.claim(key, expiresAt, now)`
 
-1. The same argument checks as `DbNonceStore`.
+1. The store checks `key` as `DbNonceStore` does, and that `expiresAt` and `now` are valid `Date`s. The range of years is a limit of the database column and does not apply here.
 2. On every 64th claim it deletes every expired entry of its map.
 3. A live entry for `key` resolves `false`; otherwise it stores `expiresAt` for `key` and resolves `true`.
 

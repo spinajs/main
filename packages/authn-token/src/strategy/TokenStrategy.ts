@@ -4,7 +4,8 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { Log, Logger } from '@spinajs/log-common';
 import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
-import { isValidField, tokenSecretField } from '@spinajs/authn/schemas';
+import { tokenSecretField } from '@spinajs/authn/schemas';
+import { isNonEmptyString } from '@spinajs/util';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
 import { checkTokenSize } from '../generator.js';
@@ -61,7 +62,7 @@ export class TokenStrategy extends AuthenticationStrategy {
     } catch {
       return null;
     }
-    if (!isValidField(tokenSecretField, token)) {
+    if (!isNonEmptyString(token) || token.length > tokenSecretField.maxLength) {
       return null;
     }
     // Outside the try and only for a bearer value: a refused authn.token section fails a token request instead of

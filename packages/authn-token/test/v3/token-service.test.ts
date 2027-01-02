@@ -774,6 +774,35 @@ describe('DbTokenService', function () {
       expect((await row(long)).RevokedAt).to.equal(null);
     });
 
+    it('revoke and revokeById take an id of 64 characters, and answer false for an empty id or one that is no string', async () => {
+      const a = await owner();
+      for (const revoke of [(id: string) => tokens.revoke(a, id, ctx()), (id: string) => tokens.revokeById(id, ctx())]) {
+        const t = await pat(a);
+        const longest = randomUUID().padEnd(64, 'u');
+        await AccessToken.update({ Uuid: longest }).where('Uuid', t.token.id);
+
+        for (const bad of ['', undefined, 42]) expect(await revoke(bad as string), String(bad)).to.equal(false);
+        expect((await row(longest)).RevokedAt).to.equal(null);
+        expect(await revoke(longest)).to.equal(true);
+      }
+    });
+
+    it('validate and revokeByPlaintext take a token of 1024 characters; revokeByPlaintext answers false for a longer one, an empty one or no string', async () => {
+      const a = await owner();
+      const hashOf = (plaintext: string) => (tokens as unknown as { Generator: AccessTokenGenerationProvider }).Generator.hash(plaintext);
+      const t = await pat(a);
+      const longest = t.plaintext.padEnd(1024, 'x');
+      const over = `${longest}x`;
+
+      await AccessToken.update({ Token: hashOf(over) }).where('Uuid', t.token.id);
+      for (const bad of [over, '', undefined, 42]) expect(await tokens.revokeByPlaintext(bad as string, ctx()), String(bad)).to.equal(false);
+      expect((await row(t.token.id)).RevokedAt).to.equal(null);
+
+      await AccessToken.update({ Token: hashOf(longest) }).where('Uuid', t.token.id);
+      expect((await validate(longest)).ok).to.equal(true);
+      expect(await tokens.revokeByPlaintext(longest, ctx())).to.equal(true);
+    });
+
     it('validate answers invalid_credentials for a token longer than 1024 characters', async () => {
       const a = await owner();
       const t = await pat(a);

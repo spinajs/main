@@ -3,7 +3,7 @@ import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { IdentityStatusCheck } from '@spinajs/authn';
 import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, TokenRecord, TokenValidation } from '@spinajs/authn/contracts';
-import { isValidField, tokenSecretField } from '@spinajs/authn/schemas';
+import { tokenSecretField } from '@spinajs/authn/schemas';
 import { MessageBus } from '@spinajs/message-bus';
 import { isNonEmptyString, toEpochMs } from '@spinajs/util';
 
@@ -102,7 +102,7 @@ export class TokenValidator {
   public async validate(raw: string, ctx: AuthnContext): Promise<TokenValidation> {
     // Without a valid now no token could ever count as expired.
     const now = toEpochMs(ctx?.now);
-    if (now === undefined || !isValidField(tokenSecretField, raw)) {
+    if (now === undefined || !isNonEmptyString(raw) || raw.length > tokenSecretField.maxLength) {
       return fail('invalid_credentials');
     }
 

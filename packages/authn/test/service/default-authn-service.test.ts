@@ -1304,6 +1304,26 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
     });
 
+    for (const [label, step, response, reason] of [
+      ['an empty step', '', '000000', 'malformed'],
+      ['a step that is no string', 42, '000000', 'malformed'],
+      ['a step of 64 characters', 's'.repeat(64), '000000', 'unknown_step'],
+      ['an empty response', undefined, '', 'malformed'],
+      ['a response that is no string', undefined, 42, 'malformed'],
+      ['a response of 65536 characters', undefined, '0'.repeat(65536), 'invalid_code'],
+    ] as [string, unknown, unknown, string][]) {
+      it(`counts ${label} and audits it as ${reason}`, async () => {
+        const p = await boot(undefined);
+        const { pending } = await pendingAlice(p);
+        failure(await p.service.completeMfa(pending, (step ?? p.step.name) as string, response as string, ctx()), 'invalid_credentials');
+        assert.deepStrictEqual(
+          p.events.ofType('mfa.verify').map((e) => `${e.outcome}:${e.reason}`),
+          [`failure:${reason}`],
+        );
+        assert.strictEqual(flowCalls(throttle!.attempts, 'mfa').length, 1);
+      });
+    }
+
     it('refuses an expired pending session without counting', async () => {
       const clock = new FakeClock();
       clock.install();

@@ -56,6 +56,8 @@ describe('authn-oidc login', () => {
 
     it('drops a group longer than 255 characters, and leaves groups absent past 256 of them', () => {
       expect(mapClaims('oidc:corp', DEFAULT_CLAIMS, { sub: 's', groups: ['eng', 'g'.repeat(256), 'g'.repeat(255)] }).claims.groups).to.deep.eq(['eng', 'g'.repeat(255)]);
+      expect(mapClaims('oidc:corp', DEFAULT_CLAIMS, { sub: 's', groups: ['', 42, null, 'eng'] }).claims.groups, 'an empty group stays, a value that is no text goes').to.deep.eq(['', 'eng']);
+      expect(mapClaims('oidc:corp', DEFAULT_CLAIMS, { sub: 's', groups: ['😀'.repeat(127), '😀'.repeat(128)] }).claims.groups, 'an emoji counts as two').to.deep.eq(['😀'.repeat(127)]);
       expect(mapClaims('oidc:corp', DEFAULT_CLAIMS, { sub: 's', groups: 'g'.repeat(256) }).claims.groups).to.deep.eq([]);
       const most = Array.from({ length: 256 }, (_, i) => `g${i}`);
       expect(mapClaims('oidc:corp', DEFAULT_CLAIMS, { sub: 's', groups: most }).claims.groups).to.deep.eq(most);

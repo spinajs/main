@@ -1818,9 +1818,8 @@ Removed and changed exports:
 ### `@spinajs/authn` and the authn services
 
 - `@spinajs/authn/schemas` exports shared field schemas: fragments without `$id` (`loginField`, `tokenIdField`,
-  `sessionHandleField`, `mfaStepField`, ...), `bodyOf(required, properties, id)` (closed objects),
-  `fieldSchema(id, field)`, `AUTHN_FIELD_SCHEMAS` (ids prefixed `authn.`) and `isValidField(schema, value)`, a
-  non-coercing check without a container.
+  `sessionHandleField`, `mfaStepField`, ...), `bodyOf(required, properties, id)` (closed objects)
+  and `fieldSchema(id, field)`.
 - Security-critical services check their input again, each in its existing failure style:
   `LocalPasswordService.requestReset` and `requestCode` (login over 1024: `accepted`, no lookup or mail),
   `redeemVerification` (secret over 1024: `invalid`, audited `malformed`), `LocalPasswordStrategy` and `EmailCodeStrategy`

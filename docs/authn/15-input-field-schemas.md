@@ -4,17 +4,17 @@
 
 ## How it works
 
-- `@spinajs/authn/schemas` (also the package root) exports the field fragments, `bodyOf`, `fieldSchema`, `AUTHN_FIELD_SCHEMAS` and `isValidField`.
+- `@spinajs/authn/schemas` (also the package root) exports the field fragments, `bodyOf` and `fieldSchema`.
 - A fragment has no `$id`, so it can appear several times in one schema (`password` and `confirmPassword`). ajv refuses one `$id` twice.
 - `bodyOf(required, properties, id)` builds a closed object schema: `type: 'object'`, `additionalProperties: false`, the `required` list and the `properties`, with `$id` = `id`. The id must start with `authn.`, which `@spinajs/validation` validates without type coercion.
-- `fieldSchema(id, field)` turns one fragment into a schema of its own with an `authn.` `$id`. `AUTHN_FIELD_SCHEMAS` holds one per fragment (`authn.field.login`, `authn.field.tokenId`, ...).
-- `isValidField(schema, value)` checks one value with a module-local ajv: no coercion, no defaults, no container. Services use it, so they work in tests and CLI commands without a `DataValidator`.
+- `fieldSchema(id, field)` turns one fragment into a schema of its own with an `authn.` `$id`.
+- A service checks an argument with `isNonEmptyString` of `@spinajs/util` and the `maxLength` of the fragment, so it works in tests and CLI commands without a `DataValidator`. `length` counts UTF-16 code units, a schema counts characters: a value near the limit with characters such as emoji can pass the route and still be too long for the service.
 
 ## Fields
 
 | Fragment | Shape |
 | --- | --- |
-| `loginField`, `passwordField`, `secretField`, `codeField`, `reauthPasswordField`, `tokenSecretField` | string, 1 to `PASSWORD_HARD_CAP` (1024) characters |
+| `loginField`, `passwordField`, `secretField`, `codeField`, `tokenSecretField` | string, 1 to `PASSWORD_HARD_CAP` (1024) characters |
 | `tokenIdField` | string, 1 to 64 |
 | `sessionHandleField` | string, 1 to 128 |
 | `mfaStepField` | string, 1 to 64 |
@@ -44,13 +44,13 @@ Each refuses in the way it already answers a bad input, so no answer changes sha
 ## Example
 
 ```ts
-import { bodyOf, loginField, passwordField, isValidField } from '@spinajs/authn/schemas';
+import { bodyOf, loginField, passwordField } from '@spinajs/authn/schemas';
+import { isNonEmptyString } from '@spinajs/util';
 
 export const LOGIN_BODY = bodyOf(['login', 'password'], { login: loginField, password: passwordField }, 'authn.LoginBody');
 
-isValidField(LOGIN_BODY, { login: 'alice', password: 'secret' }); // true
-isValidField(LOGIN_BODY, { login: 'alice', password: 'secret', extra: 1 }); // false: unknown key
-isValidField(loginField, 123); // false: no coercion
+// In a service: the same limits.
+export const isLogin = (login: unknown): login is string => isNonEmptyString(login) && login.length <= loginField.maxLength;
 ```
 
 ## Related
