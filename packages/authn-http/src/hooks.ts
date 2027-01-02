@@ -1,6 +1,7 @@
 // The augmentation below resolves '@spinajs/hooks' only when this file imports it.
 import '@spinajs/hooks';
-import type { AuthnContext, CodeRequestResult, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, CodeRequestResult, IdentityRef, Principal } from '@spinajs/authn/contracts';
+import type { HookedSession } from '@spinajs/authn/hooks';
 
 // `authn.admin.credentials` is authn's (`@spinajs/authn/hooks`): users-http's admin routes run it too.
 export type { CredentialAdminInput } from '@spinajs/authn/hooks';
@@ -23,9 +24,6 @@ export interface RegistrationInput {
 
 export type RegistrationOutput = { readonly status: 'created'; readonly id: IdentityRef } | { readonly status: 'exists'; readonly id: IdentityRef };
 
-/** A Session as plain data, which the runner can copy: an instance would be passed to the hooks as it is. */
-export type HookedSession = Pick<Session, 'handle' | 'identity' | 'facts' | 'data'>;
-
 export interface LogoutInput {
   readonly session: HookedSession;
   readonly ctx: AuthnContext;
@@ -35,12 +33,6 @@ export interface LogoutInput {
 export interface SessionsRevokeInput {
   readonly subject: IdentityRef;
   readonly handle: string;
-  readonly ctx: AuthnContext;
-}
-
-export interface RoleSwitchInput {
-  readonly session: HookedSession;
-  readonly role: string;
   readonly ctx: AuthnContext;
 }
 
@@ -59,7 +51,6 @@ declare module '@spinajs/hooks' {
     'authn.logout': { input: LogoutInput; output: void };
     /** The number of sessions ended. */
     'authn.sessions.revoke': { input: SessionsRevokeInput; output: number };
-    'authn.role.switch': { input: RoleSwitchInput; output: Principal };
     'authn.request': { input: RequestInput; output: void };
   }
 }

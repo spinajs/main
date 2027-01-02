@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import 'mocha';
+import sinon from 'sinon';
 import { fakeHash } from '@spinajs/authn-testing';
 
-import { FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
+import { AuthnService, FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
@@ -63,7 +64,7 @@ describe('fresh auth', function () {
 
     async function boot(freshAuth?: unknown): Promise<{ p: CoreParts; fresh: FreshAuthCheck; a: IdentityRef }> {
       parts = await buildCore({}, freshAuth === undefined ? {} : { raw: { authn: { freshAuth } } });
-      const a = parts.identities.add({ login: ALICE.login });
+      const a = parts.identities.add({ login: ALICE.login, email: ALICE.login });
       await parts.passwords.set(a, fakeHash(ALICE.password));
       return { p: parts, fresh: await parts.child.resolve(FreshAuthCheck), a };
     }
@@ -126,6 +127,85 @@ describe('fresh auth', function () {
       assert.strictEqual(await fresh.check(s, late, pw(ALICE.password)), true);
       assert.strictEqual((await p.sessions.restore(s.id))?.facts.authenticatedAt.getTime(), T0.getTime(), 're-authentication changes no session');
       assert.strictEqual(await fresh.check(s, late), false, 'and counts for that request only');
+    });
+
+    describe('confirm', () => {
+      const at301 = at(301 * SECOND);
+      const reauths = (p: CoreParts) => p.events.ofType('reauth').map((e) => [e.outcome, e.reason]);
+
+      async function stale(freshAuth?: unknown) {
+        const booted = await boot(freshAuth);
+        const s = await issue(booted.p, booted.a);
+        return { ...booted, s, stored: (await booted.p.sessions.restore(s.id))! };
+      }
+
+      it('a recent login passes, and the password is not looked at', async () => {
+        const { p, fresh, s, stored } = await stale();
+        assert.deepStrictEqual(await fresh.confirm(stored, 'Wrong-Pass-9876', ctx(at(300 * SECOND), s)), { ok: true });
+        assert.deepStrictEqual(await fresh.confirm(stored, undefined, ctx(at(60 * SECOND), s), 30), { ok: false, code: 'fresh_auth_required' }, 'the age of the caller');
+        assert.deepStrictEqual(reauths(p), []);
+      });
+
+      it('a stale login needs the right password', async () => {
+        const { p, fresh, s, stored } = await stale();
+        for (const none of [undefined, '', 42]) assert.deepStrictEqual(await fresh.confirm(stored, none, ctx(at301, s)), { ok: false, code: 'fresh_auth_required' });
+        assert.deepStrictEqual(reauths(p), []);
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, ctx(at301, s)), { ok: true, credentials: pw(ALICE.password) });
+        assert.deepStrictEqual(await fresh.confirm(stored, 'Wrong-Pass-9876', ctx(at301, s)), { ok: false, code: 'reauth_failed' });
+      });
+
+      it('hands the request on to the re-authentication, only with the purpose reauth', async () => {
+        const { p, fresh, s, stored } = await stale();
+        const reauthenticate = sinon.spy(await p.child.resolve(AuthnService), 'reauthenticate');
+        const request: AuthnContext = { ...ctx(at301, s), purpose: 'request', userAgent: 'curl/8' };
+
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, request), { ok: true, credentials: pw(ALICE.password) });
+
+        assert.deepStrictEqual(reauthenticate.args, [[stored.handle, pw(ALICE.password), { ...request, session: stored.handle, purpose: 'reauth' }]]);
+      });
+
+      it('answers a throttled password as a refused one, and rejects for neither', async () => {
+        const { fresh, s, stored } = await stale();
+        for (let i = 0; i < 20; i++) assert.deepStrictEqual(await fresh.confirm(stored, 'Wrong-Pass-9876', ctx(at301, s)), { ok: false, code: 'reauth_failed' });
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, ctx(at301, s)), { ok: false, code: 'reauth_failed' }, 'the right password, throttled');
+      });
+
+      it('audits a password that no strategy sees: too long, or an identity without a login', async () => {
+        const { p, fresh, s, stored } = await stale();
+        assert.deepStrictEqual(await fresh.confirm(stored, 'x'.repeat(1025), ctx(at301, s)), { ok: false, code: 'reauth_failed' });
+        p.identities.display = async () => ({});
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, ctx(at301, s)), { ok: false, code: 'reauth_failed' });
+        assert.deepStrictEqual(reauths(p), [
+          ['failure', 'password_too_long'],
+          ['failure', 'no_login'],
+        ]);
+      });
+
+      it('asks for the second factor before the password under requireMfa', async () => {
+        const { p, fresh, a, s, stored } = await stale({ requireMfa: true });
+        p.step.enrol(a);
+        assert.deepStrictEqual(await fresh.confirm(stored, ALICE.password, ctx(at301, s)), { ok: false, code: 'fresh_mfa_required' });
+        assert.deepStrictEqual(reauths(p), []);
+      });
+
+      it('takes the age of the caller for the second factor too', async () => {
+        const { p, fresh, a } = await boot({ requireMfa: true });
+        p.step.enrol(a);
+        const h = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: at(60 * SECOND), mfaAt: T0 });
+        const stored = (await p.sessions.restore(h.id))!;
+        const later = ctx(at(61 * SECOND), h);
+        assert.deepStrictEqual(await fresh.confirm(stored, undefined, later, 60), { ok: false, code: 'fresh_mfa_required' });
+        assert.deepStrictEqual(await fresh.confirm(stored, undefined, later, 61), { ok: true });
+      });
+
+      it('refuses a pending session and an impersonation, even with a recent login', async () => {
+        const { p, fresh, a } = await boot();
+        const pending = await issue(p, a, { pending: { steps: ['fake'] } });
+        const imp = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0, impersonator: { type: 'user', id: 'admin' } });
+        for (const h of [pending, imp]) {
+          assert.deepStrictEqual(await fresh.confirm((await p.sessions.restore(h.id))!, ALICE.password, ctx(T0, h)), { ok: false, code: 'session_required' });
+        }
+      });
     });
 
     describe('authn.freshAuth.requireMfa', () => {

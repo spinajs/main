@@ -2,6 +2,14 @@
 
 Sensitive actions (change a password, enrol MFA, create a token, start an impersonation, link an account) need proof that the user is at the keyboard now, not only that a session exists. `FreshAuthCheck` answers that for code that holds a session handle. `@spinajs/authn-http` wraps it in the `FreshAuth` route policy.
 
+## Which one to take
+
+| You have | Take |
+| --- | --- |
+| A route of `@spinajs/http` | The [`FreshAuth` policy](../authn-http/05-policies.md) |
+| A service with the restored `Session` and the password the user sent | `FreshAuthCheck.confirm` |
+| A service with a session handle and credentials of any kind, that needs only yes or no | `FreshAuthCheck.check` |
+
 ## How it works
 
 `FreshAuthCheck.check(session, ctx, reauth?)`:
@@ -12,6 +20,20 @@ Sensitive actions (change a password, enrol MFA, create a token, start an impers
 4. Otherwise, with `reauth` given, `AuthnService.reauthenticate(session, reauth, ctx)` decides: an interactive strategy verifies, the `reauth` throttle counts, and the identity must be the session's own. Without `reauth` the answer is `false`.
 
 `check` never throws for a bad session or bad credentials. A successful re-authentication counts for the current request only: it changes no fact and does not rotate the session id.
+
+### The password the user sent: `confirm(session, password, ctx, maxAgeSeconds?)`
+
+Code that holds the restored `Session` and the password from a request body calls `confirm` instead. It applies the rules of `check` and says what is missing:
+
+| Answer | Meaning |
+| --- | --- |
+| `{ ok: true, credentials? }` | The login is recent, or the password was right. `credentials` are the verified ones |
+| `{ ok: false, code: 'session_required' }` | The session is pending or an impersonation |
+| `{ ok: false, code: 'fresh_mfa_required' }` | `requireMfa` asks for the second factor |
+| `{ ok: false, code: 'fresh_auth_required' }` | The login is not recent and there is no password |
+| `{ ok: false, code: 'reauth_failed' }` | The password is wrong, throttled, or longer than 1024 characters (audited as `password_too_long`) |
+
+`passwordCredentials(session, password, ctx)` only builds the credentials of the session's identity, for code that calls `reauthenticate` itself.
 
 ### Refreshing the session
 
@@ -39,7 +61,7 @@ To pass, the user answers a step again through `AuthnService.stepUp` (`POST /aut
 
 - An identity enrolled in no step keeps the login-age rule: it has nothing to answer with. [Force the enrolment](recipes/03-require-a-second-factor.md) and the owner of the account enrols at the next login.
 - List at least one step in `authn.mfa.steps`: with the key on and no step the configuration is refused at boot, also when an `MfaPolicy` of your own brings the steps. List `WebAuthnMfaStep` whenever you list `PasskeyStrategy`: a user with passkeys counts as enrolled only when the step is listed.
-- `FreshAuthCheck.needsMfa(identity, facts, now, maxAgeSeconds?)` says whether the second factor is what is missing. Code that shows a dialog calls it before `check`, because `check` answers only `true` or `false`. The routes of `@spinajs/authn-http` answer 403 `fresh_mfa_required` for it and 403 `fresh_auth_required` for the password.
+- `FreshAuthCheck.needsMfa(identity, facts, now, maxAgeSeconds?)` says whether the second factor is what is missing. Code that shows a dialog calls `confirm`, or `needsMfa` before `check`, because `check` answers only `true` or `false`. The routes of `@spinajs/authn-http` answer 403 `fresh_mfa_required` for it and 403 `fresh_auth_required` for the password.
 - An enrolment confirmed in the session is not a recent second factor: right after confirming TOTP the user is asked for the next code.
 - `PATCH /user/password` verifies the old password itself; `requireMfa` does not apply to it.
 
@@ -67,7 +89,7 @@ authn: { mfa: { steps: [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] }, fre
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `FreshAuthCheck` | Class token, per child container | `FreshAuthCheck` | None | Not meant to be replaced; it needs a registered `SessionIssuer` |
+| `FreshAuthCheck` | Class token, per child container | `FreshAuthCheck` | None | Not meant to be replaced; it needs a registered `SessionIssuer` and `IdentityStore` |
 
 It is not named `FreshAuth`: DI keys classes by name, and the route policy in `@spinajs/authn-http` has that name.
 
@@ -89,13 +111,11 @@ It is not named `FreshAuth`: DI keys classes by name, and the route policy in `@
 
 ```ts sample
 import { FreshAuthCheck } from '@spinajs/authn';
-import type { AuthnContext, Session } from '@spinajs/authn';
+import type { AuthnContext, FreshAuthCode, Session } from '@spinajs/authn';
 
-export async function guarded(check: FreshAuthCheck, session: Session, ctx: AuthnContext, login: string, password?: string): Promise<'done' | 'fresh_auth_required' | 'fresh_mfa_required'> {
-  // No password replaces the second factor, so ask for that one first.
-  if (await check.needsMfa(session.identity, session.facts, ctx.now)) return 'fresh_mfa_required';
-  const fresh = await check.check(session.handle, { ...ctx, purpose: 'reauth' }, password === undefined ? undefined : { kind: 'password', login, password });
-  return fresh ? 'done' : 'fresh_auth_required';
+export async function guarded(check: FreshAuthCheck, session: Session, ctx: AuthnContext, password?: string): Promise<'done' | FreshAuthCode> {
+  const fresh = await check.confirm(session, password, ctx);
+  return fresh.ok ? 'done' : fresh.code;
 }
 ```
 

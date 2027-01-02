@@ -40,7 +40,10 @@ From `packages/authn`, one file or one test:
 - **Impersonation `start` and `stop` issue the new session, then revoke the old one, and keep the new one only when
   `revoke` answered `true`.** That is the only lock between processes. Test: "lets one of two parallel starts ... (M2)".
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
-- **Without a hook on `authn.impersonation.start` every start is refused**; the hook asks the guard. Test: `no_guard`.
+- **`SessionPrincipals` builds the principal a request of a live session acts as, `AuthnSessionStart` only the one of an
+  authentication result.** Do not join them: through impersonation and `FreshAuthCheck` each would need the other.
+- **Without an `ImpersonationGuard` every impersonation start is refused**; the guard is asked before the hooks run, and
+  again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
   bare `{ ok: false }`.
 - **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
@@ -59,7 +62,8 @@ From `packages/authn`, one file or one test:
   admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
-- **`IdentityStatusCheck`**: `resolvers/session.ts` of `authn-http` ends every session of an identity it refuses.
+- **`SessionPrincipals`**: every request and socket of a session in `authn-http`; it ends every session of an identity that
+  `IdentityStatusCheck` refuses.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
 - **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older

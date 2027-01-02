@@ -54,6 +54,12 @@ describe('Session', () => {
     for (const bad of ['', 42, ['admin'], { role: 'admin' }, true]) expect(session([['ActiveRole', bad]]).activeRole, JSON.stringify(bad)).to.eq('');
   });
 
+  it('roleCeiling: none before a role switch, its role after one, no role for a value no switch writes', () => {
+    for (const none of [session(), session([['ActiveRole', null]])]) expect(none.roleCeiling).to.eq(undefined);
+    expect(session([['ActiveRole', 'editor']]).roleCeiling).to.deep.eq({ roles: ['editor'] });
+    for (const bad of ['', 42, ['admin'], { role: 'admin' }, true]) expect(session([['ActiveRole', bad]]).roleCeiling, JSON.stringify(bad)).to.deep.eq({ roles: [] });
+  });
+
   it('Impersonation: an ISO or Date start and at most one actor role; anything else is null', () => {
     expect(session().impersonation).to.eq(undefined);
     expect(session([['Impersonation', { startedAt: AT }]]).impersonation).to.deep.eq({ startedAt: new Date(AT) });

@@ -14,7 +14,7 @@ import { migrateTestDatabase } from '@spinajs/orm/testing';
 import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnThrottle, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnThrottle, IdentityStore, ImpersonationGuard, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnFacts } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -149,7 +149,7 @@ describe('one SessionIssuer.restore per authenticated cookie request (PERF-1)', 
     const alice = identities.add({ login: `alice-${randomUUID()}` });
     const bob = identities.add({ login: `bob-${randomUUID()}` });
     const h = await issuer.issue(bob, FACTS({ impersonator: alice }));
-    await issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+    await issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
     const restore = sinon.spy(issuer, 'restore');
 
     const body = await probe(h.id);
