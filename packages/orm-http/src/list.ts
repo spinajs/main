@@ -72,17 +72,23 @@ function checkSignal(signal: AbortSignal | undefined): void {
   }
 }
 
+/** `query` for code that names columns the model does not declare. */
+function untyped(query: Query): SelectQueryBuilder<unknown> {
+  if (!(query instanceof SelectQueryBuilder)) {
+    throw new InvalidOperation(`A list needs a select query builder; ${query.constructor.name} is not one`);
+  }
+  return query;
+}
+
 function applyScope(query: Query, scope: IListOptions['scope']): void {
   if (!scope) {
     return;
   }
-  if (!(query instanceof SelectQueryBuilder)) {
-    throw new InvalidOperation(`readList: options.scope needs a select query builder; ${query.constructor.name} is not one`);
-  }
 
-  const statements = query.Statements;
+  const builder = untyped(query);
+  const statements = builder.Statements;
   const before = statements.length;
-  const result = scope(query);
+  const result = scope(builder);
 
   // What an async scope adds after its first await misses the bracketing below, or the statement altogether.
   // A builder is thenable too (awaiting it runs it), and `(q) => q.where(...)` returns one.
@@ -190,7 +196,7 @@ function filteredQuery(model: typeof ModelBase, request: Pick<IListRequest, 'fil
 }
 
 /** `query` with the answered columns, the included relations and the order of the list; paging is the caller's. */
-function sortedQuery(model: typeof ModelBase, query: Query, request: IListRequest, options: IListOptions, answered: ReadonlySet<string> | undefined): Query {
+function sortedQuery(model: typeof ModelBase, query: Query, request: IListRequest, options: IListOptions, answered: ReadonlySet<string> | undefined, extra: readonly IListColumns[]): Query {
   const descriptor = model.getModelDescriptor();
   const fallback = options.fallbackSort ?? { column: descriptor.PrimaryKey[0], order: SortOrder.ASC };
   if (!fallback.column) {
@@ -200,7 +206,8 @@ function sortedQuery(model: typeof ModelBase, query: Query, request: IListReques
   if (answered && !answered.has(fallback.column)) {
     throw new InvalidOption(`readList over ${descriptor.Name}: options.fallbackSort sorts by ${JSON.stringify(fallback.column)}, which options.columns does not answer`);
   }
-  const sortable = [...new Set([...model.sortableColumns().filter((column) => !answered || answered.has(column)), fallback.column])];
+  const added = new Map(extra.flatMap((source) => source.sorts ?? []).map((sort) => [sort.column, sort]));
+  const sortable = [...new Set([...model.sortableColumns().filter((column) => !answered || answered.has(column)), ...added.keys(), fallback.column])];
 
   for (const column of answered ?? []) {
     query.select(column);
@@ -209,7 +216,12 @@ function sortedQuery(model: typeof ModelBase, query: Query, request: IListReques
     query.populate(request.include);
   }
   for (const sort of readSorting(request.sorting, sortable, fallback, options)) {
-    query.order(sort.column, sort.order);
+    const addedSort = added.get(sort.column);
+    if (addedSort) {
+      addedSort.apply(untyped(query), sort.order);
+    } else {
+      query.order(sort.column, sort.order);
+    }
   }
   return query;
 }
@@ -237,7 +249,7 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
   // Every statement is built before the first one runs, so a refused request runs none.
   const count = filteredQuery(listed, request, options, searched, extra);
   const window = wantsNoRows(request.pagination) ? { limit: 0, offset: 0 } : readPage(request.pagination, options);
-  const page = window.limit > 0 ? sortedQuery(listed, filteredQuery(listed, request, options, searched, extra), request, options, answered).take(window.limit).skip(window.offset) : undefined;
+  const page = window.limit > 0 ? sortedQuery(listed, filteredQuery(listed, request, options, searched, extra), request, options, answered, extra).take(window.limit).skip(window.offset) : undefined;
 
   checkSignal(options.signal);
   const total = await count.selectCount();
@@ -249,6 +261,11 @@ export async function readList<M extends typeof ModelBase>(model: M, request: IL
     // Omitted rather than picked afterwards: the dehydrator refuses a non-null column the projection did not select.
     const hidden = answered ? descriptor.Columns.map((c) => c.Name).filter((name) => !answered.has(name)) : undefined;
     rows = models.map((row): Record<string, unknown> => (request.include?.length ? row.dehydrateWithRelations() : row.dehydrate(hidden ? { omit: hidden } : undefined)));
+  }
+  if (rows.length > 0) {
+    for (const source of extra) {
+      await source.expandRows?.(rows);
+    }
   }
 
   return { rows, total, offset: window.offset, limit: window.limit };
