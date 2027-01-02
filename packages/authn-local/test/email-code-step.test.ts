@@ -5,7 +5,8 @@ import { FakeClock, MemoryMfaEnrolmentMarks, RecordingThrottle } from '@spinajs/
 import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
-import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
+import { LOGIN, ctx, setup } from './mail/support.js';
+import { RecordingDispatcher, rejection } from './support/fakes.js';
 
 const SIX_DIGITS = /^\d{6}$/;
 
@@ -36,15 +37,6 @@ async function challenged(x: Setup): Promise<string> {
 }
 
 const otherThan = (code: string) => (code === '000000' ? '111111' : '000000');
-
-async function rejection(p: Promise<unknown>): Promise<Error> {
-  return p.then(
-    () => {
-      throw new Error('expected a rejection');
-    },
-    (e: Error) => e,
-  );
-}
 
 describe('EmailCodeMfaStep (FEAT-3)', function () {
   this.timeout(60_000);
@@ -246,16 +238,10 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       const x = await stepSetup();
       await enrol(x);
       const code = await challenged(x);
-      let redeems = 0;
-      const redeem = x.secrets.redeem.bind(x.secrets);
-      x.secrets.redeem = async (...args) => {
-        redeems++;
-        return redeem(...args);
-      };
       const count = async (f: () => Promise<unknown>) => {
-        redeems = 0;
+        x.secrets.redeems.length = 0;
         await f();
-        return redeems;
+        return x.secrets.redeems.length;
       };
       const counts = [await count(() => x.step.verify(x.alice, otherThan(code))), await count(() => x.step.verify(x.alice, 'abc')), await count(() => x.step.verify(x.alice, code))];
       expect(new Set(counts).size, counts.join(',')).to.equal(1);

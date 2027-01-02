@@ -7,7 +7,8 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '../../src/queue/index.js';
 import { AuthnMailDelivery } from '../../src/mail/delivery.js';
-import { LOGIN, PendingAddress, RESET_URL, ctx, setup } from './support.js';
+import { PendingAddress } from '../support/fakes.js';
+import { LOGIN, RESET_URL, ctx, setup } from './support.js';
 
 const NEW = 'New-Password-2';
 

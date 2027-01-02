@@ -1,22 +1,17 @@
 import 'mocha';
 import { expect } from 'chai';
-import { IdentityAddressVerifier, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { RecordingDispatcher, ctx, setup } from './mail/support.js';
+import { ctx, setup } from './mail/support.js';
+import { RecordingDispatcher, RecordingVerifier } from './support/fakes.js';
 
 const LONG_LOGIN = `${'a'.repeat(PASSWORD_HARD_CAP - 7)}@ex.com`.padEnd(PASSWORD_HARD_CAP + 1, 'm');
 const PASSWORD = 'Correct-Horse-9';
 const INVALID = { ok: false, reason: 'invalid_credentials' };
-
-class NoopVerifier extends IdentityAddressVerifier {
-  public async markVerified(): Promise<void> {
-    return undefined;
-  }
-}
 
 describe('authn-local input caps (VAL V9)', function () {
   this.timeout(60_000);
@@ -49,7 +44,7 @@ describe('authn-local input caps (VAL V9)', function () {
     });
 
     it('redeemVerification answers invalid for a well-formed secret longer than the cap, audited as malformed', async () => {
-      const x = await setup({ verifier: new NoopVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, RecordingDispatcher);
+      const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, RecordingDispatcher);
       const idPart = Buffer.from(JSON.stringify([x.alice.type, x.alice.id])).toString('base64url');
       const secret = `${idPart}.${'s'.repeat(PASSWORD_HARD_CAP)}`;
 

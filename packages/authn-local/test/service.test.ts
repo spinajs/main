@@ -2,13 +2,14 @@ import 'mocha';
 import { expect } from 'chai';
 import { AsyncService, Autoinject, DI } from '@spinajs/di';
 import { AuthnEventListener, IdentityStore, PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, SessionHandle, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
+import { PasswordHasher } from '../src/hasher.js';
 import { PasswordBlocklist } from '../src/policy.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { GatedHasher, RecordingBackoffThrottle, WatchedPasswordStore } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
 import type { LocalAppOptions } from './support/local-app.js';
 
@@ -25,21 +26,6 @@ class OneEntryBlocklist extends PasswordBlocklist {
   }
 }
 
-class CountingThrottle extends FakeBackoffThrottle {
-  public attempts = 0;
-  public succeeds = 0;
-  public readonly calls: { keys: readonly ThrottleKey[]; flow: string }[] = [];
-  public async attempt(...args: Parameters<FakeBackoffThrottle['attempt']>) {
-    this.attempts++;
-    this.calls.push({ keys: args[0], flow: args[1] });
-    return super.attempt(...args);
-  }
-  public async succeed(...args: Parameters<FakeBackoffThrottle['succeed']>) {
-    this.succeeds++;
-    return super.succeed(...args);
-  }
-}
-
 class FailingSink extends AuthnEventListener {
   public async on(): Promise<void> {
     throw new Error('sink is down');
@@ -49,7 +35,7 @@ class FailingSink extends AuthnEventListener {
 async function setup({ passwords = new MemoryPasswordCredentialStore(), local, ...over }: LocalAppOptions & { readonly passwords?: MemoryPasswordCredentialStore } = {}) {
   const identities = new FakeIdentityStore();
   const sessions = new MemorySessionIssuer();
-  const throttle = new CountingThrottle(DEFAULT_THROTTLE);
+  const throttle = new RecordingBackoffThrottle();
   const events = new RecordingEventListener();
   const tokens = new RecordingTokenService();
   const started = await startLocal({
@@ -68,48 +54,6 @@ async function setup({ passwords = new MemoryPasswordCredentialStore(), local, .
   await passwords.set(alice, await started.hasher.hash(OLD));
   const session = await sessions.issue(alice, facts());
   return { ...started, identities, passwords, sessions, throttle, events, tokens, alice, bob, session };
-}
-
-/** Holds the next `hash` until the test opens the gate. */
-class GatedHasher extends Argon2PasswordHasher {
-  private gate: Promise<void> | null = null;
-  private open!: () => void;
-  private reached!: () => void;
-  public readonly held = new Promise<void>((r) => (this.reached = r));
-
-  public holdNextHash(): () => void {
-    this.gate = new Promise<void>((r) => (this.open = r));
-    return () => this.open();
-  }
-
-  public async hash(password: string): Promise<string> {
-    if (this.gate) {
-      const g = this.gate;
-      this.gate = null;
-      this.reached();
-      await g;
-    }
-    return super.hash(password);
-  }
-}
-
-/** Records every write; runs `interleave` once inside the first conditional write, before its compare-and-set. */
-class InterleavingPasswordStore extends MemoryPasswordCredentialStore {
-  public interleave: (() => Promise<void>) | null = null;
-  public readonly sets: { hash: string; expected: string | null | undefined }[] = [];
-  public readonly results: boolean[] = [];
-
-  public async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
-    this.sets.push({ hash, expected });
-    const other = this.interleave;
-    if (expected !== undefined && other) {
-      this.interleave = null;
-      await other();
-    }
-    const wrote = await super.set(id, hash, expected);
-    if (expected !== undefined) this.results.push(wrote);
-    return wrote;
-  }
 }
 
 async function verifies(hasher: PasswordHasher, passwords: MemoryPasswordCredentialStore, id: IdentityRef, password: string) {
@@ -172,8 +116,8 @@ describe('LocalPasswordService', function () {
     it('counts the attempt in reauth and gives it back on success', async () => {
       const { service, throttle, alice, session } = await setup();
       await service.change(alice, OLD, NEW, session, ctx());
-      expect(throttle.attempts).to.equal(1);
-      expect(throttle.succeeds).to.equal(1);
+      expect(throttle.attempts).to.have.length(1);
+      expect(throttle.succeeds).to.have.length(1);
     });
 
     it('never touches API or agent tokens', async () => {
@@ -191,7 +135,7 @@ describe('LocalPasswordService', function () {
         const { service, throttle, passwords, hasher, alice, session } = await setup();
         const res = await service.change(alice, OLD, password, session, ctx());
         expect(res).to.deep.equal({ status: 'rejected', violations: [violation] });
-        expect(throttle.attempts).to.equal(0);
+        expect(throttle.attempts).to.have.length(0);
         expect(await verifies(hasher, passwords, alice, OLD)).to.equal(true);
       });
     }
@@ -200,7 +144,7 @@ describe('LocalPasswordService', function () {
       const { service, sessions, passwords, hasher, throttle, alice, bob } = await setup();
       const bobs = await sessions.issue(bob, facts());
       expect(await service.change(alice, OLD, NEW, bobs, ctx())).to.deep.equal({ status: 'invalid' });
-      expect(throttle.attempts).to.equal(0);
+      expect(throttle.attempts).to.have.length(0);
       expect(await verifies(hasher, passwords, alice, OLD)).to.equal(true);
       expect(await sessions.restore(bobs.id)).to.not.equal(null);
     });
@@ -227,7 +171,7 @@ describe('LocalPasswordService', function () {
 
       expect(await service.change(alice, OLD, NEW, impersonated, ctx())).to.deep.equal({ status: 'invalid' });
 
-      expect(throttle.attempts).to.equal(0);
+      expect(throttle.attempts).to.have.length(0);
       expect(await verifies(hasher, passwords, alice, OLD)).to.equal(true);
       expect(await sessions.restore(other.id)).to.not.equal(null);
       expect(await sessions.restore(impersonated.id)).to.not.equal(null);
@@ -284,7 +228,7 @@ describe('LocalPasswordService', function () {
     it('counts in the reauth flow under the account, account-ip and ip keys', async () => {
       const { service, throttle, alice, session } = await setup();
       await service.change(alice, 'Wrong-Password-0', NEW, session, ctx());
-      expect(throttle.calls).to.deep.equal([
+      expect(throttle.attempts).to.deep.equal([
         {
           flow: 'reauth',
           keys: [
@@ -300,14 +244,14 @@ describe('LocalPasswordService', function () {
       const { service, throttle, alice, session } = await setup();
       await service.change(alice, 'Wrong-Password-0', NEW, session, ctx({ ip: '2001:db8::1' }));
       await service.change(alice, 'Wrong-Password-0', NEW, session, ctx({ ip: '2001:db8::ffff' }));
-      expect(throttle.calls[1].keys).to.deep.equal(throttle.calls[0].keys);
-      expect(throttle.calls[0].keys).to.deep.include({ kind: 'ip', value: '2001:db8::/64' });
+      expect(throttle.attempts[1].keys).to.deep.equal(throttle.attempts[0].keys);
+      expect(throttle.attempts[0].keys).to.deep.include({ kind: 'ip', value: '2001:db8::/64' });
     });
 
     it('without an ip there is no ip key and account-ip ends with |', async () => {
       const { service, throttle, alice, session } = await setup();
       await service.change(alice, 'Wrong-Password-0', NEW, session, { now: NOW, purpose: 'reauth' });
-      expect(throttle.calls.map((c) => c.keys)).to.deep.equal([
+      expect(throttle.attempts.map((c) => c.keys)).to.deep.equal([
         [
           { kind: 'account', value: alice.id },
           { kind: 'account-ip', value: `${alice.id}|` },
@@ -341,7 +285,7 @@ describe('LocalPasswordService', function () {
     });
 
     it('writes the new hash only over the hash the old password verified against', async () => {
-      const passwords = new InterleavingPasswordStore();
+      const passwords = new WatchedPasswordStore();
       const { service, alice, session } = await setup({ passwords });
       const verified = await passwords.get(alice);
       passwords.sets.length = 0;
@@ -359,7 +303,7 @@ describe('LocalPasswordService', function () {
     const admin = { type: 'user' as const, id: 'admin-1' };
 
     async function raceSetup() {
-      const passwords = new InterleavingPasswordStore();
+      const passwords = new WatchedPasswordStore();
       const secrets = new MemorySecretStore();
       const x = await setup({ passwords, secrets, register: (c) => c.register(GatedHasher).as(PasswordHasher) });
       passwords.sets.length = 0;
@@ -553,7 +497,7 @@ describe('LocalPasswordService', function () {
     class SlowBackend extends AsyncService {
       public booted = false;
       public async resolve(): Promise<void> {
-        await new Promise((res) => setTimeout(res, 5));
+        await new Promise((resolve) => setTimeout(resolve, 5));
         this.booted = true;
       }
     }
@@ -566,7 +510,7 @@ describe('LocalPasswordService', function () {
         return super.display(id);
       }
     }
-    const { service } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), sessions: new MemorySessionIssuer(), throttle: new CountingThrottle(DEFAULT_THROTTLE), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
+    const { service } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), sessions: new MemorySessionIssuer(), throttle: new RecordingBackoffThrottle(), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
     await service.set({ type: 'user', id: 'u-1' }, NEW, ctx());
     expect(seen).to.deep.equal([true]);
   });

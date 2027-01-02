@@ -3,7 +3,8 @@ import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 
 import type { PasswordMail } from '../../src/mailer.js';
-import { LOGIN, RecordingDispatcher, RecordingMailer, RESET_URL, ctx, setup } from './support.js';
+import { RecordingDispatcher, RecordingMailer } from '../support/fakes.js';
+import { LOGIN, RESET_URL, ctx, setup } from './support.js';
 
 const NEW = 'New-Password-2';
 

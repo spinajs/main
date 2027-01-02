@@ -4,7 +4,7 @@ import chaiAsPromised from 'chai-as-promised';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
@@ -12,6 +12,7 @@ import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordResetService } from '../src/password-reset.js';
 import { LocalPasswordService } from '../src/service.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { RecordingBackoffThrottle } from './support/fakes.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -24,12 +25,6 @@ const ACTOR = { type: 'system', id: 'cli' };
 
 /** What the config of an installed authn-token brings, imported or not. */
 const TOKEN_PACKAGE = { token: { generation: { service: 'SecureRandomTokenProvider' } } };
-
-class TestThrottle extends FakeBackoffThrottle {
-  constructor() {
-    super(DEFAULT_THROTTLE);
-  }
-}
 
 interface Process {
   readonly sessions?: boolean;
@@ -48,7 +43,7 @@ async function boot({ sessions = true, tokens = false, authn = {} }: Process) {
       c.register(FakeIdentityStore).as(IdentityStore);
       c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
       c.register(MemorySecretStore).as(SecretStore);
-      c.register(TestThrottle).as(AuthnThrottle);
+      c.register(RecordingBackoffThrottle).as(AuthnThrottle);
       if (sessions) c.register(MemorySessionIssuer).as(SessionIssuer);
       if (tokens) c.register(RecordingTokenService).as(TokenService);
     },

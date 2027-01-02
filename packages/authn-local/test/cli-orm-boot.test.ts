@@ -15,11 +15,11 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
-import { PasswordMail, PasswordMailer } from '../src/mailer.js';
+import { PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
 import { CredentialRevocation } from '../src/revocation.js';
 import { LocalPasswordService } from '../src/service.js';
@@ -27,6 +27,7 @@ import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
 import { SetUserPassword } from '../src/cli/SetUserPassword.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { RecordingBackoffThrottle, RecordingMailer } from './support/fakes.js';
 
 chai.use(chaiAsPromised);
 const expect = chai.expect;
@@ -81,16 +82,6 @@ class DbBackedAgeSource extends PasswordAgeSource {
   }
 }
 
-class CliOrmBackoffThrottle extends FakeBackoffThrottle {
-  constructor() {
-    super(DEFAULT_THROTTLE);
-  }
-}
-
-class CliOrmMailer extends PasswordMailer {
-  public async send(_mail: PasswordMail): Promise<void> {}
-}
-
 class CliOrmConfiguration extends FrameworkConfiguration {
   protected onLoad(): unknown {
     return {
@@ -126,9 +117,9 @@ describe('authn-local cli commands boot the Orm', function () {
     [MemorySessionIssuer, SessionIssuer],
     [RecordingTokenService, TokenService],
     [RecordingEventListener, AuthnEventListener],
-    [CliOrmBackoffThrottle, AuthnThrottle],
+    [RecordingBackoffThrottle, AuthnThrottle],
     [MemorySecretStore, SecretStore],
-    [CliOrmMailer, PasswordMailer],
+    [RecordingMailer, PasswordMailer],
     [DbBackedAgeSource, PasswordAgeSource],
   ] as const;
 

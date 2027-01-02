@@ -1,38 +1,21 @@
 import 'mocha';
 import { expect } from 'chai';
-import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { MemorySecretStore } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { LOGIN, PendingAddress, RecordingDispatcher, ctx, setup } from './mail/support.js';
+import { LOGIN, ctx, setup } from './mail/support.js';
+import { PendingAddress, RecordingDispatcher, RecordingVerifier } from './support/fakes.js';
 import type { LocalAppOptions } from './support/local-app.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
 const NEW = 'new@example.com';
 const OTHER = 'other@example.com';
 
-class RecordingVerifier extends IdentityAddressVerifier {
-  public readonly marked: IdentityRef[] = [];
-  public async markVerified(id: IdentityRef): Promise<void> {
-    this.marked.push(id);
-  }
-}
-
-class CountingSecretStore extends MemorySecretStore {
-  public redeems = 0;
-  public async redeem(identity: IdentityRef, purpose: string, raw: string): Promise<boolean> {
-    this.redeems++;
-    return super.redeem(identity, purpose, raw);
-  }
-}
-
 async function changing(address: string | null = NEW, over: LocalAppOptions = {}) {
   const change = new PendingAddress(address);
   const verifier = new RecordingVerifier();
-  const secrets = new CountingSecretStore();
-  const x = await setup({ addressChange: change, verifier, secrets, local: { verify: { url: VERIFY_URL } }, ...over }, RecordingDispatcher);
-  return { ...x, change, verifier, secrets };
+  const x = await setup({ addressChange: change, verifier, local: { verify: { url: VERIFY_URL } }, ...over }, RecordingDispatcher);
+  return { ...x, change, verifier };
 }
 
 type Parts = Awaited<ReturnType<typeof changing>>;
@@ -149,7 +132,7 @@ describe('LocalAddressVerificationService email change', function () {
 
       expect(await x.verification.redeemVerification(mail.secret, ctx({ now }))).to.deep.equal({ status: 'verified' });
       expect(x.change.confirmed).to.deep.equal([{ id: x.alice, address: NEW, at: now }]);
-      expect(x.verifier.marked).to.have.length(0);
+      expect(x.verifier.calls).to.have.length(0);
       expect(audited(x, 'address.verify').map((e) => [e.outcome, e.identity, e.data])).to.deep.equal([['success', x.alice, { via: 'email-change' }]]);
     });
 
@@ -185,7 +168,7 @@ describe('LocalAddressVerificationService email change', function () {
       const verify = x.mailer.mails.find((m) => m.purpose === 'verify')!;
 
       expect(await x.verification.redeemVerification(verify.secret, from())).to.deep.equal({ status: 'verified' });
-      expect(x.verifier.marked).to.deep.equal([x.alice]);
+      expect(x.verifier.calls.map((c) => c.id)).to.deep.equal([x.alice]);
       expect(x.change.confirmed).to.have.length(0);
       for (const secret of [change.secret, change.secret.split('.')[1]]) {
         expect(await x.resets.redeemReset(LOGIN, secret, 'New-Password-2', from())).to.deep.equal({ status: 'invalid' });
@@ -222,9 +205,9 @@ describe('LocalAddressVerificationService email change', function () {
         ['verify', verify.secret, 'verified'],
         ['email change', change.secret, 'verified'],
       ] as const) {
-        x.secrets.redeems = 0;
+        x.secrets.redeems.length = 0;
         expect((await x.verification.redeemVerification(secret, from())).status, kind).to.equal(status);
-        expect(x.secrets.redeems, kind).to.equal(2);
+        expect(x.secrets.redeems, kind).to.have.length(2);
       }
     });
 

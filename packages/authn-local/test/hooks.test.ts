@@ -2,13 +2,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { ActionRefused } from '@spinajs/hooks';
-import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import type { AuthnContext, AuthnFacts, PrincipalRef } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
-import { PasswordMail, PasswordMailer } from '../src/mailer.js';
+import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
+import { RecordingBackoffThrottle, RecordingMailer, RecordingVerifier, WatchedPasswordStore, rejection } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
 
 const LOGIN = 'alice@example.com';
@@ -19,65 +18,16 @@ const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), purpose: 'request', ip: '198.51.100.4', userAgent: 'mocha', ...over });
 const facts = (): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
 
-/** Counts the writes made after `arm()`. */
-class SpyPasswordStore extends MemoryPasswordCredentialStore {
-  public armedWrites = 0;
-  private armed = false;
-
-  public arm(): void {
-    this.armed = true;
-  }
-
-  public async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
-    if (this.armed) this.armedWrites++;
-    return super.set(id, hash, expected);
-  }
-}
-
-/** Records the keys of every attempt. */
-class KeyThrottle extends FakeBackoffThrottle {
-  public readonly keys: string[] = [];
-
-  public async attempt(...args: Parameters<FakeBackoffThrottle['attempt']>) {
-    this.keys.push(...args[0].map((k) => `${k.kind}=${k.value}`));
-    return super.attempt(...args);
-  }
-}
-
-/** Counts the hashes made. */
-class CountingHasher extends Argon2PasswordHasher {
-  public hashes = 0;
-
-  public async hash(password: string): Promise<string> {
-    this.hashes++;
-    return super.hash(password);
-  }
-}
-
-class RecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
-
-class RecordingVerifier extends IdentityAddressVerifier {
-  public readonly marked: IdentityRef[] = [];
-  public async markVerified(id: IdentityRef): Promise<void> {
-    this.marked.push(id);
-  }
-}
-
 async function setup() {
   const identities = new FakeIdentityStore();
-  const passwords = new SpyPasswordStore();
+  const passwords = new WatchedPasswordStore();
   const sessions = new MemorySessionIssuer();
   const events = new RecordingEventListener();
   const secrets = new MemorySecretStore();
   const mailer = new RecordingMailer();
   const verifier = new RecordingVerifier();
   const hook = new ScriptedActionHook();
-  const throttle = new KeyThrottle(DEFAULT_THROTTLE);
+  const throttle = new RecordingBackoffThrottle();
   const started = await startLocal({
     identities,
     passwords,
@@ -88,13 +38,11 @@ async function setup() {
     verifier,
     events,
     hook,
-    register: (c) => c.register(CountingHasher).as(PasswordHasher),
   });
-  const service = started.service;
-  const hasher = started.hasher as CountingHasher;
+  const { service, hasher } = started;
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(OLD));
-  passwords.arm();
+  passwords.forget();
   const session = await sessions.issue(alice, facts());
   const audited = (type: string, reason: string) => events.all().some((e) => e.type === type && e.outcome === 'failure' && e.reason === reason);
   const mailsOf = async (purpose: string) => {
@@ -124,7 +72,7 @@ describe('the action hooks of the password services', function () {
       const x = await setup();
       x.hook.refuse('authn.password.change', CODE);
       expect(await x.service.change(x.alice, OLD, NEW, x.session, ctx({ purpose: 'reauth' }))).to.deep.equal({ status: 'refused', code: CODE });
-      expect(x.passwords.armedWrites).to.equal(0);
+      expect(x.passwords.sets).to.have.length(0);
       expect(x.audited('password.change', `hook:${CODE}`)).to.equal(true);
       expect(await x.sessions.restore(x.session.id), 'the session is kept').to.not.equal(null);
     });
@@ -133,27 +81,27 @@ describe('the action hooks of the password services', function () {
       const x = await setup();
       x.hook.fail('authn.password.change');
       expect(await x.service.change(x.alice, OLD, NEW, x.session, ctx({ purpose: 'reauth' }))).to.deep.equal({ status: 'refused', code: 'hook_error' });
-      expect(x.passwords.armedWrites).to.equal(0);
+      expect(x.passwords.sets).to.have.length(0);
       expect(x.audited('password.change', 'hook_error')).to.equal(true);
     });
 
     it('a refused set spends the one hash a set does, so a refusal nested in a registration costs what a taken address does', async () => {
       const x = await setup();
-      const hashes = x.hasher.hashes;
+      const hashes = x.hasher.stats.runs;
       x.hook.refuse('authn.password.set', CODE);
       expect((await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).status).to.equal('refused');
-      expect(x.hasher.hashes - hashes).to.equal(1);
+      expect(x.hasher.stats.runs - hashes).to.equal(1);
       x.hook.reset();
-      const before = x.hasher.hashes;
+      const before = x.hasher.stats.runs;
       expect((await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).status).to.equal('set');
-      expect(x.hasher.hashes - before).to.equal(1);
+      expect(x.hasher.stats.runs - before).to.equal(1);
     });
 
     it('set answers { status: refused, code } and stores no hash', async () => {
       const x = await setup();
       x.hook.refuse('authn.password.set', CODE);
       expect(await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).to.deep.equal({ status: 'refused', code: CODE });
-      expect(x.passwords.armedWrites).to.equal(0);
+      expect(x.passwords.sets).to.have.length(0);
       expect(x.audited('password.change', `hook:${CODE}`)).to.equal(true);
     });
 
@@ -162,7 +110,7 @@ describe('the action hooks of the password services', function () {
       const secret = await resetSecret(x);
       x.hook.refuse('authn.password.reset.redeem', CODE);
       expect(await x.resets.redeemReset(LOGIN, secret, NEW, ctx())).to.deep.equal({ status: 'refused', code: CODE });
-      expect(x.passwords.armedWrites).to.equal(0);
+      expect(x.passwords.sets).to.have.length(0);
       expect(x.audited('password.reset', `hook:${CODE}`)).to.equal(true);
       x.hook.reset();
       expect(await x.resets.redeemReset(LOGIN, secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
@@ -185,10 +133,7 @@ describe('the action hooks of the password services', function () {
     it('invite throws ActionRefused and dispatches no mail', async () => {
       const x = await setup();
       x.hook.refuse('authn.password.invite', CODE);
-      const err = await x.resets.invite(x.alice, ctx(), { actor: ADMIN }).then(
-        () => null,
-        (e: unknown) => e,
-      );
+      const err = await rejection(x.resets.invite(x.alice, ctx(), { actor: ADMIN }));
       expect(err).to.be.instanceOf(ActionRefused);
       expect((err as ActionRefused).code).to.equal(CODE);
       expect(await x.mailsOf('invite')).to.have.length(0);
@@ -198,13 +143,10 @@ describe('the action hooks of the password services', function () {
       const x = await setup();
       const stored = await x.passwords.get(x.alice);
       x.hook.refuse('authn.password.expire', CODE);
-      const err = await x.service.expire(x.alice, { cause: 'admin', actor: ADMIN }, ctx()).then(
-        () => null,
-        (e: unknown) => e,
-      );
+      const err = await rejection(x.service.expire(x.alice, { cause: 'admin', actor: ADMIN }, ctx()));
       expect(err).to.be.instanceOf(ActionRefused);
       expect(await x.passwords.get(x.alice)).to.equal(stored);
-      expect(x.passwords.armedWrites).to.equal(0);
+      expect(x.passwords.sets).to.have.length(0);
       expect(await x.sessions.restore(x.session.id), 'no session is revoked').to.not.equal(null);
       expect(x.audited('password.change', `hook:${CODE}`)).to.equal(true);
 
@@ -227,7 +169,7 @@ describe('the action hooks of the password services', function () {
       const [mail] = await x.mailsOf('verify');
       x.hook.refuse('authn.address.verify', CODE);
       expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
-      expect(x.verifier.marked).to.deep.equal([]);
+      expect(x.verifier.calls).to.deep.equal([]);
       expect(x.audited('address.verify', `hook:${CODE}`)).to.equal(true);
     });
   });
@@ -243,7 +185,8 @@ describe('the action hooks of the password services', function () {
       });
       const r = await x.service.change(x.alice, OLD, NEW, x.session, ctx({ purpose: 'reauth' }));
       expect(r.status).to.equal('changed');
-      expect(x.throttle.keys.some((k) => k.includes('203.0.113.9'))).to.equal(false);
+      expect(x.throttle.attempts).to.have.length(1);
+      expect(JSON.stringify(x.throttle.attempts)).to.not.contain('203.0.113.9');
       expect(await x.passwords.get(bob)).to.equal(null, "bob's password is untouched");
       expect(x.hook.landed()).to.deep.equal([]);
     });
@@ -269,10 +212,7 @@ describe('the action hooks of the password services', function () {
         expect((await x.mailsOf(purpose)).map((m) => m.identity.id)).to.deep.equal([x.alice.id], purpose);
       }
       x.hook.refuse('authn.password.expire', CODE);
-      const err = await x.service.expire(x.alice, { cause: 'admin', actor: ADMIN }, ctx()).then(
-        () => null,
-        (e: unknown) => e,
-      );
+      const err = await rejection(x.service.expire(x.alice, { cause: 'admin', actor: ADMIN }, ctx()));
       expect(err, 'still refusable: the cause the hook rewrote is not the one that decides').to.be.instanceOf(ActionRefused);
       expect(x.hook.landed()).to.deep.equal([]);
     });

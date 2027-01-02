@@ -6,7 +6,8 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
-import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
+import { LOGIN, ctx, setup } from './mail/support.js';
+import { RecordingDispatcher, rejection } from './support/fakes.js';
 
 const code = (login: unknown, value: unknown): Credentials => ({ kind: 'email-code', login, code: value });
 const INVALID = { ok: false, reason: 'invalid_credentials' };
@@ -46,10 +47,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
     it('without a SecretStore an app boots, and a code says what is missing', async () => {
       const { app, alice } = await setup({ secrets: null });
       const codes = await app.resolve(EmailCodes);
-      await codes.issue(alice, 600).then(
-        () => expect.fail('a code was issued'),
-        (e: Error) => expect(e.message).to.contain('The email codes need a SecretStore'),
-      );
+      expect((await rejection(codes.issue(alice, 600))).message).to.contain('The email codes need a SecretStore');
     });
 
     it('the right code logs in with method email-code and assurance aal1, once', async () => {
@@ -80,16 +78,10 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
     it('spends the same number of secret-store redeems for a known and an unknown login', async () => {
       const x = await strategySetup();
       const value = await requested(x);
-      let redeems = 0;
-      const redeem = x.secrets.redeem.bind(x.secrets);
-      x.secrets.redeem = async (...args) => {
-        redeems++;
-        return redeem(...args);
-      };
       const count = async (f: () => Promise<unknown>) => {
-        redeems = 0;
+        x.secrets.redeems.length = 0;
         await f();
-        return redeems;
+        return x.secrets.redeems.length;
       };
       const counts = [await count(() => x.strategy.verify(code(LOGIN, otherThan(value)), ctx())), await count(() => x.strategy.verify(code('nobody@example.com', value), ctx())), await count(() => x.strategy.verify(code(LOGIN, value), ctx()))];
       expect(new Set(counts).size, counts.join(',')).to.equal(1);

@@ -1,16 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash } from 'node:crypto';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PasswordExpiry } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
-import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
+import { PasswordExpirationJob } from '../src/expiration.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { LeakingMailer, MapAgeSource, RecordingBackoffThrottle, RecordingMailer } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
 import type { LocalAppOptions } from './support/local-app.js';
 
@@ -23,14 +23,6 @@ const ADMIN: IdentityRef = { type: 'user', id: 'admin-1' };
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'request', ip: '198.51.100.4', userAgent: 'mocha', ...over });
 const later = (seconds: number) => ctx({ now: new Date(NOW.getTime() + seconds * 1000) });
 const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
-const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
-
-class ExpiryRecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
 
 async function setup({ local, ...over }: LocalAppOptions = {}) {
   const identities = new FakeIdentityStore();
@@ -39,18 +31,18 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
   const events = new RecordingEventListener();
   const tokens = new RecordingTokenService();
   const secrets = new MemorySecretStore();
-  const mailer = new ExpiryRecordingMailer();
-  const aged = new Map<IdentityRef, Date>();
+  const mailer = new RecordingMailer();
+  const ages = new MapAgeSource();
   const started = await startLocal({
     identities,
     passwords,
     sessions,
-    throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
+    throttle: new RecordingBackoffThrottle(),
     tokens,
     secrets,
     mailer,
     events,
-    ages: new MapAgeSource(aged),
+    ages,
     local: { reset: { url: 'https://app.example.com/password-reset' }, expiration: { enabled: true }, ...local },
     ...over,
   });
@@ -60,7 +52,7 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
   await passwords.set(alice, await started.hasher.hash(OLD));
   const login = async (password: string) => strategy.verify({ kind: 'password', login: LOGIN, password }, ctx({ purpose: 'login' }));
-  return { ...started, identities, passwords, sessions, events, tokens, secrets, mailer, aged, job, strategy, alice, login };
+  return { ...started, identities, passwords, sessions, events, tokens, secrets, mailer, aged: ages.setAt, job, strategy, alice, login };
 }
 
 describe('LocalPasswordService expire (D15, A30)', function () {
@@ -176,12 +168,7 @@ describe('LocalPasswordService expire (D15, A30)', function () {
   });
 
   it('a failing mailer is logged by name; the expiry holds and the caller gets no error', async () => {
-    class BrokenMailer extends PasswordMailer {
-      public async send(mail: PasswordMail): Promise<void> {
-        throw new Error(`smtp refused ${mail.secret}`);
-      }
-    }
-    const x = await setup({ mailer: new BrokenMailer() });
+    const x = await setup({ mailer: new LeakingMailer() });
     await x.service.expire(x.alice, { cause: 'aged' }, ctx());
     expect(await x.passwords.get(x.alice)).to.equal(EXPIRED_PASSWORD_MARKER);
     await x.mails.drain();
@@ -197,20 +184,9 @@ describe('LocalPasswordService expire (D15, A30)', function () {
     const secret = x.mailer.mails[0].secret;
     const text = JSON.stringify([x.events.all(), x.warnings]);
     expect(text).to.not.contain(secret);
-    expect(text).to.not.contain(sha256hex(secret));
+    expect(text).to.not.contain(sha256(secret));
   });
 });
-
-class MapAgeSource extends PasswordAgeSource {
-  public readonly cutoffs: Date[] = [];
-  constructor(private readonly setAt: ReadonlyMap<IdentityRef, Date>) {
-    super();
-  }
-  public async passwordsSetBefore(cutoff: Date): Promise<readonly IdentityRef[]> {
-    this.cutoffs.push(cutoff);
-    return [...this.setAt].filter(([, at]) => at.getTime() < cutoff.getTime()).map(([id]) => id);
-  }
-}
 
 class RecordingExpiryService extends PasswordService {
   public readonly expired: { id: IdentityRef; opts: PasswordExpiry; ctx: AuthnContext }[] = [];
@@ -224,15 +200,6 @@ class RecordingExpiryService extends PasswordService {
     this.expired.push({ id, opts, ctx });
   }
   public change(): never {
-    throw new Error('unused');
-  }
-  public requestReset(): never {
-    throw new Error('unused');
-  }
-  public redeemReset(): never {
-    throw new Error('unused');
-  }
-  public invite(): never {
     throw new Error('unused');
   }
   public policy(): never {
@@ -261,14 +228,12 @@ describe('PasswordExpirationJob (D16)', function () {
       await passwords.set(id, '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaA');
     }
     await passwords.set(marked, EXPIRED_PASSWORD_MARKER);
-    const ages = new MapAgeSource(
-      new Map([
-        [old1, new Date(NOW.getTime() - 40 * DAY)],
-        [old2, new Date(NOW.getTime() - 31 * DAY - 1)],
-        [marked, new Date(NOW.getTime() - 90 * DAY)],
-        [fresh, new Date(NOW.getTime() - 30 * DAY)],
-      ]),
-    );
+    const ages = new MapAgeSource();
+    ages.setAt
+      .set(old1, new Date(NOW.getTime() - 40 * DAY))
+      .set(old2, new Date(NOW.getTime() - 31 * DAY - 1))
+      .set(marked, new Date(NOW.getTime() - 90 * DAY))
+      .set(fresh, new Date(NOW.getTime() - 30 * DAY));
     const service = new RecordingExpiryService(failFor);
     const { app, warnings } = await startLocal({
       identities: new FakeIdentityStore(),

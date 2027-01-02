@@ -1,14 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash } from 'node:crypto';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
+import { sha256 } from '@spinajs/util/crypto';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
 import type { IdentityRef, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
 import { disposeTestApps } from '@spinajs/testing';
 
-import type { PasswordMail } from '../src/mailer.js';
-import { RESET_URL, RecordingDispatcher, RecordingMailer, ctx, setup } from './mail/support.js';
+import { RESET_URL, ctx, setup } from './mail/support.js';
+import { LeakingMailer, RecordingDispatcher, rejection } from './support/fakes.js';
 import type { LocalAppOptions } from './support/local-app.js';
 
 const DAVE = 'dave@example.com';
@@ -23,14 +23,6 @@ async function invited(over: LocalAppOptions = {}) {
 }
 
 const secretOf = (link: InviteLink): string => new URL(link.url).searchParams.get('token')!;
-
-const failure = (p: Promise<unknown>): Promise<Error> =>
-  p.then(
-    () => {
-      throw new Error('expected a rejection');
-    },
-    (e: Error) => e,
-  );
 
 describe('LocalPasswordResetService.inviteLink', function () {
   this.timeout(60_000);
@@ -75,11 +67,6 @@ describe('LocalPasswordResetService.inviteLink', function () {
   });
 
   it('a mail that fails leaves the link usable and logs only the error name', async () => {
-    class LeakingMailer extends RecordingMailer {
-      public async send(mail: PasswordMail): Promise<void> {
-        throw new Error(`550 rejected ${mail.link}`);
-      }
-    }
     const x = await invited({ mailer: new LeakingMailer() });
     const link = await x.resets.inviteLink(x.dave, ctx(), { mail: true });
     expect(link.mailed).to.equal(false);
@@ -113,7 +100,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
     it(`refuses an identity that is ${label}, with one answer for all, and issues nothing`, async () => {
       const x = await invited();
       x.identities.setStatus(x.dave, { invitePending: false, ...status });
-      const err = await failure(x.resets.inviteLink(x.dave, ctx(), { actor: ADMIN }));
+      const err = await rejection(x.resets.inviteLink(x.dave, ctx(), { actor: ADMIN }));
       expect(err).to.be.instanceOf(InvalidArgument);
       expect(err.message).to.equal('The account does not wait for an invitation');
       expect(x.secrets.rows()).to.have.length(0);
@@ -127,7 +114,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
     it(`throws naming authn.local.reset.url when it is '${resetUrl}', and keeps the link issued before`, async () => {
       const x = await invited({ local: { reset: { url: resetUrl } } });
       const older = await x.secrets.issue(x.dave, 'invite', 900);
-      const err = await failure(x.resets.inviteLink(x.dave, ctx()));
+      const err = await rejection(x.resets.inviteLink(x.dave, ctx()));
       expect(err).to.be.instanceOf(InvalidOperation);
       expect(err.message).to.contain('authn.local.reset.url');
       expect(await x.secrets.redeem(x.dave, 'invite', older)).to.equal(true);
@@ -143,7 +130,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
       x.identities.display = async () => ({ email: 'moved@example.com', name: 'Dave' });
       return raw;
     };
-    const err = await failure(x.resets.inviteLink(x.dave, ctx(), { mail: true }));
+    const err = await rejection(x.resets.inviteLink(x.dave, ctx(), { mail: true }));
     expect(err).to.be.instanceOf(InvalidOperation);
     expect(err.message).to.not.contain(raw);
     expect(x.mailer.mails).to.have.length(0);
@@ -153,7 +140,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
   it('a hook of authn.password.invite can refuse it, before a secret exists', async () => {
     const x = await invited();
     x.hook.refuse('authn.password.invite', 'not-today');
-    expect(await failure(x.resets.inviteLink(x.dave, ctx(), { actor: ADMIN }))).to.be.instanceOf(ActionRefused);
+    expect(await rejection(x.resets.inviteLink(x.dave, ctx(), { actor: ADMIN }))).to.be.instanceOf(ActionRefused);
     expect(x.secrets.rows()).to.have.length(0);
     expect(x.events.ofType('password.reset.request')[0]).to.deep.include({ outcome: 'failure', reason: 'hook:not-today', actor: ADMIN, data: { purpose: 'invite', via: 'link' } });
   });
@@ -168,7 +155,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
 
     const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls(), x.dispatcher!.requests]);
     const secret = secretOf(link);
-    for (const s of [secret, createHash('sha256').update(secret).digest('hex'), RESET_URL]) {
+    for (const s of [secret, sha256(secret), RESET_URL]) {
       expect(seen).to.not.contain(s);
     }
   });
