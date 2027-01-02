@@ -103,7 +103,7 @@ export class SupportedPasswordMailer extends EmailPasswordMailer {
 
 Register it under authn-local's token before the users bootstrapper runs: `DI.register(SupportedPasswordMailer).as(PasswordMailer)`.
 
-- **Need it in the background anyway?** Queue a job of your own that holds no secret and issue the secret when the job runs. `@spinajs/authn-local` does this with `authn.local.mail.delivery: 'queue'`, see [Mail delivery](../../authn-local/13-mail-delivery.md).
+- **Need it in the background anyway?** Queue a job of your own that holds no secret and issue the secret when the job runs. `@spinajs/authn-local` does this with `authn.local.mail.delivery: 'QueueAuthnMailDispatcher'`, see [Mail delivery](../../authn-local/13-mail-delivery.md).
 
 ## Pitfalls
 

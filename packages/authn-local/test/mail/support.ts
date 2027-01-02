@@ -46,7 +46,7 @@ export class RecordingDispatcher extends InlineAuthnMailDispatcher {
   }
 }
 
-/** `dispatcher` is what the app registers as its `AuthnMailDispatcher`; without it the mails are delivered inline. */
+/** `dispatcher` is the `AuthnMailDispatcher` of the app, which the configuration names; without it the mails are delivered inline. */
 export async function setup<D extends AuthnMailDispatcher = AuthnMailDispatcher>({ local, register, ...over }: LocalAppOptions = {}, dispatcher?: Class<D> | (() => D)) {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
@@ -61,7 +61,7 @@ export async function setup<D extends AuthnMailDispatcher = AuthnMailDispatcher>
     secrets,
     mailer,
     events,
-    local: { reset: { url: RESET_URL }, ...local },
+    local: { reset: { url: RESET_URL }, ...(dispatcher && { mail: { delivery: dispatcher.name } }), ...local },
     register: (c) => {
       if (dispatcher) c.register(dispatcher).as(AuthnMailDispatcher);
       return register?.(c);

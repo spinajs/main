@@ -1,3 +1,4 @@
+import { SyncService } from '@spinajs/di';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 export type AuthnMailPurpose = 'reset' | 'invite' | 'verify' | 'code' | 'account-exists' | 'email-change';
@@ -12,10 +13,10 @@ export interface AuthnMailRequest {
 }
 
 /**
- * Hands an authn mail request on for delivery after the caller has its answer. `authn.local.mail.delivery` picks the
- * implementation: `QueueAuthnMailDispatcher` (`@spinajs/authn-local/queue`) or `InlineAuthnMailDispatcher`.
+ * Hands an authn mail request on for delivery after the caller has its answer. `authn.local.mail.delivery` names the
+ * implementation: `InlineAuthnMailDispatcher`, `QueueAuthnMailDispatcher` (`@spinajs/authn-local/queue`) or your own.
  */
-export abstract class AuthnMailDispatcher {
+export abstract class AuthnMailDispatcher extends SyncService {
   public abstract dispatch(request: AuthnMailRequest): Promise<void>;
 
   /** Resolves when everything dispatched so far has been delivered (inline) or handed to the queue (queue). Tests and shutdown. */

@@ -53,7 +53,8 @@ From `packages/authn-local`, one file or one test:
   A secret purpose has at most 32 characters in `DbSecretStore`. Verify links already mailed hold the identity too.
 - **A new `AuthnMailPurpose`** needs four things in `@spinajs/email`: a template, its default in the SMTP schema, its
   key in the config type of `interfaces.ts`, and a member of `PasswordMailPurpose`, a copy of the union.
-- **The class name `AuthnMailJob`** is a key of `queue.routing` in applications and in `users/src/mail/check.ts`.
+- **The class names `AuthnMailJob`** (a key of `queue.routing`) **and of the two dispatchers** (values of
+  `authn.local.mail.delivery`) stand in the configuration of applications.
 - **Hook outputs**: `users/src/hooks/password-state.ts` reads the id and address of a reset.
 - **Results are contracts of `@spinajs/authn`**, answered by `authn-http`. New audit reasons go into docs page 12.
 

@@ -126,7 +126,11 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
       default: {},
       propertyNames: { enum: ['delivery'] },
       properties: {
-        delivery: { enum: ['queue', 'inline'], default: 'queue', description: 'queue: an AuthnMailJob per mail; inline: delivered in this process after the answer.' },
+        delivery: {
+          type: 'string',
+          minLength: 1,
+          description: 'Name of a registered AuthnMailDispatcher. InlineAuthnMailDispatcher: delivered in this process after the answer; QueueAuthnMailDispatcher: an AuthnMailJob per mail. Unset: the queue when @spinajs/authn-local/queue is imported, as @spinajs/users does, else inline.',
+        },
       },
     },
   },

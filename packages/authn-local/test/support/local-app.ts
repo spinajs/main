@@ -13,7 +13,6 @@ import { PasswordAgeSource } from '../../src/expiration.js';
 import { PasswordHasher } from '../../src/hasher.js';
 import type { Argon2PasswordHasher } from '../../src/hasher.js';
 import { PasswordMailer } from '../../src/mailer.js';
-import { AuthnMailDispatcher } from '../../src/mail/contracts.js';
 import { AuthnMailDelivery } from '../../src/mail/delivery.js';
 import { AuthnMailRequests } from '../../src/mail/requests.js';
 import type { LocalPasswordResetService } from '../../src/password-reset.js';
@@ -31,7 +30,6 @@ const CONTRACTS = {
   tokens: TokenService,
   secrets: SecretStore,
   mailer: PasswordMailer,
-  dispatcher: AuthnMailDispatcher,
   events: AuthnEventListener,
   verifier: IdentityAddressVerifier,
   addressChange: IdentityAddressChange,
@@ -50,13 +48,13 @@ export interface LocalAppOptions extends Fakes {
   readonly register?: (container: IContainer) => unknown;
 }
 
-/** An app of its own with this `authn.local`. `warnings` gets what the classes of the package log; end it with `disposeTestApps()`. */
+/** An app of its own with this `authn.local`, mails delivered inline: another file of the suite may have imported the queue. `warnings` gets what the classes of the package log; end it with `disposeTestApps()`. */
 export async function localApp(local: Record<string, unknown> = {}, register?: (container: IContainer) => unknown) {
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
     schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
-    config: { authn: { local } },
+    config: { authn: { local: { mail: { delivery: 'InlineAuthnMailDispatcher' }, ...local } } },
     register,
   });
   const warnings: string[] = [];

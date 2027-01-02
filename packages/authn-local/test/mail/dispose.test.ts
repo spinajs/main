@@ -38,7 +38,7 @@ describe('authn mails on their way at a shutdown', function () {
       scope: 'child',
       bootstrap: false,
       schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
-      config: { authn: { local: {} } },
+      config: { authn: { local: { mail: { delivery: 'InlineAuthnMailDispatcher' } } } },
       register: (c) => {
         c.register(FakeIdentityStore).as(IdentityStore);
         c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);

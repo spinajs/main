@@ -33,7 +33,7 @@ const authnLocal = {
     },
 
     // Drops every job until an app configures its own `authn-mail` connection; outside development and test
-    // `@spinajs/users` refuses to boot with it.
+    // `QueueAuthnMailDispatcher` refuses to start with it.
     connections: [
       {
         name: 'authn-mail',

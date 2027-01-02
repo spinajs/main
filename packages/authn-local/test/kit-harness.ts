@@ -357,7 +357,7 @@ function applyConfig(config: ConfigOverrides): void {
   const blocklist = local.policy?.blocklist ?? null;
   const policy = { ...local.policy, blocklist: blocklist && blocklist.length > 0 ? HarnessBlocklist.name : null };
   current = {
-    values: { logger: BLACK_HOLE_LOGGER, hooks: { timeoutMs: 5000, maxDepth: 8 }, authn: mergeOver(packageConfig.authn, { local: { ...local, policy } }) },
+    values: { logger: BLACK_HOLE_LOGGER, hooks: { timeoutMs: 5000, maxDepth: 8 }, authn: mergeOver(packageConfig.authn, { local: { mail: { delivery: 'InlineAuthnMailDispatcher' }, ...local, policy } }) },
     params: throttleParams(config),
     blocklist: blocklist ?? [],
     requireVerifiedAddress: config.authn?.login?.requireVerifiedAddress === true,

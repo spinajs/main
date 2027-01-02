@@ -2,7 +2,7 @@
 
 `EmailPasswordMailer` sends the mails of `@spinajs/authn-local` through `EmailService.send()`: password reset, account invite, address verification, sign-in code, "you already have an account" and address change. Every mail is an MJML template: the mailer builds the `IEmail` (template, model, subject, redaction list) and the transport renders it through `@spinajs/templates`, where the `.mjml` extension selects `MjmlRenderer` from `@spinajs/templates-mjml` (handlebars, then `mjml2html`). It sends at once, never queues, and marks the secret and the reset link for [redaction](07-secret-redaction.md), so neither reaches a queue, the `EmailSent` event, a log or an error.
 
-The queue is used one step earlier: with `authn.local.mail.delivery: 'queue'` an `AuthnMailJob` that holds no secret waits in the queue, and the consumer calls this mailer when it runs ([Mail delivery](../authn-local/13-mail-delivery.md)).
+The queue is used one step earlier: with `authn.local.mail.delivery: 'QueueAuthnMailDispatcher'` an `AuthnMailJob` that holds no secret waits in the queue, and the consumer calls this mailer when it runs ([Mail delivery](../authn-local/13-mail-delivery.md)).
 
 It is **not** registered by this package. `@spinajs/users` registers it as authn-local's `PasswordMailer` unless the app registered its own.
 

@@ -20,6 +20,8 @@ import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from
 import { AddressVerificationService, PasswordResetService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE, LocalPasswordResetService } from '@spinajs/authn-local';
+// Makes the queue the default delivery of authn mails; here, as the commands load this file without the package index.
+import '@spinajs/authn-local/queue';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
 import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
