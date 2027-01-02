@@ -67,7 +67,7 @@ export class CacheCommand extends CliCommand {
   }
 
   public async execute(): Promise<void> {
-    console.log('Run `spinajs cache --help` to list cache commands.');
+    this.Log.info('Run `spinajs cache --help` to list cache commands.');
   }
 }
 
@@ -75,12 +75,15 @@ export class CacheCommand extends CliCommand {
 @Command({ nameAndArgs: 'clear', description: 'Deletes cache keys', parent: 'cache', aliases: ['flush'] })
 @Argument('prefix', false, 'only keys that start with this prefix')
 export class CacheClearCommand extends CliCommand {
+  @Logger('cache')
+  protected Log: Log;
+
   @Autoinject()
   protected Cache: CacheClient;
 
   public async execute(prefix: string | undefined): Promise<void> {
     const keys = await this.Cache.keys(prefix);
-    console.log(`deleted ${keys.length} keys (connected: ${this.Cache.Connected})`);
+    this.Log.info({ keys: keys.length, connected: this.Cache.Connected }, 'deleted ${keys} keys (connected: ${connected})');
   }
 }
 
@@ -88,12 +91,20 @@ export class CacheClearCommand extends CliCommand {
 @Command({ nameAndArgs: 'stats', description: 'Prints cache statistics', parent: 'cache' })
 @Option('--json', false, 'print one JSON object')
 export class CacheStatsCommand extends CliCommand {
+  @Logger('cache')
+  protected Log: Log;
+
   @Autoinject()
   protected Cache: CacheClient;
 
   public async execute(options: { json?: boolean }): Promise<void> {
     const count = (await this.Cache.keys()).length;
-    console.log(options.json ? JSON.stringify({ keys: count }) : `${count} keys`);
+    if (options.json) {
+      // read by a program, so it goes past the log
+      process.stdout.write(`${JSON.stringify({ keys: count })}\n`);
+      return;
+    }
+    this.Log.info({ keys: count }, '${keys} keys');
   }
 }
 ```

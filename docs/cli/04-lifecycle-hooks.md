@@ -67,6 +67,7 @@ sequenceDiagram
 Use it for commander features without a decorator field: hidden options, variadic options, a `CommanderOption` you build yourself, extra help sections that depend on runtime state.
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { Autoinject } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { CliCommand, Command, CommanderCommand, CommanderOption, InvalidArgumentError } from '@spinajs/cli';
@@ -80,6 +81,9 @@ interface ReindexOptions {
 // spinajs search:reindex --index products --index customers --shards 4
 @Command('search:reindex', 'Rebuilds search indexes')
 export class ReindexCommand extends CliCommand {
+  @Logger('search')
+  protected Log: Log;
+
   @Autoinject()
   protected Config: Configuration;
 
@@ -105,7 +109,7 @@ export class ReindexCommand extends CliCommand {
   }
 
   public async execute(options: ReindexOptions): Promise<void> {
-    console.log(`Reindexing ${options.index.join(', ')} with ${options.shards} shard(s)${options.force ? ', forced' : ''}`);
+    this.Log.info({ indexes: options.index, shards: options.shards, forced: options.force === true }, 'Reindexing ${indexes} with ${shards} shard(s), forced: ${forced}');
   }
 }
 ```
@@ -135,7 +139,7 @@ export class ImportCommand extends CliCommand {
   }
 
   public async execute(): Promise<void> {
-    console.log('Run `spinajs import --help` to list import commands.');
+    this.Log.info('Run `spinajs import --help` to list import commands.');
   }
 }
 
@@ -143,8 +147,11 @@ export class ImportCommand extends CliCommand {
 @Command({ nameAndArgs: 'products', description: 'Imports products from a CSV file', parent: 'import' })
 @Argument('file', true, 'CSV file')
 export class ImportProductsCommand extends CliCommand {
+  @Logger('import')
+  protected Log: Log;
+
   public async execute(file: string): Promise<void> {
-    console.log(`importing products from ${file}...`);
+    this.Log.info({ file }, 'importing products from ${file}');
   }
 }
 ```
@@ -154,6 +161,7 @@ export class ImportProductsCommand extends CliCommand {
 A hook wraps `execute()` of every command, of every package, with one function, and may add options that every command accepts. It is the only place where code can run *around* an action: `onPreAction` and `onPostAction` run before and after it, so an `AsyncLocalStorage` scope set there does not reach `execute()`. `@spinajs/tenancy/cli` uses it for `--tenant` and `--all-tenants`.
 
 ```ts sample
+import { Log, Logger } from '@spinajs/log';
 import { Injectable } from '@spinajs/di';
 import { CliCommandHook } from '@spinajs/cli';
 import type { CliHookCommand, IOption } from '@spinajs/cli';
@@ -161,6 +169,9 @@ import type { CliHookCommand, IOption } from '@spinajs/cli';
 // in a file of a folder listed in system.dirs.cli: the CLI imports it with the commands
 @Injectable(CliCommandHook)
 export class TimingHook extends CliCommandHook {
+  @Logger('timing')
+  protected Log: Log;
+
   public override readonly order = 0;
 
   public override options(): readonly IOption[] {
@@ -172,7 +183,7 @@ export class TimingHook extends CliCommandHook {
     try {
       return await next();
     } finally {
-      if (command.options.timing === true) console.log(`${command.name}: ${Date.now() - started} ms`);
+      if (command.options.timing === true) this.Log.info({ command: command.name, ms: Date.now() - started }, '${command}: ${ms} ms');
     }
   }
 }

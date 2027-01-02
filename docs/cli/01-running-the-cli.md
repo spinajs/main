@@ -121,7 +121,7 @@ It is not exported from `@spinajs/cli`.
 
 - `--help` and `--version` resolve `Cli` cleanly: commander throws a `CommanderError` with `exitCode` `0`, and `Cli.resolve()` swallows it.
 - `--version` reads `@spinajs/cli/package.json` through `createRequire` anchored at `process.cwd()`. Run outside a project that has `@spinajs/cli` installed, it prints `0.0.0`.
-- The welcome line is logged before every run, also before `--version` output. Pipe-friendly commands should write their result to stdout with `console.log`, as `@spinajs/orm-cli`'s `migrate-status` does, and not rely on being the only output.
+- The welcome line is logged before every run, also before `--version` output. Log lines and data of a command can share stdout, so give a program its data in the file of an `--out` option. See [What a command prints](02-commands.md#what-a-command-prints).
 - Only the invoked command and the commands on its dispatch path (its parents) are resolved from DI. A command whose dependencies are unavailable, eg. a database, does not break other commands. See [Commands](02-commands.md#how-it-works).
 - When the command resolves, the bin flushes the log targets, for at most 2 seconds, and calls `process.exit()`. Work the command started but did not await (timers, open sockets, unflushed streams) is cut off. A command that calls `process.exit()` itself loses the log lines still in a buffer: set `process.exitCode` and return instead.
 - A [`FileTarget`](../log/05-file-target.md) writes only once `fsService` is started, and the bin does not start it. When the command does not use it either, no line of that run reaches the file. Start it in a module of `system.cli.imports`, with `await DI.resolve(fsService)`.
@@ -147,7 +147,7 @@ public async execute(): Promise<void> {
 // Do
 public async execute(): Promise<void> {
   if (pending.length > 0) {
-    console.log(`${pending.length} migrations pending`);
+    this.Log.warn({ pending: pending.length }, '${pending} migrations pending');
     process.exitCode = 1;
   }
 }
@@ -159,6 +159,7 @@ public async execute(): Promise<void> {
 
 ```ts sample
 import { statSync } from 'fs';
+import { Log, Logger } from '@spinajs/log';
 import { CliCommand, Command, Option } from '@spinajs/cli';
 
 interface BackupCheckOptions {
@@ -171,20 +172,26 @@ interface BackupCheckOptions {
 @Option('-f, --file <file>', true, 'backup file to check')
 @Option('-m, --max-age-hours <hours>', false, 'maximum age in hours', 24, (v) => parseInt(v, 10))
 export class BackupCheckCommand extends CliCommand {
+  @Logger('backup')
+  protected Log: Log;
+
   public async execute(options: BackupCheckOptions): Promise<void> {
     let ageHours: number;
     try {
       ageHours = (Date.now() - statSync(options.file).mtimeMs) / 3_600_000;
     } catch {
-      console.log(`MISSING ${options.file}`);
+      this.Log.error({ file: options.file }, 'MISSING ${file}');
       process.exitCode = 1;
       return;
     }
 
-    console.log(`${ageHours > options.maxAgeHours ? 'STALE' : 'OK'} ${options.file} (${ageHours.toFixed(1)}h)`);
+    const fields = { file: options.file, age: ageHours.toFixed(1) };
     if (ageHours > options.maxAgeHours) {
+      this.Log.error(fields, 'STALE ${file} (${age}h)');
       process.exitCode = 1;
+      return;
     }
+    this.Log.info(fields, 'OK ${file} (${age}h)');
   }
 }
 ```

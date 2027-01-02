@@ -22,6 +22,7 @@ Give every `spinajs` command, yours and those shipped by packages, the same extr
 ```ts sample
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { Log, Logger } from '@spinajs/log';
 import { Injectable } from '@spinajs/di';
 import { CliCommand, CliCommandHook, Command } from '@spinajs/cli';
 import type { CliHookCommand, IOption } from '@spinajs/cli';
@@ -40,6 +41,9 @@ export function currentRun(): RunContext | undefined {
 
 @Injectable(CliCommandHook)
 export class TraceHook extends CliCommandHook {
+  @Logger('trace')
+  protected Log: Log;
+
   public override options(): readonly IOption[] {
     return [
       { flags: '--trace <id>', description: 'trace id of this run; a new one when omitted' },
@@ -54,7 +58,7 @@ export class TraceHook extends CliCommandHook {
       return await runs.run({ traceId, command: command.name }, next);
     } finally {
       if (command.options.timing === true) {
-        console.log(`${command.name} [${traceId}]: ${Date.now() - started} ms`);
+        this.Log.info({ command: command.name, traceId, ms: Date.now() - started }, '${command} [${traceId}]: ${ms} ms');
       }
     }
   }
@@ -63,8 +67,11 @@ export class TraceHook extends CliCommandHook {
 // Any command, in any file, sees the scope without knowing about the hook.
 @Command('reports:send', 'Sends the daily reports')
 export class SendReportsCommand extends CliCommand {
+  @Logger('reports')
+  protected Log: Log;
+
   public async execute(): Promise<void> {
-    console.log(`sending reports, trace ${currentRun()?.traceId}`);
+    this.Log.info({ traceId: currentRun()?.traceId }, 'sending reports, trace ${traceId}');
   }
 }
 ```
