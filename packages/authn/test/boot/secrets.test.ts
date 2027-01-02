@@ -172,7 +172,7 @@ describe('authn boot: secrets (A24, SR-16)', () => {
     for (const f of all) expect(f.message).to.not.contain(AUTHN_PUBLIC_COOKIE_SECRET);
   });
 
-  describe('MFA encryption key (D3)', () => {
+  describe('MFA encryption key', () => {
     it('is required in production when a configured step stores secrets', async () => {
       for (const mfaKey of [null, undefined, '']) {
         const f = await findings('production', values({ mfaKey }), totp);
@@ -219,7 +219,7 @@ describe('authn boot: secrets (A24, SR-16)', () => {
 
   });
 
-  describe('pepper (A03, D9)', () => {
+  describe('pepper (A03)', () => {
     it('may be off', async () => {
       for (const pepper of [undefined, null, { secret: null, version: 1 }, { secret: null }]) {
         expect(await findings('production', values({ pepper })), JSON.stringify(pepper)).to.deep.eq([]);
@@ -239,7 +239,7 @@ describe('authn boot: secrets (A24, SR-16)', () => {
   });
 });
 
-describe('MfaStep.storesSecrets (D3)', () => {
+describe('MfaStep.storesSecrets', () => {
   const stepsOf = (...steps: FakeMfaStep[]) => new Map(steps.map((s) => [s.name, s]));
   const named = (name: string, storesSecrets?: unknown) => {
     const step = new FakeMfaStep();

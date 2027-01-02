@@ -76,7 +76,7 @@ describe('authn configuration defaults', () => {
   });
 });
 
-describe('authn schema (task 8 edits)', () => {
+describe('authn schema: names and expirations', () => {
   it('names the MFA key path in full on a boot', async () => {
     const paths = await violationPaths(configuredChild({ authn: { mfa: { encryptionKey: { secret: {} } } } }));
     expect(paths).to.include('authn.mfa.encryptionKey.secret');
@@ -136,8 +136,8 @@ describe('authn schema (task 8 edits)', () => {
     expect(check({ session: { expiration: { service: 'AbsoluteExpiration', ttl: 5 } } }).config.session.expiration).to.deep.eq({ service: 'AbsoluteExpiration', ttl: 5, maxLifetime: 480 });
   });
 
-  // Decision (task 1 hand-off): JSON Schema cannot tie a name to one service across items, and F6's contract pins
-  // the refusal of a repeated name. Packages ship no entries, so a repeat comes from the app's own files.
+  // JSON Schema cannot tie a name to one service across items, so every repeated name is refused.
+  // Packages ship no entries, so a repeat comes from the app's own files.
   it('refuses a repeated strategy or step name, identical entries included', () => {
     const local = { name: 'local', service: 'LocalPasswordStrategy' };
     expect(check({ strategies: [local, { ...local }] }).paths).to.include('/strategies');

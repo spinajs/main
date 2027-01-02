@@ -7,7 +7,7 @@ import { aliceSession, callKeys, ctx, failure, identityKeys, login, pendingAlice
 
 const NOW = new Date('2026-10-21T10:00:00Z');
 
-describe('AuthnService.stepUp (FLOW-1)', function () {
+describe('AuthnService.stepUp', function () {
   this.timeout(30000);
 
   const boot = useCoreApp();

@@ -59,7 +59,7 @@ describe('DefaultAuthnService: the identity of an external subject', function ()
     for (const [label, linking, sub, identity] of [
       ['the switch is off', {}, subject(), { login: ALICE.login, email: ALICE.login }],
       ['the provider has not verified the email', { byVerifiedEmail: true }, subject({ emailVerified: false }), { login: ALICE.login, email: ALICE.login }],
-      ['only a login name matches (I1)', { byVerifiedEmail: true }, subject({ email: 'boss@corp.test' }), { login: 'boss@corp.test', email: 'real-boss@other.test' }],
+      ['only a login name matches', { byVerifiedEmail: true }, subject({ email: 'boss@corp.test' }), { login: 'boss@corp.test', email: 'real-boss@other.test' }],
       ['the Kelvin sign stands for a k: only ASCII letters are folded', { byVerifiedEmail: true }, subject({ email: '\u212Aim@corp.test' }), { login: 'kim', email: 'kim@corp.test' }],
       ['the identity has no stored email', { byVerifiedEmail: true }, subject(), { login: ALICE.login }],
     ] as const) {
@@ -119,7 +119,7 @@ describe('DefaultAuthnService: the identity of an external subject', function ()
     });
   });
 
-  describe("the provider's own switches (K6)", () => {
+  describe("the provider's own switches", () => {
     /** Both switches of `authn.linking` on, and the kit external strategy with `linkingFor` replaced by `own`; undefined: no such method. */
     async function bootOwn(own: (() => Linking) | undefined) {
       const s = FakeStrategy.external({ provider: PROVIDER, subjects: new Map([['sub-1', subject()]]) });

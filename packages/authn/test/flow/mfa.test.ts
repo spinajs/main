@@ -118,7 +118,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), ['fake', 'second']);
     });
 
-    it('requires nothing for logins other than password, even when enrolled or forced (D13)', async () => {
+    it('requires nothing for logins other than password, even when enrolled or forced', async () => {
       const p = await boot({ mfa: { policy: { force: true } } });
       p.step.enrol(ALICE);
       const policy = await policyOf(p);
@@ -203,7 +203,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
         rolesOf.args.map(([x]) => [x.type, x.id]),
         [['user', 'alice']],
       );
-      assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, { method: 'oidc', strategy: 'o' }), [], 'password logins only (D13)');
+      assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, { method: 'oidc', strategy: 'o' }), [], 'password logins only');
       const editor = await aliceIs('editor');
       p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', editor) });
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), []);
@@ -318,7 +318,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
         await assert.rejects((await policyOf(p)).required(ALICE, PASSWORD), RangeError);
       });
 
-      it('leaves logins other than password alone, asking nothing (D13)', async () => {
+      it('leaves logins other than password alone, asking nothing', async () => {
         const source = new FakeMfaEnrolments({ alice: ['totp'] });
         const stepsOf = sinon.spy(source, 'stepsOf');
         const p = await boot({ steps: [], register: withEnrolments(source) });

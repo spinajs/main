@@ -186,7 +186,7 @@ describe('DefaultAuthnService: what a login counts in the throttle', function ()
       }
     });
 
-    it("never clears other credentials' failures from the ip key on a success (H31)", async () => {
+    it("never clears other credentials' failures from the ip key on a success", async () => {
       const p = await bootKeys(limits({ ip: backoff(3, 1000, 300000) }));
       for (let i = 0; i < 3; i++) {
         failure(await p.service.authenticate(bearer(`victim${i}:guess`), at(i * 2)), 'invalid_credentials');
@@ -196,7 +196,7 @@ describe('DefaultAuthnService: what a login counts in the throttle', function ()
       failure(await p.service.authenticate(bearer('own:good'), at(11)), 'throttled');
     });
 
-    it("takes only the answering credential's own failures off the ip key (D8)", async () => {
+    it("takes only the answering credential's own failures off the ip key", async () => {
       const p = await bootKeys(limits({ ip: backoff(1, 1000, 300000) }));
       const last = at(3000);
       failure(await p.service.authenticate(bearer('own:bad'), at(0)), 'invalid_credentials');
@@ -286,7 +286,7 @@ describe('DefaultAuthnService: what a login counts in the throttle', function ()
     });
   });
 
-  describe('a success takes only its own account off the ip key (D8)', () => {
+  describe('a success takes only its own account off the ip key', () => {
     /** Takes `mallory` with the password `right`; one that owns no login answers unsupported_credentials after giving its keys. */
     const passwordLike = (name: string, prefix: string, over: { accountIp?: (account: string) => string; owns?: boolean } = {}): FakeStrategy =>
       strategy(name, {

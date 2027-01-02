@@ -99,7 +99,7 @@ const withThrottle =
 
 const throttle = withThrottle((p) => new MemoryAuthnThrottle(p));
 
-describe('N1 mutation checks', function () {
+describe('authn mutation checks', function () {
   this.timeout(600_000);
   it('a service that verifies before counting fails the A05 burst case', () => bites('A05 a parallel burst of logins verifies only free attempts', coreHarness, withService(VerifyBeforeCount)));
 
@@ -110,7 +110,7 @@ describe('N1 mutation checks', function () {
       withThrottle((p) => new Lockout(p)),
     ));
 
-  it('a success that clears the whole ip key fails the D8 case', () =>
+  it('a success that clears the whole ip key fails the case of the other accounts on that address', () =>
     bites(
       "A06 a success on an own account leaves other accounts' failures on the ip key",
       throttle,
