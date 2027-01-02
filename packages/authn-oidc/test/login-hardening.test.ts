@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
+import { fakeHash } from '@spinajs/authn-testing';
 
 import { flowCookieName } from '../src/flow/cookie.js';
 import { FAKE_CLIENT_SECRET } from './support/fake-idp.js';
@@ -91,7 +92,7 @@ describe('authn-oidc login hardening', () => {
   it('unlinks one of several subjects of a provider only when the request names it', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice' });
-    w.linker.withPassword.add(alice.id);
+    await w.passwords.set(alice, fakeHash('a-password'));
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'a' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'b' });
     const session = await sessionOf(w, alice);

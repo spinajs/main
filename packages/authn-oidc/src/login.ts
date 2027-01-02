@@ -3,6 +3,7 @@ import { Config } from '@spinajs/configuration';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { escapeHtml } from '@spinajs/util';
+import { AccountLinkService } from '@spinajs/authn';
 import { AUTHN_FAILURE_BODY, AuthnService, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
 import { stampClient } from '@spinajs/authn-http';
@@ -13,7 +14,6 @@ import '@spinajs/authn-session/register-schema';
 import { OIDC_ROUTE_PREFIX } from './dto.js';
 import type { OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery } from './dto.js';
 import { clearFlowCookie, decodeFlow, flowCookie, flowCookieName, flowSecrets, sessionBindingOf } from './flow/cookie.js';
-import { OidcAccountLinks } from './links.js';
 import type { FlowCookie, OidcFlow, OidcFlowMode } from './flow/cookie.js';
 import { OIDC_ID_TOKEN_KEY } from './id-token-key.js';
 import type { OidcTokenCapture } from './provider.js';
@@ -89,12 +89,11 @@ export class OidcLogin {
   @Autoinject(IdentityLinkStore)
   protected Links: IdentityLinkStore;
 
-  /** The link routes answer 404 without it. */
-  @Autoinject(OidcAccountLinks, { optional: true })
-  protected Linker: OidcAccountLinks | undefined;
-
   @Autoinject(AuthnService)
   protected Service: AuthnService;
+
+  @Autoinject(AccountLinkService)
+  protected Linker: AccountLinkService;
 
   public async begin(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
@@ -191,7 +190,7 @@ export class OidcLogin {
    */
   public async beginLink(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
-    if (!strategy || !this.Linker) return NOT_FOUND;
+    if (!strategy) return NOT_FOUND;
     const session = req.session;
     if (!session || session.state !== 'active') return this.failure(req);
     if (req.fetchSite !== undefined && req.fetchSite !== 'same-origin' && req.fetchSite !== 'none') return this.failure(req);
@@ -223,7 +222,6 @@ export class OidcLogin {
 
   /** A link flow's callback: the same session must come back, then the link service decides, which asks for fresh auth. */
   protected async linkCallback(strategy: OidcStrategy, flow: OidcFlow, credentials: Credentials, req: OidcRequest): Promise<OidcAnswer> {
-    if (!this.Linker) return this.failure(req);
     const hop = this.sessionHop(strategy, flow, req);
     if (hop) return hop;
     const session = req.session;
@@ -262,7 +260,7 @@ export class OidcLogin {
   /** `DELETE /auth/oidc/:provider/link`: removes the current identity's link of this provider unless it is the last credential. */
   public async unlink(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.Providers.strategies().get(provider);
-    if (!strategy || !this.Linker) return NOT_FOUND;
+    if (!strategy) return NOT_FOUND;
     const session = req.session;
     const restored = session && session.state === 'active' ? await this.Sessions.restore(session.id) : null;
     if (!session || !restored) return { status: 401, cookies: [], body: AUTHN_FAILURE_BODY };

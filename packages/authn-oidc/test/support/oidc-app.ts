@@ -1,6 +1,7 @@
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import type { Class, IContainer } from '@spinajs/di';
+import { HOOKS_CONFIGURATION_SCHEMA } from '@spinajs/hooks';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -15,7 +16,7 @@ export function oidcApp(env: string, authn: Record<string, unknown>, services: r
     scope: 'child',
     bootstrap: false,
     env,
-    schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA],
+    schemas: [HOOKS_CONFIGURATION_SCHEMA, AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA],
     config: { authn },
     register: (c) => services.forEach(([type, value]) => provide(c, type, value)),
   });
