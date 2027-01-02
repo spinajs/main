@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
 import { BotCheckMiddleware, BotVerifier, BotVerifierRegistry, CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IControllerDescriptor } from '@spinajs/http';
+import { getOwnPath } from '@spinajs/util';
 
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
@@ -130,7 +131,7 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
 
     it('leaves the routes whose check stays off alone', async () => {
       const res = await new Client().post('/auth/password/reset-request', { login: 'nobody@example.test' });
-      expect((res.body as { error?: unknown } | undefined)?.error, JSON.stringify(res.body)).to.not.eq('bot_check_failed');
+      expect(getOwnPath(res.body, 'error')).to.not.eq('bot_check_failed');
       expect(calls).to.be.empty;
     });
   });

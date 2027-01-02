@@ -1,9 +1,10 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import type { HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString } from '@spinajs/util';
 
 import { expectRefused } from '../answers.js';
-import { Client, clearLog, logLines, loggedIn, probe, withToken } from '../app.js';
+import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
@@ -12,8 +13,6 @@ import { newUser, tokenOf } from './users.js';
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const GATED = '/v3-app-token-e2e/data';
-
-const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
 /**
  * Bearer and x-api-key tokens through the whole http stack: AuthnMiddleware, TokenStrategy over DbTokenService, then a
@@ -138,9 +137,8 @@ export function tokenEndToEndSuite(): void {
       const c = await loggedIn(u);
       const res = await c.send({ method: 'POST', path: '/user/tokens', body: { name: 'from reported', expiresAt: new Date(Date.now() + DAY).toISOString(), roles: ['user'], profile: 'editor' } });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      const { Token, Plaintext } = body<{ Token: { Roles: string[]; Profile: string }; Plaintext: string }>(res);
-      expect(Token).to.deep.include({ Roles: ['user'], Profile: 'editor' });
-      const seen = await probe(withToken(Plaintext));
+      expect(res.body).to.have.property('Token').that.deep.includes({ Roles: ['user'], Profile: 'editor' });
+      const seen = await probe(withToken(read(res.body, isNonEmptyString, 'Plaintext')));
       expect(seen).to.have.deep.nested.property('principal.ceiling', { roles: ['user'] });
       expect(seen).to.have.nested.property('principal.attributes.profile', 'editor');
     });
@@ -194,7 +192,7 @@ export function tokenEndToEndSuite(): void {
       const mine = await tokenOf(h, alice.ref);
       const c = await loggedIn(alice);
 
-      const listed = body<{ Uuid: string }[]>(await c.send({ method: 'GET', path: '/user/tokens' }));
+      const listed = rowsOf(await c.send({ method: 'GET', path: '/user/tokens' }));
       expect(listed.map((t) => t.Uuid)).to.deep.eq([mine.record.id]);
       expect(JSON.stringify(listed)).to.not.include(bobs.record.id);
 

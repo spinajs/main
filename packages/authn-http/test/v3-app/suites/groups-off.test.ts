@@ -132,7 +132,8 @@ describe('account route groups with their service', function () {
   it('a route of a group that is on answers with its own policies', async () => {
     for (const path of ROLE_PATHS) {
       const get = await raw('GET', path, null);
-      expect([get.status, (JSON.parse(get.body) as { error?: unknown }).error], `GET ${path}`).to.deep.eq([401, 'unauthenticated']);
+      expect(get.status, `GET ${path}`).to.eq(401);
+      expect(JSON.parse(get.body), `GET ${path}`).to.have.property('error', 'unauthenticated');
     }
   });
 });

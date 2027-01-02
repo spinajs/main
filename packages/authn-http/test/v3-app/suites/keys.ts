@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
 import { generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
 import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
+import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
-import { Client, clearLog, logLines, loggedIn, probe, sessionSetCookie, withToken } from '../app.js';
+import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, sessionSetCookie, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
@@ -20,15 +21,13 @@ export const KEY_ROUTES_V3 = ['GET /user/keys', 'POST /user/keys', 'DELETE /user
 /** The keys of one key in a list or registration answer. */
 const ENTRY_KEYS = ['alg', 'createdAt', 'expired', 'expiresAt', 'jwk', 'kid', 'lastUsedAt', 'name', 'revoked', 'revokedAt', 'scope', 'thumbprint'];
 
-const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
-
 interface WireChallenge {
   id: string;
   nonce: string;
   expiresAt: string;
 }
 
-type Entry = Record<string, unknown> & { kid: string; revoked: boolean; expired: boolean };
+const isWireChallenge = (v: unknown): v is WireChallenge => isPlainObject(v) && [v.id, v.nonce, v.expiresAt].every(isNonEmptyString);
 
 const asChallenge = (w: WireChallenge): KeyChallenge => ({ id: w.id, nonce: w.nonce, expiresAt: new Date(w.expiresAt) });
 
@@ -65,7 +64,7 @@ export function keyRoutesSuite(): void {
   const wireChallenge = async (c: Client, payload: unknown): Promise<WireChallenge> => {
     const res = await challenge(c, payload);
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
-    return body<WireChallenge>(res);
+    return read(res.body, isWireChallenge);
   };
 
   const sign = (w: WireChallenge, purpose: 'register' | 'login', kp: KitKeyPair) => h.keyProofs!.sign(asChallenge(w), purpose, kp);
@@ -105,9 +104,7 @@ export function keyRoutesSuite(): void {
   const keyEvents = (type: 'key.register' | 'key.revoke') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => h.keys!.list({ type: 'user', id: owner.id });
 
-  function expectEntry(entry: unknown): asserts entry is Entry {
-    expect(Object.keys(entry as object).sort()).to.deep.eq(ENTRY_KEYS);
-  }
+  const expectEntry = (entry: unknown) => expect(entry).to.have.all.keys(ENTRY_KEYS);
 
   /** The session cookie's attributes, without its value. */
   const cookieFlags = (res: HttpResponse) => {
@@ -126,7 +123,7 @@ export function keyRoutesSuite(): void {
       expect(res.headers['cache-control']).to.eq('no-store');
       expectEntry(res.body);
       expect(res.body).to.deep.include({ kid: kp.kid, thumbprint: kp.kid, alg: 'EdDSA', jwk: kp.publicJwk, name: null, scope: null, expiresAt: null, revokedAt: null, lastUsedAt: null, revoked: false, expired: false });
-      expect(body<Entry[]>(await list(c)).map((e) => e.kid)).to.deep.eq([kp.kid]);
+      expect(rowsOf(await list(c)).map((e) => e.kid)).to.deep.eq([kp.kid]);
       expect(keyEvents('key.register').map((e) => [e.outcome, e.identity?.id])).to.deep.eq([['success', u.ref.id]]);
     });
 
@@ -138,7 +135,7 @@ export function keyRoutesSuite(): void {
       const res = await registerKey(c, kp, { kid: 'laptop-1', name: 'Laptop', expiresAt });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body).to.deep.include({ kid: 'laptop-1', thumbprint: kp.kid, alg: 'ES256', name: 'Laptop', expiresAt: `${expiresAt.slice(0, 19)}.000Z` });
-      expect(body<Entry[]>(await list(c))).to.deep.eq([res.body]);
+      expect((await list(c)).body).to.deep.eq([res.body]);
     });
 
     it('a signature over the register challenge as a login, or a login challenge, is refused 400 invalid_proof (A17)', async () => {
@@ -188,7 +185,7 @@ export function keyRoutesSuite(): void {
       expect(again.headers['cache-control']).to.eq('no-store');
       const taken = await registerKey(c, generateKeyPair('EdDSA'), { kid: kp.kid });
       expect(taken.status).to.eq(409);
-      expect(body(taken)).to.deep.eq(body(again));
+      expect(taken.body).to.deep.eq(again.body);
       expect(await stored(u.ref)).to.have.length(1);
     });
 
@@ -336,22 +333,22 @@ export function keyRoutesSuite(): void {
       const gone = await mintKey(u.ref);
       await h.keys!.revoke({ type: 'user', id: u.ref.id }, gone.kid, ctx());
       const soonKp = generateKeyPair('ES256');
-      const soon = body<Entry>(await registerKey(c, soonKp, { expiresAt: new Date(Date.now() + 60_000).toISOString() }));
+      expect((await registerKey(c, soonKp, { expiresAt: new Date(Date.now() + 60_000).toISOString() })).status).to.eq(200);
       const foreign = await mintKey(bob.ref);
       clock.tick(120_000);
       const res = await list(c);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
-      const entries = body<Entry[]>(res);
-      expect(entries).to.be.an('array').with.length(3);
+      const entries = rowsOf(res);
+      expect(entries).to.have.length(3);
       for (const e of entries) expectEntry(e);
       const byKid = new Map(entries.map((e) => [e.kid, e]));
-      expect([...byKid.keys()]).to.have.members([live.kid, gone.kid, soon.kid]);
+      expect([...byKid.keys()]).to.have.members([live.kid, gone.kid, soonKp.kid]);
       expect(byKid.get(live.kid)).to.deep.include({ revoked: false, expired: false, revokedAt: null });
       expect(byKid.get(gone.kid)).to.deep.include({ revoked: true, expired: false });
-      expect(byKid.get(gone.kid)!.revokedAt).to.be.a('string');
-      expect(byKid.get(soon.kid)).to.deep.include({ revoked: false, expired: true });
-      for (const e of entries) expect(Object.keys(e.jwk as object).sort()).to.deep.eq(e.alg === 'EdDSA' ? ['crv', 'kty', 'x'] : ['crv', 'kty', 'x', 'y']);
+      expect(byKid.get(gone.kid)).to.have.property('revokedAt').that.is.a('string');
+      expect(byKid.get(soonKp.kid)).to.deep.include({ revoked: false, expired: true });
+      for (const e of entries) expect(e.jwk).to.have.all.keys(e.alg === 'EdDSA' ? ['crv', 'kty', 'x'] : ['crv', 'kty', 'x', 'y']);
       expect(JSON.stringify(entries)).to.not.include(foreign.kid);
     });
 
@@ -364,7 +361,7 @@ export function keyRoutesSuite(): void {
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body ?? null).to.eq(null);
       expect(res.headers['cache-control']).to.eq('no-store');
-      expect(body<Entry[]>(await list(c)).map((e) => [e.kid, e.revoked])).to.deep.eq([[kid, true]]);
+      expect(rowsOf(await list(c)).map((e) => [e.kid, e.revoked])).to.deep.eq([[kid, true]]);
       expectFailureBody((await loginWithKey(kid, kp)).res);
       expect(keyEvents('key.revoke').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
       expect((await revoke(c, kid)).status, 'revoking again changes nothing').to.eq(200);
@@ -397,14 +394,15 @@ export function keyRoutesSuite(): void {
       const unknown = await challenge(c, { purpose: 'login', kid: 'no-such-kid' });
       for (const res of [known, unknown]) {
         expect(res.status, JSON.stringify(res.body)).to.eq(200);
-        expect(Object.keys(body(res)).sort()).to.deep.eq(['expiresAt', 'id', 'nonce']);
+        expect(res.body).to.have.all.keys('expiresAt', 'id', 'nonce');
         expect(res.headers['cache-control']).to.eq('no-store');
         expect(res.setCookie).to.deep.eq([]);
       }
       expect(Object.keys(unknown.headers).sort()).to.deep.eq(Object.keys(known.headers).sort());
+      const [a, b] = [known, unknown].map((res) => read(res.body, isWireChallenge));
       const shape = (w: WireChallenge) => ({ id: w.id.length, nonce: w.nonce.length, ttl: Math.round((Date.parse(w.expiresAt) - Date.now()) / 1000) });
-      expect(shape(body<WireChallenge>(unknown))).to.deep.eq(shape(body<WireChallenge>(known)));
-      expect(body<WireChallenge>(known).id).to.not.eq(body<WireChallenge>(unknown).id);
+      expect(shape(b)).to.deep.eq(shape(a));
+      expect(a.id).to.not.eq(b.id);
     });
 
     it('a malformed challenge request answers 400 invalid_purpose or invalid_kid', async () => {
@@ -449,9 +447,9 @@ export function keyRoutesSuite(): void {
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(cookieFlags(res)).to.deep.eq(cookieFlags(byPassword));
-      expect(body(res).Identity).to.deep.eq({ type: 'user', id: u.ref.id });
-      expect(body(res).Authn).to.deep.include({ method: 'key-challenge', strategy: 'keys-challenge', assurance: 'aal1' });
-      expect(Object.keys(body(res)).sort()).to.deep.eq(Object.keys(body(byPassword)).sort());
+      expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
+      expect(res.body).to.have.property('Authn').that.deep.includes({ method: 'key-challenge', strategy: 'keys-challenge', assurance: 'aal1' });
+      expect(res.body).to.have.all.keys(read(byPassword.body, isPlainObject));
       expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
       expect((await c.send(ROUTES.whoami!())).status).to.eq(200);
     });
@@ -531,8 +529,8 @@ export function keyRoutesSuite(): void {
       const { kp, kid } = await mintKey(u.ref);
       const { c, res } = await loginWithKey(kid, kp);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(body(res).MfaRequired).to.eq(undefined);
-      expect(body(res).Authn).to.deep.include({ assurance: 'aal1', mfa: [] });
+      expect(res.body).to.not.have.property('MfaRequired');
+      expect(res.body).to.have.property('Authn').that.deep.includes({ assurance: 'aal1', mfa: [] });
       expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     });
 
@@ -549,7 +547,7 @@ export function keyRoutesSuite(): void {
       expect(await probe(c), 'a pending session is no principal').to.have.property('principal', null);
       const done = await c.send(ROUTES.mfaVerify!(await h.mfa!.code(u.ref)));
       expect(done.status, JSON.stringify(done.body)).to.eq(200);
-      expect(body(done).Authn).to.deep.include({ assurance: 'aal2', mfa: ['totp'] });
+      expect(done.body).to.have.property('Authn').that.deep.includes({ assurance: 'aal2', mfa: ['totp'] });
       expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     });
   });
