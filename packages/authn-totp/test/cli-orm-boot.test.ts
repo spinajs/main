@@ -14,46 +14,36 @@ const PKG_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), '..');
  * container of its own goes first, on the same database file.
  */
 const CLI_PROCESS = `
-  const { DI } = await import('@spinajs/di');
-  const { Configuration, FrameworkConfiguration } = await import('@spinajs/configuration');
-  const { Orm, MigrationTransactionMode, PendingMigrationsException } = await import('@spinajs/orm');
+  const { createTestApp } = await import('@spinajs/testing');
+  const { Orm, PendingMigrationsException } = await import('@spinajs/orm');
   const { migrateTestDatabase } = await import('@spinajs/orm/testing');
-  const { SqliteOrmDriver } = await import('@spinajs/orm-sqlite');
+  await import('@spinajs/orm-sqlite');
   const { IdentityStore } = await import('@spinajs/authn/contracts');
   const { FakeIdentityStore } = await import('@spinajs/authn-testing');
   // DbMfaStore, and the other DB defaults of authn-orm.
   await import('@spinajs/authn-orm');
-  class CliProcessConfiguration extends FrameworkConfiguration {
-    constructor() { super(); this.Env = 'development'; }
-    loadSources() { this.Sources = []; }
-    onLoad() {
-      return {
-        logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
-        db: {
-          DefaultConnection: 'sqlite',
-          Connections: [{ Driver: 'orm-driver-sqlite', Filename: process.env.CLI_DB, Name: 'sqlite', Migration: { Table: 'orm_migrations', Transaction: { Mode: MigrationTransactionMode.PerMigration } } }],
-        },
-      };
-    }
-  }
-  DI.register(CliProcessConfiguration).as(Configuration);
-  DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-  // A memory IdentityStore: only the MFA side of the graph needs the database.
-  DI.register(FakeIdentityStore).as(IdentityStore);
-  await DI.resolve(Configuration);
-  await import('./lib/index.js');
+  const { MfaReset } = await import('./lib/index.js');
+  const app = await createTestApp({
+    config: {
+      logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] },
+      db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: process.env.CLI_DB, Name: 'sqlite' }] },
+    },
+    // A memory IdentityStore: only the MFA side of the graph needs the database.
+    register: (c) => c.register(FakeIdentityStore).as(IdentityStore),
+  });
   if (process.env.CLI_MIGRATE) {
-    const { orm: tool } = await migrateTestDatabase(DI.child());
+    const { orm: tool } = await migrateTestDatabase(app.container.child());
     await tool.dispose();
   }
+  const orm = () => app.container.get(Orm) !== undefined;
   let result;
   try {
-    await DI.resolve((await import('./lib/cli/MfaReset.js')).MfaReset);
-    result = { orm: DI.get(Orm) !== undefined };
+    await app.resolve(MfaReset);
+    result = { orm: orm() };
   } catch (err) {
-    result = { orm: DI.get(Orm) !== undefined, pending: err instanceof PendingMigrationsException, message: err.message };
+    result = { orm: orm(), pending: err instanceof PendingMigrationsException, message: err.message };
   }
-  await DI.get(Orm)?.dispose();
+  await app.dispose();
   console.log(JSON.stringify(result));
   process.exit(0);
 `;
