@@ -7,7 +7,7 @@ Three `spinajs` commands manage API tokens from a terminal or a scheduler: creat
 1. The package config adds its `lib/cli` directory to `system.dirs.cli`, under `node_modules/@spinajs/authn-token` of `WORKSPACE_ROOT_PATH` (or the working directory) and one directory up. The `spinajs` bin finds the commands there; see [Command discovery](../cli/05-command-discovery.md).
 2. Every command extends `CliCommand` and injects `TokenService` with `@Autoinject`. The CLI resolves only the command it runs; `DbTokenService` and `UsersTableTokenOwnerResolver` inject the `Orm`, so resolving the command boots the ORM. A `TokenService` of your own that queries models injects the `Orm` too. The boot fails while a migration is pending or failed: run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) first.
 3. `authn:token-create` and `authn:token-delete` call the service with `cliContext()` from `@spinajs/authn/contracts`: the current time, `purpose: 'request'` and `userAgent: 'spinajs-cli'`.
-4. A command that fails throws. The `spinajs` bin writes the message to standard error, logs the error and ends with a [non-zero exit code](../cli/01-running-the-cli.md).
+4. A command that fails throws. The `spinajs` bin writes the message to standard error, logs the error and ends with [exit code `-1`](../cli/01-running-the-cli.md), which a shell shows as `255`.
 
 The commands write log lines only when `@spinajs/log` is loaded. `@spinajs/users` loads it; an application without that package installs it and imports it in a config module (`import '@spinajs/log';`). Without it `authn:token-delete` and `authn:token-delete-expired` print nothing when they succeed.
 
@@ -83,7 +83,7 @@ export class RevokeUserTokens extends CliCommand {
 ## Important behaviour
 
 - **The plaintext goes to standard output only**, never to the logger, whose targets may be files or a remote store. Capture it from stdout in scripts.
-- **Exit codes.** Every failure ends with a non-zero exit code; an unknown token for `authn:token-delete` is not a failure.
+- **Exit codes.** Every failure ends with exit code `-1`, `255` in a shell; an unknown token for `authn:token-delete` is not a failure.
 - **Owners are users.** `authn:token-create` always passes `{ type: 'user', id: ownerUuid }`; an owner the resolver does not know is reported as an error and nothing is created.
 - **`authn:token-delete` revokes.** Despite its name, it keeps the row with `RevokedAt` set, and the audit records `system:cli` as the actor.
 
