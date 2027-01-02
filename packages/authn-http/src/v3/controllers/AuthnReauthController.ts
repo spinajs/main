@@ -49,7 +49,7 @@ export class AuthnReauthController extends BaseController {
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
     const ctx = contextOf(client, 'reauth', session.handle);
-    const credentials = await (await this.Container.resolve(FreshAuthCheck)).passwordOf(session, body.password, ctx);
+    const credentials = await (await this.Container.resolve(FreshAuthCheck)).passwordCredentials(session, body.password, ctx);
     if (!credentials) return authnFailureResponse();
 
     // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.

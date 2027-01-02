@@ -13,7 +13,7 @@ session handle. The HTTP layer wraps it in a route policy.
 - `FreshAuthCheck.confirm(session, password, ctx, maxAgeSeconds?)`: the same
   for a caller that holds the restored session and the password its user sent.
   It answers `{ ok: true }` or `{ ok: false, code }`, the code saying what is
-  missing. `passwordOf(session, password, ctx)` builds the credentials only.
+  missing. `passwordCredentials(session, password, ctx)` builds the credentials only.
 - `FreshAuthCheck.lacksRecentMfa(identity, facts, now, maxAgeSeconds?)`: whether
   an identity enrolled in an MFA step answered none within the window, whatever
   `requireMfa` says. Ask it before you give such an identity another factor or
