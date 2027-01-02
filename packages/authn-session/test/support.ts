@@ -2,13 +2,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import type { IConfigLike } from '@spinajs/configuration';
 import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DateTime } from 'luxon';
-import { AbsoluteExpiration, DefaultSessionIssuer, MemorySessionStore, SessionExpirationProvider, SessionProvider, SlidingCappedExpiration, SlidingExpiration, storageKeyOf } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore, SessionProvider, storageKeyOf } from '../src/index.js';
 import type { ISession } from '../src/index.js';
 
 export const MIN = 60_000;
@@ -106,58 +105,27 @@ export class RacedStore extends MemorySessionStore {
 /** Runs `fn` in the tenant scope that `@spinajs/tenancy` keeps in the shared request store. */
 export const inScope = <T>(scope: unknown, fn: () => Promise<T>): Promise<T> => (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).run({ Tenant: scope }, fn);
 
-let overrides: Record<string, unknown> = {};
-let registered = false;
+// The rest serves session-cookie.test.ts only, which reads the env names of the process; it goes together with that file.
+let cookieConfig: Record<string, unknown> = {};
 
-/** Config for authn-session tests: the schema defaults plus per-test overrides, with a silent logger. */
-export class SessionTestConfiguration extends FrameworkConfiguration {
-  // The file sources would load the config of every installed @spinajs package.
+class CookieTestConfiguration extends FrameworkConfiguration {
   protected loadSources(): void {
     this.Sources = [];
   }
 
-  protected onLoad(): IConfigLike {
-    const config: IConfigLike = {
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-      // MemorySessionStore refuses a process that names no env.
-      authn: { session: { allowMemoryStore: true } },
-    };
-    merge(config, structuredClone(overrides));
-    return config;
+  protected onLoad(): unknown {
+    return structuredClone(cookieConfig);
   }
 }
 
-const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
-export function merge(target: Record<string, unknown>, source: Record<string, unknown>): void {
-  for (const [k, v] of Object.entries(source)) {
-    if (isPlain(v) && isPlain(target[k])) {
-      merge(target[k] as Record<string, unknown>, v);
-    } else {
-      target[k] = v;
-    }
-  }
+export function uncacheOwned(): void {
+  DI.uncache(Configuration);
+  DI.uncache(CookieTestConfiguration);
 }
 
-/** Types this package's tests resolve; uncached between cases instead of a blanket DI.clearCache(). */
-export const OWNED_TYPES = [Configuration, SessionProvider, MemorySessionStore, RacedStore, SessionExpirationProvider, AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration];
-
-export function uncacheOwned(extra: unknown[] = []): void {
-  for (const t of [...OWNED_TYPES, SessionTestConfiguration, ...extra]) {
-    DI.uncache(t as never);
-  }
-}
-
-/** Registers the test configuration with the given overrides and resolves it fresh. */
-export async function withSessionConfig(config: Record<string, unknown>, extra: unknown[] = []): Promise<void> {
-  overrides = config;
-  uncacheOwned(extra);
-  if (!registered) {
-    DI.register(SessionTestConfiguration).as(Configuration);
-    registered = true;
-  }
+export async function withSessionConfig(config: Record<string, unknown>): Promise<void> {
+  cookieConfig = config;
+  uncacheOwned();
+  DI.register(CookieTestConfiguration).as(Configuration, { replace: true });
   await DI.resolve(Configuration);
 }
