@@ -45,7 +45,7 @@ import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
 import { aboutOf, fail } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
-import { SessionStart } from './session-start.js';
+import { AuthnSessionStart } from './session-start.js';
 
 type Verified = Extract<StrategyOutcome, { ok: true }>;
 
@@ -139,8 +139,8 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(IdentityStatusCheck)
   protected Status: IdentityStatusCheck;
 
-  @Autoinject(SessionStart)
-  protected Start: SessionStart;
+  @Autoinject(AuthnSessionStart)
+  protected Start: AuthnSessionStart;
 
   @Autoinject(AuthnExternalIdentities)
   protected External: AuthnExternalIdentities;
