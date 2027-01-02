@@ -36,11 +36,11 @@ describe('a failed read of a team or a group', function () {
 
   /** Only the read of this row fails; other rows load as usual. */
   function failTeam(id: string): void {
-    sinon.stub(Team, 'where').callThrough().withArgs('id', id).throws(busy);
+    sinon.stub(Team, 'where').callThrough().withArgs(sinon.match.same('id'), sinon.match.same(id)).throws(busy);
   }
 
   function failGroup(id: string): void {
-    sinon.stub(Group, 'where').callThrough().withArgs('id', id).throws(busy);
+    sinon.stub(Group, 'where').callThrough().withArgs(sinon.match.same('id'), sinon.match.same(id)).throws(busy);
   }
 
   it('is not an unknown invitation', async () => {

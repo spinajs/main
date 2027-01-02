@@ -72,7 +72,7 @@ describe('users-http v3: a role change AuthzAdmin refuses', () => {
       const created = await admin.post('/users', { Login: 'frozen-out', Email: 'frozen-out@spinajs.test', Role: ['user'] });
       expect(created.status, created.text).to.eq(403);
       expect(created.body).to.include({ error: 'action_refused', code: 'frozen' });
-      expect(await User.query().where('Login', 'in', ['renamed', 'frozen-out']).first()).to.eq(undefined);
+      expect(await User.query().whereIn('Login', ['renamed', 'frozen-out']).first()).to.eq(undefined);
     });
 
     it('answers 500 when the hook crashes and changes nothing', async () => {

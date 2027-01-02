@@ -15,7 +15,7 @@ class Nightly extends ScheduledTask {
   }
 }
 
-async function elapsed(work: () => Promise<unknown>): Promise<number> {
+async function elapsed(work: () => PromiseLike<unknown>): Promise<number> {
   const start = performance.now();
   await work();
   return Math.round(performance.now() - start);

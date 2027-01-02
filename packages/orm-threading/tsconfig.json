@@ -10,7 +10,8 @@
     "transpileOnly": true
   },
   "include": [
-    "src/**/*"
+    "src/**/*",
+    "test/**/*"
   ],
   "references": [
     {

@@ -30,7 +30,7 @@ describe('authz_resource_ancestor on MySQL: ids are compared byte for byte', fun
   });
 
   const parentsOf = async (id: string): Promise<string[]> =>
-    (await db!.driver('mysql').select<{ ancestor_id: string }[]>().from(AUTHZ_RESOURCE_ANCESTOR_TABLE).columns(['ancestor_id']).where('resource_type', 'doc').where('resource_id', id).orderBy('ancestor_id')).map((r) => r.ancestor_id);
+    (await db!.driver('mysql').select<{ ancestor_id: string; resource_type: string; resource_id: string }[]>().from(AUTHZ_RESOURCE_ANCESTOR_TABLE).columns(['ancestor_id']).where('resource_type', 'doc').where('resource_id', id).orderBy('ancestor_id')).map((r) => r.ancestor_id);
 
   it('keeps the ancestors of ids that differ only by case, accents or trailing blanks apart', async () => {
     await db!.driver('mysql').insert().into(AUTHZ_RESOURCE_ANCESTOR_TABLE).values([

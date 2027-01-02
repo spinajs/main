@@ -121,7 +121,7 @@ describe('SchedulerLifecycleListener', () => {
     };
     for (const event of first) {
       expect(runOf(event)).to.deep.eq(expected);
-      expect(Object.isFrozen(event.run)).to.eq(true);
+      expect(Object.isFrozen(runOf(event))).to.eq(true);
     }
   });
 
