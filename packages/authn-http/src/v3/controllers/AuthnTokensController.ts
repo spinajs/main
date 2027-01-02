@@ -118,8 +118,8 @@ export class AuthnTokensController extends BaseController {
   @OnHookRefusal('authn.token.rotate')
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))
   // The body last: route args are extracted from the last parameter on, so the body is checked before the id, as before.
-  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
-    const grace = (body as AuthnTokenRotateBody | null)?.graceSeconds;
+  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Body({ sensitive: ['reauthPassword'] }) body?: AuthnTokenRotateBody) {
+    const grace = body?.graceSeconds;
 
     const result = await (await this.Tokens).rotate(session.identity, uuid, ctx, grace === undefined ? undefined : { graceSeconds: grace });
     if (!result.ok) return tokenNotFound();
@@ -143,10 +143,8 @@ export class AuthnTokensController extends BaseController {
   @OnHookRefusal('authn.token.update')
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, updateRefused))
   // The body last, so it is checked before the id, as before.
-  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Body() body: AuthnTokenUpdateBody) {
-    const change = (body as AuthnTokenUpdateBody | null)?.change() ?? {};
-
-    const result = await (await this.Tokens).update(session.identity, uuid, change, ctx);
+  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Body() body?: AuthnTokenUpdateBody) {
+    const result = await (await this.Tokens).update(session.identity, uuid, body?.change() ?? {}, ctx);
     if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) });
     if (result.reason === 'not_found') return tokenNotFound();
     return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
