@@ -7,7 +7,7 @@ import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Princi
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
-import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext, HttpRoutes } from '@spinajs/authn-testing';
 import { instantFromDb } from '@spinajs/orm';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
@@ -268,8 +268,6 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   return {
     register(c) {
       bind(c, p.local.PasswordMailer, 'N8bPasswordMailer', () => mailer);
-      // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
-      if (ctx.rule === 'A36') c.register(MemorySecretStore).as(SecretStore);
       bind(c, MfaSecretStore, 'N8bMfaSecretStore', () => laneMfaStore(new p.MfaRows(), () => mfaStoreDown));
       bind(c, RecoveryCodeStore, 'N8bRecoveryCodeStore', () => laneRecoveryCodes(new p.RecoveryCodeRows(), () => mfaStoreDown));
       bind(c, p.TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));

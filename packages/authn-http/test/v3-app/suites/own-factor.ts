@@ -23,7 +23,7 @@ export function ownFactorSuite(): void {
   let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
+    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'own factor', clock: new FakeClock(), config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
   };
 
   afterEach(async () => {
