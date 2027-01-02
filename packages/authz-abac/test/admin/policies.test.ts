@@ -123,6 +123,11 @@ describe('ABAC policy commands through AuthzAdmin', function () {
       ok(await d.admin.execute(SYSTEM, [put(policy('p1', { permissions: ['file:*'] }))]));
     });
 
+    it('refuses a resource type its permission is not checked on (invalid_command)', async () => {
+      expect(failure(await d.admin.execute(SYSTEM, [put(policy('p1', { effect: 'deny', resourceTypes: ['file', 'invoice'] }))]))).to.deep.equal({ at: 0, code: 'invalid_command', field: 'policy.resourceTypes' });
+      expect(await snapshot(d.store)).to.deep.equal({});
+    });
+
     it('refuses a condition that does not parse or calls an unknown function (rule_not_compilable)', async () => {
       expect(failure(await d.admin.execute(SYSTEM, [put(policy('p1', { when: { attr: 'resource.status', bogus: 'x' } as never }))]))).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'policy.when' });
       expect(failure(await d.admin.execute(SYSTEM, [put(policy('p1', { when: { fn: 'no.such.fn' } }))]))).to.deep.equal({ at: 0, code: 'rule_not_compilable', field: 'policy.when' });
