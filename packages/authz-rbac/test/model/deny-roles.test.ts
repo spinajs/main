@@ -5,8 +5,9 @@ import { fakeModelInitContext, userPrincipal, withCeiling } from '@spinajs/authz
 import * as chai from 'chai';
 import 'mocha';
 
-import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, ConfigRoleStore, MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, runRbacPipeline } from '../../src/index.js';
+import { AUTHZ_RBAC_CONFIGURATION_SCHEMA, MemoryAssignmentStore, MemoryRoleStore, RbacModel, compileGrants, compileRoles, runRbacPipeline } from '../../src/index.js';
 import type { LadderDef, RbacInput, RoleDef } from '../../src/index.js';
+import { configRoleStore, rbacConfiguration } from '../support/config-stores.js';
 
 const expect = chai.expect;
 
@@ -60,17 +61,9 @@ describe('authz-rbac deny roles (design §4.2)', () => {
       expect(roleSchema.properties.deny).to.deep.equal({ type: 'boolean' });
     });
 
-    it('ConfigRoleStore passes deny through and refuses a non-boolean', async () => {
-      const store = (roles: unknown) => new ConfigRoleStore({ get: <T>(path: string | string[]) => ((Array.isArray(path) && path[2] === 'roles' ? roles : undefined) as T) });
-      const { roles } = await store({ blocked: { deny: true, grants: ['invoice:edit'] } }).load();
+    it('ConfigRoleStore passes deny through', async () => {
+      const { roles } = await configRoleStore(rbacConfiguration({ roles: { blocked: { deny: true, grants: ['invoice:edit'] } } })).load();
       expect(roles[0]).to.deep.include({ name: 'blocked', deny: true });
-      let caught: unknown;
-      try {
-        await store({ blocked: { deny: 'yes', grants: [] } }).load();
-      } catch (e) {
-        caught = e;
-      }
-      expect((caught as Error).message).to.equal('authz.rbac.roles.blocked.deny: must be true or false');
     });
   });
 });

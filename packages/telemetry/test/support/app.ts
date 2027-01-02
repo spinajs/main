@@ -10,7 +10,7 @@ import { AuthzContributor } from '@spinajs/authz';
 import { PrincipalMiddleware } from '@spinajs/authz-http';
 import { ConfigRoleStore, MemoryAssignmentStore, RbacContributor, RbacModel } from '@spinajs/authz-rbac';
 import type { Assignment } from '@spinajs/authz-rbac';
-import { testHost } from '@spinajs/authz-testing';
+import { bindConfiguration, testHost } from '@spinajs/authz-testing';
 import { Configuration } from '@spinajs/configuration';
 
 import { TelemetryTestConfiguration } from '../common.js';
@@ -77,7 +77,7 @@ export async function startApp(opts: { controllers?: Class<BaseController>[]; co
   for (const [path, value] of Object.entries(opts.config ?? {})) cfg.set(path.split('.'), value);
   if (opts.rbac) {
     // uninstallHost removes both registrations.
-    const model = new RbacModel({ roles: new ConfigRoleStore(cfg), assignments: new MemoryAssignmentStore(opts.assignments ?? []) });
+    const model = new RbacModel({ roles: bindConfiguration(new ConfigRoleStore(), DI.RootContainer), assignments: new MemoryAssignmentStore(opts.assignments ?? []) });
     testHost.activate(DI.RootContainer, 'root', model);
     testHost.registerInRoot(AuthzContributor, testHost.instance(new RbacContributor(model)));
   }

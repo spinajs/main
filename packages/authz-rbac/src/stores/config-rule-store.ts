@@ -8,9 +8,12 @@ import { Injectable } from '@spinajs/di';
 import { deepFreeze, isNonEmptyString, isStrictPlainObject, toEpochMs } from '@spinajs/util';
 
 import { RuleStore } from '../contracts.js';
-import { refuse } from './config-role-store.js';
 
 type Raw = Record<string, unknown>;
+
+function refuse(bad: boolean, path: string, what: string): void {
+  if (bad) throw new AuthzConfigError(`${path}: ${what}`);
+}
 
 const COMMON_KEYS = ['id', 'kind', 'scope', 'resourceTypes', 'subjects', 'when', 'expiresAt', 'source'];
 const RULE_KEYS: ReadonlyMap<unknown, readonly string[]> = new Map([

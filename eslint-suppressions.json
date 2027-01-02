@@ -1876,7 +1876,7 @@
   },
   "packages/authz-rbac/test/stores/config-role-store.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/authz-rbac/test/stores/db-assignment-store.test.ts": {
@@ -2145,7 +2145,7 @@
   },
   "packages/authz-testing/test/behaviour/b25-authn-host.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/authz-testing/test/behaviour/lanes.test.ts": {
@@ -7664,12 +7664,12 @@
   },
   "packages/users/test/acceptance-c3.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/users/test/acceptance.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/users/test/access-response.test.ts": {

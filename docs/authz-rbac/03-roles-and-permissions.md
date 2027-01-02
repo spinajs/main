@@ -7,7 +7,7 @@ Role definitions are global: `org.admin` means the same in every org. Who holds 
 ## How it works
 
 1. You declare the permission in `authz.permissions` (core config). A literal grant of an undeclared permission fails boot with `UnknownPermission` (B02).
-2. `ConfigRoleStore.load()` reads `authz.rbac.roles` and `authz.rbac.ladders`, turns a string grant into `{ permission }`, applies each role's `revoke` list and sets `source: 'config'`. A malformed entry throws `AuthzConfigError` naming the key.
+2. `ConfigRoleStore.load()` reads `authz.rbac.roles` and `authz.rbac.ladders`, turns a string grant into `{ permission }`, applies each role's `revoke` list and sets `source: 'config'`. The configuration schema refuses a malformed entry with `InvalidConfiguration`, naming the key, at boot and on `Configuration.set`.
 3. `RbacModel.init()` calls `compileRoles`: it refuses a role defined twice, an `extends` to an unknown role, a cycle (B12) and a mix of deny and permit roles, and computes each role's closure (the role, then every role it reaches, nearest first).
 4. `RbacContributor.contribute()` runs at boot, after every model registered its permissions, and calls `RbacModel.grantIndex()`. `compileGrants` expands globs, follows `PermissionDef.implies` and checks `fields`. A bad grant fails the boot.
 5. The contributor hands the boot checks a permission ref per literal grant and a relation ref per relation and permission type. A relation with no `RelationResolver` for the type fails boot (boot rule 8).
