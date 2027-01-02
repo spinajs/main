@@ -112,7 +112,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 ### `RecordingThrottle` and `FakeBackoffThrottle`
 
 - `RecordingThrottle.refuse(retryAfterSeconds, times = 1)` refuses the next `times` attempts with that delay. Every other attempt is allowed.
-- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
+- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` and `register` flows, where a success clears nothing. A key idle for `resetAfterSeconds` starts over.
 - `FakeBackoffThrottle.peek()` answers like `attempt()` without counting.
 
 ### `ScriptedActionHook` and `kitHooks`
