@@ -75,8 +75,7 @@ export class AuthnRoleSwitchService extends AsyncService {
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.role.switch');
       if (!refusal) throw err;
-      const { sessionHandle } = session.facts;
-      await this.Auditor.publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+      await this.Auditor.publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, session: session.facts.sessionHandle });
       return { ok: false, code: 'action_refused', hook: refusal.code };
     }
   }

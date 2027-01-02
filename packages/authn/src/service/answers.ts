@@ -1,5 +1,3 @@
-import { isNonEmptyString } from '@spinajs/util';
-
 import type { AuthenticationResult, AuthnFailure, IdentityRef } from '../contracts/credentials.js';
 import type { AuthnFacts } from '../contracts/principal.js';
 import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
@@ -13,7 +11,7 @@ export type MfaAbout = { readonly identity: IdentityRef; readonly strategy: stri
 
 export const fail = (reason: AuthnFailure): Failure => ({ status: 'failure', reason });
 
-export const aboutOf = (identity: IdentityRef, facts: Pick<AuthnFacts, 'strategy' | 'sessionHandle'>): MfaAbout => ({ identity, strategy: facts.strategy, ...(isNonEmptyString(facts.sessionHandle) ? { session: facts.sessionHandle } : {}) });
+export const aboutOf = (identity: IdentityRef, facts: Pick<AuthnFacts, 'strategy' | 'sessionHandle'>): MfaAbout => ({ identity, strategy: facts.strategy, session: facts.sessionHandle });
 
 /** The audit reason and data of an MFA policy that threw: the step names of a refusal over stored enrolments, else the error class. */
 export const policyRefusal = (err: unknown, otherwise: string): { reason: string; data: Readonly<Record<string, unknown>> } => {

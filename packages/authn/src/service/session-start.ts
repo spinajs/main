@@ -92,8 +92,7 @@ export class AuthnSessionStart extends AsyncService {
       await this.Sessions.revoke(session);
       const stopped = err instanceof UnheldCeiling ? { reason: 'hook_error', data: { failure: 'ceiling' } } : hookRefusalOf(err, 'authn.session.start');
       if (!stopped) throw err;
-      const { reason, data } = stopped;
-      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason, ...(data ? { data } : {}), ...about });
+      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason: stopped.reason, data: stopped.data, ...about });
       return fail('invalid_credentials');
     }
   }

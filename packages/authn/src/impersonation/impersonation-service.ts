@@ -37,13 +37,11 @@ interface Attempt {
   readonly type: 'impersonation.start' | 'impersonation.end';
   readonly ctx: AuthnContext;
   who: { readonly identity?: IdentityRef; readonly actor?: IdentityRef };
-  from: { readonly session?: string };
+  from?: string;
   issued?: SessionHandle;
 }
 
 const refOf = (r: PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
-
-const handleOf = (stored: Session): { session?: string } => (isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {});
 
 const startOf = (issued: SessionHandle | null): ImpersonationStart => (issued ? { ok: true, session: issued } : { ok: false });
 
@@ -124,13 +122,13 @@ export class AuthnImpersonationService extends AsyncService {
 
   /** `reauth` is verified only when `requirePassword` is on and the session is not fresh. */
   public async start(session: SessionHandle, target: IdentityRef, ctx: AuthnContext, reauth?: Credentials): Promise<ImpersonationStart> {
-    const attempt: Attempt = { type: 'impersonation.start', ctx, who: {}, from: {} };
+    const attempt: Attempt = { type: 'impersonation.start', ctx, who: {} };
     try {
       const stored = await this.active(session);
       if (!stored) return startOf(await this.refuse(attempt, 'not_active'));
       const actor = refOf(stored.identity);
-      attempt.who = { actor, ...(isRef(target) ? { identity: refOf(target) } : {}) };
-      attempt.from = handleOf(stored);
+      attempt.who = { actor, identity: isRef(target) ? refOf(target) : undefined };
+      attempt.from = stored.facts.sessionHandle;
       const refused = await this.startRefusal(stored, target, ctx, reauth);
       if (refused) return startOf(await this.refuse(attempt, refused.reason, refused.data));
       const targetRef = refOf(target);
@@ -156,13 +154,13 @@ export class AuthnImpersonationService extends AsyncService {
 
   /** The impersonator's new session, or null when this is no live impersonation or the impersonator may not log in. */
   public async stop(session: SessionHandle, ctx: AuthnContext): Promise<SessionHandle | null> {
-    const attempt: Attempt = { type: 'impersonation.end', ctx, who: {}, from: {} };
+    const attempt: Attempt = { type: 'impersonation.end', ctx, who: {} };
     try {
       const stored = await this.active(session);
       if (!stored) return await this.refuse(attempt, 'not_active');
       const impersonator = stored.facts.impersonator;
-      attempt.who = { identity: refOf(stored.identity), ...(impersonator ? { actor: refOf(impersonator) } : {}) };
-      attempt.from = handleOf(stored);
+      attempt.who = { identity: refOf(stored.identity), actor: impersonator && refOf(impersonator) };
+      attempt.from = stored.facts.sessionHandle;
       if (!impersonator) return await this.refuse(attempt, 'not_impersonating');
       const live = this.live(stored, ctx);
       if ('ending' in live) return await this.end(ctx, stored, live.ending.type, live.ending.reason);
@@ -188,12 +186,12 @@ export class AuthnImpersonationService extends AsyncService {
       await this.Sessions.revoke(issued);
       return this.refuse(attempt, 'revoked');
     }
-    await this.Auditor.publishIn(attempt.ctx, { type: attempt.type, outcome: 'success', ...attempt.who, ...(now ? handleOf(now) : {}) });
+    await this.Auditor.publishIn(attempt.ctx, { type: attempt.type, outcome: 'success', ...attempt.who, session: now?.facts.sessionHandle });
     return issued;
   }
 
   private async refuse(attempt: Attempt, reason: string, data?: Readonly<Record<string, unknown>>): Promise<null> {
-    await this.Auditor.publishIn(attempt.ctx, { type: attempt.type, outcome: 'failure', reason, ...attempt.who, ...attempt.from, ...(data ? { data } : {}) });
+    await this.Auditor.publishIn(attempt.ctx, { type: attempt.type, outcome: 'failure', reason, ...attempt.who, session: attempt.from, data });
     return null;
   }
 
@@ -276,7 +274,7 @@ export class AuthnImpersonationService extends AsyncService {
   private async end(ctx: AuthnContext, stored: Session, type: AuthnEventType, reason: string, data?: Readonly<Record<string, unknown>>): Promise<null> {
     await this.Sessions.revoke(stored.handle);
     const impersonator = stored.facts.impersonator;
-    await this.Auditor.publishIn(ctx, { type, outcome: 'success', reason, identity: refOf(stored.identity), ...(impersonator ? { actor: refOf(impersonator) } : {}), ...handleOf(stored), ...(data ? { data } : {}) });
+    await this.Auditor.publishIn(ctx, { type, outcome: 'success', reason, identity: refOf(stored.identity), actor: impersonator && refOf(impersonator), session: stored.facts.sessionHandle, data });
     return null;
   }
 }
