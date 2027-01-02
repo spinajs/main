@@ -6,7 +6,6 @@ import { RecordingEventListener } from '../src/fakes/index.js';
 import { defineCase, defineRule, planCases, runAuthnBehaviour, send, sendRaw, settleCase } from '../src/behaviour/index.js';
 import type { AuthnCase, AuthnRule, BddApi, HarnessFactory, RuleId, RunOptions, TestThis } from '../src/behaviour/index.js';
 import { MOCHA_SLACK_MS, planCasesIn, runBehaviourIn } from '../src/behaviour/runner.js';
-import type { FakeClock } from '../src/fakes/index.js';
 import { runMfaStoreConformance } from '../src/conformance/index.js';
 import type { MfaStorePort } from '../src/conformance/index.js';
 import { conformanceSuite } from '../src/conformance/run.js';
@@ -248,15 +247,23 @@ describe('runAuthnBehaviour: execution', () => {
     });
     const { ran } = await collect((bdd) => runBehaviourIn(r, ['A01'], f, { bdd }));
     assert.strictEqual(ran[0].status, 'failed');
-    const caseError = ran[0].error as assert.AssertionError & { cleanupErrors?: unknown[] };
+    const caseError = ran[0].error as assert.AssertionError & { cleanupError?: Error };
     assert.ok(caseError instanceof assert.AssertionError, 'the assertion error itself, so mocha shows its diff');
     assert.strictEqual(caseError.message, 'the case error');
-    assert.deepStrictEqual(
-      caseError.cleanupErrors?.map((e) => (e as Error).message),
-      ['the dispose error'],
-    );
+    assert.strictEqual(caseError.cleanupError?.message, 'the dispose error');
     assert.strictEqual(ran[1].status, 'failed');
     assert.match((ran[1].error as Error).message, /the dispose error/);
+  });
+
+  it('a dispose error after a pending case fails it, and the case is not skipped', async () => {
+    const r = rules({ A01: [defineCase({ name: 'A01 pending', facet: 'A01/core', needs: ['sessions'], run: ok })] });
+    const f: HarnessFactory = () => ({
+      dispose: async () => {
+        throw new Error('the dispose error');
+      },
+    });
+    const { ran } = await collect((bdd) => runBehaviourIn(r, ['A01'], f, { bdd }));
+    assert.deepStrictEqual([ran[0].status, ran[0].skipped, (ran[0].error as Error).message], ['failed', false, 'cleanup failed: the dispose error']);
   });
 
   it('timeouts: the case value, the 10 s default, and a run option that raises both', async () => {
@@ -291,20 +298,6 @@ describe('runAuthnBehaviour: execution', () => {
       [true, true],
     );
     assert.strictEqual(disposed, 2);
-  });
-
-  it('a kit clock left installed is uninstalled when the next case starts', async () => {
-    let leaked: FakeClock | undefined;
-    const r = rules({
-      A01: [defineCase({ name: 'A01 first', facet: 'A01/core', needs: [], run: async (_h, k) => void (leaked = k.clock) }), defineCase({ name: 'A01 second', facet: 'A01/core', needs: ['fakeDate'], run: async (_h, k) => assert.strictEqual(Date.now(), k.clock.now().getTime()) })],
-    });
-    const first = await collect((bdd) => runBehaviourIn(rules({ A01: [r.get('A01')!.cases[0]] }), ['A01'], factory(), { bdd }));
-    assert.strictEqual(first.ran[0].status, 'passed');
-    leaked!.install();
-    assert.notStrictEqual(Date, RealDate);
-    const second = await collect((bdd) => runBehaviourIn(rules({ A01: [r.get('A01')!.cases[1]] }), ['A01'], factory(), { bdd }));
-    assert.strictEqual(second.ran[0].status, 'passed', String(second.ran[0].error));
-    assert.strictEqual(Date, RealDate);
   });
 
   it('the config reaches the factory and the case', async () => {
@@ -426,12 +419,9 @@ describe('conformanceSuite', () => {
 
   it('a body error stays the error; a dispose error rides along', async () => {
     const r = await runOne(async () => assert.fail('body broke'), brokenDispose);
-    const err = r.error as Error & { cleanupErrors?: Error[] };
+    const err = r.error as Error & { cleanupError?: Error };
     assert.strictEqual(err.message, 'body broke');
-    assert.deepStrictEqual(
-      err.cleanupErrors?.map((e) => e.message),
-      ['dispose broke'],
-    );
+    assert.strictEqual(err.cleanupError?.message, 'dispose broke');
   });
 
   it('the check of the stored recovery codes is pending for a store without dump()', async () => {

@@ -6,12 +6,12 @@
 
 1. `runAuthnBehaviour` validates `ids`, `claim` and `facets` synchronously, through `planCases`. An unknown rule id, a duplicate id, or a claim or facet outside the requested rules throws at registration, before mocha runs anything.
 2. It registers one `describe` (title `'authn behaviour'` by default), one nested `describe` per rule (`<id> <rule title>`) and one `it` per case. `facets` limits the cases to those facets.
-3. For each case, `executeCase` sets the case timeout and starts a fresh `FakeClock`, installed on `Date` unless `fakeDate: false`. A kit clock left installed by an abandoned case is uninstalled first.
+3. For each case, `executeCase` sets the case timeout and starts a fresh `FakeClock`, installed on `Date` unless `fakeDate: false`.
 4. It calls your factory with a `HarnessContext`: `rule`, `facet`, `caseName`, `clock` and `config`.
 5. It checks the case's `needs` against the harness. A need is missing when the port is absent, the clock is not installed (`fakeDate`), the MFA step lacks recovery methods (`mfa.recovery`) or a route builder is absent (`http.routes.<name>`). A factory that throws `UnsupportedConfig(keys)` counts as missing `config:<key>`.
 6. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
 7. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `jar()`).
-8. On every exit path it calls `harness.dispose()`, bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
+8. On every exit path it calls `harness.dispose()`, bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, a pending one too. When the case has failed already, its own error stays and carries the cleanup error as `cleanupError`.
 
 ```mermaid
 sequenceDiagram
@@ -100,7 +100,7 @@ Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `
 | `timeoutMs` | `number` | `10000` per case | milliseconds | Every case gets at least this timeout; timing cases set 600 s themselves |
 | `title` | `string` | `'authn behaviour'` | any | Title of the outer `describe` |
 
-Mocha's own timeout for a case is the case timeout plus 12 s, so the kit's timeout error and cleanup come first.
+Mocha's own timeout for a case is the case timeout plus 7 s, so the kit's timeout error and cleanup come first.
 
 ### Case config (`ConfigOverrides`)
 

@@ -532,9 +532,6 @@
     },
     "@typescript-eslint/only-throw-error": {
       "count": 1
-    },
-    "promise/param-names": {
-      "count": 1
     }
   },
   "packages/authn-testing/src/behaviour/steps.ts": {
