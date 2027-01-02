@@ -11,7 +11,7 @@
 3. The body is checked: `target` is a user id string or `{ type, id }` (`type` at most 64, the id at most 256 characters), otherwise 400 `invalid_target`; a `password` that is no string answers the 401 login failure body; any other key 400 `invalid_field`.
 4. The principal must come from an active session: otherwise 403 `session_required`.
 5. [Fresh authentication](05-policies.md#fresh-authentication) through `freshAuthOrAnswer()` (over `assertFreshAuth()`), with `password` from the body. A wrong or throttled password: 401 login failure body.
-6. `AuthnImpersonationService.start(handle, target, ctx, reauthCredentials)` checks its own rules (`authn.impersonation.*`), then runs the before hooks on `authn.impersonation.start`, which decide who may impersonate whom (`ImpersonationGuardStartHook` of `@spinajs/users` asks the guard there). Any refusal: 403 `impersonation_refused`; the service tells no reason.
+6. `AuthnImpersonationService.start(handle, target, ctx, reauth)` checks its own rules (`authn.impersonation.*`), asks the `ImpersonationGuard` who may impersonate whom, then runs the before hooks on `authn.impersonation.start`. Any refusal: 403 `impersonation_refused`; the service tells no reason.
 7. Success issues a **new session** for the impersonation. The answer is the target's principal (with `authn.impersonator`), extended with kind `impersonation`, and the new session cookie.
 
 ### Stop
@@ -26,7 +26,7 @@ sequenceDiagram
   participant B as Admin browser
   participant C as AuthnImpersonationController
   participant I as AuthnImpersonationService
-  participant G as ImpersonationGuard (through a hook on authn.impersonation.start)
+  participant G as ImpersonationGuard
   B->>C: POST /auth/impersonate { target, password? }
   C->>C: Authenticated, MfaSatisfied, assertFreshAuth
   C->>I: start(handle, target, ctx, reauth)
@@ -75,7 +75,7 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `authn.impersonation.requirePassword` | `boolean` | `true` | | The service checks freshness again; a stale session that passed with the password needs it here too. |
 | `authn.impersonation.requireMfa` | `boolean` | `true` | | Enforced by the service. |
-| `authn.impersonation.maxMinutes` | `integer` | `60` | | Lifetime of an impersonation; `AuthnImpersonationService.principalOf()`, which `SessionPrincipalResolver` calls on every request, enforces it. |
+| `authn.impersonation.maxMinutes` | `integer` | `60` | | Lifetime of an impersonation; enforced on every request, through `SessionPrincipals`. |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Freshness for starting an impersonation. |
 
 These keys belong to [`@spinajs/authn`](../authn/11-impersonation-and-active-role.md).
@@ -85,7 +85,7 @@ These keys belong to [`@spinajs/authn`](../authn/11-impersonation-and-active-rol
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `ImpersonationGuard` | its registration switches the group on | `AuthzImpersonationGuard` (`@spinajs/users`) | your own | See [`@spinajs/users`: impersonation guard and credential admin rule](../users/13-impersonation-and-credential-admin-guards.md). |
-| `AuthnImpersonationService` | resolved per call | from `@spinajs/authn` | | See [`@spinajs/authn`: impersonation](../authn/11-impersonation-and-active-role.md). |
+| `AuthnImpersonationService`, `SessionPrincipals` | resolved per call | from `@spinajs/authn` | | See [`@spinajs/authn`: impersonation](../authn/11-impersonation-and-active-role.md). |
 
 ## Important behaviour
 

@@ -250,7 +250,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.AuthnImpersonationService, authn.AccountLinkService]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnImpersonationService, authn.AccountLinkService]) DI.uncache(type as Class<unknown>);
   // The parts of AuthnService are not exported, so they go by name.
   for (const part of ['AuthnExternalIdentities', 'AuthnSecondFactor', 'AuthnSessionStart']) DI.uncache(part);
 }
@@ -527,7 +527,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
   };
   try {
     kitHooks.clear();
-    const { MemoryAuthnThrottle, AuthnImpersonationService } = await import('@spinajs/authn');
+    const { MemoryAuthnThrottle, AuthnImpersonationService, SessionPrincipals } = await import('@spinajs/authn');
     fakes.throttle = new MemoryAuthnThrottle();
     kit = fakes;
     useFakes(fakes);
@@ -546,9 +546,6 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     const tokens = await DI.resolve(TokenService);
     const base = fakeSeedPort(fakes.identities, fakes.passwords);
     const impersonation = () => DI.resolve(AuthnImpersonationService);
-    const endFor = async (id: IdentityRef) => {
-      await (await impersonation()).endFor(id);
-    };
     const http: HttpPort = { send, origin: `http://127.0.0.1:${appPort()}`, sessionCookie: sessionCookie(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
 
     const h: Harness = {
@@ -570,7 +567,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
       impersonation: {
         start: async (session, target, ctx, reauth) => (await impersonation()).start(session, target, ctx, reauth),
         stop: async (session, ctx) => (await impersonation()).stop(session, ctx),
-        principalOf: async (session, ctx) => (await impersonation()).principalOf(session, ctx),
+        principalOf: async (session, ctx) => (await DI.resolve(SessionPrincipals)).principalOf(session, ctx),
       },
       guard: fakes.guard,
       roles: fakes.roles,
@@ -581,11 +578,11 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
       lifecycle: {
         async ban(id) {
           fakes.identities.setStatus(id, { banned: true });
-          await endFor(id);
+          await sessions.revokeAll(id, { includeImpersonations: true });
         },
         async deactivate(id) {
           fakes.identities.setStatus(id, { active: false });
-          await endFor(id);
+          await sessions.revokeAll(id, { includeImpersonations: true });
         },
       },
       tokens,

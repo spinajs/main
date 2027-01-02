@@ -4,9 +4,9 @@ import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RouteType } fr
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
-import { AuthnAudit } from '@spinajs/authn';
+import { FreshAuthCheck } from '@spinajs/authn';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_FAILURE_BODY, AuthnService, IdentityStore } from '@spinajs/authn/contracts';
+import { AUTHN_FAILURE_BODY, AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { MemorySessionIssuer } from '@spinajs/authn-testing';
@@ -78,10 +78,12 @@ async function world(): Promise<World> {
   const sessions = new MemorySessionIssuer();
   const authn = new StubAuthnService(sessions);
   const events: Omit<AuthnEvent, 'at'>[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e) };
-  const identities = { display: async () => ({ email: ALICE_EMAIL }) };
+  const fresh = Object.assign(new FreshAuthCheck(), {
+    Identities: { display: async () => ({ email: ALICE_EMAIL }) },
+    Auditor: { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) },
+  });
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
-  const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === IdentityStore ? identities : type === AuthnAudit ? audit : []) } as unknown as IContainer;
+  const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === FreshAuthCheck ? fresh : []) } as unknown as IContainer;
   const controller = new AuthnReauthController();
   Object.assign(controller as unknown as { Container: IContainer; Sessions: MemorySessionIssuer }, { Container: container, Sessions: sessions });
   Object.defineProperty(controller, '_cfg', { value: configuration });

@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { isNonEmptyString, isPlainObject, isThenable } from '@spinajs/util';
 
 import type { IdentityRef } from './credentials.js';
-import type { AuthnFacts, PrincipalRef } from './principal.js';
+import type { AuthnFacts, Ceiling, PrincipalRef } from './principal.js';
 import type { SessionHandle } from './session.js';
 
 /** A typed entry of session data. `decode` gets the stored value whenever the key is present, null included. */
@@ -49,7 +49,10 @@ function pendingSteps(raw: unknown): readonly string[] | undefined {
 export const SessionKeys = Object.freeze({
   /** Written by a role switch (D14); '' narrows to no role. */
   ActiveRole: sessionKey('ActiveRole', activeRole),
-  /** Written by impersonation start; null when it cannot be read. */
+  /**
+   * Written by impersonation start as `{ startedAt, actorRoles? }`, the roles being the actor's role switch: under
+   * ActiveRole they would narrow the target. Null when it cannot be read.
+   */
   Impersonation: sessionKey('Impersonation', impersonationBlock),
   Ip: sessionKey('Ip', nonEmpty),
   UserAgent: sessionKey('UserAgent', nonEmpty),
@@ -89,6 +92,12 @@ export class Session {
 
   public get activeRole(): string | undefined {
     return this.get(SessionKeys.ActiveRole);
+  }
+
+  /** `activeRole` as the ceiling every principal of this session carries; undefined before any role switch. */
+  public get roleCeiling(): Ceiling | undefined {
+    const role = this.activeRole;
+    return role === undefined ? undefined : { roles: role === '' ? [] : [role] };
   }
 
   /** undefined without a block, null for one that cannot be read. */

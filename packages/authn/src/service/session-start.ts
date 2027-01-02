@@ -12,8 +12,8 @@ import type { AuthnFacts, Ceiling, Principal } from '../contracts/principal.js';
 import { PrincipalFactory } from '../contracts/service.js';
 import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
+import { SessionKeys } from '../contracts/session-state.js';
 import { hookRefusalOf } from '../hooks.js';
-import { ACTIVE_ROLE_KEY } from '../impersonation/active-role.js';
 import { isRef } from '../support/guards.js';
 import { fail } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
@@ -101,7 +101,7 @@ export class AuthnSessionStart extends AsyncService {
   private async storeStartCeiling(session: SessionHandle, ceiling: unknown): Promise<Ceiling | undefined> {
     if (ceiling === undefined) return undefined;
     const role = activeRoleOf(ceiling);
-    await this.Sessions.set(session, ACTIVE_ROLE_KEY, role);
+    await this.Sessions.set(session, SessionKeys.ActiveRole.name, role);
     return { roles: role === '' ? [] : [role] };
   }
 
