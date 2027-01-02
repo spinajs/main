@@ -44,7 +44,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   the last registration wins, so the import would replace its store without a message. An application with its own secret
   and recovery code stores would then lose only the second one without the same question there. The import always filled
   the other contracts, so do not copy this into another store.
-- **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
+- **Ship no config file.** It loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
 
 ## Where a change reaches further
@@ -61,5 +61,5 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: the constructor
 argument and `store()` of `DbMfaEnrolments` and `DbMfaEnrolmentMarks`; `columnValues`, and `lastStepOf` in
-`mfa/db-mfa-store.ts` (the models say which columns are nullable); new re-exports of names from `authn` (the ones in
-`nonces/nonce-store.ts` and `throttle/index.ts` are documented and stay).
+`mfa/db-mfa-store.ts` (the models say which columns are nullable); the throttle types of `authn` that
+`throttle/index.ts` exports again.

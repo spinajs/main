@@ -21,7 +21,7 @@ A signed webhook proves who sent it, not that it is new: anyone who captured one
 
 ```ts sample
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { NonceStore } from '@spinajs/authn-orm';
+import { NonceStore } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 
 const WINDOW_MS = 5 * 60 * 1000;
@@ -68,7 +68,7 @@ Every step is described in [Nonce store](../04-nonce-store.md).
 
 ## Variations
 
-- **Unit tests without a database.** `MemoryNonceStore` has the same `claim`, in one process: `DI.register(MemoryNonceStore).as(NonceStore)`. See [Run OIDC callback tests without a database](../04-nonce-store.md#run-oidc-callback-tests-without-a-database).
+- **Unit tests without a database.** `MemoryNonceStore` of `@spinajs/authn/nonces` has the same `claim`, in one process: `DI.register(MemoryNonceStore).as(NonceStore)`. See [Run OIDC callback tests without a database](../04-nonce-store.md#run-oidc-callback-tests-without-a-database).
 - **Alert on replays.** Subclass `DbNonceStore`, log when `super.claim()` resolves `false`, and register it under `NonceStore`; see [Nonce store: custom implementation](../04-nonce-store.md#nonce-store-custom-implementation).
 - **Signed requests from your own clients.** `@spinajs/authn-keys` already claims JWS `jti` values and HTTP signature nonces through this store; see [JWS assertions](../../authn-keys/05-jws-assertions.md) before you build your own.
 

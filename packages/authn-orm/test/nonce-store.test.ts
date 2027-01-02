@@ -1,9 +1,11 @@
+import { NonceStore } from '@spinajs/authn/contracts';
+import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
-import { DbNonceStore, MemoryNonceStore, NonceStore } from '../src/index.js';
+import { DbNonceStore } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 
 const T0 = new Date('2026-06-01T10:00:00.000Z');

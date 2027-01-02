@@ -126,6 +126,8 @@ Index `authn_recovery_code_owner`: `identity`.
 | --- | --- | --- | --- |
 | `AuthnInitial_2026_10_02_00_00_00` | `default` | Creates the six tables and their indexes. | Drops the six tables in reverse order. |
 
+The migration carries nothing over from `users_metadata` of 2.x: TOTP enrolments, pending password resets and pending invites of 2.x do not survive the upgrade.
+
 `@spinajs/authn-keys` ships no migration or model for `authn_nonce`: its strategies claim through `DbNonceStore` into the table this migration creates.
 
 ## Identity keys
