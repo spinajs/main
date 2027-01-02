@@ -2,7 +2,7 @@ import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
-import { ResiliencePipelineBuilder, TimeoutRejectedException, TimeSpan, frozenCopy, isNonEmptyString } from '@spinajs/util';
+import { ResiliencePipelineBuilder, TimeoutRejectedException, TimeSpan, frozenCopy, omitUndefined } from '@spinajs/util';
 import type { ResiliencePipeline } from '@spinajs/util';
 
 import { AuthnEventListener, AuthnListenerFailed } from '../contracts/audit.js';
@@ -11,7 +11,7 @@ import type { AuthnContext } from '../contracts/credentials.js';
 import { errorClass } from '../support/guards.js';
 import type { AuditConfig } from './config.js';
 
-/** An AuthnEvent without the fields AuthnAudit.publishIn takes from the AuthnContext. */
+/** An AuthnEvent without the fields AuthnAudit.publishIn takes from the AuthnContext. A field that is undefined is left out of the event. */
 export type AuthnEventBody = Omit<AuthnEvent, 'at' | 'ip' | 'userAgent'>;
 
 /** What an event emitter needs of AuthnAudit. */
@@ -24,7 +24,7 @@ export interface AuthnAuditOverOptions {
   readonly log?: Pick<Log, 'warn'>;
 }
 
-const stamped = (ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, body: AuthnEventBody): AuthnEvent => ({ ...body, at: ctx.now, ...(isNonEmptyString(ctx.ip) ? { ip: ctx.ip } : {}), ...(isNonEmptyString(ctx.userAgent) ? { userAgent: ctx.userAgent } : {}) });
+const stamped = (ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, body: AuthnEventBody): AuthnEvent => ({ ...omitUndefined({ ...body, ip: ctx.ip || undefined, userAgent: ctx.userAgent || undefined }), type: body.type, outcome: body.outcome, at: ctx.now });
 
 /** A blocking listener and how it takes a stoppable event. */
 interface Gate {

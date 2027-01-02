@@ -132,7 +132,7 @@ export class AccountLinkService extends AsyncService {
   private async guard(session: SessionHandle, ctx: AuthnContext, reauth?: Credentials): Promise<Guarded> {
     const stored = await this.Sessions.restore(session.id);
     if (!stored || stored.handle.state !== 'active') return { refused: 'not_active' };
-    const holder: Holder = { identity: stored.identity, ...(isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {}) };
+    const holder: Holder = { identity: stored.identity, session: stored.facts.sessionHandle };
     if (ctx.purpose !== 'link') return { holder, refused: 'wrong_purpose' };
     // An impersonator acting as the target must not attach a login of their own to it.
     if (stored.facts.impersonator !== undefined) return { holder, refused: 'impersonating' };
@@ -156,7 +156,7 @@ export class AccountLinkService extends AsyncService {
   }
 
   private async refuse(ctx: AuthnContext, type: LinkEvent, reason: string, holder?: Holder, data?: Readonly<Record<string, unknown>>): Promise<Refused> {
-    await this.Auditor.publishIn(ctx, { type, outcome: 'failure', reason, ...(holder ?? {}), ...(data ? { data } : {}) });
+    await this.Auditor.publishIn(ctx, { type, outcome: 'failure', reason, ...holder, data });
     return { ok: false };
   }
 }

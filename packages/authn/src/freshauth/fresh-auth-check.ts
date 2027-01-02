@@ -96,8 +96,7 @@ export class FreshAuthCheck extends AsyncService {
       if (isNonEmptyString(email)) return { kind: 'password', login: email, password };
       reason = 'no_login';
     }
-    const { sessionHandle } = stored.facts;
-    await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, identity: { type: stored.identity.type, id: stored.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+    await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, identity: { type: stored.identity.type, id: stored.identity.id }, session: stored.facts.sessionHandle });
     return null;
   }
 

@@ -216,7 +216,7 @@ export class DefaultAuthnService extends AuthnService {
       await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason: 'unsupported_credentials' });
       return fail('unsupported_credentials');
     }
-    const only = candidates.length === 1 ? { strategy: candidates[0].name } : {};
+    const only = { strategy: candidates.length === 1 ? candidates[0].name : undefined };
     labels.strategy = candidates.map((s) => s.name).join(',');
 
     const keyed = this.keysFor(candidates, c, ctx);
@@ -245,7 +245,7 @@ export class DefaultAuthnService extends AuthnService {
       await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason: 'unsupported_credentials', ...only });
       return fail('unsupported_credentials');
     }
-    if ('broken' in v) return this.refuse(ctx, v.s, v.broken, 'invalid_credentials', v.data ? { data: v.data } : {});
+    if ('broken' in v) return this.refuse(ctx, v.s, v.broken, 'invalid_credentials', { data: v.data });
     if (!v.outcome.ok) {
       const refused = await this.refuse(ctx, v.s, v.outcome.reason, v.outcome.reason);
       return v.outcome.reason === 'throttled' ? { ...refused, retryAfterSeconds: retryAfterOf(v.outcome) } : refused;
@@ -275,7 +275,7 @@ export class DefaultAuthnService extends AuthnService {
       return false;
     }
     const id = stored.identity;
-    const about = { identity: id, ...(isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {}) };
+    const about = { identity: id, session: stored.facts.sessionHandle };
     // The target's password must not let an impersonator act as the target (M6).
     if (stored.facts.impersonator !== undefined) {
       await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason: 'impersonation', ...about });
@@ -304,7 +304,7 @@ export class DefaultAuthnService extends AuthnService {
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */
   private async reverify(candidates: readonly AuthenticationStrategy[], c: Credentials, id: IdentityRef, keys: readonly ThrottleKey[], about: { readonly identity: IdentityRef; readonly session?: string }, ctx: AuthnContext): Promise<boolean> {
     const v = await this.verifyWith(candidates, c, ctx);
-    const strategy = v ? { strategy: v.s.name } : {};
+    const strategy = v?.s.name;
     let reason: string | null;
     let data: Readonly<Record<string, unknown>> | undefined;
     try {
@@ -317,10 +317,10 @@ export class DefaultAuthnService extends AuthnService {
       [reason, data] = ['store_error', { error: errorClass(err) }];
     }
     if (reason !== null) {
-      await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, ...(data ? { data } : {}), ...strategy, ...about });
+      await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, data, strategy, ...about });
       return false;
     }
-    await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'success', ...strategy, ...about });
+    await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'success', strategy, ...about });
     return true;
   }
 
@@ -411,7 +411,7 @@ export class DefaultAuthnService extends AuthnService {
     const session = await sessions.issue(id, issued);
     const handle = await this.handleOf(session);
     const success: Success = { status: 'success', identity: id, facts: { ...facts, ...(handle !== undefined ? { sessionHandle: handle } : {}) }, session, ...extra };
-    const ended = await this.Start.runHooks('login', success, ctx, { identity: id, strategy: s.name, ...(handle !== undefined ? { session: handle } : {}) });
+    const ended = await this.Start.runHooks('login', success, ctx, { identity: id, strategy: s.name, session: handle });
     if (ended) return ended;
     await this.Start.announce(ctx, session, { type: 'login', outcome: 'success', strategy: s.name, identity: id, session: handle }, { type: 'session.issue', outcome: 'success', strategy: s.name, identity: id, session: handle });
     return success;
