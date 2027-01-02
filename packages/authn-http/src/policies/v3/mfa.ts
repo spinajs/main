@@ -5,7 +5,7 @@ import '@spinajs/authn/register-schema';
 import { InvalidOption } from '@spinajs/exceptions';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import { MFA_POLICY_SERVICE, mfaEnrolmentRefusal } from '@spinajs/authn';
+import { mfaEnrolmentRefusal } from '@spinajs/authn';
 import { MfaPolicy } from '@spinajs/authn/contracts';
 
 import { refused, unauthenticated } from './errors.js';
@@ -28,7 +28,7 @@ export async function mfaPolicyOf(container: IContainer, name: string): Promise<
 export class MfaSatisfied extends BasePolicy {
   declare readonly [ResolvesAsync]: true;
 
-  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
@@ -56,18 +56,15 @@ export class MfaSatisfied extends BasePolicy {
 export class PendingMfaEnrolment extends BasePolicy {
   declare readonly [ResolvesAsync]: true;
 
-  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
+  @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const session = req.storage.AuthnSession;
     if (!session) throw unauthenticated('this route needs a session');
     if (session.handle.state !== 'pending') throw refused('enrolment_closed', 'only a pending session forced to enrol passes here');
-    const steps = [...(await this.Policy.steps()).values()];
-    if (steps.length === 0) throw refused('enrolment_closed', 'no MFA step is configured');
-    for (const step of steps) {
-      if (await step.enrolled(session.identity)) throw refused('enrolment_closed', 'complete the second factor instead');
-    }
+    if ((await this.Policy.steps()).size === 0) throw refused('enrolment_closed', 'no MFA step is configured');
+    if ((await this.Policy.enrolledSteps(session.identity)).length > 0) throw refused('enrolment_closed', 'complete the second factor instead');
     // A stored enrolment no listed step sees must not be bypassed by enrolling a fresh factor.
     try {
       await this.Policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy });

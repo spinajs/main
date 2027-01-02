@@ -5,7 +5,7 @@ The routes run their own actions through the [`@spinajs/hooks`](../hooks/README.
 ## How it works
 
 1. The route runs its own checks first: the session, fresh authentication, the field checks, the throttle. Who may administer whose credentials is a hook too: the `CredentialAdminRule`, the first before hook of `authn.admin.credentials`.
-2. It runs the action with [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction): with no matching hook the action runs alone; otherwise a `before` hook may refuse.
+2. It runs the action with `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md): with no matching hook the action runs alone; otherwise a `before` hook may refuse.
 3. A refusal answers the [problem document](07-route-groups.md#shared-answers) with `error: 'action_refused'` and the hook's `code`: 403, or 400 for a registration. A hook that threw or timed out answers the code `hook_error`. Most refusals are audited (see the table) with the reason `hook:<code>` or `hook_error`.
 4. A route whose service refused through its own hooks (passwords, tokens, keys, passkeys, TOTP) answers the same way.
 
@@ -82,8 +82,8 @@ export class CompanyAddressesOnly extends ActionHook<'authn.registration'> {
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), a mutable key a plain copy (`hookCopy`), and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. `authn.request` hooks see a frozen copy of the principal: they cannot drop its ceiling or change its id. Without a matching hook nothing is copied.
-- **A `Session` handed to a hook is a plain copy:** it has the data (`handle`, `identity`, `facts`) but none of the class getters (`state`, `impersonator`, `activeRole`); see [authn action hooks](../authn/14-action-hooks.md).
+- **Hooks get copies.** Each input key is a frozen copy, a mutable key a plain copy, and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. `authn.request` hooks see a frozen copy of the principal: they cannot drop its ceiling or change its id. Without a matching hook nothing is copied.
+- **A `Session` handed to a hook is a plain copy:** it has the data (`handle`, `identity`, `facts`, `data`) but none of the class getters (`state`, `impersonator`, `activeRole`); see [authn action hooks](../authn/14-action-hooks.md).
 - **A route answers only its own action's refusal.** A refusal of another action that escapes the service is rethrown, not answered as this route's.
 - **A refusal inside the registrar answers 202.** Only a new address reaches what the IdentityRegistrar runs (`users.create`, `authn.password.set`), so its refusal, or the `password` InvalidArgument users makes of a refused set, answers the accepted 202 of a taken address and is audited as an `identity.register` failure with its reason (`hook:<code>`, `hook_error` or `password_refused`) and `data.action`, the nested action, when known. Only an `authn.registration` refusal answers 400.
 - **A refused role switch and a refused `authn.request` are audited** as `role.switch` and `request.refuse`, outcome `failure`, with the reason `hook:<code>` or `hook_error`. `request.refuse` is written once per refused request.
