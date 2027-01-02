@@ -1,6 +1,6 @@
 # CLI commands
 
-Two `spinajs` commands: `authn:password` sets the password of an identity, and `authn:password-expire` runs the expiry job. The package config adds its `cli` directory to `system.dirs.cli`, so the [CLI](../cli/README.md) discovers them.
+Two `spinajs` commands: `authn:password` sets the password of an identity, and `authn:password-expire` runs the expiry of old passwords. The package config adds its `cli` directory to `system.dirs.cli`, so the [CLI](../cli/README.md) discovers them.
 
 ## How it works
 
@@ -28,7 +28,7 @@ The password is never a command-line argument, which would stay in the shell his
    - `No PasswordAgeSource is registered: no password was expired`, the warning of `run()`;
    - `Passwords expired: <n>, already expired: <n>, failed: <n>`, as an error when `failed` is above 0. The command then exits with code 1, after it tried every password; the next run tries the failed ones again.
 
-The job ends the sessions of each identity, so it needs `@spinajs/authn-session` imported the same way; without it every expiry counts as failed and the passwords stay.
+The run ends the sessions of each identity, so it needs `@spinajs/authn-session` imported the same way; without it every expiry counts as failed and the passwords stay.
 
 Both commands inject the `Container` that resolves them and resolve their services from it when they run, not when the CLI lists commands, so `spinajs --help` works with a broken policy config.
 
@@ -87,6 +87,6 @@ spinajs authn:password agent.kowalska@acme.com --generate
 ## Related
 
 - [Change and set](05-change-and-set.md): what `set()` revokes.
-- [Password expiry](08-password-expiry.md): what the expiry job does.
+- [Password expiry](08-password-expiry.md): what the expiry run does.
 - [`@spinajs/cli`](../cli/01-running-the-cli.md): how `spinajs` boots and finds commands.
 - [`@spinajs/users`](../users/17-cli-commands.md): the user management commands.
