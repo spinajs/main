@@ -94,28 +94,24 @@ With `-e local` the file is `CreateInvoices_<timestamp>.local.ts` and the decora
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { IMigrateCreateCommandOptions, MigrateCreateCommand } from '@spinajs/orm-cli';
+import { DEFAULT_MIGRATION_DIR, IMigrateCreateCommandOptions, MigrateCreateCommand } from '@spinajs/orm-cli';
 import { spawn } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** Scaffolds as usual, then opens the newest file in $EDITOR when one is set. */
 export class EditingMigrateCreateCommand extends MigrateCreateCommand {
   public async execute(options: IMigrateCreateCommandOptions): Promise<void> {
-    const printed: string[] = [];
-    const log = console.log;
-    console.log = (...args: unknown[]) => {
-      printed.push(args.map(String).join(' '));
-      log(...args);
-    };
+    await super.execute(options);
 
-    try {
-      await super.execute(options);
-    } finally {
-      console.log = log;
-    }
-
-    const file = printed[0];
-    if (file && process.env.EDITOR) {
-      spawn(process.env.EDITOR, [file], { stdio: 'inherit', detached: true }).unref();
+    const dir = options.dir ?? DEFAULT_MIGRATION_DIR;
+    // the timestamp in the name sorts the files of one prefix by age
+    const newest = readdirSync(dir)
+      .filter((file) => file.startsWith(`${options.name}_`))
+      .sort()
+      .at(-1);
+    if (newest && process.env.EDITOR) {
+      spawn(process.env.EDITOR, [join(dir, newest)], { stdio: 'inherit', detached: true }).unref();
     }
   }
 }
@@ -163,6 +159,7 @@ A separate command, built from the exported pieces, that scaffolds a `createTabl
 ```ts sample
 import { CliCommand, Command, Option } from '@spinajs/cli';
 import { InvalidArgument, IOFail } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log';
 import { CONNECTION_NAME_REGEXP, DEFAULT_MIGRATION_CONNECTION, DEFAULT_MIGRATION_DIR, migrationTemplate } from '@spinajs/orm-cli';
 import { DateTime } from 'luxon';
 import * as fs from 'node:fs';
@@ -178,6 +175,9 @@ interface CreateTableOptions {
 @Option('-t, --table <table>', true, 'table name, snake_case')
 @Option('-c, --connection [connection]', false, 'connection the migration runs on')
 export class MigrateCreateTableCommand extends CliCommand {
+  @Logger('migrations')
+  protected Log: Log;
+
   public async execute(options: CreateTableOptions): Promise<void> {
     const connection = options.connection ?? DEFAULT_MIGRATION_CONNECTION;
     if (!/^[a-z][a-z0-9_]*$/.test(options.table) || !CONNECTION_NAME_REGEXP.test(connection)) {
@@ -199,7 +199,7 @@ export class MigrateCreateTableCommand extends CliCommand {
       throw new IOFail(`Migration file ${file} already exists`, err as Error);
     }
 
-    console.log(file);
+    this.Log.info({ file }, 'Created ${file}');
   }
 }
 ```

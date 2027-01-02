@@ -101,18 +101,22 @@ A command of your own gets the same tool-mode migrator, booted without the appli
 
 ```ts sample
 import { CliCommand, Command, Option } from '@spinajs/cli';
+import { Log, Logger } from '@spinajs/log';
 import { resolveCliMigrator } from '@spinajs/orm-cli';
 
 // spinajs migrate-drift --connection reporting
 @Command('migrate-drift', 'Fails when an applied migration was edited after it ran')
 @Option('-c, --connection [connection]', false, 'only this connection')
 export class MigrateDriftCommand extends CliCommand {
+  @Logger('migrations')
+  protected Log: Log;
+
   public async execute(options: { connection?: string }): Promise<void> {
     const migrator = await resolveCliMigrator();
     const entries = await migrator.Runner.status({ readOnly: true, connection: options.connection });
 
     for (const e of entries.filter((entry) => entry.applied && entry.checksumMismatch)) {
-      console.log(`${e.connection}\t${e.name}`);
+      this.Log.error({ connection: e.connection, migration: e.name }, '${migration} on ${connection} was edited after it ran');
       process.exitCode = 1;
     }
   }
@@ -137,7 +141,7 @@ Put it in its own file in a directory your application lists in `system.dirs.cli
 
 - Call `super` in an overridden hook unless you mean to drop the shipped wording; the shipped messages carry the recovery commands operators rely on.
 - Report "not current" with `process.exitCode = 1` and errors by throwing, like the shipped commands; the bin maps them to `1` and `-1`.
-- Write machine-readable output with `console.log` and diagnostics through `this.Log`.
+- Print through the command's `@Logger`, and give a program its data in the file of an `--out` option or through `process.stdout.write()`. See [What a command prints](../cli/02-commands.md#what-a-command-prints).
 
 ## Patterns and antipatterns
 
