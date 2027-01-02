@@ -83,6 +83,14 @@ export function ownFactorSuite(): void {
       expectRefused(await gated(c), 403, 'fresh_mfa_required');
     });
 
+    it('is opened by the code mailed to that user, also while another user holds one', async () => {
+      const [alice, bob] = [await user(), await user()];
+      const codes = [await requested(alice), await requested(bob)];
+      const login = (u: { login: string }, code: string) => post(new MfaClient(), '/auth/code/login', { login: u.login, code });
+      expect((await login(alice, codes[0])).status).to.eq(200);
+      expect((await login(bob, codes[1])).status).to.eq(200);
+    });
+
     it('of a code login steps up with TOTP, the step taken when the body names none', async () => {
       const u = await user('totp', STEP);
       const { c } = await codeLogin(u);

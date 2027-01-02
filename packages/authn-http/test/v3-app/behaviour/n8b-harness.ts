@@ -1,17 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { ConfiguredMfaPolicy } from '@spinajs/authn';
 import { DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
-import { AuthnEventListener, KeyRegistry, MfaPolicy, MfaStep, PasswordService, SecretStore, principalKey } from '@spinajs/authn/contracts';
+import { AuthnEventListener, KeyRegistry, MfaPolicy, PasswordService, SecretStore, principalKey } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
-import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext, HttpRoutes } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
-import type { DbMfaStore } from '@spinajs/authn-orm';
-import type { TotpService } from '@spinajs/authn-totp/service';
 
 import { bind } from '../app.js';
 import type { AppFakes } from '../app.js';
@@ -24,16 +21,6 @@ import type { CaseExtension, StrategyEntry } from './harness.js';
  * users' activation of invited identities and its credential admin rule). The route groups with and without each
  * package boot in their own processes (test/v3/route-groups-boot.test.ts).
  */
-
-// The roots of authn-orm and authn-totp register authn-orm's throttle over the app's: their files are loaded one by one.
-const fileOf =
-  (lib: URL) =>
-  async <T>(file: string): Promise<T> =>
-    (await import(new URL(file, lib).href)) as T;
-const ormFile = fileOf(new URL('../../../../authn-orm/lib/', import.meta.url));
-const totpFile = fileOf(new URL('../../../../authn-totp/lib/', import.meta.url));
-// The URL harness.ts loads it from, so TokenProfilePolicy is the base that DbTokenService injects.
-const tokenFile = fileOf(new URL('../../../../authn-token/lib/', import.meta.url));
 
 export const PASSWORD_ROUTES: Partial<HttpRoutes> = {
   passwordResetRequest: (login) => ({ method: 'POST', path: '/auth/password/reset-request', body: { login } }),
@@ -89,28 +76,10 @@ class N8bKeyLoginMfaPolicy extends ConfiguredMfaPolicy {
   }
 }
 
-type TotpStepLike = MfaStep & { regenerateRecoveryCodes(id: IdentityRef): Promise<readonly string[]> };
-
 async function strategyPackages() {
-  const local = await import('@spinajs/authn-local');
-  await ormFile('migrations/AuthnInitial_2026_10_02_00_00_00.js');
-  await ormFile('secrets/db-secret-store.js');
-  const { readInstant } = await ormFile<{ readInstant(v: string | null | undefined): Date | undefined }>('models/time.js');
-  const totp = await import('@spinajs/authn-totp/service');
-  const { TotpMfaStep } = await totpFile<{ TotpMfaStep: Class<TotpStepLike> }>('step/totp-step.js');
-  const { MfaSecretStore } = await totpFile<{ MfaSecretStore: abstract new (...args: never[]) => unknown }>('store/store.js');
-  const { DbMfaStore: MfaRows } = await ormFile<{ DbMfaStore: new () => DbMfaStore }>('mfa/db-mfa-store.js');
-  // As the authn-orm root would: the policy's MfaEnrolments source over authn_mfa, through DI's DbMfaStore.
-  await ormFile('mfa/db-mfa-enrolments.js');
-  // The marks of authn-local's EmailCodeMfaStep, beside the TOTP rows.
-  await ormFile('mfa/db-mfa-enrolment-marks.js');
-  // A second copy of the module graph would register a second TotpMfaStep beside the subpath's.
-  if (!(DI.getRegisteredTypes(MfaStep as unknown as Class<unknown>) ?? []).includes(TotpMfaStep)) throw new Error('authn-totp is loaded twice: the step loaded by file is not the one the subpath registered');
-  const { TokenProfilePolicy } = await tokenFile<{ TokenProfilePolicy: abstract new () => unknown }>('service/index.js');
-  const keys = await import('@spinajs/authn-keys');
-  // JwsAssertionStrategy claims its jtis in the NonceStore, which only authn-orm registers; its root is not loaded here.
-  await ormFile('nonces/nonce-store.js');
-  return { local, readInstant, TotpService: totp.TotpService as new (...args: never[]) => TotpService, TotpMfaStep, MfaSecretStore, MfaRows, TokenProfilePolicy, keys };
+  const [local, keys, token, totp, orm] = await Promise.all([import('@spinajs/authn-local'), import('@spinajs/authn-keys'), import('@spinajs/authn-token'), import('@spinajs/authn-totp/service'), import('@spinajs/authn-orm')]);
+  await import('@spinajs/authn-totp/db');
+  return { local, keys, token, totp, orm };
 }
 
 type Packages = Awaited<ReturnType<typeof strategyPackages>>;
@@ -133,35 +102,10 @@ class LaneMailer {
   }
 }
 
-/** authn-totp's MfaSecretStore contract over authn-orm's DbMfaStore, as authn-totp's DbMfaSecretStore implements it. */
-function laneMfaStore(db: DbMfaStore, isDown: () => boolean): unknown {
-  const guarded = <T>(work: () => Promise<T>): Promise<T> => (isDown() ? Promise.reject(new Error('the lane MFA store is down')) : work());
-  return {
-    get: async (id: IdentityRef, step: string) => {
-      const row = await db.get(id, step);
-      return row && Object.freeze({ ...row });
-    },
-    put: (id: IdentityRef, step: string, secretEnc: string, keyId: string) => db.putPending(id, step, secretEnc, keyId),
-    confirm: (id: IdentityRef, step: string, at: Date | undefined, expected: string | undefined) => {
-      if (expected === undefined) return Promise.reject(new Error('the lane MFA store confirms a known cipher text only'));
-      return db.confirm(id, step, at, expected);
-    },
-    acceptStep: (id: IdentityRef, step: string, timeStep: number) => guarded(() => db.acceptStep(id, step, timeStep)),
-    remove: (id: IdentityRef, step: string) => db.remove(id, step),
-    replaceRecoveryCodes: (id: IdentityRef, raw: readonly string[]) => db.replaceRecoveryCodes(id, raw),
-    redeemRecoveryCode: (id: IdentityRef, raw: string) => guarded(() => db.redeemRecoveryCode(id, raw)),
-    countRecoveryCodes: (id: IdentityRef) => db.countRecoveryCodes(id),
-    removeRecoveryCodes: (id: IdentityRef) => db.removeRecoveryCodes(id),
-  };
-}
-
-/** authn_secret as the kit's secretStorage port reads it; its identity column is `<type>:<id>`, the id may hold more colons. */
-async function secretRows(p: Packages) {
+/** authn_secret as the kit's secretStorage port reads it. */
+async function secretRows({ parseIdentityKey, readInstant }: Packages['orm']) {
   const rows = (await tokenDb().select().from('authn_secret').orderBy('id')) as Record<string, string | null>[];
-  return rows.map((r) => {
-    const at = r.identity!.indexOf(':');
-    return { identity: { type: r.identity!.slice(0, at), id: r.identity!.slice(at + 1) }, purpose: r.purpose!, hash: r.secret_hash!, expiresAt: p.readInstant(r.expires_at)!, usedAt: p.readInstant(r.used_at) ?? null };
-  });
+  return rows.map((r) => ({ identity: parseIdentityKey(r.identity!), purpose: r.purpose!, hash: r.secret_hash!, expiresAt: readInstant(r.expires_at)!, usedAt: readInstant(r.used_at) ?? null }));
 }
 
 /** authn-local on argon2, with authn-orm's DbSecretStore. */
@@ -182,7 +126,7 @@ async function passwordPorts(p: Packages, fakes: AppFakes, mailer: LaneMailer, s
     password: service,
     passwordStore: fakes.passwords,
     secrets: await DI.resolve(SecretStore),
-    secretStorage: { rows: () => secretRows(p) },
+    secretStorage: { rows: () => secretRows(p.orm) },
     outbox: {
       async secretFor(id, purpose) {
         await service.drain();
@@ -198,7 +142,7 @@ async function passwordPorts(p: Packages, fakes: AppFakes, mailer: LaneMailer, s
 
 /** The real TotpMfaStep as the `totp` step, on authn_mfa in sqlite. */
 async function mfaPort(p: Packages): Promise<Harness['mfa']> {
-  const step = await DI.resolve(p.TotpMfaStep);
+  const step = await DI.resolve(p.totp.TotpMfaStep);
   const enrolled = new Map<string, { provisioning: string; recoveryCodes: readonly string[] }>();
   return {
     step,
@@ -221,11 +165,8 @@ async function mfaPort(p: Packages): Promise<Harness['mfa']> {
 export interface LaneControls {
   /** The events of the packages that resolve their listeners as classes, which skips the factory behind the events port. */
   readonly recorded: AuthnEvent[];
-  readonly TotpService: new (...args: never[]) => TotpService;
   /** The calls of the credential admin rule. */
   readonly adminChecks: { actor: Principal; target: IdentityRef; action: CredentialAdminAction }[];
-  /** The code checks of the TOTP store throw from now on, as with a broken database. */
-  failMfaStore(): void;
   /** Lets every owner pin a token to `profiles`; none at the start, as authn-token's default. */
   offerTokenProfiles(profiles: readonly string[]): void;
 }
@@ -240,7 +181,6 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   const targetGuard = new FakeImpersonationGuard();
   const credentialAdmins = new Set<string>();
   let tokenProfiles: readonly string[] = [];
-  let mfaStoreDown = false;
   let passwordService: LocalPasswordService | undefined;
 
   /** Activates an invited identity as well, as users does. */
@@ -263,10 +203,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   return {
     register(c) {
       bind(c, p.local.PasswordMailer, 'N8bPasswordMailer', () => mailer);
-      // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
-      if (ctx.rule === 'A36') c.register(MemorySecretStore).as(SecretStore);
-      bind(c, p.MfaSecretStore, 'N8bMfaSecretStore', () => laneMfaStore(new p.MfaRows(), () => mfaStoreDown));
-      bind(c, p.TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
+      bind(c, p.token.TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
       c.register(N8bKeyLoginMfaPolicy).as(MfaPolicy);
       // As classes: authn-local, authn-totp and the admin routes skip factories.
       c.register(LaneEventListener).as(AuthnEventListener);
@@ -297,11 +234,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
           },
         },
         recorded,
-        TotpService: p.TotpService,
         adminChecks,
-        failMfaStore() {
-          mfaStoreDown = true;
-        },
         offerTokenProfiles(profiles) {
           tokenProfiles = profiles;
         },
