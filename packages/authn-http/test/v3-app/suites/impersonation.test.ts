@@ -189,6 +189,36 @@ describe('impersonation', function () {
       expect(reauthAttempts().every((a) => a.ctx.purpose === 'reauth')).to.eq(true);
     });
 
+    it('the whole request has one time: a gate lets the second check of the password through, and the audit keeps the order', async () => {
+      const admin = await seedUser();
+      const target = await seedUser();
+      const c = await loggedInAal2(admin);
+      resetRecorders();
+      // Every read of the clock is later than the one before.
+      const clock = sinon.useFakeTimers({ now: Date.now() + 301_000, toFake: ['Date'] });
+      let time = clock.now;
+      Object.defineProperty(clock, 'now', { get: () => (time += 10) });
+      // As the gates of DbAuthnThrottle, which refuse until the time of the attempt before.
+      let allowedAt = 0;
+      const gate = sinon.stub(throttle, 'attempt').callsFake(async (_keys, _flow, ctx) => {
+        if (ctx.now.getTime() < allowedAt) return { allowed: false, retryAfterSeconds: 1 };
+        allowedAt = ctx.now.getTime();
+        return { allowed: true };
+      });
+      try {
+        const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
+        expect(res.status, JSON.stringify(res.body)).to.eq(200);
+        expect(gate.callCount, 'the route, then the service').to.eq(2);
+      } finally {
+        gate.restore();
+        clock.restore();
+      }
+      const at = (type: string) => events.ofType(type as 'reauth').map((e) => e.at.getTime());
+      expect(at('reauth')).to.have.length(2);
+      expect(at('impersonation.start')).to.have.length(1);
+      expect(Math.max(...at('reauth'))).to.be.at.most(at('impersonation.start')[0]);
+    });
+
     it('a wrong password answers the login failure body with no Retry-After, counted once in the reauth flow', async () => {
       const admin = await seedUser();
       const target = await seedUser();

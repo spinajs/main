@@ -1,7 +1,7 @@
 # Input validation
 
 Every route of the package takes its input through route arguments: a body DTO with an inline `@Schema`, `@Param` with
-a schema, `@Header`, and `@ClientContext()` for the caller. No handler reads `req.body` field by field. A body the
+a schema, `@Header`, and the [arguments for the caller](06-route-arguments.md). No handler reads `req.body` field by field. A body the
 schema refuses is answered by the route itself, with the answer it always gave for bad input: the uniform login failure
 on the credential routes, the route's own 400 code elsewhere.
 
@@ -93,11 +93,12 @@ A `reauthPassword` (and the `password` of a re-authentication, a role switch or 
 its schema: `FreshAuthCheck` refuses a longer one as a failed re-authentication and audits it as
 `password_too_long`. One that is no string answers the login failure body.
 
-## The caller: `@ClientContext()`
+## The caller: `@ClientContext()` and `@RequestContext()`
 
 `@ClientContext()` resolves to an `AuthnClientContext` `{ ip?, userAgent?, session?, principal? }`: the `ClientIp`
 (never Express's ip), the user agent, the restored session (pending included, so not authentication) and the
-principal. Use it, with the [other route arguments](06-route-arguments.md), instead of `@Req()`. `POST /auth/logout` is
+principal. `@RequestContext(purpose)` resolves to the `AuthnContext` a service of `@spinajs/authn` takes, built from the
+same values. Use them, with the [other route arguments](06-route-arguments.md), instead of `@Req()`. `POST /auth/logout` is
 the one handler that still takes `@Req()`: `AuthnLogoutExtension.afterLogout(session, req)` receives the request.
 
 ## The inline password leaves the request

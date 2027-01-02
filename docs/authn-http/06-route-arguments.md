@@ -19,13 +19,14 @@ Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentica
 | `@AuthnSession()` | parameter | | The `SessionHandle` of `req.storage.AuthnSession`, pending included, or `null`. Not authentication: check `handle.state`. |
 | `@SessionId()` | parameter | | The raw id of the restored session, pending included, or `null`. An unknown or expired cookie gives `null`. Never log or return it. |
 | `@FromSession(key)` | parameter | `key`: non-empty string, checked when the decorator runs | The value stored under `key` in the session data (`SessionIssuer.set()`), or `undefined` without a session or key. Pending sessions included. |
-| `@ClientContext()` | parameter | | `AuthnClientContext` `{ ip?, userAgent?, session?, principal? }`: `req.storage.ClientIp` (never Express's ip), the `User-Agent` header, `req.storage.AuthnSession` (pending included) and `req.storage.AuthnPrincipal`. What the package's own handlers take instead of `@Req()`. |
+| `@ClientContext()` | parameter | | `AuthnClientContext` `{ ip?, userAgent?, session?, principal? }`: `req.storage.ClientIp` (never Express's ip), the `User-Agent` header, `req.storage.AuthnSession` (pending included) and `req.storage.AuthnPrincipal`. For a handler that needs the client or the principal and may not have one. |
+| `@RequestContext(purpose, options?)` | parameter | `purpose`: `'login'`, `'request'`, `'reauth'` or `'link'`; `session: false` | The `AuthnContext` that the services of `@spinajs/authn` take: `purpose`, `now`, `req.storage.ClientIp` and the `User-Agent` header when there are any, and the handle of `req.storage.AuthnSession`, pending included. `session: false` leaves the handle out: for a public route that does not act on the session the caller may hold. Never refuses. |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnIdentityArg`, `AuthnSessionArg`, `AuthnSessionIdArg`, `AuthnSessionDataArg`, `AuthnClientContextArg`, `AuthnRequiredSessionArg`, `AuthnPrincipalArg` | registered `.asSelf()` on the root container at package load, looked up by class name | the classes in `src/args/authn.ts` (not exported) | | Not meant to be replaced. Write your own argument as in [Custom route arguments](../http/05-custom-route-arguments.md). |
+| `AuthnIdentityArg`, `AuthnSessionArg`, `AuthnSessionIdArg`, `AuthnSessionDataArg`, `AuthnClientContextArg`, `AuthnRequiredSessionArg`, `AuthnPrincipalArg`, `AuthnRequestContextArg` | registered `.asSelf()` on the root container at package load, looked up by class name | the classes in `src/args/authn.ts` (not exported) | | Not meant to be replaced. Write your own argument as in [Custom route arguments](../http/05-custom-route-arguments.md). |
 
 ## Important behaviour
 
@@ -36,6 +37,7 @@ Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentica
 ## Best practices
 
 - Take a session or principal the route cannot work without with an argument that refuses, and keep the policies: a policy answers before the rate limit and the body, and decides who may call the route.
+- Pass `@RequestContext()` to a service of `@spinajs/authn`, never a context built from `req.ip`: throttles and audit events count the `ClientIp`.
 - Prefer `@Identity()` over `@Req()` plus `req.storage.AuthnPrincipal`: it narrows to the fields a route needs.
 - Store small per-session values with `SessionIssuer.set(handle, key, value)` and read them with `@FromSession(key)`.
 

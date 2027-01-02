@@ -1,9 +1,9 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Policy, Post, Public } from '@spinajs/http';
 import { KeyRegistry } from '@spinajs/authn/contracts';
-import type { KeyChallengeResult, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, KeyChallengeResult, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnKeyChallengeBody, AuthnKeyLoginBody, AuthnKeyRegisterBody, KID_PARAM } from '../../dto/keys.js';
 import {
   challengeAnswer,
@@ -103,12 +103,12 @@ export class AuthnKeysController extends BaseController {
   @AuthnSessionRateLimit('keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
-  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
-    const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
+  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = keyRequestOf(body, new Date());
     if ('answer' in parsed) return parsed.answer;
-    const result = await (await this.Keys).register({ ...parsed.key, owner: { type: 'user', id: session.identity.id } }, contextOf(client, 'request', session.handle));
+    const result = await (await this.Keys).register({ ...parsed.key, owner: { type: 'user', id: session.identity.id } }, ctx);
     if (!result.ok) return registerRefusal(result);
     return new Ok(keyEntry(result.key, new Date()), { Headers: [NO_STORE] });
   }
@@ -123,8 +123,8 @@ export class AuthnKeysController extends BaseController {
   @Del('user/keys/:kid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(keyNotFound)
-  public async revoke(@Param(KID_PARAM) kid: string, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
-    const revoked = await (await this.Keys).revoke(session.identity, kid, contextOf(client, 'request', session.handle));
+  public async revoke(@Param(KID_PARAM) kid: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
+    const revoked = await (await this.Keys).revoke(session.identity, kid, ctx);
     if (!revoked) return keyNotFound();
     return new Ok(null, { Headers: [NO_STORE] });
   }

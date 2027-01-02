@@ -6,11 +6,11 @@ import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 
-import { ClientContext, CurrentSession } from '../../args/authn.js';
+import { ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
 import { OnInvalidInput } from '../../validation/answers.js';
@@ -18,7 +18,6 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { runLogoutExtensions } from '../logout-extension.js';
@@ -94,14 +93,13 @@ export class AuthnLoginController extends BaseController {
   @Public('answers 401 itself when the request has no session')
   public async logout(
     @CurrentSession() session: Session,
-    @ClientContext() client: AuthnClientContext,
+    @RequestContext('request') ctx: AuthnContext,
     // Typed plain string, not string | undefined: a union reaches the route args as Object, and Object values are parsed as JSON.
     @Header('sec-fetch-mode', FETCH_MODE_HEADER) fetchMode: string,
     @Header('accept', ACCEPT_HEADER) accept: string,
     // eslint-disable-next-line @spinajs/authz/no-raw-request -- AuthnLogoutExtension takes the request (authn-oidc reads the origin from it): the one handler with @Req (D12).
     @Req() req: Request,
   ) {
-    const ctx = contextOf(client, 'request', session.handle);
     try {
       await this.Hooks.run(
         'authn.logout',

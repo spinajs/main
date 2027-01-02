@@ -5,7 +5,7 @@ import type { IController, IRoute, Request, Unauthorized } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { FreshAuthCheck, isMfaFresh } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
-import type { AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
 import { _check_arg, _gte, _integer, _is_number, isPlainObject } from '@spinajs/util';
 
 import { clientOf } from '../../v3/client.js';
@@ -43,7 +43,8 @@ export function takeReauthPassword(req: Request): unknown {
  * credentials it verified, or null when the session was fresh without them.
  */
 export async function assertFreshAuth(container: IContainer, req: Request, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
-  return await freshAuthOf(container, clientOf(req), maxAgeSeconds, password);
+  const client = clientOf(req);
+  return await freshAuthOf(container, client, contextOf(client, 'reauth', client.session?.handle), maxAgeSeconds, password);
 }
 
 /** The caller's active session and its facts, or the refusal of a caller that can never be fresh. */
@@ -68,9 +69,11 @@ export async function assertRequiredMfa(container: IContainer, session: Session)
 }
 
 /** assertFreshAuth for the caller of a route handler. */
-export async function freshAuthOf(container: IContainer, client: AuthnClientContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
+export async function freshAuthOf(container: IContainer, client: AuthnClientContext, request: AuthnContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
   const { session } = ownSessionOf(client);
-  const answer = await (await container.resolve(FreshAuthCheck)).confirm(session, password, contextOf(client, 'reauth', session.handle), maxAgeSeconds);
+  // The time of the request: with a later one the audit puts the action before the password that allowed it, and the
+  // throttle refuses a second check of the password.
+  const answer = await (await container.resolve(FreshAuthCheck)).confirm(session, password, { ...request, purpose: 'reauth' }, maxAgeSeconds);
   if (answer.ok) return answer.credentials ?? null;
   if (answer.code === 'reauth_failed') throw authnFailed();
   if (answer.code === 'fresh_mfa_required') throw freshMfaRequired();
@@ -82,9 +85,9 @@ export async function freshAuthOf(container: IContainer, client: AuthnClientCont
  * failure answer, since the thrown error's body carries a stack outside production. In the handler, not as a FreshAuth
  * policy: http runs every policy of a route at once, so the policy would verify a password while a gate answers 404.
  */
-export async function freshAuthOrAnswer(container: IContainer, client: AuthnClientContext, password: unknown): Promise<{ credentials: Credentials | null } | { answer: Unauthorized }> {
+export async function freshAuthOrAnswer(container: IContainer, client: AuthnClientContext, ctx: AuthnContext, password: unknown): Promise<{ credentials: Credentials | null } | { answer: Unauthorized }> {
   try {
-    return { credentials: await freshAuthOf(container, client, undefined, password) };
+    return { credentials: await freshAuthOf(container, client, ctx, undefined, password) };
   } catch (err) {
     if (isAuthnFailed(err)) return { answer: authnFailureResponse() };
     throw err;
@@ -112,7 +115,7 @@ export class FreshAuth extends BasePolicy {
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    await freshAuthOf(this.Container, clientOf(req), this.maxAgeSeconds, takeReauthPassword(req));
+    await assertFreshAuth(this.Container, req, this.maxAgeSeconds, takeReauthPassword(req));
   }
 }
 
