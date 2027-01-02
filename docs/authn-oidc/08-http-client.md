@@ -6,7 +6,7 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 
 ### `FetchOidcHttpClient.send(url, init)`
 
-1. Refuses any URL that is not `https:`; `http:` passes only in development and test. The env comes from the `relaxed` constructor argument, else from the app configuration (unset: production).
+1. Refuses any URL that is not `https:`; `http:` passes only in development and test. The env comes from the app configuration (unset: production).
 2. Calls the global `fetch()` with `redirect: 'manual'` and a 5-second timeout (`OIDC_HTTP_TIMEOUT_MS`).
 3. A 3xx answer throws: the client follows no redirect.
 4. A `Content-Type` other than `application/json` or `application/<x>+json` throws.
@@ -47,7 +47,7 @@ abstract getJson(url: string, headers?: OidcHttpHeaders): Promise<OidcHttpRespon
 abstract postForm(url: string, form: Readonly<Record<string, string>>, headers?: OidcHttpHeaders): Promise<OidcHttpResponse>;
 ```
 
-To keep the https, redirect, content type and size rules, subclass `FetchOidcHttpClient` and override `send()`, `readCapped()` or `allowsHttp()`. A class that extends `OidcHttpClient` directly takes over those rules itself.
+To keep the https, redirect, content type and size rules, subclass `FetchOidcHttpClient` and override `send()` or `allowsHttp()`. A class that extends `OidcHttpClient` directly takes over those rules itself.
 
 ### Provider HTTP client: custom implementation
 
