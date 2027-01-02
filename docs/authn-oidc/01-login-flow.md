@@ -6,7 +6,7 @@ A user signs in at an external identity provider (IdP) and comes back with a ses
 
 ### Start, `GET /auth/oidc/:provider`
 
-1. `OidcController.begin()` maps the express request to an `OidcRequest` and calls `OidcLogin.begin(provider, req)`.
+1. Route arguments of `OidcController` check the query and the headers and build the `OidcRequest`. The route calls `OidcLogin.begin(provider, query, req)`.
 2. `OidcLogin.begin()` looks up the `OidcStrategy` of the provider name. An unknown name gets the [failure answer](#answers).
 3. `OidcProvider.begin()` reads the endpoints: from discovery (`OidcDiscovery.metadata()`), or the fixed endpoints of plain OAuth2.
 4. `newFlow()` builds the flow: provider name, a random 32-byte seed, the issue time, the `returnTo` query value when it is an app-relative path, the redirect URI and the mode `login`.

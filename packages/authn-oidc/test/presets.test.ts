@@ -152,9 +152,9 @@ describe('authn-oidc presets', () => {
       const { w, idp, resolved } = await githubWorld();
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: '7' });
-      const begun = await w.login.begin('corp', w.request());
+      const begun = await w.login.begin('corp', {}, w.request());
       const query = { ...idp.authorize(begun.location!, { claims: { id: 7 } }, { authorizationEndpoint: resolved.authorization }), iss: 'https://github.corp.example/login/oauth' };
-      expect((await w.login.callback('corp', w.request(query, { [flowCookieName(ENV)]: w.flowOf(begun) }))).status).to.eq(401);
+      expect((await w.login.callback('corp', query, w.request({ [flowCookieName(ENV)]: w.flowOf(begun) }))).status).to.eq(401);
       expect(idp.requests).to.deep.eq([]);
     });
   });

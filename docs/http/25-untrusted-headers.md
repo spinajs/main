@@ -52,7 +52,7 @@ The framework never turns on Express's `trust proxy`, so `req.ip` is the socket 
 | `authn-keys` | `Signature`, `Signature-Input` | At most 8192 characters each, then parsed with anchored patterns. |
 | `authn-keys` | Headers a signature covers | The name must be a field name. A value with CR or LF, or a missing one, fails the signature. |
 | `authn-oidc` | `Host`, `X-Forwarded-Proto`, `X-Forwarded-Host` | At most 2048 characters each, and the result must parse as a bare origin. Read only when `authn.http.publicOrigin` is not set, see [decisions](#decisions). |
-| `authn-oidc` | `Cookie`, `User-Agent`, `Accept`, `Sec-Fetch-*`, `Content-Type` | Bounded by a schema on every route argument. |
+| `authn-oidc` | `Cookie`, `User-Agent`, `Accept`, `Sec-Fetch-*` | Bounded by a schema on the routes a browser calls. The back-channel logout checks its `Content-Type` with `@Consumes`. |
 | `authz-http` | The header of `authz.http.services` | At most 1024 characters, compared with every configured token as a digest in constant time. |
 | `authz-http` | The share-link header or cookie | At most 512 characters before the resolver sees it. |
 

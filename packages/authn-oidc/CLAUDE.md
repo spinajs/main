@@ -47,6 +47,8 @@ From `packages/authn-oidc`, one file or one test:
 
 ## Where a change reaches further
 
+- A request header a flow reads goes into `FLOW_HEADERS` of `src/args.ts` with its length limit: `@FlowRequest()` builds
+  the whole `OidcRequest`, an action reads nothing of the request itself.
 - `oidc:<name>` and the mapped subject are stored in `authn_identity`: another form signs nobody in until the links are
   migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.

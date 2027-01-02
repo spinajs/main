@@ -50,10 +50,9 @@ export class SsoLogin extends OidcLogin {
 }
 
 // In the controller, with `@Autoinject(OidcLogin) protected Login: OidcLogin`:
-const answer = await this.Login.callback('corp', {
+const answer = await this.Login.callback('corp', req.query, {
   origin: 'https://app.example.com',
   cookies: req.cookies,
-  query: req.query,
   navigation: req.get('sec-fetch-mode') === 'navigate',
   ctx: { now: new Date(), purpose: 'login', ip: req.storage.ClientIp, userAgent: req.get('user-agent') },
   session: req.storage.AuthnSession?.handle ?? null,
@@ -62,9 +61,9 @@ const answer = await this.Login.callback('corp', {
 
 Register the path that `callbackPath()` answers at the IdP, since it builds the default redirect URI. Without the override it is `/auth/oidc/<provider>/callback`.
 
-`OidcRequest.origin` is the origin of that default. Pass a fixed one (your public origin) or `checkedRequestOrigin(facts, trusted)`, never `Host` as sent. With `origin: undefined`, `begin`, `beginLink` and `beginReauth` answer `400 { error: { code: 'E_OIDC_ORIGIN' } }` for a provider without `redirectUri`; the callback does not read it.
+`OidcRequest.origin` is the origin of that default. Pass a fixed one (your public origin) or `checkedRequestOrigin(facts, trusted)`, never `Host` as sent. With a fixed one, pass the checked origin of the request as `ownOrigin`: `OidcLogin` warns when a flow starts on another host, whose flow cookie the callback does not get. With `origin: undefined`, `begin`, `beginLink` and `beginReauth` answer `400 { error: { code: 'E_OIDC_ORIGIN' } }` for a provider without `redirectUri`; the callback does not read it.
 
-The route schemas of `OidcController` (the `:provider` pattern, the closed begin and unlink queries, the header caps; see [Route inputs](09-security.md#route-inputs)) are not exported and do not apply to a direct `OidcLogin` call. `OidcLogin` relies on the query its caller has checked; a callback whose `code`, `state`, `iss` or `error` is no string still fails, and `returnTo` is kept only as an app-relative path of at most 1024 characters. Validate the provider name, the query and the headers in your own route.
+The route schemas of `OidcController` (the `:provider` pattern, the closed begin and unlink queries, the header caps; see [Route inputs](09-security.md#route-inputs)) are not exported and do not apply to a direct `OidcLogin` call. `OidcLogin` takes the query as its second argument and relies on the caller to have checked it; a callback whose `code`, `state`, `iss` or `error` is no string still fails, and `returnTo` is kept only as an app-relative path of at most 1024 characters. Validate the provider name, the query and the headers in your own route.
 
 ## Important behaviour
 

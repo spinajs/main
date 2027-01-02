@@ -29,7 +29,6 @@ import type { TestApp } from '@spinajs/testing';
 
 const ORIGIN = 'https://app.example.test';
 const STRATEGY = 'oidc:corp';
-const FORM = 'application/x-www-form-urlencoded';
 
 function configurationOf(values: Record<string, unknown>): Class<Configuration> {
   const json = JSON.stringify(values);
@@ -146,7 +145,7 @@ async function logoutToken(idp: FakeIdp, claims: Record<string, unknown>): Promi
   return idp.sign(idp.keys[0], JSON.stringify(body), { typ: 'logout+jwt' });
 }
 
-const IDP_PEER = { encrypted: true, peer: '198.51.100.7', clientIp: '198.51.100.7', proxyTrust: { hops: 0 } };
+const IDP = { ip: '198.51.100.7' };
 const answerOf = (r: unknown): OidcAnswer => (r as { answer: OidcAnswer }).answer;
 
 describe('authn-oidc action hooks', function () {
@@ -178,9 +177,9 @@ describe('authn-oidc action hooks', function () {
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-1' });
     const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
     const query = w.idp.authorize(begun.location!, { claims: { sub: 'kc-1', groups: ['eng', 'ops'] } });
-    const done = await login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
+    const done = await login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
     expect(done.status).to.eq(303);
     expect(sync.seen).to.deep.eq([{ identity: alice, provider: STRATEGY, groups: ['eng', 'ops'], sessions: 0 }]);
   });
@@ -189,9 +188,9 @@ describe('authn-oidc action hooks', function () {
   async function callback(w: World, sub: string): Promise<OidcAnswer> {
     const login = await w.child.resolve(OidcLogin);
     const ctx = () => ({ now: new Date(), purpose: 'login' as const, ip: '192.0.2.10' });
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
     const query = w.idp.authorize(begun.location!, { claims: { sub } });
-    return login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
+    return login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
   }
 
   it('the OIDC callback runs authn.session.start: the ceiling a hook sets is the session ActiveRole', async () => {
@@ -241,7 +240,7 @@ describe('authn-oidc action hooks', function () {
     await w.links.link(alice, { provider: STRATEGY, subject: 'kc-alice' });
     const a1 = await w.login('kc-alice', 'idp-1');
     const a2 = await w.login('kc-alice', 'idp-2');
-    const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
+    const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
     expect(answerOf(res).status).to.eq(200);
     expect(await w.sessions.restore(a1.id), 'the sid is logged out').to.eq(null);
     expect(await w.sessions.restore(a2.id), 'another sid stays').to.not.eq(null);
@@ -260,7 +259,7 @@ describe('authn-oidc action hooks', function () {
     const a1 = await w.login('kc-alice', 'idp-1');
     const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
     try {
-      const res = await w.controller.backchannelLogout('corp', IDP_PEER, FORM, new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }));
+      const res = await w.controller.backchannelLogout('corp', new BackchannelForm({ logout_token: await logoutToken(w.idp, { sid: 'idp-1' }) }), IDP);
       expect(answerOf(res).status).to.eq(200);
       expect(await w.sessions.restore(a1.id)).to.eq(null);
       expect(createContext.callCount).to.eq(0);

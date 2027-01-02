@@ -193,9 +193,9 @@ describe('authn-oidc under the core service', function () {
     const alice = c.identities.add({ login: 'alice' });
     await c.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
     const login = await c.child.resolve(OidcLogin);
-    const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
+    const begun = await login.begin('corp', {}, { origin: ORIGIN, cookies: {}, navigation: false, ctx: ctx() });
     const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-1', groups: ['eng'] } });
-    const done = await login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
+    const done = await login.callback('corp', query, { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, navigation: false, ctx: ctx() });
     expect(done.status).to.eq(303);
     expect(calls).to.have.length(1);
     expect(calls[0][0]).to.deep.eq(alice);
@@ -218,11 +218,11 @@ describe('authn-oidc under the core service', function () {
     const alice = c.identities.add({ login: 'alice' });
     const session = await c.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
     const login = await c.child.resolve(OidcLogin);
-    const req = (query: Record<string, unknown> = {}, cookies: Record<string, string> = {}) => ({ origin: ORIGIN, cookies, query, navigation: false, ctx: ctx(), session });
+    const req = (cookies: Record<string, string> = {}) => ({ origin: ORIGIN, cookies, navigation: false, ctx: ctx(), session });
     const begun = await login.beginLink('corp', req());
     expect(begun.status).to.eq(302);
     const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-9' } });
-    const done = await login.callback('corp', req(query, { 'spinajs-oidc': begun.cookies[0].Value }));
+    const done = await login.callback('corp', query, req({ 'spinajs-oidc': begun.cookies[0].Value }));
     return { alice, done, login, req };
   }
 
@@ -231,7 +231,7 @@ describe('authn-oidc under the core service', function () {
     const { alice, done, login, req } = await linkAs(c);
     expect(done.status).to.eq(303);
     expect((await c.links.find('oidc:corp', 'kc-9'))?.identity).to.deep.eq(alice);
-    expect((await login.unlink('corp', req())).status).to.eq(403);
+    expect((await login.unlink('corp', {}, req())).status).to.eq(403);
     expect(await c.links.find('oidc:corp', 'kc-9')).to.not.eq(null);
   });
 
