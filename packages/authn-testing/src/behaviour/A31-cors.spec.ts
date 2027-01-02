@@ -79,16 +79,4 @@ export const A31: AuthnRule = defineRule('A31', 'CORS allows only listed origins
       assert.ok((await simple(h, ORIGIN_EVIL)).headers['access-control-allow-credentials'] !== 'true');
     },
   }),
-  defineCase({
-    name: 'A31 check-config warns when the list is empty',
-    facet: 'A31/config',
-    needs: ['boot'],
-    async run(h) {
-      const f = await h.boot.checkConfig({ config: cors([]) });
-      assert.ok(
-        f.some((x) => x.topic === 'cors' && x.level === 'warning'),
-        `findings ${JSON.stringify(f)}`,
-      );
-    },
-  }),
 ]);

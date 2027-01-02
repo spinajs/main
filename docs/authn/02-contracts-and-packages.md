@@ -29,12 +29,12 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 | `@spinajs/authn/schemas` | `AUTHN_CONFIGURATION_SCHEMA` | None |
 | `@spinajs/authn/register-schema` | Registers `AUTHN_CONFIGURATION_SCHEMA` at import | For modules that read `authn.*` and may load where the root never does |
 | `@spinajs/authn/env` | `authnAppEnv`, `authnEnvFellBack`, the throttle param checks | None |
-| `@spinajs/authn/boot` | The boot checks and their helpers: `checkAuthnConfig`, `checkAuthnSecrets`, `authnSecretFindings`, `safeMessage`, `secretStoringSteps`, `AUTHN_ENV_FALLBACK_WARNING`, `AUTHN_PUBLIC_COOKIE_SECRET`, and the `env` names | None |
+| `@spinajs/authn/boot` | `AuthnBootCheck`, `AuthnConfigFinding`, `safeMessage`, `clientAddressFindings`, `AUTHN_ENV_FALLBACK_WARNING`, `AUTHN_PUBLIC_COOKIE_SECRET`, and the `env` names | None |
 | `@spinajs/authn/mfa-enrolments` | `MfaEnrolments`, `MfaStepNotListed`, `MfaEnrolmentMismatch` | None |
 | `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
 | `@spinajs/authn/audit` | `AuthnAudit`, `AuthnEventBody`, `AuthnAuditor` | None |
-| `@spinajs/authn/hooks` | The authn action input types and their `HookActions` declaration, `runHookedAction`, `hookView`, `hookCopy`, `hookRefusalOf`, `HookRefusal`; see [Action hooks](14-action-hooks.md#running-an-action-from-another-package) | Loads `@spinajs/hooks`, which registers `DefaultHooks` as `Hooks` and the `hooks.*` schema |
+| `@spinajs/authn/hooks` | The authn action input types and their `HookActions` declaration, `hookFailure`, `hookRefusalOf`, `HookFailure`, `HookRefusal`; see [Action hooks](14-action-hooks.md#running-an-action-from-another-package) | Loads `@spinajs/hooks`, which registers `DefaultHooks` as `Hooks` and the `hooks.*` schema |
 
 A store package imports a subpath, not the root, when it must not register the core services.
 

@@ -6,7 +6,7 @@ An identity can hold several external subjects: an OIDC account, a JWT issuer's 
 
 ### Linking at login
 
-When a strategy answers an `external` subject, `DefaultAuthnService` resolves it:
+When a strategy answers an `external` subject, `DefaultAuthnService` resolves it through its `AuthnExternalIdentities`:
 
 1. `IdentityLinkStore.find(provider, subject)`: an existing link logs in as its identity. No switch is asked.
 2. **By verified email**, when `authn.linking.byVerifiedEmail` is on **and** the strategy's own switch for that provider is on **and** the subject's `emailVerified` is `true`. `IdentityStore.findByLogin(email)` finds a candidate, and `IdentityStore.display(id).email` must equal the email, ASCII letters compared without case. A login name that happens to match is not enough.
@@ -15,7 +15,7 @@ When a strategy answers an `external` subject, `DefaultAuthnService` resolves it
 
 A link by verified email is written only after the status check and the `authn.login.identified` [action hooks](14-action-hooks.md) pass. Each new link audits `identity.link`.
 
-The strategy's own switches come from `linkingFor(external)` (`ExternalLinkingStrategy`), read by `linkingSwitchesOf(strategy, external)`. A strategy without `linkingFor`, or one that throws or answers non-booleans, has both switches off. Turning JIT on for one provider never opens another.
+The strategy's own switches come from its optional `linkingFor(external)`. A strategy without `linkingFor`, or one that throws or answers non-booleans, has both switches off. Turning JIT on for one provider never opens another.
 
 ### Linking on purpose: `AccountLinkService`
 
@@ -30,7 +30,7 @@ Then the `authn.link` or `authn.unlink` [action hooks](14-action-hooks.md) run a
 
 `link` checks that `external` has a provider and a subject and is not linked yet, and writes the link. The store's unique `(provider, subject)` index decides a race between two links of one subject.
 
-`unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time within a process.
+`unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time in one `AccountLinkService`, and each container has its own.
 
 Refusals answer `{ ok: false }` only, so the answer never tells whether a subject is linked to someone else. The reason goes to the `identity.link` or `identity.unlink` event:
 
@@ -67,9 +67,9 @@ These keys do not touch `AccountLinkService`. The core reads them when it decide
 | --- | --- | --- | --- | --- |
 | `IdentityLinkStore` | `IdentityLinkStore`; optional for login, required by `AccountLinkService` | None in the core | `DbIdentityLinkStore` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | `@Injectable(IdentityLinkStore)`; keep `(provider, subject)` unique |
 | `AccountLinkService` | Class token, per child container | `AccountLinkService` | None | Not meant to be replaced |
-| `ExternalLinkingStrategy` | Interface on a strategy | None | `OidcStrategy`, `JwtBearerStrategy` | Implement `linkingFor(external)` on your strategy |
+| `linkingFor(external)` | Optional method of `AuthenticationStrategy` | None | `OidcStrategy`, `JwtBearerStrategy` | Implement it on your strategy |
 
-Across processes, the link store must guard the check and the delete of an unlink itself.
+Across processes, and across containers that share a link store, that store must guard the check and the delete of an unlink itself.
 
 ## Important behaviour
 

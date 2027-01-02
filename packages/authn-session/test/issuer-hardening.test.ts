@@ -393,6 +393,7 @@ describe('DefaultSessionIssuer hardening', () => {
         const { issuer } = await setup();
         const h = { id: bad, state: 'active' } as unknown as SessionHandle;
         await issuer.revoke(h);
+        expect(await issuer.restore(h.id)).to.equal(null);
         expect(await issuer.revokeAll(carol, { except: h })).to.equal(0);
         expect(await issuer.list(carol, { current: h })).to.deep.equal([]);
         for (const p of [issuer.rotate(h), issuer.set(h, 'k', 'v'), issuer.elevate(h, {})]) {

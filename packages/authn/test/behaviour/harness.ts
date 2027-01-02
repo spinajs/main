@@ -8,7 +8,7 @@ import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, Memo
 
 import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '../../src/index.js';
 import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
-import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
+import { AUTHN_PUBLIC_COOKIE_SECRET, AuthnBootCheck } from '../../src/service/boot/index.js';
 import { useTestLog } from '../audit/test-log.js';
 
 /** Config keys the harness applies; any other key makes the factory throw UnsupportedConfig. */
@@ -321,7 +321,7 @@ export function bootPort(): BootPort {
       const { config, opts } = bootInput(spec);
       const parts = await prepareCore(config, opts);
       try {
-        return await checkAuthnConfig(parts.child);
+        return await (await parts.child.resolve(AuthnBootCheck)).findings();
       } finally {
         await parts.dispose();
       }

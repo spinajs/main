@@ -275,7 +275,7 @@ export interface BootSpec {
 export type BootResult = { readonly ok: true; readonly service: AuthnService; dispose(): Promise<void> } | { readonly ok: false; readonly error: unknown };
 
 export interface CheckFinding {
-  readonly topic: 'strategies' | 'secrets' | 'proxy' | 'cors' | (string & {});
+  readonly topic: 'strategies' | 'secrets' | 'proxy' | (string & {});
   readonly level: 'error' | 'warning';
   readonly message: string;
 }

@@ -7,7 +7,7 @@ import { FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialS
 import { InvalidOption } from '@spinajs/exceptions';
 
 import { AuthenticationStrategy, AuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
-import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
+import { AUTHN_PUBLIC_COOKIE_SECRET, AuthnBootCheck } from '../../src/service/boot/index.js';
 import type { AuthnConfigFinding } from '../../src/service/boot/index.js';
 import { bind, configurationOf, useAuthnSchema } from '../behaviour/harness.js';
 import { useTestLog } from '../audit/test-log.js';
@@ -18,10 +18,10 @@ type Values = Record<string, unknown>;
 
 const STRONG = 'a'.repeat(64);
 
-/** A production app with every check satisfied: one listed strategy, strong secrets, a proxy and CORS set. */
+/** A production app with every check satisfied: one listed strategy, strong secrets and a proxy set. */
 function sound(): Values {
   return {
-    http: { cookie: { secret: STRONG }, trustProxy: 1, cors: { origins: ['https://app.example.com'] } },
+    http: { cookie: { secret: STRONG }, trustProxy: 1 },
     authn: {
       strategies: [{ name: 'local', service: 'KitPassword' }],
       mfa: { steps: [{ name: 'fake', service: 'KitStep' }], encryptionKey: { secret: STRONG } },
@@ -31,6 +31,8 @@ function sound(): Values {
 }
 
 const children: IContainer[] = [];
+
+const findingsOf = async (child: IContainer): Promise<AuthnConfigFinding[]> => (await child.resolve(AuthnBootCheck)).findings();
 
 async function check(values: Values, opts: { env?: string; secretStep?: boolean; register?: (c: IContainer) => void } = {}): Promise<AuthnConfigFinding[]> {
   const child = DI.RootContainer.child();
@@ -42,7 +44,7 @@ async function check(values: Values, opts: { env?: string; secretStep?: boolean;
   if (opts.secretStep) Object.defineProperty(step, 'storesSecrets', { value: true });
   bind(child, MfaStep, 'KitStep', step);
   opts.register?.(child);
-  return checkAuthnConfig(child);
+  return findingsOf(child);
 }
 
 const topics = (f: readonly AuthnConfigFinding[]): string[] => f.map((x) => `${x.topic}:${x.level}`);
@@ -86,7 +88,7 @@ describe('authn:check-config', () => {
       children.push(child);
       useAuthnSchema(child);
       child.register(configurationOf(merge(sound(), { authn: { strategies: [{ name: 'local', service: 'KitPassword' }, { name: 'local', service: 'Other' }] } }), 'production', true)).as(Configuration);
-      const f = await checkAuthnConfig(child);
+      const f = await findingsOf(child);
       expect(topics(f)).to.not.be.empty;
       expect(f.every((x) => x.topic === 'schema')).to.eq(true);
     });
@@ -96,7 +98,7 @@ describe('authn:check-config', () => {
       children.push(child);
       useAuthnSchema(child);
       child.register(configurationOf(merge(sound(), { authn: { strategies: [{ name: 'local', service: 'KitPassword', secret: 'hunter2' }, { name: 'local', service: 'Other' }] } }), 'production', true)).as(Configuration);
-      const f = await checkAuthnConfig(child);
+      const f = await findingsOf(child);
       expect(topics(f)).to.include('schema:error');
       expect(f.map((x) => x.message).join(' ')).to.contain('authn.strategies').and.not.contain('hunter2');
     });
@@ -260,27 +262,6 @@ describe('authn:check-config', () => {
     });
   });
 
-  describe('cors', () => {
-    it('warns when http.cors.origins is empty: no cross-origin request is allowed (A31)', async () => {
-      const f = await check(merge(sound(), { http: { cors: { origins: [] } } }));
-      expect(topics(f)).to.deep.eq(['cors:warning']);
-      expect(f[0].message).to.contain('no cross-origin request is allowed');
-      expect(f[0].message).to.not.contain('allows every origin');
-    });
-
-    it('warns when http.cors is set without an origins list, as for an empty one', async () => {
-      const v = sound();
-      (v.http as Values).cors = { exposedHeaders: ['x-request-id'] };
-      const f = await check(v);
-      expect(topics(f)).to.deep.eq(['cors:warning']);
-      expect(f[0].message).to.contain('no cross-origin request is allowed');
-    });
-
-    it('says nothing without http.cors: no CORS middleware, the same-origin rule holds', async () => {
-      expect(await check(merge(sound(), { http: { cors: null } }))).to.deep.eq([]);
-    });
-  });
-
   describe('throttle', () => {
     const throttleNamed = (service: string, checkConfiguration?: (c: { get<T>(path: string): T }) => Promise<void>) => ({
       values: merge(sound(), { authn: { throttle: { service } } }),
@@ -314,7 +295,15 @@ describe('authn:check-config', () => {
   });
 
   it('reports every topic at once and never throws', async () => {
-    const bad = merge(sound(), { http: { cookie: { secret: null }, trustProxy: null, cors: { origins: [] } }, authn: { strategies: [] } });
-    expect(topics(await check(bad)).sort()).to.deep.eq(['cors:warning', 'proxy:warning', 'secrets:error', 'strategies:warning']);
+    const bad = merge(sound(), { http: { cookie: { secret: null }, trustProxy: null }, authn: { strategies: [] } });
+    expect(topics(await check(bad)).sort()).to.deep.eq(['proxy:warning', 'secrets:error', 'strategies:warning']);
+  });
+
+  it('lists the findings in one order, which is the output of the command', async () => {
+    const bad = merge(sound(), { http: { cookie: { secret: null }, trustProxy: null }, authn: { strategies: [], throttle: { service: 'MissingThrottle', ipv6Prefix: 56 } } });
+    const f = await check(bad, {
+      register: (c) => bind(c, MfaEnrolments, 'KitEnrolments', { stepNames: async () => ['totp'] }),
+    });
+    expect(topics(f)).to.deep.eq(['strategies:warning', 'secrets:error', 'throttle:error', 'mfa:error', 'proxy:warning', 'throttle:warning']);
   });
 });

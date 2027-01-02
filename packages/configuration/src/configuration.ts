@@ -1194,8 +1194,8 @@ export class FrameworkConfiguration extends Configuration {
     this.Validator = createValidator();
   }
 
-  // A child that registers a schema of its own must not hide the schemas of its ancestors.
-  private schemasOfLineage(): IConfigurationSchema[] {
+  /** The schemas registered now in the container of this configuration and in its ancestors, the nearest first, each once. */
+  public schemasOfLineage(): IConfigurationSchema[] {
     const found: IConfigurationSchema[] = [];
     for (let c: IContainer | undefined = this.Container; c; c = c.Parent) {
       for (const s of (c.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as IConfigurationSchema[]) {

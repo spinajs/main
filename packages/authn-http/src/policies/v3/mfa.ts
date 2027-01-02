@@ -21,7 +21,7 @@ export async function mfaPolicyOf(container: IContainer, name: string): Promise<
 }
 
 /**
- * Passes when MfaPolicy requires no step for the principal, or its authn.assurance is aal2 (A20, D2). An identity the
+ * Passes when MfaPolicy requires no step for the principal, or its authn.assurance is aal2. An identity the
  * policy refuses over its stored enrolments (a step authn.mfa.steps does not list, or a listed step that does not see
  * the enrolment) gets mfa_required too; any other policy error fails the request.
  */
@@ -51,7 +51,7 @@ export class MfaSatisfied extends BasePolicy {
  * For the MFA enrolment routes, in a policy group of its own beside the one with `Authenticated` (groups are ORed):
  * passes a pending session whose identity is enrolled in none of the steps of authn.mfa.steps and that the MFA policy does
  * not refuse. Such a session comes from a forced enrolment (authn.mfa.policy.force or forceForRoles), where enrolling is
- * the one way out of it (A09). A pending session of an enrolled identity must complete its step instead.
+ * the one way out of it. A pending session of an enrolled identity must complete its step instead.
  */
 export class PendingMfaEnrolment extends BasePolicy {
   declare readonly [ResolvesAsync]: true;

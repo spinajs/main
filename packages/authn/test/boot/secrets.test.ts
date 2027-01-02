@@ -4,12 +4,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
-import { FakeMfaStep } from '@spinajs/authn-testing';
+import type { AppEnv } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
 
-import { AUTHN_ENV_FALLBACK_WARNING, AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, authnSecretFindings, secretStoringSteps } from '../../src/service/boot/index.js';
-import type { AuthnConfigFinding } from '../../src/service/boot/index.js';
-import { buildCore } from '../behaviour/harness.js';
+import { MfaPolicy } from '../../src/index.js';
+import type { MfaStep } from '../../src/index.js';
+import { AUTHN_ENV_FALLBACK_WARNING, AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv } from '../../src/service/boot/index.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import { TestLog, useTestLog } from '../audit/test-log.js';
 
 const expect = chai.expect;
@@ -21,8 +22,8 @@ type Values = Record<string, unknown>;
  * A Configuration stand-in: `get` over a plain object, the app env under process.env.APP_ENV. Unless `named` is false,
  * the env counts as given by `--env` (the `Env` of a Configuration).
  */
-function config(env: string | undefined, values: Values = {}, named = true): { readonly Env?: string; get<T>(path: string | string[]): T } {
-  const tree: Values = { ...values, process: { env: env === undefined ? {} : { APP_ENV: env } } };
+function config(env: string | undefined, named = true): { readonly Env?: string; get<T>(path: string | string[]): T } {
+  const tree: Values = { process: { env: env === undefined ? {} : { APP_ENV: env } } };
   return {
     Env: named ? env : undefined,
     get<T>(path: string | string[]): T {
@@ -33,23 +34,6 @@ function config(env: string | undefined, values: Values = {}, named = true): { r
 }
 
 const STRONG = 'a'.repeat(64);
-
-function values(over: { cookie?: unknown; pepper?: unknown; mfaKey?: unknown } = {}): Values {
-  return {
-    http: { cookie: { secret: 'cookie' in over ? over.cookie : STRONG } },
-    authn: {
-      local: { pepper: 'pepper' in over ? over.pepper : { secret: null, version: 1 } },
-      mfa: { encryptionKey: { secret: 'mfaKey' in over ? over.mfaKey : STRONG } },
-    },
-  };
-}
-
-const none = async (): Promise<readonly string[]> => [];
-const totp = async (): Promise<readonly string[]> => ['totp'];
-
-async function findings(env: string | undefined, v: Values, steps = none, named = true): Promise<AuthnConfigFinding[]> {
-  return authnSecretFindings(config(env, v, named), steps);
-}
 
 /** Runs each case of the enclosing suite with no APP_ENV and no NODE_ENV in the process. */
 function withoutProcessEnv(): void {
@@ -68,8 +52,6 @@ function withoutProcessEnv(): void {
   });
 }
 
-const levels = (f: readonly AuthnConfigFinding[]): string[] => f.map((x) => `${x.topic}:${x.level}`);
-
 describe('authn boot: app env', () => {
   it('reads the env the configuration resolved', () => {
     expect(authnAppEnv(config('staging'))).to.eq('staging');
@@ -86,17 +68,16 @@ describe('authn boot: app env', () => {
     withoutProcessEnv();
 
     it('counts the fallback to development as no env', () => {
-      expect(authnAppEnv(config('development', {}, false))).to.eq(undefined);
+      expect(authnAppEnv(config('development', false))).to.eq(undefined);
       expect(authnAppEnv(config('development'))).to.eq('development');
-      expect(authnAppEnv(config('staging', {}, false))).to.eq('staging');
+      expect(authnAppEnv(config('staging', false))).to.eq('staging');
     });
 
-    it('stays strict when an env other than development is set after the configuration fell back', async () => {
+    it('stays strict when an env other than development is set after the configuration fell back', () => {
       for (const k of ['NODE_ENV', 'APP_ENV']) {
         process.env[k] = 'production';
         try {
-          expect(authnAppEnv(config('development', {}, false)), k).to.eq(undefined);
-          expect(levels(await findings('development', values({ cookie: AUTHN_PUBLIC_COOKIE_SECRET }), none, false)), k).to.deep.eq(['secrets:error']);
+          expect(authnAppEnv(config('development', false)), k).to.eq(undefined);
         } finally {
           delete process.env[k];
         }
@@ -105,156 +86,124 @@ describe('authn boot: app env', () => {
 
     it('takes NODE_ENV or a DI-registered APP_ENV as a named env', () => {
       process.env.NODE_ENV = 'development';
-      expect(authnAppEnv(config('development', {}, false))).to.eq('development');
+      expect(authnAppEnv(config('development', false))).to.eq('development');
       delete process.env.NODE_ENV;
       const registered = DI.get<Values>('process.env');
       DI.register({ APP_ENV: 'development' }).asValue('process.env', true);
       try {
-        expect(authnAppEnv(config('development', {}, false))).to.eq('development');
+        expect(authnAppEnv(config('development', false))).to.eq('development');
       } finally {
         DI.uncache('process.env');
         if (registered) DI.register(registered).asValue('process.env');
       }
     });
-
-    it('makes a public or missing cookie secret an error', async () => {
-      for (const cookie of [AUTHN_PUBLIC_COOKIE_SECRET, null]) {
-        const f = await findings('development', values({ cookie }), none, false);
-        expect(levels(f), String(cookie)).to.deep.eq(['secrets:error']);
-        expect(f[0].message).to.contain('http.cookie.secret').and.contain('unset');
-      }
-    });
-
-    it('still only warns when development or test is named', async () => {
-      for (const env of ['development', 'test']) {
-        expect(levels(await findings(env, values({ cookie: AUTHN_PUBLIC_COOKIE_SECRET }))), env).to.deep.eq(['secrets:warning']);
-        process.env.NODE_ENV = env;
-        try {
-          expect(levels(await findings(env, values({ cookie: AUTHN_PUBLIC_COOKIE_SECRET }), none, false)), `NODE_ENV ${env}`).to.deep.eq(['secrets:warning']);
-        } finally {
-          delete process.env.NODE_ENV;
-        }
-      }
-    });
   });
 });
 
-describe('authn boot: secrets (A24, SR-16)', () => {
-  it('passes strong secrets in production with no finding', async () => {
-    expect(await findings('production', values(), totp)).to.deep.eq([]);
-  });
+const COOKIE_MISSING = 'http.cookie.secret is not set: signed cookies and sessions cannot be trusted';
+const COOKIE_PUBLIC = 'http.cookie.secret is the public default @spinajs/http ships; set your own';
+const MFA_KEY_MISSING = 'authn.mfa.encryptionKey.secret is not set, but the MFA step(s) "fake" store secrets';
+const MFA_STEPS_FAIL = 'authn.mfa.encryptionKey.secret is not set and the MFA steps cannot be resolved to tell whether they store secrets: Error while resolving the MFA steps';
 
-  for (const env of ['production', 'staging', undefined]) {
-    it(`refuses a missing or public cookie secret in ${env ?? 'an unset env'}`, async () => {
-      for (const cookie of [undefined, null, '', AUTHN_PUBLIC_COOKIE_SECRET]) {
-        const f = await findings(env, values({ cookie }));
-        expect(levels(f), String(cookie)).to.deep.eq(['secrets:error']);
-        expect(f[0].message).to.contain('http.cookie.secret');
-      }
-    });
+interface Secrets {
+  readonly cookie?: string | null;
+  readonly mfaKey?: string | null;
+  /** The MFA steps: one that stores secrets, one that stores none, or a policy that cannot give them. */
+  readonly steps?: 'secret-storing' | 'plain' | 'broken';
+}
+
+class CountingPolicy extends MfaPolicy {
+  public asked = 0;
+
+  constructor(private readonly broken = false) {
+    super();
   }
 
-  for (const env of ['development', 'test']) {
-    it(`only warns about a public or missing cookie secret in ${env}`, async () => {
-      expect(levels(await findings(env, values({ cookie: AUTHN_PUBLIC_COOKIE_SECRET })))).to.deep.eq(['secrets:warning']);
-      expect(levels(await findings(env, values({ cookie: null })))).to.deep.eq(['secrets:warning']);
-    });
+  async required(): Promise<readonly string[]> {
+    return [];
   }
 
-  it('never puts a secret value in a message', async () => {
-    const all = [
-      ...(await findings('production', values({ cookie: AUTHN_PUBLIC_COOKIE_SECRET }))),
-      ...(await findings('production', values({ cookie: null }))),
-    ];
-    expect(all.length).to.be.greaterThan(1);
-    for (const f of all) expect(f.message).to.not.contain(AUTHN_PUBLIC_COOKIE_SECRET);
-  });
+  async steps(): Promise<ReadonlyMap<string, MfaStep>> {
+    this.asked++;
+    if (this.broken) throw new Error('step failed: hunter2');
+    return new Map();
+  }
+}
 
-  describe('MFA encryption key (D3)', () => {
-    it('is required in production when a configured step stores secrets', async () => {
-      for (const mfaKey of [null, undefined, '']) {
-        const f = await findings('production', values({ mfaKey }), totp);
-        expect(levels(f), String(mfaKey)).to.deep.eq(['secrets:error']);
-        expect(f[0].message).to.contain('authn.mfa.encryptionKey.secret').and.contain('"totp"');
-      }
+/** What a boot with these secrets does: the message it refuses with, or the secret warnings it logs. */
+async function bootWith(env: string | undefined, { cookie = STRONG, mfaKey = STRONG, steps = 'secret-storing' }: Secrets, policy = steps === 'broken' ? new CountingPolicy(true) : undefined): Promise<{ refused?: string; warned: string[] }> {
+  TestLog.clear();
+  const mfa = { encryptionKey: { secret: mfaKey }, ...(policy ? { policy: { service: 'KitPolicy' } } : {}) };
+  let refused: string | undefined;
+  try {
+    const p = await buildCore(env === undefined ? {} : { env: env as AppEnv }, {
+      strategies: [],
+      unsetEnv: env === undefined,
+      secretStoringStep: steps === 'secret-storing',
+      raw: { http: { cookie: { secret: cookie } }, authn: { mfa } },
+      register: (child) => policy && bind(child, MfaPolicy, 'KitPolicy', policy),
     });
+    await p.dispose();
+  } catch (e) {
+    expect(e).to.be.instanceOf(InvalidOption);
+    refused = (e as Error).message;
+  }
+  const warned = TestLog.of('authn-boot').filter((e) => e.level === 'warn' && e.message.includes('.secret ')).map((e) => e.message);
+  return { refused, warned };
+}
 
-    it('is not required when no configured step stores secrets', async () => {
-      expect(await findings('production', values({ mfaKey: null }), none)).to.deep.eq([]);
-    });
+describe('authn boot: secrets (A24, SR-16)', function () {
+  // Each case boots several containers.
+  this.timeout(30000);
+  useTestLog();
+  withoutProcessEnv();
 
-    it('does not ask for the steps when the key is set', async () => {
-      let asked = 0;
-      await findings('production', values(), async () => {
-        asked++;
-        return ['totp'];
-      });
-      expect(asked).to.eq(0);
-    });
-
-    it('only warns in development', async () => {
-      expect(levels(await findings('development', values({ mfaKey: null }), totp))).to.deep.eq(['secrets:warning']);
-    });
-
+  const WEAK: readonly { readonly title: string; readonly secrets: Secrets; readonly messages: readonly string[] }[] = [
+    { title: 'a missing cookie secret', secrets: { cookie: null }, messages: [COOKIE_MISSING] },
+    { title: 'an empty cookie secret', secrets: { cookie: '' }, messages: [COOKIE_MISSING] },
+    { title: 'the public cookie secret', secrets: { cookie: AUTHN_PUBLIC_COOKIE_SECRET }, messages: [COOKIE_PUBLIC] },
+    { title: 'a missing MFA key with a step that stores secrets', secrets: { mfaKey: null }, messages: [MFA_KEY_MISSING] },
     // Fails closed: a step that cannot be resolved may be one that stores secrets.
-    const broken = async (): Promise<readonly string[]> => {
-      throw new Error('step failed: hunter2');
-    };
+    { title: 'a missing MFA key with steps that cannot be resolved', secrets: { mfaKey: null, steps: 'broken' }, messages: [MFA_STEPS_FAIL] },
+    { title: 'two weak secrets', secrets: { cookie: null, mfaKey: null }, messages: [COOKIE_MISSING, MFA_KEY_MISSING] },
+  ];
 
-    it('counts steps that cannot be resolved as storing secrets: an error outside development and test', async () => {
-      for (const env of ['production', 'staging']) {
-        const f = await findings(env, values({ mfaKey: null }), broken);
-        expect(levels(f), env).to.deep.eq(['secrets:error']);
-        expect(f[0].message).to.contain('authn.mfa.encryptionKey.secret').and.contain('while resolving the MFA steps').and.not.contain('hunter2');
+  for (const { title, secrets, messages } of WEAK) {
+    it(`refuses ${title} in every env but development and test, and says which env it took`, async () => {
+      for (const env of ['production', 'prod', 'staging', 'Development', undefined]) {
+        const { refused, warned } = await bootWith(env, secrets);
+        expect(refused, env).to.eq(`authn boot refused: ${messages.map((m) => `${m} (env "${env ?? 'unset'}")`).join('; ')}`);
+        expect(warned, env).to.deep.eq([]);
       }
     });
 
-    it('only warns about steps that cannot be resolved in development', async () => {
-      const f = await findings('development', values({ mfaKey: null }), broken);
-      expect(levels(f)).to.deep.eq(['secrets:warning']);
-      expect(f[0].message).to.not.contain('hunter2');
-    });
-
-  });
-
-  describe('pepper (A03, D9)', () => {
-    it('may be off', async () => {
-      for (const pepper of [undefined, null, { secret: null, version: 1 }, { secret: null }]) {
-        expect(await findings('production', values({ pepper })), JSON.stringify(pepper)).to.deep.eq([]);
+    it(`only warns about ${title} in development and test`, async () => {
+      for (const env of ['development', 'dev', 'test']) {
+        expect(await bootWith(env, secrets), env).to.deep.eq({ refused: undefined, warned: messages });
       }
     });
+  }
 
-    it('accepts previous peppers with their own versions', async () => {
-      const pepper = { secret: STRONG, version: 3, previous: [{ secret: 'b'.repeat(64), version: 2 }, { secret: 'c'.repeat(64), version: 1 }] };
-      expect(await findings('production', values({ pepper }))).to.deep.eq([]);
-    });
-
-    it('leaves the shape of the pepper and the MFA key to the schema', async () => {
-      expect(await findings('production', values({ mfaKey: 42 }))).to.deep.eq([]);
-      expect(await findings('production', values({ pepper: { secret: STRONG, version: 0, previous: {} } }))).to.deep.eq([]);
-      expect(await findings('production', values({ pepper: { secret: '', version: 1 } }))).to.deep.eq([]);
-    });
-  });
-});
-
-describe('MfaStep.storesSecrets (D3)', () => {
-  const stepsOf = (...steps: FakeMfaStep[]) => new Map(steps.map((s) => [s.name, s]));
-  const named = (name: string, storesSecrets?: unknown) => {
-    const step = new FakeMfaStep();
-    Object.defineProperty(step, 'name', { value: name });
-    if (storesSecrets !== undefined) Object.defineProperty(step, 'storesSecrets', { value: storesSecrets });
-    return step;
-  };
-
-  it('defaults to false on a step that does not declare it', async () => {
-    expect(new FakeMfaStep().storesSecrets).to.eq(false);
-    expect(secretStoringSteps(stepsOf(named('plain')))).to.deep.eq([]);
+  it('boots without a word when the secrets are strong, or no step stores secrets', async () => {
+    for (const secrets of [{}, { mfaKey: null, steps: 'plain' }] as const) {
+      expect(await bootWith('production', secrets)).to.deep.eq({ refused: undefined, warned: [] });
+    }
   });
 
-  it('lists the steps that declare storesSecrets: true', async () => {
-    expect(secretStoringSteps(stepsOf(named('plain'), named('totp', true)))).to.deep.eq(['totp']);
+  it('asks for the steps only when the MFA key is missing', async () => {
+    const policy = new CountingPolicy();
+    await bootWith('production', {}, policy);
+    expect(policy.asked).to.eq(0);
+    await bootWith('production', { mfaKey: null }, policy);
+    expect(policy.asked).to.eq(1);
   });
 
+  it('takes NODE_ENV as the named env', async () => {
+    for (const [env, refused] of [['development', false], ['test', false], ['production', true]] as const) {
+      process.env.NODE_ENV = env;
+      expect((await bootWith(undefined, { cookie: null })).refused !== undefined, env).to.eq(refused);
+    }
+  });
 });
 
 describe('DefaultAuthnService boot: secrets', function () {

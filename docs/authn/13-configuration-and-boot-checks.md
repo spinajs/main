@@ -1,6 +1,6 @@
 # Configuration and boot checks
 
-Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AUTHN_CONFIGURATION_SCHEMA`, and each package that owns a subtree ships a schema for it. The schemas fill the defaults and refuse bad values at boot. `DefaultAuthnService` adds the checks a schema cannot express, and `checkAuthnConfig` reports them without throwing. The session store is checked by the command `authn:check-config`.
+Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AUTHN_CONFIGURATION_SCHEMA`, and each package that owns a subtree ships a schema for it. The schemas fill the defaults and refuse bad values at boot. `AuthnBootCheck` makes the checks a schema cannot express: `DefaultAuthnService` fails the boot on its errors, and `authn:check-config` reports its findings without throwing. The session store is checked by the command `authn:check-config`.
 
 ## How it works
 
@@ -9,12 +9,11 @@ Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AU
 3. Each package that owns a subtree registers its schema the same way, from its `register-schema` module, which every module that reads the subtree imports. The owners are `authn-session` (`authn.session`), `authn-local` (`authn.local`), `authn-token` (`authn.token`, `authn.jwt`), `authn-keys` (`authn.keys`), `authn-totp` (`authn.mfa.totp`), `authn-http` (`authn.http`) and `authn-oidc` (`authn.oidc`). Each package exports its schema from its root and from a `./schemas` entry that has no side effects. A module of another package that reads `authn.session` imports `@spinajs/authn-session/register-schema`.
 4. `@spinajs/authn` ships no config file: the schema holds the defaults. It names no strategy, no MFA step and no `throttle.service`.
 5. When `DefaultAuthnService` resolves, it:
-   1. logs a warning when no app env was set (see [App env](#app-env));
-   2. runs `checkAuthnSecrets` and fails the boot on its errors;
-   3. calls the throttle's `checkConfiguration` (a throw fails the boot);
-   4. calls the session issuer's `checkConfiguration`, which asks the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`;
-   5. warns when the throttle has no `peek` and a per-request strategy is listed.
-6. `checkAuthnConfig(container)` (from `@spinajs/authn/boot`) returns `AuthnConfigFinding[]` (`topic`, `level`, `message`). It validates against the authn schema and every `authn.*` schema registered in the container lineage. `@spinajs/authn-http` serves it as the CLI command `authn:check-config`.
+   1. calls `enforce()` of the injected `AuthnBootCheck`: it logs the `env`, client address and development `secrets` warnings of the [findings](#authnbootcheck-findings), each once per process, and fails the boot on an error of the [secret checks](#secrets);
+   2. calls the throttle's `checkConfiguration` (a throw fails the boot);
+   3. calls the session issuer's `checkConfiguration`, which asks the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`;
+   4. warns when the throttle has no `peek` and a per-request strategy is listed.
+6. `AuthnBootCheck.findings()` (from `@spinajs/authn/boot`) returns `AuthnConfigFinding[]` (`topic`, `level`, `message`). It validates against the authn schema and every `authn.*` schema registered in the lineage of the container that holds the `Configuration`. `@spinajs/authn-http` serves it as the CLI command `authn:check-config`.
 
 ## Configuration
 
@@ -83,7 +82,7 @@ A subtree is checked and gets its defaults only while its package is loaded, so 
 
 ## Secrets
 
-`checkAuthnSecrets` checks two settings. A problem is an **error outside development and test**, which fails the boot, and a warning in development and test.
+`AuthnBootCheck` checks two settings. A problem is an **error outside development and test**, which fails the boot, and a warning in development and test.
 
 | Setting | Problem |
 | --- | --- |
@@ -96,7 +95,7 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 
 `authnAppEnv(config)` returns the env the configuration resolved from `--env`, `APP_ENV` or `NODE_ENV`. When none of them was set, the configuration falls back to `development`, but `authnEnvFellBack(config)` is `true` and `authnAppEnv` returns `undefined`: **authn treats such a deployment as production**. Only an env for which `isDevOrTestEnv(env)` of `@spinajs/configuration` is `true` (development and test) relaxes the checks. A development env named only in a config file relaxes nothing.
 
-## `checkAuthnConfig` findings
+## `AuthnBootCheck` findings
 
 | Topic | Level | Finding |
 | --- | --- | --- |
@@ -110,13 +109,13 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 | `proxy` | warning | Neither `authn.http.trustProxy` nor `http.trustProxy` is set |
 | `proxy` | warning | Both are set and differ (`true` equals `1`, `"a, b"` equals `["b", "a"]`, `loopback` equals its ranges); with `authn-http`, `authn.http.trustProxy` wins for requests and sockets; without it, only `http.trustProxy` counts |
 | `proxy` | warning, error | Reported by `authn-http`'s command: `RealIp` is registered as a class that does not extend `AuthnRealIp`; an error when `authn.http.trustProxy` is set. Requests and sockets both use that class; a warning too when a `RealIp` registered before the `@spinajs/authn-http` entry loaded was replaced by `AuthnRealIp` and never runs |
-| `cors` | warning | `http.cors` is set with an empty or missing `origins` list |
 | `session` | error | Reported by `authn-http`'s command: the store `authn.session.service` names refuses the configuration, such as `MemorySessionStore` outside development and test |
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
+| `AuthnBootCheck` | `AuthnBootCheck`, one per container | itself | none | Resolve it and call `findings()` to report, or `enforce()` to refuse |
 | Core schema | `__configurationSchema__` value | `AUTHN_CONFIGURATION_SCHEMA` | none | Import `@spinajs/authn/register-schema` in a module that reads `authn.*` without the root entry |
 | Subtree schemas | `__configurationSchema__` values | the schema of each package that owns a subtree | none | Import the owner's `register-schema` in a module that reads its subtree |
 
@@ -137,10 +136,11 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { checkAuthnConfig } from '@spinajs/authn/boot';
+import { AuthnBootCheck } from '@spinajs/authn/boot';
 
 export async function assertAuthnConfig(): Promise<void> {
-  const findings = await checkAuthnConfig(DI.RootContainer);
+  const check = await DI.resolve(AuthnBootCheck);
+  const findings = await check.findings();
   for (const f of findings) console.log(`${f.level} [${f.topic}] ${f.message}`);
   if (findings.some((f) => f.level === 'error')) throw new Error('authn configuration has errors');
 }

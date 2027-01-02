@@ -42,7 +42,6 @@ const CHECK_ROWS: readonly { readonly topic: string; readonly spec: BootSpec }[]
   { topic: 'strategies', spec: baseSpec('production', {}, { config: { authn: { strategies: [] } } }) },
   { topic: 'secrets', spec: baseSpec('production', { cookie: 'missing' }) },
   { topic: 'proxy', spec: baseSpec('production', {}, { config: { authn: { http: { trustProxy: null } } } }) },
-  { topic: 'cors', spec: baseSpec('production', {}, { config: { http: { cors: { origins: [] } } } }) },
 ];
 
 export const A24: AuthnRule = defineRule('A24', 'secrets refuse public or missing values outside development and test', [

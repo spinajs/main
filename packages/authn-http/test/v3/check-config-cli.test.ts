@@ -30,7 +30,7 @@ type Values = Record<string, unknown>;
 
 function sound(over: { http?: Values } = {}): Values {
   return {
-    http: { cookie: { secret: STRONG }, trustProxy: 1, cors: { origins: ['https://app.example.com'] }, ...over.http },
+    http: { cookie: { secret: STRONG }, trustProxy: 1, ...over.http },
     authn: {
       strategies: [{ name: 'local', service: 'N8aCliKitPassword' }],
       session: SHARED_STORE,
@@ -144,24 +144,16 @@ describe('authn:check-config (CLI)', function () {
     const r = await run(sound({ http: { cookie: { secret: PUBLIC_SECRET } } }), undefined);
     expect(r.lines.some((l) => l.startsWith('warning env: '))).to.eq(true);
     expect(r.lines.some((l) => l.startsWith('error secrets: http.cookie.secret is the public default'))).to.eq(true);
-    for (const l of r.lines) expect(l).to.match(/^(error|warning) (strategies|secrets|proxy|cors|env|mfa): \S/);
+    for (const l of r.lines) expect(l).to.match(/^(error|warning) (strategies|secrets|proxy|env|mfa): \S/);
     expect(r.exitCode).to.eq(1);
     noSecretIn(r.lines);
   });
 
-  it('an empty http.cors.origins is a warning line and exits 0', async () => {
-    const r = await run(sound({ http: { cors: { origins: [] } } }), 'production');
-    expect(r.lines).to.have.length(1);
-    expect(r.lines[0]).to.match(/^warning cors: http\.cors\.origins is empty/);
-    expect(r.exitCode).to.eq(0);
-    noSecretIn(r.lines);
-  });
-
   it('never prints a configured secret, whatever the findings', async () => {
-    const values = sound({ http: { cookie: { secret: PUBLIC_SECRET }, trustProxy: null, cors: { origins: [] } } });
+    const values = sound({ http: { cookie: { secret: PUBLIC_SECRET }, trustProxy: null } });
     (values.authn as Values).local = { pepper: { secret: STRONG, version: 2, previous: [{ secret: STRONG, version: 1 }] } };
     const r = await run(values, 'production');
-    expect(r.lines.length).to.be.greaterThan(2);
+    expect(r.lines.length).to.be.greaterThan(1);
     expect(r.exitCode).to.eq(1);
     noSecretIn(r.lines);
   });
