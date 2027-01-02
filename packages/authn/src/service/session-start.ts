@@ -1,5 +1,5 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import { Log, Logger } from '@spinajs/log-common';
 import { isNonEmptyString, isPlainObject } from '@spinajs/util';
@@ -14,7 +14,7 @@ import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { hookRefusalOf } from '../hooks.js';
 import { ACTIVE_ROLE_KEY } from '../impersonation/active-role.js';
-import { errorClass, isRef } from '../support/guards.js';
+import { isRef } from '../support/guards.js';
 import { fail } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
 
@@ -30,9 +30,12 @@ function activeRoleOf(ceiling: unknown): string {
   throw new UnheldCeiling();
 }
 
-/** What follows a session a login or a second factor has just issued: its principal, the start hooks, the announcement. */
+/**
+ * The principal of an authentication, of a token or key without a session too; the `authn.session.start` hooks of a new
+ * active session; and the announcement of a session that was issued, pending or active, or raised by a second factor.
+ */
 @PerChildInstance()
-export class SessionStart extends AsyncService {
+export class AuthnSessionStart extends AsyncService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 
@@ -118,7 +121,7 @@ export class SessionStart extends AsyncService {
       }
     } catch (err) {
       // A failed revocation must not replace the 503: no client holds the session, which lives until it expires.
-      await this.Sessions.revoke(session).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClass(revokeErr) }, 'authn: a session whose announcement was stopped could not be revoked (${errorClass})'));
+      await this.Sessions.revoke(session).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClassOf(revokeErr) }, 'authn: a session whose announcement was stopped could not be revoked (${errorClass})'));
       // Each event up to the stopped one again, as a failure: a listener that took an earlier one as a success learns
       // that it did not stand, and the refusal is recorded. A failure event is never stopped.
       for (const e of events.slice(0, told)) await this.Auditor.publishIn(ctx, { ...e, outcome: 'failure', reason: 'listener_failed' });

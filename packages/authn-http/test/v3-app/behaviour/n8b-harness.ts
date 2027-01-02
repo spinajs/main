@@ -303,7 +303,7 @@ export const laneTotpServiceClass = (): TotpModules['TotpService'] => loaded(tot
 export async function laneMfaConfig(over: { steps?: unknown; encryptionKey?: unknown }): Promise<void> {
   const state = totpNow();
   for (const [key, value] of Object.entries(over)) state.undo.push(setConfig(`authn.mfa.${key}`, value));
-  // An MfaPolicy lists its steps once; AuthnService and FreshAuthCheck keep the policy they resolved. Rebuilding AuthnService reruns
+  // An MfaPolicy lists its steps once; AuthnSecondFactor, AuthnService and FreshAuthCheck keep the policy they resolved. Rebuilding AuthnService reruns
   // its boot checks, which refuse a secret-storing step without the key, so a key change alone rebuilds nothing.
   if (!('steps' in over)) return;
   const { FreshAuthCheck } = await import('@spinajs/authn');
@@ -311,6 +311,7 @@ export async function laneMfaConfig(over: { steps?: unknown; encryptionKey?: unk
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
+  DI.uncache('AuthnSecondFactor');
 }
 
 /** Puts the lane's TOTP store out of order (code checks throw) until the case ends. */

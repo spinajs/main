@@ -1,76 +1,47 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { FakeMfaStep, fakeHash } from '@spinajs/authn-testing';
+import { FakeMfaStep, FakeRoleSource } from '@spinajs/authn-testing';
 import { InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { LogLevel } from '@spinajs/log-common';
 import { setPastSchema } from '@spinajs/testing';
+import sinon from 'sinon';
 
 import { ConfiguredMfaPolicy, DefaultMfaPolicy, MfaEnrolmentMismatch, MfaEnrolments, MfaStep, MfaStepNotListed, RoleSource } from '../../src/index.js';
-import type { IdentityRef, Principal } from '../../src/index.js';
-import { KIT_MFA_STEP, bind, buildCore } from '../behaviour/harness.js';
+import type { IdentityRef } from '../../src/index.js';
+import { KIT_MFA_STEP, bind } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
+import { ctx, login, seed, useCoreApp } from '../support/core-app.js';
+import { FakeMfaEnrolments } from '../support/mfa-enrolments.js';
 import { useRecordedLog } from '../support/recorded-log.js';
 
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
+const BOB: IdentityRef = { type: 'user', id: 'bob' };
 const PASSWORD = { method: 'password', strategy: 'local' };
 const OIDC = { method: 'oidc', strategy: 'oidc:kit' };
 
-class Roles extends RoleSource {
-  readonly asked: Principal[] = [];
-  constructor(private readonly roles: readonly string[] | Error) {
-    super();
-  }
-  async rolesOf(p: Principal): Promise<readonly { role: string; requirePassword: boolean }[]> {
-    this.asked.push(p);
-    if (this.roles instanceof Error) throw this.roles;
-    return this.roles.map((role) => ({ role, requirePassword: false }));
-  }
+/** A RoleSource that gives alice the role. */
+async function aliceIs(role: string): Promise<FakeRoleSource> {
+  const source = new FakeRoleSource();
+  await source.grant(ALICE, [{ role, requirePassword: false }]);
+  return source;
 }
-
-/** Confirmed steps by identity id, as a store would report them. */
-class Enrolments extends MfaEnrolments {
-  readonly asked: IdentityRef[] = [];
-  constructor(private readonly byId: Readonly<Record<string, readonly string[]>> | Error) {
-    super();
-  }
-  async stepsOf(id: IdentityRef): Promise<readonly string[]> {
-    this.asked.push(id);
-    if (this.byId instanceof Error) throw this.byId;
-    return this.byId[id.id] ?? [];
-  }
-  async stepNames(): Promise<readonly string[]> {
-    if (this.byId instanceof Error) throw this.byId;
-    return [...new Set(Object.values(this.byId).flat())];
-  }
-}
-
-const BOB: IdentityRef = { type: 'user', id: 'bob' };
 
 describe('MFA steps and DefaultMfaPolicy', function () {
   this.timeout(30000);
 
-  let parts: CoreParts | undefined;
-
-  afterEach(async () => {
-    await parts?.dispose();
-    parts = undefined;
-  });
+  const start = useCoreApp();
 
   /** The kit step 'fake' plus `extra`, listed in that order unless `steps` gives the list. */
   async function boot(opts: { extra?: MfaStep[]; steps?: unknown; mfa?: Record<string, unknown>; register?: CoreOptions['register'] } = {}): Promise<CoreParts> {
     const extra = opts.extra ?? [];
     const steps = 'steps' in opts ? opts.steps : [{ name: 'fake', service: KIT_MFA_STEP }, ...extra.map((s) => ({ name: s.name, service: `Step_${s.name}` }))];
-    parts = await buildCore(
-      {},
-      {
-        raw: { authn: { mfa: { ...(opts.mfa ?? {}), steps } } },
-        register: (c) => {
-          extra.forEach((s) => bind(c, MfaStep, `Step_${s.name}`, s));
-          opts.register?.(c);
-        },
+    return start({
+      raw: { authn: { mfa: { ...(opts.mfa ?? {}), steps } } },
+      register: (c) => {
+        extra.forEach((s) => bind(c, MfaStep, `Step_${s.name}`, s));
+        opts.register?.(c);
       },
-    );
-    return parts;
+    });
   }
 
   const policyOf = async (p: CoreParts): Promise<DefaultMfaPolicy> => p.child.resolve(DefaultMfaPolicy);
@@ -96,8 +67,8 @@ describe('MFA steps and DefaultMfaPolicy', function () {
     });
 
     it('is empty when authn.mfa.steps lists none', async () => {
-      await boot({ steps: [] });
-      assert.deepStrictEqual([...(await (await policyOf(parts!)).steps())], []);
+      const p = await boot({ steps: [] });
+      assert.deepStrictEqual([...(await (await policyOf(p)).steps())], []);
     });
 
     it('fails boot on an unknown service, a name mismatch and a non-step', async () => {
@@ -203,13 +174,13 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       ] as const) {
         it(title, async () => {
           const p = await boot({ mfa: { policy } });
-          const id = p.identities.add({ login: 'alice@example.test' });
+          const id = await seed(p);
           const subject = { provider: 'kit-idp', subject: 'alice-sub' };
           await p.links.link(id, subject);
           p.externalSubjects.set(subject.subject, subject);
           p.step.enrol(id);
 
-          const r = await p.service.authenticate({ kind: 'external', provider: 'kit-idp', payload: { subject: subject.subject } }, { now: new Date(), purpose: 'login' });
+          const r = await p.service.authenticate({ kind: 'external', provider: 'kit-idp', payload: { subject: subject.subject } }, ctx());
 
           assert.strictEqual(r.status, status, JSON.stringify(r));
           if (r.status === 'success') assert.deepStrictEqual([r.facts.method, r.facts.assurance, r.facts.mfa], ['oidc', 'aal1', []]);
@@ -224,28 +195,33 @@ describe('MFA steps and DefaultMfaPolicy', function () {
     });
 
     it('under forceForRoles requires the first step for holders of a listed role', async () => {
-      const admin = new Roles(['admin']);
+      const admin = await aliceIs('admin');
+      const rolesOf = sinon.spy(admin, 'rolesOf');
       let p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', admin) });
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), ['fake']);
       assert.deepStrictEqual(
-        admin.asked.map((x) => [x.type, x.id]),
+        rolesOf.args.map(([x]) => [x.type, x.id]),
         [['user', 'alice']],
       );
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, { method: 'oidc', strategy: 'o' }), [], 'password logins only (D13)');
-      await p.dispose();
-      p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', new Roles(['editor'])) });
+      const editor = await aliceIs('editor');
+      p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', editor) });
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), []);
       p.step.enrol(ALICE);
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), ['fake'], 'enrolled steps still count');
     });
 
     it('requires the first step when the RoleSource fails', async () => {
-      const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', new Roles(new Error('down'))) });
+      const roles = new FakeRoleSource();
+      sinon.stub(roles, 'rolesOf').rejects(new Error('down'));
+      const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', roles) });
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), ['fake']);
     });
 
     it('warns when the roles cannot be read, naming the error class only', async () => {
-      const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', new Roles(new RangeError('no domain "tenat"'))) });
+      const roles = new FakeRoleSource();
+      sinon.stub(roles, 'rolesOf').rejects(new RangeError('no domain "tenat"'));
+      const p = await boot({ mfa: { policy: { forceForRoles: ['admin'] } }, register: (c) => bind(c, RoleSource, 'KitRoles', roles) });
       await (await policyOf(p)).required(ALICE, PASSWORD);
       const lines = logged('authn-mfa');
       assert.deepStrictEqual(
@@ -258,7 +234,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
 
     describe('enrolments in steps authn.mfa.steps does not list', () => {
       const withEnrolments =
-        (...sources: Enrolments[]) =>
+        (...sources: FakeMfaEnrolments[]) =>
         (c: Parameters<NonNullable<CoreOptions['register']>>[0]): void =>
           sources.forEach((s, i) => bind(c, MfaEnrolments, `KitEnrolments${i}`, s));
 
@@ -271,21 +247,21 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       }
 
       it('refuses a password login of an identity enrolled only in unlisted steps, naming them', async () => {
-        const p = await boot({ steps: [], register: withEnrolments(new Enrolments({ alice: ['totp', 'webauthn'] })) });
+        const p = await boot({ steps: [], register: withEnrolments(new FakeMfaEnrolments({ alice: ['totp', 'webauthn'] })) });
         const policy = await policyOf(p);
         await refusedWith(policy.required(ALICE, PASSWORD), ['totp', 'webauthn']);
         assert.deepStrictEqual(await policy.required(BOB, PASSWORD), [], 'an identity without an enrolment');
       });
 
       it('refuses when some steps are listed but the identity is enrolled in none of them', async () => {
-        const p = await boot({ register: withEnrolments(new Enrolments({ alice: ['totp'], bob: ['fake'] })) });
+        const p = await boot({ register: withEnrolments(new FakeMfaEnrolments({ alice: ['totp'], bob: ['fake'] })) });
         const policy = await policyOf(p);
         await refusedWith(policy.required(ALICE, PASSWORD), ['totp']);
         await assert.rejects(policy.required(BOB, PASSWORD), MfaEnrolmentMismatch, 'a row of a listed step that step does not see');
       });
 
       it('refuses when a source reports a listed step that step says the identity is not enrolled in (a store mismatch)', async () => {
-        const p = await boot({ register: withEnrolments(new Enrolments({ bob: ['fake'] })) });
+        const p = await boot({ register: withEnrolments(new FakeMfaEnrolments({ bob: ['fake'] })) });
         const policy = await policyOf(p);
         await assert.rejects(policy.required(BOB, PASSWORD), (e: unknown) => {
           assert.ok(e instanceof MfaEnrolmentMismatch, String(e));
@@ -296,20 +272,20 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       });
 
       it('names the unlisted steps when a source reports both an unlisted and a mismatched listed step', async () => {
-        const p = await boot({ register: withEnrolments(new Enrolments({ alice: ['fake', 'totp'] })) });
+        const p = await boot({ register: withEnrolments(new FakeMfaEnrolments({ alice: ['fake', 'totp'] })) });
         await refusedWith((await policyOf(p)).required(ALICE, PASSWORD), ['totp']);
       });
 
       it('refuses under force and forceForRoles instead of requiring the first step', async () => {
-        let p = await boot({ mfa: { policy: { force: true } }, register: withEnrolments(new Enrolments({ alice: ['totp'] })) });
+        let p = await boot({ mfa: { policy: { force: true } }, register: withEnrolments(new FakeMfaEnrolments({ alice: ['totp'] })) });
         await refusedWith((await policyOf(p)).required(ALICE, PASSWORD), ['totp']);
         assert.deepStrictEqual(await (await policyOf(p)).required(BOB, PASSWORD), ['fake']);
-        await p.dispose();
-        const enrolments = withEnrolments(new Enrolments({ alice: ['totp'] }));
+        const admin = await aliceIs('admin');
+        const enrolments = withEnrolments(new FakeMfaEnrolments({ alice: ['totp'] }));
         p = await boot({
           mfa: { policy: { forceForRoles: ['admin'] } },
           register: (c) => {
-            bind(c, RoleSource, 'KitRoles', new Roles(['admin']));
+            bind(c, RoleSource, 'KitRoles', admin);
             enrolments(c);
           },
         });
@@ -317,41 +293,44 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       });
 
       it('requires the enrolled listed steps without asking the sources', async () => {
-        const source = new Enrolments({ alice: ['totp'] });
+        const source = new FakeMfaEnrolments({ alice: ['totp'] });
+        const stepsOf = sinon.spy(source, 'stepsOf');
         const p = await boot({ register: withEnrolments(source) });
         p.step.enrol(ALICE);
         assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), ['fake']);
-        assert.deepStrictEqual(source.asked, []);
+        assert.strictEqual(stepsOf.callCount, 0);
       });
 
       it('refuses an OIDC login as well once authn.mfa.policy.methods lists oidc', async () => {
-        const p = await boot({ mfa: { policy: { methods: ['password', 'oidc'] } }, register: withEnrolments(new Enrolments({ alice: ['webauthn'] })) });
+        const p = await boot({ mfa: { policy: { methods: ['password', 'oidc'] } }, register: withEnrolments(new FakeMfaEnrolments({ alice: ['webauthn'] })) });
         await refusedWith((await policyOf(p)).required(ALICE, OIDC), ['webauthn']);
       });
 
       it('asks every source and refuses on the steps of any', async () => {
-        const p = await boot({ steps: [], register: withEnrolments(new Enrolments({}), new Enrolments({ alice: ['totp'] }), new Enrolments({ alice: ['totp'] })) });
+        const p = await boot({ steps: [], register: withEnrolments(new FakeMfaEnrolments({}), new FakeMfaEnrolments({ alice: ['totp'] }), new FakeMfaEnrolments({ alice: ['totp'] })) });
         await refusedWith((await policyOf(p)).required(ALICE, PASSWORD), ['totp']);
       });
 
       it('fails closed when a source throws: the error reaches the caller', async () => {
-        const p = await boot({ steps: [], register: withEnrolments(new Enrolments(new RangeError('store down'))) });
+        const source = new FakeMfaEnrolments();
+        sinon.stub(source, 'stepsOf').rejects(new RangeError('store down'));
+        const p = await boot({ steps: [], register: withEnrolments(source) });
         await assert.rejects((await policyOf(p)).required(ALICE, PASSWORD), RangeError);
       });
 
       it('leaves logins other than password alone, asking nothing (D13)', async () => {
-        const source = new Enrolments({ alice: ['totp'] });
+        const source = new FakeMfaEnrolments({ alice: ['totp'] });
+        const stepsOf = sinon.spy(source, 'stepsOf');
         const p = await boot({ steps: [], register: withEnrolments(source) });
         for (const method of ['oidc', 'key-challenge', 'token', 'jws']) assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, { method, strategy: 's' }), [], method);
-        assert.deepStrictEqual(source.asked, []);
+        assert.strictEqual(stepsOf.callCount, 0);
       });
     });
 
     it('drives the login flow: a forced login gets a pending session', async () => {
       const p = await boot({ mfa: { policy: { force: true } } });
-      const id = p.identities.add({ login: 'alice@example.test' });
-      await p.passwords.set(id, fakeHash('Alice-Pass-1234'));
-      const r = await p.service.authenticate({ kind: 'password', login: 'alice@example.test', password: 'Alice-Pass-1234' }, { now: new Date(), purpose: 'login' });
+      await seed(p);
+      const r = await login(p);
       assert.strictEqual(r.status, 'mfa_required', JSON.stringify(r));
     });
   });

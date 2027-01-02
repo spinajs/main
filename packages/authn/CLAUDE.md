@@ -48,6 +48,8 @@ From `packages/authn`, one file or one test:
 - **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
   package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `scripts/__tests__/authn-schema-reach.test.mjs`.
+- **The name of a new injectable class starts with `Authn`**: DI caches by class name, so a class of an app with the same
+  name would get this one's instance.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
 

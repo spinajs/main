@@ -9,7 +9,8 @@ import { PrincipalFactory } from '../../src/index.js';
 import type { AuthenticationResult, Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
 import { bind } from '../behaviour/harness.js';
 import type { StrategySpec } from '../behaviour/harness.js';
-import { INVALID, countOf, ctx, failuresOf, keysOf, login, reasonsOf, seed, success, useHooked, verifyCalls } from './hooked.js';
+import { callKeys, ctx, failuresOf, INVALID, login, reasonsOf, seed, success, verifyCalls } from '../support/core-app.js';
+import { useHooked } from './hooked.js';
 
 /** A before hook that throws something other than a refusal. */
 class ThrowingHook extends ActionHook {
@@ -80,8 +81,9 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const p = await boot([mutatingHook('authn.login', { ctx: { now: new Date(0), ip: IP_B, purpose: 'request' } })]);
       await seed(p);
       success(await login(p));
-      assert.strictEqual(countOf(p.attempts, 'login'), 1);
-      assert.ok(keysOf(p).includes(`ip=${IP_A}`) && !keysOf(p).some((k) => k.includes(IP_B)), keysOf(p).join());
+      assert.strictEqual(callKeys(p.attempts, 'login').length, 1);
+      const keys = callKeys(p.attempts).flat();
+      assert.ok(keys.includes(`ip=${IP_A}`) && !keys.some((k) => k.includes(IP_B)), keys.join());
       assert.ok(p.events.all().length > 0);
       for (const e of p.events.all()) assert.strictEqual(e.ip, IP_A, JSON.stringify(e));
       assert.ok(await p.sessions.storage.storedKeys().then((k) => k.length === 1), 'still an interactive login with a session');
@@ -159,7 +161,7 @@ describe('action hooks: authn.login and authn.login.identified', function () {
       const p = await boot([refusingHook('authn.login.identified', 'kit-banned-group')]);
       const a = await seed(p);
       assert.deepStrictEqual(await login(p), INVALID);
-      assert.strictEqual(countOf(p.attempts, 'login'), 1, 'the attempt is counted');
+      assert.strictEqual(callKeys(p.attempts, 'login').length, 1, 'the attempt is counted');
       assert.strictEqual(p.succeeds.callCount, 0, 'and not given back');
       assert.deepStrictEqual(await p.sessions.storage.storedKeys(), [], 'no session');
       const refused = failuresOf(p, 'login');

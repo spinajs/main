@@ -3,7 +3,7 @@ import 'mocha';
 import { kitHooks } from '@spinajs/authn-testing';
 import { Container } from '@spinajs/di';
 import { ActionHook, ActionHookFailed, ActionRefused } from '@spinajs/hooks';
-import type { ActionName, ActionPattern, AfterContext, BeforeContext } from '@spinajs/hooks';
+import { RecordingActionHook } from '@spinajs/hooks/testing';
 
 import { CREDENTIAL_ADMIN_RULE_ORDER, CredentialAdminRule, credentialAdminRuleRegistered, runCredentialAdmin } from '../../src/hooks.js';
 import type { CredentialAdminInput, CredentialAdminVerdict } from '../../src/hooks.js';
@@ -31,18 +31,6 @@ class AnsweringRule extends CredentialAdminRule {
   }
 }
 
-/** An app hook of the default order: records its phases on `authn.admin.credentials`. */
-class Watcher extends ActionHook {
-  readonly actions: readonly ActionPattern[] = ['*'];
-  readonly seen: string[] = [];
-  before(ctx: BeforeContext<ActionName>): void {
-    this.seen.push(`before:${ctx.action}`);
-  }
-  after(ctx: AfterContext<ActionName>): void {
-    this.seen.push(`after:${ctx.action}:${JSON.stringify(ctx.output)}`);
-  }
-}
-
 const input = (action: CredentialAdminAction = 'sessions'): CredentialAdminInput => ({ actor: ACTOR, target: TARGET, action });
 
 /** What a refusal of the action with `code` rejects with. */
@@ -51,7 +39,7 @@ const refused = (code: string) => (e: unknown) => e instanceof ActionRefused && 
 describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', () => {
   it('runs the effect once a rule allowed it, and the after hooks see its answer', async () => {
     const rule = new AnsweringRule(() => ({ ok: true }));
-    const watcher = new Watcher();
+    const watcher = new RecordingActionHook();
     let ran = 0;
     const out = await runCredentialAdmin(await kitHooks([watcher, rule]), input('password-reset'), async () => {
       ran++;
@@ -62,7 +50,13 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
     assert.equal(rule.calls.length, 1);
     assert.deepEqual(rule.calls[0][1], TARGET);
     assert.equal(rule.calls[0][2], 'password-reset');
-    assert.deepEqual(watcher.seen, ['before:authn.admin.credentials', 'after:authn.admin.credentials:{"revoked":2}']);
+    assert.deepEqual(
+      watcher.calls.map((c) => [c.phase, c.action, c.output]),
+      [
+        ['before', 'authn.admin.credentials', undefined],
+        ['after', 'authn.admin.credentials', { revoked: 2 }],
+      ],
+    );
   });
 
   it("hands the rule the actor's whole principal, as a copy it cannot change", async () => {
@@ -94,7 +88,7 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
   });
 
   it('refuses forbidden without a rule, also when other hooks match the action', async () => {
-    for (const hooks of [await kitHooks([]), await kitHooks([new Watcher()])]) {
+    for (const hooks of [await kitHooks([]), await kitHooks([new RecordingActionHook()])]) {
       let ran = false;
       await assert.rejects(
         runCredentialAdmin(hooks, input(), async () => {
@@ -107,11 +101,11 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
   });
 
   it('runs before the hooks of the default order, which never see what it refused', async () => {
-    const watcher = new Watcher();
+    const watcher = new RecordingActionHook();
     const rule = new AnsweringRule(() => ({ ok: false, code: 'escalation' }));
     assert.equal(rule.order, CREDENTIAL_ADMIN_RULE_ORDER);
     await assert.rejects(runCredentialAdmin(await kitHooks([watcher, rule]), input(), async () => ({})), refused('escalation'));
-    assert.deepEqual(watcher.seen, []);
+    assert.deepEqual(watcher.calls, []);
   });
 
   it('a rule that throws fails the action closed', async () => {
@@ -148,7 +142,7 @@ describe('authn.admin.credentials: CredentialAdminRule and runCredentialAdmin', 
     it('is true while a CredentialAdminRule class is registered as an ActionHook, here or in an ancestor', () => {
       const root = new Container();
       assert.equal(credentialAdminRuleRegistered(root), false);
-      root.register(Watcher).as(ActionHook);
+      root.register(RecordingActionHook).as(ActionHook);
       assert.equal(credentialAdminRuleRegistered(root), false);
       root.register(UsersRule).as(ActionHook);
       assert.equal(credentialAdminRuleRegistered(root), true);

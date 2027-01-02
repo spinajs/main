@@ -10,7 +10,8 @@ import { AccountLinkService, AuthnImpersonationService } from '../../src/index.j
 import type { AuthnContext, AuthnFacts, ExternalSubject, SessionHandle } from '../../src/index.js';
 import type { CoreParts } from '../behaviour/harness.js';
 import { useRecordedLog } from '../support/recorded-log.js';
-import { INVALID, aliceSession, countOf, ctx, pendingAlice, reasonsOf, seed, useHooked, verifyCalls } from './hooked.js';
+import { aliceSession, callKeys, ctx, INVALID, pendingAlice, reasonsOf, seed, verifyCalls } from '../support/core-app.js';
+import { useHooked } from './hooked.js';
 
 const SECOND = 1000;
 const T0 = new Date('2026-10-03T10:00:00Z');
@@ -29,8 +30,8 @@ describe('action hooks: authn flows', function () {
       const refused = await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx());
       assert.deepStrictEqual(refused, INVALID, 'the answer of a wrong code');
       assert.strictEqual(p.step.verifyCalls.length, 0, 'the step verifies nothing');
-      assert.strictEqual(countOf(p.attempts, 'mfa'), 1, 'the attempt counts, as a wrong code does');
-      assert.strictEqual(countOf(p.succeeds, 'mfa'), 0);
+      assert.strictEqual(callKeys(p.attempts, 'mfa').length, 1, 'the attempt counts, as a wrong code does');
+      assert.strictEqual(callKeys(p.succeeds, 'mfa').length, 0);
       assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
       assert.deepStrictEqual(reasonsOf(p, 'mfa.verify'), ['hook:kit-mfa-locked']);
     });
@@ -60,7 +61,7 @@ describe('action hooks: authn flows', function () {
       assert.deepStrictEqual(await p.service.completeMfa(pending, 's'.repeat(65), '123456', ctx()), INVALID);
       assert.deepStrictEqual(await p.service.completeMfa(pending, p.step.name, 'x'.repeat(65537), ctx()), INVALID);
       assert.strictEqual(recorder.calls.length, 0, 'the hook never sees malformed input');
-      assert.strictEqual(countOf(p.attempts, 'mfa'), 2);
+      assert.strictEqual(callKeys(p.attempts, 'mfa').length, 2);
       assert.deepStrictEqual(reasonsOf(p, 'mfa.verify'), ['malformed', 'malformed']);
     });
 

@@ -1,76 +1,23 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { fakeHash } from '@spinajs/authn-testing';
-import type { ConfigOverrides } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
 
-import { MemoryAuthnThrottle } from '../../src/index.js';
-import type { AuthenticationResult, AuthnContext, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration } from '../behaviour/harness.js';
+import type { AuthenticationResult, IdentityRef, SessionHandle } from '../../src/index.js';
 import type { CoreParts } from '../behaviour/harness.js';
+import { aliceSession, callKeys, ctx, failure, identityKeys, login, pendingAlice, pendingOf, seed, success, useCoreApp } from '../support/core-app.js';
 
-const IP = '192.0.2.10';
-const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
 const NOW = new Date('2026-10-21T10:00:00Z');
-
-type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
-type Success = Extract<AuthenticationResult, { status: 'success' }>;
-
-class RecordingThrottle extends MemoryAuthnThrottle {
-  readonly attempts: { keys: string[]; flow: ThrottleFlow }[] = [];
-  readonly succeeds: { keys: string[]; flow: ThrottleFlow }[] = [];
-
-  async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
-    this.attempts.push({ keys: keys.map((k) => `${k.kind}=${k.value}`), flow });
-    return super.attempt(keys, flow, ctx);
-  }
-
-  async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow) {
-    this.succeeds.push({ keys: keys.map((k) => `${k.kind}=${k.value}`), flow });
-    return super.succeed(keys, flow);
-  }
-}
-
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), ip: IP, purpose: 'login', ...over });
-const identityKeys = (id: IdentityRef): string[] => [`account=${id.id}`, `account-ip=${id.id}|${IP}`, `ip=${IP}`];
-
-function failure(r: AuthenticationResult, reason: string): Failure {
-  assert.strictEqual(r.status, 'failure', JSON.stringify(r));
-  assert.strictEqual(r.reason, reason, JSON.stringify(r));
-  return r;
-}
-
-function success(r: AuthenticationResult): Success {
-  assert.strictEqual(r.status, 'success', JSON.stringify(r));
-  return r;
-}
 
 describe('AuthnService.stepUp (FLOW-1)', function () {
   this.timeout(30000);
 
-  let parts: CoreParts | undefined;
-  let throttle: RecordingThrottle | undefined;
-
-  afterEach(async () => {
-    await parts?.dispose();
-    parts = undefined;
-    throttle = undefined;
-  });
-
-  async function boot(config: ConfigOverrides = {}): Promise<CoreParts> {
-    parts = await buildCore(config, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)) });
-    return parts;
-  }
+  const boot = useCoreApp();
 
   /** An aal1 password session of alice, who enrols in the kit step after the login. */
   async function aal1Alice(p: CoreParts, enrol = true): Promise<{ a: IdentityRef; session: SessionHandle }> {
-    const a = p.identities.add({ login: ALICE.login, email: ALICE.login });
-    await p.passwords.set(a, fakeHash(ALICE.password));
-    const r = success(await p.service.authenticate({ kind: 'password', login: ALICE.login, password: ALICE.password }, ctx()));
-    assert.strictEqual(r.facts.assurance, 'aal1');
+    const { a, session } = await aliceSession(p);
+    assert.strictEqual((await p.sessions.restore(session.id))?.facts.assurance, 'aal1');
     if (enrol) p.step.enrol(a);
-    return { a, session: r.session! };
+    return { a, session };
   }
 
   it('the right code reissues the session at aal2 under a new id and audits mfa.verify and session.rotate', async () => {
@@ -103,8 +50,8 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     const p = await boot();
     const { a, session } = await aal1Alice(p);
     success(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()));
-    assert.deepStrictEqual(throttle!.attempts.filter((x) => x.flow === 'mfa').map((x) => x.keys), [identityKeys(a)]);
-    assert.deepStrictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').map((x) => x.keys), [identityKeys(a)]);
+    assert.deepStrictEqual(callKeys(p.attempts, 'mfa'), [identityKeys(a)]);
+    assert.deepStrictEqual(callKeys(p.succeeds, 'mfa'), [identityKeys(a)]);
   });
 
   it('a wrong code fails, keeps the session at aal1 and counts in the mfa throttle until it blocks', async () => {
@@ -117,8 +64,8 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
       p.events.ofType('mfa.verify').map((e) => `${e.outcome}:${e.reason}`),
       ['failure:invalid_code'],
     );
-    assert.deepStrictEqual(throttle!.attempts.filter((x) => x.flow === 'mfa').map((x) => x.keys), [identityKeys(a)]);
-    assert.deepStrictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa'), [], 'a failure gives nothing back');
+    assert.deepStrictEqual(callKeys(p.attempts, 'mfa'), [identityKeys(a)]);
+    assert.deepStrictEqual(callKeys(p.succeeds, 'mfa'), [], 'a failure gives nothing back');
 
     let blocked: AuthenticationResult | undefined;
     for (let i = 0; i < 20 && blocked === undefined; i++) {
@@ -162,12 +109,11 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     it('is the time of the step at a login completion and moves with each step-up', async () => {
       const p = await boot();
       const { a } = await aal1Alice(p);
-      const login = await p.service.authenticate({ kind: 'password', login: ALICE.login, password: ALICE.password }, ctx({ now: NOW }));
-      assert.strictEqual(login.status, 'mfa_required');
-      assert.strictEqual(await mfaAtOf(p, login.pending), undefined, 'a pending session answered no step yet');
+      const pending = pendingOf(await login(p, { now: NOW }));
+      assert.strictEqual(await mfaAtOf(p, pending), undefined, 'a pending session answered no step yet');
 
       const answeredAt = new Date(NOW.getTime() + 20_000);
-      const done = success(await p.service.completeMfa(login.pending, p.step.name, p.step.nextCode(a), ctx({ now: answeredAt })));
+      const done = success(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx({ now: answeredAt })));
       assert.strictEqual(await mfaAtOf(p, done.session), answeredAt.getTime());
       assert.strictEqual(done.facts.mfaAt?.getTime(), answeredAt.getTime());
 
@@ -199,11 +145,10 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
     it('a wrong code is refused, audited and counted until the throttle blocks; the session stays', async () => {
       const p = await boot();
       const { a, session } = await aal2Alice(p);
-      const before = throttle!.attempts.length;
 
       failure(await p.service.stepUp(session, p.step.name, 'wrong-code-123', ctx({ now: NOW })), 'invalid_credentials');
 
-      assert.deepStrictEqual(throttle!.attempts.slice(before), [{ keys: identityKeys(a), flow: 'mfa' }]);
+      assert.deepStrictEqual(callKeys(p.attempts, 'mfa'), [identityKeys(a), identityKeys(a)], 'the step-up before and the wrong code');
       assert.deepStrictEqual(
         p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}`),
         ['mfa.verify:failure:invalid_code'],
@@ -249,7 +194,7 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
   describe('the factor the session signed in with is not its second factor', () => {
     /** A session of alice, enrolled in the kit step, signed in with the kit step's own factor. */
     async function signedInWithStep(p: CoreParts, pending: boolean): Promise<{ a: IdentityRef; session: SessionHandle }> {
-      const a = p.identities.add({ login: ALICE.login, email: ALICE.login });
+      const a = await seed(p);
       p.step.enrol(a);
       const facts = { method: p.step.name, strategy: 'kit-codes', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date() };
       return { a, session: await p.sessions.issue(a, facts, pending ? { pending: { steps: [p.step.name] } } : undefined) };
@@ -257,7 +202,7 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
 
     for (const pending of [false, true]) {
       it(`${pending ? 'completeMfa' : 'stepUp'} refuses that step, verifying nothing, and takes a recovery code`, async () => {
-        const p = await boot({ authn: { mfa: { policy: { methods: ['password', 'fake'] } } } });
+        const p = await boot({}, { authn: { mfa: { policy: { methods: ['password', 'fake'] } } } });
         assert.strictEqual(p.step.name, 'fake');
         const { a, session } = await signedInWithStep(p, pending);
         const answer = (step: string, code: string) => (pending ? p.service.completeMfa(session, step, code, ctx()) : p.service.stepUp(session, step, code, ctx()));
@@ -289,17 +234,12 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
       ['mfa.verify:failure:banned'],
     );
     assert.strictEqual(await p.sessions.restore(session.id), null);
-    assert.deepStrictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa'), []);
+    assert.deepStrictEqual(callKeys(p.succeeds, 'mfa'), []);
   });
 
   it('refuses a pending session', async () => {
     const p = await boot();
-    const a = p.identities.add({ login: ALICE.login, email: ALICE.login });
-    await p.passwords.set(a, fakeHash(ALICE.password));
-    p.step.enrol(a);
-    const r = await p.service.authenticate({ kind: 'password', login: ALICE.login, password: ALICE.password }, ctx());
-    assert.strictEqual(r.status, 'mfa_required');
-    const pending = r.pending;
+    const { a, pending } = await pendingAlice(p);
 
     failure(await p.service.stepUp(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
     assert.strictEqual((await p.sessions.restore(pending.id))?.handle.state, 'pending');
@@ -307,7 +247,7 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
 
   it('refuses an impersonated session: the target factor must not raise the impersonator', async () => {
     const p = await boot();
-    const a = p.identities.add({ login: ALICE.login, email: ALICE.login });
+    const a = await seed(p);
     p.step.enrol(a);
     const session = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), impersonator: { type: 'user', id: 'admin' } });
 
