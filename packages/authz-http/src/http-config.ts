@@ -55,7 +55,7 @@ export interface AuthzHttpConfig {
 
 const nonEmpty = { type: 'string', minLength: 1 };
 // A longer header never authenticates (ServicePrincipalSource), so a longer token is refused at boot.
-const serviceToken = { type: 'string', minLength: 1, maxLength: serviceTokenField.maxLength };
+const serviceToken = { type: 'string', minLength: 1, maxLength: serviceTokenField.maxLength, not: { pattern: '^[a-zA-Z0-9-]+://' } };
 // One type list, not an anyOf with a null branch: coerceTypes would turn '' into null there and accept it.
 const nullableName = { type: ['string', 'null'], minLength: 1 };
 
@@ -110,7 +110,7 @@ export const AUTHZ_HTTP_CONFIGURATION_SCHEMA = {
         propertyNames: { enum: ['url', 'secret', 'timeoutMs'] },
         properties: {
           url: { type: 'string', pattern: '^https?://[^\\s]+$' },
-          secret: { type: 'object', propertyNames: { enum: ['secret'] }, required: ['secret'], properties: { secret: { type: 'string', minLength: 1 } } },
+          secret: { type: 'object', propertyNames: { enum: ['secret'] }, required: ['secret'], properties: { secret: { type: 'string', minLength: 1, not: { pattern: '^[a-zA-Z0-9-]+://' } } } },
           timeoutMs: { type: 'integer', minimum: 1, maximum: 60000, default: 2000 },
         },
       },
