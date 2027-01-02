@@ -21,7 +21,6 @@ import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './st
 const OWNER_TYPES: readonly string[] = ['user', 'service', 'agent'];
 const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
-const TOUCH_INTERVAL_MS = 60_000;
 const MAX_CREATED_BY = 100;
 const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
 
@@ -105,11 +104,6 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected Hooks: Hooks;
 
   private cached: KeyStore | undefined;
-
-  private readonly stamped = new Map<string, number>();
-
-  /** Kids whose last stamp is remembered; past this the least recently stamped is forgotten and costs one extra write. */
-  protected readonly maxStamped: number = 10_000;
 
   /** The injected store, behind a {@link CachedKeyStore} unless the cache is off. */
   protected get store(): KeyStore {
@@ -238,18 +232,8 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return isValidKid(kid) ? this.store.get(kid) : null;
   }
 
-  /** Stamps last_used_at after a successful verification, at most once a minute per key so busy clients write little. */
-  async touch(kid: string, at: Date): Promise<void> {
-    const last = this.stamped.get(kid);
-    if (last !== undefined && at.getTime() - last < TOUCH_INTERVAL_MS && at.getTime() >= last) {
-      return;
-    }
-    this.stamped.delete(kid);
-    if (this.stamped.size >= this.maxStamped) {
-      this.stamped.delete(this.stamped.keys().next().value!);
-    }
-    this.stamped.set(kid, at.getTime());
-    await this.store.touch(kid, at);
+  touch(kid: string, at: Date): Promise<void> {
+    return this.store.touch(kid, at);
   }
 
   async challenge(req: KeyChallengeRequest, ctx: AuthnContext): Promise<KeyChallengeResult> {

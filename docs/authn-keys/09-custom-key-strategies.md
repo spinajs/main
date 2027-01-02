@@ -13,7 +13,7 @@ A key strategy follows the steps the shipped ones do:
 5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`) and return `this.failure(reason)`. The failure then costs what a real verification costs, and `reason` reaches audit only.
 6. `this.Signatures.verify(key, data, signature)` checks the signature with the key's own algorithm.
 7. Claim any single-use value after the signature holds. `claimOnce(scope, key, value, expiresAt, ctx)` of `SingleUseKeyStrategy` does it, and claims nothing when `ctx.acceptedAt` is set: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
-8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
+8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and the last stamp is a minute old or more, and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
 
 `throttleKeys(credentials, ctx)` returns `this.throttleKeysOf(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
 
