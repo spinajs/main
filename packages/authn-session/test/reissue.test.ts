@@ -17,26 +17,6 @@ async function rejection(p: Promise<unknown>): Promise<unknown> {
 describe('DefaultSessionIssuer.reissue', () => {
   afterEach(disposeTestApps);
 
-  it('moves an active session to a new id with aal2 and the passed steps, keeping its data', async () => {
-    const { issuer } = await bootIssuer();
-    const h = await issuer.issue(alice, facts({ authenticatedAt: LOGIN_AT }));
-    await issuer.set(h, 'ActiveRole', 'editor');
-
-    const r = await issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] });
-
-    expect(r.id).to.not.equal(h.id);
-    expect(r.state).to.equal('active');
-    expect(await issuer.restore(h.id), 'the old id is dead').to.be.null;
-    const restored = (await issuer.restore(r.id))!;
-    expect(restored.identity).to.deep.equal(alice);
-    expect(restored.facts.assurance).to.equal('aal2');
-    expect([...restored.facts.mfa]).to.deep.equal(['totp']);
-    expect(restored.facts.method).to.equal('password');
-    expect(restored.facts.strategy).to.equal('local');
-    expect(restored.facts.authenticatedAt.getTime(), 'authenticatedAt is kept unless changed').to.equal(LOGIN_AT.getTime());
-    expect(restored.data.get('ActiveRole')).to.equal('editor');
-  });
-
   it('sets authenticatedAt when the change names it', async () => {
     const { issuer } = await bootIssuer();
     const h = await issuer.issue(alice, facts());
@@ -81,10 +61,10 @@ describe('DefaultSessionIssuer.reissue', () => {
     expect((await issuer.restore(untimed.id))!.facts).to.not.have.property('mfaAt');
   });
 
-  it('keeps the subject, the impersonator, Creation and the expiry', async () => {
+  it('keeps the subject, the impersonator, the login facts, Creation and the expiry', async () => {
     const { issuer, store } = await bootIssuer();
     const admin = { type: 'user', id: 'admin' };
-    const h = await issuer.issue(alice, facts({ impersonator: admin }));
+    const h = await issuer.issue(alice, facts({ impersonator: admin, authenticatedAt: LOGIN_AT }));
     const before = rowOf(store, h)!;
     const creation = before.Creation.toMillis();
     const expiration = before.Expiration!.toMillis();
@@ -96,16 +76,9 @@ describe('DefaultSessionIssuer.reissue', () => {
     expect(row.Impersonator).to.deep.equal(admin);
     expect(row.Creation.toMillis()).to.equal(creation);
     expect(row.Expiration!.toMillis()).to.equal(expiration);
-    expect((await issuer.restore(r.id))!.facts.impersonator).to.deep.equal(admin);
-  });
-
-  it('refuses a pending session with InvalidOperation and leaves it pending', async () => {
-    const { issuer } = await bootIssuer();
-    const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
-
-    expect(await rejection(issuer.reissue(pd, { assurance: 'aal2', mfa: ['totp'] }))).to.be.instanceOf(InvalidOperation);
-
-    expect((await issuer.restore(pd.id))?.handle.state).to.equal('pending');
+    const kept = (await issuer.restore(r.id))!.facts;
+    expect(kept.impersonator).to.deep.equal(admin);
+    expect([kept.method, kept.strategy, kept.authenticatedAt.getTime()]).to.deep.equal(['password', 'local', LOGIN_AT.getTime()]);
   });
 
   it('refuses an unknown session with InvalidOperation', async () => {

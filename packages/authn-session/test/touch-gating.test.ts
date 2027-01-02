@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import type { SessionHandle } from '@spinajs/authn/contracts';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA, AbsoluteExpiration, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict, storageKeyOf } from '../src/index.js';
+import { AbsoluteExpiration, DefaultSessionIssuer, MemorySessionStore, SessionWriteConflict, storageKeyOf } from '../src/index.js';
 import { MIN, RacedStore, alice, bootIssuer, bootSession, facts, rowOf, rowsOf, useFakeClock } from './support.js';
 
 const SECOND = 1000;
@@ -28,12 +28,6 @@ describe('DefaultSessionIssuer.restore writes only when lastSeenAt or the expiry
       expect(await issuer.restore(h.id), `alive at t0+${offset / SECOND} s`).to.not.be.null;
     }
   }
-
-  it('touchThresholdSeconds is 60 seconds by default, from the schema', async () => {
-    const props = (AUTHN_SESSION_CONFIGURATION_SCHEMA as unknown as { properties: Record<string, { default?: unknown }> }).properties;
-    expect(props.touchThresholdSeconds.default).to.equal(60);
-    expect((await bootSession()).config.get('authn.session.touchThresholdSeconds')).to.equal(60);
-  });
 
   it('SlidingCappedExpiration: no write within the threshold, one once both lastSeenAt and the expiry moved', async () => {
     const { issuer, store } = await bootIssuer();

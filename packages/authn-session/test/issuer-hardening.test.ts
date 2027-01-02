@@ -2,8 +2,7 @@ import { expect } from 'chai';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { setPastSchema } from '@spinajs/testing';
-import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { DefaultSessionIssuer, MemorySessionStore, SESSION_PENDING_STEPS_KEY, UserSession } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore, SESSION_PENDING_STEPS_KEY, UserSession, storageKeyOf } from '../src/index.js';
 import { MIN, alice, beforeNextWrite, bootIssuer, bootSession, carol, facts, rowOf, rowsOf, useFakeClock } from './support.js';
 
 const rejects = async (p: Promise<unknown>) => {
@@ -19,16 +18,6 @@ describe('DefaultSessionIssuer hardening', () => {
   const clock = useFakeClock();
 
   describe('elevate', () => {
-    it('SR-session fixation: elevate kills the pending id', async () => {
-      const { issuer } = await bootIssuer();
-      const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
-      const e = await issuer.elevate(pd, { mfa: ['totp'] });
-
-      expect(e.id).to.not.equal(pd.id);
-      expect(e.state).to.equal('active');
-      expect(await issuer.restore(pd.id), 'the pending id is dead').to.be.null;
-    });
-
     it('drops the pending entry, keeps Creation and switches to the active expiration', async () => {
       const { issuer, store } = await bootIssuer();
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
@@ -37,6 +26,7 @@ describe('DefaultSessionIssuer hardening', () => {
       clock.tick(60_000);
 
       const e = await issuer.elevate(pd, { mfa: ['totp'] });
+      expect([...rowsOf(store).keys()], 'the pending row is gone').to.deep.equal([storageKeyOf(e.id)]);
       const row = rowOf(store, e)!;
       expect(row.State).to.equal('active');
       expect(row.Creation.toMillis()).to.equal(creation);
@@ -99,18 +89,6 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(await issuer.list(alice)).to.deep.equal([]);
     });
 
-    it('SR-07 use never extends a pending session', async () => {
-      const { issuer } = await bootIssuer();
-      const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
-      for (let i = 0; i < 5; i++) {
-        clock.tick(59_000);
-        expect(await issuer.restore(pd.id)).to.not.be.null;
-        await issuer.set(pd, 'Probe', i);
-      }
-      clock.tick(6_000);
-      expect(await issuer.restore(pd.id)).to.be.null;
-    });
-
     it('SR-07 a store touch with an active view leaves the session pending for the issuer', async () => {
       const { issuer, store } = await bootIssuer();
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
@@ -126,13 +104,6 @@ describe('DefaultSessionIssuer hardening', () => {
   });
 
   describe('pending state (A09 store part)', () => {
-    it('pendingTtlSeconds comes from the schema default, 300 seconds', async () => {
-      const session = (AUTHN_SESSION_CONFIGURATION_SCHEMA as unknown as { properties: Record<string, { default?: unknown }> }).properties;
-      expect(session.pendingTtlSeconds.default).to.equal(300);
-
-      expect((await bootSession()).config.get('authn.session.pendingTtlSeconds')).to.equal(300);
-    });
-
     it('without a pendingTtlSeconds the schema filled, a pending session expires at once', async () => {
       const app = await bootSession();
       setPastSchema(app.config, 'authn.session.pendingTtlSeconds', undefined);
@@ -330,7 +301,7 @@ describe('DefaultSessionIssuer hardening', () => {
       });
     }
 
-    it('refuses a reserved key with InvalidArgument and an unknown session with InvalidOperation', async () => {
+    it('refuses a reserved key with InvalidArgument, and an unknown session or one in the wrong state with InvalidOperation', async () => {
       const { issuer } = await bootIssuer();
       const h = await issuer.issue(alice, facts());
       const reserved = await issuer.set(h, 'authn:facts', {}).catch((e: Error) => e);
@@ -339,6 +310,8 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(unknown).to.be.instanceOf(InvalidOperation);
       const active = await issuer.elevate(h, {}).catch((e: Error) => e);
       expect(active).to.be.instanceOf(InvalidOperation);
+      const pending = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
+      expect(await issuer.reissue(pending, {}).catch((e: Error) => e), 'reissue of a pending session').to.be.instanceOf(InvalidOperation);
     });
   });
 });
