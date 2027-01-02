@@ -160,6 +160,7 @@ authn: {
 - Each `completeMfa` and `stepUp` call counts into the `mfa` throttle flow before the step runs.
 - `stepUp` does not ask `required`. An `aal1` session exists because its login needed no step, so `stepUp` takes every listed step the identity is enrolled in, except the factor of the login.
 - A later `Configuration.set` changes the step list only once the policy and the `AuthnService` that holds it are resolved anew.
+- Register a `MfaEnrolments` source before the application starts: with `@Injectable` in a file the app entry imports, or in a bootstrapper. One that is registered later is not asked, so a user whose only second factor is known to that source logs in with the password alone.
 - `authn:check-config` names every enrolled step the list lacks. It cannot see a mismatch.
 
 ## Best practices
