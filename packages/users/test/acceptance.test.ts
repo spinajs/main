@@ -10,9 +10,10 @@ import { AdminAssignmentStore, AdminLinkStore, AdminRuleStore, AssignmentStore, 
 import type { LadderDef, RoleDef } from '@spinajs/authz-rbac';
 import { bindConfiguration, hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, Facet } from '@spinajs/authz-testing';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, MemoryLinkStore as MemoryIdentityLinkStore, RecordingPrincipalFactory, UnsupportedConfig, runAuthnBehaviour, throttleParams } from '@spinajs/authn-testing';
+import { UnsupportedConfig, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext } from '@spinajs/authn-testing';
-import { AuthnThrottle, SessionIssuer } from '@spinajs/authn/contracts';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
+import { AuthnEventListener, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import usersConfig from '../src/config/users.js';
@@ -198,26 +199,20 @@ describe('plan C1 acceptance', function () {
       }
 
       const rows: number[] = [];
-      const throttle = new FakeBackoffThrottle(throttleParams(ctx.config));
       const { app, events, hasher, identities, passwords, service: password, strategy } = await startAuthnLocal({
-        register: (c) => {
-          c.register(() => throttle).as(AuthnThrottle);
-          c.register(() => issuer).as(SessionIssuer);
+        register: (c) => c.register(() => issuer).as(SessionIssuer),
+      });
+      const queued = await DI.resolve(QueueAuthnEventListener);
+      const authn = await createTestAuthn({
+        identities,
+        strategies: [strategy],
+        config: { authn: { throttle: ctx.config.authn?.throttle } },
+        register: (container) => {
+          container.register(() => issuer).as(SessionIssuer);
+          for (const listener of [queued, events]) container.register(() => listener).as(AuthnEventListener);
         },
       });
-      const listeners = [await DI.resolve(QueueAuthnEventListener), events];
-      const service = new FakeAuthnService({
-        strategies: [strategy],
-        throttle,
-        identities,
-        links: new MemoryIdentityLinkStore(),
-        linking: { jit: false, byVerifiedEmail: false },
-        policy: new EnrolledMfaPolicy([]),
-        steps: [],
-        sessions: issuer,
-        listeners,
-        principals: new RecordingPrincipalFactory(),
-      });
+      const { service } = authn;
       const metadataKeys = async (id: IdentityRef) => {
         const u = await storedUser(id.id);
         const found = (await User.query().Driver.select().from('users_metadata').columns(['Key']).where('user_id', u.Id)) as { Key: string }[];
@@ -272,6 +267,7 @@ describe('plan C1 acceptance', function () {
           deleteById: notC1,
         },
         async dispose() {
+          await authn.dispose();
           await app.dispose();
           const driver = User.query().Driver;
           for (const id of rows) {

@@ -16,13 +16,15 @@ import { disposeTestApps } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
-import { totpApp } from './support/totp-app.js';
+import { totpApp, withoutLoginService } from './support/totp-app.js';
 import { TotpService } from '../../src/service/index.js';
 
 const COMMANDS = fileURLToPath(new URL('../../src/cli', import.meta.url));
 
 describe('v3 cli', function () {
   this.timeout(30000);
+  withoutLoginService();
+
   let clock: FakeClock;
   let codes: MemoryRecoveryCodeStore;
   let events: RecordingEventListener;

@@ -12,7 +12,7 @@ import '@spinajs/log';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
 import { TotpMfaStep } from '../../src/step/index.js';
 import { TotpService } from '../../src/service/index.js';
-import { totpApp, totpStep } from './support/totp-app.js';
+import { totpApp, totpStep, withoutLoginService } from './support/totp-app.js';
 import { TOTP_DEFAULTS } from './support/totp-defaults.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -97,6 +97,8 @@ describe('authn.mfa.totp, authn.mfa.encryptionKey and authn.freshAuth through th
   });
 
   describe('through @Config', () => {
+    withoutLoginService();
+
     it('TotpMfaStep builds its options and key ring from the booted configuration', async () => {
       const step = await totpStep({ store: new MemoryMfaSecretStore(), totp: { issuer: 'Acme', digits: 8 } });
       const { provisioning } = await step.beginEnrolment({ type: 'user', id: 'u1' });

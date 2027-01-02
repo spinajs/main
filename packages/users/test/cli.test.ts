@@ -161,7 +161,8 @@ describe('rbac cli commands', function () {
       }
 
       it('rbac:user-ban does not warn an application without them', async () => {
-        DI.get(Configuration)!.set('authn.session.service', undefined);
+        // Another test file may import authn-session, whose schema gives the key a default.
+        sinon.stub(DI.get(Configuration)!, 'get').callThrough().withArgs('authn.session.service').returns('');
 
         await (await DI.resolve(BanUser)).execute('test@spinajs.pl', true, 60, 'reason');
 

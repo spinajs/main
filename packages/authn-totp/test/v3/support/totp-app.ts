@@ -1,7 +1,8 @@
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { AuthnService, AuthnThrottle, IdentityStore, MfaSecretStore, MfaStep, RecoveryCodeStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
-import type { IContainer } from '@spinajs/di';
+import { DI } from '@spinajs/di';
+import type { Class, ContainerSnapshot, IContainer } from '@spinajs/di';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { AUTHN_TOTP_CONFIGURATION_SCHEMA } from '../../../src/schema.js';
@@ -43,6 +44,18 @@ export function totpApp({ store, recoveryCodes = new MemoryRecoveryCodeStore(), 
       register?.(container);
     },
   });
+}
+
+/** For the tests of a describe: the root container without the login service that the kit registers when another test file imports it. */
+export function withoutLoginService(): void {
+  let root: ContainerSnapshot;
+  before(() => {
+    root = DI.RootContainer.snapshot();
+    for (const service of [SessionIssuer, AuthnService, AuthnThrottle] as Class<unknown>[]) {
+      for (const type of [...(DI.getRegisteredTypes(service) ?? [])]) DI.unregister(type);
+    }
+  });
+  after(() => DI.RootContainer.restore(root));
 }
 
 /** The TotpMfaStep of an app of its own. */
