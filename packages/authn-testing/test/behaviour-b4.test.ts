@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { bites, planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
+import { planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
 import type { HarnessContext } from '../src/behaviour/index.js';
 import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, fakeSeedPort } from '../src/fakes/index.js';
 import { UnsupportedConfig } from '../src/harness/index.js';
@@ -52,15 +52,4 @@ describe('A21 SR-19 log mutant', () => {
     assert.strictEqual(r.status, 'failed');
     assert.ok(String(r.error).includes('holds a login string'), String(r.error));
   });
-});
-
-describe('A12 identity layer refuses everything mutant', () => {
-  const factory =
-    (acceptsPlain: boolean) =>
-    (ctx: HarnessContext): Harness => ({
-      ...linkStoreHarness(ctx),
-      identityMeta: { set: async (_id, key) => ({ ok: acceptsPlain && !key.includes(':pwd') && !/^(2fa|user:(2fa|pwd_reset|pwd|login|ban|invite)):/.test(key) }) },
-    });
-
-  it('A12 the identity layer accepts a plain key fails when every key is refused', () => bites('A12 the identity layer accepts a plain key', factory(true), factory(false)));
 });

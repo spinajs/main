@@ -1,26 +1,11 @@
 import 'mocha';
 import { bites, runAuthnBehaviour } from '../src/behaviour/index.js';
 import type { HarnessContext, HarnessFactory } from '../src/behaviour/index.js';
-import { UnsupportedConfig } from '../src/harness/index.js';
 import type { Harness } from '../src/harness/index.js';
-import { corsStub } from './reference/cors-stub.js';
-import type { CorsStubMutants } from './reference/cors-stub.js';
 import { ORIGIN_PARTNER } from '../src/behaviour/steps.js';
 import { referenceHttpHarness } from './reference/http-app.js';
 
-function corsFactory(mutants: CorsStubMutants = {}): HarnessFactory {
-  return (ctx) => {
-    const unsupported = Object.keys(ctx.config).filter((k) => k !== 'http');
-    if (unsupported.length > 0) {
-      throw new UnsupportedConfig(unsupported);
-    }
-    return { http: corsStub(ctx.config.http?.cors?.origins, mutants) };
-  };
-}
-
 runAuthnBehaviour(['A22'], (ctx) => referenceHttpHarness(ctx), { title: 'reference http app: A22/http', facets: ['A22/http'], claim: ['A22/http'] });
-
-runAuthnBehaviour(['A31'], corsFactory(), { title: 'CORS stub: A31/http', facets: ['A31/http'], claim: ['A31/http'] });
 
 const bitesAll = async (names: readonly string[], good: HarnessFactory, bad: HarnessFactory): Promise<void> => {
   for (const name of names) {
@@ -64,14 +49,4 @@ describe('A22 mutants seen through the request headers', () => {
       (ctx) => referenceHttpHarness(ctx),
       viaHeaders((h) => (h['sec-fetch-site'] === 'same-site' ? { ...h, 'sec-fetch-site': 'same-origin' } : h)),
     ));
-});
-
-describe('A31 CORS stub mutants', () => {
-  it('fails SR-12 when an empty list still sends CORS headers', () => bitesAll(['A31 SR-12 empty CORS list sends no CORS headers: origins []', 'A31 empty CORS list sends no CORS headers: origins absent'], corsFactory(), corsFactory({ headersWhenEmpty: true })));
-
-  it('fails the exact-match rows when origins match by prefix', () => bites('A31 an origin must match exactly: other port', corsFactory(), corsFactory({ substringMatch: true })));
-
-  it('fails the exact-match rows when a preflight echoes any origin', () => bitesAll(['A31 an origin must match exactly: unlisted', 'A31 an origin must match exactly: other port'], corsFactory(), corsFactory({ preflightEchoesAny: true })));
-
-  it("fails when '*' is combined with credentials", () => bites("A31 '*' is never combined with credentials", corsFactory(), corsFactory({ allowAnyWithCredentials: true })));
 });

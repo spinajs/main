@@ -1,8 +1,7 @@
-import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import { Bootstrapper, DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { Class } from '@spinajs/di';
+import { Configuration } from '@spinajs/configuration';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
@@ -26,10 +25,10 @@ import {
   TokenService,
 } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
-import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
+import { MemorySessionStore, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
@@ -58,7 +57,6 @@ export const SUPPORTED_CONFIG: readonly string[] = [
   'authn.http.csrf',
   'authn.token.maxTtlDays',
   'authn.token.agentMaxTtlMinutes',
-  'http.cors',
 ];
 
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.
@@ -82,7 +80,7 @@ export const ROUTES: Partial<HttpRoutes> = {
 };
 
 /** The ports every case's harness has; behaviour.test.ts compares the cases' needs with these. */
-export const PORTS: readonly PortName[] = ['service', 'seed', 'sessions', 'throttle', 'events', 'spy', 'mfa', 'impersonation', 'guard', 'roles', 'attributed', 'principals', 'lifecycle', 'tokens', 'boot', 'http'];
+export const PORTS: readonly PortName[] = ['service', 'seed', 'sessions', 'throttle', 'events', 'spy', 'mfa', 'impersonation', 'guard', 'roles', 'attributed', 'principals', 'lifecycle', 'tokens', 'http'];
 
 interface CaseFakes extends AppFakes {
   attributedLogin: FakeStrategy;
@@ -406,68 +404,6 @@ function sessionCookie(): string {
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [k, v] of Object.entries(over)) out[k] = isObject(v) && isObject(out[k]) ? deepMerge(out[k] as Record<string, unknown>, v) : v;
-  return out;
-}
-
-function isolatedConfiguration(values: Record<string, unknown>, env: string | undefined): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class BehaviourCheckConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      if (env !== undefined) this.Env = env;
-    }
-
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
-
-const BOOT_SUPPORTED: readonly string[] = ['env', 'authn.http', 'http.cors', 'http.trustProxy'];
-const strong = (): string => randomBytes(32).toString('hex');
-
-/**
- * checkConfig: authn's checkAuthnConfig (what authn:check-config prints) over an isolated configuration built from the
- * spec, in a child container. Secrets the spec leaves out are strong; the pepper is off. No app boot: A24 is N1's.
- */
-function bootPort(): BootPort {
-  return {
-    async start(): Promise<never> {
-      throw new Error('the N8a http harness boots no app (A24 runs in N1)');
-    },
-    async checkConfig(spec: BootSpec) {
-      if ((spec.strategies?.length ?? 0) > 0) throw new UnsupportedConfig(['boot.strategies']);
-      if (spec.mfaStep === 'secret-storing') throw new UnsupportedConfig(['boot.mfaStep']);
-      const given = spec.config ?? {};
-      checkSupported(given, BOOT_SUPPORTED);
-      const s = spec.secrets ?? {};
-      const values = deepMerge(
-        {
-          http: { cookie: { secret: s.cookie === 'public' ? PUBLIC_DEFAULT_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
-          authn: { strategies: [], local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } }, mfa: { steps: [], encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } } },
-        },
-        { ...(given.http ? { http: given.http } : {}), ...(given.authn ? { authn: given.authn } : {}) } as Record<string, unknown>,
-      );
-      const child: IContainer = DI.RootContainer.child();
-      try {
-        child.register(isolatedConfiguration(values, spec.env ?? given.env)).as(Configuration);
-        await child.resolve(Configuration);
-        const { checkAuthnConfig } = await import('@spinajs/authn/boot');
-        return await checkAuthnConfig(child);
-      } finally {
-        await child.dispose();
-      }
-    },
-  };
-}
-
 /**
  * What a later lane puts over this harness (behaviour/n8b-harness.ts): its strategy list, config keys, route
  * builders and ports, around the same app, fakes and per-case steps.
@@ -577,7 +513,6 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
         },
       },
       tokens,
-      boot: bootPort(),
       http,
       dispose: release,
     };

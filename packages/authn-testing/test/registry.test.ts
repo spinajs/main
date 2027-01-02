@@ -4,14 +4,10 @@ import { AUTHN_RULES, FACET_KINDS, RULE_IDS } from '../src/behaviour/index.js';
 import type { RuleId } from '../src/behaviour/index.js';
 
 // Design §4.4.
-const FACET_MAP = ['A01/core', 'A02/core', 'A02/external', 'A02/local', 'A02/http', 'A03/argon2', 'A04/local', 'A05/store', 'A05/core', 'A05/http', 'A06/store', 'A06/core', 'A07/store', 'A07/http', 'A08/store', 'A08/http', 'A08/lifecycle', 'A09/core', 'A09/store', 'A09/http', 'A10/step', 'A10/totp', 'A10/core', 'A10/flow', 'A10/http', 'A11/store', 'A11/local', 'A11/http', 'A12/api', 'A12/identity', 'A12/flow', 'A13/core', 'A13/local', 'A13/http', 'A13/oidc', 'A14/token', 'A14/http', 'A15/token', 'A15/core', 'A16/jwt', 'A17/keys', 'A17/jws', 'A17/core', 'A17/http', 'A18/core', 'A19/store', 'A19/core', 'A19/oidc', 'A20/core', 'A20/http', 'A21/core', 'A21/log', 'A22/http', 'A23/core', 'A23/http', 'A24/boot', 'A25/http', 'A26/http', 'A27/oidc', 'A30/local', 'A30/http', 'A31/http', 'A31/config', 'A32/core', 'A32/local', 'A33/http', 'A34/store', 'A34/http', 'A35/local', 'A36/step', 'A36/local'];
+const FACET_MAP = ['A01/core', 'A02/core', 'A02/external', 'A02/local', 'A02/http', 'A03/argon2', 'A04/local', 'A05/store', 'A05/core', 'A05/http', 'A06/store', 'A06/core', 'A07/store', 'A07/http', 'A08/store', 'A08/http', 'A08/lifecycle', 'A09/core', 'A09/store', 'A09/http', 'A10/step', 'A10/totp', 'A10/core', 'A10/flow', 'A10/http', 'A11/store', 'A11/local', 'A11/http', 'A13/core', 'A13/local', 'A13/http', 'A13/oidc', 'A14/token', 'A14/http', 'A15/token', 'A15/core', 'A16/jwt', 'A17/keys', 'A17/jws', 'A17/core', 'A17/http', 'A18/core', 'A19/store', 'A19/core', 'A19/oidc', 'A20/core', 'A20/http', 'A21/core', 'A21/log', 'A22/http', 'A23/core', 'A23/http', 'A25/http', 'A26/http', 'A27/oidc', 'A30/local', 'A30/http', 'A32/core', 'A32/local', 'A33/http', 'A34/store', 'A34/http', 'A35/local', 'A36/step', 'A36/local'];
 
 // Design §11.1: in-kit SR titles and their facets.
 const SR_TITLES: readonly [string, string][] = [
-  ["SR-01 admin reads another user's reset token", 'A12/api'],
-  ['SR-01 owner reads own 2fa secret', 'A12/api'],
-  ['SR-02 2fa:enabled write by owner', 'A12/api'],
-  ['SR-02 delete protected row by id', 'A12/api'],
   ['SR-03 spoofed X-Forwarded-For is ignored', 'A05/http'],
   ['SR-03 credential stuffing from one IP backs off', 'A06/store'],
   ['SR-03 at most maxConcurrent hashes run', 'A03/argon2'],
@@ -30,7 +26,6 @@ const SR_TITLES: readonly [string, string][] = [
   ["SR-10 lower admin cannot reset a higher admin's password", 'A25/http'],
   ['SR-10 admin MFA reset returns no secret', 'A25/http'],
   ['SR-11 a login publishes its success and session.issue events', 'A21/core'],
-  ['SR-12 empty CORS list sends no CORS headers', 'A31/http'],
   ['SR-12 cross-origin cookie POST refused', 'A22/http'],
   ['SR-15', 'A10/totp'],
   ['SR-17', 'A11/local'],
@@ -54,9 +49,9 @@ describe('behaviour registry', () => {
     }
   });
 
-  it('batch 5 transcribed A22, A25, A26, A27, A30 and A31 with the design counts', () => {
-    const counts = Object.fromEntries(['A22', 'A25', 'A26', 'A27', 'A30', 'A31'].map((id) => [id, AUTHN_RULES.get(id as RuleId)!.cases.length]));
-    assert.deepStrictEqual(counts, { A22: 30, A25: 13, A26: 5, A27: 14, A30: 7, A31: 10 });
+  it('batch 5 transcribed A22, A25, A26, A27 and A30 with the design counts', () => {
+    const counts = Object.fromEntries(['A22', 'A25', 'A26', 'A27', 'A30'].map((id) => [id, AUTHN_RULES.get(id as RuleId)!.cases.length]));
+    assert.deepStrictEqual(counts, { A22: 30, A25: 13, A26: 5, A27: 14, A30: 7 });
   });
 
   it('task 3 transcribed the exemplars A02, A05, A06, A07 and A09 in full', () => {

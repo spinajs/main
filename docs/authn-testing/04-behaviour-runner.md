@@ -83,15 +83,13 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `attributed` | `AttributedPort` | Credentials of strategies that return `KIT_ATTRIBUTES` |
 | `principals` | `PrincipalsPort` | Calls made to the `PrincipalFactory` |
 | `lifecycle` | `LifecyclePort` | Ban or deactivate an identity |
-| `metadata` | `MetadataPort` | Read and write identity metadata as owner or admin; plant raw rows |
-| `identityMeta` | `IdentityMetaPort` | The users package's public metadata write action |
-| `boot` | `BootPort` | Boot an app with given strategies, env and secrets; run the config check |
+| `boot` | `BootPort` | Boot an app with the given strategies |
 | `actors` | `ActorsPort` | Create an admin with or without the `users:credentials` right |
 | `http` | `HttpPort` | Send HTTP requests to the app; see [HTTP port](06-http-port.md) |
 
 ### Facets, claims and pending cases
 
-Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `api`, `identity`, `flow`, `lifecycle`, `boot`, `config` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
+Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.
@@ -119,7 +117,6 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | Key | Type | Meaning in the kit |
 | --- | --- | --- |
 | `env` | `'development' \| 'test' \| 'production' \| 'staging'` | App environment of the case |
-| `authn.strategies` | `{ name, service }[]` | Listed strategies |
 | `authn.local.hasher.maxConcurrent` | `number` | Parallel argon2 operations |
 | `authn.local.hasher.maxQueue` | `number` | Operations that may wait for a slot before the hasher is busy |
 | `authn.local.pepper` | `{ secret: string \| null; version: number }` | Password pepper; the secret is the value itself |
@@ -139,7 +136,6 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.impersonation` | `{ requirePassword, requireMfa, maxMinutes, clockSkewSeconds }` | Impersonation limits |
 | `authn.http.trustProxy` | `number \| string[] \| null` | Trusted proxy hops or addresses |
 | `authn.http.csrf` | `{ enabled, allowedOrigins }` | Origin check for unsafe browser requests and cookie-authenticated ones (A22, default-deny) |
-| `http.cors.origins` | `string[] \| null` | CORS allow list |
 
 The defaults of `authn.throttle` are those of `@spinajs/authn`: see [Throttling](../authn/05-throttling.md). `UNTHROTTLED` (`free` one billion, delays 1 ms) turns a key off in a case config.
 
@@ -199,7 +195,7 @@ import type { Facet, Harness, HarnessContext } from '@spinajs/authn-testing';
 
 function harness(ctx: HarnessContext): Harness {
   const unsupported = Object.keys(ctx.config.authn ?? {}).filter((k) => k !== 'throttle');
-  if (ctx.config.env || ctx.config.http || unsupported.length > 0) {
+  if (ctx.config.env || unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported.map((k) => `authn.${k}`));
   }
   const identities = new FakeIdentityStore();

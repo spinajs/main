@@ -155,7 +155,7 @@ export async function send(h: WithHttp, req: HttpRequest, jar: CookieJar = new C
   return jar.store(await h.http.send(jar.apply(withOrigin(h.http, req))));
 }
 
-/** No header added: only A22 and A31 use it. */
+/** No header added: only A22 uses it. */
 export async function sendRaw(h: WithHttp, req: HttpRequest, jar: CookieJar = new CookieJar()): Promise<HttpResponse> {
   return jar.store(await h.http.send(jar.apply(req)));
 }
