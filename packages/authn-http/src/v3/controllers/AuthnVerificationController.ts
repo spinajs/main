@@ -1,18 +1,16 @@
-import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { LazyInject } from '@spinajs/di';
+import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
-import { AddressVerificationRegistered, throttled, tooManyRequests, verifyThrottled } from '../../password/index.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
+import { throttled, tooManyRequests, verifyThrottled } from '../../password/index.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
-import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { AcceptedResponse, NO_STORE, badRequest } from '../responses.js';
-import { contextOf } from '../routes.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
@@ -27,10 +25,14 @@ const verifyRequestThrottled = throttled('too many verification requests, try ag
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(AddressVerificationRegistered)
+@MountWhen(async (container) => {
+  if (!container.hasRegistered(PasswordService)) return false;
+  const passwords = await container.resolve(PasswordService);
+  return typeof passwords.requestVerification === 'function' && typeof passwords.redeemVerification === 'function';
+})
 export class AuthnVerificationController extends BaseController {
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   /**
    * Request a verification mail
@@ -43,9 +45,8 @@ export class AuthnVerificationController extends BaseController {
   @Post('auth/verify/request')
   @AuthnSessionRateLimit('verifyRequest', { answer: verifyRequestThrottled })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async request(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
-    const result = await this.Passwords!.requestVerification!(session.identity, contextOf(client, 'request', session.handle));
+  public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
+    const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
     if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
     return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
   }
@@ -59,11 +60,12 @@ export class AuthnVerificationController extends BaseController {
    * @security []
    */
   @Post('auth/verify')
+  @Public('the mailed secret in the body is the guard')
   @AuthnRateLimit('verify', verifyThrottled)
   @IpThrottle('reset', verifyThrottled)
   @OnInvalidInput(byField({ secret: invalidSecret }, unknownField))
-  public async verify(@Body({ required: true }) body: AuthnVerifyBody, @ClientContext() client: AuthnClientContext) {
-    const result = await this.Passwords!.redeemVerification!(body.secret, contextOf(client, 'request'));
+  public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
+    const result = await (await this.Passwords).redeemVerification!(body.secret, ctx);
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
     return result.status === 'verified' ? new Ok({ ...ACK }, { Headers: [NO_STORE] }) : invalidSecret();
   }

@@ -47,7 +47,7 @@
 ## Important behaviour
 
 - The singleton `TotpService` is built and injected in the container that owns its registration, the root after the package import. An app that registers MFA steps per child container passes `steps` (and `step`) itself.
-- `@spinajs/authn-http` injects the `MfaEnrolmentService` as optional and serves its routes while `enabled(steps)` is true for the steps of the configured MFA policy. A subclass of `TotpMfaStep` listed in `authn.mfa.steps` turns them off (404).
+- `@spinajs/authn-http` injects the `MfaEnrolmentService` as optional and mounts its routes when `enabled(steps)` is true at start for the steps of the configured MFA policy. A subclass of `TotpMfaStep` listed in `authn.mfa.steps` turns them off (404).
 - `TotpMfaStep` keeps what it resolved on its first call, and `TotpService` its injected properties, for their lifetime. A test that swaps a registration after that needs a new instance.
 - `@spinajs/authn-testing` has the helpers the package's own tests use: `totp(secret, at, options)` computes a code, `parseOtpauth(uri)` reads the secret and options of a URI, and `FakeClock` controls `Date.now()`.
 

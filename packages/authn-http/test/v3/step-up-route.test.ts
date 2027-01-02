@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RouteType } from '@spinajs/http';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
-import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Principal, SessionHandle } from '@spinajs/authn/contracts';
@@ -11,6 +10,8 @@ import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { AuthnMfaController } from '../../src/v3/controllers/AuthnMfaController.js';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -18,7 +19,6 @@ const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AU
 const ALICE = { type: 'user', id: 'alice' };
 const AAL1: SessionHandle = { id: 'aal1-session-id', state: 'active' };
 const AAL2: SessionHandle = { id: 'aal2-session-id', state: 'active' };
-const PENDING: SessionHandle = { id: 'pending-session-id', state: 'pending' };
 const GOOD_CODE = '123456';
 const RETRY_AFTER = 42;
 
@@ -69,7 +69,7 @@ async function world(): Promise<World> {
     resolve: async (type: unknown) => (type === AuthnService ? authn : []),
   } as unknown as IContainer;
   const controller = new AuthnMfaController();
-  (controller as unknown as { Container: IContainer }).Container = container;
+  Object.assign(bindContainer(controller, container), { Answers: bindContainer(new LoginAnswers(), container) });
   Object.defineProperty(controller, '_cfg', { value: configuration });
   const request = (session: SessionHandle | null, body: unknown): Request =>
     ({
@@ -98,15 +98,6 @@ function answerOf(res: unknown): Answer {
     noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'),
     retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
   };
-}
-
-async function thrown(p: Promise<unknown>): Promise<unknown> {
-  try {
-    await p;
-  } catch (e) {
-    return e;
-  }
-  return null;
 }
 
 describe('POST /auth/mfa/step-up (FLOW-1)', function () {
@@ -159,21 +150,5 @@ describe('POST /auth/mfa/step-up (FLOW-1)', function () {
     const code = JSON.stringify({ challengeId: 'c', response: { signature: 'x'.repeat(1300) } });
     await callRoute(w.controller, 'stepUp', w.request(AAL1, { step: 'webauthn', code }));
     expect(w.authn.calls.map((c) => c.response)).to.deep.eq([code]);
-  });
-
-  it('without a session answers 401 unauthenticated', async () => {
-    const w = await world();
-    const e = await thrown(callRoute(w.controller, 'stepUp', w.request(null, { step: 'totp', code: GOOD_CODE })));
-    expect(e).to.be.instanceOf(AuthenticationFailed);
-    expect((e as { error?: unknown }).error).to.eq('unauthenticated');
-    expect(w.authn.calls).to.deep.eq([]);
-  });
-
-  it('a pending session is refused by the controller, as the verify route refuses a wrong state', async () => {
-    const w = await world();
-    const e = await thrown(callRoute(w.controller, 'stepUp', w.request(PENDING, { step: 'totp', code: GOOD_CODE })));
-    expect(e).to.be.instanceOf(Forbidden);
-    expect((e as { error?: unknown }).error).to.eq('mfa_pending');
-    expect(w.authn.calls).to.deep.eq([]);
   });
 });

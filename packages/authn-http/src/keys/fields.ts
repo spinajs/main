@@ -1,15 +1,12 @@
 import { BadRequestResponse, Conflict, ForbiddenResponse, NotFound, Ok } from '@spinajs/http';
-import type { KeyChallenge, KeyProof, KeyRecord, KeyRegisterResult, NewKey, PublicJwk, Session } from '@spinajs/authn/contracts';
+import type { KeyChallenge, KeyProof, KeyRecord, KeyRegisterResult, NewKey, PublicJwk } from '@spinajs/authn/contracts';
 
 import { KEY_NAME_CAP } from '../dto/keys.js';
 import type { AuthnKeyRegisterBody } from '../dto/keys.js';
 import { throttled } from '../password/fields.js';
-import { refused } from '../policies/v3/errors.js';
-import { activeSessionOf, authenticatedPrincipal, isSessionPrincipal } from '../policies/v3/principal.js';
 import { expiryOf } from '../token/fields.js';
 import type { InputAnswer } from '../validation/answers.js';
 import { unknownField } from '../validation/answers.js';
-import type { AuthnClientContext } from '../v3/client.js';
 import { NO_STORE, badRequest, hookRefusedAnswer, instant } from '../v3/responses.js';
 
 // Answers of the 3.0 key routes; the DTOs of dto/keys.ts check and cap every field before KeyRegistry sees it. No answer
@@ -27,20 +24,6 @@ export const invalidPurpose = (): BadRequestResponse => badRequest('invalid_purp
 
 /** A `scope` is refused rather than dropped, so nobody gets an unscoped key while asking for a scoped one. */
 export const unknownKeyField: InputAnswer = (input, err, ctx) => (input.unknown.includes('scope') ? badRequest('invalid_scope', 'a user key takes no scope here') : unknownField(input, err, ctx));
-
-/**
- * The caller's own active session for a key management route: 401 without an authenticated principal (a pending session
- * yields none), 403 `session_required` for a per-request credential (no token or key manages keys), 403 `impersonating`
- * (a key added there would outlive the impersonation).
- */
-export function keyManager(client: AuthnClientContext): Session {
-  const principal = authenticatedPrincipal(client);
-  if (!isSessionPrincipal(principal)) throw refused('session_required', 'this route needs a session, not a per-request credential');
-  if (principal.authn?.impersonator !== undefined) throw refused('impersonating', 'this route cannot be used while impersonating another user');
-  const session = activeSessionOf(client, 'this route needs the session of a user');
-  if (session.identity.type !== 'user') throw refused('session_required', 'this route needs the session of a user');
-  return session;
-}
 
 /** One answer for a foreign, an unknown and a malformed kid, so the route tells nothing about other owners' keys. */
 export const keyNotFound = (): NotFound => new NotFound({ error: 'key_not_found', message: 'No such key' }, { Headers: [NO_STORE] });

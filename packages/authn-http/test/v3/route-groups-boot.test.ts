@@ -49,7 +49,7 @@ interface Boot {
   control: { status: number; error: string | null; attempts: string[]; events: string[] } | null;
 }
 
-/** What an anonymous caller hears from an open group: the route's own policies and field checks, never the gate. */
+/** What an anonymous caller hears from a mounted group: the route's own policies and field checks. */
 const OPEN: Record<string, Omit<Answer, 'group'>> = {
   'GET /auth/password/policy': { status: 200, error: null },
   'POST /auth/password/reset-request': { status: 400, error: 'invalid_login' },
@@ -86,10 +86,20 @@ const N8B_ROUTES: Record<Group, string[]> = {
   admin: ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'],
 };
 
-const V3_CONTROLLERS = ['AuthnActiveRoleController', 'AuthnCodeLoginController', 'AuthnCredentialAdminController', 'AuthnImpersonationController', 'AuthnJwksController', 'AuthnKeysController', 'AuthnLoginController', 'AuthnMfaController', 'AuthnMfaEnrolmentController', 'AuthnPasskeyController', 'AuthnPasswordController', 'AuthnReauthController', 'AuthnRegistrationController', 'AuthnSessionsController', 'AuthnTokenRevocationController', 'AuthnTokensController', 'AuthnVerificationController'];
+/** The controllers that no service switches. */
+const ALWAYS = ['AuthnLoginController', 'AuthnMfaController', 'AuthnReauthController', 'AuthnSessionsController'];
+const CONTROLLERS_OF: Record<Group, string[]> = {
+  // authn-local's PasswordService also sends codes and verifies addresses.
+  password: ['AuthnPasswordController', 'AuthnCodeLoginController', 'AuthnVerificationController'],
+  mfa: ['AuthnMfaEnrolmentController'],
+  tokens: ['AuthnTokensController', 'AuthnTokenRevocationController'],
+  keys: ['AuthnKeysController'],
+  admin: ['AuthnCredentialAdminController'],
+};
 
 interface Case {
   packages: Package[];
+  blocklist?: string;
 }
 
 // Every package is absent and present at least once.
@@ -122,7 +132,7 @@ function boot(c: Case): Promise<Boot> {
   return new Promise((done, fail) => {
     // The runner's cwd, not PKG_ROOT: @spinajs/configuration loads the shipped configs of every node_modules above the
     // cwd, so the child has to find the same ones this process found.
-    const child = spawn(process.execPath, [CHILD, c.packages.join(','), off.join(','), cacheDir], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
+    const child = spawn(process.execPath, [CHILD, c.packages.join(','), off.join(','), cacheDir, ...(c.blocklist ? [c.blocklist] : [])], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
     children.push(child);
     let out = '';
     let err = '';
@@ -159,11 +169,11 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
 
   for (const c of CASES) {
     describe(label(c), () => {
-      it('boots the 3.0 controllers with no users bootstrapper and one session provider, with the packages named and no other', () => {
+      it('mounts the controllers of the packages named and no other, with no users bootstrapper and one session provider', () => {
         const b = boots.get(c)!;
         expect(b.bootstrappers).to.not.include('RbacBootstrapper');
         expect(b.sessionProviders).to.deep.eq(['MemorySessionStore']);
-        expect([...b.controllers].sort()).to.deep.eq([...V3_CONTROLLERS].sort());
+        expect([...b.controllers].sort()).to.deep.eq([...ALWAYS, ...GROUPS.filter((g) => isOn(c, g)).flatMap((g) => CONTROLLERS_OF[g])].sort());
         expect(readdirSync(cacheDirs.get(c)!), 'the controller cache of this child alone').to.not.be.empty;
         expect(b.registered).to.deep.eq({ PasswordService: isOn(c, 'password'), TotpService: isOn(c, 'mfa'), TokenService: isOn(c, 'tokens'), KeyRegistry: isOn(c, 'keys'), CredentialAdminRule: isOn(c, 'admin') });
       });
@@ -197,6 +207,14 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
     });
   }
 
+  it('an unknown authn.local.policy.blocklist stops the start, not the first password change', async () => {
+    const failure = await boot({ packages: ['local'], blocklist: 'NoSuchBlocklist' }).then(
+      () => null,
+      (err: Error) => err.message,
+    );
+    expect(failure).to.include('NoSuchBlocklist');
+  });
+
   describe('lane route table', () => {
     it('two routes that differ only in a parameter name have one shape', () => {
       expect(routeShape('DELETE /user/x/:a')).to.eq(routeShape('DELETE /user/x/:b'));
@@ -219,9 +237,8 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
       }
     });
 
-    it('the route table does not depend on the packages: a controller scan mounts every group, the gates switch them', () => {
-      const tables = CASES.map((c) => [...boots.get(c)!.routes].sort());
-      for (const t of tables) expect(t).to.deep.eq(tables[0]);
+    it('the routes of a group are in the route table only with its package', () => {
+      for (const c of CASES) for (const g of GROUPS) for (const route of N8B_ROUTES[g]) expect(boots.get(c)!.routes.includes(route), `${label(c)}: ${route}`).to.eq(isOn(c, g));
     });
   });
 });

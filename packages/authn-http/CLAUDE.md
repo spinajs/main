@@ -23,8 +23,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **Anonymous route with a body: `@AuthnRateLimit`, `@BotCheck`, `@IpThrottle`, `@OnInvalidInput`, in this order.** The
   IP gate then runs before the paid check and counts refused bodies. Tests: `rate-limit-routes`, `ip-throttle-gate`.
   The passkey challenge counts in its handler instead, because only a login challenge counts there.
-- **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to a gate.** http runs all
-  policies at once: a switched-off group would still cost an attempt.
+- **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to another one.** http
+  runs all policies at once: a caller that `RouteOn` or `NoTokenAuthPolicy` refuses would still cost an attempt.
 - **A route that gives out or removes a second factor calls `assertRequiredMfa` before the password check**, whatever
   `requireMfa` says. 403 `fresh_mfa_required` means step up and retry. `/user/mfa/disable` takes a code instead.
 - **`AuthnSession` and `client.session` may be pending (before MFA).** Only `principal.authenticated` means signed in.
@@ -34,17 +34,28 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **A body without raw bytes gives the signature check random bytes** (`bodyOf` in `middleware/authn.ts`): it never
   verifies as "no body".
 - **Session ids and cookie values reach a log only through `logHash`**: the plain sha256 of an id is its storage key.
-- **A gate is the first `@Policy` of the controller and extends `GroupGate`**, so `SwitchedOffGroups` can answer the 404
-  of an unknown path. `route-groups-boot.test.ts` pins this and the next rule.
-- **New code takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot of
-  an app that does not have them. Today's controllers still call `this.Container.resolve(X)` per call.
+- **A controller that needs a service says so with `@MountWhen`** and a condition of `src/route-groups.ts`. A condition
+  asks `hasRegistered` before it resolves, or a missing service stops the start. Only what can change while the app runs,
+  or differs per route, uses the policy `RouteOn`, first in the only group of its scope. A route left without a policy
+  carries `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
+- **A controller takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot
+  of an app that does not have them. Two stay `@Autoinject`, so that a wrong setting stops the start: `PasswordService`
+  in the password and `MfaEnrolmentService` in the MFA enrolment controller. http never builds an unmounted controller.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
 - **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** The handler refuses
   a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
-- **Parameter order is behaviour:** http reads arguments from the last to the first, so `:uuid` is last where 404 wins.
+- **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
+  `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
+  and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
+  `mfa_pending` where `@ActiveSession()` answers `session_required`. `@PendingSession()` and `@CurrentSession()` are not
+  exported. The `AuthnContext` comes from `@RequestContext(purpose)`, with `session: false` on a public route, not from
+  `contextOf(client, ...)`. A password check in an action gets that context: one request has one time in the audit and
+  the throttle.
+- **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
+  last where 404 wins. Session and principal come after them (-10), so a refused body answers first.
 
 ## Where a change reaches further
 
@@ -59,5 +70,6 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container (`v3/routes.ts`, `v3/logout-extension.ts`, `publishAuthnEvent`, `mfaPolicyOf`), `pendingSessionKey`, a
-`catch` with `refusedByHook`, `this.Container.resolve(X)` in a controller, the own 429 response class.
+the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`, `narrowedBySwitch`,
+`v3/logout-extension.ts`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
+429 response class.

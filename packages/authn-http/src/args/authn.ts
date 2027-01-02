@@ -1,9 +1,13 @@
 import { Parameter, Route, RouteArgs } from '@spinajs/http';
 import type { IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
+import type { AuthnContext } from '@spinajs/authn/contracts';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 
 import type { AuthnIdentity } from '../api.js';
+import { authenticatedPrincipal } from '../policies/v3/principal.js';
+import { activeSession, currentSession, pendingSession } from '../policies/v3/session-state.js';
 import { clientOf } from '../v3/client.js';
+import { contextOf } from '../v3/context.js';
 
 // DI keys classes by name (N8a-D2), so these are named apart from any other route arg. @spinajs/http resolves a route
 // arg by this name from the root container; registerAuthnHttpV3 registers them there.
@@ -49,6 +53,49 @@ export class AuthnClientContextArg extends RouteArgs {
   }
 }
 
+interface RequestContextOptions {
+  readonly purpose: AuthnContext['purpose'];
+  readonly session?: false;
+}
+
+/** Resolves to the AuthnContext of the request for one purpose: ClientIp, user agent, the current time and the handle of its session. */
+export class AuthnRequestContextArg extends RouteArgs {
+  public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
+    const { purpose, session } = param.Options as RequestContextOptions;
+    const client = clientOf(req);
+    return { CallData: callData, Args: contextOf(client, purpose, session === false ? undefined : client.session?.handle) };
+  }
+}
+
+// Below 0, the priority of the other arguments: a refused body or id answers before a missing session.
+const AFTER_INPUT = -10;
+
+interface RequiredSession {
+  readonly state: 'active' | 'pending' | 'any';
+  readonly identity?: 'user';
+}
+
+/** Resolves to the Session the parameter asks for, or refuses the request: `@ActiveSession()`, `@PendingSession()`, `@CurrentSession()`. */
+export class AuthnRequiredSessionArg extends RouteArgs {
+  public Priority = AFTER_INPUT;
+
+  public async extract(callData: IRouteCall, _args: unknown[], param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
+    const session = req.storage.AuthnSession;
+    const { state, identity } = param.Options as RequiredSession;
+    if (state === 'active') return { CallData: callData, Args: activeSession(session, identity) };
+    return { CallData: callData, Args: state === 'pending' ? pendingSession(session) : currentSession(session) };
+  }
+}
+
+/** Resolves to the authenticated Principal of the request, or refuses it with 401. */
+export class AuthnPrincipalArg extends RouteArgs {
+  public Priority = AFTER_INPUT;
+
+  public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
+    return { CallData: callData, Args: authenticatedPrincipal(clientOf(req)) };
+  }
+}
+
 /** Resolves to the AuthnIdentity of req.storage.AuthnPrincipal, or null without a principal (a pending session gives null). */
 export function Identity(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnIdentityArg'));
@@ -83,4 +130,41 @@ export function FromSession(key: string): ReturnType<typeof Route> {
  */
 export function ClientContext(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnClientContextArg'));
+}
+
+/**
+ * Resolves to the AuthnContext a service of authn takes: the ClientIp, the user agent, the time of the request and the
+ * handle of its session, pending included. `session: false` leaves the handle out, for a public route whose action is
+ * not about the session the caller may hold.
+ */
+export function RequestContext(purpose: AuthnContext['purpose'], options: { readonly session?: false } = {}): ReturnType<typeof Route> {
+  return Route(Parameter('AuthnRequestContextArg', undefined, { purpose, ...options }));
+}
+
+const requiredSession = (options: RequiredSession): ReturnType<typeof Route> => Route(Parameter('AuthnRequiredSessionArg', undefined, options));
+
+/**
+ * Resolves to the active Session of the request, or answers 403 `session_required`; with `identity: 'user'` also for the
+ * session of anything but a user. Who may call the route is for its policies.
+ */
+export function ActiveSession(options: { readonly identity?: 'user' } = {}): ReturnType<typeof Route> {
+  return requiredSession({ state: 'active', ...options });
+}
+
+/** Resolves to the Session that waits for its second factor: 401 without one, 403 `mfa_not_pending` for an active one. */
+export function PendingSession(): ReturnType<typeof Route> {
+  return requiredSession({ state: 'pending' });
+}
+
+/** Resolves to the Session of the request, pending or active, or answers 401: not authentication. */
+export function CurrentSession(): ReturnType<typeof Route> {
+  return requiredSession({ state: 'any' });
+}
+
+/**
+ * Resolves to the authenticated Principal of the request, or answers 401. Not `@CurrentPrincipal()` of authz-http, which
+ * gives the principal that authz decides on, UNATTENDED without a caller.
+ */
+export function AuthnPrincipal(): ReturnType<typeof Route> {
+  return Route(Parameter('AuthnPrincipalArg'));
 }

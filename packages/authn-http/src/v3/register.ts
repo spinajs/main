@@ -9,12 +9,11 @@ import { CredentialExtractor } from '@spinajs/authn/contracts';
 import { AuthnPrincipalResolver } from '../api.js';
 import { AuthnMiddleware } from '../middleware/authn.js';
 import { AuthnRealIp } from '../middleware/client-ip.js';
-import { SwitchedOffGroups } from '../middleware/switched-off-groups.js';
 import { ApiKeyHeaderExtractor, AuthorizationBearerExtractor } from '../extractors/bearer.js';
 import { HttpSignatureExtractor } from '../extractors/signature.js';
 import { KeyPrincipalResolver, TokenPrincipalResolver } from '../resolvers/credential.js';
 import { SessionPrincipalResolver } from '../resolvers/session.js';
-import { AuthnClientContextArg, AuthnIdentityArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
+import { AuthnClientContextArg, AuthnIdentityArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
 // Registers the SchemaProvider that names the request and answer schemas of the controllers' JSDoc for http-swagger.
 import './schemas.js';
 
@@ -27,10 +26,9 @@ function register(container: IContainer): void {
   // In RealIp's slot of the ServerMiddleware list, not a second entry: one middleware writes the client address.
   container.register(AuthnRealIp).as(RealIp);
   container.register(AuthnMiddleware).as(ServerMiddleware);
-  container.register(SwitchedOffGroups).as(ServerMiddleware);
   for (const extractor of [HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]) container.register(extractor).as(CredentialExtractor);
   for (const resolver of [KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver]) container.register(resolver).as(AuthnPrincipalResolver);
-  for (const arg of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnClientContextArg]) {
+  for (const arg of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnClientContextArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg]) {
     if (!DI.RootContainer.hasRegistered(arg, false)) DI.RootContainer.register(arg).asSelf();
   }
 }

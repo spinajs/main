@@ -9,8 +9,8 @@ import { AuthnThrottle, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { CsrfOriginGuard } from '../../src/middleware/csrf.js';
-import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { mounted } from '../support/server-hooks.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -101,8 +101,7 @@ function world(): World {
     [AuthnThrottle, throttle],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({}));
-  (controller as unknown as { Container: IContainer }).Container = container;
+  const controller = bindContainer(bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({})), container);
 
   // No session, no principal and no cookie: the route is for a caller who holds nothing but the secret.
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;
@@ -132,12 +131,11 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
   describe('route table', () => {
     const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokenRevocationController.prototype) as IControllerDescriptor;
 
-    it('mounts one POST route, behind the TokenService gate and nothing else', () => {
+    it('holds one public POST route', () => {
       const d = descriptor();
       expect([...d.Routes.keys()]).to.deep.eq(['revoke']);
       expect(d.Routes.get('revoke')).to.include({ Type: RouteType.POST, Path: 'auth/tokens/revoke' });
-      expect(d.Policies.map((group) => group.map((p) => p.Type))).to.deep.eq([[TokenServiceRegistered]]);
-      expect(d.Routes.get('revoke')!.Policies ?? [], 'the route needs no session, no principal and no fresh authentication').to.have.length(0);
+      expect([...d.Policies, ...(d.Routes.get('revoke')!.Policies ?? [])], 'the route needs no session, no principal and no fresh authentication').to.have.length(0);
     });
   });
 

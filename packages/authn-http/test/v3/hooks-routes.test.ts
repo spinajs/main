@@ -9,7 +9,7 @@ import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
 import { AuthnAudit, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, KeyRegistry, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
@@ -29,7 +29,9 @@ import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegis
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -111,7 +113,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const hooks = await kitHooks([hook, ...extra]);
   const sessions = new MemorySessionIssuer();
   const events: AuthnEvent[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e), publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
   const services = new Map<unknown, unknown>([
     [AuthnAudit, audit],
     [FreshAuthCheck, { maxAgeSeconds: 300, needsMfa: async () => false, lacksRecentMfa: async () => false }],
@@ -130,7 +132,8 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
 
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
-    Object.assign(controller, { Container: container, Hooks: hooks, Sessions: sessions });
+    const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Sessions: sessions });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };
@@ -222,10 +225,8 @@ describe('action hooks on the 3.0 routes', function () {
     it('refused answers 403 and the role and the session id are unchanged', async () => {
       const w = await world();
       const controller = w.wire(new AuthnActiveRoleController());
-      Object.assign(controller, {
-        Principals: { principalOf: async (id: IdentityRef) => ({ authenticated: true, type: id.type, id: id.id }) },
-        Roles: { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] },
-      });
+      w.services.set(PrincipalFactory, { principalOf: async (id: IdentityRef) => ({ authenticated: true, type: id.type, id: id.id }) });
+      w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
       w.hook.refuse('authn.role.switch', CODE);
       expectRefused(await callRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
       const now = await w.sessions.restore(w.session.handle.id);
@@ -236,10 +237,8 @@ describe('action hooks on the 3.0 routes', function () {
     it('audits a refused switch as role.switch with hook:<code>', async () => {
       const w = await world();
       const controller = w.wire(new AuthnActiveRoleController());
-      Object.assign(controller, {
-        Principals: { principalOf: async (id: IdentityRef) => ({ authenticated: true, type: id.type, id: id.id }) },
-        Roles: { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] },
-      });
+      w.services.set(PrincipalFactory, { principalOf: async (id: IdentityRef) => ({ authenticated: true, type: id.type, id: id.id }) });
+      w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
       w.hook.refuse('authn.role.switch', CODE);
       expectRefused(await callRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['role.switch', 'failure', `hook:${CODE}`]]);
@@ -251,10 +250,8 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnActiveRoleController());
       const principal = { authenticated: true, type: 'user', id: w.alice.id, ceiling: { roles: ['viewer'] }, attributes: { tier: 'basic' }, identity: new LiveModel() };
       Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
-      Object.assign(controller, {
-        Principals: { principalOf: async () => principal },
-        Roles: { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] },
-      });
+      w.services.set(PrincipalFactory, { principalOf: async () => principal });
+      w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
       w.hook.tamper('authn.role.switch', (i) => {
         i.session.handle.id = 'forged';
       });
@@ -284,14 +281,11 @@ describe('action hooks on the 3.0 routes', function () {
       const w = await world(rule ? [rule] : []);
       const revoked: IdentityRef[] = [];
       const controller = w.wire(new AuthnCredentialAdminController());
-      Object.assign(controller, {
-        Sessions: {
-          revokeAll: async (id: IdentityRef) => {
-            revoked.push(id);
-            return 1;
-          },
-        },
-      });
+      const revokeAll = async (id: IdentityRef) => {
+        revoked.push(id);
+        return 1;
+      };
+      Object.assign(controller, { Sessions: { revokeAll } });
       return { w, controller, revoked, rule };
     }
 
@@ -384,7 +378,7 @@ describe('action hooks on the 3.0 routes', function () {
       const mail = bindConfigurationContainer(new RegistrationMailHook(), fakeContainer({ 'authn.http.registration.notifyExisting': true }));
       Object.defineProperty(mail, 'Log', { value: { warn: () => undefined } });
       const w = await world([mail]);
-      Object.assign(mail, { Container: w.container });
+      bindContainer(mail, w.container);
       const registrar = new Registrar();
       const verifications: IdentityRef[] = [];
       w.services.set(IdentityRegistrar, registrar);
@@ -453,7 +447,7 @@ describe('action hooks on the 3.0 routes', function () {
       const ips: unknown[] = [];
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
       const controller = w.wire(new AuthnCodeLoginController());
-      Object.assign(controller, { Passwords: { requestCode: async (_login: string, c: AuthnContext) => (ips.push(c.ip), { status: 'accepted' }) } });
+      w.services.set(PasswordService, { requestCode: async (_login: string, c: AuthnContext) => (ips.push(c.ip), { status: 'accepted' }) });
       w.hook.tamper('authn.code.request', (i) => {
         i.ctx.ip = '203.0.113.9';
       });
@@ -467,7 +461,7 @@ describe('action hooks on the 3.0 routes', function () {
       const requested: string[] = [];
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
       const controller = w.wire(new AuthnCodeLoginController());
-      Object.assign(controller, { Passwords: { requestCode: async (login: string) => (requested.push(login), { status: 'accepted' }) } });
+      w.services.set(PasswordService, { requestCode: async (login: string) => (requested.push(login), { status: 'accepted' }) });
       w.hook.refuse('authn.code.request', CODE);
       const a = answerOf(await callRoute(controller, 'request', w.request({ login: 'alice@example.test' }, { session: null, principal: null })));
       expect(a.status).to.equal(202);
@@ -541,20 +535,17 @@ describe('action hooks on the 3.0 routes', function () {
     it('POST /user/mfa answers 403 { code } when the MfaEnrolmentService throws ActionRefused', async () => {
       const w = await world();
       const controller = w.wire(new AuthnMfaEnrolmentController());
-      Object.assign(controller, {
-        MfaEnrolment: {
-          begin: async () => {
-            throw new ActionRefused('authn.mfa.enrol.begin', CODE);
-          },
-        },
-      });
+      const begin = async () => {
+        throw new ActionRefused('authn.mfa.enrol.begin', CODE);
+      };
+      Object.assign(controller, { MfaEnrolment: { begin } });
       expectRefused(await callRoute(controller, 'begin', w.request()), 403);
     });
 
     it('POST /authn/admin/users/:uuid/mfa-reset answers { reset: false } when the TotpService refused it', async () => {
       const w = await world([new AllowAll()]);
       const controller = w.wire(new AuthnCredentialAdminController());
-      Object.assign(controller, { MfaEnrolment: { adminReset: async () => ({ reset: false }) } });
+      w.services.set(MfaEnrolmentService, { adminReset: async () => ({ reset: false }) });
       const a = answerOf(await callRoute(controller, 'mfaReset', withParams(w.request(), { uuid: TARGET_UUID })));
       expect(a.status).to.equal(200);
       expect(a.body).to.deep.equal({ reset: false });
@@ -565,7 +556,7 @@ describe('action hooks on the 3.0 routes', function () {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
       const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer(values));
-      Object.assign(middleware, { Container: w.container, Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
+      Object.assign(bindContainer(middleware, w.container), { Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;
       seen.req = req;

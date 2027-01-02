@@ -1,9 +1,4 @@
 {
-  "packages/authn-http/src/mfa/gate.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-http/src/v3/register.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

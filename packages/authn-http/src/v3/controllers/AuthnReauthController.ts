@@ -1,10 +1,10 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
 import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
@@ -12,9 +12,8 @@ import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
-import type { AuthnClientContext } from '../client.js';
+import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 
 /**
@@ -25,11 +24,14 @@ import { AuthnSessionRateLimit } from '../../rate-limits.js';
  */
 @BasePath('auth')
 export class AuthnReauthController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
+
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
+
+  @LazyInject(AuthnService)
+  protected Authn!: Promise<AuthnService>;
 
   /**
    * Re-authenticate the session
@@ -43,18 +45,14 @@ export class AuthnReauthController extends BaseController {
   @AuthnSessionRateLimit('reauth', { answer: throttledPassword })
   @Policy(ActiveSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ClientContext() client: AuthnClientContext): Promise<Ok | Unauthorized> {
-    const session = client.session;
-    if (session?.handle.state !== 'active') throw unauthenticated('this route needs a session');
+  public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext): Promise<Ok | Unauthorized> {
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
     // Audits an over-long password itself; the core never sees it.
-    const credentials = await reauthCredentials(this.Container, client, session, body.password);
+    const credentials = await reauthCredentials(this._container, ctx, session, body.password);
     if (!credentials) return authnFailureResponse();
 
-    // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
-    const authn = await this.Container.resolve(AuthnService);
-    const ctx = contextOf(client, 'reauth', session.handle);
+    const authn = await this.Authn;
     if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
 
     const sessions = this.Sessions;
@@ -63,6 +61,6 @@ export class AuthnReauthController extends BaseController {
     if (!now) throw unauthenticated('the session has ended');
     const { authenticatedAt: _at, ...facts } = now.facts;
     const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
-    return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
   }
 }

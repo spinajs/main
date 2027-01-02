@@ -2,11 +2,12 @@ import 'mocha';
 import { expect } from 'chai';
 import type { IContainer } from '@spinajs/di';
 import type { Request } from '@spinajs/http';
-import { AuthnThrottle, PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
+import { AuthnThrottle, PasskeyChallengesFull, PasskeyService, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -82,8 +83,7 @@ const request = (body: unknown, extra: object = {}, ip: string = IP): Request =>
 
 function wire<T extends object>(controller: T, services: Map<unknown, unknown>, warnings: string[] = []): T {
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  Object.assign(controller, { Container: container });
-  Object.defineProperty(controller, '_log', { value: { warn: (m: string) => warnings.push(m) } });
+  Object.defineProperty(bindContainer(controller, container), '_log', { value: { warn: (m: string) => warnings.push(m) } });
   return bindConfigurationContainer(controller, fakeContainer({}));
 }
 
@@ -91,8 +91,13 @@ describe('anonymous routes with an ip throttle', () => {
   describe('POST /auth/verify', () => {
     function world() {
       const passwords = new StubPasswords();
-      const controller = wire(new AuthnVerificationController(), new Map<unknown, unknown>([[AuthnThrottle, new RefusingThrottle()]]));
-      Object.assign(controller, { Passwords: passwords });
+      const controller = wire(
+        new AuthnVerificationController(),
+        new Map<unknown, unknown>([
+          [AuthnThrottle, new RefusingThrottle()],
+          [PasswordService, passwords],
+        ]),
+      );
       return { controller, passwords };
     }
 

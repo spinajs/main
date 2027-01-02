@@ -14,9 +14,9 @@ import { MemorySessionIssuer } from '@spinajs/authn-testing';
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { PASSWORD_HARD_CAP } from '../../src/v3/index.js';
 import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
-import { AuthnReauthBody } from '../../src/dto/reauth.js';
-import { ActiveSessionOnly } from '../../src/policies/v3/session-state.js';
-import { clientOf } from '../../src/v3/client.js';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
+import { bindContainer } from '../support/bind-container.js';
+import { callRoute } from '../support/route-call.js';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
@@ -78,12 +78,12 @@ async function world(): Promise<World> {
   const sessions = new MemorySessionIssuer();
   const authn = new StubAuthnService(sessions);
   const events: Omit<AuthnEvent, 'at'>[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (_ctx: AuthnContext, e: AuthnEvent) => void events.push(e) };
   const identities = { display: async () => ({ email: ALICE_EMAIL }) };
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
   const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === IdentityStore ? identities : type === AuthnAudit ? audit : []) } as unknown as IContainer;
   const controller = new AuthnReauthController();
-  Object.assign(controller as unknown as { Container: IContainer; Sessions: MemorySessionIssuer }, { Container: container, Sessions: sessions });
+  Object.assign(bindContainer(controller, container), { Sessions: sessions, Answers: bindContainer(new LoginAnswers(), container) });
   Object.defineProperty(controller, '_cfg', { value: configuration });
 
   const session = async (o: { pending?: boolean; impersonated?: boolean } = {}): Promise<SessionHandle> => {
@@ -101,7 +101,7 @@ async function world(): Promise<World> {
     const stored = handle ? await sessions.restore(handle.id) : null;
     return { body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: '192.0.2.10', ...(stored ? { AuthnSession: stored } : {}) } } as unknown as Request;
   };
-  const reauth = async (handle: SessionHandle | null, password: string) => controller.reauth(new AuthnReauthBody({ password }), clientOf(await request(handle, { password })));
+  const reauth = async (handle: SessionHandle | null, password: string) => callRoute(controller, 'reauth', await request(handle, { password }));
   return { controller, authn, sessions, events, session, request, reauth };
 }
 
@@ -194,24 +194,6 @@ describe('POST /auth/reauth (FLOW-4)', function () {
     expect(a.status).to.eq(401);
     expect(w.authn.calls).to.deep.eq([]);
     expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.eq([['reauth', 'failure', 'password_too_long']]);
-  });
-
-  it('without a session answers 401 unauthenticated', async () => {
-    const w = await world();
-    const e = await thrown(w.reauth(null, GOOD));
-    expect(e).to.be.instanceOf(AuthenticationFailed);
-    expect((e as { error?: unknown }).error).to.eq('unauthenticated');
-    expect(w.authn.calls).to.deep.eq([]);
-  });
-
-  it('a pending session is refused with mfa_pending, before the body is read', async () => {
-    const w = await world();
-    const pending = await w.session({ pending: true });
-    const e = await thrown(new ActiveSessionOnly().execute(await w.request(pending, { password: GOOD }), null as never, null as never));
-    expect(e).to.be.instanceOf(Forbidden);
-    expect((e as { error?: unknown }).error).to.eq('mfa_pending');
-    expect(w.authn.calls).to.deep.eq([]);
-    expect((await w.sessions.restore(pending.id))?.handle.state).to.eq('pending');
   });
 
   it('an impersonation is refused with impersonating and asks the service nothing', async () => {

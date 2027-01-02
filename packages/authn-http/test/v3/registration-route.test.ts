@@ -12,9 +12,9 @@ import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
 import { kitHooks } from '@spinajs/authn-testing';
 
-import { IdentityRegistrarRegistered } from '../../src/policies/v3/groups.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
+import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -132,7 +132,7 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   const passwords = new StubPasswords();
   const throttle = new CountingThrottle();
   const events: AuthnEvent[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void events.push(e) };
+  const audit = { publishIn: async (ctx: AuthnContext, e: AuthnEvent) => void events.push({ ...e, at: ctx.now, ip: ctx.ip, userAgent: ctx.userAgent }) };
   const services = new Map<unknown, unknown>([
     [IdentityRegistrar, registrar],
     [PasswordService, passwords],
@@ -141,12 +141,11 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
   const warnings: unknown[] = [];
-  const mail = bindConfigurationContainer(new RegistrationMailHook(), fakeContainer(config));
-  Object.assign(mail, { Container: container });
+  const mail = bindContainer(bindConfigurationContainer(new RegistrationMailHook(), fakeContainer(config)), container);
   Object.defineProperty(mail, 'Log', { value: { warn: (...args: unknown[]) => void warnings.push(args) } });
   const hooks = await kitHooks([...(opts.mail === false ? [] : [mail]), ...(opts.hooks ?? [])]);
   const controller = bindConfigurationContainer(new AuthnRegistrationController(), fakeContainer(config));
-  Object.assign(controller, { Container: container, Hooks: hooks });
+  Object.assign(bindContainer(controller, container), { Hooks: hooks });
   Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
 
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;
@@ -177,40 +176,11 @@ describe('POST /auth/register (FEAT-4)', () => {
   describe('route table', () => {
     const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnRegistrationController.prototype) as IControllerDescriptor;
 
-    it('mounts one anonymous POST route behind the IdentityRegistrar gate', () => {
+    it('holds one public POST route', () => {
       const d = descriptor();
       expect([...d.Routes.keys()]).to.deep.eq(['register']);
       expect(d.Routes.get('register')).to.include({ Type: RouteType.POST, Path: ROUTE });
-      expect(d.Policies.map((group) => group.map((p) => p.Type))).to.deep.eq([[IdentityRegistrarRegistered]]);
       expect(d.Routes.get('register')!.Policies ?? [], 'no session and no principal').to.have.length(0);
-    });
-  });
-
-  describe('gate', () => {
-    const gateOver = (resolved: unknown, registered = true) => {
-      const gate = new IdentityRegistrarRegistered();
-      (gate as unknown as { Container: unknown }).Container = { hasRegistered: () => registered, resolve: async () => resolved };
-      return gate.execute({} as Request, {} as never, {} as never);
-    };
-
-    it('answers 404 not_found while no IdentityRegistrar is registered', async () => {
-      const err = await gateOver(undefined, false).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(err).to.deep.include({ error: 'not_found' });
-    });
-
-    it('answers 404 not_found while the registered one resolves to nothing (users.registration.enabled is off)', async () => {
-      const err = await gateOver(null).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(err).to.deep.include({ error: 'not_found' });
-    });
-
-    it('lets a request through while a registrar resolves', async () => {
-      await gateOver(new StubRegistrar());
     });
   });
 

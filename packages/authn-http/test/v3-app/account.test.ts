@@ -1,7 +1,7 @@
 import 'mocha';
 
 import { startApp, stopApp, switchHooksOn } from './app.js';
-import { groupsOffSuite, groupsOnSuite } from './suites/groups-off.js';
+import { groupsOffSuite, groupsOnSuite, registrationOffSuite } from './suites/groups-off.js';
 import { loginSuite } from './suites/login.js';
 import { mfaSuite } from './suites/mfa.js';
 import { sessionsSuite } from './suites/sessions.js';
@@ -30,5 +30,6 @@ describe('3.0 account routes (N8a task 6, test wiring of the N8c cutover)', func
     describe('impersonation', impersonationSuite);
     describe('route table', routeTableSuite);
     describe('input the DTOs refuse (V2)', accountInputSuite);
+    describe('registration switched off', registrationOffSuite);
   });
 });

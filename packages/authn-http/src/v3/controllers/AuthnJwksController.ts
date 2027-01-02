@@ -1,11 +1,10 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, BufferResponse, Get, Policy } from '@spinajs/http';
+import { LazyInject } from '@spinajs/di';
+import { BaseController, BasePath, BufferResponse, Get, MountWhen, Public } from '@spinajs/http';
 import type { IResponseHeader } from '@spinajs/http';
 import { JwsSigner } from '@spinajs/authn/contracts';
 import type { JwsKey } from '@spinajs/authn/contracts';
 
-import { JwsSignerRegistered } from '../index.js';
+import { registered } from '../../route-groups.js';
 
 const JWK_SET = 'application/jwk-set+json';
 
@@ -24,10 +23,10 @@ function publicJwkOf(key: JwsKey): Record<string, string> {
  * @tags Keys
  */
 @BasePath('/')
-@Policy(JwsSignerRegistered)
+@MountWhen(registered(JwsSigner))
 export class AuthnJwksController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(JwsSigner)
+  protected Signer!: Promise<JwsSigner>;
 
   /**
    * JSON Web Key Set
@@ -35,9 +34,9 @@ export class AuthnJwksController extends BaseController {
    * kept through the token lifetime still verifies. Public members only, cacheable for five minutes.
    */
   @Get('.well-known/jwks.json')
+  @Public('serves public keys only')
   public async jwks() {
-    const signer = await this.Container.resolve(JwsSigner);
-    const keys = (await signer.publicKeys()).map(publicJwkOf);
+    const keys = (await (await this.Signer).publicKeys()).map(publicJwkOf);
     return new BufferResponse(Buffer.from(JSON.stringify({ keys }), 'utf8'), JWK_SET, { Headers: [CACHE] });
   }
 }

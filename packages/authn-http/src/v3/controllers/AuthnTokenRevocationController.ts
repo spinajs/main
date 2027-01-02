@@ -1,17 +1,15 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { LazyInject } from '@spinajs/di';
+import { BaseController, BasePath, Body, MountWhen, Ok, Post, Public } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { RequestContext } from '../../args/authn.js';
 import { AuthnTokenRevokeBody } from '../../dto/tokens.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { tooManyRequests } from '../../password/fields.js';
-import { TokenServiceRegistered } from '../../token/gate.js';
+import { registered } from '../../route-groups.js';
 import { OnInvalidInput } from '../../validation/answers.js';
-import type { AuthnClientContext } from '../client.js';
 import { NO_STORE } from '../responses.js';
-import { contextOf } from '../routes.js';
 
 const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
 
@@ -22,10 +20,10 @@ const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
  * @tags AccessTokens
  */
 @BasePath('/')
-@Policy(TokenServiceRegistered)
+@MountWhen(registered(TokenService))
 export class AuthnTokenRevocationController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(TokenService)
+  protected Tokens!: Promise<TokenService>;
 
   /**
    * Revoke a token by its plaintext
@@ -37,11 +35,11 @@ export class AuthnTokenRevocationController extends BaseController {
    * @security []
    */
   @Post('auth/tokens/revoke')
+  @Public('the token in the body is the whole authorisation')
   @IpThrottle('reset', (retryAfter) => tooManyRequests('too many revocation requests, try again later', retryAfter), 'count')
   @OnInvalidInput(revoked)
-  public async revoke(@Body({ required: true }) body: AuthnTokenRevokeBody, @ClientContext() client: AuthnClientContext) {
-    // Per call: apps that list no token strategy register no TokenService.
-    await (await this.Container.resolve(TokenService)).revokeByPlaintext(body.token, contextOf(client, 'request'));
+  public async revoke(@Body({ required: true }) body: AuthnTokenRevokeBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
+    await (await this.Tokens).revokeByPlaintext(body.token, ctx);
     return revoked();
   }
 }

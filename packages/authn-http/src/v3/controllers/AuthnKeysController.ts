@@ -1,10 +1,9 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Policy, Post } from '@spinajs/http';
-import { KeyRegistry, SessionIssuer } from '@spinajs/authn/contracts';
-import type { KeyChallengeResult } from '@spinajs/authn/contracts';
+import { Autoinject, LazyInject } from '@spinajs/di';
+import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Policy, Post, Public } from '@spinajs/http';
+import { KeyRegistry } from '@spinajs/authn/contracts';
+import type { AuthnContext, KeyChallengeResult, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnKeyChallengeBody, AuthnKeyLoginBody, AuthnKeyRegisterBody, KID_PARAM } from '../../dto/keys.js';
 import {
   challengeAnswer,
@@ -16,22 +15,32 @@ import {
   invalidProof,
   invalidPurpose,
   keyEntry,
-  keyManager,
   keyNotFound,
   keyRequestOf,
   registerRefusal,
   unknownKeyField,
 } from '../../keys/fields.js';
-import { KeyRoutesOn } from '../../keys/gate.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
+import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/principal.js';
+import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
+import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE } from '../responses.js';
-import { completeLogin, contextOf } from '../routes.js';
+
+/**
+ * The session of a user who asks for a register challenge: the rules of the `/user/keys` policies, checked here because
+ * the route is public for a login challenge.
+ */
+function registeringSession(client: AuthnClientContext): Session {
+  refuseImpersonation(authenticatedPrincipal(client));
+  return activeSession(client.session, 'user');
+}
 
 /**
  * Public keys over the KeyRegistry contract (design §22.10, §22.11; A02, A13, A17). Off (404) while no KeyRegistry is
@@ -46,13 +55,14 @@ import { completeLogin, contextOf } from '../routes.js';
  * @tags Keys
  */
 @BasePath('/')
-@Policy(KeyRoutesOn)
+// Without an audience, read as authn-keys reads it, no challenge can be issued or verified.
+@MountWhen((container, config) => container.hasRegistered(KeyRegistry) && !!(config.get<string | null>('authn.keys.challenge.audience') ?? config.get<string | null>('authn.keys.assertion.audience')))
 export class AuthnKeysController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(KeyRegistry)
+  protected Keys!: Promise<KeyRegistry>;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   /**
    * List own keys
@@ -62,9 +72,8 @@ export class AuthnKeysController extends BaseController {
    */
   @Get('user/keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    const records = await (await this.registry()).list(session.identity);
+  public async list(@ActiveSession({ identity: 'user' }) session: Session) {
+    const records = await (await this.Keys).list(session.identity);
     const now = new Date();
     return new Ok(
       records.map((r) => keyEntry(r, now)),
@@ -94,13 +103,12 @@ export class AuthnKeysController extends BaseController {
   @AuthnSessionRateLimit('keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
-  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    const fresh = await freshAuthOrAnswer(this.Container, client, body.reauthPassword);
+  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
+    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = keyRequestOf(body, new Date());
     if ('answer' in parsed) return parsed.answer;
-    const result = await (await this.registry()).register({ ...parsed.key, owner: { type: 'user', id: session.identity.id } }, contextOf(client, 'request', session.handle));
+    const result = await (await this.Keys).register({ ...parsed.key, owner: { type: 'user', id: session.identity.id } }, ctx);
     if (!result.ok) return registerRefusal(result);
     return new Ok(keyEntry(result.key, new Date()), { Headers: [NO_STORE] });
   }
@@ -115,9 +123,8 @@ export class AuthnKeysController extends BaseController {
   @Del('user/keys/:kid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(keyNotFound)
-  public async revoke(@Param(KID_PARAM) kid: string, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
-    const revoked = await (await this.registry()).revoke(session.identity, kid, contextOf(client, 'request', session.handle));
+  public async revoke(@Param(KID_PARAM) kid: string, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext) {
+    const revoked = await (await this.Keys).revoke(session.identity, kid, ctx);
     if (!revoked) return keyNotFound();
     return new Ok(null, { Headers: [NO_STORE] });
   }
@@ -135,14 +142,15 @@ export class AuthnKeysController extends BaseController {
    * @security []
    */
   @Post('auth/keys/challenge')
+  @Public('a login challenge is for anyone; a register one answers 401 itself without a session')
   @AuthnRateLimit('keysChallenge', challengeThrottled)
   @IpThrottle('login', challengeThrottled)
   @OnInvalidInput(byField({ purpose: invalidPurpose, kid: invalidKid }, unknownField))
   public async challenge(@Body({ required: true }) body: AuthnKeyChallengeBody, @ClientContext() client: AuthnClientContext) {
-    const registry = await this.registry();
+    const registry = await this.Keys;
     let result: KeyChallengeResult;
     if (body.purpose === 'register') {
-      const session = keyManager(client);
+      const session = registeringSession(client);
       result = await registry.challenge({ purpose: 'register', owner: { type: 'user', id: session.identity.id } }, contextOf(client, 'request', session.handle));
     } else {
       result = await registry.challenge({ purpose: 'login', kid: body.kid! }, contextOf(client, 'login'));
@@ -163,15 +171,11 @@ export class AuthnKeysController extends BaseController {
    * @security []
    */
   @Post('auth/keys/login')
+  @Public('anyone may try to sign in; the credentials are the guard')
   @AuthnRateLimit('keysLogin', throttledLogin)
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnKeyLoginBody, @ClientContext() client: AuthnClientContext) {
-    return completeLogin(this.Container, this.Sessions, this._cfg, client, { kind: 'key-challenge', keyId: body.keyId, challengeId: body.challengeId, signature: body.signature });
-  }
-
-  protected async registry(): Promise<KeyRegistry> {
-    // Per call: apps that list no key strategy register no KeyRegistry.
-    return await this.Container.resolve(KeyRegistry);
+    return this.Answers.completeLogin(client, { kind: 'key-challenge', keyId: body.keyId, challengeId: body.challengeId, signature: body.signature });
   }
 }

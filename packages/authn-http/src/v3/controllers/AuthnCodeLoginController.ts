@@ -1,20 +1,21 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
-import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
+import { Autoinject, LazyInject } from '@spinajs/di';
+import { BaseController, BasePath, Body, BotCheck, MountWhen, Post, Public } from '@spinajs/http';
+import { AuthnAudit } from '@spinajs/authn';
+import { PasswordService } from '@spinajs/authn/contracts';
+import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 
-import { ClientContext } from '../../args/authn.js';
+import { ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
-import { CodeLoginRegistered, codeRequestThrottled, invalidLogin } from '../../password/index.js';
+import { codeRequestThrottled, invalidLogin } from '../../password/index.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
+import { LoginAnswers } from '../login-answers.js';
 import { AcceptedResponse, NO_STORE } from '../responses.js';
-import { completeLogin, contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
@@ -26,19 +27,19 @@ const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(CodeLoginRegistered)
+@MountWhen(async (container) => container.hasRegistered(PasswordService) && typeof (await container.resolve(PasswordService)).requestCode === 'function')
 export class AuthnCodeLoginController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
-
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
+
+  @LazyInject(AuthnAudit)
+  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Request a login code
@@ -50,29 +51,29 @@ export class AuthnCodeLoginController extends BaseController {
    * @security []
    */
   @Post('auth/code/request')
+  @Public('anyone may ask for a code; it goes to the mailbox of the account')
   @AuthnRateLimit('codeRequest', codeRequestThrottled)
   @BotCheck('code_request')
   @IpThrottle('reset', codeRequestThrottled)
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
-  public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @ClientContext() client: AuthnClientContext) {
+  public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const login = body.login;
-    const ctx = contextOf(client, 'request');
     try {
-      const result = await this.Hooks.run('authn.code.request', { login, ctx }, () => this.Passwords!.requestCode!(login, ctx), { mutable: [] });
+      const result = await this.Hooks.run('authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
       if (result.status === 'throttled') return codeRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.code.request');
       // The answer of any other login: only the audit tells.
-      if (refusal) return this.refused(client, refusal.reason);
+      if (refusal) return this.refused(ctx, refusal.reason);
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A login code request failed: ${errorName}');
     }
     return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
   }
 
-  private async refused(client: AuthnClientContext, reason: string) {
+  private async refused(ctx: AuthnContext, reason: string) {
     try {
-      await publishAuthnEvent(this.Container, client, { type: 'code.request', outcome: 'failure', reason, data: { via: 'login' } });
+      await (await this.Audit).publishIn(ctx, { type: 'code.request', outcome: 'failure', reason, data: { via: 'login' } });
     } catch (err) {
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A refused login code request could not be audited: ${errorName}');
     }
@@ -89,10 +90,11 @@ export class AuthnCodeLoginController extends BaseController {
    * @security []
    */
   @Post('auth/code/login')
+  @Public('anyone may try to sign in; the credentials are the guard')
   @AuthnRateLimit('codeLogin', throttledLogin)
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnCodeLoginBody, @ClientContext() client: AuthnClientContext) {
-    return completeLogin(this.Container, this.Sessions, this._cfg, client, { kind: 'email-code', login: body.login, code: body.code });
+    return this.Answers.completeLogin(client, { kind: 'email-code', login: body.login, code: body.code });
   }
 }

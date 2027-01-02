@@ -1,6 +1,6 @@
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import type { Principal, Session } from '@spinajs/authn/contracts';
+import type { Principal } from '@spinajs/authn/contracts';
 
 import { clientOf } from '../../v3/client.js';
 import type { AuthnClientContext } from '../../v3/client.js';
@@ -13,11 +13,9 @@ export function authenticatedPrincipal(client: AuthnClientContext): Principal {
   return principal;
 }
 
-/** The caller's active session, or a 403 `session_required` without one or for a pending one. */
-export function activeSessionOf(client: AuthnClientContext, message = 'this route needs a session'): Session {
-  const session = client.session;
-  if (session?.handle.state !== 'active') throw refused('session_required', message);
-  return session;
+/** 403 `impersonating` when `principal` impersonates another user. */
+export function refuseImpersonation(principal: Principal | null | undefined): void {
+  if (principal?.authn?.impersonator !== undefined) throw refused('impersonating', 'this route cannot be used while impersonating another user');
 }
 
 // api.ts declares contract classes under the names of the three @NewInstance policies below, and DI keys classes by
@@ -81,6 +79,6 @@ export class NoImpersonationPolicy extends BasePolicy {
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
-    if (req.storage.AuthnPrincipal?.authn?.impersonator !== undefined) throw refused('impersonating', 'this route cannot be used while impersonating another user');
+    refuseImpersonation(req.storage.AuthnPrincipal);
   }
 }
