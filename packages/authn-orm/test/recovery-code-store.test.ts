@@ -45,9 +45,9 @@ for (const kind of DB_KINDS) {
       return new DbRecoveryCodeStore();
     }
 
-    runRecoveryCodeStoreConformance(`recovery code store conformance (${kind})`, async () => Object.assign(await empty(), { dump: async () => JSON.stringify(await rows()) }), { timeoutMs: 30000 });
+    runRecoveryCodeStoreConformance(`recovery code store conformance (${kind})`, empty, { timeoutMs: 30000 });
 
-    it('SR-09 stores the SHA-256 of each code without its dashes', async () => {
+    it('stores the SHA-256 of each code without its dashes', async () => {
       const store = await empty();
       const codes = await store.issue(ALICE, 10);
       const stored = await rows();
