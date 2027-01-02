@@ -21,16 +21,24 @@ Related helpers:
 | `KEY_ALGORITHMS` | `['EdDSA', 'ES256']` |
 | `isValidKid(kid)` | `true` for 1-64 of `[A-Za-z0-9._-]` |
 | `thumbprint(jwk)` | RFC 7638: required members in lexicographic order, SHA-256, base64url (43 characters) |
-| `publicKeyObject(material)` | The `node:crypto` key for a material that passes `checkPublicJwk` with its own algorithm, else `null`; caches up to 1,024 keys |
-| `verifySignature(material, data, signature)` | Verifies with the material's own algorithm; `false` for a weak key or a signature that is not 64 bytes |
 | `signRaw(alg, privateKey, data)` | A raw signature: Ed25519, or ES256 over SHA-256 as IEEE P1363 |
-| `dummyVerify(alg, data, signature)` | One verification under a key nobody holds; always `false`. Equalises the time of an unknown key |
 | `SIGNATURE_BYTES` | `64`, for both algorithms |
 | `parseStrictJson(bytes, uintKeys?)` | JSON as `serde_json` reads it, or `undefined` |
 
 `parseStrictJson` refuses invalid UTF-8, lone surrogates (keys included), nesting deeper than 127, numbers beyond `f64`, and top-level `uintKeys` whose number is not written as a plain integer. A duplicate key keeps its last value. It never throws.
 
+### `KeySignatures`
+
+The service that checks raw signatures for `StrictJwsVerifier`, the strategies and the challenges. Inject it, or resolve it from the container.
+
+| Method | What it does |
+| --- | --- |
+| `verify(material, data, signature)` | Verifies with the material's own algorithm. `null` for a material that does not pass `checkPublicJwk` with that algorithm, `false` for a wrong signature or one that is not 64 bytes. Keeps up to 1,024 checked keys |
+| `verifyNothing(alg, data, signature)` | One verification under a key nobody holds. Equalises the time of an unknown key |
+
 ### `StrictJwsVerifier`
+
+Resolve it as `JwsVerifier` from the container.
 
 `verify(token, opts)` runs these checks in order. The first failure is the result's `code`; a bad token never throws.
 
@@ -73,13 +81,14 @@ Success returns `{ ok: true, header, claims, key }`.
 
 ## Configuration
 
-Neither class reads configuration. The assertion strategy passes `authn.keys.algorithms` and `authn.keys.assertion.*` to the verifier; see [JWS client assertions](05-jws-assertions.md#configuration).
+None of these classes reads configuration. The assertion strategy passes `authn.keys.algorithms` and `authn.keys.assertion.*` to the verifier; see [JWS client assertions](05-jws-assertions.md#configuration).
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | JWS verifier | `JwsVerifier` (`@spinajs/authn/contracts`), singleton; also registered as `StrictJwsVerifier` | `StrictJwsVerifier` | none | `@Injectable(JwsVerifier)` on your class, imported after `@spinajs/authn-keys`. Keep the check order and codes: `JwsAssertionStrategy` relies on `unknown_key` |
+| Signature checks | `KeySignatures`, singleton | `KeySignatures` | none | Subclass it, decorate the subclass `@Injectable(KeySignatures)` and import it after `@spinajs/authn-keys` |
 | JWS signer | `JwsSigner` (`@spinajs/authn/contracts`) | `LocalJwsSigner`, registered only when `authn.keys.signer` is set, see [Signing keys and rotation](10-signing-keys.md) | `LocalJwsSigner` | Subclass `LocalJwsSigner` with a no-argument constructor and `@Injectable(JwsSigner)`, as below |
 
 ### JWS signer: custom implementation
@@ -107,7 +116,7 @@ To rotate: add the new key to the list and publish `publicKeys()` so verifiers l
 
 - The algorithm always comes from the key. A header `alg` is only compared with the key's; it never selects the verification.
 - Ed25519 keys and signatures get checks `node:crypto` skips: non-canonical and small-order public points are refused, and so is a signature whose `R` has small order (OpenSSL accepts one, and a key holder can make one for any message).
-- Keys from a caller's lookup are checked again (`publicKeyObject`), so a weak key never verifies anything, whoever supplies it.
+- Keys from a caller's lookup are checked again (`KeySignatures`), so a weak key never verifies anything, whoever supplies it.
 - Base64url has one accepted text form per value: padding, the standard alphabet and stray bits are refused.
 - The JSON reader agrees with `serde_json`, so this verifier and the C8 Rust one accept and refuse the same tokens.
 - Header members `__proto__` and non-string values are `bad_header`; a duplicate member keeps its last value.
@@ -177,5 +186,5 @@ export function describeUploadedKey(input: unknown): { alg: string; thumbprint: 
 ## Related
 
 - [JWS client assertions](05-jws-assertions.md): the strategy built on `StrictJwsVerifier`.
-- [HTTP message signatures](06-http-signatures.md): the strategy built on `verifySignature`.
+- [HTTP message signatures](06-http-signatures.md): the strategy built on `KeySignatures`.
 - [`@spinajs/authn`](../authn/README.md): the `JwsVerifier` and `JwsSigner` contracts.

@@ -1,5 +1,6 @@
 import 'mocha';
 import assert from 'node:assert/strict';
+import { DI } from '@spinajs/di';
 import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 import type { JwsClaims, JwsKey, JwsVerifyOptions, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { generateKeyPair, runAuthnBehaviour, signCompactJws } from '@spinajs/authn-testing';
@@ -9,7 +10,7 @@ import type { PrivateJwk } from '../src/jws/index.js';
 import { privateJwkOf } from './harness.js';
 
 for (const alg of ['EdDSA', 'ES256'] as const) {
-  runAuthnBehaviour(['A17'], () => ({ jws: { verifier: new StrictJwsVerifier(), signer: new LocalJwsSigner([privateJwkOf(generateKeyPair(alg))]) } }), {
+  runAuthnBehaviour(['A17'], async () => ({ jws: { verifier: await DI.resolve(StrictJwsVerifier), signer: new LocalJwsSigner([privateJwkOf(generateKeyPair(alg))]) } }), {
     title: `authn-keys: A17 jws (${alg} signer)`,
     facets: ['A17/jws'],
     claim: ['A17/jws'],
@@ -39,7 +40,7 @@ function setup(alg: KeyAlgorithm = 'EdDSA') {
   const raw = (h: unknown, payload: string) => signCompactJws(h as Record<string, unknown>, payload, kp);
   const claimsText = (over = '') => `{"iss":"i","aud":"a","iat":${NOW},"exp":${NOW + 60}${over}}`;
   const verify = async (token: string, over?: Partial<JwsVerifyOptions<JwsClaims>>) => {
-    const r = await new StrictJwsVerifier().verify(token, options(over));
+    const r = await (await DI.resolve(StrictJwsVerifier)).verify(token, options(over));
     return r.ok ? 'ok' : r.code;
   };
   return { kp, key, header, raw, claimsText, verify };

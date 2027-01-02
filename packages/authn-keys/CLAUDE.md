@@ -18,7 +18,7 @@ A mistake here accepts a forged or revoked key, or changes signed bytes that cli
   ("a bad signature burns nothing; a good one redeems once").
 - **A path that finds no usable key does the work of a signature check too (`unknownKeyWork`)**, or the answer time
   tells which keys exist ("does the signature work for unknown, revoked and expired keys").
-- **The algorithm comes from the key.** `publicKeyObject` checks the key again on use, because a verifier's caller hands
+- **The algorithm comes from the key.** `KeySignatures` checks the key again on use, because a verifier's caller hands
   in its own keys ("a weak key handed in by the lookup is unknown_key, never verified").
 - **`isSmallOrder` on an Ed25519 signature looks redundant**: some OpenSSL versions accept such a forgery.
 - **`register` checks key, proof, hooks, duplicate, in that order**, and builds the record before the hooks run. A

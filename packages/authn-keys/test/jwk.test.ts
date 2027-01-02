@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import crypto, { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import { mock } from 'node:test';
-import { checkPublicJwk, isCanonicalPoint, isSmallOrder, isValidKid, publicKeyObject, SMALL_ORDER, thumbprint, verifySignature } from '../src/jwk/index.js';
+import { checkPublicJwk, isCanonicalPoint, isSmallOrder, isValidKid, KeySignatures, SMALL_ORDER, thumbprint } from '../src/jwk/index.js';
+import { DI } from '@spinajs/di';
 import { decodeB64url } from '@spinajs/util/crypto';
 
 const RFC8037_X = '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo';
@@ -122,28 +123,32 @@ describe('jwk: kid and key objects', () => {
     }
   });
 
-  it('publicKeyObject refuses a material whose alg does not fit its key or whose key is weak', () => {
-    assert.ok(publicKeyObject({ alg: 'EdDSA', jwk: okp(RFC8037_X) } as never));
-    assert.strictEqual(publicKeyObject({ alg: 'ES256', jwk: okp(RFC8037_X) } as never), null);
-    assert.strictEqual(publicKeyObject({ alg: 'EdDSA', jwk: okp(b64(Buffer.from(SMALL_ORDER[4], 'hex'))) } as never), null);
-    assert.strictEqual(publicKeyObject({ alg: 'EdDSA', jwk: { ...okp(RFC8037_X), d: 'x' } } as never), null);
+  it('KeySignatures refuses a material whose alg does not fit its key or whose key is weak', async () => {
+    const signatures = await DI.resolve(KeySignatures);
+    const verify = (material: object) => signatures.verify(material as never, Buffer.from('m'), Buffer.alloc(64, 1));
+    assert.strictEqual(verify({ alg: 'EdDSA', jwk: okp(RFC8037_X) }), false);
+    assert.strictEqual(verify({ alg: 'ES256', jwk: okp(RFC8037_X) }), null);
+    assert.strictEqual(verify({ alg: 'EdDSA', jwk: okp(b64(Buffer.from(SMALL_ORDER[4], 'hex'))) }), null);
+    assert.strictEqual(verify({ alg: 'EdDSA', jwk: { ...okp(RFC8037_X), d: 'x' } }), null);
   });
 
-  it('verifySignature refuses a small-order R and any length but 64', () => {
+  it('KeySignatures refuses a small-order R and any length but 64', async () => {
+    const signatures = await DI.resolve(KeySignatures);
     const pair = generateKeyPairSync('ed25519');
     const x = (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x;
     const material = { alg: 'EdDSA', jwk: okp(x) } as const;
     const data = Buffer.from('m');
     const sig = sign(null, data, pair.privateKey);
-    assert.ok(verifySignature(material as never, data, sig));
-    assert.strictEqual(verifySignature(material as never, data, sig.subarray(0, 63)), false);
+    assert.ok(signatures.verify(material as never, data, sig));
+    assert.strictEqual(signatures.verify(material as never, data, sig.subarray(0, 63)), false);
     const smallR = Buffer.concat([Buffer.from(SMALL_ORDER[0], 'hex'), Buffer.alloc(32)]);
-    assert.strictEqual(verifySignature(material as never, data, smallR), false);
+    assert.strictEqual(signatures.verify(material as never, data, smallR), false);
   });
 });
 
 describe('jwk: the small-order R check', () => {
-  it('refuses a signature with R = identity (the key holder can make one for any message)', () => {
+  it('refuses a signature with R = identity (the key holder can make one for any message)', async () => {
+    const signatures = await DI.resolve(KeySignatures);
     const L = 2n ** 252n + 27742317777372353535851937790883648493n;
     const le2n = (b: Buffer): bigint => BigInt(`0x${Buffer.from(b).reverse().toString('hex')}`);
     const n2le = (n: bigint): Buffer => Buffer.from(n.toString(16).padStart(64, '0'), 'hex').reverse();
@@ -164,17 +169,18 @@ describe('jwk: the small-order R check', () => {
           .digest(),
       ) % L;
     const forged = Buffer.concat([R, n2le((k * a) % L)]);
-    assert.strictEqual(verifySignature({ alg: 'EdDSA', jwk: okp(jwk.x) } as never, message, forged), false);
+    assert.strictEqual(signatures.verify({ alg: 'EdDSA', jwk: okp(jwk.x) } as never, message, forged), false);
   });
 
-  it('refuses a small-order R whatever OpenSSL would answer: some versions accept it', () => {
+  it('refuses a small-order R whatever OpenSSL would answer: some versions accept it', async () => {
+    const signatures = await DI.resolve(KeySignatures);
     const x = (generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }) as { x: string }).x;
     const material = { alg: 'EdDSA', jwk: okp(x) } as never;
     mock.method(crypto, 'verify', () => true);
     syncBuiltinESMExports();
     try {
-      assert.strictEqual(verifySignature(material, Buffer.from('m'), Buffer.alloc(64, 1)), true);
-      assert.strictEqual(verifySignature(material, Buffer.from('m'), Buffer.concat([Buffer.from(SMALL_ORDER[0], 'hex'), Buffer.alloc(32)])), false);
+      assert.strictEqual(signatures.verify(material, Buffer.from('m'), Buffer.alloc(64, 1)), true);
+      assert.strictEqual(signatures.verify(material, Buffer.from('m'), Buffer.concat([Buffer.from(SMALL_ORDER[0], 'hex'), Buffer.alloc(32)])), false);
     } finally {
       mock.restoreAll();
       syncBuiltinESMExports();
