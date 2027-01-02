@@ -12,8 +12,9 @@ Look for the helper before writing it: `graphify query "<what it does>"`, then `
 | --- | --- |
 | Guards, objects, strings, arrays, JSON, dates, durations, IP/CIDR, env, async, `sleep`, `TimeSpan`, `filePathOfUrl`, `importIfInstalled`, `@SystemTask` | `@spinajs/util` |
 | Checks of an argument: `_check_arg` with `_is_string`, `_max_length`, `_between` and others (`docs/util/01-argument-validation.md`), not a schema compiled for one value | `@spinajs/util` |
-| Hashes, HMAC, base64url, random tokens, constant-time compare, `signWebhook`, `postSignedWebhook` | `@spinajs/util/crypto` (Node only) |
-| Error message, class, code, crash checks | `@spinajs/exceptions` |
+| Hashes, HMAC, base64url, random tokens, constant-time compare, `signWebhook`, `postSignedWebhook`, encryption with key rotation (`cipherKeyRingFrom`) | `@spinajs/util/crypto` (Node only) |
+| Error message, class, code, crash checks (`errorMessage`, `errorClassOf`, `errorCode`, `isCrash`) | `@spinajs/exceptions` |
+| Class name of a value or a class: `getTypeName` | `@spinajs/di` |
 | `isModelClass`, `rowsAffected`, `toSingleLine` | `@spinajs/orm` |
 | `lib/` paths in `config/*.ts` | `packageLibDir` / `packageLibDirs`, not a local `dir()` |
 
