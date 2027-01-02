@@ -25,8 +25,8 @@ export class KeyChallengeStrategy extends KeyStrategy {
     await super.resolve();
   }
 
-  throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
-    return this.throttleKeysOf(c.kind === 'key-challenge' && typeof c.keyId === 'string' ? c.keyId : null, ctx);
+  throttleKeys(c: Credentials): readonly ThrottleKey[] {
+    return this.throttleKeysOf(c.kind === 'key-challenge' && typeof c.keyId === 'string' ? c.keyId : null);
   }
 
   async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {

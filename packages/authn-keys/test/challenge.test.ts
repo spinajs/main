@@ -124,10 +124,7 @@ describe('KeyChallengeStrategy', () => {
   it('is interactive and throttles by kid', async () => {
     const w = await world();
     assert.strictEqual(w.strategy.interactive, true);
-    assert.deepStrictEqual(
-      w.strategy.throttleKeys({ kind: 'key-challenge', keyId: 'k1', challengeId: 'x', signature: 'y' }, w.ctx({ ip: '192.0.2.4' })).map((k) => k.value),
-      ['key:k1', 'key:k1|192.0.2.4'],
-    );
+    assert.deepStrictEqual(w.strategy.throttleKeys({ kind: 'key-challenge', keyId: 'k1', challengeId: 'x', signature: 'y' }), [{ kind: 'account', value: 'key:k1' }]);
   });
 });
 

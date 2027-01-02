@@ -29,12 +29,8 @@ export abstract class KeyStrategy extends AuthenticationStrategy {
   protected Log: Log;
 
   /** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
-  protected throttleKeysOf(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {
-    const id = kid !== null && isValidField(kidField, kid) ? `key:${kid}` : 'key:?';
-    return [
-      { kind: 'account', value: id },
-      { kind: 'account-ip', value: `${id}|${ctx.ip ?? ''}` },
-    ];
+  protected throttleKeysOf(kid: string | null): readonly ThrottleKey[] {
+    return [{ kind: 'account', value: kid !== null && isValidField(kidField, kid) ? `key:${kid}` : 'key:?' }];
   }
 
   /**

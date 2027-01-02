@@ -136,12 +136,12 @@ describe('HttpSignatureStrategy', () => {
     };
 
     assert.deepStrictEqual(await w.strategy.verify(w.cred(covering(8192)), w.ctx()), { ok: true, identity: SVC, method: 'http-signature' });
-    assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(covering(8192)), w.ctx()).map((k) => k.value)[0], `key:${kid}`);
+    assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(covering(8192))), [{ kind: 'account', value: `key:${kid}` }]);
 
     const byId = sinon.spy(w.p.registry, 'byId');
     assert.deepStrictEqual(await w.strategy.verify(w.cred(covering(8193)), w.ctx()), { ok: false, reason: 'invalid_credentials' });
     assert.strictEqual(byId.callCount, 0);
-    assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(covering(8193)), w.ctx()).map((k) => k.value)[0], 'key:?');
+    assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(covering(8193))), [{ kind: 'account', value: 'key:?' }]);
   });
 
   it('checks the time window: created in the future beyond the skew, expires before created', async () => {
@@ -194,10 +194,7 @@ describe('HttpSignatureStrategy', () => {
     assert.ok((await w.strategy.verify(w.cred(w.signed(b.kp, b.kid, { nonce })), w.ctx())).ok, 'another key may use it');
     await w.p.registry.revoke(SVC, a.kid, w.ctx());
     assert.deepStrictEqual(await w.strategy.verify(w.cred(w.signed(a.kp, a.kid)), w.ctx()), { ok: false, reason: 'revoked' });
-    assert.deepStrictEqual(
-      w.strategy.throttleKeys(w.cred(w.signed(a.kp, a.kid)), w.ctx({ ip: '192.0.2.9' })).map((k) => k.value),
-      [`key:${a.kid}`, `key:${a.kid}|192.0.2.9`],
-    );
+    assert.deepStrictEqual(w.strategy.throttleKeys(w.cred(w.signed(a.kp, a.kid))), [{ kind: 'account', value: `key:${a.kid}` }]);
     assert.deepStrictEqual(await w.strategy.verify({ kind: 'http-signature', request: { method: 'GET' } } as never, w.ctx()), { ok: false, reason: 'invalid_credentials' });
   });
 });

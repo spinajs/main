@@ -61,8 +61,8 @@ export class JwsAssertionStrategy extends SingleUseKeyStrategy {
     await super.resolve();
   }
 
-  throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
-    return this.throttleKeysOf(c.kind === 'jws-assertion' ? headerOf(c.jws).kid : null, ctx);
+  throttleKeys(c: Credentials): readonly ThrottleKey[] {
+    return this.throttleKeysOf(c.kind === 'jws-assertion' ? headerOf(c.jws).kid : null);
   }
 
   async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {

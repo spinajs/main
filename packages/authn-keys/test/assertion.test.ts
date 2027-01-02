@@ -94,14 +94,8 @@ describe('JwsAssertionStrategy', () => {
     const w = await world();
     const { kp, kid } = await w.add();
     const c = w.assertion(kp, kid);
-    assert.deepStrictEqual(w.strategy.throttleKeys(c, w.ctx({ ip: '192.0.2.1' })), [
-      { kind: 'account', value: `key:${kid}` },
-      { kind: 'account-ip', value: `key:${kid}|192.0.2.1` },
-    ]);
-    assert.deepStrictEqual(
-      w.strategy.throttleKeys({ kind: 'jws-assertion', jws: 'garbage' }, w.ctx({ ip: '192.0.2.1' })).map((k) => k.value),
-      ['key:?', 'key:?|192.0.2.1'],
-    );
+    assert.deepStrictEqual(w.strategy.throttleKeys(c), [{ kind: 'account', value: `key:${kid}` }]);
+    assert.deepStrictEqual(w.strategy.throttleKeys({ kind: 'jws-assertion', jws: 'garbage' }), [{ kind: 'account', value: 'key:?' }]);
     assert.deepStrictEqual(await w.strategy.verify({ kind: 'bearer', token: 'x' }, w.ctx()), { ok: false, reason: 'unsupported_credentials' });
   });
 
@@ -198,7 +192,7 @@ describe('JwsAssertionStrategy', () => {
     const { kp, kid } = await w.add();
     const big = w.assertion(kp, kid, { pad: 'x'.repeat(9000) });
     assert.deepStrictEqual(await w.strategy.verify(big, w.ctx()), { ok: false, reason: 'invalid_credentials' });
-    assert.deepStrictEqual(w.strategy.throttleKeys(big, w.ctx()).map((k) => k.value)[0], 'key:?');
+    assert.deepStrictEqual(w.strategy.throttleKeys(big), [{ kind: 'account', value: 'key:?' }]);
   });
 
   it('cannot be built without an audience', async () => {

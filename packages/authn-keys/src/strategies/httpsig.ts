@@ -44,11 +44,11 @@ export class HttpSignatureStrategy extends SingleUseKeyStrategy {
   @Config('authn.keys.httpSignature')
   protected Options: { readonly maxAgeSeconds: number; readonly skewSeconds: number; readonly requiredComponents: readonly string[] };
 
-  throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  throttleKeys(c: Credentials): readonly ThrottleKey[] {
     const req = c.kind === 'http-signature' && isRequest(c.request) ? c.request : null;
     const input = req ? lowerCaseHeaders(req.headers)['signature-input'] : undefined;
     const keyid = typeof input === 'string' && input.length <= MAX_CREDENTIAL_LENGTH ? parseSignatureInput(input)?.params.get('keyid') : undefined;
-    return this.throttleKeysOf(typeof keyid === 'string' ? keyid : null, ctx);
+    return this.throttleKeysOf(typeof keyid === 'string' ? keyid : null);
   }
 
   /** Everything that needs no key: the headers' form, the parameters, coverage, the digest and the time window. */

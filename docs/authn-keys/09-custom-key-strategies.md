@@ -15,7 +15,7 @@ A key strategy follows the steps the shipped ones do:
 7. Claim any single-use value after the signature holds. `claimOnce(scope, key, value, expiresAt, ctx)` of `SingleUseKeyStrategy` does it, and claims nothing when `ctx.acceptedAt` is set: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
 8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and the last stamp is a minute old or more, and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
 
-`throttleKeys(credentials, ctx)` returns `this.throttleKeysOf(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
+`throttleKeys(credentials)` returns `this.throttleKeysOf(kid)`: one `account` key, `key:<kid>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core builds the `account-ip` key from it and `ctx.ip`.
 
 `KeyStrategy` extends `AuthenticationStrategy`. It has the `KeyRegistry` (`this.Registry`), the signature checks (`this.Signatures`) and a logger (`this.Log`) injected. `SingleUseKeyStrategy` extends it for credentials that count once: it adds the `NonceStore` (`this.Nonces`) and refuses to boot without one. `JwsAssertionStrategy` and `HttpSignatureStrategy` build on it, the first with `this.Verifier`; `KeyChallengeStrategy` adds `this.Challenges` to `KeyStrategy`. `JwsAssertionStrategy` and `HttpSignatureStrategy` have their part of `authn.keys` in `this.Options`. No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
 
@@ -30,7 +30,7 @@ The protected members of the base classes and the shipped strategies:
 | Member | On | Use or override it to |
 | --- | --- | --- |
 | `usableKey(kid, ctx)` | `KeyStrategy` | Look a key up; refuses revoked and expired keys and reports why |
-| `throttleKeysOf(kid, ctx)` | `KeyStrategy` | Get the throttle keys of a kid, or of `null` for an unreadable one |
+| `throttleKeysOf(kid)` | `KeyStrategy` | Get the throttle keys of a kid, or of `null` for an unreadable one |
 | `failure(reason)` | `KeyStrategy` | Get `{ ok: false, reason }` |
 | `claimOnce(scope, key, value, expiresAt, ctx)` | `SingleUseKeyStrategy` | Accept a value once per key; `false` for a replay |
 | `success(key, method, ctx)` | `KeyStrategy` | Change the success outcome or the last-use stamp |
@@ -138,9 +138,9 @@ export class PartnerWebhookStrategy extends SingleUseKeyStrategy {
   public readonly kinds = ['partner-webhook'];
   public readonly interactive = false;
 
-  public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  public throttleKeys(c: Credentials): readonly ThrottleKey[] {
     const { kid } = c as WebhookCredentials;
-    return this.throttleKeysOf(c.kind === 'partner-webhook' && typeof kid === 'string' ? kid : null, ctx);
+    return this.throttleKeysOf(c.kind === 'partner-webhook' && typeof kid === 'string' ? kid : null);
   }
 
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
