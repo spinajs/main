@@ -2,12 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
+import { isDevOrTestEnv } from '@spinajs/configuration-common';
+import { InvalidOption } from '@spinajs/exceptions';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
 
 import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '../../src/index.js';
 import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
+import { authnAppEnv } from '../../src/service/boot/env.js';
 import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
 import { useTestLog } from '../audit/test-log.js';
 
@@ -88,6 +91,15 @@ const sessionOptions = (c: ConfigOverrides): MemorySessionOptions => {
   const s = c.authn?.session;
   return { idleMinutes: s?.expiration?.ttl, absoluteMinutes: s?.expiration?.maxLifetime, pendingTtlSeconds: s?.pendingTtlSeconds };
 };
+
+/** An issuer that keeps its sessions in process memory, as DefaultSessionIssuer over MemorySessionStore. */
+class ProcessMemorySessionIssuer extends MemorySessionIssuer {
+  async checkConfiguration(booting: { get<T>(path: string | string[]): T }): Promise<void> {
+    if (booting.get<boolean | undefined>('authn.session.allowMemoryStore') === true) return;
+    const env = authnAppEnv(booting);
+    if (!isDevOrTestEnv(env)) throw new InvalidOption(`sessions in process memory are refused in env ${JSON.stringify(env ?? 'unset')}`);
+  }
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -225,7 +237,7 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
   const jit = config.authn?.linking?.jit ?? false;
   const identities = new FakeIdentityStore({ jit });
   const passwords = new MemoryPasswordCredentialStore();
-  const sessions = new MemorySessionIssuer({ ...sessionOptions(config), memoryBacked: opts.memorySessionStore });
+  const sessions = new (opts.memorySessionStore ? ProcessMemorySessionIssuer : MemorySessionIssuer)(sessionOptions(config));
   const events = new RecordingEventListener();
   const second = new RecordingEventListener();
   const principals = new RecordingPrincipalFactory();
