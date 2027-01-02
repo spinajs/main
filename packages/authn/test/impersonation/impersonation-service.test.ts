@@ -141,6 +141,13 @@ describe('AuthnImpersonationService', function () {
       assert.deepStrictEqual(e.data, { error: 'RangeError' });
     });
 
+    it('refuses with forbidden a guard answer without a code', async () => {
+      const { p, svc, a, b } = await boot();
+      p.guard.allowed = async () => ({ ok: false }) as unknown as { ok: false; code: 'forbidden' };
+      assert.deepStrictEqual(await svc.start(await issue(p, a), b, ctx()), { ok: false });
+      assert.deepStrictEqual(reasons(p, 'impersonation.start'), ['forbidden']);
+    });
+
     it('asks the guard before the hooks: a hook cannot start what the guard refuses', async () => {
       const allowing = new RecordingActionHook(['authn.impersonation.start']);
       const { p, svc, a, b } = await boot(undefined, { hooks: [allowing] });
