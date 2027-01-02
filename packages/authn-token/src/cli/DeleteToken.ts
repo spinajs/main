@@ -13,15 +13,10 @@ export class DeleteToken extends CliCommand {
   protected Tokens: TokenService;
 
   public async execute(uuid: string): Promise<void> {
-    try {
-      if (await this.Tokens.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })) {
-        this.Log.success({ uuid }, 'Token ${uuid} revoked');
-      } else {
-        this.Log.warn({ uuid }, 'Token ${uuid} not found or already revoked');
-      }
-    } catch (e) {
-      this.Log.error({ error: e, uuid }, 'Error while revoking token ${uuid}');
-      process.exitCode = 1;
+    if (await this.Tokens.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })) {
+      this.Log.success({ uuid }, 'Token ${uuid} revoked');
+    } else {
+      this.Log.warn({ uuid }, 'Token ${uuid} not found or already revoked');
     }
   }
 }
