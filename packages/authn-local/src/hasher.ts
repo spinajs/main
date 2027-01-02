@@ -1,9 +1,9 @@
-import { randomBytes } from 'node:crypto';
 import * as argon2 from 'argon2';
 import { AsyncService, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { concurrencyLimiterStrategy, ResiliencePipelineBuilder } from '@spinajs/util';
+import { concurrencyLimiterStrategy, onceAsync, ResiliencePipelineBuilder } from '@spinajs/util';
 import type { ConcurrencyLimiterStats, ResiliencePipeline } from '@spinajs/util';
+import { randomToken } from '@spinajs/util/crypto';
 import './register-schema.js';
 
 import { legacyKind, verifyLegacy } from './legacy/index.js';
@@ -76,7 +76,9 @@ export class Argon2PasswordHasher extends PasswordHasher {
   protected LegacyHashes: readonly LegacyHashKind[];
 
   private _settings?: HasherSettings;
-  private _dummy?: Promise<string>;
+
+  /** Same parameters and pepper as a real hash, so a verify against it costs the same; made once, at boot when resolved by DI. */
+  protected readonly dummy = onceAsync(() => this.hash(randomToken()));
 
   public async resolve(): Promise<void> {
     await this.dummy();
@@ -159,14 +161,6 @@ export class Argon2PasswordHasher extends PasswordHasher {
   /** undefined: no pepper of that version is known; null: the hash has no pepper. */
   protected pepperFor(version: number | null): PepperEntry | null | undefined {
     return version === null ? null : this.settings.peppers.get(version);
-  }
-
-  /** Same parameters and pepper as a real hash, so a verify against it costs the same; made once, at boot when resolved by DI. */
-  protected dummy(): Promise<string> {
-    return (this._dummy ??= this.hash(randomBytes(32).toString('base64url')).catch((err) => {
-      this._dummy = undefined;
-      throw err;
-    }));
   }
 
   /** Every argon2 operation of this hasher, dummy verifies included, runs through it. */

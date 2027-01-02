@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHmac } from 'node:crypto';
 import * as argon2 from 'argon2';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
@@ -44,6 +45,21 @@ describe('Argon2PasswordHasher', function () {
       const stored = await h.hash(PASSWORD);
       expect(await h.verify(stored, PASSWORD)).to.equal(true);
       expect(await h.verify(stored, 'Wrong-Horse-9')).to.equal(false);
+    });
+
+    it('makes the dummy hash once, and tries again after a failure', async () => {
+      class FlakyHasher extends Argon2PasswordHasher {
+        public hashes = 0;
+        public hash(password: string): Promise<string> {
+          return ++this.hashes === 1 ? Promise.reject(new Error('out of memory')) : super.hash(password);
+        }
+      }
+      const h = bindConfigurationContainer(new FlakyHasher(), (await localApp()).app.container);
+      const refused: unknown = await h.resolve().catch((err: unknown) => err);
+      expect(refused).to.be.instanceOf(Error).with.property('message', 'out of memory');
+      await h.resolve();
+      expect(await h.verify(null, PASSWORD)).to.equal(false);
+      expect(h.hashes).to.equal(2);
     });
 
     it('is the PasswordHasher of an app', async () => {

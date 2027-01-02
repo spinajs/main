@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -9,6 +8,7 @@ import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleK
 
 import { PasswordHasher } from './hasher.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
+import { throwaway } from './throwaway.js';
 
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
@@ -77,7 +77,7 @@ export class LocalPasswordStrategy extends AuthenticationStrategy {
 
     const id = await this.Identities.findByLogin(fields.login);
     // An unknown login still reads the store, for a fresh ref no cache can know, so its work matches a known one (A02).
-    const stored = await this.Passwords.get(id ?? { type: 'user', id: randomUUID() });
+    const stored = await this.Passwords.get(id ?? throwaway());
     const matched = await this.matches(stored, fields.password);
     if (matched === null) return BUSY;
     if (!matched || !id || stored === null) return INVALID;
