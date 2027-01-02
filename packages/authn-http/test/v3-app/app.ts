@@ -76,7 +76,6 @@ export class V3AppConfiguration extends FrameworkConfiguration {
           { name: 'token', service: 'V3AppTokenStrategy' },
           { name: 'email-code', service: 'V3AppCodeStrategy' },
         ],
-        throttle: { service: 'V3AppThrottle' },
         mfa: { steps: [{ name: 'totp', service: 'V3AppMfaStep' }] },
         freshAuth: { maxAgeSeconds: 300 },
         impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60 },

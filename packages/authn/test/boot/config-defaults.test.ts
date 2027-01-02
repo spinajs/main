@@ -123,9 +123,9 @@ describe('authn schema (task 8 edits)', () => {
 });
 
 describe('authn schema registration', () => {
-  it('registers the authn schema when @spinajs/authn is imported alone', function () {
+  for (const entry of ['@spinajs/authn', '@spinajs/authn/throttle']) it(`registers the authn schema when ${entry} is imported alone`, function () {
     this.timeout(60000);
-    const code = "await import('@spinajs/authn'); const { DI } = await import('@spinajs/di'); console.log(JSON.stringify((DI.get(Array.ofType('__configurationSchema__')) ?? []).map((s) => s.$id)));";
+    const code = `await import('${entry}'); const { DI } = await import('@spinajs/di'); console.log(JSON.stringify((DI.get(Array.ofType('__configurationSchema__')) ?? []).map((s) => s.$id)));`;
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
     expect(run.status, run.stderr).to.eq(0);
     expect(run.stdout).to.contain(AUTHN_CONFIGURATION_SCHEMA.$id);

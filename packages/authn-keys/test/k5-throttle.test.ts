@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy, AuthnEventListener, AuthnService, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
-import { AuthnThrottle } from '@spinajs/authn/throttle';
+import { AuthnThrottle } from '@spinajs/authn';
 import type { AuthenticationResult, AuthnContext, Credentials, KeyOwner } from '@spinajs/authn/contracts';
 import { FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, generateKeyPair, signCompactJws, signHttpRequest, throttleParams } from '@spinajs/authn-testing';
 import type { ConfigOverrides, KitKeyPair } from '@spinajs/authn-testing';

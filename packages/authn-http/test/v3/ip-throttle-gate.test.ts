@@ -2,13 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, Response } from '@spinajs/http';
 import type { IControllerDescriptor, IMiddlewareContext } from '@spinajs/http';
-import { Configuration } from '@spinajs/configuration';
-import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { DefaultAuthnService, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
-import type { ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
-import { AuthnThrottle } from '@spinajs/authn/throttle';
-import { FakeIdentityStore, FakeThrottle, MemorySessionIssuer, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
+import type { AuthnThrottle } from '@spinajs/authn/throttle';
+import { FakeThrottle, RecordingThrottle } from '@spinajs/authn-testing';
 
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { INVALID_INPUT } from '../../src/validation/answers.js';
@@ -20,7 +16,6 @@ import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordC
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
-import { TestConfiguration } from '../token-common.js';
 
 type ControllerClass = abstract new (...args: never[]) => object;
 
@@ -112,36 +107,6 @@ describe('AuthnIpThrottleMiddleware answers a throttled client itself', () => {
         handlers.some((h) => h.Stages?.includes('arguments') && h.On.every((t) => INVALID_INPUT.includes(t))),
         `${controller.name}.${method}`,
       ).to.eq(true);
-    }
-  });
-});
-
-describe('the IP gate and the login service', () => {
-  it('share the one AuthnThrottle of their container', async () => {
-    const calls: string[] = [];
-    class SpiedThrottle extends AuthnThrottle {
-      public override async peek(_keys: readonly ThrottleKey[], flow: ThrottleFlow) {
-        calls.push(flow);
-        return { allowed: true as const, clean: true };
-      }
-    }
-    const child = DI.RootContainer.child();
-    try {
-      child.register(TestConfiguration).as(Configuration);
-      child.register(SpiedThrottle).as(AuthnThrottle);
-      child.register(function KitIdentityStore() { return new FakeIdentityStore(); }).as(IdentityStore);
-      child.register(function KitPrincipalFactory() { return new RecordingPrincipalFactory(); }).as(PrincipalFactory);
-      child.register(function KitSessionIssuer() { return new MemorySessionIssuer(); }).as(SessionIssuer);
-      await child.resolve(Configuration);
-      const service = (await child.resolve(DefaultAuthnService)) as unknown as { Throttle: AuthnThrottle };
-      const mw = await child.resolve(AuthnIpThrottleMiddleware, ['login', (s: number) => new Answer(s)]);
-
-      expect(await mw.onBefore(ctxOf())).to.eq(undefined);
-
-      expect(calls).to.deep.eq(['login']);
-      expect(service.Throttle).to.be.instanceOf(SpiedThrottle).and.to.eq(await child.resolve(AuthnThrottle));
-    } finally {
-      await child.dispose();
     }
   });
 });

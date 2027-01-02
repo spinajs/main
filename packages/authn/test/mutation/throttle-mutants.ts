@@ -9,8 +9,8 @@ const LOCK_MS = 15 * 60_000;
 export class Lockout extends AuthnThrottle {
   protected rules(params: ThrottleParams): Record<string, ThrottleFlowRules> {
     const locking = Object.entries(super.rules(params)).map(([flow, rules]) => {
-      const gates = Object.entries(rules.gates).map(([kind, { free }]) => [kind, { free, baseDelayMs: LOCK_MS, maxDelayMs: LOCK_MS }]);
-      return [flow, { ...rules, gates: Object.fromEntries(gates) }];
+      const gates = Object.entries(rules.gates).map(([kind, { free }]) => [kind, { free, baseDelayMs: LOCK_MS, maxDelayMs: LOCK_MS }] as const);
+      return [flow, { ...rules, gates: Object.fromEntries(gates) }] as const;
     });
     return Object.fromEntries(locking);
   }

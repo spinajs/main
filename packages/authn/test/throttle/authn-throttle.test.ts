@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import 'mocha';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -39,8 +36,6 @@ class WithRules extends AuthnThrottle {
   }
 }
 
-const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-
 const backoff = (free: number): BackoffParams => ({ free, baseDelayMs: 1000, maxDelayMs: 60_000 });
 const ACCOUNT = backoff(5);
 const IP = backoff(20);
@@ -77,23 +72,10 @@ describe('AuthnThrottle', () => {
     };
     const table = async (params: ThrottleParams) => ((await recorded(WithRules)) as WithRules).table(params);
 
-    it('covers every flow, each under a name no other throttle of the store uses', async () => {
-      assert.deepStrictEqual(Object.keys(await table(PARAMS)).sort(), ['authn.login', 'authn.mfa', 'authn.reauth', 'authn.register', 'authn.reset']);
-    });
-
-    it('login and mfa gate account and ip, count account-ip, lower ip by it and clear account and account-ip on success', async () => {
-      const t = await table(PARAMS);
-      assert.deepStrictEqual(t['authn.login'], withIp);
-      assert.deepStrictEqual(t['authn.mfa'], withIp);
-    });
-
-    it('reauth without ip params gates the account only and only clears on success', async () => {
-      assert.deepStrictEqual((await table(PARAMS))['authn.reauth'], { gates: { account: ACCOUNT }, onSuccess: { clear: ['account', 'account-ip'] } });
-    });
-
-    it('reset and register gate and count as the other flows, but a success clears nothing', async () => {
-      const t = await table(PARAMS);
-      for (const flow of ['authn.reset', 'authn.register']) assert.deepStrictEqual(t[flow], { gates: { account: ACCOUNT, ip: IP }, counted: ['account-ip'] });
+    it('gates and counts each flow by its limits, under a name no other throttle of the store uses; a reset and a registration clear nothing', async () => {
+      const keeps = { gates: { account: ACCOUNT, ip: IP }, counted: ['account-ip'] };
+      const reauth = { gates: { account: ACCOUNT }, onSuccess: { clear: ['account', 'account-ip'] } };
+      assert.deepStrictEqual(await table(PARAMS), { 'authn.login': withIp, 'authn.mfa': withIp, 'authn.reset': keeps, 'authn.reauth': reauth, 'authn.register': keeps });
     });
 
     it('every flow gates global when it is set', async () => {
@@ -149,20 +131,6 @@ describe('AuthnThrottle', () => {
     const [a, b] = [await recorded(), await recorded()];
     assert.notStrictEqual(a, b);
     assert.strictEqual(await kids[0].resolve(AuthnThrottle), a);
-  });
-
-  it('@spinajs/authn/throttle reads authn.throttle without the root entry', () => {
-    const body = `
-      const { AuthnThrottle } = await import('@spinajs/authn/throttle');
-      const { DI } = await import('@spinajs/di');
-      const schemas = (DI.get(Array.ofType('__configurationSchema__')) ?? []).map((s) => s.$configurationModule);
-      console.log(JSON.stringify({ type: typeof AuthnThrottle, authn: schemas.includes('authn'), throttle: schemas.includes('throttle') }));
-    `;
-    const env = { ...process.env };
-    delete env.NODE_OPTIONS;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', body], { cwd: PKG_ROOT, encoding: 'utf8', env });
-    assert.strictEqual(r.status, 0, r.stderr);
-    assert.deepStrictEqual(JSON.parse(r.stdout.trim().split(/\r?\n/).pop()!), { type: 'function', authn: true, throttle: true });
   });
 });
 

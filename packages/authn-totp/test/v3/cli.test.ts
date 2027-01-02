@@ -6,6 +6,7 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnEventListener, AuthnService, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
@@ -150,9 +151,13 @@ describe('v3 cli: authn:mfa-reset', () => {
         super({ step });
       }
     }
+    function KitThrottle() {
+      return new FakeBackoffThrottle(throttleParams());
+    }
     before(async () => {
       DI.clearCache();
       DI.register(KitSink).as(AuthnEventListener);
+      DI.register(KitThrottle).as(AuthnThrottle);
       DI.register(KitIdentities).as(IdentityStore);
       DI.register(KitTotp).as(TotpService);
       // DI.clearCache() dropped the schema registered at import; AuthnAudit reads authn.audit when MfaReset resolves.
@@ -162,6 +167,7 @@ describe('v3 cli: authn:mfa-reset', () => {
 
     after(() => {
       DI.unregister(KitSink);
+      DI.unregister(KitThrottle);
       DI.unregister(KitIdentities);
       DI.unregister(KitTotp);
       DI.clearCache();

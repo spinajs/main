@@ -265,7 +265,7 @@
   },
   "packages/authn-keys/test/k5-throttle.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/authn-local/src/cli/SetUserPassword.ts": {
@@ -633,7 +633,7 @@
   },
   "packages/authn-token/test/v3/k5-throttle.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/authn-token/test/v3/services.ts": {
@@ -707,7 +707,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 10
+      "count": 9
     }
   },
   "packages/authn/test/contracts/audit.test.ts": {
@@ -828,17 +828,6 @@
     },
     "prefer-const": {
       "count": 3
-    }
-  },
-  "packages/authn/test/throttle/memory-throttle.test.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "promise/param-names": {
-      "count": 1
     }
   },
   "packages/authz-abac/src/admin/list-guard.ts": {
