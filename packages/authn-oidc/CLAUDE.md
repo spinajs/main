@@ -9,8 +9,8 @@ path green and lets somebody sign in as another user.
 From `packages/authn-oidc`, one file or one test:
 `npx mocha --no-config -n loader=ts-node/esm --timeout 60000 test/flow.test.ts --grep "<name>" --bail`.
 
-- No test calls a real provider. `world()` (`test/support/world.ts`) gives the flow over `FakeIdp` and in-memory
-  stores; `FakeIdp` can tamper with a token, fail a URL or hold it. `test/core.test.ts` runs the real `AuthnService`.
+- No test calls a real provider. `world()` (`test/support/world.ts`) gives the flow over `FakeIdp`, the core's own
+  `DefaultAuthnService` and in-memory stores; `FakeIdp` can tamper with a token, fail a URL or hold it.
 - `test/acceptance.test.ts` runs on SQLite, then on Postgres at `127.0.0.1:15432` in a database it creates. Without
   that server the Postgres half is skipped; `N10_REQUIRE_PG=1` makes it a failure.
 - `test/contracts.test.ts` asserts phrases of the doc comments in `src/contracts.ts` and the list of runtime exports.

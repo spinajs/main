@@ -427,11 +427,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/core.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/test/flow.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -452,11 +447,6 @@
   },
   "packages/authn-oidc/test/support/recording-log.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
-  "packages/authn-oidc/test/support/world.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },

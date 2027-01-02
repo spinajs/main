@@ -3,14 +3,23 @@ import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { fakeHash } from '@spinajs/authn-testing';
+import { ActionHook } from '@spinajs/hooks';
 
 import { flowCookieName } from '../src/flow/cookie.js';
 import { FAKE_CLIENT_SECRET } from './support/fake-idp.js';
-import { ENV, world } from './support/world.js';
+import { ENV, SESSION_COOKIE, world } from './support/world.js';
+import type { World } from './support/world.js';
 import { headerOf, locationOf } from './support/responses.js';
 
-type World = Awaited<ReturnType<typeof world>>;
 const FLOW = flowCookieName(ENV);
+
+/** An app's hook that breaks, which is no refusal. */
+class BrokenHook extends ActionHook<'authn.login.identified'> {
+  public readonly actions = ['authn.login.identified'] as const;
+  public before(): void {
+    throw new Error('hook failed');
+  }
+}
 
 async function sessionOf(w: World, id: IdentityRef): Promise<SessionHandle> {
   return w.sessions.issue(id, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
@@ -44,11 +53,17 @@ describe('authn-oidc login hardening', () => {
       expect((await w.links.find('oidc:corp', 'new'))?.identity).to.deep.eq(alice);
     });
 
-    it('refuses email matching with the global switch off', async () => {
-      const w = await world({ linking: { jit: false, byVerifiedEmail: false }, provider: { linking: { byVerifiedEmail: true } } });
-      w.identities.add({ login: 'alice', email: 'alice@example.test' });
-      expect((await w.roundTrip({ claims: { sub: 'new', email: 'alice@example.test', email_verified: true } })).done.statusCode).to.eq(401);
-    });
+    for (const [off, global, own] of [
+      ['global', false, true],
+      ['provider', true, false],
+    ] as const) {
+      it(`refuses email matching with the ${off} switch off`, async () => {
+        const w = await world({ linking: { jit: false, byVerifiedEmail: global }, provider: { linking: { byVerifiedEmail: own } } });
+        const alice = w.identities.add({ login: 'alice', email: 'alice@example.test' });
+        expect((await w.roundTrip({ claims: { sub: 'new', email: 'alice@example.test', email_verified: true } })).done.statusCode).to.eq(401);
+        expect(await w.links.list(alice)).to.deep.eq([]);
+      });
+    }
   });
 
   it('takes the email and its verified flag from one document', async () => {
@@ -105,9 +120,7 @@ describe('authn-oidc login hardening', () => {
 
   it('a provider that cannot start a login is logged by error name only', async () => {
     const w = await world();
-    w.provider.begin = async () => {
-      throw new TypeError(`discovery failed for ${FAKE_CLIENT_SECRET}`);
-    };
+    w.idp.fail(w.idp.discoveryUrl, new TypeError(`discovery failed for ${FAKE_CLIENT_SECRET}`));
     expect((await w.login.begin('corp', {}, w.request())).statusCode).to.eq(401);
     expect(w.logged).to.have.length(1);
     expect(w.logged[0]).to.contain('starting a login').and.contain('oidc:corp').and.contain('"errorName":"TypeError"');
@@ -136,11 +149,12 @@ describe('authn-oidc login hardening', () => {
   });
 
   it('a login the hooks refuse is audited once, as a failure, and never as a success', async () => {
-    const w = await world();
+    const w = await world({ hooks: [new BrokenHook()] });
     const alice = w.identities.add({ login: 'alice' });
     await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-    w.hook.fail = true;
-    expect((await w.roundTrip({ claims: { sub: 'kc-1' } })).done.statusCode).to.eq(401);
+    const { done } = await w.roundTrip({ claims: { sub: 'kc-1' } });
+    expect(done.statusCode).to.eq(401);
+    expect(done.cookies.some((c) => c.Name === SESSION_COOKIE)).to.eq(false);
     const logins = w.events.all().filter((e) => e.type === 'login' || e.type === 'session.issue');
     expect(logins).to.have.length(1);
     expect(logins[0]).to.deep.include({ type: 'login', outcome: 'failure', strategy: 'oidc:corp', reason: 'hook_error', identity: alice });

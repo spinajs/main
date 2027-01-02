@@ -14,15 +14,13 @@ import { OidcProviders } from '../src/providers.js';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn';
 import { FAKE_CLIENT_ID, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { ORIGIN, SESSION_COOKIE, world } from './support/world.js';
-import type { WorldOptions } from './support/world.js';
+import type { World, WorldOptions } from './support/world.js';
 import { configurationViolations, disposeTestApps, fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const END = `${FAKE_ISSUER}/protocol/openid-connect/logout`;
 const STRATEGY = 'oidc:corp';
 const CLAIMS = { sub: 'kc-1', sid: 'idp-1' };
-
-type World = Awaited<ReturnType<typeof world>>;
 
 /** A provider whose discovery advertises `endpoint` (null: the member is left out). */
 async function worldWith(endpoint: unknown = END, o: WorldOptions = {}): Promise<World> {
