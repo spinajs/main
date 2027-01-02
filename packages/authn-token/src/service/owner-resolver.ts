@@ -2,7 +2,7 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { IdentifierQuoter, Orm, RawQuery, modelDriver } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
+import { isNonEmptyString } from '@spinajs/util';
 
 import { AccessToken } from '../models/AccessToken.js';
 
@@ -12,13 +12,6 @@ const USER_UUID = 'Uuid';
 const OWNER_ALIAS = '$token_owner$';
 /** Not a column of the model, so the hydrator leaves it as a plain property of the row. */
 const OWNER_UUID = '$OwnerUuid';
-
-/** Matches the current or the previous secret; each side has an index, so the database can use both. */
-const byHash = (hash: string) =>
-  function (this: { where(column: string, value: string): unknown; orWhere(column: string, value: string): unknown }) {
-    this.where('Token', hash);
-    this.orWhere('PreviousToken', hash);
-  };
 
 /** A token row and its owner; `owner` is null when the owner is gone. */
 export interface TokenWithOwner {
@@ -38,7 +31,7 @@ export abstract class TokenOwnerResolver {
    * checks PreviousValidUntil. Override it to read both in one statement.
    */
   public async tokenByHash(hash: string): Promise<TokenWithOwner | null> {
-    const token = await AccessToken.where(byHash(hash)).first();
+    const token = await AccessToken.query().byHash(hash).first();
     return token ? { token, owner: await this.refOf(token.user_id) } : null;
   }
 }
@@ -54,12 +47,11 @@ export class UsersTableTokenOwnerResolver extends TokenOwnerResolver {
   protected Orm: Orm;
 
   public async rowIdOf(owner: IdentityRef): Promise<number | null> {
-    const [ok, uuid] = _try_check_arg(_is_string(_non_empty()))(owner?.id, 'owner.id');
-    if (owner?.type !== 'user' || !ok) {
+    if (owner?.type !== 'user' || !isNonEmptyString(owner.id)) {
       return null;
     }
 
-    const row = (await this.connection().select().from(USERS_TABLE).columns([USER_ID]).where({ [USER_UUID]: uuid }).first()) as { [USER_ID]: number } | undefined;
+    const row = (await this.connection().select().from(USERS_TABLE).columns([USER_ID]).where({ [USER_UUID]: owner.id }).first()) as { [USER_ID]: number } | undefined;
     return row ? Number(row[USER_ID]) : null;
   }
 
@@ -74,7 +66,8 @@ export class UsersTableTokenOwnerResolver extends TokenOwnerResolver {
     // The '*' is explicit because any select() narrows the list to its columns. The owner's Uuid is not a model column,
     // so it comes in as a raw, dialect-quoted column.
     const ownerUuid = new RawQuery(`${quoter.quote(OWNER_ALIAS)}.${quoter.quote(USER_UUID)} AS ${quoter.quote(OWNER_UUID)}`);
-    const token = await AccessToken.where(byHash(hash))
+    const token = await AccessToken.query()
+      .byHash(hash)
       .select('*')
       .select(ownerUuid)
       .leftJoin({ joinTable: USERS_TABLE, joinTableAlias: OWNER_ALIAS, joinTableForeignKey: USER_ID, sourceTablePrimaryKey: 'user_id', joinTableDriver: connection })
@@ -82,7 +75,7 @@ export class UsersTableTokenOwnerResolver extends TokenOwnerResolver {
     if (!token) {
       return null;
     }
-    const uuid = (token as unknown as Record<string, unknown>)[OWNER_UUID];
+    const uuid: unknown = Reflect.get(token, OWNER_UUID);
     return { token, owner: typeof uuid === 'string' && uuid.length > 0 ? { type: 'user', id: uuid } : null };
   }
 

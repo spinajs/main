@@ -1,4 +1,4 @@
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
@@ -86,15 +86,15 @@ export class CreateToken extends CliCommand {
 
       const result = await this.Tokens.create({ type: 'user', id: ownerUuid }, opts, { now, purpose: 'request' });
       if (!result.ok) {
-        this.fail('Token not created: ${code}', { code: result.code });
+        this.fail('Token not created: ${reason}', { reason: result.reason });
         return;
       }
 
       // Not through the logger: its targets may be files or a remote store, and the plaintext is never logged (A14).
-      this.write(`Token ${result.record.id} created, expires ${result.record.expiresAt.toISOString()}`);
+      this.write(`Token ${result.token.id} created, expires ${result.token.expiresAt.toISOString()}`);
       this.write('Copy the token now, it will not be shown again:');
       this.write(result.plaintext);
-      this.Log.info({ tokenId: result.record.id, userUuid: ownerUuid }, 'Token ${tokenId} created for user ${userUuid}');
+      this.Log.info({ tokenId: result.token.id, userUuid: ownerUuid }, 'Token ${tokenId} created for user ${userUuid}');
     } catch (e) {
       this.fail('Error while creating token: ${reason}', { reason: reasonOf(e) });
     }

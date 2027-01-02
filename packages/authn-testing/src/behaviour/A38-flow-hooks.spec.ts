@@ -238,13 +238,13 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       const a = await seedUser(h, ALICE);
       const scoped = pat(k, { scope: { permissions: ['kit:read'] } });
       h.flowHooks.mutate('authn.token.create', (input) => ({ opts: { ...(input.opts as object), expiresAt: after(k, MAX_TTL_DAYS * DAY + 1000) } }));
-      assert.deepStrictEqual({ ...(await h.tokens.create(a, scoped, k.ctx())) }, { ok: false, code: 'invalid_expiry' });
+      assert.deepStrictEqual({ ...(await h.tokens.create(a, scoped, k.ctx())) }, { ok: false, reason: 'invalid_expiry' });
       h.flowHooks.reset();
       h.flowHooks.mutate('authn.token.create', (input) => ({ opts: { ...(input.opts as object), scope: { permissions: ['kit:read', 'kit:write'] } } }));
-      assert.deepStrictEqual({ ...(await h.tokens.create(a, scoped, k.ctx())) }, { ok: false, code: 'invalid_scope' });
+      assert.deepStrictEqual({ ...(await h.tokens.create(a, scoped, k.ctx())) }, { ok: false, reason: 'invalid_scope' });
       h.flowHooks.reset();
       h.flowHooks.mutate('authn.token.create', (input) => ({ opts: { ...(input.opts as object), scope: undefined } }));
-      assert.deepStrictEqual({ ...(await h.tokens.create(a, scoped, k.ctx())) }, { ok: false, code: 'invalid_scope' }, 'dropping the scope widens it');
+      assert.deepStrictEqual({ ...(await h.tokens.create(a, scoped, k.ctx())) }, { ok: false, reason: 'invalid_scope' }, 'dropping the scope widens it');
       assert.strictEqual((await h.tokens.list(a)).length, 0, 'no token was stored');
     },
   }),
@@ -256,7 +256,7 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
       const a = await seedUser(h, ALICE);
       const t = await mint(h, k, a);
       h.flowHooks.refuse('authn.token.revoke', CODE);
-      await assert.rejects(h.tokens.revoke(a, t.record.id, k.ctx()), refusedWith(CODE));
+      await assert.rejects(h.tokens.revoke(a, t.token.id, k.ctx()), refusedWith(CODE));
       assert.strictEqual((await h.tokens.validate(t.plaintext, k.ctx())).ok, true, 'the token is still valid');
     },
   }),

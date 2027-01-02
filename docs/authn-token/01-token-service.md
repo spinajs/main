@@ -10,25 +10,24 @@ Validation of a presented token (`validate`) is described in [API token authenti
 
 ### Create, `create(owner, opts, ctx)`
 
-1. The protected `checkFormat()` checks the token format: `authn.token.length` must be an integer of at least 32, and `authn.token.prefix` plus the base64url body must fit in 1024 characters. A failure throws `InvalidOption`.
-2. `ctx.now` must be a valid `Date`, or `create` throws `InvalidOperation`. Every timestamp comes from `ctx.now`, never from the database clock.
-3. Every field of `opts` is checked as `unknown`, so a caller that bypasses the types gets a refusal, not a corrupt row:
+1. `ctx.now` must be a valid `Date`, or `create` throws `InvalidOperation`. Every timestamp comes from `ctx.now`, never from the database clock.
+2. Every field of `opts` is checked as `unknown`, so a caller that bypasses the types gets a refusal, not a corrupt row:
    - `kind` must be `pat`, `service` or `agent`.
    - `kind: 'agent'` needs `scope.agent === true` and no `roles` or `profile`; any other kind must not set `scope.agent: true`.
    - `roles` and `scope` are parsed; see [Token roles, scopes and agent tokens](03-token-scopes.md).
-   - `profile` must be a non-empty string. Whether `TokenProfilePolicy.allowedProfiles(owner)` lists it is checked before, by `TokenProfileHook`, a before hook on `authn.token.create`; its refusal answers `invalid_scope` too, and nothing is audited.
+   - `profile` must be a non-empty string that `TokenProfilePolicy.allowedProfiles(owner)` lists. This is checked first, before any action hook runs.
    
-   Any failure returns `{ ok: false, code: 'invalid_scope' }`.
-4. `expiresAt` must be a real `Date` strictly after `ctx.now` and at most `authn.token.maxTtlDays` ahead; for an agent token also at most `authn.token.agentMaxTtlMinutes` ahead. Otherwise the result is `{ ok: false, code: 'invalid_expiry' }`. Both caps are read at call time.
-5. `name` is trimmed and must be 1 to 128 characters, or `create` throws `InvalidArgument`.
-6. `TokenOwnerResolver.rowIdOf(owner)` finds the owner's row id. An unknown owner throws `InvalidOperation`.
-7. When a `RoleSource` was injected, every requested role must be one the owner holds, or the result is `invalid_scope`. Without a `RoleSource`, the roles are stored as given.
-8. The `AccessTokenGenerationProvider` named by `authn.token.generation.service` mints `{ Plaintext, Hash }`. The plaintext must start with the prefix, carry at least the configured length of base64url and fit in 1024 characters, or `create` throws `UnexpectedServerError` and stores nothing.
-9. A new `AccessToken` row is inserted with the hash, never the plaintext, and with `Tenant` set to the tenant scope of the call (the tenant id, `'*'` in an all-tenants scope; none outside a scope). The binding never changes afterwards; `TokenRecord.tenant` answers it.
-10. A `token.create` event goes through `AuthnAudit.publishIn` to every `AuthnEventListener`. When a blocking listener stops it, the new token is revoked, `token.create` is published again as a failure with `reason: 'listener_failed'`, and `create` rejects with `AuthnListenerFailed`.
-11. The result is `{ ok: true, plaintext, record }`. The plaintext is never stored, logged or returned again.
+   Any failure returns `{ ok: false, reason: 'invalid_scope' }`.
+3. `expiresAt` must be a real `Date` strictly after `ctx.now` and at most `authn.token.maxTtlDays` ahead; for an agent token also at most `authn.token.agentMaxTtlMinutes` ahead. Otherwise the result is `{ ok: false, reason: 'invalid_expiry' }`. Both caps are read at call time.
+4. `name` is trimmed and must be 1 to 128 characters, or `create` throws `InvalidArgument`.
+5. `TokenOwnerResolver.rowIdOf(owner)` finds the owner's row id. An unknown owner throws `InvalidOperation`.
+6. When a `RoleSource` was injected, every requested role must be one the owner holds, or the result is `invalid_scope`. Without a `RoleSource`, the roles are stored as given.
+7. The `AccessTokenGenerationProvider` named by `authn.token.generation.service` mints `{ Plaintext, Hash }`. The plaintext must start with the prefix, carry at least the configured length of base64url and fit in 1024 characters, or `create` throws `UnexpectedServerError` and stores nothing.
+8. A new `AccessToken` row is inserted with the hash, never the plaintext, and with `Tenant` set to the tenant scope of the call (the tenant id, `'*'` in an all-tenants scope; none outside a scope). The binding never changes afterwards; `TokenRecord.tenant` answers it.
+9. A `token.create` event goes through `AuthnAudit.publishIn` to every `AuthnEventListener`. When a blocking listener stops it, the new token is revoked, `token.create` is published again as a failure with `reason: 'listener_failed'`, and `create` rejects with `AuthnListenerFailed`.
+10. The result is `{ ok: true, plaintext, token }`. The plaintext is never stored, logged or returned again.
 
-With a hook on `authn.token.create`, steps 3 to 11 run on the `opts` the hooks left, and after step 4 the result must only narrow what the caller asked for, or it is `invalid_scope`. `ctx.now` and the caller's request are read before the hooks run.
+With a hook on `authn.token.create`, steps 2 to 10 run on the `opts` the hooks left, and after step 3 the result must only narrow what the caller asked for, or it is `invalid_scope`. `ctx.now` and the caller's request are read before the hooks run.
 
 ```mermaid
 sequenceDiagram
@@ -41,7 +40,7 @@ sequenceDiagram
   participant DB as rbac_access_tokens
   participant E as AuthnAudit
   C->>S: create(owner, opts, ctx)
-  S->>P: TokenProfileHook: allowedProfiles(owner) (only with a profile)
+  S->>P: allowedProfiles(owner) (only with a profile)
   S->>S: check kind, scope, roles, expiry, name
   S->>O: rowIdOf(owner)
   S->>R: rolesOf(owner) (only with roles and a RoleSource)
@@ -49,7 +48,7 @@ sequenceDiagram
   G-->>S: { Plaintext, Hash }
   S->>DB: INSERT (Hash, never Plaintext)
   S->>E: publish token.create
-  S-->>C: { ok: true, plaintext, record }
+  S-->>C: { ok: true, plaintext, token }
 ```
 
 ### List, `list(owner)`
@@ -111,7 +110,7 @@ It never throws for a bad secret and publishes nothing for a `false`.
 
 ### Revoke by id, `revokeById(id, ctx, { actor }?)`
 
-The operator variant behind `authn:token-delete`. It is not part of the `TokenService` contract.
+The operator variant behind `authn:token-delete`.
 
 1. It revokes the unrevoked row with that `Uuid`, whoever owns it, under the same conditional update, then evicts and publishes the token like `revoke`.
 2. It looks the owner up with `TokenOwnerResolver.refOf`. A failing lookup is logged; the revocation stands and the event goes out without an `identity`.
@@ -150,11 +149,13 @@ A revocation made inside your own transaction (on the connection of the token ta
 
 ### Sweep, `deleteExpired(now)`
 
-Housekeeping behind `authn:token-delete-expired`. It is not part of the `TokenService` contract.
+Housekeeping behind `authn:token-delete-expired`.
 
 1. `now` must be a valid `Date`, or it throws `InvalidOperation`.
-2. It selects the ids of rows with `ExpiresAt <= now`, rows without `ExpiresAt` and revoked rows, through the model, so the cutoff is written in the column's format.
-3. It reads 500 ids at a time, oldest `Id` first, deletes them and reads the next 500 until none are due, then answers the count. It never holds more than 500 ids.
+2. One `DELETE` removes the rows with `ExpiresAt <= now`, the rows without `ExpiresAt` and the revoked rows.
+3. It answers the number of deleted rows.
+
+Run the sweep in a quiet hour, for example every night, so that one run stays small. On MySQL in its default isolation level the statement locks every row it reads, live tokens too: until it ends, a request that is due to write the last use of its token waits.
 
 ## Configuration
 
@@ -181,20 +182,24 @@ authn: {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Token service | `TokenService` (`@spinajs/authn/contracts`); singleton; `@Injectable(TokenService)` when the package loads | `DbTokenService` | none shipped | Subclass `DbTokenService` and register it with `@Injectable(TokenService)` after the import; a single resolve takes the last registration. |
-| Owner mapping | `TokenOwnerResolver`; `@Autoinject` property `Owners`, checked | `UsersTableTokenOwnerResolver` | none | See [Token owner resolver](08-token-owner-resolver.md). |
-| Profile policy | `TokenProfilePolicy`; `@Autoinject` property `Profiles`, checked; asked by `validate`, and by `TokenProfileHook` at create | `NoTokenProfilesPolicy` | none | See [Token profile policy](09-token-profile-policy.md). |
-| Owner status | `IdentityStore` (`@spinajs/authn/contracts`); `@Autoinject` property `Identities`, checked | none in this package | `@spinajs/users`' `UserIdentityStore` | Register one before `TokenService` is resolved; without it resolving `DbTokenService` fails. |
-| Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property `Roles`, set only when one is registered when `DbTokenService` is resolved | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved. |
-| Token algorithm | `AccessTokenGenerationProvider`, by the class name in `authn.token.generation.service`; `@AutoinjectService` property `Generator` | `SecureRandomTokenProvider` | none | See [Token generation](07-token-generation.md). |
-| Action hooks | `Hooks` (`@spinajs/hooks`); `@Autoinject` property `Hooks` | `DefaultHooks` | none | Register an `ActionHook` for the `authn.token.*` actions; see [Action hooks](10-action-hooks.md). A service built with `new` and no injection runs no hook. |
+| Owner mapping | `TokenOwnerResolver`; `@Autoinject` property `Owners` of `DbTokenService` and `TokenValidator`, checked | `UsersTableTokenOwnerResolver` | none | See [Token owner resolver](08-token-owner-resolver.md). |
+| Profile policy | `TokenProfilePolicy`; `@Autoinject` property `Profiles` of `DbTokenService` and `TokenValidator`, checked; asked by `create` and by `validate` | `NoTokenProfilesPolicy` | none | See [Token profile policy](09-token-profile-policy.md). |
+| Owner status | `IdentityStore` (`@spinajs/authn/contracts`); asked through `IdentityStatusCheck.ownerRefusal` of `@spinajs/authn` (property `Status` of `TokenValidator`) | none in this package | `@spinajs/users`' `UserIdentityStore` | Register one before `TokenService` is resolved; without it resolving `DbTokenService` fails. |
+| Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property `Roles` of `TokenLimits`, set only when one is registered when `DbTokenService` is resolved | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved. |
+| Token algorithm | `AccessTokenGenerationProvider`, by the class name in `authn.token.generation.service`; `@AutoinjectService` property `Generator` of `DbTokenService` and `TokenValidator` | `SecureRandomTokenProvider` | none | See [Token generation](07-token-generation.md). |
+| Action hooks | `Hooks` (`@spinajs/hooks`); `@Autoinject` property `Hooks` | `DefaultHooks` | none | Register an `ActionHook` for the `authn.token.*` actions; see [Action hooks](10-action-hooks.md). |
 | Audit | `AuthnAudit` (`@spinajs/authn/audit`); `@Autoinject` property `Audit`, delivering to every `AuthnEventListener` | none in this package | `AuthnAuditRecorder` of `@spinajs/audit-authn` | Register a listener with `@Injectable(AuthnEventListener)`. |
 | ORM | `Orm`; `@Autoinject` property `Orm` | `@spinajs/orm` | none | Resolving the service resolves the `Orm`, so a CLI run that builds only this service can query `rbac_access_tokens`. A migration's `data()` can use the service: it runs once the `Orm` has resolved. `up()` cannot. |
 
-`DbTokenService` also has four methods outside the contract that shipped code finds by duck typing: `touch` (used by `TokenStrategy`), `revokeById` (used by `authn:token-delete`), `deleteExpired` (used by `authn:token-delete-expired`) and `revokeTenant` (used by the deletion of a tenant). A replacement that drops them loses the last-use stamp and those two commands, and a deleted tenant's tokens stay live.
+A `TokenService` that does not extend `DbTokenService` implements every method of the contract, also the four that no route calls: `touch` (used by `TokenStrategy`), `revokeById` (used by `authn:token-delete`), `deleteExpired` (used by `authn:token-delete-expired`) and `revokeTenant` (used by the deletion of a tenant). When it binds no token to a tenant, `revokeTenant` rejects, so the deletion of a tenant stops instead of leaving live tokens behind.
 
 ### Token service: custom implementation
 
-Extend `DbTokenService` when you need a side effect around a contract method, such as notifying the owner. Override the method, call `super`, and keep its result. `ownerHolds` and `publish` are protected and can be overridden too.
+Extend `DbTokenService` when you need a side effect around a contract method, such as notifying the owner. Override the method, call `super`, and keep its result. `publish` is protected and can be overridden too.
+
+`validate` and its cache live in `TokenValidator`, which `DbTokenService` injects (property `Validator`).
+
+The rules on name, kind, roles, scope and expiry live in `TokenLimits`, which `DbTokenService` injects (property `Limits`). To change one, extend `TokenLimits`, override the method (`granted`, `changeRefusal` or `ownerHolds`) and register the class with `@Injectable(TokenLimits)`.
 
 ```ts sample
 import { DbTokenService } from '@spinajs/authn-token';
@@ -208,7 +213,7 @@ export class NotifyingTokenService extends DbTokenService {
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
     const result = await super.create(owner, opts, ctx);
     if (result.ok) {
-      await this.notifyOwner(owner, result.record.name, result.record.expiresAt);
+      await this.notifyOwner(owner, result.token.name, result.token.expiresAt);
     }
     return result;
   }
@@ -220,13 +225,13 @@ export class NotifyingTokenService extends DbTokenService {
 }
 ```
 
-The collaborators are `@Autoinject` properties of `DbTokenService`, so the subclass inherits them and needs no constructor. The constructor takes one optional argument, an `AuthnAuditor` (for example `AuthnAudit.over(listeners)`) that receives the events instead of the container's `AuthnAudit`, for tests.
+The collaborators are `@Autoinject` properties of `DbTokenService`, so the subclass inherits them and needs no constructor. A test registers its doubles in an isolated child container and resolves the service there; see [Replace dependencies in tests](../di/recipes/07-replace-dependencies-in-tests.md).
 
 ## Important behaviour
 
 - **Plaintext once.** Only the SHA-256 hex digest is stored, in a column hidden from `dehydrate()`. `TokenRecord`, events and logs never carry the plaintext or the hash.
-- **Expiry is mandatory.** There is no "never expires" token; `expiresAt` is required by the type and checked at run time. A non-finite cap (a broken config that skipped the schema) refuses every expiry.
-- **Refusals vs throws.** A bad kind, scope, role, profile or expiry is a result (`invalid_scope`, `invalid_expiry`). A bad name (`InvalidArgument`), an unknown owner or an invalid `ctx.now` (`InvalidOperation`), a token format outside the limits (`InvalidOption`), a broken generator (`UnexpectedServerError`) or a database error throws. A refusal by an action hook throws `ActionRefused`, a failed hook `ActionHookFailed`.
+- **Expiry is mandatory.** There is no "never expires" token; `expiresAt` is required by the type and checked at run time.
+- **Refusals vs throws.** A bad kind, scope, role, profile or expiry is a result (`invalid_scope`, `invalid_expiry`). A bad name (`InvalidArgument`), an unknown owner or an invalid `ctx.now` (`InvalidOperation`), a generator that breaks the token format (`UnexpectedServerError`) or a database error throws. A refusal by an action hook throws `ActionRefused`, a failed hook `ActionHookFailed`.
 - **Events undo only a creation.** `token.create`, `token.revoke`, `token.rotate` and `token.update` are published after the row is written. `AuthnAudit` runs the listeners concurrently, each bounded by `authn.audit.listenerTimeoutMs`; a listener that fails or times out is logged, and the caller still gets the plaintext or `true`. Only a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails a success event makes the call reject with `AuthnListenerFailed`, after the row is written; a stopped `token.create` also revokes the token it created, since nobody received its plaintext, and a revocation that fails is logged without replacing the 503. A create, rotate or update refused by its own checks and a failed revoke (`revokeByPlaintext` included) publish nothing. A refusal by an action hook publishes the method's event with outcome `failure` and the reason `hook:<code>` or `hook_error`.
 - **Status within the ttl.** A cached validation does not re-read the owner's status. A ban through `@spinajs/users` revokes the owner's tokens, which evicts them; any other status change counts once the entry is older than `authn.token.cache.ttlSeconds`, or at once when your code [publishes the tag of the identity](../authn/16-credential-changes.md#make-every-process-read-an-identity-again).
 - **Revocation keeps the row.** `revoke`, `revokeAllFor` and `revokeTenant` only set `RevokedAt`; `deleteExpired` removes the row later.
@@ -251,7 +256,7 @@ if (result.ok) log.info(`created ${result.plaintext}`);
 
 // Do: hand the plaintext to the caller once, log only the token id.
 if (result.ok) {
-  log.info({ tokenId: result.record.id }, 'token created');
+  log.info({ tokenId: result.token.id }, 'token created');
   return result.plaintext;
 }
 ```

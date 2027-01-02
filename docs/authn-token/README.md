@@ -68,7 +68,7 @@ export async function issueDeployToken(userUuid: string): Promise<string> {
     { now, purpose: 'request' },
   );
   if (!result.ok) {
-    throw new Error(`token refused: ${result.code}`);
+    throw new Error(`token refused: ${result.reason}`);
   }
   return result.plaintext;
 }

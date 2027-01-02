@@ -62,16 +62,16 @@ describe('managing tokens inside a tenant', function () {
     const unbound = await pat(a);
 
     await inScope(tenant('acme'), async () => {
-      expect((await tokens.list(a)).map((r) => r.id)).to.deep.equal([inAcme.record.id]);
-      expect(await tokens.rotate(a, inGlobex.record.id, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
-      expect(await tokens.rotate(a, unbound.record.id, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
-      expect(await tokens.update(a, inGlobex.record.id, { name: 'renamed' }, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
-      expect(await tokens.revoke(a, inGlobex.record.id, ctx())).to.equal(false);
+      expect((await tokens.list(a)).map((r) => r.id)).to.deep.equal([inAcme.token.id]);
+      expect(await tokens.rotate(a, inGlobex.token.id, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
+      expect(await tokens.rotate(a, unbound.token.id, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
+      expect(await tokens.update(a, inGlobex.token.id, { name: 'renamed' }, ctx())).to.deep.equal({ ok: false, reason: 'not_found' });
+      expect(await tokens.revoke(a, inGlobex.token.id, ctx())).to.equal(false);
     });
 
     expect((await tokens.validate(inGlobex.plaintext, ctx())).ok, 'the globex token still works').to.equal(true);
-    expect((await tokens.list(a)).map((r) => r.id).sort(), 'outside a tenant: every token').to.deep.equal([inAcme.record.id, inGlobex.record.id, unbound.record.id].sort());
-    expect(await inScope(tenant('acme'), () => tokens.revoke(a, inAcme.record.id, ctx()))).to.equal(true);
+    expect((await tokens.list(a)).map((r) => r.id).sort(), 'outside a tenant: every token').to.deep.equal([inAcme.token.id, inGlobex.token.id, unbound.token.id].sort());
+    expect(await inScope(tenant('acme'), () => tokens.revoke(a, inAcme.token.id, ctx()))).to.equal(true);
   });
 
   it('revokeTenant revokes the live tokens of one tenant and no other, and the cached validations with them', async () => {

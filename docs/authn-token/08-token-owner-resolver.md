@@ -21,7 +21,7 @@ The default reads the `users` table directly, so this package does not import `@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Owner resolver | `TokenOwnerResolver`; singleton; `@Injectable(TokenOwnerResolver)` when the package loads; injected into `DbTokenService`'s `Owners` property | `UsersTableTokenOwnerResolver` | none | Subclass `UsersTableTokenOwnerResolver` (override `rowIdOf`, `refOf`, `tokenByHash` or the protected `connection()`) or `TokenOwnerResolver`, and register it with `@Injectable(TokenOwnerResolver)` before `TokenService` is first resolved. |
+| Owner resolver | `TokenOwnerResolver`; singleton; `@Injectable(TokenOwnerResolver)` when the package loads; injected into the `Owners` property of `DbTokenService` and `TokenValidator` | `UsersTableTokenOwnerResolver` | none | Subclass `UsersTableTokenOwnerResolver` (override `rowIdOf`, `refOf`, `tokenByHash` or the protected `connection()`) or `TokenOwnerResolver`, and register it with `@Injectable(TokenOwnerResolver)` before `TokenService` is first resolved. |
 
 ### Owner resolver: custom implementation
 
@@ -55,7 +55,7 @@ export class ServiceAccountTokenOwnerResolver extends UsersTableTokenOwnerResolv
 }
 ```
 
-Your `IdentityStore.status` must then answer for `service` identities too, since `validate` asks it about every owner.
+Your `IdentityStore.status` must then answer for `service` identities too, since `validate` asks it about every owner. A service account that the store does not know, or reports as banned, deleted or inactive, cannot use its tokens.
 
 `UsersTableTokenOwnerResolver.tokenByHash` names every owner `user` and does not call `refOf`. A subclass that changes how owners are named, like the one above, must also override `tokenByHash`; the simplest override is the base class's two-statement version:
 
@@ -65,7 +65,7 @@ import type { TokenWithOwner } from '@spinajs/authn-token';
 
 export class TwoStatementOwnerResolver extends UsersTableTokenOwnerResolver {
   public async tokenByHash(hash: string): Promise<TokenWithOwner | null> {
-    const token = await AccessToken.where('Token', hash).first();
+    const token = await AccessToken.query().byHash(hash).first();
     return token ? { token, owner: await this.refOf(token.user_id) } : null;
   }
 }
