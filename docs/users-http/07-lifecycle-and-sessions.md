@@ -90,7 +90,7 @@ sequenceDiagram
 
 - The order is fixed: fresh authentication, then the row and permission, then the credential admin rule and the other `authn.admin.credentials` hooks, then the account guard and the other hooks of the users action, then the write. A stale session gets `403 fresh_auth_required` even where a later check would refuse.
 - users' `AuthzCredentialAdminRule` refuses the caller's own account (`403 forbidden`), so nobody deactivates, bans, deletes or manages the sessions of their own account through these routes, whatever `preventSelfLockout` says. The owner manages its own sessions through `GET /user/sessions` and `DELETE /user/sessions/:handle` of `@spinajs/authn-http`.
-- Activate, unban and restore give access back and ask neither fresh authentication nor the credential admin rule. Their `users.activate`, `users.unban` and `users.update` hooks can still refuse them: `403 action_refused`.
+- Activate, unban and restore give access back and ask neither fresh authentication nor the credential admin rule. Their `users.activate`, `users.unban` and `users.restore` hooks can still refuse them: `403 action_refused`.
 - Only the route's own actions map to `403 action_refused`: `authn.admin.credentials` and the users action it runs. A refusal of an action nested deeper is answered as that error is.
 - Ban of an already banned account answers `400`; unban of an account that is not banned answers `400`.
 - The forced logout of **every** session is `DELETE /authn/admin/users/:uuid/sessions` of `@spinajs/authn-http`; this controller ends one session by handle.
