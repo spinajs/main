@@ -3,14 +3,14 @@ import { expect } from 'chai';
 import { FakeClock } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { LOGIN, ctx, setup } from './mail/support.js';
-import { RecordingDispatcher, RecordingVerifier } from './support/fakes.js';
+import { LOGIN, ctx, setup } from './support/setup.js';
+import { RecordingVerifier } from './support/fakes.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
 
 async function verifying() {
   const verifier = new RecordingVerifier();
-  const x = await setup({ verifier, local: { verify: { url: VERIFY_URL } } }, RecordingDispatcher);
+  const x = await setup({ verifier, local: { verify: { url: VERIFY_URL } } });
   x.identities.setStatus(x.alice, { addressVerified: false });
   return { ...x, verifier };
 }
@@ -34,8 +34,8 @@ describe('LocalAddressVerificationService', function () {
     expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
     await x.mails.drain();
 
-    expect(x.dispatcher!.requests).to.have.length(1);
-    const [request] = x.dispatcher!.requests;
+    expect(x.dispatcher.requests).to.have.length(1);
+    const [request] = x.dispatcher.requests;
     expect(request).to.include({ purpose: 'verify', ttlSeconds: 86400 });
     expect(request.identity).to.deep.equal(x.alice);
     expect(Object.keys(request).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
@@ -54,10 +54,10 @@ describe('LocalAddressVerificationService', function () {
   });
 
   it('authn.local.verify.ttlSeconds sets the lifetime of the request and of the secret', async () => {
-    const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } }, RecordingDispatcher);
+    const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } });
     await x.verification.requestVerification(x.alice, ctx());
     await x.mails.drain();
-    expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(600);
+    expect(x.dispatcher.requests[0].ttlSeconds).to.equal(600);
     const row = x.secrets.rows()[0];
     expect(row.expiresAt.getTime() - row.createdAt.getTime()).to.equal(600_000);
   });
@@ -171,7 +171,7 @@ describe('LocalAddressVerificationService', function () {
     x.identities.setStatus(x.alice, { addressVerified: true });
     expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
     await x.mails.drain();
-    expect(x.dispatcher!.requests).to.have.length(0);
+    expect(x.dispatcher.requests).to.have.length(0);
   });
 
   it('a second request inside the reset backoff is throttled, keyed on the account', async () => {
@@ -180,6 +180,6 @@ describe('LocalAddressVerificationService', function () {
     const second = await x.verification.requestVerification(x.alice, ctx({ ip: '203.0.113.9' }));
     expect(second.status).to.equal('throttled');
     await x.mails.drain();
-    expect(x.dispatcher!.requests).to.have.length(1);
+    expect(x.dispatcher.requests).to.have.length(1);
   });
 });

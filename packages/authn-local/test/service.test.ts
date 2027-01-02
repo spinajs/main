@@ -2,23 +2,19 @@ import 'mocha';
 import { expect } from 'chai';
 import { AsyncService, Autoinject, DI } from '@spinajs/di';
 import { AuthnEventListener, IdentityStore, PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import type { AuthnContext, AuthnEvent, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { PasswordHasher } from '../src/hasher.js';
 import { PasswordBlocklist } from '../src/policy.js';
-import { RecordingTokenService } from './recording-token-service.js';
-import { GatedHasher, RecordingBackoffThrottle, WatchedPasswordStore } from './support/fakes.js';
+import { GatedHasher, RecordingBackoffThrottle } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
-import type { LocalAppOptions } from './support/local-app.js';
+import { NEW, NOW, OLD, facts, ctx as request, setup as start } from './support/setup.js';
+import type { SetupOptions } from './support/setup.js';
 
-const OLD = 'Old-Password-1';
-const NEW = 'New-Password-2';
 const BLOCKED = 'Blocked-Pass-3';
-const NOW = new Date('2026-10-03T12:00:00Z');
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'reauth', ip: '198.51.100.4', userAgent: 'mocha', ...over });
-const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
+const ctx = (over: Partial<AuthnContext> = {}) => request({ now: NOW, purpose: 'reauth', ...over });
 
 class OneEntryBlocklist extends PasswordBlocklist {
   public async isBlocked(password: string): Promise<boolean> {
@@ -32,28 +28,9 @@ class FailingSink extends AuthnEventListener {
   }
 }
 
-async function setup({ passwords = new MemoryPasswordCredentialStore(), local, ...over }: LocalAppOptions & { readonly passwords?: MemoryPasswordCredentialStore } = {}) {
-  const identities = new FakeIdentityStore();
-  const sessions = new MemorySessionIssuer();
-  const throttle = new RecordingBackoffThrottle();
-  const events = new RecordingEventListener();
-  const tokens = new RecordingTokenService();
-  const started = await startLocal({
-    identities,
-    passwords,
-    sessions,
-    throttle,
-    tokens,
-    events,
-    local: { policy: { blocklist: OneEntryBlocklist.name }, ...local },
-    ...over,
-  });
-
-  const alice = identities.add({ login: 'alice@example.com' });
-  const bob = identities.add({ login: 'bob@example.com' });
-  await passwords.set(alice, await started.hasher.hash(OLD));
-  const session = await sessions.issue(alice, facts());
-  return { ...started, identities, passwords, sessions, throttle, events, tokens, alice, bob, session };
+async function setup({ local, ...over }: SetupOptions = {}) {
+  const x = await start({ password: OLD, local: { policy: { blocklist: OneEntryBlocklist.name }, ...local }, ...over });
+  return { ...x, bob: x.identities.add({ login: 'bob@example.com' }), session: await x.sessions.issue(x.alice, facts()) };
 }
 
 async function verifies(hasher: PasswordHasher, passwords: MemoryPasswordCredentialStore, id: IdentityRef, password: string) {
@@ -123,7 +100,7 @@ describe('LocalPasswordService', function () {
     it('never touches API or agent tokens', async () => {
       const { service, tokens, alice, session } = await setup();
       expect((await service.change(alice, OLD, NEW, session, ctx())).status).to.equal('changed');
-      expect(tokens.calls).to.deep.equal([]);
+      expect(await tokens.list(alice)).to.have.length(1);
     });
 
     for (const [label, password, violation] of [
@@ -285,10 +262,8 @@ describe('LocalPasswordService', function () {
     });
 
     it('writes the new hash only over the hash the old password verified against', async () => {
-      const passwords = new WatchedPasswordStore();
-      const { service, alice, session } = await setup({ passwords });
+      const { service, passwords, alice, session } = await setup();
       const verified = await passwords.get(alice);
-      passwords.sets.length = 0;
 
       expect((await service.change(alice, OLD, NEW, session, ctx())).status).to.equal('changed');
       expect(passwords.sets).to.have.length(1);
@@ -303,11 +278,8 @@ describe('LocalPasswordService', function () {
     const admin = { type: 'user' as const, id: 'admin-1' };
 
     async function raceSetup() {
-      const passwords = new WatchedPasswordStore();
-      const secrets = new MemorySecretStore();
-      const x = await setup({ passwords, secrets, register: (c) => c.register(GatedHasher).as(PasswordHasher) });
-      passwords.sets.length = 0;
-      return { ...x, passwords, hasher: x.hasher as GatedHasher, secrets, verified: await passwords.get(x.alice) };
+      const x = await setup({ register: (c) => c.register(GatedHasher).as(PasswordHasher) });
+      return { ...x, hasher: x.hasher as GatedHasher, verified: await x.passwords.get(x.alice) };
     }
 
     type RaceSetup = Awaited<ReturnType<typeof raceSetup>>;
@@ -459,9 +431,8 @@ describe('LocalPasswordService', function () {
       expect(await sessions.restore(session.id)).to.equal(null);
       expect(await sessions.restore(impersonating.id)).to.equal(null);
       expect(await sessions.restore(bobs.id)).to.not.equal(null);
-      expect(tokens.calls.map((c) => c.method)).to.deep.equal(['revokeAllFor']);
-      expect(tokens.calls[0].args[0]).to.deep.equal(alice);
-      expect(tokens.calls[0].args[2]).to.deep.equal({ actor });
+      expect(await tokens.list(alice)).to.have.length(0);
+      expect(tokens.revocations).to.deep.equal([{ owner: alice, actor }]);
 
       const [e] = events.ofType('password.change');
       expect(e).to.include({ outcome: 'success' });
@@ -474,7 +445,7 @@ describe('LocalPasswordService', function () {
     it('with reset.revokeTokens false keeps the tokens', async () => {
       const { service, tokens, alice } = await setup({ local: { reset: { revokeTokens: false } } });
       expect(await service.set(alice, NEW, ctx())).to.deep.equal({ status: 'set' });
-      expect(tokens.calls).to.deep.equal([]);
+      expect(await tokens.list(alice)).to.have.length(1);
     });
 
     it('without a TokenService there are no tokens to revoke', async () => {

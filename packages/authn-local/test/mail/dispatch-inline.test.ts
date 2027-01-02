@@ -3,10 +3,8 @@ import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 
 import type { PasswordMail } from '../../src/mailer.js';
-import { RecordingDispatcher, RecordingMailer } from '../support/fakes.js';
-import { LOGIN, RESET_URL, ctx, setup } from './support.js';
-
-const NEW = 'New-Password-2';
+import { RecordingMailer } from '../support/fakes.js';
+import { LOGIN, NEW, RESET_URL, ctx, setup } from '../support/setup.js';
 
 /** A mailer whose send waits until `release()`. */
 class GatedMailer extends RecordingMailer {
@@ -34,7 +32,7 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
   });
 
   it('after drain() exactly one PasswordMailer.send of purpose reset, with a secret that redeems', async () => {
-    const x = await setup({}, RecordingDispatcher);
+    const x = await setup();
     await x.resets.requestReset(LOGIN, ctx());
     await x.mails.drain();
 
@@ -45,32 +43,32 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
     expect(mail.to).to.deep.equal({ email: LOGIN, name: 'Alice' });
     expect(await x.resets.redeemReset(LOGIN, mail.secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
 
-    expect(x.dispatcher!.requests).to.have.length(1);
-    const [request] = x.dispatcher!.requests;
+    expect(x.dispatcher.requests).to.have.length(1);
+    const [request] = x.dispatcher.requests;
     expect(request).to.include({ purpose: 'reset', ttlSeconds: 3600 });
     expect(request.identity).to.deep.equal(x.alice);
-    expect(JSON.stringify(x.dispatcher!.requests)).to.not.contain(mail.secret);
+    expect(JSON.stringify(x.dispatcher.requests)).to.not.contain(mail.secret);
   });
 
   it('an unknown login dispatches nothing', async () => {
-    const x = await setup({}, RecordingDispatcher);
+    const x = await setup();
     expect(await x.resets.requestReset('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
     await x.mails.drain();
-    expect(x.dispatcher!.requests).to.have.length(0);
+    expect(x.dispatcher.requests).to.have.length(0);
     expect(x.mailer.mails).to.have.length(0);
     expect(x.secrets.rows()).to.have.length(0);
   });
 
   it('invite dispatches one invite request and returns without awaiting the send', async () => {
     const mailer = new GatedMailer();
-    const x = await setup({ mailer }, RecordingDispatcher);
+    const x = await setup({ mailer });
     const dave = x.identities.add({ login: 'dave@example.com', email: 'dave@example.com', status: { active: false, invitePending: true } });
 
     const outcome = await Promise.race([x.resets.invite(dave, ctx()).then(() => 'returned'), new Promise((resolve) => setTimeout(() => resolve('waited for the send'), 5_000))]);
     expect(outcome).to.equal('returned');
-    expect(x.dispatcher!.requests).to.have.length(1);
-    expect(x.dispatcher!.requests[0]).to.include({ purpose: 'invite', ttlSeconds: 900 });
-    expect(x.dispatcher!.requests[0].identity).to.deep.equal(dave);
+    expect(x.dispatcher.requests).to.have.length(1);
+    expect(x.dispatcher.requests[0]).to.include({ purpose: 'invite', ttlSeconds: 900 });
+    expect(x.dispatcher.requests[0].identity).to.deep.equal(dave);
     expect(mailer.mails).to.have.length(0);
 
     mailer.release();
@@ -80,11 +78,11 @@ describe('authn mail, inline delivery (MAIL-1, D12)', function () {
   });
 
   it('the dispatched request carries the time it was made, from the real clock', async () => {
-    const x = await setup({}, RecordingDispatcher);
+    const x = await setup();
     const before = Date.now();
     await x.resets.requestReset(LOGIN, ctx({ now: new Date('2026-01-01T00:00:00Z') }));
     await x.mails.drain();
-    expect(x.dispatcher!.requests[0].requestedAt.getTime()).to.be.within(before, Date.now());
+    expect(x.dispatcher.requests[0].requestedAt.getTime()).to.be.within(before, Date.now());
   });
 
   describe('deliver', () => {

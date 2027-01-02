@@ -6,14 +6,15 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
-import { LOGIN, ctx, setup } from './mail/support.js';
-import { RecordingDispatcher, rejection } from './support/fakes.js';
+import { LOGIN, ctx, setup } from './support/setup.js';
+import type { SetupOptions } from './support/setup.js';
+import { rejection } from './support/fakes.js';
 
 const code = (login: unknown, value: unknown): Credentials => ({ kind: 'email-code', login, code: value });
 const INVALID = { ok: false, reason: 'invalid_credentials' };
 
-async function strategySetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
-  const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over }, RecordingDispatcher);
+async function strategySetup(over: SetupOptions = {}, backoff = false) {
+  const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over });
   x.identities.setStatus(x.alice, { addressVerified: true });
   const strategy = await x.app.resolve(EmailCodeStrategy);
   return { ...x, strategy };
@@ -109,20 +110,20 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
       await x.mails.drain();
 
-      expect(x.dispatcher!.requests).to.have.length(1);
-      expect(Object.keys(x.dispatcher!.requests[0]).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
-      expect(x.dispatcher!.requests[0]).to.include({ purpose: 'code' });
+      expect(x.dispatcher.requests).to.have.length(1);
+      expect(Object.keys(x.dispatcher.requests[0]).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
+      expect(x.dispatcher.requests[0]).to.include({ purpose: 'code' });
       expect(x.mailer.mails).to.have.length(1);
       expect(x.mailer.mails[0].code).to.match(/^\d{6}$/);
       expect(x.mailer.mails[0].to.email).to.equal(LOGIN);
-      expect(JSON.stringify(x.dispatcher!.requests[0])).to.not.contain(x.mailer.mails[0].code!);
+      expect(JSON.stringify(x.dispatcher.requests[0])).to.not.contain(x.mailer.mails[0].code!);
     });
 
     it('answers accepted for an unknown login and sends nothing, with the same throttle count as a known one', async () => {
       const x = await strategySetup({}, true);
       expect(await x.emailCodes.requestCode('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
       await x.mails.drain();
-      expect(x.dispatcher!.requests).to.have.length(0);
+      expect(x.dispatcher.requests).to.have.length(0);
       expect(x.mailer.mails).to.have.length(0);
       expect(x.events.all().filter((e) => e.type === 'code.request').map((e) => [e.outcome, e.reason])).to.deep.equal([['failure', 'unknown_login']]);
     });
@@ -166,7 +167,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
       const second = await x.emailCodes.requestCode(LOGIN, ctx({ ip: '203.0.113.9' }));
       expect(second.status).to.equal('throttled');
       await x.mails.drain();
-      expect(x.dispatcher!.requests).to.have.length(1);
+      expect(x.dispatcher.requests).to.have.length(1);
     });
 
     it('does not use up the reset request of the same account', async () => {

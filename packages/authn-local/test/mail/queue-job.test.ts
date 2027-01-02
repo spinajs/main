@@ -8,9 +8,7 @@ import { disposeTestApps } from '@spinajs/testing';
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '../../src/queue/index.js';
 import { AuthnMailDelivery } from '../../src/mail/delivery.js';
 import { PendingAddress } from '../support/fakes.js';
-import { LOGIN, RESET_URL, ctx, setup } from './support.js';
-
-const NEW = 'New-Password-2';
+import { LOGIN, NEW, RESET_URL, ctx, setup } from '../support/setup.js';
 
 /** The QueueMessage and QueueJob envelope; everything else in a payload is the job's own. */
 const ENVELOPE = new Set(['CreatedAt', 'Name', 'Type', 'Persistent', 'Priority', 'RetryCount', 'JobId', 'Initiator', 'ScheduleDelay', 'SchedulePeriod', 'ScheduleRepeat', 'ScheduleCron']);
@@ -26,7 +24,7 @@ class CapturingQueue {
 
 async function queued() {
   const queue = new CapturingQueue();
-  const x = await setup({}, () => new QueueAuthnMailDispatcher(queue));
+  const x = await setup({ dispatcher: new QueueAuthnMailDispatcher(queue) });
   return { ...x, queue };
 }
 
@@ -104,7 +102,7 @@ describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
 
   it('a job of purpose email-change holds no address and delivers to the one pending when it runs', async () => {
     const change = new PendingAddress('first@example.com');
-    const x = await setup({ addressChange: change }, () => new QueueAuthnMailDispatcher(new CapturingQueue()));
+    const x = await setup({ addressChange: change, dispatcher: new QueueAuthnMailDispatcher(new CapturingQueue()) });
     const payload = serialized(AuthnMailJob.of({ identity: x.alice, purpose: 'email-change', ttlSeconds: 3600, requestedAt: new Date() }));
     change.address = 'second@example.com';
     runWith(x.delivery);

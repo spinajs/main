@@ -1,24 +1,17 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import type { AuthnContext, AuthnFacts, IdentityRef } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
+import { FakeIdentityStore } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 import { sha256 } from '@spinajs/util/crypto';
 
-import { RecordingTokenService } from './recording-token-service.js';
-import { CountingSecretStore, LeakingMailer, RecordingBackoffThrottle, RecordingMailer } from './support/fakes.js';
-import { startLocal } from './support/local-app.js';
-import type { LocalAppOptions } from './support/local-app.js';
+import { LeakingMailer } from './support/fakes.js';
+import { LOGIN, NEW, NOW, OLD, RESET_URL, facts, ctx as request, setup as start } from './support/setup.js';
+import type { SetupOptions } from './support/setup.js';
 
-const OLD = 'Old-Password-1';
-const NEW = 'New-Password-2';
-const LOGIN = 'alice@example.com';
-const NOW = new Date('2026-10-03T12:00:00Z');
-const IP = '198.51.100.4';
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'request', ip: IP, userAgent: 'mocha', ...over });
+const ctx = (over: Partial<AuthnContext> = {}) => request({ now: NOW, ...over });
 const later = (seconds: number, over: Partial<AuthnContext> = {}) => ctx({ now: new Date(NOW.getTime() + seconds * 1000), ...over });
-const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
 
 /** findByLogin waits for `release()`. */
 class SlowIdentityStore extends FakeIdentityStore {
@@ -33,32 +26,7 @@ class SlowIdentityStore extends FakeIdentityStore {
   }
 }
 
-async function setup({ local, ...over }: LocalAppOptions = {}) {
-  const identities = (over.identities as FakeIdentityStore | undefined) ?? new FakeIdentityStore();
-  const passwords = new MemoryPasswordCredentialStore();
-  const sessions = new MemorySessionIssuer();
-  const throttle = new RecordingBackoffThrottle();
-  const events = new RecordingEventListener();
-  const tokens = new RecordingTokenService();
-  const secrets = new CountingSecretStore();
-  const mailer = new RecordingMailer();
-  const started = await startLocal({
-    identities,
-    passwords,
-    sessions,
-    throttle,
-    tokens,
-    secrets,
-    mailer,
-    events,
-    local: { reset: { url: 'https://app.example.com/password-reset' }, ...local },
-    ...over,
-  });
-
-  const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
-  await passwords.set(alice, await started.hasher.hash(OLD));
-  return { ...started, identities, passwords, sessions, throttle, events, tokens, secrets, mailer, alice };
-}
+const setup = (over: SetupOptions = {}) => start({ password: OLD, ...over });
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
@@ -96,7 +64,7 @@ describe('LocalPasswordResetService', function () {
       expect(m.identity).to.deep.equal(x.alice);
       expect(m.purpose).to.equal('reset');
       expect(m.to).to.deep.equal({ email: LOGIN, name: 'Alice' });
-      expect(m.url).to.equal('https://app.example.com/password-reset');
+      expect(m.url).to.equal(RESET_URL);
       expect(m.link).to.equal(`${m.url}?token=${m.secret}&email=alice%40example.com`);
       expect(m.ttlSeconds).to.equal(3600);
       expect(await x.secrets.redeem(x.alice, 'reset', m.secret)).to.equal(true);
@@ -258,8 +226,7 @@ describe('LocalPasswordResetService', function () {
       expect(await x.sessions.restore(s1.id)).to.equal(null);
       expect(await x.sessions.restore(si.id)).to.equal(null);
       expect(await x.sessions.restore(carols.id)).to.not.equal(null);
-      expect(x.tokens.calls.map((c) => c.method)).to.deep.equal(['revokeAllFor']);
-      expect(x.tokens.calls[0].args[0]).to.deep.equal(x.alice);
+      expect(await x.tokens.list(x.alice)).to.have.length(0);
       const [e] = x.events.ofType('password.reset');
       expect(e).to.include({ outcome: 'success' });
       expect(e.identity).to.deep.equal(x.alice);
@@ -269,7 +236,7 @@ describe('LocalPasswordResetService', function () {
       const x = await setup({ local: { reset: { revokeTokens: false } } });
       const secret = await requestAndTake(x);
       expect((await x.resets.redeemReset(LOGIN, secret, NEW, later(1))).status).to.equal('reset');
-      expect(x.tokens.calls).to.deep.equal([]);
+      expect(await x.tokens.list(x.alice)).to.have.length(1);
     });
 
     it('a policy violation is rejected and leaves the secret usable', async () => {
@@ -419,7 +386,7 @@ describe('LocalPasswordResetService', function () {
 
       await x.mails.drain();
       expect(x.mailer.mails).to.have.length(1);
-      expect(x.mailer.mails[0]).to.include({ purpose: 'invite', ttlSeconds: 900, url: 'https://app.example.com/password-reset' });
+      expect(x.mailer.mails[0]).to.include({ purpose: 'invite', ttlSeconds: 900, url: RESET_URL });
       const secret = x.mailer.secretFor(dave, 'invite')!;
       expect(await x.resets.redeemReset('dave@example.com', secret, NEW, later(1))).to.deep.equal({ status: 'reset', purpose: 'invite' });
       expect(await x.hasher.verify(await x.passwords.get(dave), NEW)).to.equal(true);

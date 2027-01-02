@@ -7,17 +7,16 @@ import { ScriptedActionHook } from '@spinajs/authn-testing';
 import type { IdentityRef, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { RESET_URL, ctx, setup } from './mail/support.js';
-import { LeakingMailer, RecordingDispatcher, rejection } from './support/fakes.js';
-import type { LocalAppOptions } from './support/local-app.js';
+import { NEW, RESET_URL, ctx, setup } from './support/setup.js';
+import { LeakingMailer, rejection } from './support/fakes.js';
+import type { SetupOptions } from './support/setup.js';
 
 const DAVE = 'dave@example.com';
-const NEW = 'New-Password-2';
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
 
-async function invited(over: LocalAppOptions = {}) {
+async function invited(over: SetupOptions = {}) {
   const hook = new ScriptedActionHook();
-  const x = await setup({ hook, ...over }, RecordingDispatcher);
+  const x = await setup({ hook, ...over });
   const dave: IdentityRef = x.identities.add({ login: DAVE, email: DAVE, name: 'Dave', status: { active: false, invitePending: true } });
   return { ...x, hook, dave };
 }
@@ -54,7 +53,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
     expect(x.mailer.mails).to.have.length(1);
     expect(x.mailer.mails[0]).to.include({ purpose: 'invite', link: link.url, secret: secretOf(link), ttlSeconds: 900 });
     expect(x.mailer.mails[0].to).to.deep.equal({ email: DAVE, name: 'Dave' });
-    expect(x.dispatcher!.requests).to.have.length(0);
+    expect(x.dispatcher.requests).to.have.length(0);
     expect((await x.resets.redeemReset(DAVE, secretOf(link), NEW, ctx())).status).to.equal('reset');
   });
 
@@ -153,7 +152,7 @@ describe('LocalPasswordResetService.inviteLink', function () {
     expect(e).to.deep.include({ outcome: 'success', identity: x.dave, actor: ADMIN, data: { purpose: 'invite', via: 'link', mailed: true } });
     expect(x.hook.calls('authn.password.invite').map((c) => c.phase)).to.deep.equal(['before', 'after']);
 
-    const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls(), x.dispatcher!.requests]);
+    const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls(), x.dispatcher.requests]);
     const secret = secretOf(link);
     for (const s of [secret, sha256(secret), RESET_URL]) {
       expect(seen).to.not.contain(s);

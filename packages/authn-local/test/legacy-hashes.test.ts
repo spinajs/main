@@ -3,17 +3,16 @@ import { expect } from 'chai';
 import { pbkdf2Sync } from 'node:crypto';
 import { RateLimiterRejectedException } from '@spinajs/util';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import type { AuthnContext, Credentials, IdentityRef } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
+import type { AuthnContext, Credentials } from '@spinajs/authn/contracts';
 
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { localApp, startLocal } from './support/local-app.js';
+import { localApp } from './support/local-app.js';
+import { LOGIN, setup as start } from './support/setup.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
-const LOGIN = 'alice@example.com';
 const PASSWORD = 'Correct-Horse-9';
 const WRONG = 'Wrong-Horse-9';
 const CTX: AuthnContext = { now: new Date('2026-10-03T12:00:00Z'), purpose: 'login', ip: '203.0.113.7' };
@@ -204,28 +203,11 @@ describe('legacy password hashes', function () {
   });
 
   describe('login rehash (A03, A30)', () => {
-    class RecordingStore extends MemoryPasswordCredentialStore {
-      public readonly sets: { hash: string; expected: string | null | undefined }[] = [];
-      public concurrent: string | null = null;
-      public async set(id: IdentityRef, hash: string, expected?: string | null): Promise<boolean> {
-        this.sets.push({ hash, expected });
-        if (this.concurrent !== null) {
-          await super.set(id, this.concurrent);
-        }
-        return super.set(id, hash, expected);
-      }
-    }
-
     async function setup(local: Record<string, unknown>, stored: string) {
-      const identities = new FakeIdentityStore();
-      const passwords = new RecordingStore();
-      const { app, hasher: h } = await startLocal({ identities, passwords, local });
-      const strategy = await app.resolve(LocalPasswordStrategy);
-      const alice = identities.add({ login: LOGIN, email: LOGIN });
-      await passwords.set(alice, stored);
-      passwords.sets.length = 0;
-      passwords.writes.length = 0;
-      return { strategy, passwords, hasher: h, alice };
+      const x = await start({ local });
+      await x.passwords.set(x.alice, stored);
+      x.passwords.forget();
+      return { ...x, strategy: await x.app.resolve(LocalPasswordStrategy) };
     }
 
     for (const [kind, fixture] of [
@@ -273,7 +255,7 @@ describe('legacy password hashes', function () {
     it('a value stored meanwhile is not overwritten by the rehash (A30)', async () => {
       const { strategy, passwords, hasher: h, alice } = await setup({ legacyHashes: ['bcrypt'] }, BCRYPT);
       const newer = await h.hash('Newer-Horse-9');
-      passwords.concurrent = newer;
+      passwords.interleave = async () => void (await passwords.set(alice, newer));
 
       expect((await strategy.verify(pw(LOGIN, PASSWORD), CTX)).ok).to.equal(true);
       expect(await passwords.get(alice)).to.equal(newer);

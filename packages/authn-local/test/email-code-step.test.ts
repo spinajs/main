@@ -5,14 +5,15 @@ import { FakeClock, MemoryMfaEnrolmentMarks, RecordingThrottle } from '@spinajs/
 import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
-import { LOGIN, ctx, setup } from './mail/support.js';
-import { RecordingDispatcher, rejection } from './support/fakes.js';
+import { LOGIN, ctx, setup } from './support/setup.js';
+import type { SetupOptions } from './support/setup.js';
+import { rejection } from './support/fakes.js';
 
 const SIX_DIGITS = /^\d{6}$/;
 
-async function stepSetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
+async function stepSetup(over: SetupOptions = {}, backoff = false) {
   const marks = new MemoryMfaEnrolmentMarks();
-  const x = await setup({ marks, ...(backoff ? over : { throttle: new RecordingThrottle(), ...over }) }, RecordingDispatcher);
+  const x = await setup({ marks, ...(backoff ? over : { throttle: new RecordingThrottle(), ...over }) });
   x.identities.setStatus(x.alice, { addressVerified: true });
   const step = await x.app.resolve(EmailCodeMfaStep);
   return { ...x, marks, step };
@@ -57,8 +58,8 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
       await x.mails.drain();
 
-      expect(x.dispatcher!.requests).to.have.length(1);
-      const [request] = x.dispatcher!.requests;
+      expect(x.dispatcher.requests).to.have.length(1);
+      const [request] = x.dispatcher.requests;
       expect(request).to.include({ purpose: 'code', ttlSeconds: 600 });
       expect(request.identity).to.deep.equal(x.alice);
       expect(Object.keys(request).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
@@ -82,7 +83,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       const x = await stepSetup({ local: { emailCode: { ttlSeconds: 120 } } });
       await enrol(x);
       await challenged(x);
-      expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(120);
+      expect(x.dispatcher.requests[0].ttlSeconds).to.equal(120);
       const row = x.secrets.rows().find((r) => r.purpose === 'email-code')!;
       expect(row.expiresAt.getTime() - row.createdAt.getTime()).to.equal(120_000);
     });
@@ -91,7 +92,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       const x = await stepSetup();
       await x.step.challenge(x.alice, ctx());
       await x.mails.drain();
-      expect(x.dispatcher!.requests).to.have.length(0);
+      expect(x.dispatcher.requests).to.have.length(0);
       expect(x.mailer.mails).to.have.length(0);
     });
 
@@ -110,7 +111,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       const now = new Date();
       for (let i = 1; i <= 7; i++) await x.step.challenge(x.alice, ctx({ now, ip: `203.0.113.${i}` }));
       await x.mails.drain();
-      expect(x.dispatcher!.requests).to.have.length(3);
+      expect(x.dispatcher.requests).to.have.length(3);
       expect(x.events.all().some((e) => e.type === 'throttle.block' && e.data?.flow === 'code')).to.equal(true);
     });
 
@@ -125,7 +126,7 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
         await x.step.challenge(user, ctx({ now }));
       }
       await x.mails.drain();
-      expect(x.dispatcher!.requests).to.have.length(40);
+      expect(x.dispatcher.requests).to.have.length(40);
     });
 
     it('audits code.request without the code', async () => {

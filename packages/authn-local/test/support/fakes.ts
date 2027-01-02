@@ -1,6 +1,6 @@
 import { IdentityAddressChange, IdentityAddressVerifier } from '@spinajs/authn/contracts';
-import type { IdentityRef, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemoryPasswordCredentialStore, MemorySecretStore } from '@spinajs/authn-testing';
+import type { AuthnContext, IdentityRef, PrincipalRef, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemoryPasswordCredentialStore, MemorySecretStore, MemoryTokenService } from '@spinajs/authn-testing';
 
 import { PasswordAgeSource } from '../../src/expiration.js';
 import { Argon2PasswordHasher } from '../../src/hasher.js';
@@ -65,6 +65,15 @@ export class CountingSecretStore extends MemorySecretStore {
   public async redeem(identity: IdentityRef, purpose: string, raw: string): Promise<boolean> {
     this.redeems.push({ identity, purpose });
     return super.redeem(identity, purpose, raw);
+  }
+}
+
+/** Records who revoked the tokens of whom. */
+export class RecordingTokenService extends MemoryTokenService {
+  public readonly revocations: { owner: IdentityRef; actor?: PrincipalRef }[] = [];
+  public async revokeAllFor(owner: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
+    this.revocations.push({ owner, actor: opts?.actor });
+    return super.revokeAllFor(owner, ctx);
   }
 }
 

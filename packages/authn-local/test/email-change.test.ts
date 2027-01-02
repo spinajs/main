@@ -1,28 +1,28 @@
 import 'mocha';
 import { expect } from 'chai';
+import { randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { LOGIN, ctx, setup } from './mail/support.js';
-import { PendingAddress, RecordingDispatcher, RecordingVerifier } from './support/fakes.js';
-import type { LocalAppOptions } from './support/local-app.js';
+import { LOGIN, ctx, setup } from './support/setup.js';
+import { PendingAddress, RecordingVerifier } from './support/fakes.js';
+import type { SetupOptions } from './support/setup.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
 const NEW = 'new@example.com';
 const OTHER = 'other@example.com';
 
-async function changing(address: string | null = NEW, over: LocalAppOptions = {}) {
+async function changing(address: string | null = NEW, over: SetupOptions = {}) {
   const change = new PendingAddress(address);
   const verifier = new RecordingVerifier();
-  const x = await setup({ addressChange: change, verifier, local: { verify: { url: VERIFY_URL } }, ...over }, RecordingDispatcher);
+  const x = await setup({ addressChange: change, verifier, local: { verify: { url: VERIFY_URL } }, ...over });
   return { ...x, change, verifier };
 }
 
 type Parts = Awaited<ReturnType<typeof changing>>;
 
-let ip = 1;
 /** A client of its own: the redeems and requests of one test do not throttle each other by ip. */
-const from = () => ctx({ ip: `203.0.113.${ip++ % 250}` });
+const from = () => ctx({ ip: randomUUID() });
 
 const changeMails = (x: Parts) => x.mailer.mails.filter((m) => m.purpose === 'email-change');
 
@@ -50,8 +50,8 @@ describe('LocalAddressVerificationService email change', function () {
       const x = await changing();
       await mailed(x);
 
-      expect(x.dispatcher!.requests).to.have.length(1);
-      const [request] = x.dispatcher!.requests;
+      expect(x.dispatcher.requests).to.have.length(1);
+      const [request] = x.dispatcher.requests;
       expect(request).to.include({ purpose: 'email-change', ttlSeconds: 86400 });
       expect(Object.keys(request).sort()).to.deep.equal(['identity', 'purpose', 'requestedAt', 'ttlSeconds']);
       expect(JSON.stringify(request)).to.not.contain(NEW);
@@ -82,7 +82,7 @@ describe('LocalAddressVerificationService email change', function () {
         [banned, 'status'],
       ] as const) {
         await x.mails.drain();
-        expect(x.dispatcher!.requests, reason).to.have.length(0);
+        expect(x.dispatcher.requests, reason).to.have.length(0);
         expect(audited(x, 'address.verify.request').map((e) => [e.outcome, e.reason])).to.deep.equal([['failure', reason]]);
       }
     });

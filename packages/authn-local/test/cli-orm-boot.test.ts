@@ -15,7 +15,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, MemoryTokenService, RecordingEventListener } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
@@ -26,7 +26,6 @@ import { LocalPasswordService } from '../src/service.js';
 import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
 import { SetUserPassword } from '../src/cli/SetUserPassword.js';
-import { RecordingTokenService } from './recording-token-service.js';
 import { RecordingBackoffThrottle, RecordingMailer } from './support/fakes.js';
 
 chai.use(chaiAsPromised);
@@ -115,7 +114,7 @@ describe('authn-local cli commands boot the Orm', function () {
     [DbBackedIdentityStore, IdentityStore],
     [MemoryPasswordCredentialStore, PasswordCredentialStore],
     [MemorySessionIssuer, SessionIssuer],
-    [RecordingTokenService, TokenService],
+    [MemoryTokenService, TokenService],
     [RecordingEventListener, AuthnEventListener],
     [RecordingBackoffThrottle, AuthnThrottle],
     [MemorySecretStore, SecretStore],

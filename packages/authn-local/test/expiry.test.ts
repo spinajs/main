@@ -1,58 +1,30 @@
 import 'mocha';
 import { expect } from 'chai';
 import { PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnFacts, IdentityRef, PasswordExpiry } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import type { AuthnContext, IdentityRef, PasswordExpiry } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 import { sha256 } from '@spinajs/util/crypto';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
 import { PasswordExpirationJob } from '../src/expiration.js';
-import { RecordingTokenService } from './recording-token-service.js';
-import { LeakingMailer, MapAgeSource, RecordingBackoffThrottle, RecordingMailer } from './support/fakes.js';
+import { LeakingMailer, MapAgeSource } from './support/fakes.js';
 import { startLocal } from './support/local-app.js';
-import type { LocalAppOptions } from './support/local-app.js';
+import { LOGIN, NEW, NOW, OLD, RESET_URL, facts, ctx as request, setup as start } from './support/setup.js';
+import type { SetupOptions } from './support/setup.js';
 
-const OLD = 'Old-Password-1';
-const NEW = 'New-Password-2';
-const LOGIN = 'alice@example.com';
-const NOW = new Date('2026-10-03T12:00:00Z');
 const DAY = 86_400_000;
 const ADMIN: IdentityRef = { type: 'user', id: 'admin-1' };
-const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'request', ip: '198.51.100.4', userAgent: 'mocha', ...over });
+const ctx = (over: Partial<AuthnContext> = {}) => request({ now: NOW, ...over });
 const later = (seconds: number) => ctx({ now: new Date(NOW.getTime() + seconds * 1000) });
-const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
 
-async function setup({ local, ...over }: LocalAppOptions = {}) {
-  const identities = new FakeIdentityStore();
-  const passwords = new MemoryPasswordCredentialStore();
-  const sessions = (over.sessions as MemorySessionIssuer | undefined) ?? new MemorySessionIssuer();
-  const events = new RecordingEventListener();
-  const tokens = new RecordingTokenService();
-  const secrets = new MemorySecretStore();
-  const mailer = new RecordingMailer();
+async function setup({ local, ...over }: SetupOptions = {}) {
   const ages = new MapAgeSource();
-  const started = await startLocal({
-    identities,
-    passwords,
-    sessions,
-    throttle: new RecordingBackoffThrottle(),
-    tokens,
-    secrets,
-    mailer,
-    events,
-    ages,
-    local: { reset: { url: 'https://app.example.com/password-reset' }, expiration: { enabled: true }, ...local },
-    ...over,
-  });
-  const strategy = await started.app.resolve(LocalPasswordStrategy);
-  const job = await started.app.resolve(PasswordExpirationJob);
-
-  const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
-  await passwords.set(alice, await started.hasher.hash(OLD));
-  const login = async (password: string) => strategy.verify({ kind: 'password', login: LOGIN, password }, ctx({ purpose: 'login' }));
-  return { ...started, identities, passwords, sessions, events, tokens, secrets, mailer, aged: ages.setAt, job, strategy, alice, login };
+  const x = await start({ password: OLD, ages, local: { expiration: { enabled: true }, ...local }, ...over });
+  const strategy = await x.app.resolve(LocalPasswordStrategy);
+  const login = (password: string) => strategy.verify({ kind: 'password', login: LOGIN, password }, ctx({ purpose: 'login' }));
+  return { ...x, aged: ages.setAt, job: await x.app.resolve(PasswordExpirationJob), login };
 }
 
 describe('LocalPasswordService expire (D15, A30)', function () {
@@ -72,9 +44,8 @@ describe('LocalPasswordService expire (D15, A30)', function () {
     expect(await x.sessions.restore(own.id)).to.equal(null);
     expect(await x.sessions.restore(impersonating.id)).to.equal(null);
     expect(await x.sessions.restore(carols.id)).to.not.equal(null);
-    expect(x.tokens.calls.map((c) => c.method)).to.deep.equal(['revokeAllFor']);
-    expect(x.tokens.calls[0].args[0]).to.deep.equal(x.alice);
-    expect(x.tokens.calls[0].args[2]).to.deep.equal({ actor: ADMIN });
+    expect(await x.tokens.list(x.alice)).to.have.length(0);
+    expect(x.tokens.revocations).to.deep.equal([{ owner: x.alice, actor: ADMIN }]);
 
     const [e] = x.events.ofType('password.change');
     expect(e).to.include({ outcome: 'success' });
@@ -87,7 +58,7 @@ describe('LocalPasswordService expire (D15, A30)', function () {
     const x = await setup({ local: { reset: { revokeTokens: false } } });
     await x.service.expire(x.alice, { cause: 'admin', actor: ADMIN }, ctx());
     expect(await x.passwords.get(x.alice)).to.equal(EXPIRED_PASSWORD_MARKER);
-    expect(x.tokens.calls).to.deep.equal([]);
+    expect(await x.tokens.list(x.alice)).to.have.length(1);
   });
 
   it('admin expiry without sendReset mails nothing and issues no secret', async () => {
@@ -108,7 +79,7 @@ describe('LocalPasswordService expire (D15, A30)', function () {
     await x.service.expire(x.alice, { cause: 'admin', actor: ADMIN, sendReset: true }, ctx());
     await x.mails.drain();
     expect(x.mailer.mails).to.have.length(1);
-    expect(x.mailer.mails[0]).to.include({ purpose: 'reset', ttlSeconds: 3600, url: 'https://app.example.com/password-reset' });
+    expect(x.mailer.mails[0]).to.include({ purpose: 'reset', ttlSeconds: 3600, url: RESET_URL });
     expect(x.mailer.mails[0].identity).to.deep.equal(x.alice);
   });
 
@@ -123,7 +94,7 @@ describe('LocalPasswordService expire (D15, A30)', function () {
     expect(await x.passwords.get(x.alice)).to.equal(EXPIRED_PASSWORD_MARKER);
     expect(await x.sessions.restore(own.id)).to.equal(null);
     expect(await x.sessions.restore(impersonating.id)).to.equal(null);
-    expect(x.tokens.calls).to.deep.equal([]);
+    expect(await x.tokens.list(x.alice)).to.have.length(1);
     await x.mails.drain();
     expect(x.mailer.mails.map((m) => m.purpose)).to.deep.equal(['reset']);
     const [e] = x.events.ofType('password.change');

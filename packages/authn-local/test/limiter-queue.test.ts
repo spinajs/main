@@ -1,6 +1,5 @@
 import 'mocha';
 import { expect } from 'chai';
-import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 import type { AuthnContext, Credentials } from '@spinajs/authn/contracts';
 import { RateLimiterRejectedException } from '@spinajs/util';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
@@ -9,10 +8,10 @@ import { Argon2PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
 import { rejection } from './support/fakes.js';
-import { localApp, startLocal } from './support/local-app.js';
+import { localApp } from './support/local-app.js';
+import { LOGIN, setup as start } from './support/setup.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
-const LOGIN = 'alice@example.com';
 const PASSWORD = 'Correct-Horse-9';
 const CTX: AuthnContext = { now: new Date('2026-10-03T12:00:00Z'), purpose: 'login', ip: '203.0.113.7' };
 const pw = (login: string, password: string): Credentials => ({ kind: 'password', login, password });
@@ -95,13 +94,8 @@ describe('LocalPasswordStrategy with a saturated hasher', function () {
   afterEach(disposeTestApps);
 
   async function setup() {
-    const identities = new FakeIdentityStore();
-    const passwords = new MemoryPasswordCredentialStore();
-    const { app, hasher } = await startLocal({ identities, passwords, local: { hasher: { maxConcurrent: 1, maxQueue: 0 } } });
-    const strategy = await app.resolve(LocalPasswordStrategy);
-    const alice = identities.add({ login: LOGIN, email: LOGIN });
-    await passwords.set(alice, await hasher.hash(PASSWORD));
-    return { identities, passwords, hasher, strategy };
+    const x = await start({ password: PASSWORD, local: { hasher: { maxConcurrent: 1, maxQueue: 0 } } });
+    return { ...x, strategy: await x.app.resolve(LocalPasswordStrategy) };
   }
 
   it('answers throttled with retryAfterSeconds 1 for a known and an unknown login', async () => {
