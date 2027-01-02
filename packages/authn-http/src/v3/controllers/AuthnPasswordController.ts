@@ -1,5 +1,6 @@
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, Middleware, MountWhen, NoStore, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
+import { errorClassOf } from '@spinajs/exceptions';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -70,7 +71,7 @@ export class AuthnPasswordController extends BaseController {
       if (result.status === 'throttled') return resetRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
-      this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A password reset request failed: ${errorName}');
+      this._log.warn({ errorName: errorClassOf(err) }, 'A password reset request failed: ${errorName}');
     }
     return new Ok({ Ok: true });
   }

@@ -2,6 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Middleware, NoStore, Ok, Policy, Post } from '@spinajs/http';
+import { errorClassOf } from '@spinajs/exceptions';
 import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -117,7 +118,7 @@ export class AuthnMfaController extends BaseController {
         await step.challenge(session.identity, ctx);
       } catch (err) {
         // The name only: an error can carry the address or the code.
-        this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'An MFA challenge failed: ${errorName}');
+        this._log.warn({ errorName: errorClassOf(err) }, 'An MFA challenge failed: ${errorName}');
       }
     }
     return accepted();

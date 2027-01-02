@@ -1,5 +1,6 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Middleware, MountWhen, NoStore, Post, Public } from '@spinajs/http';
+import { errorClassOf } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
@@ -65,7 +66,7 @@ export class AuthnCodeLoginController extends BaseController {
       // The answer of any other login: only the audit tells.
       if (refusal) return this.refused(ctx, refusal.reason);
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
-      this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A login code request failed: ${errorName}');
+      this._log.warn({ errorName: errorClassOf(err) }, 'A login code request failed: ${errorName}');
     }
     return accepted();
   }
@@ -74,7 +75,7 @@ export class AuthnCodeLoginController extends BaseController {
     try {
       await (await this.Audit).publishIn(ctx, { type: 'code.request', outcome: 'failure', reason, data: { via: 'login' } });
     } catch (err) {
-      this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A refused login code request could not be audited: ${errorName}');
+      this._log.warn({ errorName: errorClassOf(err) }, 'A refused login code request could not be audited: ${errorName}');
     }
     return accepted();
   }
