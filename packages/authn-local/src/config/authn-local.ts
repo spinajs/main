@@ -1,12 +1,5 @@
-import { isDevOrTestEnv } from '@spinajs/configuration';
+import { chooseEnvironment, isDevOrTestEnv } from '@spinajs/configuration';
 import { packageLibDirs } from '@spinajs/util';
-
-// D3: the env as the configuration resolves it, so an app that names no env counts as development, as for `*.dev.js` files.
-// Evaluated once, when the configuration first loads this file.
-function appEnv(): string {
-  const flag = process.argv.indexOf('--env');
-  return (flag >= 0 ? process.argv[flag + 1] : undefined) ?? process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development';
-}
 
 const authnLocal = {
   system: {
@@ -21,9 +14,9 @@ const authnLocal = {
       policy: {
         /**
          * Name of a registered `PasswordBlocklist` service; null: none. Outside development and test the Have I Been Pwned
-         * range check (fails open after `hibp.timeoutMs`).
+         * range check (fails open after `hibp.timeoutMs`). An app that names no env counts as development.
          */
-        blocklist: (isDevOrTestEnv(appEnv()) ? null : 'HibpPasswordBlocklist') as string | null,
+        blocklist: (isDevOrTestEnv(chooseEnvironment().name) ? null : 'HibpPasswordBlocklist') as string | null,
       },
     },
   },
