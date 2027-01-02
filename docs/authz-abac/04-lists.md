@@ -20,7 +20,7 @@ The message reads: `abac policy "<id>" (source: <store>) <why>, so <permission> 
 ### On a list
 
 1. The engine calls `AbacModel.listPlan(req, ctx)` for each list plan, after any pending reload; inside a transaction it reads them itself.
-2. For each candidate policy that `targets()` the principal and actor, a policy without `when` holds; one with `when` is compiled and must come out `TRUE` (holds) or `FALSE` (skipped). Anything else throws.
+2. For each candidate policy that `targets()` the principal and actor, a policy without `when` holds; one with `when` is compiled and comes out `TRUE` (holds) or `FALSE` (skipped). A condition that cannot be decided, for example over an attribute the principal does not have, skips a permit and holds for a deny.
 3. The plan:
    - a deny holds: `{ kind: 'deny-all', reason }`, the reason with the lowest `(priority, sortKey)`;
    - else a permit holds: `{ kind: 'all' }`, with `validUntil` at the earliest `expiresAt` of the policies that held;
