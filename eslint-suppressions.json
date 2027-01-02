@@ -689,11 +689,6 @@
       "count": 2
     }
   },
-  "packages/authn/test/audit/authn-audit.test.ts": {
-    "promise/param-names": {
-      "count": 4
-    }
-  },
   "packages/authn/test/audit/test-log.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 2

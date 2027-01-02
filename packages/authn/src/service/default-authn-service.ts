@@ -4,6 +4,7 @@ import { AutoinjectNamedService, Config, Configuration } from '@spinajs/configur
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Log, Logger, Perf } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
+import type { RunRefusal } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
 import { asciiLower, isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
@@ -42,7 +43,7 @@ import { AUTHN_ENV_FALLBACK_WARNING, authnEnvFellBack } from './boot/env.js';
 import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
 import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
-import { hookCopy, hookRefusalOf, hookView } from '../hooks.js';
+import { hookFailure, hookRefusalOf } from '../hooks.js';
 import { ACTIVE_ROLE_KEY } from '../impersonation/active-role.js';
 
 type Success = Extract<AuthenticationResult, { status: 'success' }>;
@@ -250,17 +251,14 @@ export class DefaultAuthnService extends AuthnService {
 
   /** `authn.login`; a token or key used on every request runs no action hook (`ctx.purpose: 'request'`). */
   private async login(c: Credentials, ctx: AuthnContext, labels: { strategy: string }): Promise<AuthenticationResult> {
-    // Without a hook the action runs as is: no copies for hooks, no runner.
-    if (ctx.purpose === 'request' || !this.Hooks.has('authn.login')) return this.authenticateTimed(c, ctx, labels);
-    try {
-      // Hooks get copies: the action reads the caller's ctx, and the credentials only as a hook may have replaced them.
-      return await this.Hooks.run('authn.login', { credentials: hookCopy(c), ctx: hookView(ctx) }, (i) => this.authenticateTimed(i.credentials, ctx, labels), { mutable: ['credentials'] });
-    } catch (err) {
-      const refused = hookRefusalOf(err, 'authn.login');
-      if (!refused) throw err;
-      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', ...refused });
-      return fail('invalid_credentials');
-    }
+    if (ctx.purpose === 'request') return this.authenticateTimed(c, ctx, labels);
+    return this.Hooks.run('authn.login', { credentials: c, ctx }, (i) => this.authenticateTimed(i.credentials, ctx, labels), {
+      mutable: ['credentials'],
+      onRefused: async (refusal) => {
+        await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', ...hookFailure(refusal) });
+        return fail('invalid_credentials');
+      },
+    });
   }
 
   private async authenticateTimed(c: Credentials, ctx: AuthnContext, labels: { strategy: string }): Promise<AuthenticationResult> {
@@ -328,12 +326,7 @@ export class DefaultAuthnService extends AuthnService {
       return { status: 'failure', reason: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
     if (await this.malformedMfa(step, response, ctx, about)) return fail('invalid_credentials');
-    if (!this.Hooks.has('authn.mfa.verify')) return this.elevatePending(stored, pending.id, step, response, keys, about, ctx);
-    try {
-      return await this.Hooks.run('authn.mfa.verify', { pending: hookView(pending), step, response, ctx: hookView(ctx) }, () => this.elevatePending(stored, pending.id, step, response, keys, about, ctx), { mutable: [] });
-    } catch (err) {
-      return this.hookStopped(err, 'authn.mfa.verify', ctx, about);
-    }
+    return this.Hooks.run('authn.mfa.verify', { pending, step, response, ctx }, () => this.elevatePending(stored, pending.id, step, response, keys, about, ctx), { mutable: [], onRefused: (refusal) => this.mfaRefused(refusal, ctx, about) });
   }
 
   /** completeMfa past its throttle: the code, the status read again, the elevation. */
@@ -409,15 +402,13 @@ export class DefaultAuthnService extends AuthnService {
       await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });
       return false;
     }
-    if (!this.Hooks.has('authn.reauth')) return this.reverify(candidates, c, id, keys, about, ctx);
-    try {
-      return await this.Hooks.run('authn.reauth', { session: hookView(session), credentials: hookView(c), ctx: hookView(ctx) }, () => this.reverify(candidates, c, id, keys, about, ctx), { mutable: [] });
-    } catch (err) {
-      const stopped = hookRefusalOf(err, 'authn.reauth');
-      if (!stopped) throw err;
-      await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', ...stopped, ...about });
-      return false;
-    }
+    return this.Hooks.run('authn.reauth', { session, credentials: c, ctx }, () => this.reverify(candidates, c, id, keys, about, ctx), {
+      mutable: [],
+      onRefused: async (refusal) => {
+        await this.Auditor.publishIn(ctx, { type: 'reauth', outcome: 'failure', ...hookFailure(refusal), ...about });
+        return false;
+      },
+    });
   }
 
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */
@@ -463,12 +454,7 @@ export class DefaultAuthnService extends AuthnService {
       return { status: 'failure', reason: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
     if (await this.malformedMfa(step, response, ctx, about)) return fail('invalid_credentials');
-    if (!this.Hooks.has('authn.session.stepUp')) return this.reissueStepped(stored, step, response, keys, about, ctx);
-    try {
-      return await this.Hooks.run('authn.session.stepUp', { session: hookView(session), step, response, ctx: hookView(ctx) }, () => this.reissueStepped(stored, step, response, keys, about, ctx), { mutable: [] });
-    } catch (err) {
-      return this.hookStopped(err, 'authn.session.stepUp', ctx, about);
-    }
+    return this.Hooks.run('authn.session.stepUp', { session, step, response, ctx }, () => this.reissueStepped(stored, step, response, keys, about, ctx), { mutable: [], onRefused: (refusal) => this.mfaRefused(refusal, ctx, about) });
   }
 
   /** stepUp past its throttle: the code, the status read again, the reissue. */
@@ -560,17 +546,17 @@ export class DefaultAuthnService extends AuthnService {
     // A token or key is no login: only a login method is held to authn.login.requireVerifiedAddress.
     const refused = await statusRefusal(this.Identities, r.delegation?.onBehalfOf ?? id, { requireVerifiedAddress: s.interactive && this.RequireVerifiedAddress });
     if (refused) return this.refuse(ctx, s, refused, refused === 'unverified_address' ? 'unverified_address' : 'invalid_credentials', { identity: id });
-    if (!s.interactive || !this.Hooks.has('authn.login.identified')) return this.admit(s, r, id, found, keys, ctx, clean, r.attributes);
+    if (!s.interactive) return this.admit(s, r, id, found, keys, ctx, clean, r.attributes);
     const identity = id;
     // Before the link by verified email, so a login a hook refuses leaves neither a session nor a new email link.
-    const input = { identity: hookView(identity), strategy: s.name, method: r.method, ...(r.external ? { external: hookView(r.external) } : {}), attributes: hookCopy(r.attributes ?? {}), ctx: hookView(ctx) };
-    try {
-      return await this.Hooks.run('authn.login.identified', input, (i) => this.admitIdentified(s, r, identity, found, keys, ctx, clean, i.attributes), { mutable: ['attributes'] });
-    } catch (err) {
-      const stopped = hookRefusalOf(err, 'authn.login.identified');
-      if (!stopped) throw err;
-      return this.refuse(ctx, s, stopped.reason, 'invalid_credentials', { identity, ...(stopped.data ? { data: stopped.data } : {}) });
-    }
+    const input = { identity, strategy: s.name, method: r.method, ...(r.external ? { external: r.external } : {}), attributes: r.attributes ?? {}, ctx };
+    return this.Hooks.run('authn.login.identified', input, (i) => this.admitIdentified(s, r, identity, found, keys, ctx, clean, i.attributes), {
+      mutable: ['attributes'],
+      onRefused: (refusal) => {
+        const { reason, ...why } = hookFailure(refusal);
+        return this.refuse(ctx, s, reason, 'invalid_credentials', { identity, ...why });
+      },
+    });
   }
 
   /** The attributes a hook replaced must still be a plain object; a strategy's own were checked with its outcome. */
@@ -624,17 +610,19 @@ export class DefaultAuthnService extends AuthnService {
    * answers the failure of a wrong password, audited as `login`; any other error ends it and is rethrown.
    */
   private async startSession(kind: 'login' | 'mfa', result: Success, ctx: AuthnContext, about: MfaAbout): Promise<Failure | null> {
+    // Asked first, as the principal is read from the stores for the hooks only.
     if (!this.Hooks.has('authn.session.start')) return null;
     const session = result.session!;
     try {
       const principal = await this.principalOf(result);
-      await this.Hooks.run('authn.session.start', { kind, session: hookView(session), principal: hookView(principal), ctx: hookView(ctx) }, (i) => this.storeStartCeiling(session, i.ceiling), { mutable: ['ceiling'] });
+      await this.Hooks.run('authn.session.start', { kind, session, principal, ctx }, (i) => this.storeStartCeiling(session, i.ceiling), { mutable: ['ceiling'] });
       return null;
     } catch (err) {
       await this.Sessions.revoke(session);
       const stopped = err instanceof UnheldCeiling ? { reason: 'hook_error', data: { failure: 'ceiling' } } : hookRefusalOf(err, 'authn.session.start');
       if (!stopped) throw err;
-      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', ...stopped, ...about });
+      const { reason, data } = stopped;
+      await this.Auditor.publishIn(ctx, { type: 'login', outcome: 'failure', reason, ...(data ? { data } : {}), ...about });
       return fail('invalid_credentials');
     }
   }
@@ -653,11 +641,9 @@ export class DefaultAuthnService extends AuthnService {
     return true;
   }
 
-  /** A refused or failed MFA hook answers as a wrong code does; any other error is the caller's. */
-  private async hookStopped(err: unknown, action: 'authn.mfa.verify' | 'authn.session.stepUp', ctx: AuthnContext, about: MfaAbout): Promise<Failure> {
-    const stopped = hookRefusalOf(err, action);
-    if (!stopped) throw err;
-    await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', ...stopped, ...about });
+  /** A refused or failed MFA hook answers as a wrong code does. */
+  private async mfaRefused(refusal: RunRefusal, ctx: AuthnContext, about: MfaAbout): Promise<Failure> {
+    await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', ...hookFailure(refusal), ...about });
     return fail('invalid_credentials');
   }
 

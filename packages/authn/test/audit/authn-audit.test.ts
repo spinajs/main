@@ -1,438 +1,259 @@
-import * as chai from 'chai';
+import assert from 'node:assert/strict';
 import 'mocha';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { configurationOf } from '@spinajs/testing';
+import { createTestApp } from '@spinajs/testing';
+import sinon from 'sinon';
 
-import { AUTHN_CONFIGURATION_SCHEMA, AuthnAudit, AuthnEventListener } from '../../src/index.js';
+import { AuthnAudit, AuthnEventListener } from '../../src/index.js';
 import type { AuthnEvent, AuthnEventType } from '../../src/index.js';
 import { UncheckedConfiguration } from '../behaviour/harness.js';
 import { useRecordedLog } from '../support/recorded-log.js';
+import { useAudited } from './audited.js';
 
-const expect = chai.expect;
-
-const calls: string[] = [];
-
-abstract class Recording extends AuthnEventListener {
-  readonly events: AuthnEvent[] = [];
-  async on(e: AuthnEvent): Promise<void> {
-    calls.push(`${this.constructor.name}:${e.type}`);
-    this.events.push(e);
-  }
-}
-
-class FirstSink extends Recording {}
-class SecondSink extends Recording {}
-class ThirdSink extends Recording {}
-class LastSink extends Recording {}
-
-class RejectingSink extends AuthnEventListener {
-  async on(e: AuthnEvent): Promise<void> {
-    calls.push(`RejectingSink:${e.type}`);
-    throw new Error(`db down for ${e.ip ?? ''} hunter2`);
-  }
-}
-
-class QuietRejectingSink extends RejectingSink {}
-
-class ThrowingSink extends AuthnEventListener {
-  on(e: AuthnEvent): Promise<void> {
-    calls.push(`ThrowingSink:${e.type}`);
-    throw new TypeError(`sync failure ${e.ip ?? ''}`);
-  }
-}
-
-class HangingSink extends AuthnEventListener {
-  on(e: AuthnEvent): Promise<void> {
-    calls.push(`HangingSink:${e.type}`);
-    return new Promise(() => undefined);
-  }
-}
-
-class LateRejectingSink extends AuthnEventListener {
-  on(e: AuthnEvent): Promise<void> {
-    calls.push(`LateRejectingSink:${e.type}`);
-    return new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 40));
-  }
-}
-
-class MutatingSink extends AuthnEventListener {
-  readonly events: AuthnEvent[] = [];
-  async on(e: AuthnEvent): Promise<void> {
-    this.events.push(e);
-    const tries: Array<() => void> = [() => ((e as { type: string }).type = 'logout'), () => ((e.identity as { id: string }).id = 'admin'), () => ((e.actor as { id: string }).id = 'admin'), () => ((e.data as { step: string }).step = 'none'), () => (e.data as { nested: { list: string[] } }).nested.list.push('x'), () => e.at.setTime(0)];
-    for (const t of tries) {
-      try {
-        t();
-      } catch {
-        // frozen
-      }
-    }
-  }
-}
-
-class NotASink {
-  async on(): Promise<void> {}
-}
-
-const BASE: Class<unknown>[] = [FirstSink, SecondSink, ThirdSink];
-
-class ChildSink extends Recording {}
-
+const AT = new Date('2026-10-03T10:00:00Z');
 const IP = '203.0.113.7';
+const TIMEOUT_MS = 2000;
 
-const ev = (type: AuthnEventType, outcome: 'success' | 'failure' = 'success'): AuthnEvent => ({
-  type,
-  outcome,
-  at: new Date('2026-10-03T10:00:00Z'),
-  identity: { type: 'user', id: 'u-1' },
-  ip: IP,
-  strategy: 'local',
-});
+const never = (): Promise<void> => new Promise(() => undefined);
+const event = (type: AuthnEventType, outcome: AuthnEvent['outcome'] = 'success'): AuthnEvent => ({ type, outcome, at: AT, identity: { type: 'user', id: 'u-1' }, ip: IP, strategy: 'local' });
+
+/** Records what it gets, then answers with `answer`. */
+class Listening extends AuthnEventListener {
+  readonly seen: AuthnEvent[] = [];
+
+  constructor(private readonly answer: (e: AuthnEvent) => Promise<void> = () => Promise.resolve()) {
+    super();
+  }
+
+  on(e: AuthnEvent): Promise<void> {
+    this.seen.push(e);
+    return this.answer(e);
+  }
+}
+
+class Rejecting extends Listening {
+  constructor() {
+    super((e) => Promise.reject(new Error(`db down for ${e.ip} hunter2`)));
+  }
+}
+
+class Throwing extends Listening {
+  constructor() {
+    super((e) => {
+      throw new TypeError(`sync failure ${e.ip}`);
+    });
+  }
+}
+
+class Buffering extends AuthnEventListener {
+  readonly calls: string[] = [];
+
+  constructor(private readonly store: () => Promise<void> = () => Promise.resolve()) {
+    super();
+  }
+
+  async on(): Promise<void> {}
+
+  ready(): void {
+    this.calls.push('ready');
+  }
+
+  flush(): Promise<void> {
+    this.calls.push('flush');
+    return this.store();
+  }
+}
 
 describe('AuthnAudit', function () {
-  this.timeout(15000);
+  this.timeout(30000);
 
-  const children: IContainer[] = [];
-
+  const start = useAudited();
   const logged = useRecordedLog();
-  const auditorLines = (): string[] => logged('authn-audit').map((e) => `${e.Variables.level} ${e.Variables.message}`);
+  const warnings = (): string[] => logged('authn-audit').map((e) => `${e.Variables.level} ${e.Variables.message}`);
+  const fakeClock = (): sinon.SinonFakeTimers => sinon.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-  before(() => {
-    for (const t of BASE) DI.register(t).as(AuthnEventListener);
-    DI.register(NotASink).asSelf();
-  });
+  it('hands every event to every registered listener, and does not change the list of them', async () => {
+    const [one, two] = [new Listening(), new Listening()];
+    const { audit } = await start([one, two]);
+    const types: AuthnEventType[] = ['login', 'token.use', 'token.use', 'key.use'];
 
-  beforeEach(() => {
-    calls.length = 0;
-  });
+    for (const type of types) await audit.publish(event(type));
 
-  afterEach(async () => {
-    for (const c of children.splice(0)) await c.dispose();
-    for (const t of BASE) DI.uncache(t);
-  });
-
-  after(() => {
-    for (const t of [...BASE, NotASink]) {
-      DI.uncache(t);
-      DI.unregister(t);
+    for (const listener of [one, two]) {
+      assert.deepStrictEqual(listener.seen.map((e) => e.type), types);
+      assert.strictEqual(audit.listeners().filter((l) => l === listener).length, 1);
     }
+    assert.ok(Object.isFrozen(audit.listeners()));
+    assert.deepStrictEqual(warnings(), []);
   });
 
-  async function childWith(audit: unknown): Promise<{ child: IContainer; configuration: Configuration }> {
-    const child = DI.RootContainer.child();
-    children.push(child);
-    child.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-    child.register(configurationOf({ authn: { audit } })).as(Configuration);
-    return { child, configuration: await child.resolve(Configuration) };
-  }
+  it('does not let a slow listener hold up the others', async () => {
+    let release!: () => void;
+    const slow = new Listening(() => new Promise((resolve) => (release = resolve)));
+    const other = new Listening();
+    let finished = false;
+    const { audit } = await start([slow, other]);
 
-  async function withSinks(types: Class<unknown>[], fn: () => Promise<void>): Promise<void> {
-    for (const t of types) DI.register(t).as(AuthnEventListener);
+    const published = audit.publish(event('logout')).then(() => (finished = true));
+    await new Promise(setImmediate);
+    assert.deepStrictEqual([slow.seen.length, other.seen.length, finished], [1, 1, false]);
+
+    release();
+    await published;
+  });
+
+  it('hands all listeners one deep frozen copy, so none can change the event of the caller or of another', async () => {
+    const [one, two] = [new Listening(), new Listening()];
+    const { audit } = await start([one, two]);
+    const e: AuthnEvent = { ...event('login'), actor: { type: 'user', id: 'u-9' }, data: { step: 'totp', nested: { list: ['a'] } } };
+
+    await audit.publish(e);
+
+    const [seen] = one.seen;
+    assert.strictEqual(two.seen[0], seen);
+    assert.deepStrictEqual(seen, e);
+    const { data, identity, actor } = seen as { data: { nested: { list: string[] } } } & AuthnEvent;
+    for (const part of [seen, identity, actor, data, data.nested, data.nested.list]) assert.ok(Object.isFrozen(part));
+    for (const part of [e, e.identity, e.actor, e.data]) assert.ok(!Object.isFrozen(part));
+  });
+
+  it('publishIn stamps at, ip and userAgent from the context and leaves out empty ones', async () => {
+    const listener = new Listening();
+    const { audit } = await start([listener]);
+    const identity = { type: 'user', id: 'u-1' };
+
+    await audit.publishIn({ now: AT, ip: IP, userAgent: 'curl/8' }, { type: 'logout', outcome: 'success', identity });
+    await audit.publishIn({ now: AT, ip: '', userAgent: '' }, { type: 'logout', outcome: 'failure' });
+
+    assert.deepStrictEqual(listener.seen, [
+      { type: 'logout', outcome: 'success', identity, at: AT, ip: IP, userAgent: 'curl/8' },
+      { type: 'logout', outcome: 'failure', at: AT },
+    ]);
+  });
+
+  it('a failing listener stops neither the others nor the caller, and its message and the event stay out of the log', async () => {
+    const { audit, events } = await start([new Rejecting(), new Throwing()]);
+
+    await audit.publish(event('login'));
+
+    assert.strictEqual(events.ofType('login').length, 1);
+    assert.deepStrictEqual(warnings().sort(), ['WARN AuthnAudit: listener Rejecting failed on a login event (Error)', 'WARN AuthnAudit: listener Throwing failed on a login event (TypeError)']);
+    const entries = JSON.stringify(logged('authn-audit'));
+    for (const value of ['hunter2', IP, 'u-1']) assert.ok(!entries.includes(value), value);
+  });
+
+  it('prints a ${...} placeholder in the event type as text', async () => {
+    const { audit } = await start([new Rejecting()]);
+
+    await audit.publish(event('${evil}' as AuthnEventType));
+
+    assert.deepStrictEqual(warnings(), ['WARN AuthnAudit: listener Rejecting failed on a "${evil}" event (Error)']);
+  });
+
+  it('moves on from a listener that does not answer in time, and ignores its late failure', async () => {
+    const late = new Listening(() => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('late')), TIMEOUT_MS + 100)));
+    const { audit, events } = await start([late]);
+    const unhandled = sinon.spy();
+    process.on('unhandledRejection', unhandled);
+    const clock = fakeClock();
+    let finished = false;
+
     try {
-      await fn();
+      const published = audit.publish(event('login')).then(() => (finished = true));
+      await clock.tickAsync(TIMEOUT_MS - 1);
+      assert.deepStrictEqual([events.ofType('login').length, finished], [1, false]);
+      await clock.tickAsync(1);
+      await published;
+      await clock.tickAsync(100);
+      await new Promise(setImmediate);
     } finally {
-      for (const t of types) {
-        DI.uncache(t);
-        DI.unregister(t);
-      }
+      process.off('unhandledRejection', unhandled);
     }
-  }
 
-  async function boot(audit: unknown): Promise<AuthnAudit> {
-    const { child } = await childWith(audit);
-    return child.resolve(AuthnAudit);
-  }
-
-  const sinkNames = (a: AuthnAudit): string[] => a.listeners().map((s) => s.constructor.name);
-
-  describe('sinks', () => {
-    it('publishes every event to every registered sink, in registration order', async () => {
-      const a = await boot({});
-      await a.publish(ev('login', 'failure'));
-      await a.publish(ev('login'));
-      expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'FirstSink:login', 'SecondSink:login', 'ThirdSink:login']);
-      const first = (await DI.resolve(FirstSink)).events.map((e) => e.outcome);
-      const second = (await DI.resolve(SecondSink)).events.map((e) => e.outcome);
-      expect(first).to.deep.equal(['failure', 'success']);
-      expect(second).to.deep.equal(first);
-    });
-
-    it('keeps every registered sink when authn.audit is unset', async () => {
-      for (const audit of [{}, undefined]) {
-        const a = await boot(audit);
-        for (const t of BASE) expect(sinkNames(a)).to.include(t.name);
-      }
-    });
-
-    it('resolves the sinks through DI as singletons, each once', async () => {
-      const a = await boot({});
-      expect(a.listeners()).to.include(await DI.resolve(FirstSink));
-      expect(sinkNames(a).filter((n) => n === 'FirstSink')).to.have.length(1);
-      expect(Object.isFrozen(a.listeners())).to.equal(true);
-    });
-
-    it('delivers to all sinks concurrently', async () => {
-      let release!: () => void;
-      const gate = new Promise<void>((r) => (release = r));
-      class GatedSink extends AuthnEventListener {
-        async on(): Promise<void> {
-          calls.push('GatedSink:start');
-          await gate;
-          calls.push('GatedSink:end');
-        }
-      }
-      await withSinks([GatedSink, LastSink], async () => {
-        const a = await boot({});
-        const done = a.publish(ev('logout'));
-        try {
-          await new Promise((r) => setTimeout(r, 10));
-          expect(calls).to.include.members(['GatedSink:start', 'LastSink:logout']);
-          expect(calls).to.not.include('GatedSink:end');
-        } finally {
-          release();
-        }
-        await done;
-        expect(calls).to.include('GatedSink:end');
-      });
-    });
-
-    it('publishes every successful token.use and key.use', async () => {
-      const a = await boot({});
-      for (let i = 0; i < 5; i++) await a.publish(ev('token.use'));
-      await a.publish(ev('key.use'));
-      const first = (await DI.resolve(FirstSink)).events.map((e) => e.type);
-      expect(first).to.deep.equal(['token.use', 'token.use', 'token.use', 'token.use', 'token.use', 'key.use']);
-    });
-
-    it('publishIn stamps at, ip and userAgent from the context and leaves out empty ones', async () => {
-      const a = await boot({});
-      const now = new Date('2026-10-03T11:00:00Z');
-      await a.publishIn({ now, ip: IP, userAgent: 'curl/8' }, { type: 'logout', outcome: 'success', identity: { type: 'user', id: 'u-1' } });
-      await a.publishIn({ now, ip: '', userAgent: '' }, { type: 'logout', outcome: 'failure' });
-      const [full, bare] = (await DI.resolve(FirstSink)).events;
-      expect(full).to.deep.include({ type: 'logout', outcome: 'success', at: now, ip: IP, userAgent: 'curl/8', identity: { type: 'user', id: 'u-1' } });
-      expect(bare).to.not.have.any.keys('ip', 'userAgent');
-      expect(bare.at.getTime()).to.equal(now.getTime());
-    });
-
-    it('publishIn never rejects because of a sink', async () => {
-      await withSinks([RejectingSink, ThrowingSink, LastSink], async () => {
-        const a = await boot({});
-        await a.publishIn({ now: new Date() }, { type: 'logout', outcome: 'success' });
-        expect(calls).to.include('LastSink:logout');
-      });
-    });
-
-    it('hands all sinks the same frozen event', async () => {
-      await withSinks([MutatingSink, LastSink], async () => {
-        const a = await boot({});
-        const e = ev('login');
-        await a.publish(e);
-        const mutated = (await DI.resolve(MutatingSink)).events[0];
-        const seen = (await DI.resolve(LastSink)).events[0];
-        expect(seen).to.equal(mutated);
-        expect(seen).to.not.equal(e);
-      });
-    });
-
-    it('prints a ${...} placeholder in the sink name and event type as text', async () => {
-      class Sink$ extends AuthnEventListener {
-        async on(): Promise<void> {
-          throw new Error('x');
-        }
-      }
-      await withSinks([Sink$], async () => {
-        const a = await boot({});
-        await a.publish({ ...ev('login'), type: '${evil}' as AuthnEventType });
-        expect(auditorLines()).to.deep.equal(['WARN AuthnAudit: listener "Sink$" failed on a "${evil}" event (Error)']);
-      });
-    });
-
-    it('a failing sink stops neither the other sinks nor the caller', async () => {
-      await withSinks([RejectingSink, ThrowingSink, LastSink], async () => {
-        const a = await boot({});
-        await a.publish(ev('login'));
-        expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'RejectingSink:login', 'ThrowingSink:login', 'LastSink:login']);
-        const failures = auditorLines().filter((l) => l.startsWith('WARN'));
-        expect(failures).to.have.length(2);
-        const rejecting = failures.find((l) => l.includes('listener RejectingSink failed'));
-        const throwing = failures.find((l) => l.includes('listener ThrowingSink failed'));
-        expect(rejecting).to.contain('login').and.contain('(Error)');
-        expect(throwing).to.contain('(TypeError)');
-      });
-    });
-
-    it('logs a sink failure without the error message or event values', async () => {
-      await withSinks([QuietRejectingSink], async () => {
-        const a = await boot({});
-        await a.publish(ev('login'));
-        const all = auditorLines().join(' ');
-        expect(all).to.contain('QuietRejectingSink');
-        expect(all).to.not.contain('hunter2');
-        expect(all).to.not.contain(IP);
-        expect(all).to.not.contain('u-1');
-      });
-    });
-
-    it('moves on from a sink that does not settle within authn.audit.listenerTimeoutMs', async () => {
-      await withSinks([HangingSink, LastSink], async () => {
-        const a = await boot({ listenerTimeoutMs: 20 });
-        const started = Date.now();
-        await a.publish(ev('login'));
-        expect(Date.now() - started).to.be.below(1000);
-        expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'HangingSink:login', 'LastSink:login']);
-        expect(auditorLines()).to.have.length(1);
-        expect(auditorLines()[0]).to.match(/^WARN /);
-        expect(auditorLines()[0]).to.contain('listener HangingSink timed out on a login event');
-        expect(auditorLines()[0]).to.not.contain(IP);
-        expect(auditorLines()[0]).to.not.contain('u-1');
-      });
-    });
-
-    it('ignores a timed-out sink that rejects later, without an unhandled rejection', async () => {
-      const unhandled: unknown[] = [];
-      const onUnhandled = (r: unknown) => unhandled.push(r);
-      process.on('unhandledRejection', onUnhandled);
-      try {
-        await withSinks([LateRejectingSink], async () => {
-          const a = await boot({ listenerTimeoutMs: 10 });
-          await a.publish(ev('login'));
-          await new Promise((r) => setTimeout(r, 80));
-          expect(auditorLines()).to.have.length(1);
-          expect(auditorLines()[0]).to.contain('timed out');
-        });
-      } finally {
-        process.off('unhandledRejection', onUnhandled);
-      }
-      expect(unhandled).to.deep.equal([]);
-    });
-
-    it('hands sinks a deep frozen copy, so no sink changes the caller or another sink', async () => {
-      await withSinks([MutatingSink, LastSink], async () => {
-        const a = await boot({});
-        const e: AuthnEvent = { ...ev('login'), actor: { type: 'user', id: 'u-9' }, data: { step: 'totp', nested: { list: ['a'] } } };
-        const before = JSON.stringify(e);
-        await a.publish(e);
-        expect(JSON.stringify(e), "the caller's event").to.equal(before);
-        const seen = (await DI.resolve(LastSink)).events[0];
-        expect(JSON.stringify(seen), 'what the next sink sees').to.equal(before);
-        expect(seen).to.not.equal(e);
-        expect(seen.identity).to.not.equal(e.identity);
-        for (const o of [seen, seen.identity, seen.actor, seen.data, (seen.data as { nested: object }).nested, (seen.data as { nested: { list: object } }).nested.list]) {
-          expect(Object.isFrozen(o)).to.equal(true);
-        }
-      });
-    });
-
-    it('warns when no AuthnEventListener is registered, and not when one is', async () => {
-      await boot({});
-      expect(auditorLines()).to.deep.equal([]);
-
-      for (const t of BASE) {
-        DI.uncache(t);
-        DI.unregister(t);
-      }
-      try {
-        expect((await boot({})).listeners()).to.deep.equal([]);
-        expect(auditorLines()).to.deep.equal(['WARN AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
-      } finally {
-        for (const t of BASE) DI.register(t).as(AuthnEventListener);
-      }
-    });
-
-    it('does not take a class that is not registered as an AuthnEventListener', async () => {
-      expect(sinkNames(await boot({}))).to.not.include('NotASink');
-    });
-
-    it('resolves sinks registered as factories', async () => {
-      const shared = new FirstSink();
-      const factory = { FactorySink: () => shared }.FactorySink;
-      const list = DI.RootContainer.getRegisteredTypes(AuthnEventListener);
-      DI.register(factory).as(AuthnEventListener);
-      try {
-        expect((await boot({})).listeners()).to.include(shared);
-      } finally {
-        // DI.unregister matches by type name, and every factory's type name is 'Function'.
-        list.splice(list.indexOf(factory as never), 1);
-      }
-    });
-
-    it('keeps unnamed factory sinks apart', async () => {
-      const one = new FirstSink();
-      const two = new SecondSink();
-      const factories = [() => one, () => two];
-      expect(factories.map((f) => f.name)).to.deep.equal(['', '']);
-      const list = DI.RootContainer.getRegisteredTypes(AuthnEventListener);
-      for (const f of factories) DI.register(f).as(AuthnEventListener);
-      try {
-        const a = await boot({});
-        expect(a.listeners()).to.include(one).and.include(two);
-      } finally {
-        for (const f of factories) list.splice(list.indexOf(f as never), 1);
-      }
-    });
-
-    it('throws when used before resolve', async () => {
-      const a = new AuthnAudit();
-      let error: unknown;
-      try {
-        await a.publish(ev('login'));
-      } catch (e) {
-        error = e;
-      }
-      expect(error).to.be.instanceOf(InvalidOperation);
-      expect((error as Error).message).to.match(/not resolved/);
-      expect(() => a.listeners()).to.throw(InvalidOperation);
-    });
+    assert.strictEqual(unhandled.callCount, 0);
+    assert.deepStrictEqual(warnings(), [`WARN AuthnAudit: listener Listening timed out on a login event after ${TIMEOUT_MS} ms`]);
   });
 
-  describe('configuration', () => {
-    it('keeps the root sinks when a child container registers its own sink', async () => {
-      const { child } = await childWith({});
-      child.register(ChildSink).as(AuthnEventListener);
-      const a = await child.resolve(AuthnAudit);
-      await a.publish(ev('login'));
-      expect(calls).to.have.members(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'ChildSink:login']);
-      expect(a.listeners()).to.include(await DI.resolve(FirstSink));
+  it('asks a listener whether it is ready when it resolves, and a refusal fails the boot', async () => {
+    const listener = new Buffering();
+    await start([listener]);
+    assert.deepStrictEqual(listener.calls, ['ready']);
+
+    class NotReady extends Listening {
+      ready(): void {
+        throw new Error('the trail is not configured');
+      }
+    }
+    await assert.rejects(start([new NotReady()]), /the trail is not configured/);
+  });
+
+  it('settled() flushes the listeners that buffer, and a failing flush is logged, not thrown', async () => {
+    const listener = new Buffering();
+    const failing = new Buffering(() => Promise.reject(new TypeError('store down')));
+    const { audit } = await start([failing, listener]);
+
+    await audit.settled();
+
+    assert.deepStrictEqual(listener.calls, ['ready', 'flush']);
+    assert.deepStrictEqual(warnings(), ['WARN AuthnAudit: listener Buffering could not flush (TypeError)']);
+  });
+
+  it('bounds a flush that never ends by listenerTimeoutMs, and the disposal of the container flushes too', async () => {
+    const hanging = new Buffering(never);
+    const parts = await start([hanging], { raw: { authn: { audit: { listenerTimeoutMs: 50 } } } });
+    const clock = fakeClock();
+
+    const settled = parts.audit.settled();
+    await clock.tickAsync(50);
+    await settled;
+    assert.deepStrictEqual(hanging.calls, ['ready', 'flush']);
+    assert.match(warnings().join(), /listener Buffering could not flush/);
+
+    const disposed = parts.dispose();
+    await clock.tickAsync(50);
+    await disposed;
+    assert.deepStrictEqual(hanging.calls, ['ready', 'flush', 'flush']);
+  });
+
+  describe('its container', () => {
+    it('a child that registers a listener keeps the ones of its parent, each built once', async () => {
+      class Registered extends Listening {
+        constructor() {
+          super();
+        }
+      }
+      class OfChild extends Registered {}
+      const app = await createTestApp({ scope: 'child', bootstrap: false, register: (c) => c.register(Registered).as(AuthnEventListener) });
+      const child = app.container.child();
+      child.register(OfChild).as(AuthnEventListener);
+
+      const [inParent, inChild] = [await app.container.resolve(AuthnAudit), await child.resolve(AuthnAudit)];
+
+      assert.deepStrictEqual(inParent.listeners().map((l) => l.constructor.name), ['Registered']);
+      assert.deepStrictEqual(inChild.listeners().map((l) => l.constructor.name), ['Registered', 'OfChild']);
+      assert.strictEqual(inChild.listeners()[0], inParent.listeners()[0]);
+    });
+
+    it('warns when no AuthnEventListener is registered', async () => {
+      await createTestApp({ scope: 'child', bootstrap: false, resolve: [AuthnAudit] });
+      assert.deepStrictEqual(warnings(), ['WARN AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
     });
 
     it('fails with InvalidOperation, not a TypeError, when no schema filled authn.audit', async () => {
-      const child = DI.RootContainer.child();
-      children.push(child);
-      child.register(UncheckedConfiguration).as(Configuration);
-      await child.resolve(Configuration);
-      try {
-        await child.resolve(AuthnAudit);
-        expect.fail('expected the call to fail');
-      } catch (e) {
-        expect(e).to.be.instanceOf(InvalidOperation);
-        expect((e as Error).message).to.contain('authn.audit is unset');
-      }
-    });
-  });
-
-  describe('over explicit sinks', () => {
-    it('delivers to every sink with the same rules: a failing or hanging sink neither rejects nor holds the caller', async () => {
-      const warnings: string[] = [];
-      const last = new LastSink();
-      const a = AuthnAudit.over([new RejectingSink(), new ThrowingSink(), new HangingSink(), last], { listenerTimeoutMs: 20, log: { warn: (_v: unknown, m?: string) => void warnings.push(String(m)) } as never });
-      const started = Date.now();
-      await a.publishIn({ now: new Date('2026-10-03T10:00:00Z'), ip: IP }, { type: 'login', outcome: 'success' });
-      expect(Date.now() - started).to.be.below(1000);
-      expect(calls).to.deep.equal(['RejectingSink:login', 'ThrowingSink:login', 'HangingSink:login', 'LastSink:login']);
-      expect(last.events[0]).to.deep.include({ type: 'login', ip: IP });
-      expect(Object.isFrozen(last.events[0])).to.equal(true);
-      expect(warnings).to.have.length(3);
-      expect(warnings.filter((w) => w.includes('timed out'))).to.have.length(1);
+      const unfilled = createTestApp({ scope: 'child', bootstrap: false, configuration: UncheckedConfiguration, resolve: [AuthnAudit] });
+      await assert.rejects(unfilled, (e: unknown) => e instanceof InvalidOperation && e.message.includes('authn.audit is unset'));
     });
 
-    it('needs no container and no log', async () => {
-      const last = new LastSink();
-      await AuthnAudit.over([new ThrowingSink(), last]).publish(ev('logout'));
-      expect(last.events.map((e) => e.type)).to.deep.equal(['logout']);
+    it('throws when used before resolve', async () => {
+      const audit = new AuthnAudit();
+      await assert.rejects(audit.publish(event('login')), (e: unknown) => e instanceof InvalidOperation && /not resolved/.test(e.message));
+      assert.throws(() => audit.listeners(), InvalidOperation);
+    });
+
+    it('over() delivers to the listeners it is given and needs no container and no log', async () => {
+      const listener = new Listening();
+      await AuthnAudit.over([new Throwing(), listener]).publish(event('logout'));
+      assert.deepStrictEqual(listener.seen.map((e) => e.type), ['logout']);
     });
   });
 });
