@@ -119,7 +119,7 @@ export class ReportsController extends BaseController {
 
 - `AuthnMiddleware` reads `Authorization: Bearer` and the `authn.token.headerName` header (`x-api-key`) only when no active session came with the request. A value with the `authn.token.prefix` (`spt_`) becomes a `bearer` credential, which `TokenStrategy` verifies through `AuthnService`, with throttle and audit, on every request. No session is issued.
 - The token principal is the owner, with `authn.method` `token`, no session handle, and a ceiling of the token's roles and scope that authorization applies at check time ([Token roles, scopes and agent tokens](../../authn-token/03-token-scopes.md)).
-- The `/user/tokens` routes run behind `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]`: no credential mints or manages credentials, and an impersonator cannot leave one behind. Creating and rotating also check fresh authentication inside the handler.
+- The `/user/tokens` routes run behind `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]`: no credential mints or manages credentials, and an impersonator cannot leave one behind. Creating and rotating also check fresh authentication, after the body.
 - A token sent twice in one request (two `Authorization` lines) answers 400 `E_REPEATED_CREDENTIAL_HEADER`; a wrong token gives no principal and the route answers 401.
 
 Details: [API token routes](../14-api-token-routes.md), [Credential extractors](../02-credential-extractors.md), [Principal resolvers](../03-principal-resolvers.md).

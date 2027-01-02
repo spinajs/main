@@ -82,7 +82,7 @@ The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.
 
 ## Important behaviour
 
-- **All policies of a route run at once.** A route that combines `FreshAuth` with a policy that answers 404 would verify a password even while that policy refuses. The package's own routes therefore run the check inside the handler (`freshAuthOrAnswer()`, over `assertFreshAuth()`, answering a failed re-authentication with the login failure body); do the same on such a route.
+- **All policies of a route run at once.** A route that combines `FreshAuth` with a policy that answers 404 would verify a password even while that policy refuses. The package's own routes therefore run the same check after the policies and after every other route argument, and answer a failed re-authentication with the login failure body. On such a route of your own call `assertFreshAuth()` in the handler.
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.

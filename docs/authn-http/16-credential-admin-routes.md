@@ -13,10 +13,8 @@
    | `mfa-reset` | as for the [MFA enrolment](13-mfa-enrolment-routes.md) group, a registered `MfaEnrolmentService` whose `enabled(steps)` is true |
    | `tokens` | a `TokenService` |
 
-3. **Route arguments**, before the handler: `:uuid` must be a lower-case uuid, else 404 `not_found` (`No such user`); then the body DTO: `sendReset` not a boolean is 400 `invalid_send_reset`, a `reauthPassword` that is no string the 401 login failure body, any other key 400 `invalid_field`.
-4. **`admit()`**, in this order, so a refused call changes nothing:
-   1. an active session of the admin, else 403 `session_required`;
-   2. [fresh authentication](05-policies.md#fresh-authentication) through `freshAuthOrAnswer()` with the admin's password in `reauthPassword`: 403 `fresh_auth_required` or `fresh_mfa_required`, or 401 login failure body without `Retry-After`.
+3. **Route arguments**, in this order, so a refused call changes nothing and a malformed one costs no re-authentication: `:uuid` must be a lower-case uuid, else 404 `not_found` (`No such user`); then the body DTO: `sendReset` not a boolean is 400 `invalid_send_reset`, a `reauthPassword` that is no string the 401 login failure body, any other key 400 `invalid_field`.
+4. **[Fresh authentication](05-policies.md#fresh-authentication)**, the last argument, with the admin's password in `reauthPassword`: 403 `session_required` without an active session, `fresh_auth_required` or `fresh_mfa_required`, or 401 login failure body without `Retry-After`.
 5. **`authn.admin.credentials`**, through `runCredentialAdmin()` of `@spinajs/authn/hooks`. Its input is `{ actor, target, action }`, where `actor` is the admin's whole principal:
    1. the `CredentialAdminRule` runs first (order `-1000`): `allowed(admin, target, action)` must answer `{ ok: true }`. Refusals: 403 `forbidden`, `protected_role` or `escalation`, or 404 `not_found`. They are not audited. An unknown code is 403 `forbidden`;
    2. the other before hooks: a refusal answers 403 `{ error: 'action_refused', code }` and is audited;
@@ -33,7 +31,7 @@ sequenceDiagram
   participant P as PasswordService
   A->>C: POST /authn/admin/users/:uuid/password-reset { sendReset, reauthPassword? }
   C->>C: PasswordService there?, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy
-  C->>C: :uuid and body checks, then assertFreshAuth
+  C->>C: :uuid and body checks, then fresh authentication
   C->>H: runCredentialAdmin({ actor, target, action: "password-reset" })
   H->>G: before: allowed(admin, target, "password-reset")
   G-->>H: { ok: true }

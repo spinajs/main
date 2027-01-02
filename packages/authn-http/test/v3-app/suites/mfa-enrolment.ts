@@ -169,6 +169,20 @@ export function mfaEnrolmentRoutesSuite(): void {
       });
     });
 
+    it('with a stale second factor hears fresh_mfa_required before a refused body, and no password is checked', async () => {
+      const u = await user();
+      const c = await login(u);
+      await enrolled(c);
+      await later(331, async () => {
+        for (const sent of [{ unknown: 1 }, { reauthPassword: 42 }, { reauthPassword: 'Not-The-Pass-1' }]) {
+          expectRefused(await c.recoveryCodes(sent), 403, 'fresh_mfa_required');
+          expectRefused(await c.begin(sent), 403, 'fresh_mfa_required');
+        }
+        expectRefused(await c.confirm(42), 403, 'fresh_mfa_required');
+      });
+      expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
+    });
+
     it('disables TOTP with the code of that request alone', async () => {
       const c = await login(await user());
       const { code } = await enrolled(c);

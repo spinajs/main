@@ -6,7 +6,7 @@
 
 1. Without a `TokenService` the controller is not mounted, and its routes answer as a path no route serves (see [Route groups](07-route-groups.md#how-it-works)).
 2. Every route has `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` and needs an active session: a token or key caller gets 403 `session_required` (no credential mints or manages credentials), an impersonator 403 `impersonating`, an anonymous caller or a pending session 401.
-3. `POST /user/tokens` and `POST /user/tokens/:uuid/rotate` validate their body DTO first (see [Input validation](24-input-validation.md)), which takes `reauthPassword` off the request, then run [`assertFreshAuth()`](05-policies.md#fresh-authentication) in the handler through `freshAuthOrAnswer()`. A stale session without the password: 403 `fresh_auth_required`; a wrong or throttled password: 401 login failure body without `Retry-After`.
+3. `POST /user/tokens` and `POST /user/tokens/:uuid/rotate` validate their body DTO first (see [Input validation](24-input-validation.md)), which takes `reauthPassword` off the request, then ask for [fresh authentication](05-policies.md#fresh-authentication). A stale session without the password: 403 `fresh_auth_required`; a wrong or throttled password: 401 login failure body without `Retry-After`.
 4. The body is checked field by field (see the table below); the first bad field answers 400.
 5. `TokenService.create(identity, options, ctx)` checks the expiry against the caps, the roles against the owner's, the profile against the profile policy and the scope against the kind. A refused expiry: 400 `invalid_expiry`; anything else refused: 400 `invalid_scope`.
 6. The answer is `{ Token, Plaintext }`. The plaintext is shown here once and never again.
@@ -134,7 +134,7 @@ curl -X POST https://api.example.test/auth/tokens/revoke -d token=spt_leaked...
 ## Important behaviour
 
 - **The plaintext is shown once**, in the create answer only.
-- **Fresh authentication runs in the handler, not as a policy**: http runs every policy of a route at once, so a `FreshAuth` policy would verify a password while another policy refuses the caller.
+- **Fresh authentication runs after the policies, the `:uuid` and the body**: http runs every policy of a route at once, so a `FreshAuth` policy would verify a password while another policy refuses the caller.
 - **One answer for every secret.** `POST /auth/tokens/revoke` answers `200 {}` for a live token and for anything else, so it cannot be used to probe which secrets exist.
 - **One 404 for every foreign id.** A token of another user answers like an unknown one.
 - **A password change keeps API tokens.** An admin revokes them through the [credential admin routes](16-credential-admin-routes.md).

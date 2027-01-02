@@ -143,7 +143,7 @@ The account keys stay in the services, which need the validated login.
   `fresh_auth_required`.
 - `@spinajs/http` extracts route arguments from the last parameter to the first. The token and credential admin
   handlers order their parameters so that the same field is refused first as before (the body before the token id,
-  the admin `:uuid` before the body).
+  the admin `:uuid` before the body). The check of a password runs after all of them (`Priority` -20).
 - A route parameter typed `string | undefined` reaches the route arguments as `Object`, whose values are parsed as JSON;
   declare such parameters `string`.
 

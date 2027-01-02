@@ -4,7 +4,7 @@ import type { IContainer } from '@spinajs/di';
 import type * as express from 'express';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 
-import { AuthnClientContextArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
+import { AuthnClientContextArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { fakeContainer } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
@@ -12,7 +12,7 @@ import { bindConfigurationContainer } from '@spinajs/configuration';
 let validator: DataValidator | undefined;
 
 /** The route arguments of this package by the name a parameter asks for, as @spinajs/http finds them. */
-const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg(), new AuthnRequestContextArg()].map((arg) => [arg.constructor.name, arg]));
+const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg(), new AuthnRequestContextArg(), new AuthnReauthCredentialsArg()].map((arg) => [arg.constructor.name, arg]));
 
 const priorityOf = (param: { Type: unknown }): number => AUTHN_ARGS.get(String(param.Type))?.Priority ?? 0;
 
@@ -43,7 +43,7 @@ function paramNames(fn: (...args: never[]) => unknown): string[] {
   return list.split(',').map((p) => p.trim().split(/[\s=]/)[0]).filter((p) => p !== '');
 }
 
-async function argOf(v: DataValidator, param: IRoute['Parameters'] extends Map<unknown, infer P> ? P : never, name: string, req: Request): Promise<unknown> {
+async function argOf(v: DataValidator, route: IRoute, param: IRoute['Parameters'] extends Map<unknown, infer P> ? P : never, name: string, req: Request, args: unknown[], container: IContainer): Promise<unknown> {
   const options = (param.Options ?? {}) as { required?: boolean; key?: string };
   switch (String(param.Type)) {
     case String(ParameterType.FromBody): {
@@ -75,7 +75,8 @@ async function argOf(v: DataValidator, param: IRoute['Parameters'] extends Map<u
     default: {
       const arg = AUTHN_ARGS.get(String(param.Type));
       if (!arg) throw new Error(`route-call: no stand-in for a ${String(param.Type)} argument`);
-      return (await arg.extract({ Payload: {} }, [], param, req)).Args;
+      Object.assign(arg, { Container: container });
+      return (await arg.extract({ Payload: {} }, args, param, req, {} as express.Response, route)).Args;
     }
   }
 }
@@ -122,7 +123,7 @@ export async function callRoute(controller: IController, method: string, req: Re
   try {
     args = [];
     const names = paramNames((controller as unknown as Record<string, (...a: never[]) => unknown>)[method]);
-    for (const p of params) args[p.Index] = await argOf(v, p, names[p.Index], req);
+    for (const p of params) args[p.Index] = await argOf(v, route, p, names[p.Index], req, args, ctx.container);
   } catch (err) {
     return handled(err, 'arguments', handlers, ctx);
   }
