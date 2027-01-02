@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
+import { TenantContext } from '@spinajs/principal';
 import { SessionExpirationProvider, SessionProvider } from '../src/contracts.js';
 import type { ISession } from '../src/contracts.js';
 import { AbsoluteExpiration, MemorySessionStore, SlidingCappedExpiration, SlidingExpiration } from '../src/index.js';
@@ -55,6 +56,26 @@ export class RacedStore extends MemorySessionStore {
       }
       return written;
     });
+  }
+}
+
+let tenant: string | undefined;
+
+DI.register(
+  class extends TenantContext {
+    public current(): string | undefined {
+      return tenant;
+    }
+  },
+).as(TenantContext);
+
+/** Runs `fn` in the scope of a tenant, `'*'` across all of them. One at a time. */
+export async function inScope<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  tenant = id;
+  try {
+    return await fn();
+  } finally {
+    tenant = undefined;
   }
 }
 

@@ -1,8 +1,7 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { DateTime } from 'luxon';
-import { _check_arg, _custom, _is_string, isThenable } from '@spinajs/util';
+import { _check_arg, _custom, _is_string, isNonEmptyString, isThenable } from '@spinajs/util';
 import { randomToken } from '@spinajs/util/crypto';
-import { Autoinject, Container, DI, Injectable, PerChildInstance, getTypeName } from '@spinajs/di';
+import { Autoinject, Container, Injectable, PerChildInstance, getTypeName } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
@@ -11,6 +10,7 @@ import './register-schema.js';
 import { Session, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionInit } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
+import { TenantContext } from '@spinajs/principal';
 import { SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
 import { UserSession } from './session.js';
@@ -22,31 +22,12 @@ import type { StoredFacts } from './stored-facts.js';
 const RESERVED_PREFIX = 'authn:';
 const LAST_SEEN_KEY = 'authn:lastSeenAt';
 const TENANT_KEY = 'authn:tenant';
-
-// @spinajs/tenancy's TENANT_ID_PATTERN: the scope is read from the shared store by name, without a dependency on tenancy.
-const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
-
-/** The tenant scope `@spinajs/tenancy` keeps in the shared request store: the tenant id, '*' across all tenants. */
-function ambientTenant(): string | undefined {
-  const scope: unknown = (DI.resolve(AsyncLocalStorage) as AsyncLocalStorage<Record<string, unknown>>).getStore()?.Tenant;
-  if (scope === null || typeof scope !== 'object') return undefined;
-  const kind: unknown = Reflect.get(scope, 'kind');
-  if (kind === 'all') return '*';
-  const tenant: unknown = kind === 'tenant' ? Reflect.get(scope, 'tenant') : undefined;
-  const id: unknown = tenant !== null && typeof tenant === 'object' ? Reflect.get(tenant, 'id') : undefined;
-  return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
-}
-
-/** Binds `data` to the ambient tenant scope; with none, the binding the session had stays. */
-function bindTenant(data: Map<string, unknown>): void {
-  const tenant = ambientTenant();
-  if (tenant !== undefined) data.set(TENANT_KEY, tenant);
-}
+const ALL_TENANTS = '*';
 
 /** ISession.Tenant of a row holding `data`: the bound tenant id; none for no binding and for '*'. */
 function tenantOfData(data: ReadonlyMap<string, unknown>): string | undefined {
   const tenant = data.get(TENANT_KEY);
-  return typeof tenant === 'string' && TENANT_ID.test(tenant) ? tenant : undefined;
+  return typeof tenant === 'string' && tenant !== ALL_TENANTS ? tenant : undefined;
 }
 
 /** Typed row members. */
@@ -64,6 +45,9 @@ export class DefaultSessionIssuer extends SessionIssuer {
 
   @Autoinject(Container)
   protected Container!: IContainer;
+
+  @Autoinject(TenantContext, { optional: true })
+  protected Tenant: TenantContext | undefined;
 
   @Config('authn.session.pendingTtlSeconds')
   protected PendingTtlSeconds!: number;
@@ -154,7 +138,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       }),
     );
     const bound = session.Data.get(TENANT_KEY);
-    const ambient = ambientTenant();
+    const ambient = this.Tenant?.current();
     if (bound !== undefined && ambient !== undefined && ambient !== bound) {
       throw unknownSession();
     }
@@ -243,7 +227,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
   }
 
   public async revokeTenant(tenant: string): Promise<number> {
-    if (typeof tenant !== 'string' || !TENANT_ID.test(tenant)) {
+    if (!isNonEmptyString(tenant) || tenant === ALL_TENANTS) {
       throw new InvalidArgument(`authn-session: ${JSON.stringify(tenant)} is not a tenant id; the sessions bound across all tenants are not revoked by tenant`);
     }
     return this.Store.deleteByTenant(tenant);
@@ -329,9 +313,10 @@ export class DefaultSessionIssuer extends SessionIssuer {
     return { session, stored };
   }
 
-  /** A row of `data` under a fresh id, bound to the tenant scope of the call. */
+  /** A row of `data` under a fresh id, bound to the tenant scope of the call; with none, the binding the session had stays. */
   private newRow(data: Map<string, unknown>, fields: Partial<ISession>): { handle: SessionHandle; row: UserSession } {
-    bindTenant(data);
+    const tenant = this.Tenant?.current();
+    if (tenant !== undefined) data.set(TENANT_KEY, tenant);
     const id = randomToken(16);
     const row = new UserSession({ ...fields, SessionId: storageKeyOf(id), Data: data, ExternalKey: externalKeyOfData(data), Tenant: tenantOfData(data) });
     return { handle: { id, state: row.State }, row };

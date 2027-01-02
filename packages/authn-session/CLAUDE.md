@@ -42,8 +42,8 @@ No live service is needed.
 - **`SlidingCappedExpiration.initial()` is capped as `renew()` is**, because `elevate` keeps the old `Creation`.
   `renew()` has no side effects: `renewalMoves()` calls it only to see whether the expiry would move.
 - **Data keys under `authn:` belong to the issuer.** `set` refuses them, and `Subject`, `State`, `Impersonator` too.
-- **`'*'` never goes into `ISession.Tenant`**, and there is no dependency on `@spinajs/tenancy`: the scope is read by
-  name from the shared store. Pinned by `tenant-binding.test.ts` and `revoke-tenant.test.ts`.
+- **`'*'` never goes into `ISession.Tenant`**, and there is no dependency on `@spinajs/tenancy`: the issuer asks the
+  optional `TenantContext` of `@spinajs/principal`. Pinned by `tenant-binding.test.ts` and `revoke-tenant.test.ts`.
 - **A module that reads `authn.session` imports `./register-schema.js`**, or the key has no default when that module is
   loaded alone. `expiration.maxLifetime` is in the schema of `@spinajs/authn`.
 
@@ -62,4 +62,4 @@ No live service is needed.
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration`, `shared-helpers` and `using-testing`. Do not copy or extend
-them: `ambientTenant` and `bindTenant`, `test/support.ts`.
+them: `test/support.ts`.
