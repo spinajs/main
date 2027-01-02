@@ -29,7 +29,7 @@ import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
 import { RECOVERY_STEP } from '../flow/default-mfa-policy.js';
 import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
-import { ExternalIdentities } from '../link/external-identities.js';
+import { AuthnExternalIdentities } from '../link/external-identities.js';
 import type { Found } from '../link/external-identities.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
 import { canPeek } from '../throttle/peek.js';
@@ -142,8 +142,8 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(SessionStart)
   protected Start: SessionStart;
 
-  @Autoinject(ExternalIdentities)
-  protected External: ExternalIdentities;
+  @Autoinject(AuthnExternalIdentities)
+  protected External: AuthnExternalIdentities;
 
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
