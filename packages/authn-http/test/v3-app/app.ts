@@ -13,7 +13,8 @@ import { BaseController, Controllers, HttpServer } from '@spinajs/http';
 import { FILE_PROVIDER_INSTANCES, fsService } from '@spinajs/fs';
 import type { fs } from '@spinajs/fs';
 import { MemoryTarget } from '@spinajs/log';
-import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, IdentityStore, ImpersonationGuard, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import type {} from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
@@ -74,7 +75,6 @@ export class V3AppConfiguration extends FrameworkConfiguration {
           { name: 'token', service: 'V3AppTokenStrategy' },
           { name: 'email-code', service: 'V3AppCodeStrategy' },
         ],
-        throttle: { service: 'V3AppThrottle' },
         mfa: { steps: [{ name: 'totp', service: 'V3AppMfaStep' }] },
         freshAuth: { maxAgeSeconds: 300 },
         impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 60 },

@@ -113,7 +113,7 @@ removes `reauthPassword` itself for routes that use it.
 ## The IP throttle gate
 
 `AuthnIpThrottleMiddleware`, put on a route with `@IpThrottle(flow, answer, mode)`, keys the client ip with
-`ipKey` (`authn.throttle.ipv6Prefix`) in a throttle flow. Both are internal to the package's own routes and not
+`AuthnThrottle.ipKey` (`http.throttle.ipv6Prefix`) in a throttle flow. Both are internal to the package's own routes and not
 exported; cap your own routes with `@RateLimit` or `http.throttle` ([Throttling](../http/18-throttling.md)). A refused
 request gets the route's `answer`, returned from the middleware's `onBefore` through the reply pipeline: no error is
 raised, so no `@OnError` handler or error log sees it.
@@ -121,8 +121,7 @@ raised, so no `@OnError` handler or error log sees it.
 - `gate` (default): it peeks the ip key of the flow and refuses while it is held, before the bot check and before the
   body is read. It counts nothing for a request it lets through, because the service behind counts the requests it
   takes. A body the route's DTO refuses is counted against the ip key, so invalid bodies from one client reach the
-  throttled answer after the flow's `free` attempts, and a refused request is never validated. A throttle without
-  `peek()` is not gated before validation, but invalid bodies are still counted and refused once over the limit.
+  throttled answer after the flow's `free` attempts, and a refused request is never validated.
 - `count`: every request counts (the token revocation route, whose service counts nothing). A request without a
   client ip counts under the one ip key `unknown`. In `gate` mode such a request is not gated; the service counts what
   it can.

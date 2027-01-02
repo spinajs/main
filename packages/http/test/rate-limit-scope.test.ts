@@ -1,11 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { Configuration, ConfigurationBranchProvider, ConfigurationBranchResolver, bindConfigurationContainer } from '@spinajs/configuration';
-import { DataValidator } from '@spinajs/validation';
+import { ConfigurationBranchProvider, ConfigurationBranchResolver } from '@spinajs/configuration';
+import { MemoryThrottleStore, ThrottleStore } from '@spinajs/throttle';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
-import { IdempotencyScopePart, MemoryThrottleStore, RateLimitMiddleware } from '../src/index.js';
+import { IdempotencyScopePart, RateLimitMiddleware } from '../src/index.js';
 import type { IController, IRateLimitOptions, IRoute } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 
@@ -79,6 +79,7 @@ async function limit(options: IRateLimitOptions, setup: { parts?: IdempotencySco
     schemas: [HTTP_CONFIGURATION_SCHEMA],
     config: setup.config ?? {},
     register: (container) => {
+      container.register(RecordingStore).as(ThrottleStore);
       if (setup.branch) {
         container.register(ExportLimitResolver).as(ConfigurationBranchResolver);
         container.register(ExportLimitBranch).as(ConfigurationBranchProvider);
@@ -86,12 +87,8 @@ async function limit(options: IRateLimitOptions, setup: { parts?: IdempotencySco
     },
   });
   apps.push(app);
-  const mw = new RateLimitMiddleware(options);
-  bindConfigurationContainer(mw, app.container);
-  const store = new RecordingStore();
-  Object.defineProperty(mw, 'Validator', { value: await app.container.resolve(DataValidator) });
-  Object.defineProperty(mw, 'Configuration', { value: await app.container.resolve(Configuration) });
-  Object.defineProperty(mw, 'Store', { value: store });
+  const mw = await app.container.resolve(RateLimitMiddleware, [options]);
+  const store = (await app.container.resolveNamed(ThrottleStore, 'RecordingStore')) as RecordingStore;
   Object.defineProperty(mw, 'ScopeParts', { value: setup.parts ?? [] });
   await mw.onRegister(ROUTE, '/export');
   return { mw, store, app };

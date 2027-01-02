@@ -1,5 +1,6 @@
 import type { KeyObject } from 'node:crypto';
-import type { AuthnContext, AuthnEvent, AuthnService, AuthnThrottle, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnService, AuthenticationStrategy, Credentials, ExternalSubject, IdentityLink, IdentityLinkStore, IdentityRef, IdentityRegistrar, IdentityStatus, JwsSigner, JwsVerifier, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRegistry, MfaStep, PasswordCredentialStore, PasswordService, Principal, PublicJwk, SecretStore, SessionHandle, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { ActionHook } from '@spinajs/hooks';
 import type { PrincipalOfCall } from '../fakes/principals.js';
 import type { ConfigOverrides, AppEnv } from './config.js';
@@ -122,9 +123,12 @@ export interface ThrottleParams {
   readonly global?: BackoffParams | null;
 }
 
+/** What the kit calls on a throttle: no protected members, so a class loaded from sources fits as well as a built one. */
+export type ThrottleUnderTest = Pick<AuthnThrottle, keyof AuthnThrottle>;
+
 /** params: what the lane configured after applying HarnessContext.config (equal to DEFAULT_THROTTLE without overrides). */
 export interface ThrottlePort {
-  readonly throttle: AuthnThrottle;
+  readonly throttle: ThrottleUnderTest;
   readonly params: ThrottleParams;
 }
 

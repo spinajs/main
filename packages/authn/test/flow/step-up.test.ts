@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
 import type { ConfigOverrides } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
 
-import { MemoryAuthnThrottle } from '../../src/index.js';
+import { AuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -17,7 +15,7 @@ const NOW = new Date('2026-10-21T10:00:00Z');
 type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
 type Success = Extract<AuthenticationResult, { status: 'success' }>;
 
-class RecordingThrottle extends MemoryAuthnThrottle {
+class RecordingThrottle extends AuthnThrottle {
   readonly attempts: { keys: string[]; flow: ThrottleFlow }[] = [];
   readonly succeeds: { keys: string[]; flow: ThrottleFlow }[] = [];
 
@@ -61,7 +59,8 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
   });
 
   async function boot(config: ConfigOverrides = {}): Promise<CoreParts> {
-    parts = await buildCore(config, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new RecordingThrottle(), k)) });
+    parts = await buildCore(config, { throttle: RecordingThrottle });
+    throttle = parts.throttle as RecordingThrottle;
     return parts;
   }
 

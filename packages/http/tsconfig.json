@@ -63,6 +63,9 @@
     },
     {
       "path": "../orm-sqlite/tsconfig.json"
+    },
+    {
+      "path": "../throttle/tsconfig.json"
     }
   ]
 }

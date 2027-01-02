@@ -27,7 +27,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `FakeMfaStep` | `MfaStep` | Six-digit codes, each accepted once; optional recovery codes | `verifyCalls` |
 | `EnrolledMfaPolicy` | `MfaPolicy` | Requires every configured step the identity is enrolled in | none |
 | `FakeStrategy` | `AuthenticationStrategy` | A strategy from two functions, plus `password`, `bearer` and `external` presets | `verifyCalls`, `keyCalls` |
-| `RecordingThrottle` | `AuthnThrottle` | Allows everything except the refusals you script | `attempts`, `succeeds` |
+| `RecordingThrottle` | `AuthnThrottle` | Allows everything except the refusals you script | `attempts`, `peeks`, `succeeds` |
 | `FakeBackoffThrottle` | `AuthnThrottle` | Per-key exponential backoff, never a lock, with an atomic `peek` | protected `rows` |
 | `RecordingEventListener` | `AuthnEventListener` | Keeps every published event, frozen | `all()`, `ofType()`, `clear()` |
 | `RecordingPrincipalFactory` | `PrincipalFactory` | Builds a `Principal` from the identity, facts and extras | `calls` |
@@ -112,9 +112,10 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 ### `RecordingThrottle` and `FakeBackoffThrottle`
 
-- `RecordingThrottle.refuse(retryAfterSeconds, times = 1)` refuses the next `times` attempts with that delay. Every other attempt is allowed.
-- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `DEFAULT_THROTTLE` or `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
+- `RecordingThrottle.refuse(retryAfterSeconds, times = 1)` refuses the next `times` attempts with that delay. Every other attempt is allowed, and so is every `peek`.
+- `new FakeBackoffThrottle(params, ipv6Prefix?)` takes `ThrottleParams` (use `DEFAULT_THROTTLE` or `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
 - `FakeBackoffThrottle.peek()` answers like `attempt()` without counting.
+- Both extend `FakeThrottle`. Extend it for a throttle of your own that a test builds with `new`: `AuthnThrottle` reads `http.throttle.ipv6Prefix` from its container, `FakeThrottle` takes the prefix as a constructor argument (default 64).
 
 ### `ScriptedActionHook` and `kitHooks`
 
@@ -152,7 +153,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 ### Use the fakes inside a booted app
 
-`@spinajs/authn` looks strategies, the throttle and MFA steps up by the `service` name in `authn.*` config (`authn.strategies[].service`, `authn.throttle.service`, `authn.mfa.steps[].service`). The `@spinajs/authn-http` tests register a named factory that answers with a fake, then name it in config.
+`@spinajs/authn` looks strategies and MFA steps up by the `service` name in `authn.*` config (`authn.strategies[].service`, `authn.mfa.steps[].service`). The `@spinajs/authn-http` tests register a named factory that answers with a fake, then name it in config.
 
 ```ts
 import { DI } from '@spinajs/di';

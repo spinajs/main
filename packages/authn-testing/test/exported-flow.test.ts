@@ -22,15 +22,16 @@ const attributed = (kind: string, interactive: boolean): FakeStrategy =>
   });
 
 function laneHarness(ctx: HarnessContext): Harness {
+  const { throttle: httpThrottle, ...http } = ctx.config.http ?? {};
   const unsupported = Object.keys(ctx.config.authn ?? {}).filter((k) => k !== 'throttle');
-  if (ctx.config.env || ctx.config.http || unsupported.length > 0) {
+  if (ctx.config.env || Object.keys(http).length > 0 || unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported.map((k) => `authn.${k}`));
   }
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const sessions = new MemorySessionIssuer();
   const params = throttleParams(ctx.config);
-  const throttle = new FakeBackoffThrottle(params);
+  const throttle = new FakeBackoffThrottle(params, httpThrottle?.ipv6Prefix);
   const events = new RecordingEventListener();
   const step = new FakeMfaStep();
   const local = FakeStrategy.password({ identities, passwords });
@@ -46,7 +47,6 @@ function laneHarness(ctx: HarnessContext): Harness {
     sessions,
     listeners: [events],
     principals: new RecordingPrincipalFactory(),
-    ...(ctx.config.authn?.throttle?.ipv6Prefix !== undefined ? { ipv6Prefix: ctx.config.authn.throttle.ipv6Prefix } : {}),
   });
   return {
     service,

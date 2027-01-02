@@ -141,7 +141,7 @@ export async function bootDb(ctx: Mocha.Context, kind: DbKind, suite: string, op
 
   const container: IContainer = DI.child();
   container.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-  container.register(configurationFor(connection, options.config ?? {})).as(Configuration);
+  container.register(configurationFor(connection, { throttle: { secret: 't'.repeat(32) }, ...options.config })).as(Configuration);
   container.register(SqliteOrmDriver).as('orm-driver-sqlite');
   container.register(PostgresOrmDriver).as('orm-driver-postgres');
   if (options.migrations?.length) {

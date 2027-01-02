@@ -34,7 +34,7 @@ class CodesDbConfiguration extends FrameworkConfiguration {
   }
 }
 
-// authn-orm's root registers DbAuthnThrottle over the app's throttle: its files are loaded one by one, as in n8b-harness.ts.
+// authn-orm's root registers the SQL throttle store: its files are loaded one by one, as in n8b-harness.ts.
 const ORM_LIB = new URL('../../../../authn-orm/lib/', import.meta.url);
 const ormModule = async <T>(file: string): Promise<T> => (await import(new URL(file, ORM_LIB).href)) as T;
 

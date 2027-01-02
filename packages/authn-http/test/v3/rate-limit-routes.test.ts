@@ -1,14 +1,16 @@
 import 'mocha';
 import { createHash, createHmac } from 'node:crypto';
 import { expect } from 'chai';
-import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
+import { bindConfigurationContainer } from '@spinajs/configuration';
+import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, RateLimitMiddleware } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
 import { InvalidOption } from '@spinajs/exceptions';
 import { DataValidator } from '@spinajs/validation';
 import { HTTP_CONFIGURATION_SCHEMA } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
+import { MemoryThrottleStore } from '@spinajs/throttle';
 
 import { AUTHN_FAILURE_BODY, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, pendingSessionKey, pendingSessionKeyOf } from '../../src/index.js';
 
@@ -87,7 +89,7 @@ let validator: DataValidator;
 
 function inject(mw: RateLimitMiddleware, get: (key: string) => unknown): void {
   // Own properties shadow the @Autoinject and @Config getters of the prototype.
-  Object.defineProperty(mw, 'Store', { value: new MemoryThrottleStore() });
+  Object.defineProperty(mw, 'Store', { value: bindConfigurationContainer(new MemoryThrottleStore(), fakeContainer({ 'throttle.maxRows': 1000 })) });
   Object.defineProperty(mw, 'Ipv6Prefix', { value: 64 });
   Object.defineProperty(mw, 'Configuration', { value: { get, isBranched: () => false } });
   Object.defineProperty(mw, 'Validator', { value: validator });

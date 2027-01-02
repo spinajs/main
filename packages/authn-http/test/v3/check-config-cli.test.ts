@@ -201,10 +201,10 @@ const CLI_PROCESS = `
 `;
 
 function cliProcess(strategies: unknown, authnExtra: Values = {}, confirmedStep?: string): { findings: string[]; exitCode: number; output: string } {
-  // The CLI loads authn-orm, so DbAuthnThrottle is the throttle and needs its hash key in production, and
+  // The CLI loads authn-orm, so DbThrottleStore keeps the throttle and needs throttle.secret in production, and
   // DbMfaEnrolments asks the app's database for enrolled steps.
   const db = { DefaultConnection: 'cli', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'cli', Migration: { Table: 'orm_migrations' } }] };
-  const values = { ...sound(), db, authn: { strategies, session: SHARED_STORE, mfa: { steps: [], encryptionKey: { secret: STRONG } }, audit: { hashKey: { secret: STRONG } }, ...authnExtra } };
+  const values = { ...sound(), db, authn: { strategies, session: SHARED_STORE, mfa: { steps: [], encryptionKey: { secret: STRONG } }, ...authnExtra }, throttle: { secret: STRONG } };
   const env: NodeJS.ProcessEnv = { ...process.env, N8A_CHECK_CONFIG_VALUES: JSON.stringify(values), ...(confirmedStep ? { N8A_CHECK_CONFIG_CONFIRMED_STEP: confirmedStep } : {}) };
   delete env.NODE_OPTIONS;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', CLI_PROCESS], { cwd: PKG_ROOT, encoding: 'utf8', env });

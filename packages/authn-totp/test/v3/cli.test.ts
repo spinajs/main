@@ -5,8 +5,8 @@ import type { ICommand } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { DbAuthnThrottle } from '@spinajs/authn-orm';
-import { AuthnEventListener, AuthnService, AuthnThrottle, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnService, CLI_ACTOR, IdentityStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle } from '@spinajs/authn/throttle';
 import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
 import { base32Decode, EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeClock, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, parseOtpauth, RecordingEventListener, RecordingPrincipalFactory, throttleParams, totpFromProvisioning } from '@spinajs/authn-testing';
 import { cipherKeyRingFrom } from '@spinajs/util/crypto';
@@ -61,7 +61,7 @@ describe('v3 cli: authn:mfa-reset', () => {
     const sessions = new MemorySessionIssuer();
     const throttle = new FakeBackoffThrottle(throttleParams());
     const authn = new FakeAuthnService({ strategies: [], throttle, identities, links: new MemoryLinkStore(), linking: { jit: false, byVerifiedEmail: false }, policy: new EnrolledMfaPolicy([step]), steps: [step], sessions, listeners: [events], principals: new RecordingPrincipalFactory() });
-    service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300, ipv6Prefix: 64 });
+    service = new TotpService({ step, sessions, authn, throttle, listeners: [events], maxAgeSeconds: 300 });
   });
 
   afterEach(() => {
@@ -151,11 +151,13 @@ describe('v3 cli: authn:mfa-reset', () => {
         super({ step });
       }
     }
+    function KitThrottle() {
+      return new FakeBackoffThrottle(throttleParams());
+    }
     before(async () => {
       DI.clearCache();
-      // Other files in this run load @spinajs/authn-totp/db, which registers authn-orm's DB defaults; the reset needs none.
-      DI.unregister(DbAuthnThrottle);
       DI.register(KitSink).as(AuthnEventListener);
+      DI.register(KitThrottle).as(AuthnThrottle);
       DI.register(KitIdentities).as(IdentityStore);
       DI.register(KitTotp).as(TotpService);
       // DI.clearCache() dropped the schema registered at import; AuthnAudit reads authn.audit when MfaReset resolves.
@@ -165,14 +167,14 @@ describe('v3 cli: authn:mfa-reset', () => {
 
     after(() => {
       DI.unregister(KitSink);
+      DI.unregister(KitThrottle);
       DI.unregister(KitIdentities);
       DI.unregister(KitTotp);
-      DI.register(DbAuthnThrottle).as(AuthnThrottle);
       DI.clearCache();
     });
 
     it('adminReset needs only the step and the listeners', async () => {
-      for (const t of [SessionIssuer, AuthnService, AuthnThrottle]) {
+      for (const t of [SessionIssuer, AuthnService]) {
         assert.strictEqual(DI.hasImplementation<unknown>(t), false, t.name);
       }
       await enrol();

@@ -11,8 +11,8 @@ It is a test double. It is **not** the `AuthnService` that `@spinajs/authn` regi
 1. Picks the first strategy whose `kinds` include `credentials.kind`. None: publishes a `login` failure event and answers `unsupported_credentials`.
 2. Builds the throttle keys from `strategy.throttleKeys()`. Account keys get a `login:` prefix for an interactive strategy, or a `request:` prefix and the client IP for a per-request one. An `ip` key is added when `ctx.ip` is set.
 3. Counts the attempt in the `login` flow:
-   - interactive strategy, or a throttle without `peek`: `throttle.attempt()` before `verify`;
-   - per-request strategy with a throttle that has `peek` (`FakeBackoffThrottle`): `peek()` before `verify`, and `attempt()` only after a failure.
+   - interactive strategy: `throttle.attempt()` before `verify`;
+   - per-request strategy: `peek()` before `verify`, and `attempt()` only after a failure.
 
    A refusal publishes `throttle.block` and answers `{ status: 'failure', reason: 'throttled', retryAfterSeconds }`.
 4. Calls `strategy.verify()`. A failed outcome publishes a `login` failure with the strategy's reason and answers that reason.

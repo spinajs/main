@@ -23,8 +23,8 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **One conditional statement decides.** Single use, expiry and backoff are won by an insert that hits `UniqueViolation`
   or an `UPDATE … WHERE <old state>` and the affected row count. A read before it may only refuse early. Pinned by the
   "exactly one of 20 parallel" tests.
-- **A lost throttle race may only throttle more.** `attempt` counts before the password check and undoes its claims in
-  reverse when a later key refuses; a missed undo keeps the count.
+- **The throttle's rows are those of `DbThrottleStore`** (`packages/throttle/CLAUDE.md`). The flow rules and the
+  ids `authn.<flow>|kind|value` are those of `AuthnThrottle` in `packages/authn`; this package only imports the store.
 - **Time comes from Node** (`ctx.now`, or `Date` at call time) through `checkedMs` and `instant`, never SQL `now()`.
   SQLite compares datetimes as text, which is why years outside 1000-9999 are refused.
 - **A read that decides who somebody is compares the found row again in Node** (`find`, `get`, `redeem`). MySQL and SQL
@@ -32,15 +32,14 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   UUIDs or numbers.
 - **Refuse, never cut.** `checkedText` and `identityKey` throw on a value longer than its column: a cut key would belong
   to someone else.
-- **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle row key. Existing rows
-  stop matching when one changes. Pinned by `recovery-codes` and, for the throttle row key, `throttle-config`.
+- **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle ids. Existing rows
+  stop matching when one changes. Pinned by `recovery-codes` and, for the throttle ids, `db-throttle`.
 - **A secret with a `value` of the caller is hashed with its identity and purpose** (`valueHash`): `secret_hash` is
   unique, and several identities may hold the same short code.
 - **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
   them, and importing the root registers a migration, tables and default services.
 - **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
-  imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
-- `AuthnThrottle` is both a model here and the contract in authn. Import the contract from `@spinajs/authn/contracts`.
+  imports it. `THROTTLE_STORE` finds `DbThrottleStore` by itself (`boot-defaults.test.ts`).
 
 ## Where a change reaches further
 
@@ -53,7 +52,6 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: `processKey`,
-`hashKeyOf`, `init()` and `load()` in `db-throttle.ts`; the constructor argument and `store()` of `DbMfaEnrolments` and
-`DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`); new re-exports of names from `authn` (the ones in
-`nonces/nonce-store.ts` and `throttle/index.ts` are documented and stay).
+They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: the constructor
+argument and `store()` of `DbMfaEnrolments` and `DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`);
+new re-exports of names from `authn` (the ones in `nonces/nonce-store.ts` are documented and stay).

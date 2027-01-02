@@ -90,6 +90,8 @@ function configurationFor(connection: Record<string, unknown>) {
           { service: 'fsNative', name: 'n10-acceptance', basePath: join(tmpdir(), 'spinajs-n10-acceptance') },
         ],
       };
+      // authn-orm brings the SQL store for rate limits; the app's own database is not migrated here.
+      c.throttle = { ...c.throttle, service: 'MemoryThrottleStore' };
       c.db = { ...c.db, DefaultConnection: connection.Name, Connections: [connection] };
       // The canvas-like setup: one generic provider, configured by its issuer URL only.
       c.authn = { ...c.authn, linking: { jit: false, byVerifiedEmail: false }, oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } } };

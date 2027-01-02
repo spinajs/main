@@ -1,4 +1,4 @@
-import { AutoinjectNamedService, Config } from '@spinajs/configuration';
+import { AutoinjectNamedService } from '@spinajs/configuration';
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
@@ -11,14 +11,13 @@ import type { AuthnFacts } from '../contracts/principal.js';
 import { SessionEnded, SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
-import { AuthnThrottle, identityThrottleKeys, ipv6PrefixOf } from '../contracts/throttle.js';
 import type { ThrottleKey } from '../contracts/throttle.js';
 import { RECOVERY_STEP } from '../flow/default-mfa-policy.js';
 import { hookFailure } from '../hooks.js';
 import type { HookFailure } from '../hooks.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
-import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
+import { AuthnThrottle } from '../throttle/authn-throttle.js';
 import { aboutOf, fail, policyRefusal, throttled } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
 import { AuthnSessionStart } from './session-start.js';
@@ -50,14 +49,8 @@ export class AuthnSecondFactor extends AsyncService {
   @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)
   protected Policy: MfaPolicy;
 
-  @AutoinjectNamedService('authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE)
+  @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
-
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
-  @Config('http.throttle.ipv6Prefix')
-  protected HttpIpv6Prefix: unknown;
 
   public async completeMfa(pending: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
     const stored = await this.Sessions.restore(pending.id);
@@ -82,7 +75,7 @@ export class AuthnSecondFactor extends AsyncService {
     run: (raise: () => Promise<AuthenticationResult>, onRefused: (refusal: RunRefusal) => Promise<Failure>) => Promise<AuthenticationResult>,
   ): Promise<AuthenticationResult> {
     const about = aboutOf(stored.identity, stored.facts);
-    const keys = identityThrottleKeys(stored.identity, ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const keys = this.Throttle.identityKeys(stored.identity, ctx);
     const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
       await this.Auditor.publishThrottled(ctx, about);

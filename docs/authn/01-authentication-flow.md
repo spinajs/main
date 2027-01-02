@@ -24,8 +24,8 @@ Use this page to see what runs, in which order, and what each step can refuse. T
 A login (any `ctx.purpose` but `request`) first runs the `authn.login` [action hooks](14-action-hooks.md). A refusal, or a hook that throws, answers `invalid_credentials` and audits a `login` failure (`hook:<code>` or `hook_error`) before anything is counted or verified. A hook may change the credentials, never the context. Per-request credentials skip it.
 
 1. **Pick the candidates.** `StrategyRegistry.candidates(credentials)` returns the strategies of `authn.strategies` whose `kinds` include `credentials.kind`, in list order. A strategy with an `accepts(credentials)` method that does not return `true` is left out. No candidate: the result is `unsupported_credentials`, nothing is counted, and a `login` failure event is audited.
-2. **Build the throttle keys.** Each candidate's `throttleKeys(credentials, ctx)` gives its keys. The service rewrites them (see [Throttle keys](05-throttling.md#keys-the-service-builds)) and adds the shared `ip` key and, when `authn.throttle.global` is set, the `global` key. A strategy that throws or returns malformed keys fails the attempt with `invalid_credentials`, before any verify.
-3. **Ask the throttle.** When every candidate is per-request (`interactive: false`) and the throttle has `peek`, the service only peeks: nothing is counted yet. Otherwise `AuthnThrottle.attempt(keys, 'login', ctx)` counts the attempt **before** the credentials are checked, once, with the union of the candidates' keys. A refusal returns `{ status: 'failure', reason: 'throttled', retryAfterSeconds }` and audits `throttle.block`. A refused attempt is neither verified nor counted.
+2. **Build the throttle keys.** Each candidate's `throttleKeys(credentials, ctx)` gives its keys. The service rewrites them (see [Throttle keys](05-throttling.md#keys-the-service-builds)) and adds the shared `ip` and `global` keys. A strategy that throws or returns malformed keys fails the attempt with `invalid_credentials`, before any verify.
+3. **Ask the throttle.** When every candidate is per-request (`interactive: false`), the service only calls `peek`: nothing is counted yet. Otherwise `AuthnThrottle.attempt(keys, 'login', ctx)` counts the attempt **before** the credentials are checked, once, with the union of the candidates' keys. A refusal returns `{ status: 'failure', reason: 'throttled', retryAfterSeconds }` and audits `throttle.block`. A refused attempt is neither verified nor counted.
 4. **Verify.** `verifyWith` calls `verify(credentials, ctx)` on each candidate in order. Only an `unsupported_credentials` answer passes the credentials to the next candidate. Any other answer stops the loop. A strategy that throws, or answers a shape the contract does not allow, fails the attempt with `invalid_credentials`.
 5. **Resolve the identity** (`accept`). A strategy answers either an `identity` or an `external` subject. An external subject resolves through the `IdentityLinkStore`: an existing link, else a link by verified email, else JIT provisioning, else `not_linked`. See [Account linking](10-account-linking.md#linking-at-login).
 6. **Check the identity.** An interactive strategy must answer a `user` identity, since only users get sessions. Then `IdentityStore.status()` must report the identity as existing, active, not banned and not deleted. For a delegation (agent tokens), the status of the identity it acts for is checked. Identities of type `service` and `agent` are not asked: their strategies vouch for them. `IdentityStatusCheck.refusal(identity)` is this check for your own code: it answers the audit reason (`unknown_identity`, `deleted`, `banned`, `inactive`) or `null`.
@@ -188,14 +188,14 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 | `IdentityStore`, `PrincipalFactory` | Required registration | [`@spinajs/users`](../users/README.md), or your own |
 | `SessionIssuer` | Required registration | [`@spinajs/authn-session`](../authn-session/README.md) |
 | `MfaPolicy` | Named by `authn.mfa.policy.service` | `DefaultMfaPolicy` |
-| `AuthnThrottle` | Named by `authn.throttle.service`, or picked | `MemoryAuthnThrottle`, `DbAuthnThrottle` |
+| `AuthnThrottle` | Built in; its store is picked by `throttle.service` | `@spinajs/authn` |
 | `IdentityLinkStore` | Optional | [`@spinajs/authn-orm`](../authn-orm/README.md) |
 | `StrategyRegistry`, `IdentityStatusCheck`, `AuthnSecondFactor`, `AuthnExternalIdentities`, `AuthnSessionStart`, `AuthnAudit` | Built in | `@spinajs/authn` |
 
 ## Important behaviour
 
 - Bad credentials never throw. They return a `failure`. A store or policy error after a verified credential also returns `invalid_credentials`: a rejection would tell a right password apart from a wrong one.
-- An interactive attempt is counted before verify. A per-request attempt is counted after a failure only, when the throttle can `peek`. Parallel requests with one valid token then never back off.
+- An interactive attempt is counted before verify. A per-request attempt is counted after a failure only. Parallel requests with one valid token then never back off.
 - The candidates share one count: the union of their keys is counted once. A success resets only the answering strategy's keys.
 - A login the MFA policy refuses keeps its count in the throttle.
 - `DefaultAuthnService` is one instance per container, so a child container reads its own `authn.strategies`.

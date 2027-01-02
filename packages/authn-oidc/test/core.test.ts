@@ -4,11 +4,11 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer, StrategyRegistry } from '@spinajs/authn';
+import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, IdentityLinkStore, IdentityStore, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer, StrategyRegistry } from '@spinajs/authn';
 import type { AuthenticationResult, AuthnLoginIdentifiedInput, Credentials, ExternalSubject, IdentityRef } from '@spinajs/authn';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 
 import { encodeFlow } from '../src/flow/cookie.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
@@ -72,7 +72,6 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
       http: { cookie: { secret: 'core-test-secret' } },
       authn: {
         strategies: [{ name: 'oidc:corp', service: 'oidc:corp' }],
-        throttle: { service: 'MemoryAuthnThrottle' },
         mfa: { steps: [{ name: step.name, service: 'KitMfaStep' }] },
         linking,
         oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking: providerLinking } } },
@@ -80,7 +79,7 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
     }),
   ).as(Configuration);
   await child.resolve(Configuration);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new MemoryAuthnThrottle(DEFAULT_THROTTLE_PARAMS));
+  bind(child, AuthnThrottle, 'KitThrottle', new FakeBackoffThrottle(DEFAULT_THROTTLE));
   bind(child, IdentityStore, 'KitIdentityStore', identities);
   bind(child, IdentityLinkStore, 'KitIdentityLinkStore', links);
   bind(child, SessionIssuer, 'KitSessionIssuer', sessions);

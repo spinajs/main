@@ -2,13 +2,13 @@ import 'mocha';
 import { createHash, createHmac } from 'node:crypto';
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware } from '@spinajs/http';
+import { Configuration } from '@spinajs/configuration';
+import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RateLimitMiddleware } from '@spinajs/http';
 import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRateLimitSettings, IRoute, Response } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
-import { DataValidator } from '@spinajs/validation';
+import { MemoryThrottleStore, ThrottleStore } from '@spinajs/throttle';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_SESSION_RATE_LIMITS, pendingSessionKey, pendingSessionKeyOf } from '../../src/index.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
@@ -100,7 +100,7 @@ interface Hit {
 
 interface Mounted {
   readonly mw: RateLimitMiddleware;
-  readonly store: MemoryThrottleStore;
+  readonly store: ThrottleStore;
   hit(storage: Record<string, unknown>): Promise<Hit>;
 }
 
@@ -110,11 +110,8 @@ async function mounted(controller: Ctor, method: string, config: Record<string, 
   // pendingSessionKey reads http.cookie.secret from the root container; a child test app has none there.
   const options = declared.key === pendingSessionKey ? { ...declared, key: (ctx: IMiddlewareContext) => pendingSessionKeyOf(ctx, COOKIE_SECRET) } : declared;
   const { container } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config });
-  const store = new MemoryThrottleStore();
-  const mw = bindConfigurationContainer(new RateLimitMiddleware(options), container);
-  Object.defineProperty(mw, 'Store', { value: store });
-  Object.defineProperty(mw, 'Configuration', { value: await container.resolve(Configuration) });
-  Object.defineProperty(mw, 'Validator', { value: await container.resolve(DataValidator) });
+  const mw = await container.resolve(RateLimitMiddleware, [options]);
+  const store = await container.resolveNamed(ThrottleStore, MemoryThrottleStore.name);
   const route = routeOf(controller, method);
   if (mw.isEnabled(route, CONTROLLER)) await mw.onRegister(route, `/${method}`);
 

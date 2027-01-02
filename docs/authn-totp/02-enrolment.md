@@ -21,7 +21,7 @@ The owner of an account adds TOTP in two calls: `TotpService.begin` creates a se
 1. `TotpService` restores the session: any active or pending session that is not impersonated. Confirm needs no fresh auth.
 2. It reads the enrolment state with `TotpMfaStep.enrolment(identity)`. A pending session whose identity is enrolled in another MFA step answers `no_session`. `'confirmed'` answers `enrolled` and `'none'` answers `not_begun`; neither counts into the throttle.
 3. The `authn.mfa.enrol.confirm` [action hooks](10-action-hooks.md) run; a refusal throws and counts nothing.
-4. It counts the attempt into the `mfa` throttle under `identityThrottleKeys(identity, ctx)` of `@spinajs/authn/contracts`: `account` (`id`), `account-ip` (`id|ip`) and, with `ctx.ip`, `ip`, the keys `AuthnService.completeMfa` uses. A refusal answers `{ ok: false, code: 'throttled', retryAfterSeconds }`.
+4. It counts the attempt into the `mfa` throttle under `AuthnThrottle.identityKeys(identity, ctx)`: `account` (`id`), `account-ip` (`id|ip`) and, with `ctx.ip`, `ip`, the keys `AuthnService.completeMfa` uses. A refusal answers `{ ok: false, code: 'throttled', retryAfterSeconds }`.
 5. `TotpMfaStep.confirmEnrolment(identity, code)` decrypts the pending secret and checks the code inside `window`. A wrong code throws `TotpInvalidCode`.
 6. `MfaSecretStore.acceptStep` spends the code's time step, so the same code cannot log in afterwards.
 7. `MfaSecretStore.confirm(id, 'totp', undefined, secretEnc)` confirms only the cipher text the code was checked against. A `begin` that replaced it in between throws `TotpEnrolmentChanged`; another confirmation that won throws `TotpAlreadyEnrolled`.
@@ -113,7 +113,7 @@ All keys: [Turning TOTP on](01-setup.md#configuration).
 | Owner service | `MfaEnrolmentService` (`@spinajs/authn/contracts`), singleton | `TotpService` | none shipped | Construct it with `TotpServiceDeps` for tests; see [Wiring and testing](09-wiring-and-testing.md). |
 | Session lookup | `SessionIssuer`, from `@spinajs/authn-session` | `DefaultSessionIssuer` | | Optional `@Autoinject`; `deps.sessions` overrides it. |
 | Re-authentication | `AuthnService` of `@spinajs/authn` | `DefaultAuthnService` | | Optional `@Autoinject`, used only for a stale active session with `reauth`; `deps.authn` overrides it. |
-| Throttle | `AuthnThrottle` of `@spinajs/authn` | the registered throttle | `DbAuthnThrottle` | Optional `@Autoinject`; `deps.throttle` overrides it. |
+| Throttle | `AuthnThrottle` of `@spinajs/authn` | `AuthnThrottle` | | `@Autoinject`; `deps.throttle` overrides it. |
 | Audit | `AuthnAudit` of `@spinajs/authn/audit`, over every registered `AuthnEventListener` | `AuthnAudit` | | `deps.listeners` replaces it with `AuthnAudit.over(listeners)`. |
 | Action hooks | `Hooks` of `@spinajs/hooks` | `DefaultHooks` | | `@Autoinject`; `deps.hooks` overrides it. Register an `ActionHook`; see [Action hooks](10-action-hooks.md). |
 

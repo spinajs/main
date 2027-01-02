@@ -100,7 +100,7 @@ Throttling (`authn.throttle.login`, `reset`, `reauth`), MFA (`authn.mfa.*`) and 
 
 - [`@spinajs/authn`](../authn/README.md): the contracts this package implements (`AuthenticationStrategy`, `PasswordService`) and the core that runs the login, throttle, MFA and audit.
 - [`@spinajs/users`](../users/README.md): the `IdentityStore`, `PasswordCredentialStore` and `PasswordAgeSource` this package reads, and the default `PasswordMailer` registration ([Identity and password stores](../users/07-identity-and-password-stores.md)).
-- [`@spinajs/authn-orm`](../authn-orm/README.md): `DbSecretStore` keeps the reset and invite secrets ([Single-use secrets](../authn-orm/02-secret-store.md)), and `DbAuthnThrottle` counts the attempts.
+- [`@spinajs/authn-orm`](../authn-orm/README.md): `DbSecretStore` keeps the reset and invite secrets ([Single-use secrets](../authn-orm/02-secret-store.md)), and its `DbThrottleStore` counts the attempts.
 - [`@spinajs/authn-http`](../authn-http/README.md): the login, password policy, reset and change routes that call this package.
 - [`@spinajs/authn-totp`](../authn-totp/README.md): the TOTP step a password login hands over to when MFA is required.
 - [`@spinajs/email`](../email/08-password-mailer.md): `EmailPasswordMailer`, the default `PasswordMailer`.
