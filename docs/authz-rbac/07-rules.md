@@ -87,8 +87,6 @@ await authz().admin().putRule(actor, {
 | `RbacRuleHandler` | `AuthzWriteHandler`, singleton, at import | `RbacRuleHandler` | none | Add a before hook on `authz.admin.command` to refuse rules your product forbids. |
 | `RbacRuleListGuard` | `ListSupportGuard`, singleton, at import; run by `AuthzAdmin` after the command hooks | `RbacRuleListGuard` | none | none |
 
-`readRuleDefs(rules, source?)` turns config rules into frozen `RuleDef`s (default scope `$global`, `expiresAt` as a `Date`).
-
 ## Important behaviour
 
 - **Rules block lists.** A `restrict` or `cap` rule acts on every permission of its `resourceTypes` (all types without it); a `threshold` on its own `permissions`. Boot refuses a config rule that can match a `list: true` permission on one of its types (boot rule 12), and a list plan that meets a live stored rule fails with `model_error`.
