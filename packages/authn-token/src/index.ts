@@ -1,10 +1,3 @@
-// Side effect imports - these modules register Injectables ( the token
-// generator and the token and JWT strategies ) the moment they
-// are loaded, so they must run even if a consumer imports nothing from them.
-import './generator.js';
-import './strategy/TokenStrategy.js';
-import './jwt/JwtBearerStrategy.js';
-
 export * from './generation.js';
 export * from './models/AccessToken.js';
 export * from './migrations/index.js';

@@ -8,11 +8,11 @@ It does **not** issue JWTs and does **not** accept HMAC-signed or unsigned token
 
 1. [`@spinajs/authn-http`](../authn-http/README.md) turns `Authorization: Bearer <a.b.c>` into `{ kind: 'bearer', token }`. A three-part value whose JWS header `typ` is `authn.keys.assertion.typ` becomes a `jws-assertion` for [`@spinajs/authn-keys`](../authn-keys/README.md) instead.
 2. `JwtBearerStrategy.accepts` is `true` only while at least one issuer is configured, and only for a value of at most 8192 characters in compact JWT form (three base64url parts). An API token (`spt_…`) gets `false`, so `TokenStrategy` takes it.
-3. The core peeks at the throttle with `throttleKeys`: `account` is `jwt:` plus 32 hex characters of `SHA-256('authn-jwt-throttle:' + token)`, `account-ip` adds `|<ip>`; the core drops that one and builds its own from the `account` key and `ctx.ip`. They come from a hash of the whole token, never from its claims.
+3. The core peeks at the throttle with `throttleKeys`: one `account` key, `jwt:` plus 32 hex characters of `SHA-256('authn-jwt-throttle:' + token)`; the core builds the `account-ip` key from it and `ctx.ip`. It comes from a hash of the whole token, never from its claims.
 4. `JwtBearerStrategy.verify`:
    1. `ctx.now` must be a valid `Date`, else `invalid_credentials`.
    2. It decodes the unverified `iss` and picks that issuer from `authn.jwt.issuers`. An unknown issuer fails with no key fetch.
-   3. A token whose protected header `typ` is `spinajs-client+jwt` (any case, with or without `application/`) fails: client assertions never pass as a bearer.
+   3. A token whose protected header `typ` is `authn.keys.assertion.typ` (default `spinajs-client+jwt`; any case, with or without `application/`) fails: client assertions never pass as a bearer.
    4. `jose`'s `jwtVerify` checks the signature with the issuer's keys, `iss`, `aud`, the issuer's `algorithms`, a required `exp`, and `nbf`, at the instant `ctx.now`, with `clockSkewSeconds` of tolerance.
    5. The subject is the issuer's `subjectClaim` (default `sub`), read as an own property of the payload. It must be a string of 1 to 255 characters.
    6. The answer is `{ ok: true, method: 'jwt', external: { provider, subject, email?, claims } }`. `email` is copied when it is a string of at most 255 characters; `emailVerified` is never set.
@@ -74,6 +74,7 @@ To rotate a signing key at a JWKS issuer, publish the new key in the set before 
 | `authn.jwt.issuers[].provider` | `string` | `'jwt:<issuer>'` | 1 to 128 characters, unique across issuers | Provider name of the identity links. |
 | `authn.jwt.issuers[].linking.jit` | `boolean` | `false` | | Lets this issuer's unlinked subjects be provisioned, together with `authn.linking.jit`. |
 | `authn.linking.jit` | `boolean` | `false` | | Global JIT switch. Owned by `@spinajs/authn`. |
+| `authn.keys.assertion.typ` | `string` | `'spinajs-client+jwt'` | non-empty | Header `typ` of a client assertion, which this strategy refuses. Owned by `@spinajs/authn`. |
 
 ```ts
 authn: {

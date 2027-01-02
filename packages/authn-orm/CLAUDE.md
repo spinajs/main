@@ -23,8 +23,8 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **One conditional statement decides.** Single use, expiry and backoff are won by an insert that hits `UniqueViolation`
   or an `UPDATE … WHERE <old state>` and the affected row count. A read before it may only refuse early. Pinned by the
   "exactly one of 20 parallel" tests.
-- **A lost throttle race may only throttle more.** `attempt` counts before the password check and undoes its claims in
-  reverse when a later key refuses; a missed undo keeps the count.
+- **The throttle's rows are those of `DbThrottleStore`** (`packages/throttle/CLAUDE.md`). Here are only the flow rules, the
+  ids `authn.<flow>|kind|value` and the idle time of `authn.throttle`.
 - **Time comes from Node** (`ctx.now`, or `Date` at call time) through `checkedMs` and `instant`, never SQL `now()`.
   SQLite compares datetimes as text, which is why years outside 1000-9999 are refused.
 - **A read that decides who somebody is compares the found row again in Node** (`find`, `get`, `redeem`). MySQL and SQL
@@ -32,28 +32,34 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   UUIDs or numbers.
 - **Refuse, never cut.** `checkedText` and `identityKey` throw on a value longer than its column: a cut key would belong
   to someone else.
-- **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle row key. Existing rows
-  stop matching when one changes. Pinned by `recovery-codes` and, for the throttle row key, `throttle-config`.
+- **Stored forms are fixed**: recovery codes, `<type>:<id>`, the secret hashes and the throttle ids. Existing rows
+  stop matching when one changes. Pinned by `recovery-code-store`, `contracts/recovery-code-store.test.ts` of authn and,
+  for the throttle ids, `db-throttle`.
 - **A secret with a `value` of the caller is hashed with its identity and purpose** (`valueHash`): `secret_hash` is
   unique, and several identities may hold the same short code.
-- **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
-  them, and importing the root registers a migration, tables and default services.
+- **`/identity` imports no store, model or migration.** Packages with memory stores load it, and importing the root
+  registers a migration, tables and default services.
+- **Register a store with `@Injectable(Contract)`.** `DbMfaStore` and `DbRecoveryCodeStore` are the only exceptions:
+  they ask `hasImplementation` first. `DbMfaStore` needs it: released versions left that contract to the application, and
+  the last registration wins, so the import would replace its store without a message. An application with its own secret
+  and recovery code stores would then lose only the second one without the same question there. The import always filled
+  the other contracts, so do not copy this into another store.
 - **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
-- `AuthnThrottle` is both a model here and the contract in authn. Import the contract from `@spinajs/authn/contracts`.
 
 ## Where a change reaches further
 
 - A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
-- `DbMfaStore`: `DbMfaSecretStore` (authn-totp) and `DbWebAuthnRecoveryCodeStore` (authn-webauthn) wrap it. TOTP and
-  WebAuthn share one set of recovery codes per identity.
+- `DbMfaStore` is the `MfaSecretStore` of `TotpMfaStep` (authn-totp), `DbRecoveryCodeStore` the `RecoveryCodeStore` of
+  `TotpMfaStep` and `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own
+  (`mfa-store-registration.test.ts`).
 - `identityKey`: authn-totp and authn-webauthn import it. `readInstant` and `parseIdentityKey`: authn-webauthn.
 - Throttle and nonce behaviour: the conformance suites in `authn-testing` run against the memory stores as well.
 - A new subpath: `exports` and `typesVersions` in `package.json`.
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: `processKey`,
-`hashKeyOf`, `init()` and `load()` in `db-throttle.ts`; the constructor argument and `store()` of `DbMfaEnrolments` and
-`DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`); new re-exports of names from `authn` (the ones in
-`nonces/nonce-store.ts` and `throttle/index.ts` are documented and stay).
+They break the rules of `using-di`, `using-orm` and `shared-helpers`. Do not copy or extend them: the constructor
+argument and `store()` of `DbMfaEnrolments` and `DbMfaEnrolmentMarks`; `columnValues` (use `@DT({ nullable: true })`);
+new re-exports of names from `authn` (the ones in `nonces/nonce-store.ts` and `throttle/index.ts` are documented and
+stay).

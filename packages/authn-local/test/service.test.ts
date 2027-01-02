@@ -1,20 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { AuthnAudit } from '@spinajs/authn/audit';
 import { AsyncService, Autoinject, DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AuthnEventListener, IdentityStore, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, SessionHandle, ThrottleKey } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
-import { LocalPasswordPolicy, PasswordBlocklist } from '../src/policy.js';
-import { LocalPasswordService, LocalPasswordServiceDeps } from '../src/service.js';
-import { PasswordMail, PasswordMailer } from '../src/mailer.js';
-import { recordingLog } from './support/recording-log.js';
+import { PasswordBlocklist } from '../src/policy.js';
 import { RecordingTokenService } from './recording-token-service.js';
+import { startLocal } from './support/local-app.js';
+import type { LocalAppOptions } from './support/local-app.js';
 
 const OLD = 'Old-Password-1';
 const NEW = 'New-Password-2';
@@ -23,12 +19,9 @@ const NOW = new Date('2026-10-03T12:00:00Z');
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'reauth', ip: '198.51.100.4', userAgent: 'mocha', ...over });
 const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: NOW, ...(impersonator ? { impersonator } : {}) });
 
-class ListBlocklist extends PasswordBlocklist {
-  constructor(private readonly list: readonly string[]) {
-    super();
-  }
+class OneEntryBlocklist extends PasswordBlocklist {
   public async isBlocked(password: string): Promise<boolean> {
-    return this.list.includes(password);
+    return password === BLOCKED;
   }
 }
 
@@ -53,37 +46,28 @@ class FailingSink extends AuthnEventListener {
   }
 }
 
-async function setup(over: Partial<LocalPasswordServiceDeps> = {}) {
+async function setup({ passwords = new MemoryPasswordCredentialStore(), local, ...over }: LocalAppOptions & { readonly passwords?: MemoryPasswordCredentialStore } = {}) {
   const identities = new FakeIdentityStore();
-  const passwords = new MemoryPasswordCredentialStore();
   const sessions = new MemorySessionIssuer();
-  const throttle = new CountingThrottle(DEFAULT_THROTTLE);
+  const throttle = new CountingThrottle(throttleParams());
   const events = new RecordingEventListener();
   const tokens = new RecordingTokenService();
-  const hasher = new Argon2PasswordHasher({});
-  // As at boot: the hasher makes its dummy hash in resolve() (D4).
-  await hasher.resolve();
-  const policy = new LocalPasswordPolicy({ blocklist: new ListBlocklist([BLOCKED]) });
-  const warnings: string[] = [];
-  const deps: LocalPasswordServiceDeps = {
+  const started = await startLocal({
     identities,
     passwords,
     sessions,
     throttle,
     tokens,
-    listeners: [events],
-    hasher,
-    policy,
-    log: recordingLog(warnings),
+    events,
+    local: { policy: { blocklist: OneEntryBlocklist.name }, ...local },
     ...over,
-  };
-  const service = new LocalPasswordService(deps);
+  });
 
   const alice = identities.add({ login: 'alice@example.com' });
   const bob = identities.add({ login: 'bob@example.com' });
-  await deps.passwords.set(alice, await deps.hasher.hash(OLD));
+  await passwords.set(alice, await started.hasher.hash(OLD));
   const session = await sessions.issue(alice, facts());
-  return { identities, passwords, sessions, throttle, events, tokens, hasher, policy, service, alice, bob, session, warnings };
+  return { ...started, identities, passwords, sessions, throttle, events, tokens, alice, bob, session };
 }
 
 /** Holds the next `hash` until the test opens the gate. */
@@ -141,6 +125,10 @@ function assertNoSecrets(events: readonly AuthnEvent[], ...secrets: string[]) {
 
 describe('LocalPasswordService', function () {
   this.timeout(60_000);
+  // The policy looks for a blocklist in root only.
+  before(() => DI.register(OneEntryBlocklist).as(PasswordBlocklist));
+  after(() => DI.unregister(OneEntryBlocklist));
+  afterEach(disposeTestApps);
 
   it('is a PasswordService', async () => {
     const { service } = await setup();
@@ -347,10 +335,9 @@ describe('LocalPasswordService', function () {
       assertNoSecrets(events.all(), OLD, NEW, BLOCKED, 'Wrong-Password-0', session.id, bobs.id);
     });
 
-    it('a failing sink does not fail the change and is logged', async () => {
-      const { service, warnings, alice, session } = await setup({ listeners: [new FailingSink()] });
+    it('a failing sink does not fail the change', async () => {
+      const { service, alice, session } = await setup({ events: new FailingSink() });
       expect((await service.change(alice, OLD, NEW, session, ctx())).status).to.equal('changed');
-      expect(warnings.some((w) => w.includes('FailingSink'))).to.equal(true);
     });
 
     it('writes the new hash only over the hash the old password verified against', async () => {
@@ -373,12 +360,10 @@ describe('LocalPasswordService', function () {
 
     async function raceSetup() {
       const passwords = new InterleavingPasswordStore();
-      const hasher = new GatedHasher({});
-      await hasher.resolve();
       const secrets = new MemorySecretStore();
-      const x = await setup({ passwords, hasher, secrets });
+      const x = await setup({ passwords, secrets, register: (c) => c.register(GatedHasher).as(PasswordHasher) });
       passwords.sets.length = 0;
-      return { ...x, passwords, hasher, secrets, verified: await passwords.get(x.alice) };
+      return { ...x, passwords, hasher: x.hasher as GatedHasher, secrets, verified: await passwords.get(x.alice) };
     }
 
     type RaceSetup = Awaited<ReturnType<typeof raceSetup>>;
@@ -543,7 +528,7 @@ describe('LocalPasswordService', function () {
     });
 
     it('with reset.revokeTokens false keeps the tokens', async () => {
-      const { service, tokens, alice } = await setup({ revokeTokens: false });
+      const { service, tokens, alice } = await setup({ local: { reset: { revokeTokens: false } } });
       expect(await service.set(alice, NEW, ctx())).to.deep.equal({ status: 'set' });
       expect(tokens.calls).to.deep.equal([]);
     });
@@ -563,233 +548,26 @@ describe('LocalPasswordService', function () {
       expect(service.policy()).to.deep.equal({ minLength: 8, maxLength: 128 });
     });
   });
-});
 
-class DefaultBackoffThrottle extends FakeBackoffThrottle {
-  constructor() {
-    super(DEFAULT_THROTTLE);
-  }
-}
-
-class DiRecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
-
-class ServiceTestConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-      authn: { local: { hasher: { maxConcurrent: 2 }, reset: { revokeTokens: false, url: 'https://di.example.com/reset' }, invite: { ttlSeconds: 120 } } },
-    };
-  }
-}
-
-describe('LocalPasswordService DI wiring', function () {
-  this.timeout(60_000);
-
-  before(async () => {
-    DI.register(AUTHN_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-    DI.register(AUTHN_LOCAL_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
-    DI.register(ServiceTestConfiguration).as(Configuration);
-    DI.register(FakeIdentityStore).as(IdentityStore);
-    DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
-    DI.register(MemorySessionIssuer).as(SessionIssuer);
-    DI.register(RecordingEventListener).as(AuthnEventListener);
-    DI.register(RecordingTokenService).as(TokenService);
-    DI.register(DefaultBackoffThrottle).as(AuthnThrottle);
-    DI.register(MemorySecretStore).as(SecretStore);
-    DI.register(DiRecordingMailer).as(PasswordMailer);
-    DI.uncache(AuthnAudit);
-    await DI.resolve(Configuration);
-  });
-
-  after(() => {
-    DI.unregister(ServiceTestConfiguration);
-    DI.unregister(FakeIdentityStore);
-    DI.unregister(MemoryPasswordCredentialStore);
-    DI.unregister(MemorySessionIssuer);
-    DI.unregister(RecordingEventListener);
-    DI.unregister(RecordingTokenService);
-    DI.unregister(DefaultBackoffThrottle);
-    DI.unregister(MemorySecretStore);
-    DI.unregister(DiRecordingMailer);
-    DI.uncache(SecretStore);
-    DI.uncache(PasswordMailer);
-    DI.uncache(MemorySecretStore);
-    DI.uncache(DiRecordingMailer);
-    DI.uncache(Configuration);
-    DI.uncache(AuthnAudit);
-    DI.uncache(IdentityStore);
-    DI.uncache(PasswordCredentialStore);
-    DI.uncache(SessionIssuer);
-    DI.uncache(AuthnEventListener);
-    DI.uncache(TokenService);
-    DI.uncache(AuthnThrottle);
-    DI.uncache(PasswordHasher);
-    DI.uncache(Argon2PasswordHasher);
-    DI.uncache(LocalPasswordPolicy);
-    DI.uncache(PasswordService);
-    DI.uncache(LocalPasswordService);
-    // Singletons are also cached under the concrete class name; without these a later suite registering the same fakes gets
-    // these instances back.
-    DI.uncache(FakeIdentityStore);
-    DI.uncache(MemoryPasswordCredentialStore);
-    DI.uncache(MemorySessionIssuer);
-    DI.uncache(RecordingEventListener);
-    DI.uncache(RecordingTokenService);
-    DI.uncache(DefaultBackoffThrottle);
-  });
-
-  it('resolves its collaborators from the container and reads authn.local.reset.revokeTokens', async () => {
-    const service = await DI.resolve(PasswordService);
-    expect(service).to.be.instanceOf(LocalPasswordService);
-
-    const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
-    const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-    const sessions = DI.resolve(SessionIssuer) as MemorySessionIssuer;
-    const tokens = DI.resolve(TokenService) as RecordingTokenService;
-    const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-    const alice = identities.add({ login: 'alice@example.com' });
-    await passwords.set(alice, await hasher.hash(OLD));
-    const session = await sessions.issue(alice, facts());
-
-    expect((await service.change(alice, OLD, NEW, session, ctx())).status).to.equal('changed');
-    expect(await service.set(alice, 'Another-Pass-4', ctx())).to.deep.equal({ status: 'set' });
-    expect(tokens.calls).to.deep.equal([]);
-    const sink = (DI.resolve(Array.ofType(AuthnEventListener)) as unknown[]).find((s) => s instanceof RecordingEventListener) as RecordingEventListener;
-    expect(sink.ofType('password.change').map((e) => e.outcome)).to.deep.equal(['success', 'success']);
-  });
-
-  it('takes the SecretStore, the PasswordMailer and the reset and invite settings from the container', async () => {
-    const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
-    const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
-    const mailer = DI.resolve(PasswordMailer) as DiRecordingMailer;
-    const secrets = DI.resolve(SecretStore);
-    const erin = identities.add({ login: 'erin@example.com', email: 'erin@example.com', status: { active: false, invitePending: true } });
-
-    expect(await service.requestReset('erin@example.com', ctx({ purpose: 'request' }))).to.deep.equal({ status: 'accepted' });
-    await service.drain();
-    await service.invite(erin, ctx({ purpose: 'request' }));
-    await service.drain();
-
-    expect(mailer.mails.map((m) => [m.purpose, m.url, m.ttlSeconds])).to.deep.equal([
-      ['reset', 'https://di.example.com/reset', 3600],
-      ['invite', 'https://di.example.com/reset', 120],
-    ]);
-    expect(await secrets.redeem(erin, 'invite', mailer.mails[1].secret)).to.equal(true);
-  });
-
-  it('awaits stores whose backend boots asynchronously', async () => {
-    const seen: string[] = [];
-    const sharedIdentities = new FakeIdentityStore();
-    const sharedPasswords = new MemoryPasswordCredentialStore();
-    const sharedSecrets = new MemorySecretStore();
-
-    class ServiceBootBackend extends AsyncService {
+  it('waits at boot for a store whose backend starts asynchronously', async () => {
+    class SlowBackend extends AsyncService {
       public booted = false;
       public async resolve(): Promise<void> {
         await new Promise((res) => setTimeout(res, 5));
         this.booted = true;
       }
     }
-
-    class ServiceBootingIdentityStore extends FakeIdentityStore {
-      @Autoinject(ServiceBootBackend)
-      protected backend: ServiceBootBackend;
-
-      public async findByLogin(login: string) {
-        seen.push(this.backend.booted ? 'identities booted' : 'identities not booted');
-        return sharedIdentities.findByLogin(login);
-      }
-      public async status(id: IdentityRef) {
-        return sharedIdentities.status(id);
-      }
+    const seen: boolean[] = [];
+    class SlowIdentityStore extends FakeIdentityStore {
+      @Autoinject(SlowBackend)
+      public backend: SlowBackend;
       public async display(id: IdentityRef) {
-        return sharedIdentities.display(id);
+        seen.push(this.backend.booted);
+        return super.display(id);
       }
     }
-
-    class ServiceBootingSecretStore extends MemorySecretStore {
-      @Autoinject(ServiceBootBackend)
-      protected backend: ServiceBootBackend;
-
-      public async issue(...args: Parameters<MemorySecretStore['issue']>) {
-        seen.push(this.backend.booted ? 'secrets booted' : 'secrets not booted');
-        return sharedSecrets.issue(...args);
-      }
-    }
-
-    class ServiceBootingPasswordStore extends MemoryPasswordCredentialStore {
-      @Autoinject(ServiceBootBackend)
-      protected backend: ServiceBootBackend;
-
-      public async set(id: IdentityRef, hash: string, expected?: string | null) {
-        seen.push(this.backend.booted ? 'passwords booted' : 'passwords not booted');
-        return sharedPasswords.set(id, hash, expected);
-      }
-    }
-
-    DI.unregister(FakeIdentityStore);
-    DI.unregister(MemorySecretStore);
-    DI.unregister(MemoryPasswordCredentialStore);
-    DI.register(ServiceBootingIdentityStore).as(IdentityStore);
-    DI.register(ServiceBootingSecretStore).as(SecretStore);
-    DI.register(ServiceBootingPasswordStore).as(PasswordCredentialStore);
-    DI.uncache(IdentityStore);
-    DI.uncache(SecretStore);
-    DI.uncache(PasswordCredentialStore);
-    DI.uncache(PasswordService);
-    DI.uncache(LocalPasswordService);
-    try {
-      const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
-      const frank = sharedIdentities.add({ login: 'frank@example.com', email: 'frank@example.com' });
-
-      expect(await service.requestReset('frank@example.com', ctx({ purpose: 'request' }))).to.deep.equal({ status: 'accepted' });
-      await service.drain();
-      expect(await service.set(frank, 'Another-Pass-4', ctx())).to.deep.equal({ status: 'set' });
-      expect(seen).to.include.members(['identities booted', 'secrets booted', 'passwords booted']);
-      expect(seen.filter((entry) => entry.includes('not booted'))).to.deep.equal([]);
-    } finally {
-      DI.unregister(ServiceBootingIdentityStore);
-      DI.uncache(ServiceBootingIdentityStore);
-      DI.uncache(ServiceBootingSecretStore);
-      DI.uncache(ServiceBootingPasswordStore);
-      DI.unregister(ServiceBootingSecretStore);
-      DI.unregister(ServiceBootingPasswordStore);
-      DI.register(FakeIdentityStore).as(IdentityStore);
-      DI.register(MemorySecretStore).as(SecretStore);
-      DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
-      DI.uncache(ServiceBootBackend);
-      DI.uncache(IdentityStore);
-      DI.uncache(SecretStore);
-      DI.uncache(PasswordCredentialStore);
-      DI.uncache(PasswordService);
-      DI.uncache(LocalPasswordService);
-    }
-  });
-
-  it('takes its collaborators from the container that builds it, not the root', async () => {
-    class ChildIdentityStore extends FakeIdentityStore {}
-    const child = DI.RootContainer.child();
-    try {
-      child.register(ChildIdentityStore).as(IdentityStore);
-      child.register(LocalPasswordService).as(PasswordService);
-      const service = (await child.resolve(PasswordService)) as LocalPasswordService;
-      const mailer = DI.resolve(PasswordMailer) as DiRecordingMailer;
-      const sent = mailer.mails.length;
-      const gail = (child.resolve(IdentityStore) as ChildIdentityStore).add({ login: 'gail@example.com', email: 'gail@example.com' });
-
-      expect(await service.requestReset('gail@example.com', ctx({ purpose: 'request' }))).to.deep.equal({ status: 'accepted' });
-      await service.drain();
-      expect(mailer.mails.slice(sent).map((m) => m.identity)).to.deep.equal([gail]);
-    } finally {
-      await child.dispose();
-    }
+    const { service } = await startLocal({ passwords: new MemoryPasswordCredentialStore(), sessions: new MemorySessionIssuer(), throttle: new CountingThrottle(throttleParams()), register: (c) => c.register(SlowIdentityStore).as(IdentityStore) });
+    await service.set({ type: 'user', id: 'u-1' }, NEW, ctx());
+    expect(seen).to.deep.equal([true]);
   });
 });

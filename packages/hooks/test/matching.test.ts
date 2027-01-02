@@ -3,7 +3,7 @@ import 'mocha';
 
 import { ActionHook } from '../src/index.js';
 import type { ActionName, ActionPattern } from '../src/index.js';
-import { matches } from '../src/match.js';
+import { matches } from '../src/testing/index.js';
 import { addHook, boot, disposeChildren, useTestLog } from './support.js';
 
 const expect = chai.expect;

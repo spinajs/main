@@ -33,7 +33,7 @@ These limits cap volume. The service-side `AuthnThrottle` backoff (the `mfa` and
 
 - **The pending session** (the MFA routes, and `POST /user/mfa` and `/user/mfa/confirm` for a session the MFA policy forces to enrol): a pending session has no principal yet, and counting its address would make users behind one NAT share a budget for a step they cannot skip. The key is an HMAC-SHA-256 of the session `AuthnMiddleware` restored, under `http.cookie.secret`, so the store never holds a usable session id and every instance with the same secret counts on the same key. Nothing the client sends picks the key: a new key needs a new pending session, which only a successful first factor creates. Without a restored pending session, the request counts on its client address.
 - **The principal**: `req.storage.Principal` (from `@spinajs/authz-http`), else `req.storage.AuthnPrincipal`. While an admin impersonates a user, the principal is that user, so **an impersonator spends the impersonated user's budget**, not their own. Of these routes only `POST /auth/mfa/step-up`, `POST /auth/reauth` (which refuses an impersonation after counting) and `POST /auth/impersonate` admit an impersonating session; the others refuse it before the limit counts.
-- With `MemoryThrottleStore` every process counts apart. Register a shared `ThrottleStore` when the app runs on several instances ([Stores](../http/18-throttling.md)).
+- With `MemoryThrottleStore` every process counts apart. An app on several instances needs a shared `ThrottleStore`: `@spinajs/authn-orm` brings one, else register your own ([Stores](../throttle/03-throttle-stores.md)).
 
 ## Configuration
 

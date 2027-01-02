@@ -246,11 +246,6 @@ describe('authn:check-config', () => {
       expect(await check(merge(sound(), { authn: { http: { trustProxy: 1 } } }))).to.deep.eq([]);
     });
 
-    it('warns when authn.throttle.ipv6Prefix differs from http.throttle.ipv6Prefix', async () => {
-      expect(topics(await check(merge(sound(), { authn: { throttle: { ipv6Prefix: 56 } } })))).to.deep.eq(['throttle:warning']);
-      expect(await check(merge(sound(), { http: { throttle: { ipv6Prefix: 56 } } }))).to.deep.eq([]);
-    });
-
     it('takes either key, and 0 or a CIDR list as set', async () => {
       const noProxy = merge(sound(), { http: { trustProxy: null } });
       for (const trustProxy of [0, 2, ['10.0.0.0/8']]) {
@@ -291,11 +286,11 @@ describe('authn:check-config', () => {
       let env: unknown;
       const t = throttleNamed('RefusingThrottle', async (c) => {
         env = c.get('process.env.APP_ENV');
-        throw new InvalidOption('DbAuthnThrottle: authn.audit.hashKey.secret is not set');
+        throw new InvalidOption('throttle.secret is not set');
       });
       const f = await check(t.values, { register: t.register });
       expect(topics(f)).to.deep.eq(['throttle:error']);
-      expect(f[0].message).to.contain('authn.audit.hashKey.secret');
+      expect(f[0].message).to.contain('throttle.secret');
       expect(env).to.eq('production');
     });
 

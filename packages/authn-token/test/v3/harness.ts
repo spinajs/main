@@ -1,6 +1,7 @@
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, ScriptedActionHook, UnsupportedConfig, fakeSeedPort, kitHooks, throttleParams } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { ConfigOverrides, Harness, HarnessContext, SeedPort } from '@spinajs/authn-testing';
 
@@ -25,9 +26,9 @@ function leafValue(config: ConfigOverrides, path: string): unknown {
 
 /**
  * Tokens and seed over the sqlite database of `bootV3Db()`, which the caller boots. Each case gets
- * a fresh identity store and an empty token table. With `hooks`, the service runs one ScriptedActionHook on every action (A38).
+ * a fresh identity store and an empty token table.
  */
-export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<Harness> {
+export async function tokenHarness(ctx: HarnessContext): Promise<Harness> {
   const unsupported = leafKeys(ctx.config).filter((k) => k !== '' && !SUPPORTED.includes(k));
   if (unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported);
@@ -56,11 +57,9 @@ export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<
     setStatus: (id, status) => base.setStatus(id, status),
   };
 
-  const hook = hooks ? new ScriptedActionHook() : undefined;
   return {
-    tokens: await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]), ...(hook ? { hooks: await kitHooks([hook]) } : {}) }),
+    tokens: await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]) }),
     seed,
-    ...(hook ? { flowHooks: hook } : {}),
     async dispose() {
       for (const [path, value] of saved) {
         configuration.set(path, value);
@@ -69,58 +68,23 @@ export async function tokenHarness(ctx: HarnessContext, hooks = false): Promise<
   };
 }
 
-const JWT_ISSUERS = 'authn.jwt.issuers';
-const JWT_SUPPORTED = [JWT_ISSUERS, 'authn.linking.jit', 'authn.linking.byVerifiedEmail'];
+const JWT_SUPPORTED = ['authn.jwt.issuers', 'authn.linking.jit', 'authn.linking.byVerifiedEmail'];
 
-/**
- * A `service` over the kit's fakes with a fresh JwtBearerStrategy, built after `authn.jwt.issuers` is
- * applied; `dispose()` puts the issuers back.
- */
+/** The login service over a JwtBearerStrategy with the issuers of the case. */
 export async function jwtHarness(ctx: HarnessContext): Promise<Harness> {
   const unsupported = leafKeys(ctx.config).filter((k) => k !== '' && !JWT_SUPPORTED.includes(k) && !k.startsWith('authn.throttle.'));
   if (unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported);
   }
 
-  const configuration = DI.get(Configuration)!;
-  const saved = configuration.get(JWT_ISSUERS);
-  const restore = () => configuration.set(JWT_ISSUERS, saved);
-  const issuers = leafValue(ctx.config, JWT_ISSUERS);
-  if (issuers !== undefined) {
-    configuration.set(JWT_ISSUERS, issuers);
-  }
-
-  let strategy: JwtBearerStrategy;
-  try {
-    strategy = new JwtBearerStrategy();
-    await strategy.resolve();
-  } catch (err) {
-    restore();
-    throw err;
-  }
-
-  const linking = { jit: ctx.config.authn?.linking?.jit ?? false, byVerifiedEmail: ctx.config.authn?.linking?.byVerifiedEmail ?? false };
-  const identities = new FakeIdentityStore({ jit: linking.jit });
+  const identities = new FakeIdentityStore({ jit: ctx.config.authn?.linking?.jit ?? false });
   const links = new MemoryLinkStore();
-  const service = new FakeAuthnService({
-    strategies: [strategy],
-    throttle: new FakeBackoffThrottle(throttleParams(ctx.config)),
+  const { service, dispose } = await createTestAuthn({
     identities,
     links,
-    linking,
-    policy: new EnrolledMfaPolicy([]),
-    steps: [],
-    sessions: new MemorySessionIssuer(),
-    listeners: [new RecordingEventListener()],
-    principals: new RecordingPrincipalFactory(),
+    strategies: [{ name: 'jwt', service: JwtBearerStrategy.name }],
+    config: { authn: { ...ctx.config.authn } },
   });
 
-  return {
-    service,
-    links,
-    seed: fakeSeedPort(identities, new MemoryPasswordCredentialStore()),
-    async dispose() {
-      restore();
-    },
-  };
+  return { service, links, seed: fakeSeedPort(identities, new MemoryPasswordCredentialStore()), dispose };
 }

@@ -1,12 +1,13 @@
 import type { IContainer } from '@spinajs/di';
 import '@spinajs/log';
+import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
+import { RecoveryCodeStore } from '@spinajs/authn/contracts';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
 import { WebAuthnChallengeStore } from '../../src/challenge.js';
 import { WebAuthnCredentialStore } from '../../src/contracts.js';
 import type { WebAuthnOptions } from '../../src/options.js';
-import { MemoryWebAuthnRecoveryCodeStore, WebAuthnRecoveryCodeStore } from '../../src/step/index.js';
 import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore } from '../../src/store/index.js';
 import { webauthnOptions } from './fixtures.js';
 
@@ -21,7 +22,7 @@ export function webauthnApp(over: Partial<WebAuthnOptions> = {}, register?: (con
     register: (container) => {
       container.register(MemoryWebAuthnCredentialStore).as(WebAuthnCredentialStore);
       container.register(MemoryWebAuthnChallengeStore).as(WebAuthnChallengeStore);
-      container.register(MemoryWebAuthnRecoveryCodeStore).as(WebAuthnRecoveryCodeStore);
+      container.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
       register?.(container);
     },
   });

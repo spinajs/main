@@ -1,5 +1,5 @@
 import { FakeBackoffThrottle } from '@spinajs/authn-testing';
-import type { ThrottleParams } from '@spinajs/authn-testing';
+import type { ThrottleParams } from '@spinajs/authn/contracts';
 
 import { throttle } from '../app.js';
 

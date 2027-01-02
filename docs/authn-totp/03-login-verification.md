@@ -63,7 +63,7 @@ The `mfa` throttle budget, the pending session lifetime and `authn.mfa.policy` b
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | TOTP step | `MfaStep` (one of `Array.ofType(MfaStep)`), singleton; picked by `authn.mfa.steps[].service` | `TotpMfaStep` (`name: 'totp'`, `storesSecrets: true`) | none shipped | Register the store or the identity store it injects; see [Wiring and testing](09-wiring-and-testing.md). |
-| Secret store | `MfaSecretStore`; `DbMfaSecretStore` is `@PerChildInstance()` | `DbMfaSecretStore` after `import '@spinajs/authn-totp/db'` | `MemoryMfaSecretStore` | See [Secret store](06-secret-store.md). |
+| Secret store | `MfaSecretStore`; `DbMfaStore` is `@PerChildInstance()` | `DbMfaStore` after `import '@spinajs/authn-orm'` | `MemoryMfaSecretStore` | See [Secret store](06-secret-store.md). |
 
 `TotpMfaStep` methods that login uses:
 
@@ -80,7 +80,7 @@ The `mfa` throttle budget, the pending session lifetime and `authn.mfa.policy` b
 - **Drift.** With `window: 1` and `period: 30`, a code from the previous or next 30-second step passes. Accepting a code from the next step spends the current step too.
 - **Enrolment spends a step.** `confirmEnrolment` spends the time step of its code. A forced first login needs a code of a later step to complete.
 - A pending (unconfirmed) enrolment never passes `verify` and does not spend the code.
-- `verify` refuses a recovery code; `verifyRecovery` refuses a TOTP code. Neither touches the store for input of the wrong shape.
+- `verify` refuses a recovery code; `verifyRecovery` refuses a TOTP code. Input of the wrong shape spends nothing.
 - A secret that does not decrypt (a removed key, a damaged row) is a server fault: `verify` throws `UnexpectedServerError`. `completeMfa` audits it as `step_error` and answers the wrong-code failure.
 - A user banned or deleted between the two factors gets no session: `completeMfa` revokes the pending one.
 - `completeMfa` and `TotpService.confirm` and `disable` count into one `mfa` throttle budget per account and IP.

@@ -1,9 +1,9 @@
 import { AUTHN_FAILURE_BODY, MemoryNonceStore } from '@spinajs/authn';
 import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Credentials, ExternalSubject, Principal } from '@spinajs/authn/contracts';
-import { FakeStrategy, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse, IdTokenTamper, ProbeBody } from '@spinajs/authn-testing';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
 import type { ICookie, Response } from '@spinajs/http';
 
 import { OidcHttpClient } from '../../src/http/client.js';
@@ -39,9 +39,8 @@ const loginOf = (subject: ExternalSubject, tamper?: IdTokenTamper): FakeLogin =>
 });
 
 /**
- * N10's behaviour harness: one provider 'kit' over the fake IdP, the kit's FakeAuthnService (N1 not merged), and a
- * minimal in-memory HTTP layer standing in for authn-http (N8a not merged): the OIDC routes over OidcLogin, a password
- * login route and the probe. Both linking switches of the provider follow the global ones, so a case that turns the
+ * The login service with one provider 'kit' over the fake IdP, and a minimal in-memory HTTP layer standing in for
+ * authn-http: the OIDC routes over OidcLogin, a password login route and the probe. Both linking switches of the provider follow the global ones, so a case that turns the
  * global switch on gets the documented both-switches setup.
  */
 export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
@@ -54,30 +53,21 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const passwords = new MemoryPasswordCredentialStore();
   const links = new MemoryLinkStore();
-  const sessions = new MemorySessionIssuer();
   const app = await oidcApp(ENV, { linking, session: { cookie: { name: SESSION_COOKIE } }, oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking } } } }, [
     [OidcHttpClient, idp],
     [NonceStore, new MemoryNonceStore()],
     [IdentityStore, identities],
     [IdentityLinkStore, links],
-    [SessionIssuer, sessions],
   ]);
   const strategy = (await app.resolve(OidcProviders)).strategy(KIT_PROVIDER);
-  const events = new RecordingEventListener();
-  const principals = new RecordingPrincipalFactory();
-  const service = new FakeAuthnService({
-    strategies: [FakeStrategy.password({ identities, passwords }), strategy],
-    throttle: new FakeBackoffThrottle(throttleParams(config)),
+  const { service, sessions, events, dispose } = await createTestAuthn({
     identities,
     links,
-    linking,
-    policy: new EnrolledMfaPolicy([]),
-    steps: [],
-    sessions,
-    listeners: [events],
-    principals,
+    strategies: [FakeStrategy.password({ identities, passwords }), strategy],
+    config: { authn: { linking, throttle: config.authn?.throttle } },
   });
   provide(app.container, AuthnService, service);
+  provide(app.container, SessionIssuer, sessions);
   const login = await app.resolve(OidcLogin);
 
   let hits = 0;
@@ -152,6 +142,10 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
       socketAddress: '192.0.2.10',
       probePath: PROBE,
       routes: { login: (l, p) => ({ method: 'POST', path: '/auth/login', body: { login: l, password: p } }) },
+    },
+    async dispose() {
+      await app.dispose();
+      await dispose();
     },
   };
 }

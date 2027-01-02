@@ -4,14 +4,14 @@
 
 ## How it works
 
-1. **Gate.** `TotpEnrolmentOn` answers 404 `not_found` unless `mfaEnrolmentOn(container, policyService)` is true, asked per request:
-   - an `MfaEnrolmentService` is registered in the container;
+1. **Mounted or not.** The controller is mounted (see [Route groups](07-route-groups.md#how-it-works)) when, at start:
+   - an `MfaEnrolmentService` is registered;
    - its `enabled(steps)` is true for the steps of the MFA policy (`authn.mfa.policy.service`).
 
    For `TotpService` that means: the steps include `@spinajs/authn-totp`'s `TotpMfaStep` (that class, not a subclass), and `authn.mfa.encryptionKey.secret` is set.
 2. **Who may call.** `GET /user/mfa`, `POST /user/mfa/disable` and `POST /user/mfa/recovery-codes` need `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` and an active session. `POST /user/mfa` and `POST /user/mfa/confirm` also admit a pending session through `PendingMfaEnrolment`.
 3. **`PendingMfaEnrolment`** passes a pending session whose identity is enrolled in none of the configured steps and that the MFA policy does not refuse. Such a session comes from a forced enrolment (`authn.mfa.policy.force` or `forceForRoles`), where enrolling is the only way out. Otherwise it refuses with 403 `enrolment_closed`. The groups are ORed, and a caller who passes neither hears the group that authenticated it: an enrolled pending session gets this 403 `enrolment_closed`, an anonymous caller the 401 of the full-login group. A pending answer's `MfaEnrol` tells the two cases apart before any enrolment call.
-4. **Fresh authentication.** Begin, disable and recovery-codes need a login within `authn.freshAuth.maxAgeSeconds` or the account password in `reauthPassword`. The body DTO takes the field and `@Body({ sensitive })` removes it from the request (see [Input validation](24-input-validation.md)); `reauthCredentials()` turns it into password credentials with the email of `IdentityStore.display()`. A password over `PASSWORD_HARD_CAP` or an identity without an email is audited as a failed `reauth` and answers the login failure body. The service verifies the credentials only when the session is not fresh, counted in the `reauth` throttle. A pending session's password is ignored, unless it is over-long.
+4. **Fresh authentication.** Begin, disable and recovery-codes need a login within `authn.freshAuth.maxAgeSeconds` or the account password in `reauthPassword`. The body DTO takes the field and `@Body({ sensitive })` removes it from the request (see [Input validation](24-input-validation.md)); `FreshAuthCheck.passwordCredentials()` of `@spinajs/authn` turns it into password credentials with the email of `IdentityStore.display()`. A password over `PASSWORD_HARD_CAP` or an identity without an email is audited as a failed `reauth` and answers the login failure body. The service verifies the credentials only when the session is not fresh, counted in the `reauth` throttle. A pending session's password is ignored, unless it is over-long.
 5. **The second factor of an enrolled caller.** Begin, confirm and recovery-codes ask a caller enrolled in a step of the MFA policy for a [second factor](05-policies.md#a-recent-second-factor) verified within `authn.freshAuth.maxAgeSeconds`, before the password or the code is looked at: 403 `fresh_mfa_required`. The client sends the factor to [`POST /auth/mfa/step-up`](08-login-logout-and-mfa-routes.md#post-authmfastep-up) and retries. A first enrolment needs none, and disable takes a code itself.
 6. **Effect.** The route calls `begin()`, `confirm()`, `disable()` or `regenerateRecoveryCodes()` of the `MfaEnrolmentService`; refusals map to answers as in [Errors](#errors).
 
@@ -53,7 +53,6 @@ Every answer carries `Cache-Control: no-store`.
 | 403 | `fresh_auth_required` | A stale session without `reauthPassword`. |
 | 403 | `fresh_mfa_required` | Begin, confirm and recovery-codes: the caller is enrolled in a step and answered none within `authn.freshAuth.maxAgeSeconds`. |
 | 403 | `session_required`, `impersonating` | A token or key caller; an impersonation (a factor enrolled there would lock the owner out). |
-| 404 | `not_found` | The group is off. |
 | 409 | `mfa_enrolled`, `mfa_not_begun`, `mfa_not_enrolled` | Begin while enrolled; confirm without a begin; disable while not enrolled. |
 
 ## Configuration
@@ -62,7 +61,7 @@ Every answer carries `Cache-Control: no-store`.
 | --- | --- | --- | --- | --- |
 | `authn.mfa.steps` | `{ name, service }[]` | | | With `TotpService`: must list `TotpMfaStep` of `@spinajs/authn-totp` for the group to be on. |
 | `authn.mfa.encryptionKey.secret` | `string` | unset | | With `TotpService`: must be set for the group to be on; encrypts TOTP secrets. |
-| `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | registered `MfaPolicy` name | Policy whose `steps()` the gate passes to `enabled()` and `GET /user/mfa` reads. |
+| `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | registered `MfaPolicy` name | Policy whose `steps()` go to `enabled()` at start and `GET /user/mfa` reads. |
 | `authn.mfa.policy.force`, `authn.mfa.policy.forceForRoles` | `boolean`, `string[]` | `false`, `[]` | | Force enrolment at login; such pending sessions may call begin and confirm. |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Age of the login for begin, disable and recovery-codes, and of the second factor of an enrolled caller for begin, confirm and recovery-codes. |
 
@@ -72,7 +71,7 @@ The MFA keys belong to [`@spinajs/authn`](../authn/04-mfa-policy-and-steps.md) a
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `MfaEnrolmentService` (abstract, `@spinajs/authn/contracts`) | optional autoinject; the gate checks its registration per request | `TotpService` of `@spinajs/authn-totp`, registered by its root entry | your own | Extend `MfaEnrolmentService`, implement `enabled(steps)`, the owner methods and `adminReset`, register it `.as(MfaEnrolmentService)`. |
+| `MfaEnrolmentService` (abstract, `@spinajs/authn/contracts`) | optional autoinject; its registration is checked at start | `TotpService` of `@spinajs/authn-totp`, registered by its root entry | your own | Extend `MfaEnrolmentService`, implement `enabled(steps)`, the owner methods and `adminReset`, register it `.as(MfaEnrolmentService)`. |
 
 ## Important behaviour
 

@@ -6,39 +6,37 @@ Extend a shipped strategy to add a rule, or write a new strategy that verifies r
 
 A key strategy follows the steps the shipped ones do:
 
-1. Refuse another credential kind with `failure('unsupported_credentials')`, so the core passes the credential on.
+1. Refuse another credential kind with `this.failure('unsupported_credentials')`, so the core passes the credential on.
 2. Refuse oversized input before parsing: `MAX_CREDENTIAL_LENGTH` is 8,192.
 3. Do every check that needs no key first.
-4. `usableKey(registry, kid, ctx)` returns `{ key }` for a key that is neither revoked nor expired at `ctx.now` (`isUsableKey`), or `{ key: null, reason, alg? }` with `reason` `invalid_credentials`, `revoked` or `expired`.
-5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`; `dummyVerify` outside it) and return `failure(reason)`. The failure then costs what a real verification costs (A02), and `reason` reaches audit only.
-6. `verifySignature(key, data, signature)` checks the signature with the key's own algorithm.
-7. Claim any single-use value in `NonceStore` after the signature holds. When `ctx.acceptedAt` is set, claim nothing: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
-8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
+4. `this.usableKey(kid, ctx)` returns `{ key }` for a key that is neither revoked nor expired at `ctx.now` (`isUsableKey`), or `{ key: null, reason, alg? }` with `reason` `invalid_credentials`, `revoked` or `expired`.
+5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`) and return `this.failure(reason)`. The failure then costs what a real verification costs, and `reason` reaches audit only.
+6. `this.Signatures.verify(key, data, signature)` checks the signature with the key's own algorithm.
+7. Claim any single-use value after the signature holds. `claimOnce(scope, key, value, expiresAt, ctx)` of `SingleUseKeyStrategy` does it, and claims nothing when `ctx.acceptedAt` is set: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
+8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and the last stamp is a minute old or more, and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
 
-`throttleKeys(credentials, ctx)` returns `keyThrottleKeys(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
+`throttleKeys(credentials, ctx)` returns `this.throttleKeysOf(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
 
-`KeyStrategy<D extends KeyStrategyDeps>` extends `AuthenticationStrategy`. It reads `authn.keys` through `@Config`, `@Autoinject`s `KeyRegistry` and a logger, and takes an optional `deps` object in its constructor, a seam for building a strategy with `new` in tests: `KeyStrategyDeps` has `registry` and `options` (complete `KeysOptions`, which bypass `authn.keys`). The shipped strategies extend it with their own deps: `JwsAssertionStrategyDeps` (`verifier`, `nonces`), `HttpSignatureStrategyDeps` (`nonces`), `KeyChallengeStrategyDeps` (`secrets`). Each field replaces what DI injects.
+`KeyStrategy` extends `AuthenticationStrategy`. It has the `KeyRegistry` (`this.Registry`), the signature checks (`this.Signatures`) and a logger (`this.Log`) injected. `SingleUseKeyStrategy` extends it for credentials that count once: it adds the `NonceStore` (`this.Nonces`) and refuses to boot without one. `JwsAssertionStrategy` and `HttpSignatureStrategy` build on it, the first with `this.Verifier`; `KeyChallengeStrategy` adds `this.Challenges` to `KeyStrategy`. `JwsAssertionStrategy` and `HttpSignatureStrategy` have their part of `authn.keys` in `this.Options`. No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
 
 | Helper | Signature | Purpose |
 | --- | --- | --- |
-| `usableKey` | `(registry, kid, ctx) => Promise<KeyLookup>` | Key lookup that refuses revoked and expired keys and reports why |
 | `isUsableKey` | `(key, now) => boolean` | Not revoked and before `expiresAt` |
-| `failure` | `(reason) => StrategyOutcome` | `{ ok: false, reason }` |
-| `keyThrottleKeys` | `(kid \| null, ctx) => ThrottleKey[]` | Throttle keys from a kid |
 | `assertionIssuer` | `(owner) => string` | `<type>:<id>`, the `iss` of an assertion |
-| `loginChallengeIdentity` | `(kid) => IdentityRef` | The `SecretStore` identity of a login challenge |
 | `MAX_CREDENTIAL_LENGTH` | `8192` | Input cap before parsing |
 
-The protected members of the shipped strategies:
+The protected members of the base classes and the shipped strategies:
 
-| Member | On | Override to |
+| Member | On | Use or override it to |
 | --- | --- | --- |
-| `registry` | `KeyStrategy` | Take the `KeyRegistry` from elsewhere; the default is `deps.registry`, else the injected one |
+| `usableKey(kid, ctx)` | `KeyStrategy` | Look a key up; refuses revoked and expired keys and reports why |
+| `throttleKeysOf(kid, ctx)` | `KeyStrategy` | Get the throttle keys of a kid, or of `null` for an unreadable one |
+| `failure(reason)` | `KeyStrategy` | Get `{ ok: false, reason }` |
+| `claimOnce(scope, key, value, expiresAt, ctx)` | `SingleUseKeyStrategy` | Accept a value once per key; `false` for a replay |
 | `success(key, method, ctx)` | `KeyStrategy` | Change the success outcome or the last-use stamp |
 | `unknownKeyWork(alg, data, signature)` | `KeyStrategy` | Change the equal-time work for an unusable key; keep its cost equal to a real verification |
 | `check(req, ctx)` | `HttpSignatureStrategy` | Add rules that need no key; return `null` to refuse |
-| `audience` | `JwsAssertionStrategy`, `KeyChallengeStrategy` | Read the audience from elsewhere; `resolve()` reads it at boot |
-| `options` | `KeyStrategy` | Read `KeysOptions` from elsewhere |
+| `audience` | `JwsAssertionStrategy` | Read the audience from elsewhere; `resolve()` reads it at boot |
 
 ## Configuration
 
@@ -95,20 +93,20 @@ export class PaymentsSignatureStrategy extends HttpSignatureStrategy {
 ## Best practices
 
 - Return `unsupported_credentials` only for another kind. For your own kind, every refusal is `invalid_credentials`, `revoked` or `expired`.
-- Call `unknownKeyWork` (or `dummyVerify`) on every path that finds no usable key, with the key's algorithm when the lookup reports one.
+- Call `unknownKeyWork` on every path that finds no usable key, with the key's algorithm when the lookup reports one.
 - Bind a signed value to a time window and claim it in `NonceStore`, as the shipped strategies do. A signature alone can be replayed.
 
 ## Patterns and antipatterns
 
 ```ts
 // Don't: return early for an unknown key; the fast answer tells an attacker which kids exist
-const found = await usableKey(this.registry, kid, ctx);
-if (!found.key) return failure(found.reason);
+const found = await this.usableKey(kid, ctx);
+if (!found.key) return this.failure(found.reason);
 
 // Do: spend the same signature work first
 if (!found.key) {
   this.unknownKeyWork(found.alg ?? 'EdDSA', data, signature);
-  return failure(found.reason);
+  return this.failure(found.reason);
 }
 ```
 
@@ -117,10 +115,10 @@ if (!found.key) {
 ### Accept webhooks a partner signs with its registered key
 
 ```ts sample
-import { Autoinject, Injectable } from '@spinajs/di';
-import { AuthenticationStrategy, NonceStore } from '@spinajs/authn/contracts';
+import { Injectable } from '@spinajs/di';
+import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, nonceKey, usableKey, verifySignature } from '@spinajs/authn-keys';
+import { MAX_CREDENTIAL_LENGTH, SingleUseKeyStrategy } from '@spinajs/authn-keys';
 import { decodeB64url } from '@spinajs/util/crypto';
 
 const WINDOW_SECONDS = 300;
@@ -134,43 +132,40 @@ interface WebhookCredentials {
 
 /** Credentials { kind: 'partner-webhook', kid, timestamp, signature, body }: the partner signs `<timestamp>.<body>`. */
 @Injectable(AuthenticationStrategy)
-export class PartnerWebhookStrategy extends KeyStrategy {
+export class PartnerWebhookStrategy extends SingleUseKeyStrategy {
   public readonly name = 'partner-webhook';
   public readonly kinds = ['partner-webhook'];
   public readonly interactive = false;
 
-  @Autoinject(NonceStore)
-  protected Nonces: NonceStore;
-
   public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
     const { kid } = c as WebhookCredentials;
-    return keyThrottleKeys(c.kind === 'partner-webhook' && typeof kid === 'string' ? kid : null, ctx);
+    return this.throttleKeysOf(c.kind === 'partner-webhook' && typeof kid === 'string' ? kid : null, ctx);
   }
 
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
     if (c.kind !== 'partner-webhook') {
-      return failure('unsupported_credentials');
+      return this.failure('unsupported_credentials');
     }
     const { kid, timestamp, signature, body } = c as WebhookCredentials;
     if (typeof kid !== 'string' || typeof signature !== 'string' || signature.length > MAX_CREDENTIAL_LENGTH || typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp) || !(body instanceof Uint8Array)) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
     if (Math.abs(Math.floor(ctx.now.getTime() / 1000) - timestamp) > WINDOW_SECONDS) {
-      return failure('invalid_credentials');
+      return this.failure('invalid_credentials');
     }
 
     const data = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), body]);
     const raw = decodeB64url(signature) ?? Buffer.alloc(0);
-    const found = await usableKey(this.registry, kid, ctx);
+    const found = await this.usableKey(kid, ctx);
     if (!found.key) {
       this.unknownKeyWork(found.alg ?? 'EdDSA', data, raw);
-      return failure(found.reason);
+      return this.failure(found.reason);
     }
-    if (!verifySignature(found.key, data, raw)) {
-      return failure('invalid_credentials');
+    if (!this.Signatures.verify(found.key, data, raw)) {
+      return this.failure('invalid_credentials');
     }
-    if (!(await this.Nonces.claim(nonceKey('sig', found.key.kid, signature), new Date((timestamp + WINDOW_SECONDS) * 1000), ctx.now))) {
-      return failure('invalid_credentials');
+    if (!(await this.claimOnce('webhook', found.key, signature, new Date((timestamp + WINDOW_SECONDS) * 1000), ctx))) {
+      return this.failure('invalid_credentials');
     }
     return this.success(found.key, 'partner-webhook', ctx);
   }
@@ -181,6 +176,6 @@ Register the partner's key with `authn:key-add service <partner>`, and list `{ n
 
 ## Related
 
-- [JWS and key material](08-jws-and-key-material.md): `verifySignature`, `dummyVerify` and the key checks.
-- [Replay protection](07-replay-protection.md): `NonceStore` and `nonceKey`.
+- [JWS and key material](08-jws-and-key-material.md): `KeySignatures` and the key checks.
+- [Replay protection](07-replay-protection.md): `NonceStore` and what is claimed in it.
 - [Strategies](../authn/03-strategies.md): the strategy contract and how the registry picks strategies.

@@ -10,7 +10,7 @@ import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { SINGLETON_CREDENTIAL_HEADERS, ServerMiddleware, normalizeHeaders, repeatedHeader, withProblemFields } from '@spinajs/http';
 import type { IMiddlewareContext, Request } from '@spinajs/http';
-import { CredentialExtractor, SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
+import { CredentialExtractor, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Principal, Session, SignedRequest } from '@spinajs/authn/contracts';
 import { PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, assertSessionCookieSecret, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -26,7 +26,7 @@ import '../hooks.js';
 
 const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;
 
-function bodyOf(req: Request): Uint8Array | undefined {
+function signedBytesOf(req: Request): Uint8Array | undefined {
   const raw = (req as { rawBody?: unknown }).rawBody;
   if (raw instanceof Uint8Array) return raw;
   const length = req.headers['content-length'];
@@ -39,15 +39,15 @@ function bodyOf(req: Request): Uint8Array | undefined {
  * Order 5, after ClientIp and CsrfOriginGuard and every http built-in (≤ 3); authz-http's PrincipalMiddleware must come later.
  * Restores the session cookie into req.storage.AuthnSession. Without an active session it takes the first CredentialExtractor answer
  * (an active session ignores bearer credentials), asks the AuthnPrincipalResolvers in ascending order and writes the first answer
- * that is not undefined, else null, to req.storage.AuthnPrincipal (D26).
+ * that is not undefined, else null, to req.storage.AuthnPrincipal.
  *
- * The cookie is a browser-session cookie the issuer slides server side (N8a-D7), so it is never re-sent here. Store
+ * The cookie is a browser-session cookie the issuer slides server side, so it is never re-sent here. Store
  * errors fail the request through the global error answer: no principal, never a silent anonymous. Registered on the root container when the package loads
  * (registerAuthnHttpV3). With authn.http.hooks.request, every request then runs the `authn.request` action hooks; a
  * refusal answers 403 `{ code }`.
  */
 export class AuthnMiddleware extends ServerMiddleware {
-  // Stays an injected Configuration: appEnvOf reads its Env for the SR-16 "no env named" rule, which @Config cannot express.
+  // Stays an injected Configuration: appEnvOf reads its Env, where an app that names no environment counts as production; @Config cannot express that.
   @Autoinject(Configuration)
   protected Configuration!: Configuration;
 
@@ -64,7 +64,7 @@ export class AuthnMiddleware extends ServerMiddleware {
   protected HookRequests: boolean;
 
   @Config('authn.token.headerName')
-  protected ApiKeyHeader: string | undefined;
+  protected ApiKeyHeader: string;
 
   @Autoinject(Hooks)
   protected Hooks!: Hooks;
@@ -129,7 +129,6 @@ export class AuthnMiddleware extends ServerMiddleware {
     // An active session without a principal has ended (revoked or expired) or gives nothing, so no route may act on it.
     else if (session?.handle.state === 'active') req.storage.AuthnSession = null;
 
-    // Only `=== true`: a malformed value set past the schema must not put a hook on every request.
     if (this.HookRequests) await this.hookRequest(req, principal);
   }
 
@@ -171,8 +170,7 @@ export class AuthnMiddleware extends ServerMiddleware {
 
     const restored = await this.Sessions.restore(id);
     if (!restored) warnNoLiveSession(this.Log, id, req.storage.ClientIp);
-    // An issuer outside TypeScript may hand back a plain object; the typed reads need a Session.
-    return restored ? resolveSession(this.Container, restored) : restored;
+    return restored;
   }
 
   /**
@@ -194,7 +192,7 @@ export class AuthnMiddleware extends ServerMiddleware {
       headers: normalizeHeaders(req),
       // Only the signature extractor reads it, so a request without signature headers draws no random bytes.
       get body() {
-        if (body === null) body = bodyOf(req);
+        if (body === null) body = signedBytesOf(req);
         return body;
       },
     };
@@ -207,7 +205,7 @@ export class AuthnMiddleware extends ServerMiddleware {
 
   /** Authorization, Proxy-Authorization and `authn.token.headerName`. */
   protected singletonHeaders(): readonly string[] {
-    return typeof this.ApiKeyHeader === 'string' ? [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader] : SINGLETON_CREDENTIAL_HEADERS;
+    return [...SINGLETON_CREDENTIAL_HEADERS, this.ApiKeyHeader];
   }
 
   protected async principalOf(req: Request, credentials: Credentials | null, ctx: AuthnContext): Promise<Principal | null> {

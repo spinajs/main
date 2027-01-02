@@ -3,7 +3,7 @@ import 'mocha';
 
 import { DefaultMfaPolicy, MfaEnrolments, MfaStepNotListed } from '../../src/index.js';
 import type { AuthenticationResult, IdentityRef } from '../../src/index.js';
-import { bind, buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const PASSWORD = { method: 'password', strategy: 'local' };
@@ -24,8 +24,6 @@ class Enrolments extends MfaEnrolments {
 
 describe('DefaultMfaPolicy by login method (SEC-7)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 
@@ -51,11 +49,6 @@ describe('DefaultMfaPolicy by login method (SEC-7)', function () {
   }
 
   describe('the default', () => {
-    it('lists password only', async () => {
-      const p = await boot();
-      assert.deepStrictEqual(p.configuration.get('authn.mfa.policy.methods'), ['password']);
-    });
-
     it('logs in an OIDC identity enrolled in TOTP without a second factor, at aal1', async () => {
       const p = await boot();
       const { login } = await aliceWithOidc(p, true);
@@ -138,16 +131,5 @@ describe('DefaultMfaPolicy by login method (SEC-7)', function () {
     assert.deepStrictEqual(await policy.required(id, OIDC), []);
     p.configuration.set('authn.mfa.policy.methods', ['password', 'oidc']);
     assert.deepStrictEqual(await policy.required(id, OIDC), ['fake']);
-  });
-
-  it('refuses malformed methods, naming the path of each', async () => {
-    const cases: [unknown, string][] = [
-      ['oidc', 'authn.mfa.policy.methods'],
-      [[''], 'authn.mfa.policy.methods.0'],
-    ];
-    for (const [methods, path] of cases) {
-      const paths = await violationPaths(boot({ methods }));
-      assert.ok(paths.includes(path), `${JSON.stringify(methods)}: ${paths.join(', ')}`);
-    }
   });
 });

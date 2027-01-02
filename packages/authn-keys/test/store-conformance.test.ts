@@ -1,8 +1,9 @@
 import 'mocha';
 import { runKeyStoreConformance } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
+import { disposeTestApps } from '@spinajs/testing';
 import { CachedKeyStore, MemoryKeyStore, OrmKeyStore } from '../src/registry/index.js';
-import { bootSqlite, clearKeys } from './db.js';
+import { bootSqlite } from './db.js';
 
 const CACHE = { ttlSeconds: 10, maxEntries: 10_000 };
 
@@ -15,14 +16,12 @@ runKeyStoreConformance('CachedKeyStore over MemoryKeyStore conformance', async (
 describe('OrmKeyStore conformance', function () {
   this.timeout(60000);
 
-  before(async () => {
-    await bootSqlite();
-  });
+  afterEach(disposeTestApps);
 
   runKeyStoreConformance(
     'OrmKeyStore conformance (sqlite)',
     async () => {
-      await clearKeys();
+      await bootSqlite();
       return new OrmKeyStore();
     },
     { timeoutMs: 30000 },
@@ -31,7 +30,7 @@ describe('OrmKeyStore conformance', function () {
   runKeyStoreConformance(
     'CachedKeyStore over OrmKeyStore conformance (sqlite)',
     async () => {
-      await clearKeys();
+      await bootSqlite();
       return new CachedKeyStore(new OrmKeyStore(), CACHE, bus());
     },
     { timeoutMs: 30000 },

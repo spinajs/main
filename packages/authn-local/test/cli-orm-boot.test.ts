@@ -15,7 +15,7 @@ import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
 import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
@@ -81,7 +81,7 @@ class DbBackedAgeSource extends PasswordAgeSource {
 
 class CliOrmBackoffThrottle extends FakeBackoffThrottle {
   constructor() {
-    super(DEFAULT_THROTTLE);
+    super(throttleParams());
   }
 }
 

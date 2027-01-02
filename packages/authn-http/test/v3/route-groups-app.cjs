@@ -1,6 +1,6 @@
 // The child app of route-groups-boot.test.ts: the built package as an app loads it, with the 3.0 controllers scanned
-// and only the strategy packages named on the command line loaded. No database: the probes stop at the route gates,
-// the authentication policies and the field checks. Prints one JSON line.
+// and only the strategy packages named on the command line loaded. No database: the probes stop at the
+// authentication policies and the field checks. Prints one JSON line.
 //
 //   node route-groups-app.cjs <packages, comma separated> <groups probed with a session, comma separated> <controller cache dir>
 //
@@ -101,7 +101,7 @@ async function main() {
   const di = await load('@spinajs/di');
   const { DI, Bootstrapper } = di;
   const { Configuration, FrameworkConfiguration } = await load('@spinajs/configuration');
-  const { Controllers, HttpServer, BaseController } = await load('@spinajs/http');
+  const { Controllers, HttpServer } = await load('@spinajs/http');
   await load('@spinajs/log');
   const { fsService } = await load('@spinajs/fs');
   const contracts = await load('@spinajs/authn/contracts');
@@ -139,7 +139,7 @@ async function main() {
           throttle: { service: 'RouteGroupsThrottle' },
           freshAuth: { maxAgeSeconds: 1 },
           ...(PACKAGES.includes('totp') ? { mfa: { steps: [{ name: 'totp', service: 'TotpMfaStep' }], encryptionKey: { secret: 'ab'.repeat(32) } } } : {}),
-          // Without an audience the key routes stay off (KeyRoutesOn).
+          // Without an audience the key routes do not mount.
           ...(PACKAGES.includes('keys') ? { keys: { assertion: { audience: 'https://route-groups.example.test' } } } : {}),
         },
       };
@@ -179,9 +179,9 @@ async function main() {
     }
     else if (p === 'totp') {
       await load('@spinajs/authn-totp/service');
-      // TotpMfaStep needs a store for login's enrolment check; nobody is enrolled here.
-      const { MfaSecretStore } = await loadFile(lib('authn-totp', join('store', 'store.js')));
-      bind(MfaSecretStore, 'RouteGroupsMfaStore', { get: async () => null });
+      // TotpMfaStep needs its stores for login's enrolment check; nobody is enrolled here.
+      bind(contracts.MfaSecretStore, 'RouteGroupsMfaStore', { get: async () => null });
+      bind(contracts.RecoveryCodeStore, 'RouteGroupsRecoveryCodes', {});
     } else throw new Error(`unknown package ${p}`);
   }
 
@@ -200,7 +200,7 @@ async function main() {
       for (const [method, on] of Object.entries(layer.route.methods)) if (on) routes.push(`${method.toUpperCase()} ${layer.route.path}`);
     }
   }
-  const controllers = (DI.getRegisteredTypes(BaseController) ?? []).map((t) => t.name);
+  const controllers = (await DI.get(Controllers).Controllers).map((c) => c.type.name);
 
   const anonymous = {};
   for (const [group, list] of Object.entries(ROUTES)) for (const [method, path, body, anonymousBody] of list) anonymous[`${method} ${path}`] = { group, ...answerOf(await send(port, method, path, anonymousBody ?? body)) };
@@ -242,7 +242,7 @@ async function main() {
     };
   }
 
-  // After the probes, so a gate that loaded a package on a request shows here. The configuration loader reads every
+  // After the probes, so a request that loaded a package shows here. The configuration loader reads every
   // package's config file, users' included, and users' bootstrapper registers on import.
   const bootstrappers = (DI.getRegisteredTypes(Bootstrapper) ?? []).map((t) => t.name);
   const sessionProviders = (DI.getRegisteredTypes(SessionProvider) ?? []).map((t) => t.name);

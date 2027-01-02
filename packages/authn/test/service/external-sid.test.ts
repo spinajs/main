@@ -3,7 +3,7 @@ import 'mocha';
 import { FakeStrategy } from '@spinajs/authn-testing';
 
 import type { AuthnContext, ExternalSubject, StrategyOutcome } from '../../src/index.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -31,8 +31,6 @@ const passwordLike = () =>
 
 describe('DefaultAuthnService: the IdP session id in the session facts (FLOW-2)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

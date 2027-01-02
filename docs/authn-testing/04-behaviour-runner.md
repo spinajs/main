@@ -13,7 +13,6 @@
 7. A missing need **fails** a claimed case (`claimed facet <facet> misses: ...`) and makes any other case **pending**: its title gets ` [pending: missing <needs>]` and mocha skips it.
 8. Otherwise it runs the case with the harness and a `CaseKit` (`clock`, `ctx()`, `config`, `prepared`, `jar()`).
 9. On every exit path it calls `harness.dispose()` and the prepared resource's `close()`, each bounded to 5 s, then uninstalls the clock. A cleanup error fails the case, attached to the case's own error when there is one.
-10. After the suite it prints one line per pending case: `authn-testing pending: <case> → <reason>`.
 
 ```mermaid
 sequenceDiagram
@@ -38,7 +37,7 @@ sequenceDiagram
 
 `HarnessFactory` is `(ctx: HarnessContext) => Harness | Promise<Harness>`, called once per case. Rules for the factory:
 
-- Apply `ctx.config`. `authn.*` keys mean what the `authn.*` config of `@spinajs/authn` means, secrets are the values themselves, and `authn.throttle` merges over `DEFAULT_THROTTLE` (`throttleParams(ctx.config)` does the merge). Without overrides, run the defaults.
+- Apply `ctx.config`. `authn.*` keys mean what the `authn.*` config of `@spinajs/authn` means, secrets are the values themselves, and `authn.throttle` merges over its defaults (`throttleParams(ctx.config)` does the merge). Without overrides, run the defaults.
 - A config key you cannot apply: throw `new UnsupportedConfig(keys)`. The case goes pending, or fails when claimed.
 - Return only the ports you have. A case whose needs you lack goes pending; it never passes silently.
 - Every port shares one container: the `seed` users are the ones `service` authenticates, `events` sees what `service` publishes.
@@ -78,96 +77,23 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `external` | `ExternalPort` | Credentials for an external subject |
 | `oidc` | `OidcPort` | Play the fake identity provider, with ID token tampering |
 | `impersonation` | `ImpersonationPort` | Start and stop impersonation; the principal of a session |
-| `guard` | `GuardPort` | Allow or deny impersonation. The start asks it only through a before hook on `authn.impersonation.start`: register one beside it (`FakeImpersonationStartHook`), or every start is refused (`no_guard`) |
+| `guard` | `GuardPort` | Allow or deny impersonation. |
 | `targetGuard` | `GuardPort` | Allow or deny credential admin actions on a target (A25) |
 | `roles` | `RolesPort` | Grant roles the role source gives a principal |
 | `attributed` | `AttributedPort` | Credentials of strategies that return `KIT_ATTRIBUTES` |
 | `principals` | `PrincipalsPort` | Calls made to the `PrincipalFactory` |
 | `lifecycle` | `LifecyclePort` | Ban or deactivate an identity |
-| `metadata` | `MetadataPort` | Read and write identity metadata as owner or admin; plant raw rows |
-| `identityMeta` | `IdentityMetaPort` | The users package's public metadata write action |
-| `boot` | `BootPort` | Boot an app with given strategies, env and secrets; run the config check |
+| `boot` | `BootPort` | Boot an app with the given strategies |
 | `actors` | `ActorsPort` | Create an admin with or without the `users:credentials` right |
 | `http` | `HttpPort` | Send HTTP requests to the app; see [HTTP port](06-http-port.md) |
-| `hooks` | `HooksPort` | Add action hooks for the rest of the case (A37); see below |
-| `flowHooks` | `FlowHooksPort` | Script one hook on every action to refuse, fail or change the input; read the phases it ran (A38); see below |
-
-### The `hooks` port
-
-The hooks runner of `@spinajs/hooks` reads its hooks once, when it boots, so a case cannot register one later. A lane registers one `KitActionHooks` as an `ActionHook` before its `Hooks` resolves and hands it out as the `hooks` port; `h.hooks.add(...hooks)` makes the lane's actions run those hooks for the rest of the case, matched by their own patterns and ordered by their own `order`, as if they had been registered at boot. Clear it between cases with `clear()` when the lane reuses one app.
-
-To the runner the port is one hook, and a hook cannot see `refusable`. For the actions that are not refusable (`KIT_NOT_REFUSABLE`: `authn.impersonation.stop`, `authn.logout.backchannel`; or `new KitActionHooks({ notRefusable })`) it runs every added `before` hook past a refusal or an error and then rethrows the first, which the runner logs, as it would for hooks registered one by one.
-
-```ts
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import { KitActionHooks } from '@spinajs/authn-testing';
-
-const hooks = new KitActionHooks();
-child.register(DefaultHooks).as(Hooks);
-child.register(() => hooks).as(ActionHook);
-// ...resolve AuthnService, then return { ...ports, hooks } from the harness factory
-```
-
-### The `flowHooks` port
-
-`flowHooks` is one `ActionHook` on every action, registered before the lane's `Hooks` runner boots. A case adds no hooks through it: it scripts what this one hook does on later `before` calls and reads every phase the hook ran. The kit's implementation is [`ScriptedActionHook`](01-fakes.md#scriptedactionhook-and-kithooks).
-
-| Member | Effect |
-| --- | --- |
-| `calls(action?)` | Every phase seen so far, in order; only those of `action` when given |
-| `refuse(pattern, code)` | Matching actions are refused with `code` |
-| `fail(pattern)` | The `before` hook throws something other than a refusal; the action answers as for `ActionHookFailed` |
-| `mutate(pattern, patch)` | Assigns `patch` onto the `before` input; a function gets a copy of the input and returns the keys to assign |
-| `reset()` | Forgets the calls and the scripts |
-
-- A pattern is what `ActionHook.actions` takes: an action, a prefix glob (`'authn.token.*'`) or `'*'`.
-- Only the keys an action declares mutable reach it; a `mutate` of any other key does not reach the action.
-- A `FlowHookCall` holds `phase` (`'before'`, `'after'` or `'failed'`), `action`, `input` (a shallow copy taken when the phase ran), `output` on `after` and `error` on `failed`.
-
-A lane wires the port in one of two ways:
-
-- Hand the service a runner over the hook alone: `await kitHooks([hook])`, passed as the `hooks` option of a service built with `new` (`DefaultKeyRegistry` in `@spinajs/authn-keys`), or registered as `Hooks` in the child container that builds the service (`DbTokenService` in `@spinajs/authn-token`). Return the same `hook` as `flowHooks`.
-- A service that resolves `Hooks` from DI (`LocalPasswordService` in `@spinajs/authn-local`): register a subclass of `ScriptedActionHook` as an `ActionHook` before the suite, and return `DI.resolve(<subclass>)` as `flowHooks`. Uncache it with the other per-case types, so each case starts with a fresh hook and a fresh runner.
-
-```ts
-import { DefaultKeyRegistry, MemoryKeyStore } from '@spinajs/authn-keys';
-import { ScriptedActionHook, kitHooks, runAuthnBehaviour } from '@spinajs/authn-testing';
-
-runAuthnBehaviour(
-  ['A38'],
-  async (ctx) => {
-    const hook = new ScriptedActionHook();
-    const keys = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets, throttle, audit, options, hooks: await kitHooks([hook]) });
-    return { keys, flowHooks: hook };
-  },
-  { title: 'key hooks', facets: ['A38/keys'], claim: ['A38/keys'] },
-);
-```
-
-```ts
-import { DI } from '@spinajs/di';
-import { ActionHook } from '@spinajs/hooks';
-import { ScriptedActionHook } from '@spinajs/authn-testing';
-
-class LaneHook extends ScriptedActionHook {}
-
-before(() => DI.register(LaneHook).as(ActionHook));
-after(() => {
-  DI.uncache(LaneHook);
-  DI.unregister(LaneHook);
-});
-
-// In the harness factory, once the services that run hooks have resolved:
-return { ...ports, flowHooks: DI.resolve(LaneHook) };
-```
 
 ### Facets, claims and pending cases
 
-Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `api`, `identity`, `flow`, `lifecycle`, `boot`, `config` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
+Every case has a facet `<rule>/<kind>`, for example `A07/store`, and a list of `needs`. The kinds are `core`, `store`, `http`, `local`, `argon2`, `external`, `step`, `totp`, `token`, `jwt`, `keys`, `jws`, `oidc`, `flow`, `lifecycle` and `log`. A facet groups the cases one implementation answers for: `A07/store` checks a session store, `A07/http` the HTTP layer over it.
 
 - `claim`: the facets, or whole rule ids, your package owns. A claimed case with a missing need or an unsupported config fails and names what is missing.
 - `facets`: register only these facets; the others of the requested rules are not registered at all.
-- Unclaimed cases you cannot serve go pending, visible in the title and in the summary.
+- Unclaimed cases you cannot serve go pending, visible in the title.
 
 ## Configuration
 
@@ -191,7 +117,6 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | Key | Type | Meaning in the kit |
 | --- | --- | --- |
 | `env` | `'development' \| 'test' \| 'production' \| 'staging'` | App environment of the case |
-| `authn.strategies` | `{ name, service }[]` | Listed strategies |
 | `authn.local.hasher.maxConcurrent` | `number` | Parallel argon2 operations |
 | `authn.local.hasher.maxQueue` | `number` | Operations that may wait for a slot before the hasher is busy |
 | `authn.local.pepper` | `{ secret: string \| null; version: number }` | Password pepper; the secret is the value itself |
@@ -202,7 +127,7 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.session.pendingTtlSeconds` | `number` | Pending session lifetime |
 | `authn.mfa.policy.force` | `boolean` | Every password login needs an MFA step |
 | `authn.mfa.totp.recoveryCodes` | `number` | Recovery codes per enrolment |
-| `authn.throttle` | `Partial<ThrottleParams>` | Merged over `DEFAULT_THROTTLE` per flow and key |
+| `authn.throttle` | `Partial<ThrottleParams>` | Merged over the defaults per flow and key |
 | `authn.freshAuth.maxAgeSeconds` | `number` | Fresh authentication window |
 | `authn.token` | `{ maxTtlDays, agentMaxTtlMinutes }` | Token lifetimes |
 | `authn.jwt.issuers` | `JwtIssuerOverride[]` | JWT issuers; each has its own `linking.jit` switch, off when left out |
@@ -210,28 +135,14 @@ The config a case asks your factory to apply. Keys mirror the `authn.*` config o
 | `authn.linking` | `{ jit, byVerifiedEmail }` | Applies globally and to the provider under test |
 | `authn.impersonation` | `{ requirePassword, requireMfa, maxMinutes, clockSkewSeconds }` | Impersonation limits |
 | `authn.http.trustProxy` | `number \| string[] \| null` | Trusted proxy hops or addresses |
-| `authn.http.csrf` | `{ enabled, allowedOrigins }` | Origin check for unsafe browser requests and cookie-authenticated ones (A22, default-deny) |
-| `http.cors.origins` | `string[] \| null` | CORS allow list |
+| `http.csrf` | `{ enabled, allowedOrigins }` | Origin check for unsafe browser requests and cookie-authenticated ones (A22, default-deny) |
 
-### `DEFAULT_THROTTLE`
-
-| Flow | Key | `free` | `baseDelayMs` | `maxDelayMs` |
-| --- | --- | --- | --- | --- |
-| `login` | `account` | 5 | 1000 | 60000 |
-| `login` | `ip` | 20 | 1000 | 300000 |
-| `mfa` | `account` | 3 | 1000 | 300000 |
-| `mfa` | `ip` | 20 | 1000 | 300000 |
-| `reset` | `account` | 1 | 60000 | 3600000 |
-| `reset` | `ip` | 5 | 10000 | 900000 |
-| `reauth` | `account` | 3 | 1000 | 300000 |
-
-`resetAfterSeconds` is `86400`, `global` is `null`. `UNTHROTTLED` (`free` one billion, delays 1 ms) turns a key off in a case config.
+The defaults of `authn.throttle` are those of `@spinajs/authn`: see [Throttling](../authn/05-throttling.md). `UNTHROTTLED` (`free` one billion, delays 1 ms) turns a key off in a case config.
 
 ### Environment variables
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `AUTHN_TESTING_SUMMARY` | string | unset | `off` | `off` silences the pending summary printed after a suite |
 | `AUTHN_TESTING_TIMING_FLOOR_MS` | number | `2` under CI, else `0.5` | non-negative number | Noise floor of the timing comparison |
 | `AUTHN_TESTING_TIMING_RETRIES` | integer | `4` under CI, else `2` | non-negative integer | Extra attempts of a timing comparison |
 | `CI` | string | unset | any; `0` and `false` count as off | Switches the timing defaults above |
@@ -253,7 +164,7 @@ Pool idle timers that read `Date.now()` stop aging while the clock is frozen. `S
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Harness | none; your `HarnessFactory` | none | the fakes, your real services | Return the ports you implement |
-| Rule registry | `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`) | the rules A01 to A38 | none | Read-only; `runAuthnBehaviour` and `planCases` run only these rules |
+| Rule registry | `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`) | the rules of `RULE_IDS` | none | Read-only; `runAuthnBehaviour` and `planCases` run only these rules |
 | Single case run | `executeCase`, `settleCase` | none | none | Run one `PlannedCase` inside your own `it` or outside mocha |
 
 ### Build the service port from the fakes
@@ -283,7 +194,7 @@ import type { Facet, Harness, HarnessContext } from '@spinajs/authn-testing';
 
 function harness(ctx: HarnessContext): Harness {
   const unsupported = Object.keys(ctx.config.authn ?? {}).filter((k) => k !== 'throttle');
-  if (ctx.config.env || ctx.config.http || unsupported.length > 0) {
+  if (ctx.config.env || unsupported.length > 0) {
     throw new UnsupportedConfig(unsupported.map((k) => `authn.${k}`));
   }
   const identities = new FakeIdentityStore();
@@ -325,7 +236,7 @@ runAuthnBehaviour(['A02', 'A05', 'A06', 'A09'], harness, {
 });
 ```
 
-Cases needing ports it lacks (`attributed`, `http`, `external`) or config it does not apply go pending here and are listed after the suite.
+Cases needing ports it lacks (`attributed`, `http`, `external`) or config it does not apply go pending here.
 
 ### Run one case yourself
 
@@ -340,9 +251,8 @@ assert.equal((await settleCase(planned, brokenHarness)).status, 'failed');
 ## Important behaviour
 
 - Validation errors throw while mocha loads the spec file, not inside a test.
-- A pending case is never a pass: its title carries the reason and the summary repeats it. Claim the facets you own so a missing port fails instead.
-- `PENDING_TRANSCRIPTION` lists rules registered without cases; it is empty, so every rule A01 to A38 (no A28 or A29) has its cases. A requested rule in that set shows one pending case, or one failing case when claimed.
-- `runAuthnBehaviour` uses the mocha globals `describe`, `it` and `after`. Call it at the top level of a spec file, or inside a `describe`, never inside an `it`.
+- A pending case is never a pass: its title carries the reason. Claim the facets you own so a missing port fails instead.
+- `runAuthnBehaviour` uses the mocha globals `describe` and `it`. Call it at the top level of a spec file, or inside a `describe`, never inside an `it`.
 - The case clock fakes `Date` for the whole process while the case runs, not only for the code behind the harness.
 
 ## Best practices

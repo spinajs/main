@@ -2,26 +2,11 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
 import type { Facet, HarnessContext, HarnessFactory, RuleId } from '../src/behaviour/index.js';
-import { UnsupportedConfig } from '../src/harness/index.js';
 import type { Harness } from '../src/harness/index.js';
-import { corsStub } from './reference/cors-stub.js';
-import type { CorsStubMutants } from './reference/cors-stub.js';
 import { ORIGIN_PARTNER } from '../src/behaviour/steps.js';
 import { referenceHttpHarness } from './reference/http-app.js';
 
-function corsFactory(mutants: CorsStubMutants = {}): HarnessFactory {
-  return (ctx) => {
-    const unsupported = Object.keys(ctx.config).filter((k) => k !== 'http');
-    if (unsupported.length > 0) {
-      throw new UnsupportedConfig(unsupported);
-    }
-    return { http: corsStub(ctx.config.http?.cors?.origins, mutants) };
-  };
-}
-
 runAuthnBehaviour(['A22'], (ctx) => referenceHttpHarness(ctx), { title: 'reference http app: A22/http', facets: ['A22/http'], claim: ['A22/http'] });
-
-runAuthnBehaviour(['A31'], corsFactory(), { title: 'CORS stub: A31/http', facets: ['A31/http'], claim: ['A31/http'] });
 
 const named = (rule: RuleId, facet: Facet, name: string) => {
   const found = planCases([rule], { facets: [facet] }).filter((p) => p.kase.name === name);
@@ -39,7 +24,7 @@ async function assertBites(rule: RuleId, facet: Facet, names: readonly string[],
 }
 
 describe('A22 mutant: the CSRF guard is off', () => {
-  const off = (ctx: HarnessContext): Harness => referenceHttpHarness({ ...ctx, config: { ...ctx.config, authn: { ...ctx.config.authn, http: { csrf: { enabled: false } } } } });
+  const off = (ctx: HarnessContext): Harness => referenceHttpHarness({ ...ctx, config: { ...ctx.config, http: { csrf: { enabled: false } } } });
 
   it('fails the refusal cases', () => assertBites('A22', 'A22/http', ['A22 SR-12 cross-origin cookie POST refused', 'A22 Origin null is refused', 'A22 no Origin and no fetch metadata is refused'], (ctx) => referenceHttpHarness(ctx), off));
 });
@@ -80,14 +65,4 @@ describe('A22 mutants seen through the request headers', () => {
       (ctx) => referenceHttpHarness(ctx),
       viaHeaders((h) => (h['sec-fetch-site'] === 'same-site' ? { ...h, 'sec-fetch-site': 'same-origin' } : h)),
     ));
-});
-
-describe('A31 CORS stub mutants', () => {
-  it('fails SR-12 when an empty list still sends CORS headers', () => assertBites('A31', 'A31/http', ['A31 SR-12 empty CORS list sends no CORS headers: origins []', 'A31 empty CORS list sends no CORS headers: origins absent'], corsFactory(), corsFactory({ headersWhenEmpty: true })));
-
-  it('fails the exact-match rows when origins match by prefix', () => assertBites('A31', 'A31/http', ['A31 an origin must match exactly: other port'], corsFactory(), corsFactory({ substringMatch: true })));
-
-  it('fails the exact-match rows when a preflight echoes any origin', () => assertBites('A31', 'A31/http', ['A31 an origin must match exactly: unlisted', 'A31 an origin must match exactly: other port'], corsFactory(), corsFactory({ preflightEchoesAny: true })));
-
-  it("fails when '*' is combined with credentials", () => assertBites('A31', 'A31/http', ["A31 '*' is never combined with credentials"], corsFactory(), corsFactory({ allowAnyWithCredentials: true })));
 });

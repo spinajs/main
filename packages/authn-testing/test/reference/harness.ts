@@ -1,20 +1,20 @@
 import { MfaPolicy } from '@spinajs/authn/contracts';
-import type { AuthenticationStrategy, AuthnEventListener, Credentials, AuthnFacts, AuthnService, AuthnThrottle, ExternalSubject, IdentityRef, MfaStep } from '@spinajs/authn/contracts';
+import type { AuthenticationStrategy, AuthnEventListener, Credentials, AuthnFacts, AuthnService, AuthnThrottle, ExternalSubject, IdentityRef, MfaStep, ThrottleParams } from '@spinajs/authn/contracts';
 import { KIT_ATTRIBUTES, throttleParams } from '../../src/behaviour/index.js';
 import type { HarnessContext } from '../../src/behaviour/index.js';
 import { EnrolledMfaPolicy, FakeIdentityStore, FakeMfaStep, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, fakeSeedPort } from '../../src/fakes/index.js';
 import type { MemorySessionOptions } from '../../src/fakes/index.js';
 import { UnsupportedConfig } from '../../src/harness/index.js';
-import type { ConfigOverrides, Harness, ThrottleParams } from '../../src/harness/index.js';
+import type { ConfigOverrides, Harness } from '../../src/harness/index.js';
 import { referenceBoot } from './boot.js';
 import { ReferenceAuthnService } from './service.js';
 import type { ReferenceDeps } from './service.js';
 import { ReferenceBackoffThrottle } from './throttle.js';
 
 /** Config the reference applies; any other key makes the factory throw UnsupportedConfig. */
-const SUPPORTED = ['authn.throttle', 'authn.session', 'authn.linking', 'authn.mfa.policy.force'];
+const SUPPORTED = ['http.throttle.ipv6Prefix', 'authn.throttle', 'authn.session', 'authn.linking', 'authn.mfa.policy.force'];
 /** The http app also applies these. */
-export const HTTP_SUPPORTED = [...SUPPORTED, 'env', 'authn.http.trustProxy', 'authn.http.csrf'];
+export const HTTP_SUPPORTED = [...SUPPORTED, 'env', 'authn.http.trustProxy', 'http.csrf'];
 const STORE_SUPPORTED = ['authn.session'];
 
 function leafKeys(o: unknown, prefix = ''): string[] {
@@ -118,7 +118,7 @@ export function buildReference(ctx: HarnessContext, over: ReferenceOverrides = {
   const fakes = [FakeStrategy.password({ identities, passwords }), FakeStrategy.bearer({ tokens }), FakeStrategy.external({ provider: 'kit-idp', subjects: externalSubjects }), attributedStrategy('kit-attributed-login', 'kit-attributed-login', true), attributedStrategy('kit-attributed-request', 'kit-attributed-request', false)];
   const strategies = over.strategies ?? [over.password?.(fakes[0], identities) ?? fakes[0], ...fakes.slice(1)];
   const policy = config.authn?.mfa?.policy?.force ? new ForcedMfaPolicy(step) : new EnrolledMfaPolicy([step]);
-  const deps: ReferenceDeps = { strategies, throttle, identities, links, linking, policy, steps: [step], sessions, listeners, principals, ...(config.authn?.throttle?.ipv6Prefix !== undefined ? { ipv6Prefix: config.authn.throttle.ipv6Prefix } : {}) };
+  const deps: ReferenceDeps = { strategies, throttle, identities, links, linking, policy, steps: [step], sessions, listeners, principals, ipv6Prefix: config.http?.throttle?.ipv6Prefix };
   const service = over.service?.(deps) ?? new ReferenceAuthnService(deps);
 
   const harness: Harness = {

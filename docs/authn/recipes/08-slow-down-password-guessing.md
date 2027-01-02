@@ -11,13 +11,13 @@
 ## What you need
 
 - Packages: `@spinajs/authn`, and [`@spinajs/authn-orm`](../../authn-orm/01-throttle.md) for `DbAuthnThrottle` and its table.
-- `authn.audit.hashKey.secret`: at least 32 characters, from a secret reference. `DbAuthnThrottle` keys its rows with it and refuses a random key outside development and test.
+- `throttle.secret`: at least 32 characters, from a secret reference. `DbAuthnThrottle` keys its rows with it and refuses a random key outside development and test.
 - The client address from a trusted proxy: `http.trustProxy` or `authn.http.trustProxy`, not both. See [Client IP and trust proxy](../../http/17-client-ip-and-trust-proxy.md).
 
 ## Steps
 
 1. Import `@spinajs/authn-orm`. With `authn.throttle.service` unset, the core takes the only throttle registered besides `MemoryAuthnThrottle`, so the import alone selects `DbAuthnThrottle`. Name it anyway, so a second throttle package cannot make the choice ambiguous.
-2. Set the hash key and, when needed, the backoff of each flow.
+2. Set the secret and, when needed, the backoff of each flow.
 
 ```ts
 export default {
@@ -30,8 +30,8 @@ export default {
         ip: { free: 50, baseDelayMs: 1000, maxDelayMs: 300000 },
       },
     },
-    audit: { hashKey: { secret: '<32+ characters, from a secret reference>' } },
   },
+  throttle: { secret: '<32+ characters, from a secret reference>' },
 };
 ```
 
@@ -64,7 +64,7 @@ See [Throttling](../05-throttling.md) for every key, flow and default.
 
 ## Variations
 
-- **Group IPv6 clients.** Set the prefix once in `http.throttle.ipv6Prefix`; authn falls back to it (default 64), so `@RateLimit` and the login throttle count the same networks. `authn.throttle.ipv6Prefix` overrides it for authn alone, and the boot warns when the two differ.
+- **Group IPv6 clients.** `http.throttle.ipv6Prefix` (default 64) sets the network that counts as one client, for `@RateLimit` and the login throttle alike.
 - **A throttle over another store,** such as Redis: extend `StoreAuthnThrottle`, supply `params`, `store()` and `keyId()`, register it with `@Injectable(AuthnThrottle)` and name it in `authn.throttle.service`. See [StoreAuthnThrottle: custom implementation](../05-throttling.md#storeauthnthrottle-custom-implementation).
 - **One key for all logins.** `authn.throttle.global` caps the total login rate. It is off by default: one attacker could then slow every login.
 - **Check the setup.** `authn:check-config` of `@spinajs/authn-http` reports a throttle that cannot be selected or refuses its configuration, and a missing trusted-proxy setting. See [Configuration and boot checks](../13-configuration-and-boot-checks.md#checkauthnconfig-findings).
@@ -74,10 +74,10 @@ See [Throttling](../05-throttling.md) for every key, flow and default.
 - **`MemoryAuthnThrottle` behind a load balancer.** Each instance counts apart, so an attacker gets `free` attempts per instance, and a restart forgets every row. The boot never falls back to memory when a named throttle is missing; it fails.
 - **No trusted proxy.** Every client then has the proxy's address and shares one `ip` key: one attacker slows everyone behind it.
 - **A typo under `authn.throttle`.** Unknown keys fail the boot instead of being dropped.
-- **Registering a throttle as a factory.** A factory is called once per container and each container would count apart. Register a class.
+- **Registering a throttle as a factory.** A factory is called again for each service that injects the throttle, and each would count apart. Register a class.
 
 ## See also
 
 - [Throttling](../05-throttling.md)
 - [Database throttle](../../authn-orm/01-throttle.md)
-- [`@spinajs/util` throttle](../../util/10-throttle.md)
+- [`@spinajs/throttle`](../../throttle/README.md)

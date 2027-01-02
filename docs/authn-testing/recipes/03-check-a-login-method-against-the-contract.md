@@ -102,7 +102,7 @@ function badgeSubject(): StrategySubject {
 runStrategyConformance(badgeSubject, { title: 'BadgeStrategy conformance' });
 ```
 
-The run prints nine cases titled `conformance: <case>`. One of them, the account and account-ip key check, applies to per-request strategies only: for this interactive one it shows as pending in its title and in the summary after the suite, never as a silent pass.
+The run prints nine cases titled `conformance: <case>`. One of them, the account key check, applies to per-request strategies only: for this interactive one it shows as pending in its title, never as a silent pass.
 
 ## How it works
 
@@ -122,7 +122,7 @@ See [Conformance suites](../03-conformance-suites.md#strategy-conformance) for t
 
 ## Variations
 
-- **A per-request strategy** (a token, a signed header). Add `sameId()`: other credentials with the same stable id as `valid()`. The key case then checks that both give the same `account` and `account-ip` keys.
+- **A per-request strategy** (a token, a signed header). Add `sameId()`: other credentials with the same stable id as `valid()`. The key case then checks that both give the same `account` key.
 - **No account lookup** (OIDC, JWT). Leave `unknown()` out; the timing case shows as pending.
 - **A slow hash.** The timing case makes 220 calls per side per attempt, with two retries by default (four under CI). Raise its timeout with `timeoutMs: timingTimeoutMs(timingDefaults(), perCallMs)`, or tune `timing: { runs, warmup, tolerance, noiseFloorMs, retries }`.
 - **Your own identity store.** `runIdentityStoreConformance` checks lookup by login and email, the status flags, password reads and the compare-and-set of `PasswordCredentialStore`, and that `provision` exists exactly when `jit` is set. The factory returns the store, the password store, a `SeedPort` that writes into them, and `jit`:
@@ -139,7 +139,7 @@ See [Conformance suites](../03-conformance-suites.md#strategy-conformance) for t
 
 - **Your own session issuer, secret store, link store or throttle.** `runSessionIssuerConformance`, `runSecretStoreConformance`, `runLinkStoreConformance` and `runThrottleConformance` run the behaviour rules of those stores against a harness you return. Build a throttle from `throttleParams(ctx.config)`, since the cases set their own backoff. See [Store conformance wrappers](../03-conformance-suites.md#store-conformance-wrappers).
 - **A nonce, key, MFA or token store.** `runNonceStoreConformance(name, make)` and its siblings take a plain factory that returns an empty store. See [Direct store and service runners](../03-conformance-suites.md#direct-store-and-service-runners).
-- **The whole stack.** `runAuthnBehaviour` runs the security rules A01 to A38 against your service, HTTP layer and boot. See [Behaviour runner](../04-behaviour-runner.md).
+- **The whole stack.** `runAuthnBehaviour` runs the security rules against your service, HTTP layer and boot. See [Behaviour runner](../04-behaviour-runner.md).
 
 ## Pitfalls
 

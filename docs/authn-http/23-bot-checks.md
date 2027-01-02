@@ -1,18 +1,18 @@
 # Bot checks on the anonymous routes
 
-Five anonymous routes carry a [`@BotCheck`](../http/23-bot-check.md) of `@spinajs/http`. The package ships every check with `enabled: false`, and `http.bot.enabled` is off by default, so nothing changes until you turn a check on and configure a verifier (eg. reCAPTCHA from [`@spinajs/http-bot`](../http-bot/README.md)).
+Five anonymous routes carry a [`@BotCheck`](../http/23-bot-check.md) of `@spinajs/http`. The package ships every check switched off, and `http.bot.enabled` is off by default, so nothing changes until you turn a check on and configure a verifier (eg. reCAPTCHA from [`@spinajs/http-bot`](../http-bot/README.md)).
 
-| Route | Check | Shipped `action` |
-| --- | --- | --- |
-| `POST /auth/login` | `login` | `login` |
-| `POST /auth/register` | `register` | `register` |
-| `POST /auth/password/reset-request` | `password_reset` | `password_reset` |
-| `POST /auth/code/request` | `code_request` | `code_request` |
-| `POST /auth/passkeys/challenge` | `passkey_challenge` | `passkey_challenge` |
+| Route | Check |
+| --- | --- |
+| `POST /auth/login` | `login` |
+| `POST /auth/register` | `register` |
+| `POST /auth/password/reset-request` | `password_reset` |
+| `POST /auth/code/request` | `code_request` |
+| `POST /auth/passkeys/challenge` | `passkey_challenge` |
 
 `passkey_challenge` also guards the challenge a pending (pre-MFA) session asks for there.
 
-Each check ships as `{ enabled: false, verifier: 'recaptcha-v3', action: <the action above>, onUnavailable: 'refuse' }`. Name your score verifier `recaptcha-v3`, or set `verifier` per check. reCAPTCHA v3 actions allow only letters, digits, `/` and `_`, so the client must call `grecaptcha.execute(key, { action })` with the same value.
+Each check ships as `{ verifier: 'recaptcha-v3' }`; the other keys keep the defaults of `http.bot.checks`: `enabled` is `false`, `onUnavailable` is `refuse`, and the action is the name of the check. Name your score verifier `recaptcha-v3`, or set `verifier` per check. The client must call `grecaptcha.execute(key, { action })` with the name of the check, unless you set another `action`.
 
 ## What a refused request does
 

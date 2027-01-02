@@ -3,7 +3,9 @@
     "ts"
   ],
   "spec": [
-    "test/v3-app/**/*.test.ts"
+    "test/v3-app/*.test.ts",
+    "test/v3-app/suites/*.test.ts",
+    "test/v3-app/behaviour/*.test.ts"
   ],
   "node-option": [
     "experimental-specifier-resolution=node",

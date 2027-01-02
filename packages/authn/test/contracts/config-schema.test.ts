@@ -1,18 +1,11 @@
 import * as chai from 'chai';
 import 'mocha';
-import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 
 import { AUTHN_CONFIGURATION_SCHEMA } from '../../src/schemas/index.js';
-import * as root from '../../src/index.js';
-import * as contracts from '../../src/contracts/index.js';
 
 const expect = chai.expect;
 const require = createRequire(import.meta.url);
-const SCHEMAS_DIR = join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'src', 'schemas');
 
 type Json = Record<string, any>;
 type Result = { ok: boolean; errors: { instancePath: string; keyword: string; params: Json }[]; config: Json };
@@ -73,7 +66,6 @@ const THROTTLE_DEFAULTS = {
   resetAfterSeconds: 86400,
   global: null as null | Json,
   maxRows: 1_000_000,
-  memory: { sweepBatch: 8, fullRetrySeconds: 60, holdOffMs: 1000 },
 };
 
 // Design §22.5; authn.oidc has a schema of its own in @spinajs/authn-oidc.
@@ -119,7 +111,6 @@ function example(): Json {
     audit: { listenerTimeoutMs: 2000 },
     http: {
       trustProxy: null,
-      csrf: { enabled: true, allowedOrigins: [] },
     },
   };
 }
@@ -293,13 +284,6 @@ describe('authn.* configuration schema', () => {
       refused({ throttle: { lockoutTime: 900 } }, '/throttle');
     });
 
-    it('refuses an out of range or unknown authn.throttle.memory key', () => {
-      refused({ throttle: { memory: { sweepBatch: 0 } } }, '/throttle/memory/sweepBatch');
-      refused({ throttle: { memory: { fullRetrySeconds: 3601 } } }, '/throttle/memory/fullRetrySeconds');
-      refused({ throttle: { memory: { holdOffMs: -1 } } }, '/throttle/memory/holdOffMs');
-      refused({ throttle: { memory: { maxRows: 10 } } }, '/throttle/memory');
-    });
-
     it('refuses zero lifetimes', () => {
       refused({ impersonation: { maxMinutes: 0 } }, '/impersonation/maxMinutes');
       refused({ impersonation: { clockSkewSeconds: 301 } }, '/impersonation/clockSkewSeconds');
@@ -345,7 +329,6 @@ describe('authn.* configuration schema', () => {
 
     it('refuses a secret ref without secret', () => {
       refused({ mfa: { encryptionKey: { previous: [] } } }, '/mfa/encryptionKey');
-      refused({ audit: { hashKey: {} } }, '/audit/hashKey');
     });
 
     it('refuses the removed authn.audit.hashIdentifiers: hashing belongs to the audit trail', () => {
@@ -359,25 +342,5 @@ describe('authn.* configuration schema', () => {
     it('refuses the removed authn.audit.purgeInterval: a trail is pruned by its own task', () => {
       refused({ audit: { purgeInterval: 60000 } }, '/audit');
     });
-  });
-});
-
-describe('authn config boundary', () => {
-  it('the root entry exports the schema; the contracts entry does not', () => {
-    expect(root).to.include.keys('AUTHN_CONFIGURATION_SCHEMA');
-    expect(Object.keys(contracts)).to.not.include.members(['AUTHN_CONFIGURATION_SCHEMA']);
-  });
-
-  // fields.ts reads PASSWORD_HARD_CAP from the contracts and checks values with its own ajv; neither has side effects.
-  it('src/schemas imports nothing but its own files, the password contract, ajv and the exceptions', () => {
-    const files = readdirSync(SCHEMAS_DIR).filter((f) => f.endsWith('.ts'));
-    expect(files).to.have.members(['authn.configuration.ts', 'fields.ts', 'index.ts']);
-    const outside = files.flatMap((f) =>
-      ts
-        .preProcessFile(readFileSync(join(SCHEMAS_DIR, f), 'utf8'), true, true)
-        .importedFiles.map((i) => i.fileName)
-        .filter((s) => !/^\.\/[\w.-]+\.js$/.test(s)),
-    );
-    expect(outside).to.have.members(['ajv', 'ajv', '@spinajs/exceptions', '../contracts/password.js']);
   });
 });

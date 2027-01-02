@@ -7,9 +7,9 @@ import type { IContainer } from '@spinajs/di';
 
 import { AuthnAudit, AuthnEventListener, AuthnImpersonationService, AuthnListenerFailed } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, Credentials, IdentityRef, SessionHandle, StrategyOutcome } from '../../src/index.js';
-import { TestLog } from './test-log.js';
-import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const AT = new Date('2026-11-16T10:00:00Z');
 const OWNER: IdentityRef = { type: 'user', id: 'owner-blocking' };
@@ -68,7 +68,7 @@ class Journal extends Gate {
 describe('blocking listeners', function () {
   this.timeout(30000);
 
-  useHarnessLog();
+  const logged = useRecordedLog();
 
   let parts: CoreParts | undefined;
 
@@ -275,7 +275,7 @@ describe('blocking listeners', function () {
     const failure = await failureOf(p.service.authenticate(RIGHT, ctx()));
 
     assert.ok(failure instanceof AuthnListenerFailed);
-    assert.ok(TestLog.of('authn-audit').some((e) => e.message.includes('could not be revoked (RangeError)')));
+    assert.ok(logged('authn-audit').some((e) => e.Variables.message.includes('could not be revoked (RangeError)')));
   });
 
   it('a login the blocking listener takes succeeds and keeps its session', async () => {
@@ -394,7 +394,7 @@ describe('blocking listeners', function () {
     assert.deepStrictEqual(await p.sessions.list(id), []);
   });
 
-  /** An admin and a target user, with `gate` registered next to the kit's impersonation guard and start hook. */
+  /** An admin and a target user, with `gate` registered next to the kit's impersonation guard. */
   async function bootImpersonation(gate: Gate): Promise<{ p: CoreParts; svc: AuthnImpersonationService; admin: SessionHandle; target: IdentityRef }> {
     parts = await buildCore({}, { register: (c) => bind(c, AuthnEventListener, 'Gate', gate) });
     const adminId = parts.identities.add({ login: 'admin-blocking@example.test' });
@@ -451,7 +451,7 @@ describe('blocking listeners', function () {
     const failure = await failureOf(svc.start(admin, target, ctx()));
 
     assert.ok(failure instanceof AuthnListenerFailed);
-    assert.ok(TestLog.of('authn-audit').some((e) => e.message.includes('impersonation') && e.message.includes('could not be revoked (RangeError)')));
+    assert.ok(logged('authn-audit').some((e) => e.Variables.message.includes('impersonation') && e.Variables.message.includes('could not be revoked (RangeError)')));
   });
 
   it('an impersonator session that cannot be revoked after a stopped end is logged, and the 503 stands', async () => {
@@ -465,6 +465,6 @@ describe('blocking listeners', function () {
     const failure = await failureOf(svc.stop(started.session, ctx()));
 
     assert.ok(failure instanceof AuthnListenerFailed);
-    assert.ok(TestLog.of('authn-audit').some((e) => e.message.includes('impersonation') && e.message.includes('could not be revoked (RangeError)')));
+    assert.ok(logged('authn-audit').some((e) => e.Variables.message.includes('impersonation') && e.Variables.message.includes('could not be revoked (RangeError)')));
   });
 });

@@ -1,26 +1,20 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import type { IdentityRef } from '@spinajs/authn/contracts';
-import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
-import { DbMfaSecretStore } from '../../src/db.js';
-import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
-import { bootSqlite, clearMfaTables, rawQuery } from './support/sqlite.js';
+import type { IdentityRef, MfaSecretStore } from '@spinajs/authn/contracts';
+import { DbMfaStore } from '@spinajs/authn-orm';
+import { MemoryMfaSecretStore } from '../../src/store/index.js';
+import { bootSqlite, clearMfaTables } from './support/sqlite.js';
 import type { SqliteDb } from './support/sqlite.js';
 
 const ALICE: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000001' };
 const BOB: IdentityRef = { type: 'user', id: '00000000-0000-4000-8000-000000000002' };
-const sha256 = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
 
 interface StoreKind {
   readonly name: string;
   before?(): Promise<void>;
   after?(): Promise<void>;
   make(): Promise<MfaSecretStore>;
-  /** What the store holds for the identity's recovery codes. */
-  codeHashes(store: MfaSecretStore, id: IdentityRef): Promise<readonly string[]>;
 }
 
 let sqlite: SqliteDb | undefined;
@@ -29,10 +23,9 @@ const KINDS: StoreKind[] = [
   {
     name: 'MemoryMfaSecretStore',
     make: async () => new MemoryMfaSecretStore(),
-    codeHashes: async (store, id) => (store as MemoryMfaSecretStore).recoveryCodeHashes(id),
   },
   {
-    name: 'DbMfaSecretStore (sqlite)',
+    name: 'DbMfaStore (sqlite)',
     before: async () => {
       sqlite = await bootSqlite('store');
     },
@@ -41,9 +34,8 @@ const KINDS: StoreKind[] = [
     },
     make: async () => {
       await clearMfaTables(sqlite!.driver);
-      return new DbMfaSecretStore(new DbMfaStore());
+      return new DbMfaStore();
     },
-    codeHashes: async (_store, id) => ((await rawQuery(sqlite!.driver, 'SELECT code_hash FROM authn_recovery_code WHERE identity = ?', [identityKey(id)])) as { code_hash: string }[]).map((r) => r.code_hash),
   },
 ];
 
@@ -62,10 +54,6 @@ for (const kind of KINDS)
 
     beforeEach(async () => {
       store = await kind.make();
-    });
-
-    it('is a MfaSecretStore', () => {
-      assert.ok(store instanceof MfaSecretStore);
     });
 
     it('get is null without a row', async () => {
@@ -91,7 +79,7 @@ for (const kind of KINDS)
 
     it('put never overwrites a confirmed row', async () => {
       assert.strictEqual(await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid1'), true);
-      await store.confirm(ALICE, 'totp');
+      await store.confirm(ALICE, 'totp', 'v1.a.b.c');
       await store.acceptStep(ALICE, 'totp', 5);
       const before = await store.get(ALICE, 'totp');
       assert.strictEqual(await store.put(ALICE, 'totp', 'v1.d.e.f', 'kid2'), false);
@@ -122,44 +110,32 @@ for (const kind of KINDS)
 
     it('hands out copies of its dates', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      const at = new Date('2026-10-04T10:00:00Z');
-      await store.confirm(ALICE, 'totp', at);
-      at.setTime(0);
+      await store.confirm(ALICE, 'totp', 'v1.a.b.c');
       const r = await store.get(ALICE, 'totp');
       assert.ok(r?.confirmedAt);
       r.confirmedAt.setTime(0);
       r.createdAt.setTime(0);
       const again = await store.get(ALICE, 'totp');
-      assert.strictEqual(again?.confirmedAt?.toISOString(), '2026-10-04T10:00:00.000Z');
+      assert.notStrictEqual(again?.confirmedAt?.getTime(), 0);
       assert.notStrictEqual(again?.createdAt.getTime(), 0);
     });
 
-    it('confirm refuses an invalid date', async () => {
-      await assert.rejects(store.confirm(ALICE, 'totp', new Date(Number.NaN)), InvalidArgument, 'no row');
+    it('confirm refuses an empty cipher text', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      await assert.rejects(store.confirm(ALICE, 'totp', new Date(Number.NaN)), InvalidArgument);
-      await assert.rejects(store.confirm(ALICE, 'totp', 'now' as unknown as Date), InvalidArgument);
+      await assert.rejects(store.confirm(ALICE, 'totp', ''), InvalidArgument);
       assert.strictEqual((await store.get(ALICE, 'totp'))?.confirmedAt, null);
-      await store.confirm(ALICE, 'totp');
-      await assert.rejects(store.confirm(ALICE, 'totp', new Date(Number.NaN)), InvalidArgument, 'a confirmed row');
     });
 
-    it('confirm is true only for the call that confirms the row', async () => {
-      assert.strictEqual(await store.confirm(ALICE, 'totp'), false, 'no row');
+    it('confirm is true only for the call that confirms the row holding the expected cipher text', async () => {
+      assert.strictEqual(await store.confirm(ALICE, 'totp', 'v1.a.b.c'), false, 'no row');
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      const at = new Date('2026-10-04T10:00:00Z');
-      assert.strictEqual(await store.confirm(ALICE, 'totp', at), true);
-      assert.strictEqual((await store.get(ALICE, 'totp'))?.confirmedAt?.getTime(), at.getTime());
-      assert.strictEqual(await store.confirm(ALICE, 'totp', new Date('2026-10-05T10:00:00Z')), false, 'already confirmed');
-      assert.strictEqual((await store.get(ALICE, 'totp'))?.confirmedAt?.getTime(), at.getTime());
-    });
-
-    it('confirm with an expected secret confirms only the row holding it', async () => {
-      await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      assert.strictEqual(await store.confirm(ALICE, 'totp', undefined, 'v1.other'), false);
+      assert.strictEqual(await store.confirm(ALICE, 'totp', 'v1.other'), false, 'another cipher text');
       assert.strictEqual((await store.get(ALICE, 'totp'))?.confirmedAt, null);
-      assert.strictEqual(await store.confirm(ALICE, 'totp', undefined, 'v1.a.b.c'), true);
-      assert.ok((await store.get(ALICE, 'totp'))?.confirmedAt);
+      assert.strictEqual(await store.confirm(ALICE, 'totp', 'v1.a.b.c'), true);
+      const confirmed = await store.get(ALICE, 'totp');
+      assert.ok(confirmed?.confirmedAt);
+      assert.strictEqual(await store.confirm(ALICE, 'totp', 'v1.a.b.c'), false, 'already confirmed');
+      assert.deepStrictEqual(await store.get(ALICE, 'totp'), confirmed);
     });
 
     it('acceptStep is true once per step and never at or below the last accepted one', async () => {
@@ -181,12 +157,10 @@ for (const kind of KINDS)
       }
     });
 
-    it('remove deletes the row only', async () => {
+    it('remove deletes the row, and twice is no fault', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      await store.replaceRecoveryCodes(ALICE, ['AAAA']);
       await store.remove(ALICE, 'totp');
       assert.strictEqual(await store.get(ALICE, 'totp'), null);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
       await store.remove(ALICE, 'totp');
     });
 
@@ -195,53 +169,6 @@ for (const kind of KINDS)
       await assert.rejects(store.put(ALICE, 'totp', 'v1.a.b.c', ''), InvalidArgument);
       await assert.rejects(store.put(ALICE, '', 'v1.a.b.c', 'kid'), InvalidArgument);
       await assert.rejects(store.put({ type: 'u:x', id: '1' }, 'totp', 'v1.a.b.c', 'kid'), InvalidArgument);
-    });
-
-    it('stores recovery codes as SHA-256 hex only', async () => {
-      const codes = ['AAAABBBBCCCCDDDD', 'EEEEFFFFGGGGHHHH'];
-      await store.replaceRecoveryCodes(ALICE, codes);
-      const stored = await kind.codeHashes(store, ALICE);
-      assert.deepStrictEqual([...stored].sort(), codes.map(sha256).sort());
-      for (const code of codes) {
-        assert.ok(!stored.some((s) => s.includes(code)));
-      }
-      assert.deepStrictEqual(await kind.codeHashes(store, BOB), []);
-    });
-
-    it('redeemRecoveryCode is single use', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 2);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), true);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), false);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
-      assert.strictEqual(await store.redeemRecoveryCode(BOB, 'BBBB'), false, "another identity's code");
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'CCCC'), false);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, ''), false);
-    });
-
-    it('replaceRecoveryCodes voids the old set', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      await store.replaceRecoveryCodes(ALICE, ['CCCC']);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), false);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
-      await store.replaceRecoveryCodes(ALICE, []);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);
-    });
-
-    it('replaceRecoveryCodes refuses empty or repeated codes and keeps the old set', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA']);
-      await assert.rejects(store.replaceRecoveryCodes(ALICE, ['BBBB', '']), InvalidArgument);
-      await assert.rejects(store.replaceRecoveryCodes(ALICE, ['BBBB', 'BBBB']), InvalidArgument);
-      await assert.rejects(store.replaceRecoveryCodes(ALICE, 'AAAA' as unknown as string[]), InvalidArgument);
-      assert.strictEqual(await store.redeemRecoveryCode(ALICE, 'AAAA'), true);
-    });
-
-    it('removeRecoveryCodes deletes every code of the identity', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      await store.replaceRecoveryCodes(BOB, ['AAAA']);
-      await store.removeRecoveryCodes(ALICE);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 0);
-      assert.strictEqual(await store.countRecoveryCodes(BOB), 1);
     });
 
     it('parallel puts leave one pending row holding one of the texts', async () => {
@@ -255,7 +182,7 @@ for (const kind of KINDS)
 
     it('parallel puts never replace a confirmed row', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid1');
-      await store.confirm(ALICE, 'totp', undefined, 'v1.a.b.c');
+      await store.confirm(ALICE, 'totp', 'v1.a.b.c');
       const results = await Promise.all(Array.from({ length: 20 }, (_, i) => store.put(ALICE, 'totp', `v1.p.${i}.c`, 'kid2')));
       assert.ok(results.every((r) => !r));
       assert.strictEqual((await store.get(ALICE, 'totp'))?.secretEnc, 'v1.a.b.c');
@@ -263,13 +190,13 @@ for (const kind of KINDS)
 
     it('exactly one of parallel confirms of one row wins', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid');
-      const results = await Promise.all(Array.from({ length: 20 }, () => store.confirm(ALICE, 'totp', undefined, 'v1.a.b.c')));
+      const results = await Promise.all(Array.from({ length: 20 }, () => store.confirm(ALICE, 'totp', 'v1.a.b.c')));
       assert.strictEqual(results.filter((r) => r).length, 1);
     });
 
     it('a put racing a confirm either replaces the pending row or loses to the confirmation', async () => {
       await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid1');
-      const [confirmed, replaced] = await Promise.all([store.confirm(ALICE, 'totp', undefined, 'v1.a.b.c'), store.put(ALICE, 'totp', 'v1.d.e.f', 'kid2')]);
+      const [confirmed, replaced] = await Promise.all([store.confirm(ALICE, 'totp', 'v1.a.b.c'), store.put(ALICE, 'totp', 'v1.d.e.f', 'kid2')]);
       const row = await store.get(ALICE, 'totp');
       assert.notStrictEqual(confirmed, replaced, 'exactly one of them takes effect');
       if (confirmed) {
@@ -284,46 +211,4 @@ for (const kind of KINDS)
       const results = await Promise.all(Array.from({ length: 20 }, () => store.acceptStep(ALICE, 'totp', 58_000_000)));
       assert.strictEqual(results.filter((r) => r).length, 1);
     });
-
-    it('exactly one of parallel redeems of one recovery code wins', async () => {
-      await store.replaceRecoveryCodes(ALICE, ['AAAA', 'BBBB']);
-      const results = await Promise.all(Array.from({ length: 20 }, () => store.redeemRecoveryCode(ALICE, 'AAAA')));
-      assert.strictEqual(results.filter((r) => r).length, 1);
-      assert.strictEqual(await store.countRecoveryCodes(ALICE), 1);
-    });
   });
-
-describe('v3 store: DbMfaSecretStore', () => {
-  let db: SqliteDb;
-
-  before(async function () {
-    this.timeout(30000);
-    db = await bootSqlite('adapter');
-  });
-
-  after(async () => {
-    await db?.dispose();
-  });
-
-  it('is the MfaSecretStore that DI resolves once the db entry is imported', async () => {
-    DI.clearCache();
-    // the db container's Orm: a root resolve would boot a second Orm whose connections every model then uses
-    assert.ok((await db.container.resolve(MfaSecretStore)) instanceof DbMfaSecretStore);
-  });
-
-  it('injects the DbMfaStore registered in DI', async () => {
-    const driver = db.driver;
-    class TestDbMfaStore extends DbMfaStore {}
-    DI.register(TestDbMfaStore).as(DbMfaStore);
-    DI.clearCache();
-    try {
-      await clearMfaTables(driver);
-      const store = await db.container.resolve(DbMfaSecretStore);
-      assert.strictEqual(await store.put(ALICE, 'totp', 'v1.a.b.c', 'kid'), true);
-      assert.deepStrictEqual(await rawQuery(driver, 'SELECT identity, secret_enc FROM authn_mfa'), [{ identity: identityKey(ALICE), secret_enc: 'v1.a.b.c' }]);
-    } finally {
-      DI.unregister(TestDbMfaStore);
-      DI.clearCache();
-    }
-  });
-});

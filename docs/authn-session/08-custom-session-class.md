@@ -4,10 +4,10 @@
 
 ## How it works
 
-1. `restore()` finishes with `resolveSession(container, { handle, identity, facts, data })` from `@spinajs/authn/contracts`.
-2. `resolveSession` resolves `Session` from the issuer's container with that init object as the constructor argument. Your registration `DI.register(AppSession).as(Session)` makes it build `AppSession`.
-3. It checks the result: it must be a `Session` instance, and it must not be an instance handed out before (a shared instance would give one session to every request). Either failure throws `Error`.
-4. `AuthnMiddleware` of `@spinajs/authn-http` puts the result in `req.storage.AuthnSession`. A session it gets as a plain object goes through `resolveSession` too.
+1. `restore()` finishes with an init object, `{ handle, identity, facts, data }`.
+2. The issuer resolves `Session` from its container with that init object as the constructor argument. Your registration `DI.register(AppSession).as(Session)` makes it build `AppSession`.
+3. It checks the result: it must be a `Session` instance, and it must not be an instance it handed out before (a shared instance would give one session to every request). Either failure throws `Error`.
+4. `AuthnMiddleware` of `@spinajs/authn-http` puts the result in `req.storage.AuthnSession`.
 
 Which container counts: the one that resolves the issuer. `DefaultSessionIssuer` is `@PerChildInstance()`: each container that resolves it builds its own, and that issuer builds sessions in its own container. `AuthnMiddleware` and the socket session source of `@spinajs/authn-http` are root singletons and use the root container's issuer, so register in the root container: `DI.register(AppSession).as(Session)`. A child-container registration applies only to an issuer resolved in that child, such as `new MemorySessionIssuer({ container: child })` of `@spinajs/authn-testing`.
 
@@ -26,7 +26,7 @@ Rules for the subclass:
 - Keep `@NewInstance()`, and repeat it whenever the class carries another DI decorator. A shared instance is refused.
 - Do not depend on an `AsyncService`: sessions are built synchronously, and the resolve would return a `Promise`, which is refused.
 - `@Autoinject` fields are assigned after the constructor runs; the constructor sees them as `undefined`.
-- Do not override `activeRole`, `impersonation`, `impersonator`, `pendingSteps`, `get` or `has`, and do not filter `init.data`. authn reads the role narrowing and the impersonation block through them.
+- Do not override `activeRole`, `roleCeiling`, `impersonation`, `impersonator`, `pendingSteps`, `get` or `has`, and do not filter `init.data`. authn reads the role narrowing and the impersonation block through them.
 
 ```ts sample
 import { DI, NewInstance } from '@spinajs/di';
@@ -57,7 +57,7 @@ DI.register(AppSession).as(Session);
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a singleton session class hands one request's session to the next; resolveSession throws
+// Don't: a singleton session class hands one request's session to the next; restore throws
 @Singleton()
 export class AppSession extends Session {}
 
@@ -96,6 +96,6 @@ export async function addToCart(session: ShopSession, sku: string): Promise<stri
 
 ## Related
 
-- [Session contract](../authn/08-session-contract.md): the `Session` class, `SessionKeys`, `resolveSession` and the `SessionIssuer` contract.
+- [Session contract](../authn/08-session-contract.md): the `Session` class, `SessionKeys` and the `SessionIssuer` contract.
 - [Issuing and restoring sessions](01-issuing-and-restoring-sessions.md): where `restore` builds the session.
 - [Lifetimes](../di/04-lifetimes.md): `@NewInstance()` and why a subclass repeats it.

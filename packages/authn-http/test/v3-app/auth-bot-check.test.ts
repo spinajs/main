@@ -1,7 +1,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
-import { BotCheckMiddleware, BotCheckService, BotVerifier, BotVerifierRegistry, CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
+import { BotCheckMiddleware, BotVerifier, BotVerifierRegistry, CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IControllerDescriptor } from '@spinajs/http';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
@@ -38,23 +38,8 @@ function middlewaresOf(controller: ControllerClass, method: string) {
   return descriptor.Routes.get(method)!.Middlewares;
 }
 
-function switchBot(on: boolean): void {
-  DI.uncache(BotCheckService);
-  DI.uncache(BotVerifierRegistry);
-  config().set('http.bot.verifiers', on ? [{ service: 'V3AppBotVerifier', name: 'recaptcha-v3' }] : []);
-  config().set('http.bot.checks.login.enabled', on);
-  config().set('http.bot.enabled', on);
-}
-
-// Sorts before behaviour/, like the other auth-*.test.ts files.
 describe('3.0 bot checks (HARD-BOT B2)', function () {
   this.timeout(60000);
-
-  before(startApp);
-  after(async () => {
-    switchBot(false);
-    await stopApp();
-  });
 
   beforeEach(() => {
     resetRecorders();
@@ -63,6 +48,9 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
   });
 
   describe('the shipped configuration', () => {
+    before(() => startApp());
+    after(stopApp);
+
     it('marks login, register, reset request, code request and passkey challenge with their check', () => {
       for (const [controller, method, check] of CHECKS) {
         const bot = middlewaresOf(controller, method).filter((m) => m.Type === BotCheckMiddleware);
@@ -73,7 +61,7 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
     it('ships every check off, on recaptcha-v3, refusing when the provider is down', () => {
       expect(config().get('http.bot.enabled')).to.eq(false);
       for (const [, , check] of CHECKS) {
-        expect(config().get(`http.bot.checks.${check}`), check).to.deep.eq({ enabled: false, verifier: 'recaptcha-v3', action: check, onUnavailable: 'refuse' });
+        expect(config().get(`http.bot.checks.${check}`), check).to.deep.eq({ enabled: false, verifier: 'recaptcha-v3', onUnavailable: 'refuse' });
       }
     });
 
@@ -87,8 +75,8 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
   });
 
   describe('with the login check on', () => {
-    before(() => switchBot(true));
-    after(() => switchBot(false));
+    before(() => startApp({ config: { 'http.bot.verifiers': [{ service: 'V3AppBotVerifier', name: 'recaptcha-v3' }], 'http.bot.checks.login.enabled': true, 'http.bot.enabled': true } }));
+    after(stopApp);
 
     it('refuses a login without a token: 400 bot_check_failed, no-store, no throttle attempt, no strategy, no audit', async () => {
       const u = await seedUser();

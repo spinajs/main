@@ -1,6 +1,13 @@
-import { ActionHook, DefaultHooks } from '@spinajs/hooks';
-import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext, Hooks } from '@spinajs/hooks';
-import type { FlowHookCall, FlowHookPatch, FlowHooksPort } from '../harness/ports.js';
+import { Configuration } from '@spinajs/configuration';
+import { CONFIGURATION_SCHEMA, ConfigurationSource } from '@spinajs/configuration-common';
+import { Container } from '@spinajs/di';
+import { ActionHook, DefaultHooks, HOOKS_CONFIGURATION_SCHEMA, Hooks } from '@spinajs/hooks';
+import type { ActionName, AfterContext, BeforeContext } from '@spinajs/hooks';
+import { RecordingActionHook, matches } from '@spinajs/hooks/testing';
+import { configurationOf } from '@spinajs/testing';
+
+/** Assigned onto the before input; a function gets a copy of it. Only the keys the action declares mutable reach it. */
+export type FlowHookPatch = Readonly<Record<string, unknown>> | ((input: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>);
 
 /** Writes into what a hook is handed, in place, as a careless hook might. */
 export type FlowHookWrite = (value: Record<string, any>) => void;
@@ -10,19 +17,13 @@ type Script = { readonly pattern: string } & ({ readonly kind: 'refuse'; readonl
 /** What a scripted `fail` throws; the runner turns it into ActionHookFailed with reason 'error'. */
 export class ScriptedHookFailure extends Error {}
 
-const matches = (pattern: string, action: string): boolean => pattern === '*' || (pattern.endsWith('.*') ? action.startsWith(pattern.slice(0, -1)) : pattern === action);
-
-/** One hook on every action that records each phase and refuses, fails or changes the input as the case scripts it. */
-export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
-  readonly actions: readonly ActionPattern[] = ['*'];
-
-  private readonly recorded: FlowHookCall[] = [];
+/**
+ * A recorder on every action that also refuses, fails or changes the input as the case scripts it. A pattern is what
+ * ActionHook takes: an action, a prefix glob ('authn.token.*') or '*'.
+ */
+export class ScriptedActionHook extends RecordingActionHook {
   private readonly writes: string[] = [];
   private scripts: Script[] = [];
-
-  calls(action?: string): readonly FlowHookCall[] {
-    return action === undefined ? [...this.recorded] : this.recorded.filter((c) => c.action === action);
-  }
 
   refuse(pattern: string, code: string): void {
     this.scripts.push({ pattern, kind: 'refuse', code });
@@ -49,7 +50,7 @@ export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
   }
 
   reset(): void {
-    this.recorded.length = 0;
+    this.calls.length = 0;
     this.writes.length = 0;
     this.scripts = [];
   }
@@ -66,9 +67,9 @@ export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
     }
   }
 
-  before(ctx: BeforeContext<ActionName>): void {
+  override before(ctx: BeforeContext<ActionName>): void {
+    super.before(ctx);
     const input = ctx.input as unknown as Record<string, unknown>;
-    this.recorded.push({ phase: 'before', action: ctx.action, input: { ...input } });
     this.tamperWith(ctx.action, 'before', input);
     for (const script of this.scripts.filter((s) => matches(s.pattern, ctx.action))) {
       if (script.kind === 'tamper') continue;
@@ -78,37 +79,24 @@ export class ScriptedActionHook extends ActionHook implements FlowHooksPort {
     }
   }
 
-  after(ctx: AfterContext<ActionName>): void {
-    this.recorded.push({ phase: 'after', action: ctx.action, input: { ...(ctx.input as object) }, output: ctx.output });
+  override after(ctx: AfterContext<ActionName>): void {
+    super.after(ctx);
     this.tamperWith(ctx.action, 'after', ctx.output);
   }
-
-  failed(ctx: FailedContext<ActionName>): void {
-    this.recorded.push({ phase: 'failed', action: ctx.action, input: { ...(ctx.input as object) }, error: ctx.error });
-  }
-}
-
-export interface KitHooksOptions {
-  readonly timeoutMs?: number;
-  readonly maxDepth?: number;
-  /** Gets the runner's warnings; without it they go nowhere. */
-  readonly log?: { warn(...args: unknown[]): void };
 }
 
 /**
- * A DefaultHooks over `hooks` alone, built without a container: the kit sets the fields DI injects (the container,
- * hooks.timeoutMs, hooks.maxDepth and the log).
+ * The Hooks of an application with no hook but `hooks`. The container has no parent: in a child of the root the hooks
+ * of every package the process imports would run too. Nothing disposes it; it holds nothing open.
  */
-export async function kitHooks(hooks: readonly ActionHook[], opts: KitHooksOptions = {}): Promise<Hooks> {
-  const runner = new DefaultHooks();
-  // Factories, so the runner takes these instances instead of resolving the hook types.
-  const types = hooks.map((hook) => () => hook);
-  Object.defineProperties(runner, {
-    Container: { value: { getRegisteredTypes: () => types } },
-    TimeoutMs: { value: opts.timeoutMs ?? 5000 },
-    MaxDepth: { value: opts.maxDepth ?? 8 },
-    Log: { value: opts.log ?? { warn: () => undefined } },
-  });
-  await runner.resolve();
-  return runner;
+export async function kitHooks(hooks: readonly ActionHook[]): Promise<Hooks> {
+  const container = new Container();
+  // Configuration resolves only where a source is registered; this one reads none.
+  container.register(ConfigurationSource).asSelf();
+  container.register(configurationOf({})).as(Configuration);
+  container.register(HOOKS_CONFIGURATION_SCHEMA).asValue(CONFIGURATION_SCHEMA.key);
+  container.register(DefaultHooks).as(Hooks);
+  for (const hook of hooks) container.register(() => hook).as(ActionHook);
+  await container.resolve(Configuration);
+  return container.resolve(Hooks);
 }

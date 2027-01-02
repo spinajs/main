@@ -12,8 +12,9 @@ Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AU
    1. logs a warning when no app env was set (see [App env](#app-env));
    2. runs `checkAuthnSecrets` and fails the boot on its errors;
    3. calls the throttle's `checkConfiguration` (a throw fails the boot);
-   4. calls the session issuer's `checkConfiguration`, which asks the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`;
-   5. warns when the throttle has no `peek` and a per-request strategy is listed.
+   4. warns when the throttle has no `peek` and a per-request strategy is listed.
+
+   It injects the session issuer, which injects the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`.
 6. `checkAuthnConfig(container)` (from `@spinajs/authn/boot`) returns `AuthnConfigFinding[]` (`topic`, `level`, `message`). It validates against the authn schema and every `authn.*` schema registered in the container lineage. `@spinajs/authn-http` serves it as the CLI command `authn:check-config`.
 
 ## Configuration
@@ -35,7 +36,7 @@ Keys of the core. The full table of each feature is on its page.
 | `authn.linking.jit`, `.byVerifiedEmail` | `boolean` | `false` | | [Account linking](10-account-linking.md#configuration) |
 | `authn.impersonation.*` | object | see page | | [Impersonation](11-impersonation-and-active-role.md#configuration) |
 
-Keys of the other packages. Each is validated by the schema of the package in the last column, except the keys the authn schema keeps because a package reads them without depending on their owner: `authn.session.expiration.maxLifetime` (the impersonation service), `authn.token.prefix`, `authn.token.headerName` and `authn.keys.assertion.typ` (the `authn-http` extractors), and `authn.http.trustProxy` (the `proxy` checks below).
+Keys of the other packages. Each is validated by the schema of the package in the last column, except the keys the authn schema keeps because a package reads them without depending on their owner: `authn.session.expiration.maxLifetime` (the impersonation service), `authn.token.prefix` and `authn.token.headerName` (the `authn-http` extractors), `authn.keys.assertion.typ` (the same extractors and the JWT strategy of `authn-token`), and `authn.http.trustProxy` (the `proxy` checks below).
 
 | Key | Type | Default | Allowed values | Read by |
 | --- | --- | --- | --- | --- |
@@ -72,12 +73,11 @@ Keys of the other packages. Each is validated by the schema of the package in th
 | `authn.keys.challenge.*`, `.assertion.*`, `.httpSignature.*` | object | see owner | | `authn-keys` |
 | `authn.http.publicOrigin` | `string \| null` | unset | `scheme://host[:port]` | [`authn-http`](../authn-http/README.md); also read by [`authn-oidc`](../authn-oidc/01-login-flow.md) |
 | `authn.http.trustProxy` | `string[] \| integer \| null` | unset | Addresses, CIDRs and the names `loopback`, `linklocal`, `uniquelocal`, or a hop count; `null` falls back to `http.trustProxy`. With `authn-http` it feeds the registered `RealIp`, so http's `req.storage.realIp` and the `http-socket` client address both follow it | `authn-http`, `authn-oidc` |
-| `authn.http.csrf.enabled`, `.allowedOrigins`, `.unauthenticatedRoutes` | `boolean`, `string[]`, `string[]` | `true`, `[]`, not set | origins, absolute paths | `authn-http`; deprecated aliases of `http.csrf.*`, `unauthenticatedRoutes` is ignored |
 | `authn.http.logout.clearSiteData` | `string[]` | `['cache', 'cookies', 'storage']` | `cache`, `cookies`, `storage`, `executionContexts`, `*` | `authn-http` |
 
 `authn.oidc.*` has its own schema in [`@spinajs/authn-oidc`](../authn-oidc/README.md).
 
-A subtree is checked and gets its defaults only while its package is loaded, so an app without `authn-local` has no `authn.local` tree. With its package loaded, an object is created with its defaults when unset. `authn-local` classes built with `deps` or `options` instead of the configuration fall back to `AUTHN_LOCAL_DEFAULTS`, which reads the schema defaults.
+A subtree is checked and gets its defaults only while its package is loaded, so an app without `authn-local` has no `authn.local` tree. With its package loaded, an object is created with its defaults when unset.
 
 `@spinajs/authn-http` ships two `logger.filters` entries, `RateLimitFilter`s on the `authn-http` logger's `CsrfOriginGuard` refusal lines (`event: 'authn-http.csrf-refused'`): one line per (Origin, own origin) pair a minute, 20 a minute in all. The guard logs every refusal; the filters decide how many are written. Config arrays concatenate, so they join the app's own filters. See [log filters](../log/09-filters.md#ratelimitfilter).
 
@@ -90,7 +90,7 @@ A subtree is checked and gets its defaults only while its package is loaded, so 
 | `http.cookie.secret` | Missing or empty, or the public default `@spinajs/http` ships (`AUTHN_PUBLIC_COOKIE_SECRET`). Its type is checked by the `@spinajs/http` schema |
 | `authn.mfa.encryptionKey.secret` | Missing while a listed MFA step has `storesSecrets: true`, or the steps cannot be resolved to tell |
 
-Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.local.pepper.secret`, `authn.audit.hashKey.secret`, `http.cookie.secret`) from secret references, never inline.
+Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn.local.pepper.secret`, `throttle.secret`, `http.cookie.secret`) from secret references, never inline.
 
 ## App env
 
@@ -106,7 +106,6 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 | `secrets` | error, warning | The secret checks above |
 | `mfa` | error | The policy cannot be resolved; users enrolled in a step `authn.mfa.steps` does not list (asks every `MfaEnrolments` source, so it opens the authn store); a source that fails |
 | `throttle` | error | No throttle can be selected, or the selected one refuses the configuration |
-| `throttle` | warning | `authn.throttle.ipv6Prefix` is set and differs from `http.throttle.ipv6Prefix` (default 64): authn and the http limiters count different IPv6 networks |
 | `proxy` | warning | Neither `authn.http.trustProxy` nor `http.trustProxy` is set |
 | `proxy` | warning | Both are set and differ (`true` equals `1`, `"a, b"` equals `["b", "a"]`, `loopback` equals its ranges); with `authn-http`, `authn.http.trustProxy` wins for requests and sockets; without it, only `http.trustProxy` counts |
 | `proxy` | warning, error | Reported by `authn-http`'s command: `RealIp` is registered as a class that does not extend `AuthnRealIp`; an error when `authn.http.trustProxy` is set. Requests and sockets both use that class; a warning too when a `RealIp` registered before the `@spinajs/authn-http` entry loaded was replaced by `AuthnRealIp` and never runs |
@@ -124,7 +123,7 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 
 - Without an app env, the secret checks are strict: a missing or public cookie secret fails the boot. [`@spinajs/authn-session`](../authn-session/README.md) reads the env the same way for the cookie. Set `APP_ENV` or `NODE_ENV` in every deployment.
 - `authn.audit`, `authn.throttle`, `authn.mfa.totp` and `authn.webauthn` refuse unknown keys, so a typo fails the boot instead of being ignored.
-- Switches that disable a protection (`authn.impersonation.requirePassword`, `requireMfa`, `authn.local.reset.revokeTokens`, `authn.http.csrf.enabled`) take only `true` or `false`; `null` is refused rather than read as `false`.
+- Switches that disable a protection (`authn.impersonation.requirePassword`, `requireMfa`, `authn.local.reset.revokeTokens`) take only `true` or `false`; `null` is refused rather than read as `false`.
 
 ## Best practices
 

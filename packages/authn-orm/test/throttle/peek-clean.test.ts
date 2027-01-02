@@ -1,12 +1,12 @@
-import { DEFAULT_THROTTLE, pwKeys } from '@spinajs/authn-testing';
+import { pwKeys, throttleParams } from '@spinajs/authn-testing';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
-import { DbAuthnThrottle } from '../../src/index.js';
-import type { ThrottleParams } from '../../src/index.js';
+import type { DbAuthnThrottle, ThrottleParams } from '../../src/index.js';
 import { TestDb, bootDb, rawQuery } from '../support/db.js';
+import { throttleOn } from '../support/throttle.js';
 
 const IP = '192.0.2.10';
 const T0 = new Date('2026-06-01T10:00:00.000Z');
@@ -34,7 +34,7 @@ describe('DbAuthnThrottle peek reports a clean key set (sqlite)', function () {
 
   beforeEach(async () => {
     statements = [];
-    await rawQuery(db.driver, 'DELETE FROM authn_throttle', [], QueryContext.Delete);
+    await rawQuery(db.driver, 'DELETE FROM throttle', [], QueryContext.Delete);
   });
 
   /** The statements one peek runs, after a warm-up peek on other keys has built the store. */
@@ -46,14 +46,14 @@ describe('DbAuthnThrottle peek reports a clean key set (sqlite)', function () {
   }
 
   it('answers { allowed: true, clean: true } for keys with no rows, in one SELECT', async () => {
-    const { verdict, statements: run } = await peekCounted(new DbAuthnThrottle(DEFAULT_THROTTLE), 'nobody@example.test');
+    const { verdict, statements: run } = await peekCounted(await throttleOn(db.container, throttleParams()), 'nobody@example.test');
     expect(verdict).to.deep.eq({ allowed: true, clean: true });
     expect(run).to.have.length(1);
     expect(run[0]).to.match(/^\s*select\b/i);
   });
 
   it('answers { allowed: true, clean: false } when a live row that delays nobody holds a key, in one SELECT', async () => {
-    const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+    const throttle = await throttleOn(db.container, throttleParams());
     expect(await throttle.attempt(pwKeys('once@example.test', IP), 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
     const { verdict, statements: run } = await peekCounted(throttle, 'once@example.test');
     expect(verdict).to.deep.eq({ allowed: true, clean: false });
@@ -61,8 +61,8 @@ describe('DbAuthnThrottle peek reports a clean key set (sqlite)', function () {
   });
 
   it('refuses with retryAfterSeconds while a row delays', async () => {
-    const params: ThrottleParams = { ...DEFAULT_THROTTLE, login: { account: { free: 1, baseDelayMs: 2000, maxDelayMs: 2000 } } };
-    const throttle = new DbAuthnThrottle(params);
+    const params: ThrottleParams = { ...throttleParams(), login: { account: { free: 1, baseDelayMs: 2000, maxDelayMs: 2000 } } };
+    const throttle = await throttleOn(db.container, params);
     expect(await throttle.attempt(pwKeys('blocked@example.test', IP), 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
     const { verdict, statements: run } = await peekCounted(throttle, 'blocked@example.test');
     expect(verdict).to.deep.eq({ allowed: false, retryAfterSeconds: 2 });
@@ -70,9 +70,9 @@ describe('DbAuthnThrottle peek reports a clean key set (sqlite)', function () {
   });
 
   it('counts a stale row as clean', async () => {
-    const throttle = new DbAuthnThrottle(DEFAULT_THROTTLE);
+    const throttle = await throttleOn(db.container, throttleParams());
     expect(await throttle.attempt(pwKeys('stale@example.test', IP), 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
-    const later = new Date(T0.getTime() + (DEFAULT_THROTTLE.resetAfterSeconds + 1) * 1000);
+    const later = new Date(T0.getTime() + (throttleParams().resetAfterSeconds + 1) * 1000);
     const { verdict } = await peekCounted(throttle, 'stale@example.test', later);
     expect(verdict).to.deep.eq({ allowed: true, clean: true });
   });

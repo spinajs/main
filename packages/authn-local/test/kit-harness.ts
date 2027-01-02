@@ -3,11 +3,11 @@ import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
+import { DefaultHooks, Hooks } from '@spinajs/hooks';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { Autoinject } from '@spinajs/di';
-import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, PrincipalRef, ThrottleParams, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import {
   EnrolledMfaPolicy,
   FakeAuthnService,
@@ -21,13 +21,13 @@ import {
   MemorySessionIssuer,
   RecordingEventListener,
   RecordingPrincipalFactory,
-  ScriptedActionHook,
   UnsupportedConfig,
   throttleParams,
 } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, StrategySubject, ThrottleParams } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, StrategySubject } from '@spinajs/authn-testing';
 
 import packageConfig from '../src/config/authn-local.js';
+import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
@@ -143,8 +143,6 @@ class HarnessConfiguration extends Configuration {
 }
 
 class HarnessIdentityStore extends FakeIdentityStore {}
-/** The A38 hook: registered on every action while the A38 suite runs, so the service's DefaultHooks finds it at boot. */
-class HarnessHook extends ScriptedActionHook {}
 class HarnessPasswordStore extends MemoryPasswordCredentialStore {}
 class HarnessSessionIssuer extends MemorySessionIssuer {}
 class HarnessSecretStore extends MemorySecretStore {}
@@ -204,10 +202,10 @@ class HarnessTokenService extends TokenService {
 
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
     if ((opts.kind === 'agent') !== (opts.scope?.agent === true)) {
-      return { ok: false, code: 'invalid_scope' };
+      return { ok: false, reason: 'invalid_scope' };
     }
     if (opts.expiresAt.getTime() <= ctx.now.getTime()) {
-      return { ok: false, code: 'invalid_expiry' };
+      return { ok: false, reason: 'invalid_expiry' };
     }
     const plaintext = `kit_${randomBytes(32).toString('base64url')}`;
     const record: TokenRecord = {
@@ -220,7 +218,7 @@ class HarnessTokenService extends TokenService {
       expiresAt: opts.expiresAt,
     };
     this.tokens.push({ hash: sha256hex(plaintext), record, revoked: false });
-    return { ok: true, plaintext, record };
+    return { ok: true, plaintext, token: record };
   }
 
   public async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {
@@ -237,6 +235,22 @@ class HarnessTokenService extends TokenService {
 
   public async revokeByPlaintext(): Promise<boolean> {
     throw new Error('HarnessTokenService.revokeByPlaintext is not used');
+  }
+
+  public async touch(): Promise<never> {
+    throw new Error('HarnessTokenService.touch is not used');
+  }
+
+  public async revokeById(): Promise<never> {
+    throw new Error('HarnessTokenService.revokeById is not used');
+  }
+
+  public async revokeTenant(): Promise<never> {
+    throw new Error('HarnessTokenService.revokeTenant is not used');
+  }
+
+  public async deleteExpired(): Promise<never> {
+    throw new Error('HarnessTokenService.deleteExpired is not used');
   }
 
   public async revoke(owner: IdentityRef, id: string): Promise<boolean> {
@@ -296,12 +310,13 @@ const REGISTRATIONS: [Function, Function][] = [
   [HarnessMailer, PasswordMailer],
   [HarnessBlocklist, PasswordBlocklist],
   [HarnessAddressVerifier, IdentityAddressVerifier],
+  [MemoryMfaEnrolmentMarks, MfaEnrolmentMarks],
 ];
 
 /** Everything the container may cache for a case: the abstract keys, the fakes and the N3 classes. */
 const CACHED: Function[] = [
   // AuthnAudit holds the listeners it was built with: a cached one would audit to an earlier case's listeners.
-  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, HarnessHook, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AuthenticationStrategy, LocalPasswordStrategy]),
+  ...new Set([...REGISTRATIONS.flat(), AuthnAudit, Hooks, DefaultHooks, PasswordHasher, Argon2PasswordHasher, LocalPasswordPolicy, PasswordService, LocalPasswordService, AuthenticationStrategy, LocalPasswordStrategy, EmailCodes, EmailCodeStrategy, MfaStep, EmailCodeMfaStep]),
 ];
 
 /** Registers the per-case types; call once before the kit suites run (in a `before`). */
@@ -380,7 +395,6 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
   const identities = DI.resolve(IdentityStore) as HarnessIdentityStore;
   const secrets = DI.resolve(SecretStore) as HarnessSecretStore;
   const password = (await DI.resolve(PasswordService)) as LocalPasswordService;
-  const marks = new MemoryMfaEnrolmentMarks();
   return {
     identities,
     passwords: DI.resolve(PasswordCredentialStore) as HarnessPasswordStore,
@@ -393,9 +407,9 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
     hasher: (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher,
     strategy,
     password,
-    codeStrategy: new EmailCodeStrategy({ identities, secrets }),
-    codeStep: new EmailCodeMfaStep({ identities, secrets, marks, passwords: password }),
-    marks,
+    codeStrategy: await DI.resolve(EmailCodeStrategy),
+    codeStep: await DI.resolve(EmailCodeMfaStep),
+    marks: DI.resolve(MfaEnrolmentMarks) as MemoryMfaEnrolmentMarks,
   };
 }
 
@@ -488,22 +502,6 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
       freshContainer();
     },
   };
-}
-
-/** Registers the A38 hook type; call in a `before`, after `registerHarnessTypes`. */
-export function registerHookType(): void {
-  DI.register(HarnessHook).as(ActionHook);
-}
-
-export function unregisterHookType(): void {
-  freshContainer();
-  DI.unregister(HarnessHook);
-}
-
-/** The harness of A38: `localHarness` whose service runs the registered HarnessHook, exposed as `flowHooks`. */
-export async function hookedHarness(ctx: HarnessContext): Promise<Harness> {
-  const h = await localHarness(ctx);
-  return { ...h, flowHooks: DI.resolve(HarnessHook) };
 }
 
 /** The harness of A36: `localHarness` with the email code strategy and step. */

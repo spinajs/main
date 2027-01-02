@@ -2,41 +2,28 @@ import 'mocha';
 import { expect } from 'chai';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
-import { Client, bootApp, config, passwordStrategy, rebuildServer, resetRecorders, seedUser, startServer, stopApp } from './app.js';
-import type { Res } from './app.js';
+import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp } from './app.js';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './suites/ip-gate.js';
 
 const KEY = 'authn.http.rateLimit.login';
-// A window no other suite uses: the counters of the process-wide MemoryThrottleStore are keyed by limit and window.
 const WINDOW = 59;
 
-const rateLimitHeaders = (res: Res): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
+const rateLimitHeaders = (res: HttpResponse): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
 
-// Sorts before behaviour/, like the other auth-*.test.ts files; the app config raises every limit, these tests lower one.
+// The app config raises every limit; each test starts an app with its own.
 describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
   this.timeout(60000);
 
-  let saved: unknown;
-
-  before(async () => {
-    await bootApp();
-    saved = config().get(KEY);
-    config().set(KEY, { limit: FREE + 1, windowSeconds: WINDOW });
-    await startServer();
-  });
-
-  after(async () => {
-    config().set(KEY, saved);
-    await stopApp();
-  });
-
   beforeEach(resetRecorders);
+  afterEach(stopApp);
 
   it("a login over the configured limit gets the IP throttle's answer: 401, the one failure body, Retry-After, no X-RateLimit-*, nothing verified", async () => {
+    await startApp({ config: { [KEY]: { limit: FREE + 1, windowSeconds: WINDOW } } });
     const u = await seedUser();
     const restore = backoffOn();
-    const seen: Res[] = [];
-    let held: Res;
+    const seen: HttpResponse[] = [];
+    let held: HttpResponse;
     try {
       for (let i = 0; i < FREE; i++) seen.push(await new Client().post('/auth/login', { login: u.login }));
       held = await new Client().post('/auth/login', { login: u.login, password: u.password });
@@ -57,8 +44,7 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
   });
 
   it('false takes the limit off the route', async () => {
-    config().set(KEY, false);
-    await rebuildServer();
+    await startApp({ config: { [KEY]: false } });
     const u = await seedUser();
     for (let i = 0; i < 3 * (FREE + 1); i++) {
       const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
@@ -68,8 +54,7 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
   });
 
   it('unset, the shipped 30 a minute applies', async () => {
-    config().set(KEY, undefined);
-    await rebuildServer();
+    await startApp({ config: { [KEY]: undefined } });
     for (let i = 0; i < 30; i++) {
       const res = await new Client().post('/auth/login', { login: 'nobody@example.test', password: 'wrong-password' });
       expect([res.status, res.headers['retry-after']], `failed login ${i + 1}`).to.deep.eq([401, undefined]);

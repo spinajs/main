@@ -12,18 +12,19 @@ Mocha suites that check your own implementation of an authn contract: an `Authen
 | `runThrottleConformance` | `AuthnThrottle`: rules A05, A06 (store facets) | `Harness` with `throttle` |
 | `runNonceStoreConformance` | `NonceStore` | The store |
 | `runKeyStoreConformance` | The `KeyStore` of `@spinajs/authn-keys` | `KeyStorePort` |
-| `runMfaStoreConformance` | The `MfaSecretStore` of `@spinajs/authn-totp` | `MfaStorePort` |
+| `runMfaStoreConformance` | `MfaSecretStore` | `MfaStorePort` |
+| `runRecoveryCodeStoreConformance` | `RecoveryCodeStore` | `RecoveryCodeStorePort` |
 | `runTokenServiceConformance` | `TokenService` | `TokenServiceUnderTest` |
 
-The last four rows are the [direct store runners](#direct-store-and-service-runners), which take a plain factory and need no harness.
+The last five rows are the [direct store runners](#direct-store-and-service-runners), which take a plain factory and need no harness.
 
 ## How it works
 
-1. Call the suite at the top level of a spec file, or inside a `describe`. It registers mocha tests through the `describe`, `it` and `after` globals.
+1. Call the suite at the top level of a spec file, or inside a `describe`. It registers mocha tests through the `describe` and `it` globals.
 2. For each case the suite starts a fresh `FakeClock`, installed on `Date` unless you pass `fakeDate: false`.
 3. It calls your factory with `{ clock }` (strategy, identity) or a `HarnessContext` (store wrappers), and runs the case against what it returns.
 4. It calls `dispose()` on the subject or harness once, on every exit path, bounded to 5 s, then uninstalls the clock. A dispose error fails the case; it never hides the case's own error.
-5. A case that does not apply to your subject is marked pending in its title and in a summary printed after the suite. It never passes silently.
+5. A case that does not apply to your subject is marked pending in its title. It never passes silently.
 
 The store wrappers run the [behaviour rules](05-behaviour-rules.md) of their facets with every facet claimed: a port your harness lacks, or config it throws `UnsupportedConfig` for, **fails** the case instead of leaving it pending.
 
@@ -40,7 +41,7 @@ The store wrappers run the [behaviour rules](05-behaviour-rules.md) of their fac
 | verify has no session or event side effects | Session count and event list are unchanged after verifying valid, invalid and unknown credentials |
 | throttle keys are stable | Two `throttleKeys()` calls with the same credentials agree |
 | throttle key values carry no secret | No key value contains a string from `secretsOf()` that is 8 characters or longer |
-| a non-interactive strategy returns account and account-ip keys from a stable id | Both key kinds are present, and `sameId()` gives the same keys; pending for interactive strategies |
+| a non-interactive strategy returns an account key from a stable id | An `account` key is present, and `sameId()` gives the same keys; pending for interactive strategies |
 | A02 verify takes the same time for unknown accounts | The median times of `invalid()` and `unknown()` agree (see [timing](07-test-helpers.md#timing-comparison)); pending without `unknown()` or with `timing: false` |
 
 Each case passes the strategy a context from `clock.ctx()` with `purpose` `'login'` for an interactive strategy and `'request'` otherwise.
@@ -99,7 +100,7 @@ Apply `ctx.config` in your factory. The store cases set these keys:
 
 ## Direct store and service runners
 
-`runNonceStoreConformance`, `runKeyStoreConformance`, `runMfaStoreConformance` and `runTokenServiceConformance` share one signature:
+`runNonceStoreConformance`, `runKeyStoreConformance`, `runMfaStoreConformance`, `runRecoveryCodeStoreConformance` and `runTokenServiceConformance` share one signature:
 
 ```ts
 runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: ConformanceOptions): void
@@ -107,16 +108,15 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 
 `name` titles the outer `describe`. `make` runs once per case and must return a store that holds no data, so clear shared tables at its start. If the subject has a `dispose()` it runs after the case. `ConformanceOptions` is `{ timeoutMs?: number; bdd?: BddApi }`; `timeoutMs` bounds one case (10 s by default).
 
-`KeyStorePort` and `MfaStorePort` describe the shape of `KeyStore` and `MfaSecretStore` structurally, because the kit does not depend on `@spinajs/authn-keys` or `@spinajs/authn-totp`. The stores of those packages are assignable to them as they are.
+`KeyStorePort` describes the shape of `KeyStore` structurally, because the kit does not depend on `@spinajs/authn-keys`; the stores of that package are assignable to it as they are. `MfaStorePort` is an `MfaSecretStore`, and `RecoveryCodeStorePort` a `RecoveryCodeStore`, each with an optional `dispose`.
 
 | Runner | Cases |
 | --- | --- |
 | `runNonceStoreConformance` | The first `claim` is `true` and the second `false`; keys are independent; of 10 parallel claims one wins; an expired key can be claimed again, once; of 10 parallel claims over an expired key one takes it over; an `expiresAt` at or before `now` is never live; 160 characters are accepted and 161 throw `InvalidArgument` |
 | `runKeyStoreConformance` | `insert` then `get` round-trips every field; an unknown `kid` is `null`; a taken `kid` or thumbprint is `duplicate`; of 10 parallel inserts one wins; `revoke` keeps the key readable with `revokedAt` and listed; a second `revoke` is `already` and keeps the first time; `revoke` by another owner, another owner type or of an unknown `kid` is `none`; of 10 parallel revokes one wins; `touch` sets `lastUsedAt` only; `listByOwner` never returns another owner's key |
-| `runMfaStoreConformance` | `put` stores the cipher text verbatim and unconfirmed; `put` replaces an unconfirmed step but never a confirmed one; `confirm` is `true` once and honours `expectedSecretEnc`; `acceptStep` is `true` once per time step, `false` for the same or a lower one, `true` for the next, and one of 10 parallel calls wins; steps and identities are independent; a recovery code is single use, bound to its identity, and one of 10 parallel redeems wins; `replaceRecoveryCodes` voids the old set and refuses repeated or empty codes; `removeRecoveryCodes` leaves none |
+| `runMfaStoreConformance` | `put` stores the cipher text verbatim and unconfirmed; `put` replaces an unconfirmed step but never a confirmed one; `confirm` is `true` once and honours `expectedSecretEnc`; `acceptStep` is `true` once per time step, `false` for the same or a lower one, `true` for the next, and one of 10 parallel calls wins; steps and identities are independent |
+| `runRecoveryCodeStoreConformance` | `issue` returns distinct codes, each good once, and voids the old set; a code works for its own identity only; one of 10 parallel redeems wins; `remove` and a set of 0 codes leave none |
 | `runTokenServiceConformance` | `create` returns the plaintext once and `list` never holds it; `validate` accepts the plaintext, fails with `invalid_credentials` for an unknown token, `revoked` after `revoke` and `expired` after expiry; `revoke` by another owner is `false` (no IDOR); `revokeAllFor` returns the count of live tokens and invalidates them, agent tokens included; `create` refuses a missing expiry or one not after now with `invalid_expiry`; `rotate` returns a new plaintext for the same token, ends the old one at once or after `graceSeconds` (and at the token's own expiry or revoke), keeps only one old secret in grace, is owner-bound (`not_found`) and refuses a bad grace; `update` narrows roles to a subset (`invalid_scope` for an added role, an empty list or an agent token), moves the expiry earlier only (`invalid_expiry`), renames, and is owner-bound; a cached validation sees a rotation or an update at once |
-
-`runMfaStoreConformance` also checks that the storage holds no raw recovery code. Give the store a `dump(id)` that returns everything it holds for the identity as text (raw SQL for a database store); without it that case passes without checking.
 
 `TokenServiceUnderTest` is `{ service, owners, dispose? }`. `owners.make()` returns a new identity the service accepts as a token owner (for a database service, one with its user row inserted). The cases pass `clock.ctx()` as the context and tick the clock to expire tokens, so the service must take its time from `ctx.now`.
 
@@ -144,7 +144,7 @@ describe('OrmKeyStore conformance', function () {
 | Strategy subject | none; your factory | none | none | Implement `StrategySubject` per strategy |
 | Identity subject | none; your factory | none | none | Implement `IdentitySubject` over your stores |
 | Store harness | none; your factory | none | none | Return the `Harness` ports listed above |
-| Test API | the mocha globals | `describe`, `it`, `after` | none | Pass `bdd` to collect the cases without mocha; the kit's own tests do that |
+| Test API | the mocha globals | `describe`, `it` | none | Pass `bdd` to collect the cases without mocha; the kit's own tests do that |
 
 ## Important behaviour
 
@@ -165,7 +165,7 @@ describe('OrmKeyStore conformance', function () {
 
 ```ts
 // Don't: the factory ignores ctx.config, so the A06 cases that set their own backoff fail
-runThrottleConformance(() => ({ throttle: { throttle: new MyThrottle(DEFAULT_THROTTLE), params: DEFAULT_THROTTLE } }));
+runThrottleConformance(() => ({ throttle: { throttle: new MyThrottle(throttleParams()), params: throttleParams() } }));
 
 // Do
 runThrottleConformance((ctx) => {
@@ -182,7 +182,7 @@ runThrottleConformance((ctx) => {
 import 'mocha';
 import { randomUUID } from 'node:crypto';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import type { Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, runStrategyConformance } from '@spinajs/authn-testing';
 import type { StrategySubject } from '@spinajs/authn-testing';
 
@@ -198,13 +198,9 @@ class KioskPinStrategy extends AuthenticationStrategy {
     super();
   }
 
-  throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  throttleKeys(c: Credentials): readonly ThrottleKey[] {
     if (c.kind !== 'kiosk-pin') return [];
-    const login = String((c as { login?: unknown }).login).toLowerCase();
-    return [
-      { kind: 'account', value: login },
-      { kind: 'account-ip', value: `${login}|${ctx.ip ?? ''}` },
-    ];
+    return [{ kind: 'account', value: String((c as { login?: unknown }).login).toLowerCase() }];
   }
 
   async verify(c: Credentials): Promise<StrategyOutcome> {
@@ -272,9 +268,9 @@ for (const kind of DB_KINDS) {
     // boot the database in before(), dispose it in after()
     runThrottleConformance(
       async (ctx) => {
-        await rawQuery(db.driver, 'DELETE FROM authn_throttle', [], QueryContext.Delete);
+        await rawQuery(db.driver, 'DELETE FROM throttle', [], QueryContext.Delete);
         const params = throttleParams(ctx.config);
-        return { throttle: { throttle: new DbAuthnThrottle(params), params } };
+        return { throttle: { throttle: await db.container.child().resolve(DbAuthnThrottle, [params]), params } };
       },
       { title: `throttle conformance (${kind})`, timeoutMs: 900_000 },
     );

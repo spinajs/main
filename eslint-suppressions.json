@@ -1,9 +1,4 @@
 {
-  "packages/authn-http/src/mfa/gate.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-http/src/v3/register.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -14,76 +9,19 @@
       "count": 2
     }
   },
-  "packages/authn-http/test/v3-app/app.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-app/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 7
+      "count": 1
     }
   },
   "packages/authn-http/test/v3-app/behaviour/n8b-harness.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 7
-    },
     "@typescript-eslint/unbound-method": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/active-role.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/impersonation.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 38
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/mfa.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/password.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
-    },
-    "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
   },
   "packages/authn-http/test/v3-app/suites/route-table.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "packages/authn-http/test/v3-app/suites/sessions.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
     }
   },
   "packages/authn-http/test/v3-socket/session.test.ts": {
@@ -193,11 +131,6 @@
       "count": 1
     }
   },
-  "packages/authn-keys/src/strategies/challenge.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-keys/src/strategies/httpsig.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -231,11 +164,6 @@
       "count": 1
     }
   },
-  "packages/authn-keys/test/k5-throttle.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "packages/authn-local/src/cli/SetUserPassword.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -264,11 +192,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-local/test/kit-harness.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
       "count": 3
@@ -292,7 +215,7 @@
       "count": 2
     },
     "promise/param-names": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/authn-local/test/support/recording-log.ts": {
@@ -385,11 +308,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/core.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/test/flow.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -431,11 +349,6 @@
   "packages/authn-orm/test/boot-defaults.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "packages/authn-orm/test/db-throttle.test.ts": {
-    "@typescript-eslint/no-this-alias": {
-      "count": 2
     }
   },
   "packages/authn-orm/test/mfa-enrolments.test.ts": {
@@ -561,14 +474,9 @@
       "count": 2
     }
   },
-  "packages/authn-token/src/service/token-service.ts": {
-    "complexity": {
-      "count": 2
-    }
-  },
   "packages/authn-token/test/v3/cli.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/authn-token/test/v3/config-schema.test.ts": {
@@ -627,11 +535,6 @@
       "count": 2
     }
   },
-  "packages/authn/src/contracts/session-state.ts": {
-    "promise/catch-or-return": {
-      "count": 1
-    }
-  },
   "packages/authn/src/service/boot/check-config.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -654,7 +557,7 @@
   },
   "packages/authn/test/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/unbound-method": {
       "count": 2
@@ -665,15 +568,7 @@
       "count": 6
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 12
-    }
-  },
-  "packages/authn/test/contracts/boundary.test.ts": {
-    "@typescript-eslint/no-implied-eval": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
+      "count": 10
     }
   },
   "packages/authn/test/contracts/config-schema.test.ts": {
@@ -685,26 +580,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 14
-    }
-  },
-  "packages/authn/test/contracts/password.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/authn/test/contracts/session-state.test.ts": {
-    "promise/param-names": {
-      "count": 2
-    }
-  },
-  "packages/authn/test/contracts/strategy.test.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 3
-    }
-  },
-  "packages/authn/test/flow/readme-examples.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/authn/test/impersonation/impersonation-service.test.ts": {
@@ -733,7 +608,7 @@
       "count": 1
     },
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 1
     },
     "promise/param-names": {
       "count": 1
@@ -4168,9 +4043,6 @@
     }
   },
   "packages/http/test/throttle.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
@@ -7293,9 +7165,6 @@
   },
   "packages/users-http/test/sr-metadata-guard.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-return": {

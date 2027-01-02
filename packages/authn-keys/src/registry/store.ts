@@ -1,5 +1,7 @@
-import type { Ceiling, IdentityRef, KeyRecord, PrincipalRef } from '@spinajs/authn/contracts';
-import { principalKey, sameRef } from '@spinajs/authn/contracts';
+import type { IdentityRef, KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
+import { sameRef } from '@spinajs/authn/contracts';
+
+export const KEY_OWNER_TYPES: readonly KeyOwner['type'][] = ['user', 'service', 'agent'];
 
 /** authn_key behind DefaultKeyRegistry: MemoryKeyStore, or OrmKeyStore in apps. */
 export abstract class KeyStore {
@@ -15,24 +17,6 @@ export abstract class KeyStore {
   async afterCommit(cb: () => void | Promise<void>): Promise<void> {
     await cb();
   }
-}
-
-export function encodePrincipalRef(ref: PrincipalRef): string {
-  return principalKey(ref);
-}
-
-export function decodePrincipalRef(text: string): PrincipalRef {
-  const at = text.indexOf(':');
-  return { type: decodeURIComponent(text.slice(0, at)), id: text.slice(at + 1) };
-}
-
-export function encodeCeiling(scope: Ceiling): string {
-  return JSON.stringify(scope);
-}
-
-export function decodeCeiling(text: string): Ceiling {
-  const raw = JSON.parse(text) as Ceiling & { expiresAt?: string };
-  return Object.freeze(raw.expiresAt === undefined ? raw : { ...raw, expiresAt: new Date(raw.expiresAt) });
 }
 
 const freeze = (k: KeyRecord): KeyRecord => Object.freeze({ ...k, owner: Object.freeze({ ...k.owner }), jwk: Object.freeze({ ...k.jwk }) }) as KeyRecord;

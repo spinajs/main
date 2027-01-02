@@ -6,7 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import * as cs from 'cookie-signature';
 import { DateTime } from 'luxon';
-import { Bootstrapper, DI } from '@spinajs/di';
+import { Bootstrapper, Container, DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
@@ -16,7 +16,7 @@ import { BaseController, BasePolicy, Controllers, HttpServer, ServerMiddleware }
 import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -31,7 +31,7 @@ import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
 import { COOKIE_SECRET, TestConfiguration, appOrigin, req as http, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
 
-const { Authenticated, FreshAuth, FreshMfa, MfaSatisfied, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
+const { Authenticated, FreshAuth, FreshMfa, FreshMfaIfEnrolled, MfaSatisfied, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
 
 const ALICE_PASSWORD = 'Alice-Pass-1234';
 const BOB_PASSWORD = 'Bob-Pass-2345x';
@@ -119,8 +119,10 @@ async function buildSuite(): Promise<Suite> {
   bind(child, MfaStep, 'PolicySuiteMfaStep', step);
   // Before anything resolves the child's AuthnAudit, which reads its listeners once.
   bind(child, AuthnEventListener, 'PolicySuiteEventSink', events);
-  // The scanned 3.0 controllers cache a root MfaSatisfied, which reads the root's MfaPolicy; the suite needs its own.
+  // A scanned 3.0 controller caches a root instance, with the root's MfaPolicy; the suite needs its own.
   child.register(MfaSatisfied).asSelf();
+  child.register(PendingMfaEnrolment).asSelf();
+  child.register(FreshMfaIfEnrolled).asSelf();
   await registerAuthnHttpV3(child);
   return { child, identities, passwords, issuer, throttle, step, tokens, passwordStrategy, events };
 }
@@ -166,7 +168,7 @@ describe('3.0 authn policies and route args', function () {
     if (kind === 'pending' || kind === 'session' || kind === 'impersonation') {
       const facts = FACTS({ ...(kind === 'impersonation' ? { impersonator: bob } : {}), ...o.facts });
       const h = await s.issuer.issue(alice, facts, kind === 'pending' ? { pending: { steps: ['totp'] } } : undefined);
-      if (kind === 'impersonation') await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      if (kind === 'impersonation') await s.issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const restored = (await s.issuer.restore(h.id))!;
       storage.AuthnSession = restored;
       if (kind !== 'pending') storage.AuthnPrincipal = { type: alice.type, id: alice.id, authenticated: true, source: 'session', attributes: {}, authn: restored.facts } satisfies Principal;
@@ -253,16 +255,17 @@ describe('3.0 authn policies and route args', function () {
       NoImpersonationPolicy: { none: 'pass', pending: 'pass', session: 'pass', impersonation: '403 impersonating', token: 'pass', agent: 'pass', key: 'pass' },
       // Fresh facts: only the session principal passes.
       FreshAuth: { none: '401 unauthenticated', pending: '401 unauthenticated', session: 'pass', impersonation: '403 impersonating', token: '403 session_required', agent: '403 session_required', key: '403 session_required' },
+      FreshMfaIfEnrolled: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 fresh_mfa_required', impersonation: '403 impersonating', token: '403 session_required', agent: '403 session_required', key: '403 session_required' },
       // alice is enrolled in totp and every session kind is aal1; EnrolledMfaPolicy requires steps for password logins only.
       MfaSatisfied: { none: '401 unauthenticated', pending: '401 unauthenticated', session: '403 mfa_required', impersonation: '403 mfa_required', token: 'pass', agent: 'pass', key: 'pass' },
     };
-    const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession: barrel.NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, MfaSatisfied };
+    const POLICIES: Record<string, Class<BasePolicy>> = { Authenticated, NoSession: barrel.NoSession, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, FreshAuth, FreshMfaIfEnrolled, MfaSatisfied };
 
     for (const [name, row] of Object.entries(MATRIX)) {
       it(`${name}: ${KINDS.map((k) => `${k} ${row[k]}`).join(', ')}`, async () => {
         s.step.enrol(alice);
         const got: Record<string, string> = {};
-        for (const kind of KINDS) got[kind] = await run(resolve(POLICIES[name]), await requestOf(kind));
+        for (const kind of KINDS) got[kind] = await run(await resolve(POLICIES[name]), await requestOf(kind));
         expect(got).to.deep.eq(row);
       });
     }
@@ -282,11 +285,11 @@ describe('3.0 authn policies and route args', function () {
   describe('MfaSatisfied (D2: no step required, or aal2)', () => {
     it('an aal2 session passes although a step is required', async () => {
       s.step.enrol(alice);
-      expect(await run(resolve(MfaSatisfied), await requestOf('session', { facts: { assurance: 'aal2', mfa: ['totp'] } }))).to.eq('pass');
+      expect(await run(await resolve(MfaSatisfied), await requestOf('session', { facts: { assurance: 'aal2', mfa: ['totp'] } }))).to.eq('pass');
     });
 
     it('an aal1 session passes when MfaPolicy requires no step', async () => {
-      expect(await run(resolve(MfaSatisfied), await requestOf('session'))).to.eq('pass');
+      expect(await run(await resolve(MfaSatisfied), await requestOf('session'))).to.eq('pass');
     });
 
     it('asks the MfaPolicy named by authn.mfa.policy.service with the principal and its method and strategy', async () => {
@@ -299,7 +302,7 @@ describe('3.0 authn policies and route args', function () {
         return original(id, facts);
       };
       try {
-        await run(resolve(MfaSatisfied), await requestOf('key'));
+        await run(await resolve(MfaSatisfied), await requestOf('key'));
       } finally {
         policy.required = original;
       }
@@ -315,45 +318,17 @@ describe('3.0 authn policies and route args', function () {
         policy.required = async () => {
           throw new MfaStepNotListed(['totp']);
         };
-        expect(await run(resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
+        expect(await run(await resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
         policy.required = async () => {
           throw new MfaEnrolmentMismatch(['totp']);
         };
-        expect(await run(resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
+        expect(await run(await resolve(MfaSatisfied), await requestOf('session'))).to.eq('403 mfa_required');
         policy.required = async () => {
           throw new RangeError('mfa store down');
         };
-        expect(await run(resolve(MfaSatisfied), await requestOf('session')).catch((e: Error) => `throws ${e.constructor.name}`)).to.eq('throws RangeError');
+        expect(await run(await resolve(MfaSatisfied), await requestOf('session')).catch((e: Error) => `throws ${e.constructor.name}`)).to.eq('throws RangeError');
       } finally {
         policy.required = original;
-      }
-    });
-
-    it('an unknown authn.mfa.policy.service fails the request instead of passing it', async () => {
-      const config = await DI.resolve(Configuration);
-      config.set('authn.mfa.policy.service', 'NoSuchMfaPolicy');
-      try {
-        const res = await outcome(resolve(MfaSatisfied).execute(await requestOf('session'), route, controller)).catch((e: Error) => `throws ${e.constructor.name}`);
-        expect(res).to.eq('throws InvalidOption');
-      } finally {
-        config.set('authn.mfa.policy.service', 'PolicySuiteMfaPolicy');
-      }
-    });
-
-    it('a registration under the configured name that is no MfaPolicy (no required() or steps()) fails with InvalidOption', async () => {
-      // A grandchild of its own, so the suite's later MfaPolicy resolves never meet this registration.
-      const sub = s.child.child();
-      bind(sub, MfaPolicy, 'PolicySuiteMfaPolicyWithoutRequired', {});
-      const policy = new MfaSatisfied();
-      Object.defineProperty(policy, 'Container', { value: sub });
-      const config = await DI.resolve(Configuration);
-      config.set('authn.mfa.policy.service', 'PolicySuiteMfaPolicyWithoutRequired');
-      try {
-        const res = await outcome(policy.execute(await requestOf('session'), route, controller)).catch((e: Error) => `throws ${e.constructor.name}`);
-        expect(res).to.eq('throws InvalidOption');
-      } finally {
-        config.set('authn.mfa.policy.service', 'PolicySuiteMfaPolicy');
-        await sub.dispose();
       }
     });
   });
@@ -367,10 +342,8 @@ describe('3.0 authn policies and route args', function () {
         calls.push({ id, facts });
         return required();
       };
-      const policy = new PendingMfaEnrolment();
-      Object.defineProperty(policy, 'Container', { value: s.child });
       try {
-        return await run(policy, await requestOf('pending'));
+        return await run(await resolve(PendingMfaEnrolment), await requestOf('pending'));
       } finally {
         mfa.required = original;
       }
@@ -435,6 +408,42 @@ describe('3.0 authn policies and route args', function () {
 
     it('a maxAgeSeconds that is not a positive integer fails when the route is built', () => {
       for (const bad of [0, 1.5, Number.NaN]) expect(() => new FreshMfa(bad), String(bad)).to.throw(/maxAgeSeconds/);
+    });
+  });
+
+  describe('FreshMfaIfEnrolled', () => {
+    const withMfa = (age: number) => ({ facts: { assurance: 'aal2' as const, mfa: ['totp'], mfaAt: secondsAgo(age) } });
+
+    it('an identity enrolled in no step passes, whatever the age of its login', async () => {
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', { facts: { authenticatedAt: secondsAgo(4000) } }))).to.eq('pass');
+    });
+
+    it('an enrolled identity passes with a second factor within authn.freshAuth.maxAgeSeconds, with requireMfa off', async () => {
+      s.step.enrol(alice);
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', withMfa(290)))).to.eq('pass');
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session', withMfa(310)))).to.eq('403 fresh_mfa_required');
+      expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session'))).to.eq('403 fresh_mfa_required');
+    });
+
+    it('passes when no step is configured', async () => {
+      s.step.enrol(alice);
+      const policy = (await s.child.resolve(MfaPolicy)) as unknown as EnrolledMfaPolicy;
+      const original = policy.steps.bind(policy);
+      policy.steps = async () => new Map();
+      try {
+        expect(await run(resolve(FreshMfaIfEnrolled), await requestOf('session'))).to.eq('pass');
+      } finally {
+        policy.steps = original;
+      }
+    });
+
+    it('refuses when FreshAuthCheck cannot be built', async () => {
+      const bare = new Container();
+      const error = await run(await bare.resolve(FreshMfaIfEnrolled), await requestOf('session')).then(
+        (answer) => answer,
+        (e: unknown) => e,
+      );
+      expect(error).to.be.instanceOf(Error);
     });
   });
 
@@ -773,6 +782,18 @@ describe('3.0 authn policies and route args', function () {
       expect((await get('mfa', { Cookie: cookieOf((await session({ assurance: 'aal2', mfa: ['totp'] })).id) })).status).to.eq(200);
     });
 
+    it('FreshMfaIfEnrolled beside PendingMfaEnrolment: a caller hears the refusal of the group it belongs to', async () => {
+      const answer = async (h: { id: string }) => {
+        const res = await get('enrol', { Cookie: cookieOf(h.id) });
+        return res.status === 200 ? 200 : `${res.status} ${(res.body as { error: string }).error}`;
+      };
+      expect(await answer(await session()), 'active, enrolled in nothing').to.eq(200);
+      s.step.enrol(alice);
+      expect(await answer(await session()), 'active, no recent second factor').to.eq('403 fresh_mfa_required');
+      expect(await answer(await session({ assurance: 'aal2', mfa: ['totp'], mfaAt: new Date() })), 'active, recent second factor').to.eq(200);
+      expect(await answer(await session({}, true)), 'pending, enrolled').to.eq('403 enrolment_closed');
+    });
+
     it('NoTokenAuthPolicy refuses a token principal; NoImpersonationPolicy an impersonation; NoSession and NotLoggedPolicy a session', async () => {
       const token = `spt_${randomBytes(12).toString('base64url')}`;
       s.tokens.set(token, { ok: true, identity: alice, method: 'token' });
@@ -782,7 +803,7 @@ describe('3.0 authn policies and route args', function () {
       expect((await get('no-token', { Cookie: cookieOf((await session()).id) })).status).to.eq(200);
 
       const imp = await s.issuer.issue(alice, FACTS({ impersonator: bob }));
-      await s.issuer.set(imp, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      await s.issuer.set(imp, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const impersonating = await get('no-impersonation', { Cookie: cookieOf(imp.id) });
       expect(impersonating.status).to.eq(403);
       expect(impersonating.body.error).to.eq('impersonating');

@@ -17,7 +17,7 @@ Your own login code (a route, a socket handshake, a CLI command) turns an `Authe
 
 1. Write the code under test against the `AuthnService` contract, so the test can pass a `FakeAuthnService`.
 2. For a scripted refusal, use `RecordingThrottle`: `refuse(seconds)` refuses the next attempt with that delay.
-3. For the real backoff schedule, use `FakeBackoffThrottle` with `DEFAULT_THROTTLE`: five free login attempts per account, then a wait of 1 s that doubles per attempt. It reads `ctx.now`, so build each context with `clock.ctx()` after `clock.tick()`.
+3. For the real backoff schedule, use `FakeBackoffThrottle` with `throttleParams()`: five free login attempts per account, then a wait of 1 s that doubles per attempt. It reads `ctx.now`, so build each context with `clock.ctx()` after `clock.tick()`.
 4. Flip an account's status with the seed port's `setStatus`, and read the real reason from the `login` failure events.
 
 ```ts sample
@@ -27,7 +27,6 @@ import { AUTHN_FAILURE_BODY } from '@spinajs/authn';
 import type { AuthnContext, AuthnService, AuthnThrottle } from '@spinajs/authn';
 import {
   ALICE,
-  DEFAULT_THROTTLE,
   EnrolledMfaPolicy,
   FakeAuthnService,
   FakeBackoffThrottle,
@@ -43,6 +42,7 @@ import {
   RecordingThrottle,
   WRONG,
   fakeSeedPort,
+  throttleParams,
 } from '@spinajs/authn-testing';
 
 interface LoginReply {
@@ -81,7 +81,7 @@ function testAuthn(throttle: AuthnThrottle) {
 
 describe('loginReply', () => {
   it('answers a wrong password, an unknown login and a banned account alike', async () => {
-    const { service, events, seed, clock } = testAuthn(new FakeBackoffThrottle(DEFAULT_THROTTLE));
+    const { service, events, seed, clock } = testAuthn(new FakeBackoffThrottle(throttleParams()));
     const alice = await seed.user({ login: ALICE.login, password: ALICE.password });
 
     const wrong = await loginReply(service, ALICE.login, WRONG, clock.ctx());
@@ -113,10 +113,10 @@ describe('loginReply', () => {
   });
 
   it('lets the user in once the backoff is over', async () => {
-    const { service, events, seed, clock } = testAuthn(new FakeBackoffThrottle(DEFAULT_THROTTLE));
+    const { service, events, seed, clock } = testAuthn(new FakeBackoffThrottle(throttleParams()));
     await seed.user({ login: ALICE.login, password: ALICE.password });
 
-    for (let i = 0; i < DEFAULT_THROTTLE.login.account!.free; i++) {
+    for (let i = 0; i < throttleParams().login.account!.free; i++) {
       assert.equal((await loginReply(service, ALICE.login, WRONG, clock.ctx())).status, 401);
     }
 
@@ -141,7 +141,7 @@ See [Fake authentication service](../02-fake-authn-service.md#how-it-works) for 
 
 ## Variations
 
-- **Your own backoff settings.** `throttleParams({ authn: { throttle: { login: { account: { free: 3 } } } } })` merges the overrides over `DEFAULT_THROTTLE` per flow and key, the way the app's `authn.throttle` config does. Pass the result to `FakeBackoffThrottle`.
+- **Your own backoff settings.** `throttleParams({ authn: { throttle: { login: { account: { free: 3 } } } } })` merges the overrides over the defaults of `authn.throttle` per flow and key, the way the app's `authn.throttle` config does. Pass the result to `FakeBackoffThrottle`.
 - **A wrong second factor.** Enrol the user in a `FakeMfaStep` and call `completeMfa(pending, step, '000000', ctx)`: a code that `nextCode` did not issue answers `invalid_credentials`, and the MFA flow has its own throttle (three free attempts).
 - **An expired session.** `MemorySessionIssuer({ idleMinutes: 30 })` with an installed clock: `clock.tick(31 * 60_000)` and `restore(id)` answers `null`. See [the example in Fakes](../01-fakes.md#expire-an-idle-session).
 - **A login rule that refuses.** Pass `hooks: await kitHooks([hook])` to `FakeAuthnService` to run `authn.login.identified`; a refusal answers `invalid_credentials` and the event reason `hook:<code>`. See [Add login rules with action hooks](../../authn/recipes/05-add-login-rules.md).

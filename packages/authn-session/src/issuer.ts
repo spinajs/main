@@ -1,16 +1,15 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { DateTime } from 'luxon';
-import { _check_arg, _custom, _is_string } from '@spinajs/util';
+import { _check_arg, _custom, _is_string, isThenable } from '@spinajs/util';
 import { randomToken } from '@spinajs/util/crypto';
-import { Autoinject, Container, DI, Injectable, PerChildInstance } from '@spinajs/di';
+import { Autoinject, Container, DI, Injectable, PerChildInstance, getTypeName } from '@spinajs/di';
 import { Perf } from '@spinajs/log-common';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { SessionIssuer, SessionKeys, resolveSession } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, Session, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
-import type { AuthnConfigSource } from '@spinajs/authn/env';
+import { Session, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionInit } from '@spinajs/authn/contracts';
 import { isValidField, sessionHandleField } from '@spinajs/authn/schemas';
 import { SessionProvider, SessionWriteConflict } from './contracts.js';
 import type { ISession } from './contracts.js';
@@ -71,7 +70,7 @@ const PEEKING = new AsyncLocalStorage<true>();
 
 /**
  * Runs `fn` with every DefaultSessionIssuer.restore in it working as `peek`: a background re-check (a socket's
- * revalidation sweep) is no user activity, and code it calls, such as AuthnImpersonationService, restores again.
+ * revalidation sweep) is no user activity.
  */
 export function peekingSessions<T>(fn: () => Promise<T>): Promise<T> {
   return PEEKING.run(true, fn);
@@ -96,9 +95,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
   @Config('authn.session.touchThresholdSeconds')
   protected TouchThresholdSeconds!: number;
 
-  public async checkConfiguration(booting: AuthnConfigSource): Promise<void> {
-    await this.Store.checkConfiguration?.(booting);
-  }
+  private readonly HandedOut = new WeakSet<Session>();
 
   public async issue(identity: IdentityRef, facts: AuthnFacts, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> {
     const now = DateTime.now();
@@ -148,7 +145,7 @@ export class DefaultSessionIssuer extends SessionIssuer {
       return null;
     }
 
-    return resolveSession(this.Container, {
+    return this.sessionOf({
       handle: { id: rawId, state: session.State },
       identity: ref(session.Subject),
       facts: this.factsOf(session, stored),
@@ -270,12 +267,27 @@ export class DefaultSessionIssuer extends SessionIssuer {
     return this.Store.deleteByExternalKey(externalKeyOf(provider, sid));
   }
 
-  /** Ends every session bound to tenant `tenant` (a deleted tenant's); answers how many live ones it ended. */
   public async revokeTenant(tenant: string): Promise<number> {
     if (typeof tenant !== 'string' || !TENANT_ID.test(tenant)) {
       throw new InvalidArgument(`authn-session: ${JSON.stringify(tenant)} is not a tenant id; the sessions bound across all tenants are not revoked by tenant`);
     }
     return this.Store.deleteByTenant(tenant);
+  }
+
+  /** An app may register its own class as Session; it must be @NewInstance() and must not depend on an AsyncService. */
+  private sessionOf(init: SessionInit): Session {
+    const session: unknown = this.Container.resolve(Session, [init]);
+    if (!(session instanceof Session)) {
+      // An AsyncService dependency makes the resolve return a Promise; nobody awaits it here.
+      if (isThenable(session)) Promise.resolve(session).catch(() => undefined);
+      throw new Error(`authn-session: the class registered as Session resolved to ${getTypeName(session as object)}, which is not a Session (an AsyncService dependency resolves to a Promise)`);
+    }
+    // A singleton registration hands back the session it built first, maybe for another issuer: its handle tells.
+    if (this.HandedOut.has(session) || session.handle.id !== init.handle.id) {
+      throw new Error(`authn-session: declare @NewInstance() on ${getTypeName(session)}; a shared instance would hand one session to every request`);
+    }
+    this.HandedOut.add(session);
+    return session;
   }
 
   protected factsOf(session: ISession, stored: StoredFacts): AuthnFacts {

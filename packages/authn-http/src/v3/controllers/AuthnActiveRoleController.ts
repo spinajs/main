@@ -1,7 +1,7 @@
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, Get, Ok, Policy, Post } from '@spinajs/http';
-import { PrincipalFactory, RoleSource, SessionIssuer } from '@spinajs/authn/contracts';
+import { BadRequestResponse, BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
+import { PrincipalFactory, RoleSource, SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import type { Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
@@ -13,15 +13,15 @@ import { uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 
-import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy, RoleSourceRegistered } from '../index.js';
+import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
-import { ACTIVE_ROLE_KEY } from '../../resolvers/session.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { answerFor, contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { registered } from '../../route-groups.js';
 
 const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_role', message: `role must be a non-empty string of at most ${ROLE_CAP} characters` });
 
@@ -33,7 +33,8 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
  * @tags Authentication
  */
 @BasePath('auth')
-@Policy(RoleSourceRegistered)
+// The switch builds the caller's principal, so it needs the factory too.
+@MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
@@ -98,7 +99,7 @@ export class AuthnActiveRoleController extends BaseController {
         async () => {
           const next = await onLiveSession(() => sessions.rotate(session.handle));
           rotated = next;
-          await onLiveSession(() => sessions.set(next, ACTIVE_ROLE_KEY, role));
+          await onLiveSession(() => sessions.set(next, SessionKeys.ActiveRole.name, role));
           const now = await sessions.restore(next.id);
           if (!now) throw unauthenticated('the session has ended');
           return this.Principals!.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } });

@@ -1,9 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { HibpPasswordBlocklist } from '../src/hibp.js';
-import { recordingLog } from './support/recording-log.js';
+import { localApp } from './support/local-app.js';
 
 const URL_BASE = 'https://hibp.test/range/';
 const PASSWORD = 'correct horse battery staple';
@@ -30,18 +31,20 @@ describe('HibpPasswordBlocklist', () => {
 
   const rangeBody = (rows: string[]) => async () => new Response(rows.join('\r\n'), { status: 200, headers: { 'content-type': 'text/plain' } });
 
-  function blocklist(timeoutMs = 2000): HibpPasswordBlocklist {
-    lines = [];
-    return new HibpPasswordBlocklist({ url: URL_BASE, timeoutMs, log: recordingLog(lines) });
+  async function blocklist(timeoutMs = 2000): Promise<HibpPasswordBlocklist> {
+    const { app, warnings } = await localApp({ hibp: { url: URL_BASE, timeoutMs } });
+    lines = warnings;
+    return app.resolve(HibpPasswordBlocklist);
   }
 
-  afterEach(() => {
+  afterEach(async () => {
     globalThis.fetch = realFetch;
+    await disposeTestApps();
   });
 
   it('requests the range of the first five hex characters of the upper-case SHA-1, and nothing more', async () => {
     fakeFetch(rangeBody([`${OTHER_SUFFIXES[0]}:3`]));
-    await blocklist().isBlocked(PASSWORD);
+    await (await blocklist()).isBlocked(PASSWORD);
     expect(calls).to.have.length(1);
     expect(calls[0].url).to.eq(`${URL_BASE}${PREFIX}`);
     expect(PREFIX).to.match(/^[0-9A-F]{5}$/);
@@ -53,25 +56,25 @@ describe('HibpPasswordBlocklist', () => {
 
   it('sends the Add-Padding: true header', async () => {
     fakeFetch(rangeBody([]));
-    await blocklist().isBlocked(PASSWORD);
+    await (await blocklist()).isBlocked(PASSWORD);
     expect(new Headers(calls[0].init.headers).get('Add-Padding')).to.eq('true');
   });
 
   it('blocks a password whose suffix the range lists', async () => {
     fakeFetch(rangeBody([`${OTHER_SUFFIXES[0]}:3`, `${SUFFIX}:42`, `${OTHER_SUFFIXES[1]}:1`]));
-    expect(await blocklist().isBlocked(PASSWORD)).to.eq(true);
+    expect(await (await blocklist()).isBlocked(PASSWORD)).to.eq(true);
     expect(lines).to.deep.eq([]);
   });
 
   it('passes a password whose suffix the range does not list', async () => {
     fakeFetch(rangeBody(OTHER_SUFFIXES.map((s) => `${s}:7`)));
-    expect(await blocklist().isBlocked(PASSWORD)).to.eq(false);
+    expect(await (await blocklist()).isBlocked(PASSWORD)).to.eq(false);
     expect(lines).to.deep.eq([]);
   });
 
   it('passes a suffix listed only as a padding row (count 0)', async () => {
     fakeFetch(rangeBody([`${OTHER_SUFFIXES[0]}:3`, `${SUFFIX}:0`]));
-    expect(await blocklist().isBlocked(PASSWORD)).to.eq(false);
+    expect(await (await blocklist()).isBlocked(PASSWORD)).to.eq(false);
   });
 
   it('passes on a timeout and logs one warning', async () => {
@@ -81,8 +84,9 @@ describe('HibpPasswordBlocklist', () => {
           init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
         }),
     );
+    const impatient = await blocklist(30);
     const started = Date.now();
-    expect(await blocklist(30).isBlocked(PASSWORD)).to.eq(false);
+    expect(await impatient.isBlocked(PASSWORD)).to.eq(false);
     expect(Date.now() - started).to.be.lessThan(1500);
     expect(lines).to.have.length(1);
     expect(lines[0]).to.not.contain(PASSWORD);
@@ -93,14 +97,14 @@ describe('HibpPasswordBlocklist', () => {
     fakeFetch(async () => {
       throw new TypeError('fetch failed');
     });
-    expect(await blocklist().isBlocked(PASSWORD)).to.eq(false);
+    expect(await (await blocklist()).isBlocked(PASSWORD)).to.eq(false);
     expect(lines).to.have.length(1);
     expect(lines[0]).to.not.contain(PASSWORD);
   });
 
   it('passes on an error answer and logs one warning', async () => {
     fakeFetch(async () => new Response('Service Unavailable', { status: 503 }));
-    expect(await blocklist().isBlocked(PASSWORD)).to.eq(false);
+    expect(await (await blocklist()).isBlocked(PASSWORD)).to.eq(false);
     expect(lines).to.have.length(1);
   });
 });

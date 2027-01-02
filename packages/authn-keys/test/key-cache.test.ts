@@ -1,17 +1,16 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { AuthnAudit } from '@spinajs/authn/audit';
 import { credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { KeyOwner, KeyRecord } from '@spinajs/authn/contracts';
-import { FakeBackoffThrottle, FakeClock, MemorySecretStore, RecordingEventListener, generateKeyPair, throttleParams } from '@spinajs/authn-testing';
+import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import type { KeyCacheOptions } from '../src/options/index.js';
-import { DefaultKeyRegistry, MemoryKeyStore } from '../src/registry/index.js';
-import { keysOptionsFor } from './support/keys-options.js';
+import { MemoryKeyStore } from '../src/registry/index.js';
+import type { KeyCacheOptions } from '../src/registry/index.js';
+import { keysApp } from './support/keys-app.js';
 
 const SECOND = 1000;
-const AUD = 'https://keys.cache.test';
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc-cache' };
 const OTHER: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc-other' };
 const ADMIN = { type: 'user', id: 'admin' };
@@ -34,22 +33,16 @@ describe('DefaultKeyRegistry key cache', () => {
     clock.install();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     clock.uninstall();
+    await disposeTestApps();
   });
 
   async function world(cache: KeyCacheOptions = { ttlSeconds: 10, maxEntries: 10_000 }) {
     const store = new CountingKeyStore();
     const bus = new ProcessBus(new FakeTransport(new FakeWire()));
     await bus.live();
-    const registry = new DefaultKeyRegistry({
-      store,
-      secrets: new MemorySecretStore(),
-      throttle: new FakeBackoffThrottle(throttleParams()),
-      audit: AuthnAudit.over([new RecordingEventListener()]),
-      options: keysOptionsFor({ assertion: { audience: AUD }, cache }),
-      bus,
-    });
+    const { registry } = await keysApp({ keys: { cache } }, { store, bus });
     const register = async (owner: KeyOwner & { type: 'service' } = SVC): Promise<KeyRecord> => {
       const r = await registry.register({ owner, actor: ADMIN, jwk: generateKeyPair('EdDSA').publicJwk }, clock.ctx());
       assert.ok(r.ok, 'the key is registered');

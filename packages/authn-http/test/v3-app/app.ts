@@ -1,45 +1,50 @@
-import chai from 'chai';
-import chaiHttp from 'chai-http';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import * as cs from 'cookie-signature';
+import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, normalize, resolve } from 'node:path';
 import { inspect } from 'node:util';
-import { Bootstrapper, DI } from '@spinajs/di';
-import type { Class } from '@spinajs/di';
+import { DI } from '@spinajs/di';
+import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { BaseController, Controllers, HttpServer } from '@spinajs/http';
-import { FILE_PROVIDER_INSTANCES, fsService } from '@spinajs/fs';
-import type { fs } from '@spinajs/fs';
+import type { ConfigLayers, LayeredConfigurationSource } from '@spinajs/configuration';
+import { Controllers, HttpServer } from '@spinajs/http';
+import { fsService } from '@spinajs/fs';
 import { MemoryTarget } from '@spinajs/log';
-import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { AuthenticationStrategy, AuthnEventListener, AuthnResponseExtension, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaStep, PasswordCredentialStore, PrincipalFactory, RoleSource } from '@spinajs/authn/contracts';
 import type { Ceiling, IdentityRef, Principal, SessionHandle } from '@spinajs/authn/contracts';
 import type {} from '@spinajs/authn/hooks';
 import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
+import { getOwnPath, isPlainObject } from '@spinajs/util';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
+import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
+import type { HttpPort, HttpRequest, HttpResponse, SetCookie } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from '../../src/rate-limit-config.js';
-import { registerAuthnHttpV3 } from '../../src/v3/register.js';
+// Registers the authn layer on the root container.
+import '../../src/v3/register.js';
 import { dropOwnCompiledDirs } from '../token-db-common.js';
-
-chai.use(chaiHttp);
+import { AUTHN_PROBE_PATH } from '../v3/probe.js';
 
 /**
- * The account routes: registerAuthnHttpV3() on the root container, the v3 controllers scanned, kit fakes for the
- * ports C1 and C3 supply. This mocha process loads neither the package barrel nor @spinajs/users, so authn-session's
+ * The account routes: the authn layer on the root container, the v3 controllers scanned, kit fakes for the ports that
+ * users and authz supply. This mocha process loads neither the package barrel nor @spinajs/users, so authn-session's
  * MemorySessionStore is the only session store registered.
  */
 
-// http.port is 0, so every start binds a free port and parallel runs never collide; startServer() reads it back.
-let port = 0;
+// Without any app env every cookie gets the production flags. No file of this process needs one.
+delete process.env.NODE_ENV;
+delete process.env.APP_ENV;
 
+// http.port is 0, so every start binds a free port and parallel runs never collide.
 export function appPort(): number {
-  if (port === 0) throw new Error('no http server started: call startServer() first');
-  return port;
+  const address = DI.get(HttpServer)?.Server?.address() as AddressInfo | null | undefined;
+  if (!address) throw new Error('no http server started: call startApp() first');
+  return address.port;
 }
 
 export const appOrigin = (): string => `http://127.0.0.1:${appPort()}`;
@@ -47,7 +52,30 @@ export const COOKIE_SECRET = 'v3-app-' + 'Zq8Lw2Rt'.repeat(6);
 
 export const dir = (path: string) => resolve(normalize(join(process.cwd(), 'test', path)));
 
-export class V3AppConfiguration extends FrameworkConfiguration {
+// Reading the config files of every package and compiling their schemas takes most of a boot; both stay the same while
+// this process runs.
+const configFiles = new Map<string, Promise<ConfigLayers>>();
+let schemaValidator: unknown;
+
+class V3AppConfiguration extends FrameworkConfiguration {
+  protected loadSources(): void {
+    super.loadSources();
+    for (const source of this.Sources as Partial<LayeredConfigurationSource>[]) {
+      const read = source.LoadLayers?.bind(source);
+      if (!read) continue;
+      const { name } = source.constructor;
+      source.LoadLayers = async (config) => {
+        if (!configFiles.has(name)) configFiles.set(name, read(config));
+        return configFiles.get(name)!;
+      };
+    }
+  }
+
+  protected initValidator(): void {
+    if (schemaValidator === undefined) super.initValidator();
+    this.Validator = schemaValidator ??= this.Validator;
+  }
+
   public async resolve(): Promise<void> {
     await super.resolve();
     dropOwnCompiledDirs(this);
@@ -138,7 +166,7 @@ export const codeStrategy = new FakeStrategy({
 });
 export const events = new RecordingEventListener();
 
-/** The instances the registrations below answer with; the behaviour harness swaps in a fresh set per case. */
+/** The instances the registrations of an app answer with. */
 export interface AppFakes {
   identities: FakeIdentityStore;
   passwords: MemoryPasswordCredentialStore;
@@ -153,77 +181,55 @@ export interface AppFakes {
 }
 
 const shared: AppFakes = { identities, passwords, throttle, step, guard, roles, principals, passwordStrategy, tokenStrategy, events };
-let current: AppFakes = shared;
 
-/** From now on the registrations answer with `fakes`; without an argument, with the shared ones the account suites use. */
-export function useFakes(fakes: AppFakes = shared): void {
-  current = fakes;
+export interface AppOptions {
+  /** In place of the fakes this file exports. */
+  fakes?: AppFakes;
+  /** Set over the app's configuration, by dotted path. */
+  config?: Readonly<Record<string, unknown>>;
+  /** Registrations over those of every app. */
+  register?: (c: IContainer) => unknown;
+  /** False leaves out RoleSource and ImpersonationGuard, which switch the role switch and impersonation routes on. */
+  roleRoutes?: boolean;
 }
 
-/** A named factory (registries look services up by the registration's name) answering with the current fake. */
-export function bind(base: Class<unknown> | (abstract new (...args: never[]) => unknown), name: string, value: () => unknown): void {
-  const factory = { [name]: () => value() }[name];
-  DI.register(factory).as(base);
+/** Registers a named factory (registries look services up by the registration's name) that answers with `value()`. */
+export function bind(c: IContainer, base: Class<unknown> | (abstract new (...args: never[]) => unknown), name: string, value: () => unknown): void {
+  c.register({ [name]: () => value() }[name]).as(base);
 }
 
-let wired = false;
-let hooksOn = false;
-const ENV_KEYS = ['NODE_ENV', 'APP_ENV'] as const;
-const savedEnv: Record<string, string | undefined> = {};
-
-async function wire(): Promise<void> {
-  if (wired) return;
-  wired = true;
-  DI.register(V3AppConfiguration).as(Configuration);
-  bind(IdentityStore, 'V3AppIdentityStore', () => current.identities);
-  bind(PasswordCredentialStore, 'V3AppPasswordStore', () => current.passwords);
-  bind(PrincipalFactory, 'V3AppPrincipalFactory', () => current.principals);
-  bind(AuthnThrottle, 'V3AppThrottle', () => current.throttle);
-  // Before anything resolves AuthnAudit, which reads its listeners once.
-  bind(AuthnEventListener, 'V3AppEventSink', () => current.events);
-  bind(AuthenticationStrategy, 'V3AppPasswordStrategy', () => current.passwordStrategy);
-  bind(AuthenticationStrategy, 'V3AppTokenStrategy', () => current.tokenStrategy);
-  bind(AuthenticationStrategy, 'V3AppCodeStrategy', () => codeStrategy);
-  const { MfaStep } = await import('@spinajs/authn/contracts');
-  bind(MfaStep, 'V3AppMfaStep', () => current.step);
-  DI.register(V3AppResponseExtension).as(AuthnResponseExtension);
-  DI.register(V3AppSessionStartHook).as(ActionHook);
-  // The impersonation start check, as users registers it; the routes stay off until switchHooksOn registers the guard.
-  const startHook = new FakeImpersonationStartHook(() => current.guard);
-  bind(ActionHook, 'V3AppImpersonationStartHook', () => startHook);
-  await registerAuthnHttpV3();
+function registerApp(c: IContainer, f: AppFakes, roleRoutes: boolean): void {
+  bind(c, IdentityStore, 'V3AppIdentityStore', () => f.identities);
+  bind(c, PasswordCredentialStore, 'V3AppPasswordStore', () => f.passwords);
+  bind(c, PrincipalFactory, 'V3AppPrincipalFactory', () => f.principals);
+  bind(c, AuthnThrottle, 'V3AppThrottle', () => f.throttle);
+  bind(c, AuthnEventListener, 'V3AppEventSink', () => f.events);
+  bind(c, AuthenticationStrategy, 'V3AppPasswordStrategy', () => f.passwordStrategy);
+  bind(c, AuthenticationStrategy, 'V3AppTokenStrategy', () => f.tokenStrategy);
+  bind(c, AuthenticationStrategy, 'V3AppCodeStrategy', () => codeStrategy);
+  bind(c, MfaStep, 'V3AppMfaStep', () => f.step);
+  c.register(V3AppResponseExtension).as(AuthnResponseExtension);
+  c.register(V3AppSessionStartHook).as(ActionHook);
+  if (!roleRoutes) return;
+  bind(c, RoleSource, 'V3AppRoleSource', () => f.roles);
+  bind(c, ImpersonationGuard, 'V3AppImpersonationGuard', () => f.guard);
 }
 
-/**
- * Registers RoleSource and ImpersonationGuard, which switch the role switch and impersonation route groups on. They
- * are never unregistered (DI.unregister under an abstract base leaves an empty key), so suites that need the groups off
- * run before this.
- */
-export async function switchHooksOn(): Promise<void> {
-  if (hooksOn) return;
-  hooksOn = true;
-  bind(RoleSource, 'V3AppRoleSource', () => current.roles);
-  bind(ImpersonationGuard, 'V3AppImpersonationGuard', () => current.guard);
-  // It reads the guard when it resolves, which a request with a session may have done already.
-  const { AuthnImpersonationService } = await import('@spinajs/authn');
-  DI.uncache(AuthnImpersonationService);
-  await rebuildServer();
-}
-
-let booted = false;
-
-/** Wires and boots the app (once per process) without any app env (SR-16), so every cookie gets the production flags. */
-export async function bootApp(): Promise<void> {
-  for (const k of ENV_KEYS) {
-    savedEnv[k] = process.env[k];
-    delete process.env[k];
-  }
-  if (booted) return;
-  booted = true;
-  await wire();
-  for (const b of await DI.resolve(Array.ofType(Bootstrapper))) await b.bootstrap();
-  await DI.resolve(Configuration);
-  await DI.resolve(fsService);
+/** A new app on the root container, without its http server; stopApp() puts the container back. */
+export async function bootApp({ fakes = shared, config: values = {}, register, roleRoutes = true }: AppOptions = {}): Promise<void> {
+  await createTestApp({
+    configuration: class extends V3AppConfiguration {
+      public async resolve(): Promise<void> {
+        await super.resolve();
+        for (const [path, value] of Object.entries(values)) this.set(path, value);
+      }
+    },
+    register: async (c) => {
+      registerApp(c, fakes, roleRoutes);
+      await register?.(c);
+    },
+    resolve: [fsService],
+  });
 }
 
 export async function startServer(): Promise<void> {
@@ -234,41 +240,15 @@ export async function startServer(): Promise<void> {
     // message, which mocha cannot report (test/lost-rejections.ts); inspect() still prints its diagnostic.
     throw err instanceof Error ? err : new Error(inspect(err));
   }
-  const server = await DI.resolve(HttpServer);
-  await server.start();
-  port = (server.Server.address() as AddressInfo).port;
+  await (await DI.resolve(HttpServer)).start();
 }
 
-/** Controllers take their services when they are built, so a service bound after the server started needs a rebuild. */
-export async function rebuildServer(): Promise<void> {
-  if (!DI.get(HttpServer)) return;
-  await releaseHttpServer();
+export async function startApp(options?: AppOptions): Promise<void> {
+  await bootApp(options);
   await startServer();
 }
 
-export async function startApp(): Promise<void> {
-  await bootApp();
-  await startServer();
-}
-
-/** releaseHttpServer() of packages/http/test/common.ts, which imports http's sources and so cannot be shared. */
-export async function releaseHttpServer(): Promise<void> {
-  await DI.get(HttpServer)?.stop();
-  DI.uncache(HttpServer);
-  DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type);
-  DI.uncache(BaseController);
-}
-
-export async function stopApp(): Promise<void> {
-  await releaseHttpServer();
-  // fsTemp's cleanup interval would keep the mocha process alive after the last suite.
-  for (const provider of DI.get<Map<string, fs>>(FILE_PROVIDER_INSTANCES)?.values() ?? []) await provider.dispose();
-  for (const k of ENV_KEYS) {
-    if (savedEnv[k] === undefined) delete process.env[k];
-    else process.env[k] = savedEnv[k];
-  }
-}
+export const stopApp = disposeTestApps;
 
 export const config = (): Configuration => DI.get(Configuration)!;
 
@@ -283,60 +263,119 @@ export function clearLog(): void {
   (DI.get(MemoryTarget) as MemoryTarget | undefined)?.clear();
 }
 
-export interface Res {
-  status: number;
-  body: any;
-  text: string;
-  headers: Record<string, string | string[] | undefined>;
-  setCookie: string[];
+function headerMap(raw: NodeJS.Dict<string | string[]>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (name === 'set-cookie' || value === undefined) continue;
+    out[name] = Array.isArray(value) ? value.join(', ') : value;
+  }
+  return out;
 }
 
-/** A browser on the app: keeps the session cookie between calls and sends the app's Origin on unsafe methods. */
+/**
+ * One request on its own connection (no keep-alive), so stopping the server never waits on a socket. A string body goes
+ * out as it is, any other as JSON.
+ */
+function request(req: HttpRequest): Promise<HttpResponse> {
+  const headers: Record<string, string> = { accept: 'application/json', connection: 'close' };
+  for (const [name, value] of Object.entries(req.headers ?? {})) headers[name.toLowerCase()] = value;
+  const cookies = Object.entries(req.cookies ?? {});
+  if (cookies.length > 0) headers.cookie = cookies.map(([n, v]) => `${n}=${v}`).join('; ');
+  let payload: Buffer | undefined;
+  if (req.body !== undefined) {
+    payload = Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+    headers['content-type'] ??= 'application/json';
+    headers['content-length'] = String(payload.length);
+  }
+  return new Promise((resolve, reject) => {
+    const r = httpRequest({ host: '127.0.0.1', port: appPort(), method: req.method, path: req.path, headers, agent: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const json = /json/i.test(res.headers['content-type'] ?? '');
+        let body: unknown = text === '' ? undefined : text;
+        if (json && text !== '') {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = text;
+          }
+        }
+        resolve({ status: res.statusCode ?? 0, headers: headerMap(res.headers), setCookie: res.headers['set-cookie'] ?? [], body });
+      });
+    });
+    r.on('error', reject);
+    r.end(payload);
+  });
+}
+
+/** What `path` of an answer's body holds (the body itself without a path), checked by `is`, for a test that goes on with it. */
+export function read<T>(body: unknown, is: (v: unknown) => v is T, path: string | readonly string[] = []): T {
+  const value = getOwnPath(body, path);
+  if (!is(value)) throw new Error(`the answer has no such '${String(path)}': ${JSON.stringify(body)}`);
+  return value;
+}
+
+export const isRows = (v: unknown): v is Record<string, unknown>[] => Array.isArray(v) && v.every(isPlainObject);
+
+/** The rows of a list answer. */
+export const rowsOf = (res: HttpResponse): Record<string, unknown>[] => read(res.body, isRows);
+
+/** The running app as the kit's requests reach it. */
+export const appHttp = (): HttpPort => ({ send: request, origin: appOrigin(), sessionCookie: cookieName(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: {}, volatileBodyFields: [] });
+
+/** A browser on the app: its jar keeps the session cookie between calls, and unsafe methods carry the app's Origin. */
 export class Client {
-  public cookie: string | null = null;
+  public readonly answers: HttpResponse[] = [];
+  private readonly jar = new CookieJar();
 
-  constructor(cookie?: string) {
-    this.cookie = cookie ?? null;
+  /** `headers` go with every request. */
+  constructor(
+    cookie: string | null = null,
+    private readonly headers: Readonly<Record<string, string>> = {},
+  ) {
+    this.cookie = cookie;
   }
 
-  public get(path: string, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('GET', path, undefined, headers);
+  /** The session cookie as the server signed it. */
+  public get cookie(): string | null {
+    const value = this.jar.get(cookieName());
+    return value === undefined ? null : decodeURIComponent(value);
   }
 
-  public post(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('POST', path, body, headers);
-  }
-
-  public del(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('DELETE', path, body, headers);
-  }
-
-  public patch(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    return this.send('PATCH', path, body, headers);
-  }
-
-  public async send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Res> {
-    const agent = chai.request(appOrigin());
-    let call = method === 'GET' ? agent.get(path) : method === 'POST' ? agent.post(path) : method === 'PATCH' ? agent.patch(path) : agent.delete(path);
-    call = call.set('Accept', 'application/json');
-    if (method !== 'GET') call = call.set('Origin', appOrigin());
-    if (this.cookie !== null) call = call.set('Cookie', `${cookieName()}=${encodeURIComponent(this.cookie)}`);
-    for (const [k, v] of Object.entries(headers)) call = call.set(k, v);
-    const res = body === undefined ? await call : await call.send(body as object);
-    const setCookie = ([] as string[]).concat(res.header['set-cookie'] ?? []);
-    const mine = setCookie.find((c) => c.startsWith(`${cookieName()}=`));
-    if (mine) {
-      const value = decodeURIComponent(mine.split(';')[0].slice(cookieName().length + 1));
-      this.cookie = value === '' ? null : value;
-    }
-    return { status: res.status, body: res.body, text: res.text, headers: res.header, setCookie };
+  public set cookie(value: string | null) {
+    if (value === null) this.jar.clear();
+    else this.jar.set(cookieName(), encodeURIComponent(value));
   }
 
   /** The raw session id behind the signed cookie value. */
   public get sessionId(): string | null {
-    if (this.cookie === null) return null;
-    const id = this.cookie.startsWith('s:') ? cs.unsign(this.cookie.slice(2), COOKIE_SECRET) : false;
+    const id = this.cookie?.startsWith('s:') ? cs.unsign(this.cookie.slice(2), COOKIE_SECRET) : false;
     return id === false ? null : id;
+  }
+
+  public get(path: string, headers?: Record<string, string>): Promise<HttpResponse> {
+    return this.send({ method: 'GET', path, headers });
+  }
+
+  public post(path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResponse> {
+    return this.send({ method: 'POST', path, body, headers });
+  }
+
+  public del(path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResponse> {
+    return this.send({ method: 'DELETE', path, body, headers });
+  }
+
+  public patch(path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResponse> {
+    return this.send({ method: 'PATCH', path, body, headers });
+  }
+
+  public async send(req: HttpRequest): Promise<HttpResponse> {
+    const res = await send({ http: appHttp() }, { ...req, headers: { ...this.headers, ...req.headers } }, this.jar);
+    this.answers.push(res);
+    return res;
   }
 }
 
@@ -387,15 +426,8 @@ export function resetRecorders(): void {
   events.clear();
 }
 
-/** Parsed Set-Cookie of the session cookie: the value and the lower-cased attribute names and values. */
-export function sessionSetCookie(res: Res): { value: string; attrs: Map<string, string> } | undefined {
-  const raw = res.setCookie.find((c) => c.startsWith(`${cookieName()}=`));
-  if (!raw) return undefined;
-  const [pair, ...rest] = raw.split(';').map((p) => p.trim());
-  const attrs = new Map<string, string>();
-  for (const a of rest) {
-    const i = a.indexOf('=');
-    attrs.set((i < 0 ? a : a.slice(0, i)).toLowerCase(), i < 0 ? '' : a.slice(i + 1));
-  }
-  return { value: decodeURIComponent(pair.slice(pair.indexOf('=') + 1)), attrs };
+/** The session cookie an answer sets, its value as the server signed it. */
+export function sessionSetCookie(res: HttpResponse): SetCookie | undefined {
+  const set = sessionCookieOf({ http: appHttp() }, res);
+  return set && { ...set, value: decodeURIComponent(set.value) };
 }

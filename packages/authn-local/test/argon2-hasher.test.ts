@@ -2,11 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHmac } from 'node:crypto';
 import * as argon2 from 'argon2';
-import { DI } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { formatStored, parseStored, pepperInput } from '../src/pepper.js';
+import { localApp } from './support/local-app.js';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
 const PASSWORD = 'Correct-Horse-9';
@@ -25,14 +25,12 @@ async function elapsedMs(f: () => Promise<unknown>): Promise<number> {
 
 const median3 = (xs: number[]) => [...xs].sort((a, b) => a - b)[1];
 
-async function hasher(options: ConstructorParameters<typeof Argon2PasswordHasher>[0] = {}) {
-  const h = new Argon2PasswordHasher(options);
-  await h.resolve();
-  return h;
-}
+/** The hasher of an app with this `authn.local`. */
+const hasher = async (local?: Record<string, unknown>) => (await localApp(local)).app.resolve(Argon2PasswordHasher);
 
 describe('Argon2PasswordHasher', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('without a pepper', () => {
     it('stores the argon2 library defaults (A03, H30)', async () => {
@@ -48,8 +46,8 @@ describe('Argon2PasswordHasher', function () {
       expect(await h.verify(stored, 'Wrong-Horse-9')).to.equal(false);
     });
 
-    it('is a PasswordHasher', async () => {
-      expect(await hasher()).to.be.instanceOf(PasswordHasher);
+    it('is the PasswordHasher of an app', async () => {
+      expect(await (await localApp()).app.resolve(PasswordHasher)).to.be.instanceOf(Argon2PasswordHasher);
     });
   });
 
@@ -126,7 +124,7 @@ describe('Argon2PasswordHasher', function () {
     it('a peppered hash verifies from previous while no pepper is current, and needs a rehash', async () => {
       const old = await hasher({ pepper: PEPPER_V1 });
       const stored = await old.hash(PASSWORD);
-      const h = await hasher({ pepper: { secret: null, version: 1, previous: [PEPPER_V1] } });
+      const h = await hasher({ pepper: { secret: null, version: 2, previous: [PEPPER_V1] } });
       expect(await h.verify(stored, PASSWORD)).to.equal(true);
       expect(h.needsRehash(stored)).to.equal(true);
     });
@@ -231,34 +229,23 @@ describe('Argon2PasswordHasher', function () {
         expect(median3(dummyMs), `real ${realMs} dummy ${dummyMs}`).to.be.greaterThan(median3(realMs) * 0.5);
       });
     }
-
-    it('works before resolve() was called', async () => {
-      const h = new Argon2PasswordHasher({});
-      expect(await h.verify(null, PASSWORD)).to.equal(false);
-    });
   });
 
   describe('concurrency cap', () => {
     it('SR-03 at most maxConcurrent hashes run', async () => {
-      const h = await hasher({ maxConcurrent: 2 });
+      const h = await hasher({ hasher: { maxConcurrent: 2 } });
       const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => h.hash(`Kit-Pass-${i}-xyz`)));
       expect(results.filter((r) => r.status === 'fulfilled')).to.have.length(8);
       expect(h.stats.peak).to.equal(2);
     });
 
     it('verifies, dummy verifies included, share the cap', async () => {
-      const h = await hasher({ maxConcurrent: 2 });
+      const h = await hasher({ hasher: { maxConcurrent: 2 } });
       const stored = await h.hash(PASSWORD);
       const results = await Promise.all([...Array.from({ length: 3 }, () => h.verify(stored, PASSWORD)), ...Array.from({ length: 3 }, () => h.verify(null, PASSWORD)), h.hash(PASSWORD)]);
       expect(results.slice(0, 3)).to.deep.equal([true, true, true]);
       expect(results.slice(3, 6)).to.deep.equal([false, false, false]);
       expect(h.stats.peak).to.equal(2);
-    });
-  });
-
-  describe('pepper configuration', () => {
-    it('accepts no pepper with a previous one', async () => {
-      await hasher({ pepper: { secret: null, version: 2, previous: [PEPPER_V1] } });
     });
   });
 
@@ -274,56 +261,5 @@ describe('Argon2PasswordHasher', function () {
         expect(parseStored(v), v).to.equal(null);
       }
     });
-  });
-});
-
-class HasherTestConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-      authn: {
-        local: {
-          hasher: { service: 'Argon2PasswordHasher', maxConcurrent: 3 },
-          pepper: { secret: 'di-pepper-0123456789abcdef', version: 4, previous: [PEPPER_V1] },
-        },
-      },
-    };
-  }
-}
-
-describe('Argon2PasswordHasher config wiring', function () {
-  this.timeout(60_000);
-
-  before(async () => {
-    DI.unregister(HasherTestConfiguration);
-    DI.register(HasherTestConfiguration).as(Configuration);
-    await DI.resolve(Configuration);
-  });
-
-  after(() => {
-    DI.unregister(HasherTestConfiguration);
-    DI.uncache(Configuration);
-    DI.uncache(PasswordHasher);
-    DI.uncache(Argon2PasswordHasher);
-  });
-
-  it('resolved through DI honours authn.local.hasher and authn.local.pepper', async () => {
-    const h = await DI.resolve(PasswordHasher);
-    expect(h).to.be.instanceOf(Argon2PasswordHasher);
-
-    await Promise.all(Array.from({ length: 4 }, () => h.hash(PASSWORD)));
-    expect((h as Argon2PasswordHasher).stats.peak).to.equal(3);
-
-    const stored = await h.hash(PASSWORD);
-    expect(stored.startsWith(`$sp4$${ARGON2_DEFAULT_PREFIX}`), stored).to.equal(true);
-    expect(await h.verify(stored, PASSWORD)).to.equal(true);
-
-    const old = await hasher({ pepper: PEPPER_V1 });
-    const oldStored = await old.hash(PASSWORD);
-    expect(await h.verify(oldStored, PASSWORD)).to.equal(true);
-    expect(h.needsRehash(oldStored)).to.equal(true);
   });
 });

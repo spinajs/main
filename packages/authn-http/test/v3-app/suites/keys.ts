@@ -1,21 +1,16 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { Configuration, bindConfigurationContainer } from '@spinajs/configuration';
-import { Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { KeyRegistry } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
+import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
-import { KeyRoutesOn } from '../../../src/keys/gate.js';
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines, sessionSetCookie } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, laneEvents, laneKeysConfig, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
+import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -39,55 +34,19 @@ const asChallenge = (w: WireChallenge): KeyChallenge => ({ id: w.id, nonce: w.no
 /** A proof that is well formed but names no challenge. */
 const FAKE_PROOF = { challengeId: 'x', signature: 'y' };
 
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-keys. */
-export function keyGateSuite(): void {
-  it('the gate asks the container it resolves from: a KeyRegistry and an audience in its configuration open it', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    const gate = new KeyRoutesOn();
-    expect(gate.isEnabled(route, ctrl)).to.eq(true);
-    const answer = async (container: IContainer): Promise<'open' | 'not_found'> => {
-      (gate as unknown as { Container: unknown }).Container = container;
-      bindConfigurationContainer(gate, container);
-      try {
-        await gate.execute(req, route, ctrl);
-        return 'open';
-      } catch (e) {
-        expect((e as object).constructor.name).to.eq('ResourceNotFound');
-        expect((e as { error?: unknown }).error).to.eq('not_found');
-        return 'not_found';
-      }
-    };
-    /** A container with a KeyRegistry and a configuration that holds `values` (config path → value) only. */
-    const withConfig = (values: Record<string, unknown>): IContainer => {
-      const c = new Container().child();
-      c.register({ StubKeyRegistry: () => ({}) }.StubKeyRegistry).as(KeyRegistry);
-      c.register({ StubConfiguration: () => ({ get: (path: string) => values[path] }) }.StubConfiguration).as(Configuration);
-      return c;
-    };
-    const CHALLENGE = 'authn.keys.challenge.audience';
-    const ASSERTION = 'authn.keys.assertion.audience';
-    expect(await answer(new Container()), 'no KeyRegistry').to.eq('not_found');
-    expect(await answer(withConfig({})), 'no audience').to.eq('not_found');
-    expect(await answer(withConfig({ [CHALLENGE]: '', [ASSERTION]: '' })), 'empty audiences').to.eq('not_found');
-    expect(await answer(withConfig({ [ASSERTION]: KEYS_AUDIENCE })), 'assertion.audience').to.eq('open');
-    expect(await answer(withConfig({ [CHALLENGE]: KEYS_AUDIENCE })), 'challenge.audience').to.eq('open');
-  });
-}
-
 let users = 0;
 
 /** The routes over authn-keys' DefaultKeyRegistry and KeyChallengeStrategy, authn-session and N1 (the behaviour harness's app). */
 export function keyRoutesSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
-  const open = async () => {
-    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: {} });
+  const open = async (over: Record<string, unknown> = {}) => {
+    await h?.dispose?.();
+    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: {} }, over);
     clearLog();
   };
 
-  beforeEach(open);
+  beforeEach(() => open());
 
   afterEach(async () => {
     await h?.dispose?.();
@@ -102,19 +61,19 @@ export function keyRoutesSuite(): void {
     return { ref: await h.seed!.user({ login, password }), login, password };
   };
 
-  const login = async (u: { login: string; password: string }, c = new LaneClient(h)) => {
+  const login = async (u: { login: string; password: string }, c = new Client()) => {
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
   };
 
-  const challenge = (c: LaneClient, payload: unknown) => c.send({ method: 'POST', path: '/auth/keys/challenge', body: payload });
-  const register = (c: LaneClient, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/keys', body: payload, headers });
-  const list = (c: LaneClient) => c.send({ method: 'GET', path: '/user/keys' });
-  const revoke = (c: LaneClient, kid: string) => c.send({ method: 'DELETE', path: `/user/keys/${encodeURIComponent(kid)}` });
-  const keyLogin = (c: LaneClient, payload: unknown) => c.send({ method: 'POST', path: '/auth/keys/login', body: payload });
+  const challenge = (c: Client, payload: unknown) => c.send({ method: 'POST', path: '/auth/keys/challenge', body: payload });
+  const register = (c: Client, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/keys', body: payload, headers });
+  const list = (c: Client) => c.send({ method: 'GET', path: '/user/keys' });
+  const revoke = (c: Client, kid: string) => c.send({ method: 'DELETE', path: `/user/keys/${encodeURIComponent(kid)}` });
+  const keyLogin = (c: Client, payload: unknown) => c.send({ method: 'POST', path: '/auth/keys/login', body: payload });
 
-  const wireChallenge = async (c: LaneClient, payload: unknown): Promise<WireChallenge> => {
+  const wireChallenge = async (c: Client, payload: unknown): Promise<WireChallenge> => {
     const res = await challenge(c, payload);
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return body<WireChallenge>(res);
@@ -122,16 +81,16 @@ export function keyRoutesSuite(): void {
 
   const sign = (w: WireChallenge, purpose: 'register' | 'login', kp: KitKeyPair) => h.keyProofs!.sign(asChallenge(w), purpose, kp);
 
-  const proofBody = async (c: LaneClient, kp: KitKeyPair, over: Record<string, unknown> = {}) => {
+  const proofBody = async (c: Client, kp: KitKeyPair, over: Record<string, unknown> = {}) => {
     const ch = await wireChallenge(c, { purpose: 'register' });
     return { jwk: kp.publicJwk, proof: { challengeId: ch.id, signature: await sign(ch, 'register', kp) }, ...over };
   };
 
   /** A register challenge on `c`, signed by `kp`, then the registration of `kp` with `over` in the body. */
-  const registerKey = async (c: LaneClient, kp: KitKeyPair, over: Record<string, unknown> = {}) => register(c, await proofBody(c, kp, over));
+  const registerKey = async (c: Client, kp: KitKeyPair, over: Record<string, unknown> = {}) => register(c, await proofBody(c, kp, over));
 
   /** A login challenge for `kid` and the key login with `kp`'s signature over it, on `c`. */
-  const loginWithKey = async (kid: string, kp: KitKeyPair, c = new LaneClient(h)) => {
+  const loginWithKey = async (kid: string, kp: KitKeyPair, c = new Client()) => {
     const ch = await wireChallenge(c, { purpose: 'login', kid });
     const res = await keyLogin(c, { keyId: kid, challengeId: ch.id, signature: await sign(ch, 'login', kp) });
     return { c, ch, res };
@@ -151,12 +110,12 @@ export function keyRoutesSuite(): void {
   const asKey = (owner: IdentityRef, kp: KitKeyPair, kid: string) => {
     const now = Math.floor(Date.now() / 1000);
     const jws = signCompactJws({ alg: kp.alg, kid, typ: 'spinajs-client+jwt' }, { iss: h.assertion!.issuerOf({ type: 'user', id: owner.id }), aud: KEYS_AUDIENCE, iat: now, exp: now + 120, jti: randomUUID() }, kp);
-    return new LaneClient(h, { authorization: `Bearer ${jws}` });
+    return new Client(null, { authorization: `Bearer ${jws}` });
   };
 
-  const probe = async (c: LaneClient) => body<{ principal: { id: string; type: string } | null }>(await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` })).principal;
+  const probe = async (c: Client) => body<{ principal: { id: string; type: string } | null }>(await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` })).principal;
 
-  const keyEvents = (type: 'key.register' | 'key.revoke') => laneEvents.filter((e) => e.type === type);
+  const keyEvents = (type: 'key.register' | 'key.revoke') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => h.keys!.list({ type: 'user', id: owner.id });
 
   function expectEntry(entry: unknown): asserts entry is Entry {
@@ -171,13 +130,9 @@ export function keyRoutesSuite(): void {
 
   /** The session cookie's attributes, without its value. */
   const cookieFlags = (res: HttpResponse) => {
-    const raw = res.setCookie.find((c) => c.startsWith(`${h.http!.sessionCookie}=`));
-    expect(raw, 'a session cookie').to.be.a('string');
-    return raw!
-      .split(';')
-      .slice(1)
-      .map((a) => a.trim().toLowerCase())
-      .sort();
+    const set = sessionSetCookie(res);
+    expect(set, 'a session cookie').to.not.eq(undefined);
+    return set!.attributes;
   };
 
   describe('registration', () => {
@@ -335,12 +290,12 @@ export function keyRoutesSuite(): void {
         expectBadRequest(await register(c, { jwk: 'jwk', proof: FAKE_PROOF }), 'invalid_key');
         expectFailureBody(await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF, reauthPassword: 42 }));
       });
-      expect(laneEvents.filter((e) => e.type === 'reauth')).to.deep.eq([]);
+      expect(h.recorded.filter((e) => e.type === 'reauth')).to.deep.eq([]);
     });
 
     it('a key login with an unknown or a mistyped field fails as a wrong signature does', async () => {
       for (const payload of [{ keyId: 'k', challengeId: 'x', signature: 'y', extra: 1 }, { keyId: ['k'], challengeId: 'x', signature: 'y' }]) {
-        expectFailureBody(await keyLogin(new LaneClient(h), payload));
+        expectFailureBody(await keyLogin(new Client(), payload));
       }
     });
   });
@@ -458,7 +413,7 @@ export function keyRoutesSuite(): void {
     it('a login challenge for an unknown kid looks the same as one for a known kid (A02)', async () => {
       const u = await user();
       const { kid } = await mintKey(u.ref);
-      const c = new LaneClient(h);
+      const c = new Client();
       const known = await challenge(c, { purpose: 'login', kid });
       const unknown = await challenge(c, { purpose: 'login', kid: 'no-such-kid' });
       for (const res of [known, unknown]) {
@@ -474,7 +429,7 @@ export function keyRoutesSuite(): void {
     });
 
     it('a malformed challenge request answers 400 invalid_purpose or invalid_kid', async () => {
-      const c = new LaneClient(h);
+      const c = new Client();
       for (const payload of [{}, { purpose: 'other' }, { purpose: 42 }, ['login']]) expectBadRequest(await challenge(c, payload), 'invalid_purpose');
       for (const kid of [undefined, '', 'k'.repeat(65), 'bad kid', 42]) expectBadRequest(await challenge(c, { purpose: 'login', kid }), 'invalid_kid');
     });
@@ -482,7 +437,7 @@ export function keyRoutesSuite(): void {
     it('throttled login challenges answer 429 with Retry-After, alike for a known and an unknown kid', async () => {
       const u = await user();
       const { kid } = await mintKey(u.ref);
-      const c = new LaneClient(h);
+      const c = new Client();
       let last: HttpResponse | undefined;
       for (let i = 0; i < 40 && last?.status !== 429; i++) last = await challenge(c, { purpose: 'login', kid: i % 2 === 0 ? kid : 'no-such-kid' });
       expect(last!.status).to.eq(429);
@@ -499,7 +454,7 @@ export function keyRoutesSuite(): void {
 
     it('a register challenge needs a full session: anonymous and pending callers 401', async () => {
       const u = await user();
-      expectRefused(await challenge(new LaneClient(h), { purpose: 'register' }), 401, 'unauthenticated');
+      expectRefused(await challenge(new Client(), { purpose: 'register' }), 401, 'unauthenticated');
       await h.mfa!.enrol(u.ref);
       const pending = await login(u);
       expect(pending.cookie, 'a pending session').to.be.a('string');
@@ -511,7 +466,7 @@ export function keyRoutesSuite(): void {
     it('POST /auth/keys/login issues a session as password login does: the same cookie flags, no-store, the login answer', async () => {
       const u = await user();
       const { kp, kid } = await mintKey(u.ref);
-      const byPassword = await new LaneClient(h).send(ROUTES.login!(u.login, u.password));
+      const byPassword = await new Client().send(ROUTES.login!(u.login, u.password));
       const { c, res } = await loginWithKey(kid, kp);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
@@ -531,7 +486,7 @@ export function keyRoutesSuite(): void {
       const { res } = await loginWithKey(kid, kp, c);
       expect(res.status).to.eq(200);
       expect(c.cookie).to.be.a('string').and.to.not.eq(held);
-      const old = new LaneClient(h);
+      const old = new Client();
       old.cookie = held;
       expect((await old.send(ROUTES.whoami!())).status, 'the held session is gone').to.eq(401);
       expect((await c.send(ROUTES.whoami!())).status).to.eq(200);
@@ -542,9 +497,9 @@ export function keyRoutesSuite(): void {
       const bob = await user();
       const { kp, kid } = await mintKey(u.ref);
       const bobs = await mintKey(bob.ref);
-      const wrong = await new LaneClient(h).send(ROUTES.login!(u.login, 'Not-The-Pass-1'));
+      const wrong = await new Client().send(ROUTES.login!(u.login, 'Not-The-Pass-1'));
       expectFailureBody(wrong);
-      const c = new LaneClient(h);
+      const c = new Client();
       const fresh = () => wireChallenge(c, { purpose: 'login', kid });
       const failures: HttpResponse[] = [];
       const ch1 = await fresh();
@@ -552,13 +507,13 @@ export function keyRoutesSuite(): void {
       failures.push(await keyLogin(c, { keyId: kid, challengeId: ch1.id, signature: await sign(ch1, 'register', kp) }));
       const ch2 = await fresh();
       expect((await keyLogin(c, { keyId: kid, challengeId: ch2.id, signature: await sign(ch2, 'login', kp) })).status).to.eq(200);
-      failures.push(await keyLogin(new LaneClient(h), { keyId: kid, challengeId: ch2.id, signature: await sign(ch2, 'login', kp) }));
+      failures.push(await keyLogin(new Client(), { keyId: kid, challengeId: ch2.id, signature: await sign(ch2, 'login', kp) }));
       const unknown = await wireChallenge(c, { purpose: 'login', kid: 'no-such-kid' });
-      failures.push(await keyLogin(new LaneClient(h), { keyId: 'no-such-kid', challengeId: unknown.id, signature: await sign(unknown, 'login', kp) }));
+      failures.push(await keyLogin(new Client(), { keyId: 'no-such-kid', challengeId: unknown.id, signature: await sign(unknown, 'login', kp) }));
       const forBob = await wireChallenge(c, { purpose: 'login', kid: bobs.kid });
-      failures.push(await keyLogin(new LaneClient(h), { keyId: kid, challengeId: forBob.id, signature: await sign(forBob, 'login', kp) }));
+      failures.push(await keyLogin(new Client(), { keyId: kid, challengeId: forBob.id, signature: await sign(forBob, 'login', kp) }));
       for (const payload of [{}, { keyId: kid }, { keyId: 'k'.repeat(65), challengeId: 'x', signature: 'y' }, { keyId: kid, challengeId: 'x'.repeat(601), signature: 'y' }, { keyId: kid, challengeId: 'x', signature: 'A'.repeat(129) }, { keyId: kid, challengeId: 42, signature: 'y' }]) {
-        failures.push(await keyLogin(new LaneClient(h), payload));
+        failures.push(await keyLogin(new Client(), payload));
       }
       for (const res of failures) {
         expectFailureBody(res);
@@ -572,7 +527,7 @@ export function keyRoutesSuite(): void {
       const c = await login(u);
       const held = c.cookie!;
       expectFailureBody(await keyLogin(c, { keyId: 'no-such-kid', challengeId: 'x', signature: 'y' }));
-      const old = new LaneClient(h);
+      const old = new Client();
       old.cookie = held;
       expect((await old.send(ROUTES.whoami!())).status).to.eq(401);
     });
@@ -582,7 +537,7 @@ export function keyRoutesSuite(): void {
       const { kid } = await mintKey(u.ref);
       const throttled = async (keyId: string) => {
         let res: HttpResponse | undefined;
-        for (let i = 0; i < 12 && res?.headers['retry-after'] === undefined; i++) res = await keyLogin(new LaneClient(h), { keyId, challengeId: 'x', signature: 'y' });
+        for (let i = 0; i < 12 && res?.headers['retry-after'] === undefined; i++) res = await keyLogin(new Client(), { keyId, challengeId: 'x', signature: 'y' });
         return res!;
       };
       const known = await throttled(kid);
@@ -604,8 +559,7 @@ export function keyRoutesSuite(): void {
     });
 
     it('under an MFA policy that asks key logins for TOTP: 200 MfaRequired with a pending session, which the TOTP code completes', async () => {
-      await h.dispose?.();
-      h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: { authn: { mfa: { policy: { service: KEY_LOGIN_MFA_POLICY } } } } as unknown as ConfigOverrides });
+      await open({ 'authn.mfa.policy.service': KEY_LOGIN_MFA_POLICY });
       const u = await user();
       await h.mfa!.enrol(u.ref);
       const { kp, kid } = await mintKey(u.ref);
@@ -623,32 +577,32 @@ export function keyRoutesSuite(): void {
   });
 
   describe('without an audience in authn.keys', () => {
-    const all = async (c: LaneClient, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' }), await challenge(c, { purpose: 'login', kid }), await keyLogin(c, { keyId: kid, ...FAKE_PROOF })];
+    const all = async (c: Client, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' }), await challenge(c, { purpose: 'login', kid }), await keyLogin(c, { keyId: kid, ...FAKE_PROOF })];
+
+    // An app that lists a key strategy without the audience it checks does not start.
+    const strategiesWithout = (...names: string[]) => N8B_STRATEGIES.filter((s) => !names.includes(s.name));
 
     it('the key routes are off: every route answers as no route, to a session and to anyone', async () => {
-      const u = await user();
-      const { kid } = await mintKey(u.ref);
-      laneKeysConfig({ 'assertion.audience': null });
-      const session = await login(u);
-      for (const c of [session, new LaneClient(h)]) for (const res of await all(c, kid)) expectNoRoute(res);
-      expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
+      await open({ 'authn.keys.assertion.audience': null, 'authn.strategies': strategiesWithout('keys-challenge', 'keys-jws') });
+      const session = await login(await user());
+      for (const c of [session, new Client()]) for (const res of await all(c, 'some-kid')) expectNoRoute(res);
     });
 
     it('authn.keys.challenge.audience alone turns them on', async () => {
+      await open({ 'authn.keys.assertion.audience': null, 'authn.keys.challenge.audience': KEYS_AUDIENCE, 'authn.strategies': strategiesWithout('keys-jws') });
       const u = await user();
-      laneKeysConfig({ 'assertion.audience': null, 'challenge.audience': KEYS_AUDIENCE });
       const res = await list(await login(u));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
     });
   });
 
   describe('callers that may not manage keys', () => {
-    const manage = async (c: LaneClient, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' })];
+    const manage = async (c: Client, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' })];
 
     it('anonymous callers and pending sessions answer 401 on every key management route (A09)', async () => {
       const u = await user();
       const { kid } = await mintKey(u.ref);
-      for (const res of await manage(new LaneClient(h), kid)) expectRefused(res, 401, 'unauthenticated');
+      for (const res of await manage(new Client(), kid)) expectRefused(res, 401, 'unauthenticated');
       await h.mfa!.enrol(u.ref);
       const pending = await login(u);
       for (const res of await manage(pending, kid)) expectRefused(res, 401, 'unauthenticated');
@@ -659,8 +613,8 @@ export function keyRoutesSuite(): void {
       const u = await user();
       const { kid } = await mintKey(u.ref);
       const t = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, ctx());
-      if (!t.ok) throw new Error(t.code);
-      for (const res of await manage(new LaneClient(h, { authorization: `Bearer ${t.plaintext}` }), kid)) expectRefused(res, 403, 'session_required');
+      if (!t.ok) throw new Error(t.reason);
+      for (const res of await manage(new Client(null, { authorization: `Bearer ${t.plaintext}` }), kid)) expectRefused(res, 403, 'session_required');
       expect((await stored(u.ref))[0].revokedAt).to.eq(undefined);
     });
 
@@ -706,7 +660,7 @@ export function keyRoutesSuite(): void {
       expect(res.status).to.eq(200);
       // Ed25519 signatures are deterministic: this is the signature the login sent.
       const loginSignature = await sign(ch, 'login', kp);
-      const seen = { logs: logLines().join('\n'), laneEvents: JSON.stringify(laneEvents), events: JSON.stringify(h.events!.all()) };
+      const seen = { logs: logLines().join('\n'), recorded: JSON.stringify(h.recorded), events: JSON.stringify(h.events!.all()) };
       const secrets = { registerNonce: reg.nonce, registerId: reg.id, registerSignature: regSignature, loginNonce: ch.nonce, loginId: ch.id, loginSignature, password: u.password };
       for (const [where, text] of Object.entries(seen)) for (const [name, value] of Object.entries(secrets)) expect(text, `${name} in ${where}`).to.not.include(value);
     });

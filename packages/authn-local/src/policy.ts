@@ -8,8 +8,6 @@ import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { PasswordPolicy, PasswordPolicyContext, PasswordViolation } from '@spinajs/authn/contracts';
 
-import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
-
 /** Bounds every password must stay within, whatever the policy says (A04). */
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -39,18 +37,6 @@ export interface GeneratorConfig {
   readonly length: number;
   /** Concatenated into one pool; duplicates count once. */
   readonly characters: readonly string[];
-}
-
-export interface LocalPasswordPolicyOptions {
-  readonly minLength?: number;
-  readonly maxLength?: number;
-  /** A JSON schema the password string must match; null: none. */
-  readonly rule?: object | null;
-  readonly description?: string;
-  readonly blocklist?: PasswordBlocklist | null;
-  /** Refuse passwords too close to the login, email or name; default true. */
-  readonly similarity?: boolean;
-  readonly generator?: GeneratorConfig;
 }
 
 interface PolicySettings {
@@ -159,12 +145,7 @@ export class LocalPasswordPolicy extends SyncService {
   private _blocklistType?: Class<PasswordBlocklist> | null;
   private _blocklist?: Promise<PasswordBlocklist>;
 
-  /** With `options` the configuration is not read at all, so a test can build one without a container. */
-  constructor(protected readonly Options?: LocalPasswordPolicyOptions) {
-    super();
-  }
-
-  /** Validates the bounds, the rule and the blocklist name, so a bad config fails at boot when resolved by DI. */
+  /** Compiles the rule and finds the blocklist, so a bad config fails at boot when resolved by DI. */
   public resolve(): void {
     void this.settings;
     void this.blocklistType;
@@ -177,7 +158,7 @@ export class LocalPasswordPolicy extends SyncService {
     }
 
     const violations = this.checkSync(password);
-    if (ctx && this.similarity() && isSimilarToIdentifier(password, ctx)) {
+    if (ctx && this.Similarity && isSimilarToIdentifier(password, ctx)) {
       violations.push('similar_to_identifier');
     }
     const blocklist = await this.blocklist();
@@ -205,7 +186,7 @@ export class LocalPasswordPolicy extends SyncService {
    */
   public generate(): string {
     const { minLength, maxLength } = this.settings;
-    const { length, characters } = this.Options ? { ...AUTHN_LOCAL_DEFAULTS.generator, ...this.Options.generator } : this.Generator;
+    const { length, characters } = this.Generator;
     const pool = [...new Set([...characters.join('')])];
 
     if (length < minLength || length > maxLength) {
@@ -242,14 +223,7 @@ export class LocalPasswordPolicy extends SyncService {
     return violations;
   }
 
-  protected similarity(): boolean {
-    return this.Options ? (this.Options.similarity ?? AUTHN_LOCAL_DEFAULTS.policy.similarity) : this.Similarity;
-  }
-
   protected async blocklist(): Promise<PasswordBlocklist | null> {
-    if (this.Options) {
-      return this.Options.blocklist ?? null;
-    }
     const type = this.blocklistType;
     return type
       ? (this._blocklist ??= this.createBlocklist(type).catch((err) => {
@@ -264,9 +238,6 @@ export class LocalPasswordPolicy extends SyncService {
   }
 
   protected get blocklistType(): Class<PasswordBlocklist> | null {
-    if (this.Options) {
-      return null;
-    }
     if (this._blocklistType === undefined) {
       const name = this.BlocklistName;
       if (name === null || name === undefined || name === '') {
@@ -283,31 +254,25 @@ export class LocalPasswordPolicy extends SyncService {
   }
 
   protected get settings(): PolicySettings {
-    return (this._settings ??= this.buildSettings(
-      this.Options ?? { minLength: this.MinLength, maxLength: this.MaxLength, rule: this.Rule, description: this.Description },
-    ));
+    return (this._settings ??= this.buildSettings());
   }
 
-  private buildSettings(options: LocalPasswordPolicyOptions): PolicySettings {
-    const minLength = options.minLength ?? AUTHN_LOCAL_DEFAULTS.policy.minLength;
-    const maxLength = options.maxLength ?? AUTHN_LOCAL_DEFAULTS.policy.maxLength;
-
-    const schema = options.rule ?? null;
+  private buildSettings(): PolicySettings {
     let rule: ValidateFunction | null = null;
-    if (schema !== null) {
+    if (this.Rule !== null) {
       try {
-        rule = new Ajv().compile(schema);
+        rule = new Ajv().compile(this.Rule);
       } catch (err) {
         throw new InvalidOption(`authn.local.policy.rule does not compile: ${(err as Error).message}`);
       }
     }
 
-    const pattern = (schema as { pattern?: unknown } | null)?.pattern;
-    const description = options.description;
+    const pattern = (this.Rule as { pattern?: unknown } | null)?.pattern;
+    const description = this.Description;
 
     return {
-      minLength,
-      maxLength,
+      minLength: this.MinLength,
+      maxLength: this.MaxLength,
       rule,
       ...(typeof pattern === 'string' ? { pattern } : {}),
       ...(typeof description === 'string' && description.trim() !== '' ? { description } : {}),

@@ -1,10 +1,9 @@
-import { Autoinject, Container, Injectable } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
+import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal } from '@spinajs/authn/contracts';
 import { appEnvOf, assertSessionCookieSecret, peekingSessions, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -18,9 +17,9 @@ import { clientContext } from '../v3/context.js';
 /**
  * The browser session cookie as a socket principal: AuthnMiddleware's restore and SessionPrincipalResolver for a handshake.
  * Order 40, before AuthnCredentialSource ( 50 ): an active session wins over bearer credentials, as in http. A pending
- * session, or an unknown, ended or forged cookie, gives null, so a bearer token is still tried ( SR-07 ); an active
+ * session, or an unknown, ended or forged cookie, gives null, so a bearer token is still tried; an active
  * session that gives no principal refuses the handshake, as http tries no bearer credentials beside it. http-socket
- * refuses a cross-site handshake before any source runs ( SR-12 ). Revalidation reads the session again and slides
+ * refuses a cross-site handshake before any source runs. Revalidation reads the session again and slides
  * it only for client activity, so logout, revocation, an id rotation or the idle timeout of an idle socket closes it.
  */
 @Injectable(SocketPrincipalSource)
@@ -28,16 +27,13 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   public readonly name = 'session';
   public readonly order = 40;
 
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Autoinject(SessionIssuer, { optional: true })
   protected Sessions: SessionIssuer | undefined;
 
   @Autoinject(SessionPrincipalResolver)
   protected Resolver!: SessionPrincipalResolver;
 
-  // appEnvOf reads the Configuration's Env for the SR-16 "no env named" rule, which @Config cannot give
+  // appEnvOf reads the Configuration's Env, where an app that names no environment counts as production; @Config cannot give that
   @Autoinject(Configuration)
   protected Configuration!: Configuration;
 
@@ -61,12 +57,11 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
       return null;
     }
 
-    const restored = await this.Sessions.restore(rawId);
-    if (!restored) {
+    const session = await this.Sessions.restore(rawId);
+    if (!session) {
       warnNoLiveSession(this.Log, rawId, handshake.address);
       return null;
     }
-    const session = resolveSession(this.Container, restored);
 
     const principal = await this.Resolver.principalOfSession(session, this.context(handshake));
     if (principal === null && session.handle.state === 'active') {

@@ -69,18 +69,18 @@ describe('WebAuthnPasskeyService action hooks', function () {
   it('the registration hook sees the verified credential id and runs before and after once', async () => {
     const r = await register();
     assert.ok(r.ok);
-    const calls = hook.calls('authn.passkey.register');
+    const calls = hook.callsOf('authn.passkey.register');
     assert.deepStrictEqual(
       calls.map((c) => c.phase),
       ['before', 'after'],
     );
-    assert.strictEqual(calls[0].input.credentialId, key.credentialId);
+    assert.strictEqual((calls[0].input as { credentialId: string }).credentialId, key.credentialId);
   });
 
   it('an invalid registration reaches no hook', async () => {
     const { challengeId } = await service.registrationOptions(ALICE, ctx());
     assert.deepStrictEqual(await service.register(ALICE, { challengeId, response: {} }, ctx()), { ok: false, code: 'invalid_response' });
-    assert.deepStrictEqual(hook.calls(), []);
+    assert.deepStrictEqual(hook.calls, []);
   });
 
   it('a hook writing the identity in place does not move the removal to another identity', async () => {

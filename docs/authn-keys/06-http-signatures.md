@@ -31,9 +31,9 @@ The server side:
    5. a covered `content-digest` matches the body (`digestMatches()`), or the empty body when the request has none;
    6. the window holds: `created <= now + skewSeconds`, `created < expires`, `expires - created <= maxAgeSeconds`, `now < expires`. `now` is `ctx.now`, or `ctx.acceptedAt` when a socket [checks its principal again](../http-socket/09-revalidation.md#credentials-that-work-once).
 5. `signatureBase()` builds the RFC 9421 §2.5 base: one line `"<name>": <value>` per covered component, then `"@signature-params": <the Signature-Input member value as sent>`. A component it cannot hold (an unknown `@` name, a header that is absent, a value with CR or LF) returns `invalid_credentials`.
-6. `usableKey(registry, keyid, ctx)` reads the key. No usable key: one dummy verification (`unknownKeyWork`), then `invalid_credentials`, `revoked` or `expired`.
-7. The `alg` parameter, when sent, must name the key's algorithm. `verifySignature()` checks the signature with the key's own algorithm. Failure returns `invalid_credentials`.
-8. `NonceStore.claim(nonceKey('sig', kid, nonce), expires + skewSeconds, ctx.now)` accepts the nonce once. A replay returns `invalid_credentials`. With `ctx.acceptedAt` set the nonce was claimed at the handshake, and this step is skipped.
+6. `usableKey(keyid, ctx)` reads the key. No usable key: one dummy verification (`unknownKeyWork`), then `invalid_credentials`, `revoked` or `expired`.
+7. The `alg` parameter, when sent, must name the key's algorithm. `KeySignatures.verify()` checks the signature with the key's own algorithm. Failure returns `invalid_credentials`.
+8. `claimOnce('sig', key, nonce, expires + skewSeconds, ctx)` accepts the nonce once. A replay returns `invalid_credentials`. With `ctx.acceptedAt` set the nonce was claimed at the handshake, and this step is skipped.
 9. The protected `success()` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it, and returns the key owner as the identity, method `http-signature`, and the key's `scope` as the ceiling. A failed stamp is logged and never fails the login.
 
 Derived component values:
@@ -63,7 +63,7 @@ sequenceDiagram
   H->>H: signatureBase()
   H->>R: byId(keyid) via usableKey
   R-->>H: usable key or null
-  H->>H: verifySignature(key, base, signature)
+  H->>H: verify the signature with the key's algorithm
   H->>N: claim('sig:<hash>', expires + skew, now)
   N-->>H: true (first use) or false (replay)
   H->>R: touch(kid, now)
@@ -95,7 +95,7 @@ authn: {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Signature strategy | `AuthenticationStrategy`, picked by `service: 'HttpSignatureStrategy'` | `HttpSignatureStrategy` (`name: 'keys-httpsig'`, `kinds: ['http-signature']`, `interactive: false`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry` and `NonceStore`, or takes them from `HttpSignatureStrategyDeps` | none | Subclass it and override `check()` to add rules; see [Custom key strategies](09-custom-key-strategies.md) |
+| Signature strategy | `AuthenticationStrategy`, picked by `service: 'HttpSignatureStrategy'` | `HttpSignatureStrategy` (`name: 'keys-httpsig'`, `kinds: ['http-signature']`, `interactive: false`); extends `KeyStrategy`, `@Autoinject`s `KeyRegistry` and `NonceStore` | none | Subclass it and override `check()` to add rules; see [Custom key strategies](09-custom-key-strategies.md) |
 | Nonce store | `NonceStore` | `DbNonceStore` (`@spinajs/authn-orm`) | `MemoryNonceStore` | See [Replay protection](07-replay-protection.md) |
 
 The parsers are exported for clients and custom strategies: `parseSignatureInput`, `parseByteSequenceDictionary`, `signatureBase`, `digestMatches`, `lowerCaseHeaders`.
@@ -167,6 +167,6 @@ For a P-256 key, sign with `sign('sha256', data, { key: privateKey, dsaEncoding:
 ## Related
 
 - [Replay protection](07-replay-protection.md): how nonces are stored.
-- [JWS and key material](08-jws-and-key-material.md): the key checks and `verifySignature()`.
+- [JWS and key material](08-jws-and-key-material.md): the key checks and `KeySignatures`.
 - [`@spinajs/authn-http`](../authn-http/README.md): `HttpSignatureExtractor` and `authn.http.publicOrigin`.
 - [Throttling](../authn/05-throttling.md): per-request strategies count only failures.

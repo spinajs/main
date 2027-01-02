@@ -62,15 +62,17 @@ const united = (trail: readonly string[], call: readonly string[]): readonly str
 // A path never enters these; any other object, a class instance included, is entered so masking cannot fail open.
 const isLeafObject = (v: object): boolean => v instanceof Date || v instanceof ArrayBuffer || ArrayBuffer.isView(v);
 
+const matches = (segment: string, key: string): boolean => segment === '*' || segment === key;
+
 // Copies along the path only, as plain objects.
 function rewrite(node: unknown, path: readonly string[], leaf: Leaf): unknown {
   const [head, ...rest] = path;
   const visit = (value: unknown): unknown => (rest.length === 0 ? leaf(value) : rewrite(value, rest, leaf));
-  if (Array.isArray(node)) return node.map((value: unknown, i) => (head === '*' || head === String(i) ? visit(value) : value)).filter((value) => value !== OMIT);
+  if (Array.isArray(node)) return node.map((value: unknown, i) => (matches(head, String(i)) ? visit(value) : value)).filter((value) => value !== OMIT);
   if (node === null || typeof node !== 'object' || isLeafObject(node)) return node;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
-    const next = head === '*' || head === key ? visit(value) : value;
+    const next = matches(head, key) ? visit(value) : value;
     if (next !== OMIT && key !== '__proto__') out[key] = next;
   }
   return out;
@@ -94,6 +96,12 @@ function apply(event: MutableEvent, path: string, leaf: Leaf): void {
   }
   const data = rewrite(event.data, path.split('.').slice(1), leaf);
   if (isPlainObject(data)) event.data = data;
+}
+
+/** True when the mask path can change `field` (`data.identity`) or a value inside it, so a copy of the field kept elsewhere would show what the path hides. */
+export function maskReaches(path: string, field: string): boolean {
+  const segments = path.split('.');
+  return field.split('.').every((key, i) => i >= segments.length || matches(segments[i], key));
 }
 
 /** Throws for a path that could remove or retype a field every store relies on. */

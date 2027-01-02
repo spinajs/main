@@ -3,11 +3,14 @@ import { DI } from '@spinajs/di';
 import { MfaEnrolmentMarks } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString } from '@spinajs/util';
 
+import { read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { MFA_STEPS, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { MFA_STEPS, n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { MfaClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 
 const STEP = 'email-code';
 /** Past the wait between two code requests for one login. */
@@ -17,11 +20,10 @@ let users = 0;
 
 /** The mailed code as the login and as the second factor, over the real EmailCodeStrategy, EmailCodeMfaStep and TotpMfaStep. */
 export function ownFactorSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config });
-    await laneMfaConfig({ steps: [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
+    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
   };
 
   afterEach(async () => {
@@ -37,27 +39,27 @@ export function ownFactorSuite(): void {
     return { ...u, ref };
   };
 
-  const post = (c: LaneClient, path: string, body: Record<string, unknown>) => c.send({ method: 'POST', path, body });
-  const gated = (c: LaneClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
+  const post = (c: MfaClient, path: string, body: Record<string, unknown>) => c.send({ method: 'POST', path, body });
+  const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
   const mails = (id: IdentityRef) => h.outbox!.sent(id, 'code');
 
   /** The code a login request mails; anybody may ask for one, also while a session is open. */
   const requested = async (u: { login: string; ref: IdentityRef }): Promise<string> => {
     const before = await mails(u.ref);
-    expect((await post(new LaneClient(h), '/auth/code/request', { login: u.login })).status).to.eq(202);
+    expect((await post(new MfaClient(), '/auth/code/request', { login: u.login })).status).to.eq(202);
     expect(await mails(u.ref)).to.eq(before + 1);
     return (await h.outbox!.secretFor(u.ref, 'code'))!;
   };
 
-  const codeLogin = async (u: { login: string; ref: IdentityRef }): Promise<{ c: LaneClient; res: HttpResponse }> => {
-    const c = new LaneClient(h);
+  const codeLogin = async (u: { login: string; ref: IdentityRef }): Promise<{ c: MfaClient; res: HttpResponse }> => {
+    const c = new MfaClient();
     const res = await post(c, '/auth/code/login', { login: u.login, code: await requested(u) });
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return { c, res };
   };
 
   /** The mailed code of the challenge route. */
-  const challenged = async (c: LaneClient, id: IdentityRef): Promise<string> => {
+  const challenged = async (c: MfaClient, id: IdentityRef): Promise<string> => {
     const before = await mails(id);
     expect((await post(c, '/auth/mfa/challenge', { step: STEP })).status).to.eq(202);
     expect(await mails(id), 'the challenge mails a code').to.eq(before + 1);
@@ -107,7 +109,7 @@ export function ownFactorSuite(): void {
 
     it('of a password login steps up with a mailed code', async () => {
       const u = await user();
-      const c = new LaneClient(h);
+      const c = new MfaClient();
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
       await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
       expect((await post(c, '/auth/mfa/step-up', { step: STEP, code: await challenged(c, u.ref) })).status).to.eq(200);
@@ -116,14 +118,14 @@ export function ownFactorSuite(): void {
 
     it('enrolled in another step since the TOTP enrolment began confirms it after a recent second factor', async () => {
       const u = await user();
-      const c = new LaneClient(h);
+      const c = new MfaClient();
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
-      const { provisioning } = (await c.begin()).body as { provisioning: string };
+      const provisioning = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
       const stepUp = async () => expect((await c.stepUp(await challenged(c, u.ref), STEP)).status).to.eq(200);
       const refused = async () => {
         for (const code of [totpFromProvisioning(provisioning, new Date()), '000000']) expectRefused(await c.confirm(code), 403, 'fresh_mfa_required');
-        expect(laneEvents.filter((e) => e.type === 'mfa.enrol'), 'no code was checked').to.deep.eq([]);
+        expect(h.recorded.filter((e) => e.type === 'mfa.enrol'), 'no code was checked').to.deep.eq([]);
       };
 
       await refused();
@@ -133,7 +135,7 @@ export function ownFactorSuite(): void {
         await stepUp();
         const confirmed = await c.confirm(totpFromProvisioning(provisioning, new Date()));
         expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
-        expect((confirmed.body as { recoveryCodes: string[] }).recoveryCodes).to.have.length(10);
+        expect(confirmed.body).to.have.property('recoveryCodes').that.has.length(10);
       });
     });
   });
@@ -162,7 +164,7 @@ export function ownFactorSuite(): void {
 
     it('of a password login completes with a mailed code', async () => {
       const u = await user(STEP);
-      const c = new LaneClient(h);
+      const c = new MfaClient();
       expect((await c.send(ROUTES.login!(u.login, u.password))).body).to.deep.eq({ MfaRequired: [STEP], MfaEnrol: [] });
       expect((await post(c, '/auth/mfa/verify', { code: await challenged(c, u.ref) })).status).to.eq(200);
       expect((await gated(c)).status).to.eq(200);

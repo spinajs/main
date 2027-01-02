@@ -1,18 +1,17 @@
-import { randomBytes } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration, mergeConfig } from '@spinajs/configuration';
+import { createTestApp } from '@spinajs/testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
+import type { BootPort, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
 
-import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '../../src/index.js';
+import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionPrincipals } from '../../src/index.js';
 import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
-import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
 import { useTestLog } from '../audit/test-log.js';
 
 /** Config keys the harness applies; any other key makes the factory throw UnsupportedConfig. */
-export const CORE_SUPPORTED: readonly string[] = ['env', 'authn.throttle', 'authn.linking', 'authn.session', 'authn.mfa.policy.force', 'authn.mfa.policy.methods', 'authn.freshAuth', 'authn.impersonation', 'authn.login'];
+export const CORE_SUPPORTED: readonly string[] = ['env', 'http.throttle.ipv6Prefix', 'authn.throttle', 'authn.linking', 'authn.session', 'authn.mfa.policy.force', 'authn.mfa.policy.methods', 'authn.freshAuth', 'authn.impersonation', 'authn.login'];
 
 /** The service name of the kit MFA step, listed in authn.mfa.steps. */
 export const KIT_MFA_STEP = 'KitMfaStep';
@@ -40,16 +39,10 @@ export interface CoreOptions {
   readonly omit?: readonly Neighbour[];
   /** Extra registrations before the service resolves. */
   readonly register?: (child: IContainer) => void;
-  /** The kit MFA step declares that it stores secrets (D3). */
-  readonly secretStoringStep?: boolean;
   /** Names no env, as an app started without --env, APP_ENV or NODE_ENV (else `config.env`, else test). */
   readonly unsetEnv?: boolean;
-  /** The kit session issuer stands for one over MemorySessionStore. */
-  readonly memorySessionStore?: boolean;
   /** ActionHooks of the child's own Hooks runner, in registration order; it reads them once, when the service resolves. */
   readonly hooks?: readonly ActionHook[];
-  /** false: no FakeImpersonationStartHook asks the kit guard at impersonation start (registered unless the guard is omitted). */
-  readonly startHook?: boolean;
 }
 
 export interface CoreParts {
@@ -79,8 +72,8 @@ function leafKeys(o: unknown, prefix = ''): string[] {
   return Object.entries(o).flatMap(([k, v]) => leafKeys(v, prefix ? `${prefix}.${k}` : k));
 }
 
-function checkConfig(config: ConfigOverrides, supported: readonly string[] = CORE_SUPPORTED): void {
-  const unsupported = leafKeys(config).filter((k) => k !== '' && !supported.some((s) => k === s || k.startsWith(`${s}.`)));
+function checkConfig(config: ConfigOverrides): void {
+  const unsupported = leafKeys(config).filter((k) => k !== '' && !CORE_SUPPORTED.some((s) => k === s || k.startsWith(`${s}.`)));
   if (unsupported.length > 0) throw new UnsupportedConfig(unsupported);
 }
 
@@ -88,14 +81,6 @@ const sessionOptions = (c: ConfigOverrides): MemorySessionOptions => {
   const s = c.authn?.session;
   return { idleMinutes: s?.expiration?.ttl, absoluteMinutes: s?.expiration?.maxLifetime, pendingTtlSeconds: s?.pendingTtlSeconds };
 };
-
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [k, v] of Object.entries(over)) out[k] = isObject(v) && isObject(out[k]) ? deepMerge(out[k] as Record<string, unknown>, v) : v;
-  return out;
-}
 
 /**
  * A Configuration class per container, so each boot reads its own values. `env` is the app env it resolves
@@ -207,44 +192,35 @@ function kitStrategies(identities: FakeIdentityStore, passwords: MemoryPasswordC
  * MemoryAuthnThrottle, resolved in a fresh child container with its own Configuration (all of them are per container,
  * D11), over kit fakes for the neighbours N1 does not own. The kit MFA step (`fake`) is listed in `authn.mfa.steps`.
  * The throttle is built from the child's Configuration and registered there under the name `MemoryAuthnThrottle`, so
- * each case gets its own rows and parameters.
+ * each case gets its own rows and parameters. The app env is `config.env`, else `test`.
  */
 export async function buildCore(config: ConfigOverrides = {}, opts: CoreOptions = {}): Promise<CoreParts> {
   checkConfig(config);
-  const parts = await prepareCore(config, opts);
-  try {
-    return { ...parts, service: await parts.child.resolve(AuthnService) };
-  } catch (e) {
-    await parts.dispose();
-    throw e;
-  }
-}
-
-/** buildCore up to, but not including, resolving the service. The app env is `config.env`, else `test`. */
-async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<Omit<CoreParts, 'service'>> {
   const jit = config.authn?.linking?.jit ?? false;
   const identities = new FakeIdentityStore({ jit });
   const passwords = new MemoryPasswordCredentialStore();
-  const sessions = new MemorySessionIssuer({ ...sessionOptions(config), memoryBacked: opts.memorySessionStore });
+  const sessions = new MemorySessionIssuer(sessionOptions(config));
   const events = new RecordingEventListener();
   const second = new RecordingEventListener();
   const principals = new RecordingPrincipalFactory();
   const links = new MemoryLinkStore();
   const step = new FakeMfaStep();
-  if (opts.secretStoringStep) Object.defineProperty(step, 'storesSecrets', { value: true });
   const guard = new FakeImpersonationGuard();
   const tokens = new Map<string, IdentityRef>();
   const externalSubjects = new Map<string, ExternalSubject>();
   const strategies = opts.strategies ?? kitStrategies(identities, passwords, tokens, externalSubjects);
 
-  const authn = deepMerge({ mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } }, { ...(config.authn ?? {}), strategies: strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service })) });
-  const values = deepMerge({ authn }, opts.raw ?? {});
+  const listed = strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service }));
+  const values: Record<string, unknown> = { authn: { mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } } };
+  for (const over of [{ authn: { ...config.authn, strategies: listed }, ...(config.http ? { http: config.http } : {}) }, opts.raw]) mergeConfig(values, over, 'replace');
 
-  const child = DI.RootContainer.child();
+  const app = await createTestApp({
+    scope: 'child',
+    bootstrap: false,
+    ...(opts.unsetEnv ? { configuration: configurationOf(values, undefined, true) } : { config: values, env: config.env }),
+  });
+  const { container: child, config: configuration } = app;
   try {
-    useAuthnSchema(child);
-    child.register(configurationOf(values, opts.unsetEnv ? undefined : (config.env ?? 'test'), true)).as(Configuration);
-    const configuration = await child.resolve(Configuration);
     const throttle = (opts.throttle ?? ((_c, k) => pinConfiguration(new MemoryAuthnThrottle(), k)))(configuration, child);
     bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
     const omit = new Set(opts.omit ?? []);
@@ -263,67 +239,24 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
     bind(child, AuthnEventListener, 'KitEvents2', second);
     // A runner per case: the root's would read the hooks of the root only.
     child.register(DefaultHooks).as(Hooks);
-    if (opts.startHook !== false && !omit.has('ImpersonationGuard')) bind(child, ActionHook, 'KitImpersonationStartHook', new FakeImpersonationStartHook(() => guard));
     (opts.hooks ?? []).forEach((h, i) => bind(child, ActionHook, `KitActionHook${i}`, h));
     opts.register?.(child);
-    return { child, configuration, identities, passwords, sessions, throttle, events, second, principals, links, step, guard, tokens, externalSubjects, strategies, dispose: () => child.dispose() };
+    const service = await child.resolve(AuthnService);
+    return { child, configuration, service, identities, passwords, sessions, throttle, events, second, principals, links, step, guard, tokens, externalSubjects, strategies, dispose: () => app.dispose() };
   } catch (e) {
-    await child.dispose();
+    await app.dispose();
     throw e;
   }
 }
 
-/** Keys a boot spec may set besides CORE_SUPPORTED: they only feed authn:check-config and the boot checks. */
-const BOOT_SUPPORTED: readonly string[] = [...CORE_SUPPORTED, 'authn.strategies', 'authn.http', 'http'];
-
-const strong = (): string => randomBytes(32).toString('hex');
-
-/**
- * The spec as buildCore input. Secrets left out of the spec are strong, except the pepper, which is off. 'missing' and
- * 'off' are null.
- */
-function bootInput(spec: BootSpec): { config: ConfigOverrides; opts: CoreOptions } {
-  const given = spec.config ?? {};
-  checkConfig(given, BOOT_SUPPORTED);
-  const { strategies: listed, http: authnHttp, ...authnRest } = (given.authn ?? {}) as Record<string, unknown>;
-  const s = spec.secrets ?? {};
-  const raw = deepMerge(
-    {
-      http: { cookie: { secret: s.cookie === 'public' ? AUTHN_PUBLIC_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
-      authn: {
-        local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } },
-        mfa: { encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } },
-        ...(listed !== undefined ? { strategies: listed } : {}),
-        ...(authnHttp !== undefined ? { http: authnHttp } : {}),
-      },
-    },
-    given.http !== undefined ? { http: given.http } : {},
-  );
-  return {
-    config: { env: spec.env ?? given.env, authn: authnRest },
-    opts: { strategies: spec.strategies ?? [], raw, secretStoringStep: spec.mfaStep === 'secret-storing', memorySessionStore: spec.sessionStore === 'memory' },
-  };
-}
-
 export function bootPort(): BootPort {
   return {
-    async start(spec: BootSpec) {
-      const { config, opts } = bootInput(spec);
+    async start({ strategies }) {
       try {
-        const parts = await buildCore(config, opts);
-        return { ok: true, service: parts.service, dispose: parts.dispose };
+        const { service, dispose } = await buildCore({}, { strategies });
+        return { ok: true, service, dispose };
       } catch (error) {
-        if (error instanceof UnsupportedConfig) throw error;
         return { ok: false, error };
-      }
-    },
-    async checkConfig(spec: BootSpec) {
-      const { config, opts } = bootInput(spec);
-      const parts = await prepareCore(config, opts);
-      try {
-        return await checkAuthnConfig(parts.child);
-      } finally {
-        await parts.dispose();
       }
     },
   };
@@ -333,8 +266,8 @@ const spyOf = (strategies: readonly StrategySpec[]) => ({
   verifyCalls: () => strategies.reduce((n, s) => n + ((s.instance as { verifyCalls?: unknown[] } | undefined)?.verifyCalls?.length ?? 0), 0),
 });
 
-/** Every port the core service has today; `hooks` when the parts were built with that KitActionHooks. */
-export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness {
+/** Every port the core service has today. */
+export function coreHarnessOf(parts: CoreParts): Harness {
   return {
     service: parts.service,
     seed: fakeSeedPort(parts.identities, parts.passwords),
@@ -354,7 +287,7 @@ export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness
     impersonation: {
       start: async (session, target, ctx, reauth) => (await parts.child.resolve(AuthnImpersonationService)).start(session, target, ctx, reauth),
       stop: async (session, ctx) => (await parts.child.resolve(AuthnImpersonationService)).stop(session, ctx),
-      principalOf: async (session, ctx) => (await parts.child.resolve(AuthnImpersonationService)).principalOf(session, ctx),
+      principalOf: async (session, ctx) => (await parts.child.resolve(SessionPrincipals)).principalOf(session, ctx),
     },
     guard: parts.guard,
     external: {
@@ -367,13 +300,11 @@ export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness
     attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) },
     principals: { calls: () => parts.principals.calls },
     boot: bootPort(),
-    ...(hooks ? { hooks } : {}),
     dispose: parts.dispose,
   };
 }
 
 /** The lane's harness factory for runAuthnBehaviour. */
 export async function coreHarness(ctx: HarnessContext): Promise<Harness> {
-  const hooks = new KitActionHooks();
-  return coreHarnessOf(await buildCore(ctx.config, { hooks: [hooks] }), hooks);
+  return coreHarnessOf(await buildCore(ctx.config));
 }

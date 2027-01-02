@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { ACTIVE_ROLE_KEY, AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AUTHN_CONFIGURATION_SCHEMA, AuthnEventListener, AuthnService, AuthnThrottle, DEFAULT_THROTTLE_PARAMS, DefaultAuthnService, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnLoginIdentifiedInput, IdentityRef, SessionHandle } from '@spinajs/authn';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeMfaStep, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
@@ -202,7 +202,7 @@ describe('authn-oidc action hooks', function () {
     expect(done.statusCode).to.eq(303);
     const cookie = done.cookies.find((c) => c.Name === 'ssid');
     expect(cookie, 'the session cookie').to.not.eq(undefined);
-    expect((await w.sessions.restore(cookie!.Value))?.data.get(ACTIVE_ROLE_KEY)).to.eq('viewer');
+    expect((await w.sessions.restore(cookie!.Value))?.data.get(SessionKeys.ActiveRole.name)).to.eq('viewer');
     expect(recorder.calls.map((c) => [c.phase, (c.input as { kind: string }).kind])).to.deep.eq([
       ['before', 'login'],
       ['after', 'login'],

@@ -243,6 +243,7 @@ graphify-out/
 !/docs/testing/
 !/docs/testing-orm/
 !/docs/threading/
+!/docs/throttle/
 !/docs/tracing/
 !/docs/tracing-e2e/
 !/docs/upload/

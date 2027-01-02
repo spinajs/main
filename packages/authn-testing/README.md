@@ -13,7 +13,7 @@ runAuthnBehaviour(['A02', 'A03', 'A04', 'A11', 'A30'], localHarness, {
 ```
 
 Call it at the top level of a mocha spec file (`mocha` is a peer dependency;
-the kit uses the `describe`, `it` and `after` globals).
+the kit uses the `describe` and `it` globals).
 
 ### Harness factory
 
@@ -22,8 +22,8 @@ the kit uses the `describe`, `it` and `after` globals).
 - `ctx`: `rule`, `facet`, `caseName`, `clock` (a `FakeClock`), `config` (the
   case's `ConfigOverrides`, `{}` when none).
 - Apply `ctx.config`: `authn.*` keys mean what the `authn.*` config means;
-  secrets are the values themselves; `throttle` merges over `DEFAULT_THROTTLE`. Without
-  overrides, run those defaults. A config you cannot apply: throw
+  secrets are the values themselves; `throttle` merges over the defaults of
+  `authn.throttle` (`throttleParams`). Without overrides, run those defaults. A config you cannot apply: throw
   `new UnsupportedConfig(keys)`.
 - Return only the ports you have; every port shares one container (the
   `seed` users are the ones `service` authenticates, `events` sees what
@@ -43,17 +43,11 @@ the kit uses the `describe`, `it` and `after` globals).
   (ports, `fakeDate`, `mfa.recovery`, `http.routes.<name>`).
 - A case whose needs your harness lacks (or whose config throws
   `UnsupportedConfig`) is **pending**: its title gets
-  ` [pending: missing <needs>]`, and one line per pending case is printed
-  after the suite (`authn-testing pending: <case> → <needs>`;
-  `AUTHN_TESTING_SUMMARY=off` silences it). Never a silent pass.
+  ` [pending: missing <needs>]`. Never a silent pass.
 - `claim`: facets (or whole rule ids) your lane owns. A claimed case with a
   missing need or an unsupported config **fails**, naming what is missing.
 - `facets`: register only these facets. Unknown ids, A28/A29, duplicates
   and claims/facets outside the given ids throw at registration.
-- A requested rule whose cases are not written yet (listed in
-  `PENDING_TRANSCRIPTION`) shows one case `<id> [pending: not transcribed
-  yet (PENDING_TRANSCRIPTION)]`; when you claim the rule or one of its
-  facets, that case fails instead. Nothing is silent.
 - `timeoutMs` raises every case to at least that value (timing cases set
   600 s themselves; lanes with slow hashing raise them here, see
   `timingTimeoutMs`).
@@ -82,10 +76,12 @@ pending (or fail when claimed).
 { title })` checks one `AuthenticationStrategy`; pass a `title`, the default
 names no strategy. `runIdentityStoreConformance` covers `IdentityStore`.
 
-### Fakes for the `service` port
+### The `service` port
 
-Lanes that do not own `AuthnService` (N3, N6, N7, N10) build the `service`
-port from kit fakes until N1 lands: `FakeAuthnService` (the login, MFA and
+Take the `service` port from `createTestAuthn` of
+`@spinajs/authn-testing/core`: the real service over your strategies, with
+sessions and throttle in memory. Some harnesses still build it from kit
+fakes: `FakeAuthnService` (the login, MFA and
 re-authentication flow over the contracts) with `FakeBackoffThrottle`,
 `MemorySessionIssuer`, `FakeIdentityStore`, `MemoryLinkStore`,
 `EnrolledMfaPolicy`, `RecordingEventListener`, `RecordingPrincipalFactory` and
@@ -106,18 +102,17 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 
 | Lane | Facets it claims |
 |---|---|
-| N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core, A24/boot |
+| N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core |
 | N2 | A07/store, A08/store, A09/store |
 | N3 | A02/local, A03/argon2, A04/local, A11/local, A30/local (A13/local first runs in N8b) |
 | N4 | A05/store, A06/store, A11/store, A19/store |
 | N5 | A10/step, A10/totp |
 | N6 | A14/token, A15/token, A16/jwt |
 | N7 | A17/keys, A17/jws, A17/core, A18/core |
-| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http, A31/http, A31/config |
+| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http |
 | N8b | A10/core, A10/http, A11/local, A11/http, A13/local, A13/http, A14/http, A17/core, A17/http, A25/http, A30/local, A30/http |
 | N10 | A02/external, A19/oidc, A27/oidc |
-| C1 | A08/lifecycle, A12/identity, A12/flow |
-| C2, SEC1 | A12/api |
+| C1 | A08/lifecycle |
 | C3 | A26/http |
 | audit-authn | A21/log |
 
@@ -136,33 +131,29 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 | A25 credential admin | who enforces `users:credentials` and the target rule; the kit uses `ActorsPort.admin({ credentialsRight })` and a separate `targetGuard` port | N8b, C3 |
 | A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
 | A18 | the kit signs with RFC 9421 label `sig1` and no `alg` parameter | N7 must accept it |
-| A12 prefixes | the reserved metadata prefixes (`2fa:`, `user:2fa:`, `user:pwd_reset:`, `user:pwd:`, `user:login:`, `user:ban:`, `user:invite:`) come from plan SEC1, not a contract | SEC1, C2: confirm |
 | Time in stores | `SessionIssuer`, `SecretStore`, `MfaStep` and `AuthnThrottle.succeed` take no `ctx`: compute "now" in Node and pass it to SQL, never SQL `now()` | N2, N4 |
 | A13 inline re-auth | the re-auth field of `POST /user/tokens` is not frozen; supply `routes.tokenCreate({ reauthPassword })` | N8b |
 | A16 JIT | the kit sets only `authn.linking.jit` for JWT subjects; `authn.jwt.issuers` has no per-issuer switch | N6: confirm |
 | Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy, A16 only the JWT one | N1, N6: first-listed-wins or unique kinds |
 | `impersonation.requireMfa` | no defined meaning; every A20 case pins it true and uses an aal2 admin session | N1, N8a |
-| A24 secret-storing step | how boot learns that an MFA step stores secrets (A24 `mfaStep: 'secret-storing'`) | N1 |
 | A25 ports | needs `actors.admin`, `targetGuard`, `tokens` and `outbox` in the harness; who enforces the target rule is design §12 #5 | N8b |
 | B5 http paths | A27 and A30 http rows need route builders `passwordChange`, `passwordReset`, `login`, and an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
 | A27 JIT default | "unlinked subject fails with JIT off" sets no config (§22.5 default is off); a lane whose default is on fails it | N10 |
-| A31/config | `checkConfig` topic `cors`, level `warning`; the reference boot has no `checkConfig`, so A31/config first runs in N8a | N8a |
 
 Per lane, today:
 
 | Lane | Runs today | Gaps |
 |---|---|---|
-| N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23, A24 | add A20; `BootPort` needs `start` and `checkConfig` |
+| N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23 | add A20 |
 | N2 | A07/A08/A09 store via `runSessionIssuerConformance` | none |
 | N3 | A02/local, A03, A04, A11/local, A30/local (service from the fakes above) | A13/local not in its list |
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |
 | N5 | A10/step, A10/totp | none |
-| N6 | A14/token, A15/token, A16/jwt (service from the fakes above), strategy conformance | two `bearer` strategies; JWT JIT switch |
-| N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from the fakes above), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
-| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26, A31 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
+| N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |
+| N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
+| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
-| N10 | A02/external (service from the fakes above), A19/oidc, A27 | none |
-| SEC1 | A12/api | the "red on the 2.x code" run stays in the lane; prefix list to confirm |
+| N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
 
 All lanes: follow the time rules above; never `DI.clearCache()`; list
 per-request 401 body keys in `volatileBodyFields`; claim the facets you own.

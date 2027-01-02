@@ -1,75 +1,39 @@
 import 'mocha';
 import { expect } from 'chai';
 import { FakeClock, SoftAuthenticator, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
+import type { Facet, Harness, HttpResponse, ProbeBody, SoftCreationOptions, SoftRequestOptions } from '@spinajs/authn-testing';
 
-import { config } from '../app.js';
-import { LaneClient, expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
+import { Client } from '../app.js';
+import { expectFailureBody, expectRefused } from '../suites/mfa-enrolment.js';
 
-import { PORTS, ROUTES, bootBehaviourApp, httpHarness, laneHttpHarness, shutdownBehaviourApp, supports } from './harness.js';
-import { LANE_RP, webauthnLane } from './webauthn-harness.js';
+import { ROUTES, httpHarness } from './harness.js';
+import { LANE_RP, passkeyHarness } from './webauthn-harness.js';
 
-/**
- * The README's N8a facets but A09/http: two of its cases need N8b's routes (tokenList, mfaEnrol) and the kit claims
- * whole facets, so they stay pending; every other A09/http case runs and must pass (pinned below).
- */
-const CLAIM = ['A02/core', 'A02/http', 'A05/core', 'A05/http', 'A07/http', 'A08/http', 'A15/core', 'A20/http', 'A22/http', 'A23/http', 'A26/http', 'A31/http', 'A31/config'] as const;
+const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26'] as const;
 
-const RULES = ['A02', 'A05', 'A07', 'A08', 'A09', 'A15', 'A20', 'A22', 'A23', 'A26', 'A31'] as const;
-
-// A02/local (N3) times argon2 against unknown logins; over the kit's fake strategy that measures nothing and can flake.
+// A02/local times argon2 against unknown logins; over the kit's fake strategy that measures nothing and can flake.
 const FACETS = [...new Set(planCases([...RULES]).map((p) => p.kase.facet))].filter((f) => f !== 'A02/local');
 
-/** `<facet> <need>` of every case left pending here; the need comes from N10, N2 and N8b. */
-const EXPECTED_PENDING = ['A02/external external', 'A07/store sessionStorage', 'A09/http http.routes.mfaEnrol', 'A09/http http.routes.tokenList'];
-
-const SR_CASES = [
-  'A05 SR-03 spoofed X-Forwarded-For is ignored',
-  'A09 SR-07 pending whoami shows only MfaRequired',
-  'A09 SR-07 pending session cannot impersonate',
-  'A20 SR-06 impersonation expires after maxMinutes',
-  'A20 SR-06 banning the impersonator ends the impersonation',
-  'A22 SR-12 cross-origin cookie POST refused',
-  'A31 SR-12 empty CORS list sends no CORS headers: origins []',
-];
-
-const have = (need: string): boolean => (need.startsWith('http.routes.') ? need.slice('http.routes.'.length) in ROUTES : need === 'fakeDate' || (PORTS as readonly string[]).includes(need));
+/** Facets with a case whose need this harness lacks. n8b.test.ts claims A09/http, authn-session claims A07/store. */
+const PARTLY_PENDING: readonly Facet[] = ['A02/external', 'A07/store', 'A09/http'];
 
 describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   before(async function () {
     this.timeout(60000);
-    await bootBehaviourApp();
-    // The first server start compiles the scanned controllers under ts-node, which can use up a case's 10 s limit.
+    // The first boot compiles the scanned controllers under ts-node, which can use up a case's 10 s limit.
     await (await httpHarness({ rule: 'A02', facet: 'A02/http', caseName: 'warm up', clock: new FakeClock(), config: {} })).dispose!();
   });
 
-  after(async function () {
+  runAuthnBehaviour([...RULES], httpHarness, { title: 'authn-http: plan list (N8a task 8)', claim: FACETS.filter((f) => !PARTLY_PENDING.includes(f)), facets: FACETS });
+
+  runAuthnBehaviour(['A33'], passkeyHarness, { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
+
+  describe('passkey routes: input the DTOs refuse (V2)', function () {
     this.timeout(60000);
-    await shutdownBehaviourApp();
-  });
-
-  it('the only pending cases are those needing external, sessionStorage or the N8b routes tokenList and mfaEnrol; every SR case runs', () => {
-    const planned = planCases([...RULES], { facets: FACETS });
-    const missing = planned.flatMap((p) => p.kase.needs.filter((n) => !have(n)).map((n) => `${p.kase.facet} ${n}`));
-    expect([...new Set(missing)].sort()).to.deep.eq(EXPECTED_PENDING);
-    if (!missing.some((m) => m.startsWith('A09/http '))) expect(CLAIM, 'A09/http has every need now: claim it').to.include('A09/http');
-    // A config computed from the prepared state cannot be checked before the case runs.
-    const unsupported = planned.filter((p) => typeof p.kase.config === 'object' && !supports(p.kase.config)).map((p) => p.kase.name);
-    expect(unsupported, 'cases the harness config cannot apply go pending').to.deep.eq([]);
-    const sr = planned.filter((p) => / SR-\d+ /.test(p.kase.name));
-    expect(sr.map((p) => p.kase.name)).to.include.members(SR_CASES);
-    expect(sr.filter((p) => p.kase.needs.some((n) => !have(n))).map((p) => p.kase.name)).to.deep.eq([]);
-  });
-
-  runAuthnBehaviour([...RULES], httpHarness, { title: 'authn-http: plan list (N8a task 8)', claim: [...CLAIM], facets: FACETS });
-
-  runAuthnBehaviour(['A33'], laneHttpHarness(webauthnLane), { title: 'authn-http: A33 passkeys', claim: ['A33/http'] });
-
-  describe('passkey routes: input the DTOs refuse (V2)', () => {
     let h: Harness;
 
     beforeEach(async () => {
-      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'input', clock: new FakeClock(), config: {} });
     });
 
     afterEach(async () => {
@@ -81,13 +45,13 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
 
     it('a passkey login with a body the schema refuses answers the login failure body', async () => {
       for (const body of [{}, { challengeId: 'c' }, { challengeId: 'c', response: 'r' }, { challengeId: 'c', response: { ...RESPONSE, id: 'not base64url!' } }, { challengeId: 'c', response: RESPONSE, extra: 1 }]) {
-        expectFailureBody(await new LaneClient(h).send({ method: 'POST', path: '/auth/passkeys/login', body }));
+        expectFailureBody(await new Client().send({ method: 'POST', path: '/auth/passkeys/login', body }));
       }
     });
 
     it('registration answers invalid_response, invalid_name or invalid_field; options and delete keep their answers', async () => {
       await h.seed!.user({ login: 'passkey-input@example.test', password: 'Passkey-Input-1' });
-      const c = new LaneClient(h);
+      const c = new Client();
       expect((await c.send(ROUTES.login!('passkey-input@example.test', 'Passkey-Input-1'))).status).to.eq(200);
       const register = (body: unknown) => c.send({ method: 'POST', path: '/user/passkeys', body });
       expect(errorOf(await register({ response: RESPONSE }))).to.deep.eq([400, 'invalid_response']);
@@ -99,44 +63,41 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     });
   });
 
-  describe('step-up of an active session with a passkey', () => {
+  describe('step-up of an active session with a passkey', function () {
+    this.timeout(60000);
     type Ceremony<O> = { challengeId: string; options: O };
     let h: Harness;
-    let steps: unknown;
 
     beforeEach(async () => {
-      steps = config().get('authn.mfa.steps');
-      config().set('authn.mfa.steps', [{ name: 'webauthn', service: 'WebAuthnMfaStep' }]);
-      h = await laneHttpHarness(webauthnLane)({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} });
+      h = await passkeyHarness({ rule: 'A33', facet: 'A33/http', caseName: 'step-up', clock: new FakeClock(), config: {} }, { 'authn.mfa.steps': [{ name: 'webauthn', service: 'WebAuthnMfaStep' }] });
     });
 
     afterEach(async () => {
       await h?.dispose?.();
-      config().set('authn.mfa.steps', steps);
     });
 
     /** Logged in with the password alone (aal1), then a passkey registered. */
-    async function signedIn(login: string): Promise<{ c: LaneClient; key: SoftAuthenticator }> {
+    async function signedIn(login: string): Promise<{ c: Client; key: SoftAuthenticator }> {
       const password = `Pass-${login}-1`;
       await h.seed!.user({ login, password });
-      const c = new LaneClient(h);
+      const c = new Client();
       expect((await c.send(ROUTES.login!(login, password))).status).to.eq(200);
       const key = new SoftAuthenticator({ seed: login });
-      const { challengeId, options } = (await c.send({ method: 'POST', path: '/user/passkeys/options', body: {} })).body as Ceremony<SoftCreationOptions>;
+      const { challengeId, options } = (await c.post('/user/passkeys/options', {})).body as Ceremony<SoftCreationOptions>;
       const registered = await c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId, response: key.create(options, LANE_RP.origin) } });
       expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
       return { c, key };
     }
 
-    const challenge = async (c: LaneClient, body?: object) => (await c.send({ method: 'POST', path: '/auth/passkeys/challenge', ...(body ? { body } : {}) })).body as Ceremony<SoftRequestOptions>;
-    const stepUpChallenge = (c: LaneClient) => challenge(c, { purpose: 'mfa' });
-    const authnOf = async (c: LaneClient) => ((await c.send({ method: 'GET', path: h.http!.probePath })).body as ProbeBody).principal?.authn;
+    const challenge = async (c: Client, body?: object) => (await c.post('/auth/passkeys/challenge', body)).body as Ceremony<SoftRequestOptions>;
+    const stepUpChallenge = (c: Client) => challenge(c, { purpose: 'mfa' });
+    const authnOf = async (c: Client) => ((await c.get(h.http!.probePath)).body as ProbeBody).principal?.authn;
     const signed = (ceremony: Ceremony<SoftRequestOptions>, key: SoftAuthenticator, uv = true) => ({ challengeId: ceremony.challengeId, response: key.get(ceremony.options, LANE_RP.origin, { uv }) });
-    const passkeyLogin = async (c: LaneClient, key: SoftAuthenticator, uv: boolean) => {
+    const passkeyLogin = async (c: Client, key: SoftAuthenticator, uv: boolean) => {
       const res = await c.send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await challenge(c), key, uv) });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
     };
-    const stepUp = (c: LaneClient, answer: unknown) => c.send({ method: 'POST', path: '/auth/mfa/step-up', body: { step: 'webauthn', code: JSON.stringify(answer) } });
+    const stepUp = (c: Client, answer: unknown) => c.send({ method: 'POST', path: '/auth/mfa/step-up', body: { step: 'webauthn', code: JSON.stringify(answer) } });
 
     it('the challenge allows the keys of the session identity, and its answer steps the session up', async () => {
       const { c, key } = await signedIn('passkey-step-up@example.test');
@@ -153,14 +114,14 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
       const alice = await signedIn('passkey-alice@example.test');
       const bob = await signedIn('passkey-bob@example.test');
       expectFailureBody(await stepUp(alice.c, signed(await stepUpChallenge(bob.c), alice.key)));
-      expectFailureBody(await stepUp(alice.c, signed(await challenge(new LaneClient(h)), alice.key)));
-      expectFailureBody(await new LaneClient(h).send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await stepUpChallenge(alice.c), alice.key) }));
+      expectFailureBody(await stepUp(alice.c, signed(await challenge(new Client()), alice.key)));
+      expectFailureBody(await new Client().send({ method: 'POST', path: '/auth/passkeys/login', body: signed(await stepUpChallenge(alice.c), alice.key) }));
       expect((await stepUp(alice.c, signed(await stepUpChallenge(alice.c), alice.key))).status).to.eq(200);
     });
 
-    const options = (c: LaneClient, reauthPassword?: string) => c.send({ method: 'POST', path: '/user/passkeys/options', body: reauthPassword ? { reauthPassword } : {} });
-    const register = (c: LaneClient, ceremony: Ceremony<SoftCreationOptions>, key: SoftAuthenticator) => c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId: ceremony.challengeId, response: key.create(ceremony.options, LANE_RP.origin) } });
-    const remove = (c: LaneClient, key: SoftAuthenticator) => c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` });
+    const options = (c: Client, reauthPassword?: string) => c.post('/user/passkeys/options', reauthPassword ? { reauthPassword } : {});
+    const register = (c: Client, ceremony: Ceremony<SoftCreationOptions>, key: SoftAuthenticator) => c.send({ method: 'POST', path: '/user/passkeys', body: { challengeId: ceremony.challengeId, response: key.create(ceremony.options, LANE_RP.origin) } });
+    const remove = (c: Client, key: SoftAuthenticator) => c.send({ method: 'DELETE', path: `/user/passkeys/${key.credentialId}` });
 
     it('the first passkey needs the login alone; another one, and deleting one, a recent second factor the password does not replace', async () => {
       const login = 'passkey-second@example.test';
@@ -179,7 +140,7 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
     it('registering asks for the second factor itself, also with options handed out before the first passkey', async () => {
       const user = { login: 'passkey-register@example.test', password: 'Passkey-Register-1' };
       await h.seed!.user(user);
-      const c = new LaneClient(h);
+      const c = new Client();
       expect((await c.send(ROUTES.login!(user.login, user.password))).status).to.eq(200);
       const [first, second] = [(await options(c)).body, (await options(c)).body] as Ceremony<SoftCreationOptions>[];
       expect((await register(c, first, new SoftAuthenticator({ seed: 'register-1' }))).status).to.eq(200);
@@ -219,6 +180,4 @@ describe('N8a behaviour rules over HTTP (test/v3-app)', function () {
   });
 
   runAuthnBehaviour(['A34'], httpHarness, { title: 'authn-http: A34 step-up', facets: ['A34/http'], claim: ['A34/http'] });
-
-  runAuthnBehaviour(['A37'], httpHarness, { title: 'authn-http: A37 action hooks', facets: ['A37/core'], claim: ['A37/core'] });
 });

@@ -2,10 +2,11 @@ import { createPrivateKey, createPublicKey } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { JwsSigner } from '@spinajs/authn/contracts';
 import type { JwsClaims, JwsKey, JwsSignOptions } from '@spinajs/authn/contracts';
+import { isValidField, kidField } from '@spinajs/authn/schemas';
 import { _is_string, _non_empty, _try_check_arg, isNonNegativeInt } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { decodeB64url, encodeB64url } from '@spinajs/util/crypto';
-import { checkPublicJwk, isValidKid } from '../jwk/keys.js';
+import { checkPublicJwk } from '../jwk/keys.js';
 import { signRaw } from '../jwk/signature.js';
 import { parseStrictJson } from './json.js';
 
@@ -26,7 +27,7 @@ interface SigningKey {
 
 function signingKey(jwk: PrivateJwk): SigningKey {
   const where = `signing key ${JSON.stringify(jwk?.kid)}`;
-  if (!isValidKid(jwk?.kid)) {
+  if (!isValidField(kidField, jwk?.kid)) {
     throw new InvalidArgument(`${where}: kid must be 1-64 of [A-Za-z0-9._-]`);
   }
   const material = checkPublicJwk(jwk.kty === 'EC' ? { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } : { kty: jwk.kty, crv: jwk.crv, x: jwk.x });

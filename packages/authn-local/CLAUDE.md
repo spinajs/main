@@ -11,6 +11,7 @@ From `packages/authn-local`, one file or one test:
 - `test/kit.test.ts` takes about 5 minutes: pass `--grep` with a requirement id (`"A11"`), or run it in the
   background. Its cases live in `@spinajs/authn-testing` and are read from its `lib/`.
 - `test/config-schema.test.ts` starts processes that load `lib/config/authn-local.js`: build this package first.
+- `startLocal()` of `test/support/local-app.ts` boots the package in a child app over the fakes you pass.
 - A test that resolves from the root container uncaches the abstract key, the class and `AuthnAudit`, which keeps the
   listeners it was built with.
 
@@ -57,8 +58,5 @@ From `packages/authn-local`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-log`, `using-queue` and `shared-helpers`. Do not copy or extend them:
-`Deps` and `Options` constructor arguments and their accessors, `defaults.ts`, `AuditLog`,
-`authnMailDeliveryOf`, `new EmailCodes()`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the `authn-mail` route.
-
-`Argon2PasswordHasher`, `LocalPasswordPolicy` and `LocalPasswordService` are documented for use with `new`.
+They break the rules of `using-di` and `using-queue`. Do not copy or extend them:
+`authnMailDeliveryOf`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the `authn-mail` route.

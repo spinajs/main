@@ -2,20 +2,19 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { StrategyRegistry } from '@spinajs/authn';
-import { AuthnAudit } from '@spinajs/authn/audit';
-import { AuthenticationStrategy, AuthnService, CredentialExtractor } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnThrottle, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyRegistration } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { DefaultKeyRegistry, HttpSignatureStrategy, JwsAssertionStrategy, MemoryKeyStore, StrictJwsVerifier, assertionIssuer, keysOptionsOf, signChallenge } from '@spinajs/authn-keys';
+import { HttpSignatureStrategy, JwsAssertionStrategy, KeyStore, MemoryKeyStore, assertionIssuer, signChallenge } from '@spinajs/authn-keys';
 import { MemorySecretStore, generateKeyPair, signCompactJws, signHttpRequest } from '@spinajs/authn-testing';
 import type { KitKeyPair } from '@spinajs/authn-testing';
 import { SocketHub, SocketServer } from '@spinajs/http-socket';
 import { SocketClient } from '@spinajs/http-socket-client';
 import type { SocketClientOptions } from '@spinajs/http-socket-client';
+import { createTestApp } from '@spinajs/testing';
 
-import { appOrigin, bind, config, identities, seedUser, startApp, stopApp, switchHooksOn, throttle, useFakes } from '../v3-app/app.js';
-import { startSockets, stopSockets } from './support.js';
+import { appOrigin, bind, bootApp, config, identities, seedUser, startServer, stopApp, throttle } from '../v3-app/app.js';
+import { startSockets } from './support.js';
 
 const REVALIDATE_MS = 300;
 /** Whole seconds, as the claims are: a credential of this lifetime is past its expiry well within STAYS_MS. */
@@ -26,18 +25,27 @@ const TYP = 'spinajs-client+jwt';
 
 const REVOKED = [{ code: 'unauthenticated', message: 'the server disconnected the client: unauthenticated', retryable: false }];
 
-const options = keysOptionsOf({
-  algorithms: ['EdDSA', 'ES256'],
-  challenge: { ttlSeconds: 120, audience: null },
-  assertion: { typ: TYP, audience: AUDIENCE, maxLifetimeSeconds: 300, skewSeconds: 0 },
-  httpSignature: { maxAgeSeconds: 300, skewSeconds: 0, requiredComponents: ['@method', '@target-uri', 'content-digest'] },
-  cache: { ttlSeconds: 10, maxEntries: 100 },
-});
-const registry = new DefaultKeyRegistry({ store: new MemoryKeyStore(), secrets: new MemorySecretStore(), throttle, audit: AuthnAudit.over([]), options });
-const nonces = new MemoryNonceStore();
-const deps = { registry, nonces, options };
-const assertions = new JwsAssertionStrategy({ ...deps, verifier: new StrictJwsVerifier() });
-const signatures = new HttpSignatureStrategy(deps);
+let registry: KeyRegistry;
+let assertions: JwsAssertionStrategy;
+let signatures: HttpSignatureStrategy;
+
+/** The key services beside the HTTP application, which has no keys of its own. */
+async function startKeys(): Promise<void> {
+  const keys = await createTestApp({
+    scope: 'child',
+    bootstrap: false,
+    config: { authn: { keys: { assertion: { audience: AUDIENCE, skewSeconds: 0 }, httpSignature: { skewSeconds: 0 } } } },
+    register: (container) => {
+      container.register(MemoryKeyStore).as(KeyStore);
+      container.register(MemorySecretStore).as(SecretStore);
+      container.register(() => throttle).as(AuthnThrottle);
+      container.register(MemoryNonceStore).as(NonceStore);
+    },
+  });
+  registry = await keys.container.resolve(KeyRegistry);
+  assertions = await keys.resolve(JwsAssertionStrategy);
+  signatures = await keys.resolve(HttpSignatureStrategy);
+}
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,15 +55,6 @@ async function until(condition: () => boolean, what: string, timeoutMs = 5000): 
     if (Date.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
     await delay(10);
   }
-}
-
-/** The services that keep `authn.strategies` or an origin they read once. */
-function forgetAuthn(): void {
-  for (const base of [AuthnService.name, CredentialExtractor.name]) {
-    for (const type of DI.getRegisteredTypes(base) ?? []) DI.uncache(type);
-    DI.uncache(base);
-  }
-  DI.uncache(StrategyRegistry);
 }
 
 interface Machine {
@@ -137,38 +136,26 @@ async function closed(s: Session): Promise<void> {
 describe('@spinajs/http-socket re-checks of single-use key credentials', function () {
   this.timeout(60000);
 
-  let undo: () => void;
-
   before(async () => {
-    useFakes();
-    await startApp();
-    await switchHooksOn();
-
-    bind(AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
-    bind(AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
-    const cfg = config();
-    const strategies = cfg.get('authn.strategies');
-    const publicOrigin = cfg.get('authn.http.publicOrigin');
-    cfg.set('authn.strategies', [
-      { name: 'keys-jws', service: 'RecheckAssertionStrategy' },
-      { name: 'keys-httpsig', service: 'RecheckSignatureStrategy' },
-    ]);
-    cfg.set('authn.http.publicOrigin', AUDIENCE);
-    forgetAuthn();
-    undo = () => {
-      cfg.set('authn.strategies', strategies);
-      cfg.set('authn.http.publicOrigin', publicOrigin);
-      forgetAuthn();
-    };
-
+    await bootApp({
+      config: {
+        'authn.strategies': [
+          { name: 'keys-jws', service: 'RecheckAssertionStrategy' },
+          { name: 'keys-httpsig', service: 'RecheckSignatureStrategy' },
+        ],
+        'authn.http.publicOrigin': AUDIENCE,
+      },
+      register(c) {
+        bind(c, AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
+        bind(c, AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
+      },
+    });
+    await startKeys();
+    await startServer();
     await startSockets(REVALIDATE_MS);
   });
 
-  after(async () => {
-    await stopSockets();
-    undo();
-    await stopApp();
-  });
+  after(stopApp);
 
   afterEach(async () => {
     await Promise.all(clients.splice(0).map((c) => c.close()));

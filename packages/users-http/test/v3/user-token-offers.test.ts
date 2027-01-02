@@ -72,6 +72,22 @@ class UsersHttpOfferTokenService extends TokenService {
   public validate(): Promise<TokenValidation> {
     throw new Error('not used');
   }
+
+  public touch(): Promise<boolean> {
+    throw new Error('not used');
+  }
+
+  public revokeById(): Promise<boolean> {
+    throw new Error('not used');
+  }
+
+  public revokeTenant(): Promise<number> {
+    throw new Error('not used');
+  }
+
+  public deleteExpired(): Promise<number> {
+    throw new Error('not used');
+  }
 }
 
 // DI has no clean undo: an unregistered class leaves its key behind, and users' account actions would then resolve a

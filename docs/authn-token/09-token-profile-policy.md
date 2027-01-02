@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. `DbTokenService.create` calls `allowedProfiles(owner)` for a create with `profile`, before any [action hook](10-action-hooks.md) runs. A profile that is not a non-empty string in the answer is refused with `{ ok: false, code: 'invalid_scope' }`, and nothing is audited. Agent tokens never take a profile.
+1. `DbTokenService.create` calls `allowedProfiles(owner)` for a create with `profile`, before any [action hook](10-action-hooks.md) runs. A profile that is not a non-empty string in the answer is refused with `{ ok: false, reason: 'invalid_scope' }`, and nothing is audited. Agent tokens never take a profile.
 2. The profile is stored in `Profile`.
 3. `DbTokenService.validate` calls `allowedProfiles(owner)` again for a pinned token on **every** use. A profile no longer in the answer fails the token with `invalid_credentials`.
 4. On success the profile reaches the principal as `attributes.profile` (through `StrategyOutcome.attributes` and the `PrincipalFactory`).
@@ -15,7 +15,7 @@
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Profile policy | `TokenProfilePolicy`; singleton; `@Injectable(TokenProfilePolicy)` when the package loads; injected into `DbTokenService`'s `Profiles` property | `NoTokenProfilesPolicy` (answers `[]`) | none | Subclass `TokenProfilePolicy`, implement `allowedProfiles(owner)`, and register it with `@Injectable(TokenProfilePolicy)` before `TokenService` is first resolved. |
+| Profile policy | `TokenProfilePolicy`; singleton; `@Injectable(TokenProfilePolicy)` when the package loads; injected into the `Profiles` property of `DbTokenService` and `TokenValidator` | `NoTokenProfilesPolicy` (answers `[]`) | none | Subclass `TokenProfilePolicy`, implement `allowedProfiles(owner)`, and register it with `@Injectable(TokenProfilePolicy)` before `TokenService` is first resolved. |
 
 ### Profile policy: custom implementation
 

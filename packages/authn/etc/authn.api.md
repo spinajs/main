@@ -401,8 +401,8 @@ import type { Principal } from "./principal.js";
 /**
  * Implemented in users by AuthzImpersonationGuard with authz (D26): forbidden without user:impersonate (B26),
  * protected_role when the target holds a protected role, escalation when the actor does not cover the target's rights.
- * AuthnImpersonationService asks it on every request of an impersonation session; the start is checked by the before
- * hooks on `authn.impersonation.start` (users' ImpersonationGuardStartHook asks this guard there).
+ * AuthnImpersonationService asks it at the start and on every request of an impersonation session; without a
+ * registered guard nobody can impersonate.
  */
 export declare abstract class ImpersonationGuard {
     abstract allowed(actor: Principal, target: IdentityRef): Promise<{
@@ -796,6 +796,53 @@ export declare abstract class MfaEnrolmentMarks {
     abstract mark(id: IdentityRef, step: string): Promise<boolean>;
     abstract unmark(id: IdentityRef, step: string): Promise<void>;
 }
+/** One MFA step of an identity as stored. */
+export interface MfaRecord {
+    /** Cipher text exactly as `put` was given it; a store never encrypts or decrypts. */
+    readonly secretEnc: string;
+    readonly keyId: string;
+    readonly confirmedAt: Date | null;
+    /** The last accepted time step. */
+    readonly lastStep: number | null;
+    readonly createdAt: Date;
+}
+/** The secrets of MFA steps, by identity and step name; DbMfaStore in authn-orm. */
+export declare abstract class MfaSecretStore {
+    abstract get(id: IdentityRef, step: string): Promise<MfaRecord | null>;
+    /**
+     * Inserts the step, or replaces it while unconfirmed: unconfirmed, no accepted time step, created now; true.
+     * Never overwrites a confirmed step: false means a confirmed row exists and nothing changed.
+     */
+    abstract put(id: IdentityRef, step: string, secretEnc: string, keyId: string): Promise<boolean>;
+    /**
+     * Confirms, now, an unconfirmed step that holds `expectedSecretEnc`. True only for the call that made this change;
+     * atomic, one conditional write.
+     */
+    abstract confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean>;
+    /** True once per time step, never for a step at or below the last accepted one; false without a row. */
+    abstract acceptStep(id: IdentityRef, step: string, timeStep: number): Promise<boolean>;
+    abstract remove(id: IdentityRef, step: string): Promise<void>;
+}
+/**
+ * The recovery codes of an identity, one set that every MFA step shares; DbRecoveryCodeStore in authn-orm. A code is 16
+ * base32 characters, shown as `XXXX-XXXX-XXXX-XXXX`. A store sees only the SHA-256 hex of a code.
+ */
+export declare abstract class RecoveryCodeStore {
+    /** Voids the old set and returns `count` new codes, once, in the shown form. */
+    issue(id: IdentityRef, count: number): Promise<readonly string[]>;
+    /** Takes a code as its owner types it. Single use: true for exactly one caller. */
+    redeem(id: IdentityRef, code: string): Promise<boolean>;
+    /** Leaves the identity without codes. */
+    abstract remove(id: IdentityRef): Promise<void>;
+    /** All or nothing: the old set stays when the new one cannot be stored. */
+    protected abstract replace(id: IdentityRef, hashes: readonly string[]): Promise<void>;
+    /** Marks an unused code of the identity used, in one conditional write. */
+    protected abstract spend(id: IdentityRef, hash: string): Promise<boolean>;
+}
+
+// values
+const RECOVERY_CODE_BYTES = 10;
+const RECOVERY_CODE = /^[A-Z2-7]{16}$/;
 ```
 
 ## src/contracts/nonce.ts
@@ -1151,9 +1198,8 @@ export declare abstract class PrincipalFactory {
 ## src/contracts/session-state.ts
 
 ```ts
-import type { IContainer } from "@spinajs/di";
 import type { IdentityRef } from "./credentials.js";
-import type { AuthnFacts, PrincipalRef } from "./principal.js";
+import type { AuthnFacts, Ceiling, PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** A typed entry of session data. `decode` gets the stored value whenever the key is present, null included. */
 export interface SessionKey<T> {
@@ -1170,7 +1216,10 @@ export interface ImpersonationBlock {
 export declare const SessionKeys: Readonly<{
     /** Written by a role switch (D14); '' narrows to no role. */
     ActiveRole: SessionKey<string | undefined>;
-    /** Written by impersonation start; null when it cannot be read. */
+    /**
+     * Written by impersonation start as `{ startedAt, actorRoles? }`, the roles being the actor's role switch: under
+     * ActiveRole they would narrow the target. Null when it cannot be read.
+     */
     Impersonation: SessionKey<ImpersonationBlock | null>;
     Ip: SessionKey<string | undefined>;
     UserAgent: SessionKey<string | undefined>;
@@ -1196,6 +1245,8 @@ export declare class Session {
     get state(): SessionHandle["state"];
     get impersonator(): PrincipalRef | undefined;
     get activeRole(): string | undefined;
+    /** `activeRole` as the ceiling every principal of this session carries; undefined before any role switch. */
+    get roleCeiling(): Ceiling | undefined;
     /** undefined without a block, null for one that cannot be read. */
     get impersonation(): ImpersonationBlock | null | undefined;
     get ip(): string | undefined;
@@ -1204,11 +1255,6 @@ export declare class Session {
     has(key: SessionKey<unknown>): boolean;
     get<T>(key: SessionKey<T>): T | undefined;
 }
-/**
- * `value` itself when it is a Session, else the class registered as Session in `container` (Session when none is),
- * built from `value`. A registered class must be @NewInstance() and must not depend on an AsyncService.
- */
-export declare function resolveSession(container: IContainer, value: Session | SessionInit): Session;
 
 // values
 const SessionKeys = Object.freeze({
@@ -1218,7 +1264,6 @@ const SessionKeys = Object.freeze({
     UserAgent: sessionKey("UserAgent", nonEmpty),
     PendingSteps: sessionKey("authn:pendingSteps", pendingSteps)
 });
-const handedOut = new WeakSet<Session>();
 ```
 
 ## src/contracts/session.ts
@@ -1263,8 +1308,9 @@ export declare abstract class SessionIssuer {
         };
     }): Promise<SessionHandle>;
     /**
-     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
-     * for an unknown or expired session and for an id that is not a non-empty string.
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Every call answers a new
+     * instance of the class registered as Session; null, never a rejection, for an unknown or expired session and for an id
+     * that is not a non-empty string.
      */
     abstract restore(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
@@ -1303,10 +1349,12 @@ export declare abstract class SessionIssuer {
     }): Promise<readonly ListedSession[]>;
     /** Ends every session issued from `provider` with IdP session id `sid` (AuthnFacts.external); returns the count. */
     abstract revokeByExternal(provider: string, sid: string): Promise<number>;
-    /** Optional; the authn service calls it at boot with its configuration, so an issuer that cannot run on it fails the boot. */
-    checkConfiguration?(booting: {
-        get<T>(path: string | string[]): T;
-    }): Promise<void>;
+    /**
+     * For the deletion of a tenant: ends every session bound to it, also outside the tenant scope of the call, and returns the count.
+     * InvalidArgument for '*' or anything else that is no tenant id. An issuer that binds no session to a tenant rejects, which stops
+     * the deletion; an answer of 0 says that none is left.
+     */
+    abstract revokeTenant(tenant: string): Promise<number>;
 }
 ```
 
@@ -1331,10 +1379,10 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
     abstract readonly interactive: boolean;
     /**
      * Throttle keys this attempt counts against (account key needs the login string).
-     * Non-interactive strategies (token, keys, jwt) return an account key and an account-ip key derived from the credential's stable id
-     * (e.g. token id, key id; never the raw secret). Non-interactive strategies count only their failures in the 'login' flow: the
-     * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off (K5), and it
-     * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner (K6). A parallel
+     * Non-interactive strategies (token, keys, jwt) return an account key derived from the credential's stable id (e.g. token id, key id; never
+     * the raw secret); the service builds the account-ip key itself. Non-interactive strategies count only their failures in the 'login' flow: the
+     * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off, and it
+     * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner. A parallel
      * burst is verified in full, so they must take only unguessable credentials (128 bits or more, or signatures).
      */
     abstract throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[];
@@ -1414,11 +1462,8 @@ export interface ThrottleParams {
 export declare const THROTTLE_FLOWS: readonly ThrottleFlow[];
 /** Design §22.5 `authn.throttle`; the schema defaults equal it (test/boot/config-defaults.test.ts). */
 export declare const DEFAULT_THROTTLE_PARAMS: ThrottleParams;
-/**
- * The IPv6 prefix of the ip keys: `authn.throttle.ipv6Prefix`, else `http.throttle.ipv6Prefix` (the prefix `@RateLimit`
- * and `http.throttle` count), else 64. Each is taken as a config read delivers it: only a number counts.
- */
-export declare const ipv6PrefixOf: (configured: unknown, httpPrefix?: unknown) => number;
+/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64. Without `@spinajs/http` no schema checks it. */
+export declare const ipv6PrefixOf: (configured: unknown) => number;
 /**
  * The `ip` key of the client, or null without an address. An IPv6 client holds a whole prefix of `v6Prefix` bits
  * ({@link ipv6PrefixOf}), so its addresses share one row (L3).
@@ -1522,12 +1567,12 @@ export interface TokenRecord {
 }
 export type TokenCreateResult = {
     readonly ok: true;
-    /** Returned once; never stored or logged (A14, SR-08). */
+    /** Returned once; never stored or logged. */
     readonly plaintext: string;
-    readonly record: TokenRecord;
+    readonly token: TokenRecord;
 } | {
     readonly ok: false;
-    readonly code: "invalid_expiry" | "invalid_scope";
+    readonly reason: "invalid_expiry" | "invalid_scope";
 };
 export type TokenRotateResult = {
     readonly ok: true;
@@ -1629,6 +1674,25 @@ export declare abstract class TokenService {
     abstract revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean>;
     /** Hash lookup; checks revocation, expiry and the owner's status on every use (A14, A15). Bad tokens yield a failure; they are never thrown. */
     abstract validate(raw: string, ctx: AuthnContext): Promise<TokenValidation>;
+    /**
+     * Stamps the last use of token `id` with ctx.now and ctx.ip, unless the stored stamp is younger than `intervalSeconds`; true when it
+     * wrote. TokenStrategy calls it after a successful validate; a rejection costs the stamp, never the request.
+     */
+    abstract touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean>;
+    /** For an operator: revokes token `id` whoever owns it, also outside the tenant scope of the call. False when it revoked nothing. */
+    abstract revokeById(id: string, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+    }): Promise<boolean>;
+    /**
+     * For the deletion of a tenant: revokes every live token bound to it, also outside the tenant scope of the call, and returns the count.
+     * InvalidArgument for '*' or anything else that is no tenant id. A service that binds no token to a tenant rejects, which stops the
+     * deletion; an answer of 0 says that none is left.
+     */
+    abstract revokeTenant(tenant: string, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+    }): Promise<number>;
+    /** Housekeeping: deletes the tokens that can never validate again, expired at or before `now` or revoked. Returns the count. */
+    abstract deleteExpired(now: Date): Promise<number>;
 }
 ```
 

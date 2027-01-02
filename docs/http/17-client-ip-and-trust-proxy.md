@@ -48,13 +48,11 @@ export default {
 
 1. The trust is `authn.http.trustProxy` when it is set (not `null`), else `http.trustProxy`. `realIp`, `req.storage.proxyTrust` and every limiter follow it.
 2. authn's `ClientIp` (Order 2, after any `RealIp`) copies `realIp` into `req.storage.ClientIp`; it parses no trust of its own.
-3. One IPv6 prefix: authn's ip keys use `authn.throttle.ipv6Prefix` when it is set, else `http.throttle.ipv6Prefix` (both default 64), the prefix `http.throttle` and `@RateLimit` count.
-4. The authn boot logs a warning (once per process, on the `authn-boot` logger, and in `authn:check-config`) when:
-   - `authn.http.trustProxy` and `http.trustProxy` are both set and differ; `authn.http.trustProxy` wins;
-   - `authn.throttle.ipv6Prefix` is set and differs from `http.throttle.ipv6Prefix` (or its default 64).
+3. One IPv6 prefix: authn's ip keys use `http.throttle.ipv6Prefix` (default 64), the prefix `http.throttle` and `@RateLimit` count.
+4. The authn boot logs a warning (once per process, on the `authn-boot` logger, and in `authn:check-config`) when `authn.http.trustProxy` and `http.trustProxy` are both set and differ; `authn.http.trustProxy` wins.
 5. A `RealIp` registered over `AuthnRealIp` that does not extend it ignores `authn.http.trustProxy`. `ClientIp` then fails the boot with `InvalidOption` when `authn.http.trustProxy` is set, and otherwise logs a warning on the `authn-http` logger; `authn:check-config` reports the same.
 
-Set only `http.trustProxy` and `http.throttle.ipv6Prefix`; authn falls back to both.
+Set only `http.trustProxy`; authn falls back to it.
 
 ## Services and extension points
 

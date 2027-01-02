@@ -1,25 +1,17 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { Container, DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
-import { ActionHook } from '@spinajs/hooks';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
-import { AdminMfaResetOn, CredentialAdminRuleRegistered, SessionIssuerRegistered } from '../../../src/admin/gate.js';
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, clearLog, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
+import { Client, clearLog, config, events, loggedIn, logLines, seedUser, throttle } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, laneAdminGuardCalls, laneEvents, laneMfaConfig, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
+import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 export const ADMIN_ROUTES_V3 = ['POST /authn/admin/users/:uuid/password-reset', 'POST /authn/admin/users/:uuid/mfa-reset', 'DELETE /authn/admin/users/:uuid/sessions', 'DELETE /authn/admin/users/:uuid/tokens'];
 
@@ -41,7 +33,7 @@ const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): Htt
 const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]!({ type: 'user', id }).path;
 
 /** The four routes in the shared app, which registers no CredentialAdminRule. */
-export function credentialAdminGateSuite(): void {
+export function credentialAdminOffSuite(): void {
   const target = { type: 'user', id: randomUUID() };
 
   it('without a CredentialAdminRule every admin route answers as no route, also to a session', async () => {
@@ -50,7 +42,7 @@ export function credentialAdminGateSuite(): void {
     for (const c of [anonymous, session]) {
       for (const route of ROUTE_NAMES) {
         const { method, path } = ADMIN_ROUTES[route]!(target);
-        const res = await c.send(method as 'POST' | 'DELETE', path, {});
+        const res = await c.send({ method, path, body: {} });
         expectNoRoute(res);
       }
     }
@@ -62,92 +54,10 @@ export function credentialAdminGateSuite(): void {
     const mark = { attempts: throttle.attempts.length, events: events.all().length };
     for (const route of ROUTE_NAMES) {
       const { method, path } = ADMIN_ROUTES[route]!(target);
-      expect((await session.send(method as 'POST' | 'DELETE', path, { reauthPassword: u.password })).status).to.eq(404);
+      expect((await session.send({ method, path, body: { reauthPassword: u.password } })).status).to.eq(404);
     }
     expect(throttle.attempts.slice(mark.attempts)).to.deep.eq([]);
     expect(events.all().slice(mark.events)).to.deep.eq([]);
-  });
-
-  it('the gates ask the container they resolve from', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    for (const [Gate, Hook] of [[SessionIssuerRegistered, SessionIssuer]] as const) {
-      const empty = new Container();
-      const gate = new Gate();
-      (gate as unknown as { Container: unknown }).Container = empty;
-      expect(gate.isEnabled(route, ctrl)).to.eq(true);
-      await gate.execute(req, route, ctrl).then(
-        () => expect.fail(`${Gate.name} passed without a ${Hook.name}`),
-        (e: { constructor: { name: string }; error?: unknown }) => {
-          expect(e.constructor.name).to.eq('ResourceNotFound');
-          expect(e.error).to.eq('not_found');
-        },
-      );
-      const child = empty.child();
-      child.register({ [`Stub${Hook.name}`]: () => ({}) }[`Stub${Hook.name}`]).as(Hook);
-      (gate as unknown as { Container: unknown }).Container = child;
-      await gate.execute(req, route, ctrl);
-    }
-  });
-
-  it('the credential admin gate opens for a CredentialAdminRule class registered as an ActionHook in the container it asks', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    class SpecRule extends CredentialAdminRule {
-      async allowed(): Promise<CredentialAdminVerdict> {
-        return { ok: false, code: 'forbidden' };
-      }
-    }
-    class OtherHook extends ActionHook {
-      readonly actions = ['authn.admin.credentials'] as const;
-    }
-    const closed = async (container: IContainer) => {
-      const gate = new CredentialAdminRuleRegistered();
-      (gate as unknown as { Container: unknown }).Container = container;
-      expect(gate.isEnabled(route, ctrl)).to.eq(true);
-      return gate.execute(req, route, ctrl).then(
-        () => false,
-        (e: { constructor: { name: string }; error?: unknown }) => e.constructor.name === 'ResourceNotFound' && e.error === 'not_found',
-      );
-    };
-    const empty = new Container();
-    expect(await closed(empty), 'nothing registered').to.eq(true);
-    const other = empty.child();
-    other.register(OtherHook).as(ActionHook);
-    other.register(() => new SpecRule()).as(ActionHook);
-    expect(await closed(other), 'another hook, and a rule only a factory names').to.eq(true);
-    const ruled = other.child();
-    ruled.register(SpecRule).as(ActionHook);
-    expect(await closed(ruled), 'a rule class').to.eq(false);
-  });
-
-  it('the MFA reset gate is closed without an MfaEnrolmentService or while it is not enabled, and names its own route', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    let on = false;
-    const registering = DI.RootContainer.child();
-    registering.register(class SpecEnrolment {
-      enabled = () => on;
-    }).as(MfaEnrolmentService);
-    for (const container of [new Container(), registering]) {
-      const gate = bindConfigurationContainer(new AdminMfaResetOn(), container);
-      (gate as unknown as { Container: unknown }).Container = container;
-      await gate.execute(req, route, ctrl).then(
-        () => expect.fail('the MFA reset gate passed'),
-        (e: { constructor: { name: string }; error?: unknown; message?: string }) => {
-          expect(e.constructor.name).to.eq('ResourceNotFound');
-          expect(e.error).to.eq('not_found');
-          expect(e.message).to.eq('the admin MFA reset route is off');
-        },
-      );
-    }
-    on = true;
-    const gate = bindConfigurationContainer(new AdminMfaResetOn(), registering);
-    (gate as unknown as { Container: unknown }).Container = registering;
-    await gate.execute(req, route, ctrl);
   });
 }
 
@@ -155,7 +65,7 @@ let users = 0;
 
 /** The routes over authn-local, authn-totp, authn-token, authn-session and N1, behind the lane's CredentialAdminRule. */
 export function credentialAdminRoutesSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
     h = await n8bHarness({ rule: 'A25', facet: 'A25/http', caseName: 'lane', clock: new FakeClock(), config });
@@ -174,7 +84,7 @@ export function credentialAdminRoutesSuite(): void {
   };
 
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new Client();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
@@ -186,20 +96,20 @@ export function credentialAdminRoutesSuite(): void {
     return { ...a, c: await login(a) };
   };
 
-  const principalId = async (c: LaneClient): Promise<string | null> => {
+  const principalId = async (c: Client): Promise<string | null> => {
     const res = await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
     return res.status === 200 ? body<{ principal: { id: string } | null }>(res).principal?.id ?? null : null;
   };
 
   const mint = async (owner: IdentityRef) => {
     const t = await h.tokens!.create(owner, { name: 'admin lane', kind: 'pat', expiresAt: new Date(Date.now() + DAY) }, { now: new Date(), purpose: 'request' });
-    if (!t.ok) throw new Error(`token create: ${t.code}`);
+    if (!t.ok) throw new Error(`token create: ${t.reason}`);
     return t.plaintext;
   };
 
   const tokenOk = async (raw: string) => (await h.tokens!.validate(raw, { now: new Date(), purpose: 'request' })).ok;
 
-  const effects = () => laneEvents.filter((e) => EFFECTS.includes(e.type));
+  const effects = () => h.recorded.filter((e) => EFFECTS.includes(e.type));
 
   /**
    * A target with two sessions, a token and a TOTP enrolment; `untouched()` checks that none of it changed and that no
@@ -220,7 +130,7 @@ export function credentialAdminRoutesSuite(): void {
         expect(effects(), 'no effect was audited').to.deep.eq([]);
         expect(await h.outbox!.secretFor(t.ref, 'reset'), 'no reset mail').to.eq(null);
         // Last: a login with an enrolled factor opens a pending session, which ends nothing.
-        expect((await new LaneClient(h).send(ROUTES.login!(t.login, t.password))).status, "the target's password works").to.eq(200);
+        expect((await new Client().send(ROUTES.login!(t.login, t.password))).status, "the target's password works").to.eq(200);
       },
     };
   };
@@ -251,23 +161,23 @@ export function credentialAdminRoutesSuite(): void {
       expect(res.headers['cache-control']).to.eq('no-store');
       for (const s of [...bobs, impersonating]) expect(await principalId(s)).to.eq(null);
       expect(await tokenOk(token)).to.eq(false);
-      expect((await new LaneClient(h).send(ROUTES.login!(bob.login, bob.password))).status, 'the old password').to.eq(401);
+      expect((await new Client().send(ROUTES.login!(bob.login, bob.password))).status, 'the old password').to.eq(401);
       expect(await principalId(a.c), "the admin's own session").to.eq(a.ref.id);
 
-      const changed = laneEvents.find((e) => e.type === 'password.change');
+      const changed = h.recorded.find((e) => e.type === 'password.change');
       expect(changed).to.deep.include({ outcome: 'success', identity: bob.ref, actor: { type: 'user', id: a.ref.id } });
       expect(changed?.data).to.deep.eq({ cause: 'admin', expired: true });
-      expect(laneEvents.filter((e) => e.type === 'token.revoke').map((e) => e.actor?.id)).to.deep.eq([a.ref.id]);
-      expect(laneAdminGuardCalls().map((x) => ({ actor: x.actor.id, target: x.target, action: x.action }))).to.deep.eq([{ actor: a.ref.id, target: bob.ref, action: 'password-reset' }]);
+      expect(h.recorded.filter((e) => e.type === 'token.revoke').map((e) => e.actor?.id)).to.deep.eq([a.ref.id]);
+      expect(h.adminChecks.map((x) => ({ actor: x.actor.id, target: x.target, action: x.action }))).to.deep.eq([{ actor: a.ref.id, target: bob.ref, action: 'password-reset' }]);
 
       const secret = await h.outbox!.secretFor(bob.ref, 'reset');
       expect(secret, 'the owner got a reset mail').to.be.a('string');
-      const seen = [JSON.stringify(a.c.answers.map((r) => [r.body, r.headers, r.setCookie])), logLines().join('\n'), JSON.stringify(laneEvents), JSON.stringify(h.events!.all())].join('\n');
+      const seen = [JSON.stringify(a.c.answers.map((r) => [r.body, r.headers, r.setCookie])), logLines().join('\n'), JSON.stringify(h.recorded), JSON.stringify(h.events!.all())].join('\n');
       expect(seen).to.not.include(secret!);
       // The owner's way back in.
       const next = 'Admin-Lane-Next-1';
-      expect((await new LaneClient(h).send(PASSWORD_ROUTES.passwordReset!(bob.login, secret!, next))).status).to.eq(200);
-      expect((await new LaneClient(h).send(ROUTES.login!(bob.login, next))).status).to.eq(200);
+      expect((await new Client().send(PASSWORD_ROUTES.passwordReset!(bob.login, secret!, next))).status).to.eq(200);
+      expect((await new Client().send(ROUTES.login!(bob.login, next))).status).to.eq(200);
     });
 
     it('sendReset false mails nothing; the old password is unusable all the same', async () => {
@@ -278,7 +188,7 @@ export function credentialAdminRoutesSuite(): void {
       expect(res.body).to.deep.eq({ expired: true, resetMailRequested: false });
       expect(await h.outbox!.secretFor(bob.ref, 'reset')).to.eq(null);
       expect((await h.secretStorage!.rows()).filter((r) => r.identity.id === bob.ref.id)).to.deep.eq([]);
-      expect((await new LaneClient(h).send(ROUTES.login!(bob.login, bob.password))).status).to.eq(401);
+      expect((await new Client().send(ROUTES.login!(bob.login, bob.password))).status).to.eq(401);
     });
 
     it('a sendReset that is not a boolean answers 400 invalid_send_reset before the guard and changes nothing', async () => {
@@ -289,7 +199,7 @@ export function credentialAdminRoutesSuite(): void {
         expectRefused(res, 400, 'invalid_send_reset');
         expect(res.headers['cache-control']).to.eq('no-store');
       }
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
@@ -300,7 +210,7 @@ export function credentialAdminRoutesSuite(): void {
       expectFailureBody(await a.c.send(request('adminPasswordReset', bob.ref, { reauthPassword: 42 })));
       const both = await a.c.send({ ...ADMIN_ROUTES.adminPasswordReset!({ type: 'user', id: 'not-a-uuid' }), path: pathOf('adminPasswordReset', 'not-a-uuid'), body: { sendReset: 'yes' } });
       expectRefused(both, 404, 'not_found');
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
@@ -320,7 +230,7 @@ export function credentialAdminRoutesSuite(): void {
       expect(res.body).to.deep.eq({ reset: true });
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(await h.mfa!.step.enrolled(bob.ref)).to.eq(false);
-      const disabled = laneEvents.filter((e) => e.type === 'mfa.disable');
+      const disabled = h.recorded.filter((e) => e.type === 'mfa.disable');
       expect(disabled.map((e) => ({ identity: e.identity, actor: e.actor }))).to.deep.eq([{ identity: bob.ref, actor: { type: 'user', id: a.ref.id } }]);
 
       const answer = `${JSON.stringify(res.body)} ${JSON.stringify(res.headers)} ${res.setCookie.join(' ')}`;
@@ -345,7 +255,7 @@ export function credentialAdminRoutesSuite(): void {
       for (const s of bobs) expect(await principalId(s)).to.eq(null);
       expect(await principalId(a.c)).to.eq(a.ref.id);
       expect(await tokenOk(token), 'tokens stay').to.eq(true);
-      const revoked = laneEvents.filter((e) => e.type === 'session.revoke');
+      const revoked = h.recorded.filter((e) => e.type === 'session.revoke');
       expect(revoked.map((e) => ({ outcome: e.outcome, identity: e.identity, actor: e.actor, reason: e.reason, data: e.data }))).to.deep.eq([{ outcome: 'success', identity: bob.ref, actor: { type: 'user', id: a.ref.id }, reason: 'admin', data: { count: 2 } }]);
       expect(body(await a.c.send(request('adminSessionsRevoke', bob.ref)))).to.deep.eq({ revoked: 0 });
     });
@@ -364,16 +274,16 @@ export function credentialAdminRoutesSuite(): void {
       for (const t of tokens) expect(await tokenOk(t)).to.eq(false);
       expect(await tokenOk(carols)).to.eq(true);
       expect(await principalId(bobs)).to.eq(bob.ref.id);
-      expect(laneEvents.filter((e) => e.type === 'token.revoke').map((e) => ({ identity: e.identity, actor: e.actor }))).to.deep.eq([{ identity: bob.ref, actor: { type: 'user', id: a.ref.id } }]);
+      expect(h.recorded.filter((e) => e.type === 'token.revoke').map((e) => ({ identity: e.identity, actor: e.actor }))).to.deep.eq([{ identity: bob.ref, actor: { type: 'user', id: a.ref.id } }]);
     });
 
     it('the MFA reset answers as no route while TOTP is off; the other admin routes still run', async () => {
       const bob = await user();
       const a = await admin();
-      await laneMfaConfig({ encryptionKey: undefined });
+      config().set('authn.mfa.encryptionKey', undefined);
       expectNoRoute(await a.c.send(request('adminMfaReset', bob.ref)));
       expect((await a.c.send(request('adminSessionsRevoke', bob.ref))).status).to.eq(200);
-      expect(laneAdminGuardCalls().map((x) => x.action)).to.deep.eq(['sessions']);
+      expect(h.adminChecks.map((x) => x.action)).to.deep.eq(['sessions']);
     });
 
     it('a malformed, over-long or upper-case uuid answers 404 not_found and never reaches the guard', async () => {
@@ -385,7 +295,7 @@ export function credentialAdminRoutesSuite(): void {
           expect(res.headers['cache-control'], `${route} ${id}`).to.eq('no-store');
         }
       }
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
     });
 
     it('the four routes are mounted once', async () => {
@@ -443,7 +353,7 @@ export function credentialAdminRoutesSuite(): void {
           expectRefused(res, code === 'not_found' ? 404 : 403, code);
           expect(res.headers['cache-control'], route).to.eq('no-store');
         }
-        expect(laneAdminGuardCalls().map((x) => [x.action, x.target.id])).to.deep.eq(ROUTE_NAMES.map((r) => [ACTION[r], target.id]));
+        expect(h.adminChecks.map((x) => [x.action, x.target.id])).to.deep.eq(ROUTE_NAMES.map((r) => [ACTION[r], target.id]));
         await bob.untouched();
       });
     }
@@ -489,7 +399,7 @@ export function credentialAdminRoutesSuite(): void {
       await later(301, async () => {
         for (const route of ROUTE_NAMES) expectRefused(await a.c.send(request(route, bob.ref)), 403, 'fresh_auth_required');
       });
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
@@ -500,7 +410,7 @@ export function credentialAdminRoutesSuite(): void {
         for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
         expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
       });
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       const reauth = h.events!.all().filter((e) => e.type === 'reauth');
       expect(reauth.filter((e) => e.outcome === 'success')).to.deep.eq([]);
       expect(reauth.map((e) => e.reason)).to.include('password_too_long');
@@ -517,7 +427,7 @@ export function credentialAdminRoutesSuite(): void {
         for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: a.password })));
       });
       expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
@@ -549,22 +459,22 @@ export function credentialAdminRoutesSuite(): void {
 
     it('anonymous callers and pending sessions answer 401 on every route; the guard is not asked', async () => {
       const bob = await armed();
-      const anonymous = new LaneClient(h);
+      const anonymous = new Client();
       for (const route of ROUTE_NAMES) expectRefused(await anonymous.send(request(route, bob.ref)), 401, 'unauthenticated');
       const a = await h.actors!.admin({ credentialsRight: true });
       await h.mfa!.enrol(a.ref);
       const pending = await login(a);
       for (const route of ROUTE_NAMES) expectRefused(await pending.send(request(route, bob.ref)), 401, 'unauthenticated');
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
     it("a token principal is refused 403 session_required on every route, even the admin's own token", async () => {
       const bob = await armed();
       const a = await h.actors!.admin({ credentialsRight: true });
-      const viaToken = new LaneClient(h, { authorization: `Bearer ${await mint(a.ref)}` });
+      const viaToken = new Client(null, { authorization: `Bearer ${await mint(a.ref)}` });
       for (const route of ROUTE_NAMES) expectRefused(await viaToken.send(request(route, bob.ref)), 403, 'session_required');
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
@@ -578,7 +488,7 @@ export function credentialAdminRoutesSuite(): void {
       await later(30, async () => expect((await c.send(ROUTES.mfaVerify!(await h.mfa!.code(a.ref)))).status).to.eq(200));
       expect((await c.send(ROUTES.impersonateStart!(carol.ref, a.password))).status).to.eq(200);
       for (const route of ROUTE_NAMES) expectRefused(await c.send(request(route, bob.ref)), 403, 'impersonating');
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
 
@@ -586,7 +496,7 @@ export function credentialAdminRoutesSuite(): void {
       const bob = await armed();
       const a = await admin();
       for (const route of ROUTE_NAMES) expect((await a.c.send({ ...request(route, bob.ref), headers: { origin: 'https://evil.example' } })).status).to.eq(403);
-      expect(laneAdminGuardCalls()).to.deep.eq([]);
+      expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
   });

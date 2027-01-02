@@ -3,21 +3,22 @@ import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
-import { ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import { ScriptedActionHook } from '@spinajs/authn-testing';
 import type { IdentityRef, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
+import { disposeTestApps } from '@spinajs/testing';
 
 import type { PasswordMail } from '../src/mailer.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
-import type { LocalPasswordServiceDeps } from '../src/service.js';
 import { RESET_URL, RecordingDispatcher, RecordingMailer, ctx, setup } from './mail/support.js';
+import type { LocalAppOptions } from './support/local-app.js';
 
 const DAVE = 'dave@example.com';
 const NEW = 'New-Password-2';
 const ADMIN: PrincipalRef = { type: 'user', id: 'admin-1' };
 
-async function invited(over: Partial<LocalPasswordServiceDeps> = {}) {
+async function invited(over: LocalAppOptions = {}) {
   const hook = new ScriptedActionHook();
-  const x = await setup({ hooks: await kitHooks([hook]), ...over }, (deliver) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined })));
+  const x = await setup({ hook, ...over }, (deliver) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined })));
   const dave: IdentityRef = x.identities.add({ login: DAVE, email: DAVE, name: 'Dave', status: { active: false, invitePending: true } });
   return { ...x, hook, dave };
 }
@@ -34,6 +35,7 @@ const failure = (p: Promise<unknown>): Promise<Error> =>
 
 describe('LocalPasswordService.inviteLink', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it('answers a link that redeems as an invite, with its expiry, and mails nothing unasked', async () => {
     const x = await invited();
@@ -116,7 +118,7 @@ describe('LocalPasswordService.inviteLink', function () {
       expect(err).to.be.instanceOf(InvalidArgument);
       expect(err.message).to.equal('The account does not wait for an invitation');
       expect(x.secrets.rows()).to.have.length(0);
-      expect(x.hook.calls('authn.password.invite')).to.have.length(0);
+      expect(x.hook.callsOf('authn.password.invite')).to.have.length(0);
       const [e] = x.events.ofType('password.reset.request');
       expect(e).to.deep.include({ outcome: 'failure', reason: 'status', identity: x.dave, actor: ADMIN, data: { purpose: 'invite', via: 'link' } });
     });
@@ -124,7 +126,7 @@ describe('LocalPasswordService.inviteLink', function () {
 
   for (const resetUrl of ['', '/password-reset']) {
     it(`throws naming authn.local.reset.url when it is '${resetUrl}', and keeps the link issued before`, async () => {
-      const x = await invited({ resetUrl });
+      const x = await invited({ local: { reset: { url: resetUrl } } });
       const older = await x.secrets.issue(x.dave, 'invite', 900);
       const err = await failure(x.service.inviteLink(x.dave, ctx()));
       expect(err).to.be.instanceOf(InvalidOperation);
@@ -163,9 +165,9 @@ describe('LocalPasswordService.inviteLink', function () {
 
     const [e] = x.events.ofType('password.reset.request');
     expect(e).to.deep.include({ outcome: 'success', identity: x.dave, actor: ADMIN, data: { purpose: 'invite', via: 'link', mailed: true } });
-    expect(x.hook.calls('authn.password.invite').map((c) => c.phase)).to.deep.equal(['before', 'after']);
+    expect(x.hook.callsOf('authn.password.invite').map((c) => c.phase)).to.deep.equal(['before', 'after']);
 
-    const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls(), x.dispatcher!.requests]);
+    const seen = JSON.stringify([x.events.all(), x.warnings, x.hook.calls, x.dispatcher!.requests]);
     const secret = secretOf(link);
     for (const s of [secret, createHash('sha256').update(secret).digest('hex'), RESET_URL]) {
       expect(seen).to.not.contain(s);

@@ -1,7 +1,8 @@
-import type { IContainer } from '@spinajs/di';
+import type { Class, IContainer } from '@spinajs/di';
+import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 
-import { FreshAuth, MfaSatisfied } from '../../src/v3/index.js';
+import { FreshAuth, FreshMfaIfEnrolled, MfaSatisfied, PendingMfaEnrolment } from '../../src/v3/index.js';
 
 /** The probe controller's base path (support/AuthnPolicyProbeController). */
 export const POLICY_PROBE_PATH = 'authn-policy-probe';
@@ -20,9 +21,22 @@ export class SuiteFreshAuth extends FreshAuth {
   }
 }
 
-export class SuiteMfaSatisfied extends MfaSatisfied {
-  public execute(req: Request, action: IRoute, instance: IController): Promise<void> {
-    if (suiteContainer) this.Container = suiteContainer;
-    return super.execute(req, action, instance);
+abstract class SuitePolicy extends BasePolicy {
+  protected abstract readonly Type: Class<BasePolicy>;
+
+  public async execute(req: Request, action: IRoute, instance: IController): Promise<void> {
+    await (await suiteContainer!.resolve(this.Type)).execute(req, action, instance);
   }
+}
+
+export class SuiteMfaSatisfied extends SuitePolicy {
+  protected readonly Type = MfaSatisfied;
+}
+
+export class SuiteFreshMfaIfEnrolled extends SuitePolicy {
+  protected readonly Type = FreshMfaIfEnrolled;
+}
+
+export class SuitePendingMfaEnrolment extends SuitePolicy {
+  protected readonly Type = PendingMfaEnrolment;
 }

@@ -1,94 +1,71 @@
 import { Autoinject } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
-import '../register-schema.js';
 import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
-import { InvalidOption } from '@spinajs/exceptions';
-import { isValidKid } from '../jwk/keys.js';
-import { dummyVerify } from '../jwk/signature.js';
-import { keysOptionsOf } from '../options/options.js';
-import type { KeysConfig, KeysOptions } from '../options/options.js';
+import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import { isValidField, kidField } from '@spinajs/authn/schemas';
+import { KeySignatures } from '../jwk/key-signatures.js';
 import { isUsableKey } from '../registry/registry.js';
 
 /** Credentials longer than this are refused before any parsing (a header is parsed before its signature is checked). */
 export const MAX_CREDENTIAL_LENGTH = 8192;
 
-/** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
-export function keyThrottleKeys(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {
-  const id = kid !== null && isValidKid(kid) ? `key:${kid}` : 'key:?';
-  return [
-    { kind: 'account', value: id },
-    { kind: 'account-ip', value: `${id}|${ctx.ip ?? ''}` },
-  ];
+const STAMP_INTERVAL_MS = 60_000;
+
+/** At most once a minute, so a busy client writes little; again when the clock went back. */
+function stampDue(last: Date | undefined, now: Date): boolean {
+  const since = last ? now.getTime() - last.getTime() : Infinity;
+  return !(since >= 0 && since < STAMP_INTERVAL_MS);
 }
 
-/** `alg`: the algorithm of a revoked or expired key, so the dummy verification costs what its real one would. */
-export type KeyLookup = { readonly key: KeyRecord } | { readonly key: null; readonly reason: AuthnFailure; readonly alg?: KeyAlgorithm };
-
-/** byId for verifiers: only a key that is neither revoked nor expired at ctx.now is usable; the reason goes to audit. */
-export async function usableKey(registry: KeyRegistry, kid: string, ctx: AuthnContext): Promise<KeyLookup> {
-  const key = isValidKid(kid) ? await registry.byId(kid) : null;
-  if (!key) {
-    return { key: null, reason: 'invalid_credentials' };
-  }
-  if (!isUsableKey(key, ctx.now)) {
-    return { key: null, reason: key.revokedAt ? 'revoked' : 'expired', alg: key.alg };
-  }
-  return { key };
-}
-
-/** Only authn-orm registers a NonceStore, so an app without it fails when the strategy boots, not on the first request. */
-export function requireNonceStore(nonces: NonceStore | undefined, strategy: string): NonceStore {
-  if (!nonces) {
-    throw new InvalidOption(`${strategy} needs a NonceStore: import @spinajs/authn-orm (DbNonceStore) or register your own NonceStore`);
-  }
-  return nonces;
-}
-
-export const failure = (reason: AuthnFailure): StrategyOutcome => ({ ok: false, reason });
-
-/** A test seam for building a key strategy with `new`: each field replaces what DI injects. */
-export interface KeyStrategyDeps {
-  readonly registry?: KeyRegistry;
-  /** Complete options that bypass the configuration. */
-  readonly options?: KeysOptions;
-}
-
-/** What the key strategies share: the registry, `authn.keys`, the cost of an unusable key and the success outcome. */
-export abstract class KeyStrategy<D extends KeyStrategyDeps = KeyStrategyDeps> extends AuthenticationStrategy {
-  @Config('authn.keys')
-  protected KeysConfig: KeysConfig;
-
+/** What the key strategies share: the key lookup, the cost of an unusable key, the throttle keys and the outcomes. */
+export abstract class KeyStrategy extends AuthenticationStrategy {
   @Autoinject(KeyRegistry)
   protected Registry: KeyRegistry;
+
+  @Autoinject(KeySignatures)
+  protected Signatures: KeySignatures;
 
   @Logger('authn-keys')
   protected Log: Log;
 
-  constructor(protected readonly Deps?: D) {
-    super();
+  /** Credentials name a kid before anything is verified; one that cannot be read throttles under one shared key. */
+  protected throttleKeysOf(kid: string | null, ctx: AuthnContext): readonly ThrottleKey[] {
+    const id = kid !== null && isValidField(kidField, kid) ? `key:${kid}` : 'key:?';
+    return [
+      { kind: 'account', value: id },
+      { kind: 'account-ip', value: `${id}|${ctx.ip ?? ''}` },
+    ];
   }
 
-  protected get registry(): KeyRegistry {
-    return this.Deps?.registry ?? this.Registry;
+  /**
+   * The key, when it is neither revoked nor expired at ctx.now. Otherwise the reason, for audit, and the algorithm of a
+   * revoked or expired key, so the signature work costs what its real one would.
+   */
+  protected async usableKey(kid: string, ctx: AuthnContext): Promise<{ readonly key: KeyRecord } | { readonly key: null; readonly reason: AuthnFailure; readonly alg?: KeyAlgorithm }> {
+    const key = isValidField(kidField, kid) ? await this.Registry.byId(kid) : null;
+    if (!key) {
+      return { key: null, reason: 'invalid_credentials' };
+    }
+    if (!isUsableKey(key, ctx.now)) {
+      return { key: null, reason: key.revokedAt ? 'revoked' : 'expired', alg: key.alg };
+    }
+    return { key };
   }
 
-  protected get options(): KeysOptions {
-    return keysOptionsOf(this.Deps?.options ?? this.KeysConfig);
-  }
-
-  /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does (A02). */
+  /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does. */
   protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
-    dummyVerify(alg, data, signature);
+    this.Signatures.verifyNothing(alg, data, signature);
+  }
+
+  protected failure(reason: AuthnFailure): StrategyOutcome {
+    return { ok: false, reason };
   }
 
   /** Stamps the key's last use when the registry can; a failed stamp costs the stamp, never the login. */
   protected async success(key: KeyRecord, method: string, ctx: AuthnContext): Promise<StrategyOutcome> {
-    const registry = this.registry;
-    if (registry.touch) {
+    if (this.Registry.touch && stampDue(key.lastUsedAt, ctx.now)) {
       try {
-        await registry.touch(key.kid, ctx.now);
+        await this.Registry.touch(key.kid, ctx.now);
       } catch (err) {
         this.Log.error({ error: err, kid: key.kid }, 'Could not stamp the last use of key ${kid}');
       }

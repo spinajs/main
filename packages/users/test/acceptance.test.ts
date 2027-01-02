@@ -3,21 +3,22 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import _ from 'lodash';
 import { DefaultQueueService } from '@spinajs/queue';
-import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthzAdminBackend, AuthzContributor, AuthzEventSink, GLOBAL, MemoryAuthzAdminBackend, SYSTEM } from '@spinajs/authz';
 import type { AuthzEvent, AuthzService } from '@spinajs/authz';
 import { AdminAssignmentStore, AdminLinkStore, AdminRuleStore, AssignmentStore, ConfigRoleStore, LinkStore, MemoryAdminAssignmentStore, MemoryLinkStore, MemoryRuleStore, RbacContributor, RbacModel, RoleStore, RuleStore } from '@spinajs/authz-rbac';
 import type { LadderDef, RoleDef } from '@spinajs/authz-rbac';
 import { bindConfiguration, hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, Facet } from '@spinajs/authz-testing';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, MemoryLinkStore as MemoryIdentityLinkStore, RecordingPrincipalFactory, UnsupportedConfig, runAuthnBehaviour, throttleParams } from '@spinajs/authn-testing';
+import { UnsupportedConfig, runAuthnBehaviour } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext } from '@spinajs/authn-testing';
-import { AuthnThrottle, SessionIssuer } from '@spinajs/authn/contracts';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import { createTestAuthn } from '@spinajs/authn-testing/core';
+import { AuthnEventListener, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 
 import usersConfig from '../src/config/users.js';
 import { QueueAuthnEventListener, User } from '../src/index.js';
-import { ban, create, deactivate, setUserMeta } from '../src/actions.js';
+import { ban, create, deactivate } from '../src/actions.js';
+import { isReservedMetadataKey } from '../src/models/User.js';
 import { startAuthnLocal } from './support/authn-local.js';
 import { rootAdmin } from './support/authz-host.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
@@ -174,7 +175,7 @@ describe('plan C1 acceptance', function () {
     });
   });
 
-  describe('A08 (lifecycle part), A12 (identity and flow parts) with users stores and lifecycle actions', () => {
+  describe('A08 (lifecycle part) with users stores and lifecycle actions', () => {
     let issuer: SessionIssuer;
 
     before(async () => {
@@ -191,40 +192,27 @@ describe('plan C1 acceptance', function () {
       DI.clearCache();
     });
 
-    async function harness(ctx: HarnessContext): Promise<Harness> {
+    async function harness(ctx: Pick<HarnessContext, 'config'>) {
       const unsupported = Object.keys(ctx.config).filter((k) => k !== 'authn' || Object.keys(ctx.config.authn ?? {}).some((a) => a !== 'throttle'));
       if (unsupported.length > 0) {
         throw new UnsupportedConfig(unsupported);
       }
 
       const rows: number[] = [];
-      const throttle = new FakeBackoffThrottle(throttleParams(ctx.config));
       const { app, events, hasher, identities, passwords, service: password, strategy } = await startAuthnLocal({
-        register: (c) => {
-          c.register(() => throttle).as(AuthnThrottle);
-          c.register(() => issuer).as(SessionIssuer);
+        register: (c) => c.register(() => issuer).as(SessionIssuer),
+      });
+      const queued = await DI.resolve(QueueAuthnEventListener);
+      const authn = await createTestAuthn({
+        identities,
+        strategies: [strategy],
+        config: { authn: { throttle: ctx.config.authn?.throttle } },
+        register: (container) => {
+          container.register(() => issuer).as(SessionIssuer);
+          for (const listener of [queued, events]) container.register(() => listener).as(AuthnEventListener);
         },
       });
-      const listeners = [await DI.resolve(QueueAuthnEventListener), events];
-      const service = new FakeAuthnService({
-        strategies: [strategy],
-        throttle,
-        identities,
-        links: new MemoryIdentityLinkStore(),
-        linking: { jit: false, byVerifiedEmail: false },
-        policy: new EnrolledMfaPolicy([]),
-        steps: [],
-        sessions: issuer,
-        listeners,
-        principals: new RecordingPrincipalFactory(),
-      });
-      const metadataKeys = async (id: IdentityRef) => {
-        const u = await storedUser(id.id);
-        const found = (await User.query().Driver.select().from('users_metadata').columns(['Key']).where('user_id', u.Id)) as { Key: string }[];
-        return found.map((r) => r.Key);
-      };
-      const notC1 = () => Promise.reject(new Error('A12/api (the metadata routes) is C2 and SEC1, not C1'));
-
+      const { service } = authn;
       return {
         service,
         password,
@@ -248,30 +236,8 @@ describe('plan C1 acceptance', function () {
           ban: async (id) => void (await ban(await storedUser(id.id))),
           deactivate: async (id) => void (await deactivate(await storedUser(id.id))),
         },
-        identityMeta: {
-          async set(id, key, value) {
-            try {
-              await setUserMeta(await storedUser(id.id), key, value);
-              return { ok: true };
-            } catch (err) {
-              if (err instanceof InvalidArgument) {
-                return { ok: false };
-              }
-              throw err;
-            }
-          },
-        },
-        metadata: {
-          seedRaw: notC1,
-          rawKeys: metadataKeys,
-          rawValue: notC1,
-          write: notC1,
-          read: notC1,
-          list: notC1,
-          updateById: notC1,
-          deleteById: notC1,
-        },
         async dispose() {
+          await authn.dispose();
           await app.dispose();
           const driver = User.query().Driver;
           for (const id of rows) {
@@ -279,10 +245,29 @@ describe('plan C1 acceptance', function () {
             await driver.del().from('users').where('Id', id);
           }
         },
-      };
+      } satisfies Harness;
     }
 
-    const C1_FACETS = ['A08/lifecycle', 'A12/identity', 'A12/flow'] as const;
-    runAuthnBehaviour(['A08', 'A12'], harness, { facets: [...C1_FACETS], claim: [...C1_FACETS], timeoutMs: 60000 });
+    runAuthnBehaviour(['A08'], harness, { facets: ['A08/lifecycle'], claim: ['A08/lifecycle'], timeoutMs: 60000 });
+
+    it('failed logins, a login and a reset request write no reserved key to the metadata', async () => {
+      const h = await harness({ config: {} });
+      try {
+        const login = 'flow-metadata@spinajs.pl';
+        const id = await h.seed.user({ login, password: 'Flow-Pass-1' });
+        const ctx: AuthnContext = { now: new Date(), purpose: 'login', ip: '203.0.113.7' };
+        for (let i = 0; i < 3; i++) {
+          expect((await h.service.authenticate({ kind: 'password', login, password: 'Wrong-Pass-1' }, ctx)).status).to.eq('failure');
+        }
+        expect((await h.service.authenticate({ kind: 'password', login, password: 'Flow-Pass-1' }, ctx)).status).to.eq('success');
+        expect(await h.password.requestReset(login, ctx)).to.deep.eq({ status: 'accepted' });
+        await h.password.drain();
+
+        const rows = (await User.query().Driver.select().from('users_metadata').columns(['Key']).where('user_id', (await storedUser(id.id)).Id)) as { Key: string }[];
+        expect(rows.map((r) => r.Key).filter(isReservedMetadataKey)).to.deep.eq([]);
+      } finally {
+        await h.dispose();
+      }
+    });
   });
 });

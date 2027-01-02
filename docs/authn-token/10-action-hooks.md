@@ -4,7 +4,7 @@
 
 ## How it works
 
-1. The method runs the checks that need no hook first: `create` checks the token format, `ctx.now` and, with a `profile`, the [profile policy](09-token-profile-policy.md), so a hook sees only a profile the policy allows; `revoke` answers `false` for an empty `id`; `rotate` checks `ctx.now` and `graceSeconds` (`InvalidArgument`).
+1. The method runs the checks that need no hook first: `create` checks `ctx.now` and, with a `profile`, the [profile policy](09-token-profile-policy.md), so a hook sees only a profile the policy allows; `revoke` answers `false` for an empty `id`; `rotate` checks `ctx.now` and `graceSeconds` (`InvalidArgument`).
 2. `create` reads `ctx.now` and parses what the caller asked for (`kind`, `roles`, `scope`, `profile`) before any hook runs.
 3. The method calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md). With no matching hook the action runs alone and copies nothing.
 4. The `before` hooks run. They may replace `opts` of a create or an update, or refuse with `ctx.refuse(code)`.
@@ -24,21 +24,23 @@
 
 `update` takes the change as its `change` argument; the hook input names it `opts`.
 
-Two methods run no hook:
+These methods that write run no hook:
 
 - `revokeAllFor`: it follows a security event (a password reset, a ban, an admin action), which must not be stopped.
 - `revokeById`: the operator path of `authn:token-delete`.
+- `revokeTenant`: it follows the deletion of a tenant.
+- `touch` and `deleteExpired`: housekeeping, which changes nothing about what a token may do.
 
 The input and output types are exported from `@spinajs/authn-token`: `TokenCreateInput`, `TokenRevokeInput`, `TokenRotateInput`, `TokenUpdateInput`, `TokenSelfRevokeInput`, `TokenCreateOutput`, `TokenRotateOutput`. Importing the package brings their `HookActions` declaration.
 
 ## What hooks never see
 
-- **No plaintext.** The create output is `{ ok: true, record }` and the rotate output `{ ok: true, token }`; failure results pass as they are. The caller still gets the plaintext.
+- **No plaintext.** The output of a create and of a rotation is `{ ok: true, token }`; failure results pass as they are. The caller still gets the plaintext.
 - **No presented secret.** `authn.token.selfRevoke` runs before the plaintext is looked up, so its input is `ctx` alone and names no token.
 
 ## What a hook may change
 
-- **Create.** `opts` goes through every check of a create without hooks: the kind, the scope shape, `authn.token.maxTtlDays` and `authn.token.agentMaxTtlMinutes`, the name, the owner's roles. It may then only narrow what the caller asked for: the same `kind` and `profile`, `roles` and `scope.permissions` a subset of the caller's, `scope.resources` among the caller's. A widening answers `{ ok: false, code: 'invalid_scope' }`, an expiry past the cap `invalid_expiry`, a bad name throws `InvalidArgument`.
+- **Create.** `opts` goes through every check of a create without hooks: the kind, the scope shape, `authn.token.maxTtlDays` and `authn.token.agentMaxTtlMinutes`, the name, the owner's roles. It may then only narrow what the caller asked for: the same `kind` and `profile`, `roles` and `scope.permissions` a subset of the caller's, `scope.resources` among the caller's. A widening answers `{ ok: false, reason: 'invalid_scope' }`, an expiry past the cap `invalid_expiry`, a bad name throws `InvalidArgument`.
 - **Update.** `opts` goes through the narrowing check of `update` as it is: `roles` a subset of the token's (for a token without roles, roles the owner holds; none on an agent token), `expiresAt` after `ctx.now` and not after the token's expiry, `name` 1 to 128 characters. The check compares with the stored token, not with what the caller asked for.
 - **Nothing else.** `owner`, `id`, `actor` and `ctx` are fixed: the action reads them from its own arguments, so a change to them is dropped.
 
@@ -49,7 +51,7 @@ The refusing methods (`create`, `revoke`, `rotate`, `update`) throw the runner's
 - `ActionRefused` (`@spinajs/hooks`) for `ctx.refuse(code)`; its `code` is the hook's code.
 - `ActionHookFailed` for a `before` hook that threw, timed out or failed to resolve; the routes answer it with the code `hook_error`.
 
-Before it rethrows, the method publishes the method's event (`token.create`, `token.revoke`, `token.rotate`, `token.update`) with outcome `failure`, the owner as `identity` and the reason `hook:<code>`, or `hook_error`. A revoke adds its `actor`; revoke, rotate and update add `data: { token: id }`.
+Before it rethrows, the method publishes the method's event (`token.create`, `token.revoke`, `token.rotate`, `token.update`) with outcome `failure`, the owner as `identity` and the reason `hook:<code>`, or `hook_error`. A revoke adds its `actor`; revoke, rotate and update add `data: { token: id }`. A `hook_error` adds `data.hook`, the hook class, and `data.failure` (`error`, `timeout` or `depth`).
 
 The `/user/tokens` routes of [`@spinajs/authn-http`](../authn-http/23-action-hooks.md) answer a refusal of their own action with 403 `{ error: 'action_refused', code, message }`. Any other error, a nested action's refusal included, is rethrown.
 

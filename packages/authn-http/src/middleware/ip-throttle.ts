@@ -21,7 +21,7 @@ interface Gate {
 }
 
 /**
- * The IP throttle of an anonymous route, ahead of the bot check and of argument validation (D11(a)). `gate`: refuses
+ * The IP throttle of an anonymous route, ahead of the bot check and of argument validation. `gate`: refuses
  * while the `ip` key of `flow` is held, counting nothing, since the service behind counts the requests it takes; an
  * input the route's schema refuses is counted by `IpThrottle`'s handler. `count`: counts every request, for a route
  * whose service counts none. A refused request gets the route's `answer`. The account keys stay with the services, which
@@ -31,9 +31,6 @@ interface Gate {
 export class AuthnIpThrottleMiddleware extends RouteMiddleware {
   @Autoinject(Container)
   protected Container!: IContainer;
-
-  @Config('authn.throttle.ipv6Prefix')
-  protected Ipv6Prefix: unknown;
 
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
@@ -48,7 +45,7 @@ export class AuthnIpThrottleMiddleware extends RouteMiddleware {
 
   public async onBefore({ req }: IMiddlewareContext): Promise<Response | void> {
     const ctx = contextOf(clientOf(req as Request), 'request');
-    const key = ipKey(ctx, ipv6PrefixOf(this.Ipv6Prefix, this.HttpIpv6Prefix)) ?? (this.mode === 'count' ? { kind: 'ip', value: 'unknown' } : null);
+    const key = ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix)) ?? (this.mode === 'count' ? { kind: 'ip', value: 'unknown' } : null);
     // Without an address there is no ip key to gate on: the service counts what it can.
     if (!key) return;
     const gate: Gate = { flow: this.flow, key, ctx };

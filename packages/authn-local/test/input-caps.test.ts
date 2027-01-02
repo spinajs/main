@@ -1,11 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
 import { IdentityAddressVerifier, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
-import { Argon2PasswordHasher } from '../src/hasher.js';
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
@@ -25,6 +24,7 @@ const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new In
 
 describe('authn-local input caps (VAL V9)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   it(`the login is longer than ${PASSWORD_HARD_CAP} characters`, () => {
     expect(LONG_LOGIN).to.have.length(PASSWORD_HARD_CAP + 1);
@@ -53,7 +53,7 @@ describe('authn-local input caps (VAL V9)', function () {
     });
 
     it('redeemVerification answers invalid for a well-formed secret longer than the cap, audited as malformed', async () => {
-      const x = await setup({ verifier: new NoopVerifier(), verifyUrl: 'https://app.example.com/verify' }, recording);
+      const x = await setup({ verifier: new NoopVerifier(), local: { verify: { url: 'https://app.example.com/verify' } } }, recording);
       const idPart = Buffer.from(JSON.stringify([x.alice.type, x.alice.id])).toString('base64url');
       const secret = `${idPart}.${'s'.repeat(PASSWORD_HARD_CAP)}`;
 
@@ -65,13 +65,10 @@ describe('authn-local input caps (VAL V9)', function () {
 
   describe('LocalPasswordStrategy', () => {
     it('refuses a login longer than the cap even when it names an account', async () => {
-      const identities = new FakeIdentityStore();
-      const passwords = new MemoryPasswordCredentialStore();
-      const hasher = new Argon2PasswordHasher({});
-      const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
-      await strategy.resolve();
-      const long = identities.add({ login: LONG_LOGIN });
-      await passwords.set(long, await hasher.hash(PASSWORD));
+      const x = await setup();
+      const strategy = await x.app.resolve(LocalPasswordStrategy);
+      const long = x.identities.add({ login: LONG_LOGIN });
+      await x.passwords.set(long, await x.hasher.hash(PASSWORD));
 
       expect(await strategy.verify({ kind: 'password', login: LONG_LOGIN, password: PASSWORD }, ctx())).to.deep.equal(INVALID);
     });
@@ -82,8 +79,8 @@ describe('authn-local input caps (VAL V9)', function () {
       const x = await setup({}, recording);
       const long = x.identities.add({ login: LONG_LOGIN, email: 'long@example.com' });
       x.identities.setStatus(long, { addressVerified: true });
-      const code = await new EmailCodes(x.secrets).issue(long, 600);
-      const strategy = new EmailCodeStrategy({ identities: x.identities, secrets: x.secrets });
+      const code = await (await x.app.resolve(EmailCodes)).issue(long, 600);
+      const strategy = await x.app.resolve(EmailCodeStrategy);
 
       expect(await strategy.verify({ kind: 'email-code', login: LONG_LOGIN, code }, ctx())).to.deep.equal(INVALID);
     });

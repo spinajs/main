@@ -10,8 +10,8 @@ import type { Socket as ClientSocket } from 'socket.io-client';
 import * as socketApi from '../../src/socket/index.js';
 import { Authenticated, MfaSatisfied, NoImpersonationPolicy, NoTokenAuthPolicy, NotLoggedPolicy } from '../../src/socket/index.js';
 import * as v3 from '../../src/v3/index.js';
-import { loggedIn, loggedInAal2, seedUser, startApp, step, stopApp, switchHooksOn, tokens, useFakes } from '../v3-app/app.js';
-import { closeSockets, command, connected, disconnectNotice, errorOf, refusalOf, resultOf, socketTo, startSockets, stopSockets } from './support.js';
+import { loggedIn, loggedInAal2, seedUser, startApp, step, stopApp, tokens } from '../v3-app/app.js';
+import { closeSockets, command, connected, disconnectNotice, errorOf, refusalOf, resultOf, socketTo, startSockets } from './support.js';
 import type { SocketOptions } from './support.js';
 
 @SocketController('authnsock')
@@ -69,15 +69,12 @@ describe('@spinajs/authn-http/socket: authn and the 3.0 authn-http policies on s
   this.timeout(60000);
 
   before(async () => {
-    useFakes();
     await startApp();
-    await switchHooksOn();
     await startSockets(200);
   });
 
   after(async () => {
     closeSockets();
-    await stopSockets();
     await stopApp();
   });
 

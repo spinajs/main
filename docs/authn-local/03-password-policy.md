@@ -24,9 +24,8 @@
 3. It draws `length` code points uniformly with `crypto.randomInt` and keeps the first draw that passes the length bounds and the rule, in up to 10 attempts. It does **not** check the blocklist.
 4. When no draw passes, it throws `UnexpectedServerError`: the pool and the rule disagree.
 
-**Boot.** `resolve()` checks the bounds, compiles the rule and finds the blocklist class. `LocalPasswordStrategy` injects the policy, so a bad `authn.local.policy` fails the boot of every app that lists the `local` strategy. These errors are `InvalidOption`:
+**Boot.** The configuration schema checks the bounds; `resolve()` compiles the rule and finds the blocklist class. `LocalPasswordStrategy` injects the policy, so a bad `authn.local.policy` fails the boot of every app that lists the `local` strategy. These errors of `resolve()` are `InvalidOption`:
 
-- `minLength` is not an integer of at least 8;
 - the rule does not compile;
 - `blocklist` names a class not registered as a `PasswordBlocklist`.
 
@@ -66,8 +65,6 @@ export default {
 | Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy` and `LocalPasswordService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`), or `blocklist()`. |
 | Blocklist | `PasswordBlocklist`, by class name from `authn.local.policy.blocklist` | none | your `PasswordBlocklist` | See [Password blocklist](04-password-blocklist.md). |
 
-A constructor seam reads no configuration: `new LocalPasswordPolicy({ minLength?, maxLength?, rule?, description?, blocklist?, similarity?, generator? })`. There `blocklist` is an instance (none when missing), and a missing `minLength`, `maxLength`, `similarity` or `generator` field falls back to `AUTHN_LOCAL_DEFAULTS`, the schema defaults of `authn.local`.
-
 ### Policy: custom implementation
 
 Refuse a password that contains the product name, in any case. The rule runs in `checkSync()`, so `generate()` never returns such a password either.
@@ -95,7 +92,7 @@ Set `authn.local.policy.description` to tell users about the extra rule: `policy
 ## Important behaviour
 
 - **Passwords are never trimmed or normalised.** Leading and trailing spaces count. A composed and a decomposed form of the same letter are different passwords of different lengths.
-- **8 to 128 is a hard frame.** The schema keeps both bounds inside it and fails the boot otherwise. Constructor `options` are not checked: keep them inside it too.
+- **8 to 128 is a hard frame.** The schema keeps both bounds inside it and fails the boot otherwise.
 - **The login bound is fixed.** A login accepts 8 to 128 code points whatever `minLength` says, so raising it does not lock anyone out. It applies to new passwords only.
 - **The hard cap protects the rule and the blocklist.** Above 1024 code points neither runs.
 - **The rule compiles once**, at boot when DI resolves the policy.

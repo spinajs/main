@@ -6,7 +6,7 @@
 
 1. `AuthnCheckConfig.execute()` imports each installed provider package: `@spinajs/authn-local`, `@spinajs/authn-token`, `@spinajs/authn-keys`, `@spinajs/authn-oidc`, `@spinajs/authn-totp`, `@spinajs/authn-webauthn`. A CLI process loads no package root, so without this every listed strategy would look missing. A package that is not installed is skipped; one that is installed but fails to load stops the command with its error.
 2. It imports `@spinajs/authn` and runs `checkAuthnConfig(container)`. The check opens the authn store (the app database when `@spinajs/authn-orm` is loaded) to look for enrolled MFA steps.
-3. It asks the session store that `authn.session.service` names what the boot would refuse: `MemorySessionStore`, the default, is an error outside development and test unless `authn.session.allowMemoryStore` is `true`. A store of another package is asked only when the command loaded that package.
+3. It resolves the session issuer and with it the session store that `authn.session.service` names, and reports their error: `MemorySessionStore`, the default, is one outside development and test unless `authn.session.allowMemoryStore` is `true`. A store of another package is resolved only when the command loaded that package.
 4. It prints one line per finding to stdout, `<level> <topic>: <message>`, or `authn:check-config: no findings`.
 5. Any finding of level `error` sets the exit code to 1.
 
@@ -26,6 +26,7 @@ The `spinajs` bin exits with the exit code the command set, so a CI step fails o
 - An expiration strategy of your own (`authn.session.expiration.service`) belongs in the same list. The store needs it, so without it a store that the command checks is reported as `error session`.
 - The output is a report on stdout, not log output.
 - Messages name configuration keys, never their values.
+- The checks of `CsrfOriginGuard` run only when the http server starts, so the command reports neither a leftover `authn.http.csrf` key nor a `SameSite=None` cookie without an origin list. Both stop that start ([CSRF origin guard](04-csrf-origin-guard.md)).
 - The command reads the same configuration files as the app; run it with the app's environment variables.
 
 ## Related

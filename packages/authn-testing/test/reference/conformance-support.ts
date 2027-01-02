@@ -18,7 +18,6 @@ export async function runSuite(register: (bdd: BddApi) => void): Promise<CaseOut
   register({
     describe: (_title, fn) => fn(),
     it: (title, fn) => void cases.push({ title, fn }),
-    after: () => undefined,
   });
   const out: CaseOutcome[] = [];
   for (const c of cases) {
@@ -53,7 +52,7 @@ export const CASE = {
   sideEffects: 'conformance: verify has no session or event side effects',
   stable: 'conformance: throttle keys are stable',
   noSecret: 'conformance: throttle key values carry no secret',
-  accountKeys: 'conformance: a non-interactive strategy returns account and account-ip keys from a stable id',
+  accountKeys: 'conformance: a non-interactive strategy returns an account key from a stable id',
   timing: 'conformance: A02 verify takes the same time for unknown accounts',
 } as const;
 

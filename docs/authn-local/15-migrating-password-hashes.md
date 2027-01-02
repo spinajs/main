@@ -37,7 +37,7 @@ export default {
 };
 ```
 
-The constructor seam takes the same list: `new Argon2PasswordHasher({ legacyHashes: ['pbkdf2'] })`. The type of a member is `LegacyHashKind`.
+The type of a member is `LegacyHashKind`.
 
 ## Important behaviour
 

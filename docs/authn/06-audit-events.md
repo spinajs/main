@@ -6,7 +6,7 @@ Every authentication fact (a login, a failed code, a throttle refusal, an impers
 
 ## How it works
 
-1. A core service (`DefaultAuthnService`, `AuthnImpersonationService`, `AccountLinkService`) or another authn package (`authn-local`, `authn-token`, `authn-keys`, `authn-totp`) injects `AuthnAudit` and calls `publish(event)`, or `publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent` from the `AuthnContext`. Every emitter goes through `AuthnAudit`; `@spinajs/authn/audit` exports it without registering anything.
+1. A core service (`DefaultAuthnService`, `SessionPrincipals`, `AuthnImpersonationService`, `AccountLinkService`) or another authn package (`authn-local`, `authn-token`, `authn-keys`, `authn-totp`) injects `AuthnAudit` and calls `publish(event)`, or `publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent` from the `AuthnContext`. Every emitter goes through `AuthnAudit`; `@spinajs/authn/audit` exports it without registering anything.
 2. `AuthnAudit` makes one deep-frozen copy of the event (`frozenCopy`).
 3. It delivers the copy to every listener concurrently, each call bounded by `authn.audit.listenerTimeoutMs`.
 4. A listener that throws or times out is logged on the `authn-audit` log by its class name and the event type, never with the error message or event values. A listener never fails a publish unless it is [blocking](#blocking-listeners).
@@ -26,7 +26,7 @@ A detached delivery runs the same way: every listener gets the same frozen copy,
 
 The listeners are every `AuthnEventListener` registered in the container and its ancestors (`Array.chainOf`), resolved when `AuthnAudit` boots. With no listener, boot logs a warning: authentication events are then neither recorded nor acted on.
 
-A listener failure after a state change (a stored token, a confirmed TOTP enrolment) never fails the request, unless the listener is blocking. `AuthnAudit.over(listeners, { listenerTimeoutMs, log })` gives the same delivery over explicit listeners, for services built with `new` in tests: the `listeners` deps of `authn-local`, `authn-totp` and `authn-webauthn`, the `audit` dep of `DefaultKeyRegistry`, the constructor argument of `DbTokenService`.
+A listener failure after a state change (a stored token, a confirmed TOTP enrolment) never fails the request, unless the listener is blocking. `AuthnAudit.over(listeners, { listenerTimeoutMs, log })` gives the same delivery over explicit listeners, for services built with `new` in tests: the `listeners` deps of `authn-local`, `authn-totp` and `authn-webauthn`, the constructor argument of `DbTokenService`.
 
 ## Blocking listeners
 
@@ -177,12 +177,11 @@ A trail with `onFailure: 'reject'` makes the recorder a [blocking listener](#blo
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `authn.audit.listenerTimeoutMs` | `integer` | `2000` | 1 to 60000 | How long one listener may take per event, or with a flush |
-| `authn.audit.hashKey.secret` | `string \| null` | unset | At least 32 characters | HMAC key of the row keys of `DbAuthnThrottle`. Unset: a random key per process, which `DbAuthnThrottle` refuses outside development and test |
 | `audit.authn.trail` | `string` | `security` | A trail of `audit.trails` | Where `AuthnAuditRecorder` of `@spinajs/audit-authn` records the events |
 
 ```ts
 authn: {
-  audit: { listenerTimeoutMs: 2000, hashKey: { secret: '<32+ characters, from a secret reference>' } },
+  audit: { listenerTimeoutMs: 2000 },
 }
 ```
 

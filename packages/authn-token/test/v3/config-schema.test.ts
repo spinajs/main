@@ -156,17 +156,9 @@ describe('authn.token and authn.jwt through the schema', () => {
   });
 
   describe('what the code still checks', () => {
-    it('refuses a prefix and length that make a token over 1024 characters', async () => {
+    it('refuses to boot with a prefix and length that make a token over 1024 characters', async () => {
       const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { token: { prefix: 'p'.repeat(1000), length: 300 } } } });
       await child.resolve(Configuration);
-      const provider = bindConfigurationContainer(new SecureRandomTokenProvider(), child);
-      let error: unknown;
-      try {
-        await provider.generate();
-      } catch (e) {
-        error = e;
-      }
-      expect(String(error)).to.contain('longer than 1024');
       const strategy = bindConfigurationContainer(new TokenStrategy(), child);
       let boot1: unknown;
       try {

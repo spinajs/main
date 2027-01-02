@@ -5,9 +5,9 @@ import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
+import { fieldSchema, sessionHandleField } from '@spinajs/authn/schemas';
 
 import { ClientContext } from '../../args/authn.js';
-import { SESSION_HANDLE_PARAM } from '../../dto/sessions.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
@@ -15,6 +15,8 @@ import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../inde
 import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { contextOf, publishAuthnEvent } from '../routes.js';
 import '../../hooks.js';
+
+const SESSION_HANDLE_PARAM = fieldSchema('authn.param.sessionHandle', sessionHandleField);
 
 const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found', message: 'No such session' });
 

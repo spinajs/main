@@ -35,9 +35,6 @@ export class TotpService extends MfaEnrolmentService {
   @Config('authn.freshAuth.maxAgeSeconds')
   protected MaxAgeSeconds: number;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: number | undefined;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: number | undefined;
 
@@ -341,7 +338,7 @@ export class TotpService extends MfaEnrolmentService {
   }
 
   private ipv6Prefix(): number {
-    return ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
+    return ipv6PrefixOf(this.HttpIpv6Prefix);
   }
 }
 

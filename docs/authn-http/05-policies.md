@@ -67,7 +67,7 @@ Six routes ask an enrolled user for the recent second factor with the key off as
 | --- | --- | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
 | `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. Needs an entry in `authn.mfa.steps`. |
-| `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks. An unregistered name fails the request with `InvalidOption`. |
+| `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks, injected when the routes are built. An unregistered name, or a service without `required()` and `steps()`, stops the start with `InvalidOption`. So do an entry of `authn.mfa.steps` whose service is not registered and `authn.mfa.policy.forceForRoles` without its services. |
 
 The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
 
@@ -78,11 +78,11 @@ The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.
 | `Authenticated`, `NoSession`, `MfaSatisfied`, `NotLoggedPolicy`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` | resolved by class from `@Policy`, default lifetime | the exported classes | | Subclass and `DI.register(Mine).as(Authenticated)` before `Controllers` resolves. |
 | `FreshAuth`, `FreshMfa` | `@NewInstance()`: one instance per route | the exported classes | | As above. |
 | `MfaPolicy` | named registration read from `authn.mfa.policy.service` | `DefaultMfaPolicy` from `@spinajs/authn` | your own | See [`@spinajs/authn`: MFA](../authn/04-mfa-policy-and-steps.md). |
-| `FreshAuthCheck`, `AuthnService`, `IdentityStore` | resolved per call by `assertFreshAuth` | from `@spinajs/authn` and `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
+| `FreshAuthCheck` | resolved per call by `assertFreshAuth` | from `@spinajs/authn`; needs the `IdentityStore` of `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
 
 ## Important behaviour
 
-- **All policies of a route run at once.** A route that combines a group gate with `FreshAuth` would verify a password even while the gate answers 404. The package's own routes therefore run the check inside the handler (`freshAuthOrAnswer()`, over `assertFreshAuth()`, answering a failed re-authentication with the login failure body); do the same when a route has a gate policy.
+- **All policies of a route run at once.** A route that combines `FreshAuth` with a policy that answers 404 would verify a password even while that policy refuses. The package's own routes therefore run the check inside the handler (`freshAuthOrAnswer()`, over `assertFreshAuth()`, answering a failed re-authentication with the login failure body); do the same on such a route.
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.

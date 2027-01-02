@@ -6,35 +6,36 @@ Three `spinajs` commands manage API tokens from a terminal or a scheduler: creat
 
 1. The package config adds its `lib/cli` directory to `system.dirs.cli`, under `node_modules/@spinajs/authn-token` of `WORKSPACE_ROOT_PATH` (or the working directory) and one directory up. The `spinajs` bin finds the commands there; see [Command discovery](../cli/05-command-discovery.md).
 2. Every command extends `CliCommand` and injects `TokenService` with `@Autoinject`. The CLI resolves only the command it runs; `DbTokenService` and `UsersTableTokenOwnerResolver` inject the `Orm`, so resolving the command boots the ORM. A `TokenService` of your own that queries models injects the `Orm` too. The boot fails while a migration is pending or failed: run [`npx spinajs migrate-up`](../orm/31-running-migrations.md#deploying-migrations) first.
-3. `authn:token-create` calls the service with `ctx = { now: new Date(), purpose: 'request' }`; `authn:token-delete` with `cliContext()` from `@spinajs/authn/contracts`, which adds `userAgent: 'spinajs-cli'`.
-4. A failure sets `process.exitCode = 1` and logs an error on the `authn-token` logger; the commands never throw out of `execute`.
+3. `authn:token-create` and `authn:token-delete` call the service with `cliContext()` from `@spinajs/authn/contracts`: the current time, `purpose: 'request'` and `userAgent: 'spinajs-cli'`.
+4. A command that fails throws. The `spinajs` bin writes the message to standard error, logs the error and ends with [exit code `-1`](../cli/01-running-the-cli.md), which a shell shows as `255`.
+
+The commands write log lines only when `@spinajs/log` is loaded. `@spinajs/users` loads it; an application without that package installs it and imports it in a config module (`import '@spinajs/log';`). Without it `authn:token-delete` and `authn:token-delete-expired` print nothing when they succeed.
 
 ### `authn:token-create <ownerUuid>`
 
-1. `--kind` must be `pat` or `service`. Agent tokens are never minted from the CLI.
+1. `--kind` must be `pat` or `service`; the CLI refuses any other value. Agent tokens are never minted from the CLI.
 2. The expiry is `--expires` parsed as ISO 8601 (local time of the machine when it has no offset). Without `--expires` it is now plus `authn.token.defaultTtlDays`. An unparseable or empty `--expires` is refused before anything is created.
 3. `--roles` is split on commas, trimmed, and empty entries dropped. A `--roles` that names no role is refused by the service (`invalid_scope`).
 4. It calls `TokenService.create({ type: 'user', id: ownerUuid }, …)`.
 5. On success it writes three lines to **standard output**: the token id and expiry, a warning that the token will not be shown again, and the plaintext. The logger gets only the token id and owner.
-6. A refusal logs `Token not created: <code>`. A thrown error logs its message only when it is one the service throws itself (`InvalidArgument`, `InvalidOption`, `InvalidOperation`, `UnexpectedServerError`); any other error, such as a database error, is reported by class name and code, because its message can quote the new hash.
+6. A refusal fails with `Token not created: <reason>`. An error shows its message only when it is one the service throws itself (`InvalidArgument`, `InvalidOption`, `InvalidOperation`, `UnexpectedServerError`); any other error, such as a database error, is reported by class name and code, because its message can quote the new hash. The original error is not attached, so it does not reach the log either.
 
 ### `authn:token-delete <uuid>`
 
-1. It calls `DbTokenService.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })`, with `CLI_ACTOR = { type: 'system', id: 'cli' }` from `@spinajs/authn/contracts`: the token is revoked whoever owns it.
+1. It calls `TokenService.revokeById(uuid, cliContext(), { actor: CLI_ACTOR })`, with `CLI_ACTOR = { type: 'system', id: 'cli' }` from `@spinajs/authn/contracts`: the token is revoked whoever owns it.
 2. It logs `Token <uuid> revoked`, or a warning when the token is unknown or already revoked (exit code `0`).
-3. The row is revoked, not deleted; `authn:token-delete-expired` removes it later. A `TokenService` without `revokeById` fails the command with `InvalidOperation`.
+3. The row is revoked, not deleted; `authn:token-delete-expired` removes it later.
 
 ### `authn:token-delete-expired`
 
-1. It calls `DbTokenService.deleteExpired(new Date())`.
+1. It calls `TokenService.deleteExpired(new Date())`.
 2. It logs the number of deleted rows: tokens expired at or before now, tokens without an expiry, and revoked tokens.
-3. A `TokenService` without `deleteExpired` fails the command with `InvalidOperation`.
 
 ## Decorators
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@Command('authn:token-create', …)` | `CreateToken` | `@Argument('ownerUuid', required)`; `-n, --name <name>` required; `-r, --roles <roles>`; `-k, --kind <kind>` default `pat`; `-p, --profile <profile>`; `-e, --expires <expires>` | Creates a token and prints the plaintext once. |
+| `@Command('authn:token-create', …)` | `CreateToken` | `@Argument('ownerUuid', required)`; `-n, --name <name>` required; `-r, --roles <roles>`; `-k, --kind <kind>`, `pat` (default) or `service`; `-p, --profile <profile>`; `-e, --expires <expires>` | Creates a token and prints the plaintext once. |
 | `@Command('authn:token-delete', …)` | `DeleteToken` | `@Argument('uuid', required)` | Revokes a token by id, whoever owns it. |
 | `@Command('authn:token-delete-expired', …)` | `DeleteExpiredTokens` | none | Deletes expired and revoked rows. |
 
@@ -55,7 +56,7 @@ npx spinajs authn:token-delete-expired
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Token service | `TokenService`, `@Autoinject` per command | `DbTokenService` | | See [Issuing and revoking tokens](01-token-service.md#services-and-extension-points). `authn:token-delete` needs `revokeById`, `authn:token-delete-expired` needs `deleteExpired`. |
+| Token service | `TokenService`, `@Autoinject` per command | `DbTokenService` | | See [Issuing and revoking tokens](01-token-service.md#services-and-extension-points). |
 
 ### Token service: custom command
 
@@ -82,7 +83,7 @@ export class RevokeUserTokens extends CliCommand {
 ## Important behaviour
 
 - **The plaintext goes to standard output only**, never to the logger, whose targets may be files or a remote store. Capture it from stdout in scripts.
-- **Exit codes.** Every failure sets exit code `1`; an unknown token for `authn:token-delete` is not a failure.
+- **Exit codes.** Every failure ends with exit code `-1`, `255` in a shell; an unknown token for `authn:token-delete` is not a failure.
 - **Owners are users.** `authn:token-create` always passes `{ type: 'user', id: ownerUuid }`; an owner the resolver does not know is reported as an error and nothing is created.
 - **`authn:token-delete` revokes.** Despite its name, it keeps the row with `RevokedAt` set, and the audit records `system:cli` as the actor.
 

@@ -10,7 +10,7 @@ import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddre
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
 import { LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { USER_COMMON_METADATA, User, UserAddressChange, UserAddressVerifier, UserIdentityStore, UserPasswordStore } from '@spinajs/users';
 
@@ -102,7 +102,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
         c.register(() => new UserAddressVerifier()).as(IdentityAddressVerifier);
         c.register(() => new UserAddressChange()).as(IdentityAddressChange);
         c.register(MemorySessionIssuer).as(SessionIssuer);
-        c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+        c.register(() => new FakeBackoffThrottle(throttleParams())).as(AuthnThrottle);
         c.register(MemorySecretStore).as(SecretStore);
         c.register(() => mailer).as(PasswordMailer);
         c.register(() => events).as(AuthnEventListener);

@@ -1,16 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createPublicKey } from 'node:crypto';
-import type { IdentityRef } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
-
-export const OWNER_TYPES = ['user', 'service', 'agent'];
-
-export function ownerArg(type: string, id: string): IdentityRef {
-  if (!OWNER_TYPES.includes(type)) {
-    throw new InvalidArgument(`owner type must be one of ${OWNER_TYPES.join(', ')}, not ${JSON.stringify(type)}`);
-  }
-  return { type, id };
-}
 
 /** A public JWK given inline as JSON, or a file holding JSON or a PEM public key; private keys are refused. */
 export function readPublicJwk(opts: { jwk?: string; file?: string }): unknown {

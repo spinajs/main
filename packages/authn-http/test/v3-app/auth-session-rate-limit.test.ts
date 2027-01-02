@@ -1,15 +1,15 @@
 import 'mocha';
 import { expect } from 'chai';
+import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
-import { Client, bootApp, config, resetRecorders, seedUser, startServer, step, stopApp } from './app.js';
-import type { KitUser, Res } from './app.js';
+import { Client, resetRecorders, seedUser, startApp, step, stopApp } from './app.js';
+import type { KitUser } from './app.js';
 
 const KEY = 'authn.http.rateLimit.mfaVerify';
-// A window no other suite uses: the counters of the process-wide MemoryThrottleStore are keyed by limit and window.
 const WINDOW = 57;
 
-const rateLimitHeaders = (res: Res): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
+const rateLimitHeaders = (res: HttpResponse): string[] => Object.keys(res.headers).filter((h) => h.toLowerCase().startsWith('x-ratelimit'));
 
 async function pending(u: KitUser): Promise<Client> {
   step.enrol(u.ref);
@@ -19,23 +19,12 @@ async function pending(u: KitUser): Promise<Client> {
   return c;
 }
 
-// The app config raises every session limit; this suite lowers mfaVerify before the routes mount.
+// The app config raises every session limit; this suite lowers mfaVerify.
 describe('3.0 shipped rate limits of the routes with a session over HTTP (RL-4)', function () {
   this.timeout(60000);
 
-  let saved: unknown;
-
-  before(async () => {
-    await bootApp();
-    saved = config().get(KEY);
-    config().set(KEY, { limit: 2, windowSeconds: WINDOW });
-    await startServer();
-  });
-
-  after(async () => {
-    config().set(KEY, saved);
-    await stopApp();
-  });
+  before(() => startApp({ config: { [KEY]: { limit: 2, windowSeconds: WINDOW } } }));
+  after(stopApp);
 
   beforeEach(resetRecorders);
 

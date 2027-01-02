@@ -3,8 +3,14 @@ import type { IdentityRef, KeyRecord } from '@spinajs/authn/contracts';
 import type { MessageBus } from '@spinajs/message-bus';
 import { LruTtlCache } from '@spinajs/util';
 
-import type { KeyCacheOptions } from '../options/options.js';
 import { KeyStore } from './store.js';
+
+/** `authn.keys.cache`: how long `KeyRegistry.byId` serves a key from memory. */
+export interface KeyCacheOptions {
+  /** 0 turns the cache off. */
+  readonly ttlSeconds: number;
+  readonly maxEntries: number;
+}
 
 /**
  * A KeyStore whose `get` is served from memory for `ttlSeconds`. Every write through it and every credential tag on the

@@ -2,7 +2,7 @@ import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, Policy, Post } from '@spinajs/http';
+import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, MountWhen, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
@@ -12,9 +12,9 @@ import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { ClientContext } from '../../args/authn.js';
 import { AuthnRegistrationBody, IDENTIFIER_CAP } from '../../dto/registration.js';
 import { mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, registerThrottled } from '../../password/fields.js';
-import { IdentityRegistrarRegistered } from '../../policies/v3/groups.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
+import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { AcceptedResponse, NO_STORE, hookRefusedAnswer } from '../responses.js';
@@ -47,13 +47,12 @@ class RejectedForHookedValues extends Error {
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(IdentityRegistrarRegistered)
+@MountWhen(registered(IdentityRegistrar))
+// Its factory reads users.registration.enabled on each resolve; the value may change at runtime or differ per tenant.
+@Policy(RouteOn, async (container: IContainer) => !!(await container.resolve(IdentityRegistrar)))
 export class AuthnRegistrationController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
-
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
 
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
@@ -97,7 +96,7 @@ export class AuthnRegistrationController extends BaseController {
 
     const ctx = contextOf(client, 'request');
     const throttle = await this.Container.resolve(AuthnThrottle);
-    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
+    const gate = await throttle.attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
     if (!gate.allowed) return registerThrottled(gate.retryAfterSeconds);
 
     const passwords = await this.Container.resolve(PasswordService);

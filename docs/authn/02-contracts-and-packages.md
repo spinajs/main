@@ -61,7 +61,8 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `CredentialExtractor` | Request headers to `Credentials` | `@spinajs/authn-http` | [Integration hooks](12-integration-hooks.md#credentialextractor) |
 | `IdentityStore`, `PasswordCredentialStore` | Find an identity, read its status; store its password hash | `UserIdentityStore`, `UserPasswordStore` (users) | [`@spinajs/users`](../users/README.md) |
 | `SessionIssuer` | Issue, restore, rotate and revoke sessions | `DefaultSessionIssuer` (authn-session) | [Session contract](08-session-contract.md) |
-| `MfaPolicy`, `MfaStep`, `MfaEnrolments` | Which factors a login needs; one factor; stored enrolments | `DefaultMfaPolicy` (core); `TotpMfaStep` (authn-totp); `DbMfaEnrolments` (authn-orm) | [MFA](04-mfa-policy-and-steps.md) |
+| `MfaPolicy`, `MfaStep`, `MfaEnrolments`, `MfaSecretStore` | Which factors a login needs; one factor; stored enrolments; the encrypted secrets of a step | `DefaultMfaPolicy` (core); `TotpMfaStep` (authn-totp); `DbMfaEnrolments`, `DbMfaStore` (authn-orm) | [MFA](04-mfa-policy-and-steps.md) |
+| `RecoveryCodeStore` | The recovery codes of an identity, one set for all its steps | `DbRecoveryCodeStore` (authn-orm) | [Recovery code store](../authn-orm/05-mfa-store.md#recovery-code-store) |
 | `AuthnThrottle` | Backoff per key | `MemoryAuthnThrottle` (core); `DbAuthnThrottle` (authn-orm) | [Throttling](05-throttling.md) |
 | `AuthnEventListener` | Receives every authentication event | None in the core; `AuthnAuditRecorder` (audit-authn), which records events in the `security` trail; the listeners `QueueAuthnEventListener` (users), `SseSessionEndListener` (authz-http) and `WebhookAuthnEventListener` (authn-http) | [Audit events](06-audit-events.md) |
 | `IdentityLinkStore` | External subjects of an identity | `DbIdentityLinkStore` (authn-orm) | [Account linking](10-account-linking.md) |

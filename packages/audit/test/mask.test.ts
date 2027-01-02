@@ -2,7 +2,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { AuditConfigError, MASKED, auditHash, trailConfig } from '../src/index.js';
 import type { AuditEvent } from '../src/index.js';
-import { maskOf } from '../src/mask.js';
+import { maskOf, maskReaches } from '../src/mask.js';
 
 const expect = chai.expect;
 
@@ -119,6 +119,21 @@ describe('audit masking', () => {
     // A plain string is never unquoted: '"7"' stays apart from 7.
     expect(out.data.quoted).to.eq(auditHash('"7"'));
     expect([out.data.safe, out.data.safeBig]).to.deep.eq([auditHash('9007199254740991'), auditHash('9007199254740991')]);
+  });
+
+  it('maskReaches tells which paths change a field', () => {
+    const identity = { type: 'user', id: 'u-1' };
+    const after = (path: string): unknown => maskOf(trail, { hash: [path] })(event({ identity, ip: '10.0.0.7' })).data.identity;
+    for (const path of ['data.identity', 'data.identity.id', 'data.identity.type', 'data.identity.*', 'data.*', 'data.*.id', 'data.*.type']) {
+      expect(maskReaches(path, 'data.identity'), path).to.eq(true);
+      expect(after(path), path).to.not.deep.eq(identity);
+    }
+    for (const path of ['data.Identity', 'data.0', 'data.ip', 'data.identity_id', 'actor']) {
+      expect(maskReaches(path, 'data.identity'), path).to.eq(false);
+      expect(after(path), path).to.deep.eq(identity);
+    }
+    // A key this identity does not have, and another one could.
+    for (const path of ['data.identity.kid', 'data.*.kid']) expect(maskReaches(path, 'data.identity'), path).to.eq(true);
   });
 
   it('refuses a path that would break the event', () => {

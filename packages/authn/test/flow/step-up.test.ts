@@ -7,7 +7,7 @@ import type { IContainer } from '@spinajs/di';
 
 import { MemoryAuthnThrottle } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -48,8 +48,6 @@ function success(r: AuthenticationResult): Success {
 
 describe('AuthnService.stepUp (FLOW-1)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let throttle: RecordingThrottle | undefined;
@@ -276,6 +274,22 @@ describe('AuthnService.stepUp (FLOW-1)', function () {
         assert.strictEqual(success(await answer('recovery', code)).facts.assurance, 'aal2');
       });
     }
+  });
+
+  it('refuses an identity banned since its login, audited as mfa.verify, and ends its session', async () => {
+    const p = await boot();
+    const { a, session } = await aal1Alice(p);
+    p.events.clear();
+    p.identities.setStatus(a, { banned: true });
+
+    failure(await p.service.stepUp(session, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
+
+    assert.deepStrictEqual(
+      p.events.all().map((e) => `${e.type}:${e.outcome}:${e.reason}`),
+      ['mfa.verify:failure:banned'],
+    );
+    assert.strictEqual(await p.sessions.restore(session.id), null);
+    assert.deepStrictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa'), []);
   });
 
   it('refuses a pending session', async () => {

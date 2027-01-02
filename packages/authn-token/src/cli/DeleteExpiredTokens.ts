@@ -1,16 +1,7 @@
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { CliCommand, Command } from '@spinajs/cli';
 import { Autoinject } from '@spinajs/di';
 import { TokenService } from '@spinajs/authn/contracts';
-import { InvalidOperation } from '@spinajs/exceptions';
-import { hasMethod } from '../service/has-method.js';
-
-
-interface ExpiredTokenSweeper {
-  deleteExpired(now: Date): Promise<number>;
-}
-
-const sweepsExpired = hasMethod<ExpiredTokenSweeper>('deleteExpired');
 
 /** Housekeeping for a scheduler (cron, worker); expired and revoked tokens are already refused on use. */
 @Command('authn:token-delete-expired', 'Deletes expired and revoked API tokens')
@@ -22,17 +13,7 @@ export class DeleteExpiredTokens extends CliCommand {
   protected Tokens: TokenService;
 
   public async execute(): Promise<void> {
-    try {
-      const tokens = this.Tokens;
-      if (!sweepsExpired(tokens)) {
-        throw new InvalidOperation(`${tokens.constructor.name} cannot delete expired tokens`);
-      }
-
-      const count = await tokens.deleteExpired(new Date());
-      this.Log.success({ count }, 'Deleted ${count} expired or revoked token(s)');
-    } catch (e) {
-      this.Log.error({ error: e }, 'Error while deleting expired tokens');
-      process.exitCode = 1;
-    }
+    const count = await this.Tokens.deleteExpired(new Date());
+    this.Log.success({ count }, 'Deleted ${count} expired or revoked token(s)');
   }
 }

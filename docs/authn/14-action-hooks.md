@@ -26,8 +26,9 @@ See [Writing a hook](../hooks/01-writing-a-hook.md) for the hook contract, order
 | `authn.reauth` | `DefaultAuthnService.reauthenticate`, after the throttle | `session`, `credentials`, `ctx` | none | yes | `false`; `reauth` audited |
 | `authn.session.start` | `DefaultAuthnService.authenticate` (an interactive login) and `completeMfa`, once the active session is issued, before the success is audited; a pending login, a step-up and a re-authentication run none | `kind` (`login` or `mfa`), `session`, `principal`, `ctx`, `ceiling?` | `ceiling` | yes | `failure` `invalid_credentials`; the session is ended; `login` audited |
 | `authn.session.stepUp` | `DefaultAuthnService.stepUp`, after the throttle and the length check of `step` and `response` (`malformed`) | `session`, `step`, `response`, `ctx` | none | yes | The answer of a wrong code; no reissue; `mfa.verify` audited |
-| `authn.impersonation.start` | `AuthnImpersonationService.start`, after every other check; it is the start check (no hook: every start is refused, `no_guard`) | `session`, `target`, `actor`, `ctx` | none | yes | `{ ok: false }`; `impersonation.start` audited |
+| `authn.impersonation.start` | `AuthnImpersonationService.start`, after every check, the `ImpersonationGuard` included; `actor` is the principal the guard judged | `session`, `target`, `actor`, `ctx` | none | yes | `{ ok: false }`; `impersonation.start` audited |
 | `authn.impersonation.stop` | `AuthnImpersonationService.stop` | `session`, `ctx` | none | no | none: a refusal is logged and the impersonation ends |
+| `authn.role.switch` | `AuthnRoleSwitchService.switchTo`, after the role and the fresh authentication are checked; `POST /auth/active-role` of `@spinajs/authn-http` | `session`, `role`, `ctx` | none | yes | `{ ok: false, code: 'action_refused' }`; `role.switch` audited; the role and the session id stay |
 | `authn.link` | `AccountLinkService.link`, after the session and freshness checks | `session`, `external`, `ctx` | none | yes | `{ ok: false }`; `identity.link` audited; the link store is not touched |
 | `authn.unlink` | `AccountLinkService.unlink`, after the session and freshness checks | `session`, `linkId`, `ctx` | none | yes | `{ ok: false }`; `identity.unlink` audited; the link store is not touched |
 | `authn.logout.backchannel` | `@spinajs/authn-oidc`, `POST /auth/oidc/:provider/backchannel-logout`, after the logout token is validated | `provider`, `sid?`, `ctx` | none | no | none: a refusal is logged and the sessions are revoked |
@@ -48,7 +49,7 @@ No key is mutable. The output is the route's answer body, or `{}` for a route th
 
 `CredentialAdminRule` decides who may administer whom. It is an abstract `ActionHook` with `actions = ['authn.admin.credentials']` and `order = CREDENTIAL_ADMIN_RULE_ORDER` (`-1000`), so it runs before the hooks of the default order. Implement `allowed(actor, target, action)`. It answers `{ ok: true }` or `{ ok: false, code }`, with `code` one of `forbidden`, `protected_role`, `escalation` and `not_found` (`CREDENTIAL_ADMIN_REFUSALS`). Its `before` refuses with that code. Any other answer refuses `forbidden`. `@spinajs/users` registers `AuthzCredentialAdminRule`.
 
-Register a rule as a class, with `@Injectable(ActionHook)`. `credentialAdminRuleRegistered(container)` finds a rule by its class, and authn-http's route gate asks it; a rule registered through a factory does not count.
+Register a rule as a class, with `@Injectable(ActionHook)`. `credentialAdminRuleRegistered(container)` finds a rule by its class, and authn-http asks it at start before it mounts its credential admin routes; a rule registered through a factory does not count.
 
 `runCredentialAdmin(hooks, input, effect, output?)` runs `effect` as the action and fails closed. An effect that no rule admitted in this run is refused with `ActionRefused('authn.admin.credentials', 'forbidden')` and never runs. That covers no rule registered, and a rule registered after the runner resolved. `output` maps the effect's result for the `after` hooks; by default a plain object passes as is and anything else becomes `{}`.
 
@@ -139,33 +140,6 @@ export class SupportFirst extends ActionHook<'authn.session.start'> {
 
   before(ctx: BeforeContext<'authn.session.start'>): void {
     if (ctx.input.ceiling === undefined && ctx.input.principal.attributes.team === 'support') ctx.input.ceiling = { roles: ['support'] };
-  }
-}
-```
-
-## `authn.impersonation.start`: the start check
-
-`AuthnImpersonationService.start` does not ask the `ImpersonationGuard` itself: the before hooks on `authn.impersonation.start` decide, after every other check (a registered guard, no nesting, fresh authentication, MFA, the status of both identities). Their input carries `actor`, the principal the guard used to judge: the actor's own facts through this session, narrowed by its role switch. With no hook on the action, every start is refused with `no_guard`. `@spinajs/users` registers `ImpersonationGuardStartHook`, which asks the registered `ImpersonationGuard` and refuses with its code (`hook:forbidden`, `hook:protected_role`, `hook:escalation`); a guard that throws is audited as `hook_error`. The guard is also asked on every request of the impersonation session and ends it when it refuses.
-
-An app with its own `ImpersonationGuard` and without `@spinajs/users` registers a before hook of its own; `FakeImpersonationStartHook` of [`@spinajs/authn-testing`](../authn-testing/01-fakes.md) shows the shape:
-
-```ts sample
-import { Autoinject, Injectable } from '@spinajs/di';
-import { ActionHook } from '@spinajs/hooks';
-import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
-import { ImpersonationGuard } from '@spinajs/authn';
-
-/** Lets an impersonation start only when the app's guard allows it. */
-@Injectable(ActionHook)
-export class GuardedImpersonationStart extends ActionHook<'authn.impersonation.start'> {
-  readonly actions: readonly ActionPattern[] = ['authn.impersonation.start'];
-
-  @Autoinject(ImpersonationGuard)
-  protected Guard: ImpersonationGuard;
-
-  async before(ctx: BeforeContext<'authn.impersonation.start'>): Promise<void> {
-    const answer = await this.Guard.allowed(ctx.input.actor, ctx.input.target);
-    if (!answer.ok) ctx.refuse(answer.code);
   }
 }
 ```

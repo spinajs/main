@@ -11,7 +11,7 @@ import 'mocha';
 
 import { createHash } from 'node:crypto';
 
-import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbSecretStore } from '../src/index.js';
+import { DbIdentityLinkStore, DbMfaStore, DbNonceStore, DbRecoveryCodeStore, DbSecretStore } from '../src/index.js';
 import { sql } from './support/fake-drivers.js';
 import { bootFakeOrm } from './support/fake-orm.js';
 import type { FakeOrm } from './support/fake-orm.js';
@@ -34,7 +34,7 @@ const DIALECTS = [
     noncePurge: 'SELECT `k` FROM `authn_nonce` WHERE `expires_at` <= ? ORDER BY `k` ASC LIMIT ?',
     acceptStep: 'UPDATE `authn_mfa` SET `last_step` = ? WHERE `identity` = ? AND `step` = ? AND ( `last_step` IS NULL OR `last_step` < ? )',
     redeemCode: 'UPDATE `authn_recovery_code` SET `used_at` = ? WHERE `identity` = ? AND `code_hash` = ? AND `used_at` IS NULL',
-    putPendingUpdate: 'UPDATE `authn_mfa` SET `secret_enc` = ?,`secret_hash` = ?,`key_id` = ?,`confirmed_at` = ?,`last_step` = ?,`created_at` = ? WHERE `identity` = ? AND `step` = ? AND `confirmed_at` IS NULL',
+    putUpdate: 'UPDATE `authn_mfa` SET `secret_enc` = ?,`secret_hash` = ?,`key_id` = ?,`confirmed_at` = ?,`last_step` = ?,`created_at` = ? WHERE `identity` = ? AND `step` = ? AND `confirmed_at` IS NULL',
     confirmExact: 'UPDATE `authn_mfa` SET `confirmed_at` = ? WHERE `identity` = ? AND `step` = ? AND `confirmed_at` IS NULL AND `secret_hash` = ?',
     confirmedSteps: 'SELECT `identity`,`step`,`confirmed_at` FROM `authn_mfa` WHERE `identity` = ? AND `confirmed_at` IS NOT NULL',
     confirmedStepNames: 'SELECT `step`,`confirmed_at` FROM `authn_mfa` WHERE `confirmed_at` IS NOT NULL',
@@ -51,7 +51,7 @@ const DIALECTS = [
     noncePurge: 'SELECT [k] FROM [authn_nonce] WHERE [expires_at] <= ? ORDER BY [k] ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',
     acceptStep: 'UPDATE [authn_mfa] SET [last_step] = ? WHERE [identity] = ? AND [step] = ? AND ( [last_step] IS NULL OR [last_step] < ? )',
     redeemCode: 'UPDATE [authn_recovery_code] SET [used_at] = ? WHERE [identity] = ? AND [code_hash] = ? AND [used_at] IS NULL',
-    putPendingUpdate: 'UPDATE [authn_mfa] SET [secret_enc] = ?,[secret_hash] = ?,[key_id] = ?,[confirmed_at] = ?,[last_step] = ?,[created_at] = ? WHERE [identity] = ? AND [step] = ? AND [confirmed_at] IS NULL',
+    putUpdate: 'UPDATE [authn_mfa] SET [secret_enc] = ?,[secret_hash] = ?,[key_id] = ?,[confirmed_at] = ?,[last_step] = ?,[created_at] = ? WHERE [identity] = ? AND [step] = ? AND [confirmed_at] IS NULL',
     confirmExact: 'UPDATE [authn_mfa] SET [confirmed_at] = ? WHERE [identity] = ? AND [step] = ? AND [confirmed_at] IS NULL AND [secret_hash] = ?',
     confirmedSteps: 'SELECT [identity],[step],[confirmed_at] FROM [authn_mfa] WHERE [identity] = ? AND [confirmed_at] IS NOT NULL',
     confirmedStepNames: 'SELECT [step],[confirmed_at] FROM [authn_mfa] WHERE [confirmed_at] IS NOT NULL',
@@ -126,20 +126,30 @@ for (const d of DIALECTS) {
       expect(driver.executed.map(sql)).to.deep.eq([d.noncePurge]);
     });
 
-    it('DbMfaStore.acceptStep and redeemRecoveryCode decide in one guarded update', async () => {
+    it('DbMfaStore.acceptStep decides in one guarded update', async () => {
       const driver = orm.driver;
       driver.respond = () => ({ RowsAffected: 1 });
       const store = new DbMfaStore();
 
       expect(await store.acceptStep(ALICE, 'totp', 58_000_000)).to.eq(true);
-      expect(await store.redeemRecoveryCode(ALICE, 'code-1')).to.eq(true);
 
-      expect(driver.executed.map(sql)).to.deep.eq([d.acceptStep, d.redeemCode]);
+      expect(driver.executed.map(sql)).to.deep.eq([d.acceptStep]);
       expect(driver.executed[0].params).to.deep.eq([58_000_000, `user:${ALICE.id}`, 'totp', 58_000_000]);
-      expect(driver.executed[1].params.slice(1)).to.deep.eq([`user:${ALICE.id}`, sha256hex('code-1')]);
     });
 
-    it('DbMfaStore.putPending retries the insert when a parallel remove deleted the row', async () => {
+    it('DbRecoveryCodeStore.redeem decides in one guarded update, and a malformed code runs none', async () => {
+      const driver = orm.driver;
+      driver.respond = () => ({ RowsAffected: 1 });
+      const store = new DbRecoveryCodeStore();
+
+      expect(await store.redeem(ALICE, 'x'.repeat(1025))).to.eq(false);
+      expect(await store.redeem(ALICE, 'aaaq-eaye-auda-ocaj')).to.eq(true);
+
+      expect(driver.executed.map(sql)).to.deep.eq([d.redeemCode]);
+      expect(driver.executed[0].params.slice(1)).to.deep.eq([`user:${ALICE.id}`, sha256hex('AAAQEAYEAUDAOCAJ')]);
+    });
+
+    it('DbMfaStore.put retries the insert when a parallel remove deleted the row', async () => {
       const driver = orm.driver;
       let inserts = 0;
       driver.respond = (_stmt, context) => {
@@ -148,15 +158,15 @@ for (const d of DIALECTS) {
         return [];
       };
 
-      expect(await new DbMfaStore().putPending(ALICE, 'totp', 'v1.new', 'kid-a')).to.eq(true);
+      expect(await new DbMfaStore().put(ALICE, 'totp', 'v1.new', 'kid-a')).to.eq(true);
 
       expect(driver.executed.map((e) => e.context)).to.deep.eq([QueryContext.Insert, QueryContext.Update, QueryContext.Select, QueryContext.Insert]);
-      expect(sql(driver.executed[1])).to.eq(d.putPendingUpdate);
+      expect(sql(driver.executed[1])).to.eq(d.putUpdate);
       expect(driver.executed[1].params.slice(0, 3)).to.deep.eq(['v1.new', sha256hex('v1.new'), 'kid-a']);
       expect(driver.executed[1].params.slice(-2)).to.deep.eq([`user:${ALICE.id}`, 'totp']);
     });
 
-    it('DbMfaStore.putPending is false and writes nothing more when the re-read finds the row confirmed', async () => {
+    it('DbMfaStore.put is false and writes nothing more when the re-read finds the row confirmed', async () => {
       const driver = orm.driver;
       driver.respond = (_stmt, context) => {
         if (context === QueryContext.Insert) throw d.duplicate();
@@ -164,11 +174,11 @@ for (const d of DIALECTS) {
         return [{ identity: `user:${ALICE.id}`, step: 'totp', secret_enc: 'v1.old', key_id: 'kid-a', last_step: null, confirmed_at: NOW_TEXT, created_at: NOW_TEXT }];
       };
 
-      expect(await new DbMfaStore().putPending(ALICE, 'totp', 'v1.new', 'kid-a')).to.eq(false);
+      expect(await new DbMfaStore().put(ALICE, 'totp', 'v1.new', 'kid-a')).to.eq(false);
       expect(driver.executed.map((e) => e.context)).to.deep.eq([QueryContext.Insert, QueryContext.Update, QueryContext.Select]);
     });
 
-    it('DbMfaStore.putPending throws UnexpectedServerError after MAX_TRIES rounds', async () => {
+    it('DbMfaStore.put throws UnexpectedServerError after MAX_TRIES rounds', async () => {
       const driver = orm.driver;
       driver.respond = (_stmt, context) => {
         if (context === QueryContext.Insert) throw d.duplicate();
@@ -178,7 +188,7 @@ for (const d of DIALECTS) {
 
       let err: unknown;
       try {
-        await new DbMfaStore().putPending(ALICE, 'totp', 'v1.new', 'kid-a');
+        await new DbMfaStore().put(ALICE, 'totp', 'v1.new', 'kid-a');
       } catch (e) {
         err = e;
       }
@@ -188,11 +198,17 @@ for (const d of DIALECTS) {
       expect(driver.executed).to.have.length(24);
     });
 
-    it('DbMfaStore.confirm with an expected cipher text compares its hash in one guarded update', async () => {
+    it('DbMfaStore.confirm compares the hash of the cipher text in one guarded update', async () => {
       const driver = orm.driver;
       driver.respond = () => ({ RowsAffected: 1 });
 
-      expect(await new DbMfaStore().confirm(ALICE, 'totp', NOW, 'v1.expected')).to.eq(true);
+      const clock = new FakeClock(NOW);
+      clock.install();
+      try {
+        expect(await new DbMfaStore().confirm(ALICE, 'totp', 'v1.expected')).to.eq(true);
+      } finally {
+        clock.uninstall();
+      }
 
       expect(driver.executed.map(sql)).to.deep.eq([d.confirmExact]);
       expect(driver.executed[0].params).to.deep.eq([d.now, `user:${ALICE.id}`, 'totp', sha256hex('v1.expected')]);
@@ -251,16 +267,9 @@ for (const d of DIALECTS) {
       expect((await new DbIdentityLinkStore().list(ALICE)).map((l) => l.id)).to.deep.eq(['l2']);
     });
 
-    it('DbMfaStore.get and countRecoveryCodes keep only rows of exactly that identity and step', async () => {
-      const driver = orm.driver;
-      const other = `user:${ALICE.id.toUpperCase()}`;
-      driver.respond = (stmt) =>
-        stmt.includes('authn_recovery_code')
-          ? [{ identity: other }, { identity: `user:${ALICE.id}` }]
-          : [{ identity: other, step: 'totp', secret_enc: 'v1.x', key_id: 'k', last_step: null, confirmed_at: null, created_at: NOW_TEXT }];
-      const store = new DbMfaStore();
-      expect(await store.get(ALICE, 'totp')).to.eq(null);
-      expect(await store.countRecoveryCodes(ALICE)).to.eq(1);
+    it('DbMfaStore.get keeps only a row of exactly that identity and step', async () => {
+      orm.driver.respond = () => [{ identity: `user:${ALICE.id.toUpperCase()}`, step: 'totp', secret_enc: 'v1.x', key_id: 'k', last_step: null, confirmed_at: null, created_at: NOW_TEXT }];
+      expect(await new DbMfaStore().get(ALICE, 'totp')).to.eq(null);
     });
 
     it('DbMfaStore.confirmedSteps keeps only confirmed rows of exactly that identity', async () => {
@@ -285,12 +294,6 @@ for (const d of DIALECTS) {
       ];
       expect(await new DbMfaStore().confirmedStepNames()).to.deep.eq(['totp', 'TOTP']);
       expect(driver.executed.map(sql)).to.deep.eq([d.confirmedStepNames]);
-    });
-
-    it('DbMfaStore.redeemRecoveryCode refuses an over-long input without a query', async () => {
-      const driver = orm.driver;
-      expect(await new DbMfaStore().redeemRecoveryCode(ALICE, 'x'.repeat(1025))).to.eq(false);
-      expect(driver.executed).to.have.length(0);
     });
 
     it('DbIdentityLinkStore.find refuses a subject that matched only under a case-blind collation', async () => {

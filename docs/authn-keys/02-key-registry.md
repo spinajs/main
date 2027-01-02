@@ -18,7 +18,7 @@
    - A `user` key needs `reg.proof`: a signature by the new key over a `register` challenge issued to the same user. `proofHolds()` verifies it and then redeems the challenge. Failure returns `invalid_proof`. See [Challenge login](04-challenge-login.md).
    - A `service` or `agent` key needs `reg.actor`, a `PrincipalRef` whose `<type>:<id>` fits 100 characters. It is stored as `createdBy`. Without one, `register` throws `InvalidArgument`.
 5. The registry builds the key record, then runs the `authn.key.register` [action hooks](11-action-hooks.md). A refusal returns `{ ok: false, code: 'refused', refusal }`.
-6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`.
+6. `KeyStore.insert()` stores the record. A taken `kid` or thumbprint returns `duplicate`. In a transaction of your own on PostgreSQL that also [aborts the transaction](03-key-store.md#important-behaviour).
 7. The registry publishes a `key.register` success event and returns `{ ok: true, key }`.
 
 Every refusal in steps 3-6 publishes a `key.register` failure event with the code as `reason`; a hook refusal's reason is `hook:<code>` or `hook_error`.
@@ -56,7 +56,7 @@ The routes, their status codes and the fresh-auth rule belong to [`@spinajs/auth
 | `list(owner)` | Every key of the owner, revoked and expired ones included, through `KeyStore.listByOwner()`. |
 | `revoke(owner, kid, ctx, opts?)` | Sets `revokedAt = ctx.now` when the key exists and belongs to `owner` (same type and id). Returns `false` for an unknown or foreign key or a malformed `kid`. A well-formed `kid` first runs the `authn.key.revoke` [action hooks](11-action-hooks.md); a refusal returns `false`. Revoking a revoked key returns `true`, keeps the first time, and publishes nothing. Otherwise publishes `key.revoke` with `data: { kid }` and `opts.actor`. |
 | `byId(kid)` | The record, revoked and expired ones included, or `null`. A malformed `kid` returns `null` without a store read. Served from the [key cache](#key-cache) for `authn.keys.cache.ttlSeconds`. |
-| `touch(kid, at)` | Stamps `lastUsedAt`, at most once a minute per `kid` per registry instance. Optional on the `KeyRegistry` contract; the key strategies call it after a successful verification when the registry implements it. |
+| `touch(kid, at)` | Stamps `lastUsedAt`. Optional on the `KeyRegistry` contract; the key strategies call it after a successful verification when the registry implements it and the `lastUsedAt` of the key is a minute old or more. |
 | `challenge(req, ctx)` | Issues a register or login challenge. See [Challenge login](04-challenge-login.md). |
 
 ### Key cache
@@ -83,7 +83,7 @@ The commands run through the `spinajs` bin (`npx spinajs <command>`). They act a
 | `authn:key-revoke` | `<ownerType>`, `<ownerId>`, `<kid>` | none | Revokes the key; fails with `no key <kid> of <type> <id>` when it is not that owner's |
 
 - `--file` takes a JSON JWK or a PEM `PUBLIC KEY` (SPKI). A PEM with `PRIVATE KEY` is refused.
-- `--expires` must be an ISO 8601 instant with `Z` or an offset, such as `2027-05-01T00:00:00Z`. A time without a zone is refused, so the expiry does not depend on the host's time zone.
+- `--expires` must be an ISO 8601 instant with `Z` or an offset with a colon, such as `2027-05-01T00:00:00Z` or `2027-05-01T02:00:00+02:00`. A day that does not exist is refused, and so is a time without a zone, so the expiry does not depend on the host's time zone.
 - A refused registration fails with `key not registered: <code>`.
 - `authn:key-add` refuses a `user` owner: a user registers a key through `POST /user/keys` with a proof.
 
@@ -107,7 +107,7 @@ The registry stores keys through `KeyStore`. The `authn_key` table is in [Key st
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton; also registered as `DefaultKeyRegistry` | `DefaultKeyRegistry`; `@Autoinject` properties for `KeyStore`, `SecretStore`, `AuthnThrottle`, `AuthnAudit` and `Hooks` | none | Subclass `DefaultKeyRegistry`, decorate it `@Injectable(KeyRegistry)`, and import it after `@spinajs/authn-keys` |
+| Key registry | `KeyRegistry` (`@spinajs/authn/contracts`), singleton; also registered as `DefaultKeyRegistry` | `DefaultKeyRegistry`; `@Autoinject` properties for `KeyStore`, [`KeyChallengeService`](04-challenge-login.md#services-and-extension-points), `AuthnThrottle`, `AuthnAudit`, `MessageBus` and `Hooks` | none | Subclass `DefaultKeyRegistry`, decorate it `@Injectable(KeyRegistry)`, and import it after `@spinajs/authn-keys` |
 
 Override points of `DefaultKeyRegistry`:
 
@@ -116,9 +116,8 @@ Override points of `DefaultKeyRegistry`:
 | `register`, `revoke`, `challenge` | Add a policy before or after the default, then call `super` |
 | `proofHolds(owner, key, proof)` | Change how a user's proof of possession is checked |
 | `publish(ctx, body)` | Change how `key.register` and `key.revoke` events reach the listeners; the default calls `AuthnAudit.publishIn(ctx, body)` |
-| `options` | Read the options from somewhere other than `authn.keys` |
 
-The constructor takes an optional `DefaultKeyRegistryDeps`, a seam for building the registry with `new` in tests. Each field replaces what DI injects: `store`, `secrets`, `throttle`, `audit` (an `AuthnAuditor`, such as `AuthnAudit.over(listeners)`), `options` (complete `KeysOptions` from `keysOptionsOf()`, which bypass the configuration), `bus` (a `MessageBus`) and `hooks` (a `Hooks`; without it a registry built with `new` runs no action hook). The protected `maxStamped` (10,000) caps how many kids `touch` remembers.
+The constructor takes no argument. A test registers its doubles in the container (`KeyStore`, `SecretStore`, `AuthnThrottle`, `MessageBus`) and resolves `KeyRegistry` from it; `createTestApp({ scope: 'child' })` of `@spinajs/testing` gives each test its own.
 
 ### Key registry: custom implementation
 
@@ -155,8 +154,8 @@ The collaborators are `@Autoinject` properties of `DefaultKeyRegistry`, so the s
 - `register` checks the key, then the proof, then uniqueness. A duplicate key with a bad proof gets `invalid_proof`, not `duplicate`.
 - A failed proof redeems nothing: the challenge stays usable until it expires.
 - `revoke` is owner-bound: an `authn-http` caller can only revoke its own keys, and gets the same 404 for a foreign kid as for an unknown one.
-- `touch` keeps its last stamp per registry instance, in memory, for at most `maxStamped` (10,000) kids. Past that the least recently stamped kid is forgotten, which costs it one extra write. Each process writes `lastUsedAt` at most once a minute per key, so the column can lag by up to a minute.
-- A `touch` that throws is logged by the strategy and never fails the login.
+- A strategy stamps a key only when its `lastUsedAt` is a minute old or more, so the column can lag by up to a minute. It reads `lastUsedAt` from the record that `byId` gave it: requests of one key that arrive together when a stamp is due each write one, and another process writes one more while it still serves an older record from its [key cache](#key-cache).
+- A `touch` that throws is logged by the strategy and never fails the login. The next request with that key tries it again, so while the table takes no writes, each request of a key whose stamp is due logs one error. A read replica that lags has the same effect without the error: each request stamps once more until the replica has the new value.
 - Events carry no key material: `key.register` has `kid`, `thumbprint` and `alg`; `key.revoke` has `kid`.
 - `register` and `challenge` throw `InvalidArgument` for a malformed owner or request, and a service or agent registration throws without an `actor`. These are bugs in the caller, never credential failures.
 - `challenge` throws `InvalidOption` when neither audience is set, and `UnexpectedServerError` when the `SecretStore` issues a secret that is not base64url of at least 128 bits.

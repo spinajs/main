@@ -2,7 +2,7 @@
 
 In-memory implementations of the `@spinajs/authn` contracts. Use them to test code that needs identities, passwords, sessions, MFA or a throttle without a database, and as the ports you do not own when you run the [behaviour rules](04-behaviour-runner.md).
 
-Every fake extends the contract class from `@spinajs/authn/contracts` (`ScriptedActionHook`: `ActionHook` from `@spinajs/hooks`), so it fits wherever that contract is expected. The kit registers nothing in DI: you construct the fakes and wire them yourself.
+Every fake extends the contract class from `@spinajs/authn/contracts` (`ScriptedActionHook`: `ActionHook` from `@spinajs/hooks`), so it fits wherever that contract is expected. The kit registers no authn service in DI: you construct the fakes and wire them yourself.
 
 ## How it works
 
@@ -21,6 +21,7 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `FakeIdentityStore` | `IdentityStore` | Identities in a map; finds by login or email, case-insensitive | `calls.findByLogin`, `calls.status`, `calls.provision` |
 | `MemoryPasswordCredentialStore` | `PasswordCredentialStore` | Hashes per identity, with an atomic compare-and-set | `writes` |
 | `MemorySecretStore` | `SecretStore` | Single-use secrets stored as SHA-256, one live secret per identity and purpose | `rows()` |
+| `MemoryRecoveryCodeStore` | `RecoveryCodeStore` | Recovery codes of an identity, as SHA-256 | `hashes(id)` |
 | `MemorySessionIssuer` | `SessionIssuer` | Sessions keyed by the SHA-256 of the id, idle and absolute timeouts, pending sessions | `storage.storedKeys()` |
 | `MemoryLinkStore` | `IdentityLinkStore` | External links; `(provider, subject)` is unique | `links` |
 | `MemoryTokenService` | `TokenService` | Tokens in memory with rotation and narrowing; takes its time from `ctx.now`; no owner status or role checks | none |
@@ -32,11 +33,10 @@ Time comes from two places. `ctx.now` (from `FakeClock.ctx()`) drives the thrott
 | `RecordingEventListener` | `AuthnEventListener` | Keeps every published event, frozen | `all()`, `ofType()`, `clear()` |
 | `RecordingPrincipalFactory` | `PrincipalFactory` | Builds a `Principal` from the identity, facts and extras | `calls` |
 | `FakeImpersonationGuard` | `ImpersonationGuard` | Allows every impersonation until you deny one target or all | `calls` |
-| `FakeImpersonationStartHook(() => guard)` | `ActionHook` on `authn.impersonation.start` | The start check as users registers it: asks the guard about `input.actor` and `input.target` and refuses with its code. Register it beside the guard, or every start is refused (`no_guard`) | none |
 | `FakeRoleSource` | `RoleSource` | Roles you grant per identity | none |
 | `fakeSeedPort(identities, passwords)` | `SeedPort` | Seeds users into the two fakes; passwords stored with `fakeHash` | none |
-| `ScriptedActionHook` | `ActionHook` (`@spinajs/hooks`), `FlowHooksPort` | One hook on every action; refuses, fails or changes the input as a case scripts it | `calls()`, `landed()` |
-| `kitHooks(hooks, opts?)` | `Hooks` (`@spinajs/hooks`) | A `DefaultHooks` runner over the given hooks, built without a container | none |
+| `ScriptedActionHook` | `ActionHook` (`@spinajs/hooks`) | One hook on every action; refuses, fails or changes the input as a case scripts it | `calls`, `landed()` |
+| `kitHooks(hooks)` | `Hooks` (`@spinajs/hooks`) | A `DefaultHooks` runner over the given hooks and no other | none |
 
 ### `FakeClock`
 
@@ -77,12 +77,14 @@ Only `Date` is faked. Timers, `performance.now()` and `process.hrtime` stay real
 | `idleMinutes` | `number` | `30` | An active session expires after this long without a `restore` |
 | `absoluteMinutes` | `number` | `480` | No session lives longer than this, active or not |
 | `pendingTtlSeconds` | `number` | `300` | Lifetime of a pending (pre-MFA) session; `restore` does not extend it |
-| `container` | `IContainer` | `DI.RootContainer` | Container that `restore` passes to `resolveSession` |
+| `container` | `IContainer` | `DI.RootContainer` | Container in which `restore` resolves the class registered as `Session` |
 
 - Ids are 16 random bytes in base64url; the store keys rows by their SHA-256. `facts.sessionHandle` and `list()` give a handle derived from that key, never the id or the key.
 - `restore()` looks a row up by the SHA-256 of the id only; an id equal to a stored key restores nothing.
+- It does not check the class registered as `Session`. `DefaultSessionIssuer` refuses a shared instance and a class that is no `Session`, so test your own class with that issuer.
 - `elevate()` refuses an active session; `set()` refuses the reserved keys `Subject`, `Impersonator`, `State` and `authn:facts`.
 - `revoke()` answers `true` only for the call that removed the row.
+- `revokeTenant()` rejects with `NotSupported`: the fake binds no session to a tenant. Use `DefaultSessionIssuer` with `MemorySessionStore` in a test of a tenant deletion.
 
 ### `FakeMfaStep` and `EnrolledMfaPolicy`
 
@@ -112,16 +114,16 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 ### `RecordingThrottle` and `FakeBackoffThrottle`
 
 - `RecordingThrottle.refuse(retryAfterSeconds, times = 1)` refuses the next `times` attempts with that delay. Every other attempt is allowed.
-- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `DEFAULT_THROTTLE` or `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
+- `new FakeBackoffThrottle(params)` takes `ThrottleParams` (use `throttleParams(config)`). After `free` counted attempts a key waits `min(baseDelayMs × 2^(n − free), maxDelayMs)`. A refused attempt counts nothing; `account-ip` only keeps bookkeeping. A success resets the account key and takes that account's attempts off the IP key, except in the `reset` flow. A key idle for `resetAfterSeconds` starts over.
 - `FakeBackoffThrottle.peek()` answers like `attempt()` without counting.
 
 ### `ScriptedActionHook` and `kitHooks`
 
-`ScriptedActionHook` is the kit's [`flowHooks` port](04-behaviour-runner.md#the-flowhooks-port): one `ActionHook` with `actions: ['*']` that records every phase it runs and refuses, fails or changes the input as a case scripts it. `kitHooks` builds the `Hooks` runner a service built with `new` takes, so the hook runs without a booted container.
+`ScriptedActionHook` is a [`RecordingActionHook`](../hooks/01-writing-a-hook.md#testing-kit) on every action that also refuses, fails or changes the input as a case scripts it. `kitHooks` builds the `Hooks` runner a service built with `new` takes, so the hook runs without a booted application.
 
 | Member | Effect |
 | --- | --- |
-| `calls(action?)` | Every phase seen so far, in order, as `FlowHookCall`; only those of `action` when given |
+| `calls`, `callsOf(action)` | Every phase seen so far, in order; those of one action. Inherited from `RecordingActionHook` |
 | `refuse(pattern, code)` | Later `before` calls of matching actions call `ctx.refuse(code)` |
 | `fail(pattern)` | Later `before` calls throw a `ScriptedHookFailure`, which the runner turns into `ActionHookFailed` |
 | `mutate(pattern, patch)` | Later `before` calls assign `patch` onto the input; a function patch gets a shallow copy of the input and returns the keys to assign |
@@ -131,15 +133,10 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 - A pattern is an action name, a prefix glob (`'authn.token.*'`) or `'*'`.
 - A `before` call records a shallow copy of the input first, then runs the matching `tamper` scripts, then the other scripts in the order the case added them.
-- `tamper` and `landed` are not part of `FlowHooksPort`. Use them in a package's own tests to prove a hook writing into what it is handed changes nothing the action acts on.
+- Only the keys an action declares mutable reach it; a `mutate` of any other key does not reach the action.
+- Use `tamper` and `landed` to prove that a hook writing into what it is handed changes nothing the action acts on.
 
-| `kitHooks` option | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `timeoutMs` | `number` | `5000` | The runner's `hooks.timeoutMs` |
-| `maxDepth` | `number` | `8` | The runner's `hooks.maxDepth` |
-| `log` | `{ warn(...args) }` | none; warnings are dropped | Receives the runner's warnings |
-
-`kitHooks(hooks, opts)` is async: it resolves the runner before returning it. The runner uses the given instances as they are; it resolves no hook types from DI.
+`kitHooks(hooks)` resolves `DefaultHooks` in a container without a parent, with the default `hooks.*` configuration. The hooks that imported packages register in the root container do not run. Use it for a service built with `new` only. For a service that DI builds, register the hook in the child container of the test: [Test hooks and hookable actions](../hooks/recipes/04-test-hooks.md).
 
 ## Services and extension points
 
@@ -181,7 +178,7 @@ Swap the fakes per test by making the factory answer with the current instance, 
 
 ## Best practices
 
-- Build the throttle from `throttleParams(config)` when a test sets `authn.throttle` overrides; it merges them over `DEFAULT_THROTTLE` the way the behaviour rules expect.
+- Build the throttle from `throttleParams(config)` when a test sets `authn.throttle` overrides; it merges them over the defaults of `authn.throttle` the way the behaviour rules expect.
 - Use `RecordingThrottle.refuse()` to test how your code handles a throttled answer; use `FakeBackoffThrottle` with a `FakeClock` to test the backoff schedule itself.
 - Give `FakeMfaStep` the step name your app configures (for example `'totp'`), so step names in results and routes match.
 

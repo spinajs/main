@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { IdentityStore } from '@spinajs/authn/contracts';
 import type { ExternalSubject, IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
-
-type StatusFlags = Partial<Omit<IdentityStatus, 'exists'>>;
+import type { StatusFlags } from '../harness/ports.js';
 
 export interface FakeIdentitySpec {
   readonly type?: IdentityRef['type'];

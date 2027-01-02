@@ -2,7 +2,7 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
 import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, throttleParams } from '@spinajs/authn-testing';
 import { LocalPasswordService, LocalPasswordStrategy, PasswordAgeSource, PasswordHasher, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { createTestApp } from '@spinajs/testing';
@@ -48,7 +48,7 @@ export async function startAuthnLocal({ local, register }: AuthnLocalOptions = {
       c.register(() => new UserAddressChange()).as(IdentityAddressChange);
       c.register(() => mailer).as(PasswordMailer);
       c.register(() => sessions).as(SessionIssuer);
-      c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+      c.register(() => new FakeBackoffThrottle(throttleParams())).as(AuthnThrottle);
       c.register(() => secrets).as(SecretStore);
       c.register(() => events).as(AuthnEventListener);
       c.register(() => DI.resolve(Hooks)).as(Hooks);

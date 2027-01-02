@@ -14,7 +14,7 @@ import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
-import { tokenServiceOver, tokenStrategyOver } from './services.js';
+import { tokenServiceOver, tokenStrategyOver, uncacheTokenServices } from './services.js';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const SECOND = 1000;
@@ -143,10 +143,8 @@ describe('TokenStrategy', function () {
       afterEach(() => {
         DI.unregister(StrategyTestIdentityStore);
         DI.uncache(StrategyTestIdentityStore);
-        DI.uncache(IdentityStore);
         DI.uncache(TokenStrategy);
-        DI.uncache(DbTokenService);
-        DI.uncache(TokenService);
+        uncacheTokenServices();
       });
 
       it('is registered as an AuthenticationStrategy under the name TokenStrategy', () => {
@@ -223,7 +221,7 @@ describe('TokenStrategy', function () {
       it(`${label}: not accepted, no keys, unsupported_credentials, no lookup`, async () => {
         const creds = c as Credentials;
         expect(strategy.accepts(creds)).to.equal(false);
-        expect(strategy.throttleKeys(creds, ctx(NOW, { ip: '192.0.2.1' }))).to.deep.equal([]);
+        expect(strategy.throttleKeys(creds)).to.deep.equal([]);
         expect(await strategy.verify(creds, ctx())).to.deep.equal({ ok: false, reason: 'unsupported_credentials' });
         expect(tokens.validated).to.deep.equal([]);
       });
@@ -262,14 +260,14 @@ describe('TokenStrategy', function () {
         const c = bearer(`spt_${'a'.repeat(43)}`);
 
         expect(() => s.accepts(c)).to.throw(InvalidConfiguration);
-        expect(() => s.throttleKeys(c, ctx())).to.throw(InvalidConfiguration);
+        expect(() => s.throttleKeys(c)).to.throw(InvalidConfiguration);
         expect(await s.verify(c, ctx()).catch((e: unknown) => e)).to.equal(refused);
 
         // Credentials of another kind never read authn.token, so a password login is not affected.
         for (const other of [{ kind: 'password', login: 'spt_login', password: 'spt_password' }, null, { kind: 'bearer' }] as unknown as Credentials[]) {
           const label = JSON.stringify(other);
           expect(s.accepts(other), label).to.equal(false);
-          expect(s.throttleKeys(other, ctx()), label).to.deep.equal([]);
+          expect(s.throttleKeys(other), label).to.deep.equal([]);
           expect(await s.verify(other, ctx()), label).to.deep.equal({ ok: false, reason: 'unsupported_credentials' });
         }
         expect(tokens.validated).to.deep.equal([]);
@@ -280,30 +278,22 @@ describe('TokenStrategy', function () {
   });
 
   describe('throttle keys', () => {
-    it('answers account and account-ip keys from a domain-separated hash of the token', () => {
+    it('answers an account key from a domain-separated hash of the token', () => {
       const token = `spt_${'k'.repeat(43)}`;
       const id = throttleId(token);
       expect(id).to.match(/^token:[0-9a-f]{32}$/);
 
-      expect(strategy.throttleKeys(bearer(token), ctx(NOW, { ip: '192.0.2.1' }))).to.deep.equal([
-        { kind: 'account', value: id },
-        { kind: 'account-ip', value: `${id}|192.0.2.1` },
-      ]);
-      expect(strategy.throttleKeys(bearer(token), ctx())).to.deep.equal([
-        { kind: 'account', value: id },
-        { kind: 'account-ip', value: `${id}|` },
-      ]);
+      expect(strategy.throttleKeys(bearer(token))).to.deep.equal([{ kind: 'account', value: id }]);
     });
 
     it('is stable across calls, differs per token and carries neither the plaintext nor its SHA-256', async () => {
       const a = await owner();
       const t = await mint(a);
       const other = await mint(a);
-      const c = ctx(NOW, { ip: '192.0.2.1' });
 
-      const keys = strategy.throttleKeys(bearer(t.plaintext), c);
-      expect(strategy.throttleKeys(bearer(t.plaintext), c)).to.deep.equal(keys);
-      expect(strategy.throttleKeys(bearer(other.plaintext), c)).to.not.deep.equal(keys);
+      const keys = strategy.throttleKeys(bearer(t.plaintext));
+      expect(strategy.throttleKeys(bearer(t.plaintext))).to.deep.equal(keys);
+      expect(strategy.throttleKeys(bearer(other.plaintext))).to.not.deep.equal(keys);
 
       for (const key of keys) {
         expect(key.value).to.not.contain(t.plaintext);
@@ -356,7 +346,7 @@ describe('TokenStrategy', function () {
 
       expect(await strategy.verify(bearer(g.plaintext), ctx())).to.deep.equal({
         ok: true,
-        identity: { type: 'agent', id: g.record.id },
+        identity: { type: 'agent', id: g.token.id },
         method: 'token',
         ceiling: { permissions: ['file:read'], reason: 'out_of_scope' },
         delegation: { onBehalfOf: a, mode: 'inherit' },
@@ -371,7 +361,7 @@ describe('TokenStrategy', function () {
       const outcome = await strategy.verify(bearer(t.plaintext), ctx(NOW, { ip: '192.0.2.1' }));
       expect(Object.keys(outcome).sort()).to.deep.equal(['attributes', 'ceiling', 'identity', 'method', 'ok']);
       const json = JSON.stringify(outcome);
-      for (const secret of [t.plaintext, sha256(t.plaintext), t.record.id, t.record.name]) {
+      for (const secret of [t.plaintext, sha256(t.plaintext), t.token.id, t.token.name]) {
         expect(json).to.not.contain(secret);
       }
     });
@@ -387,7 +377,7 @@ describe('TokenStrategy', function () {
         await failed(strategy.verify(bearer(unknown), ctx()), 'invalid_credentials', 'unknown');
 
         const revoked = await mint(a);
-        expect(await tokens.revoke(a, revoked.record.id, ctx())).to.equal(true);
+        expect(await tokens.revoke(a, revoked.token.id, ctx())).to.equal(true);
         await failed(strategy.verify(bearer(revoked.plaintext), ctx()), 'revoked', 'revoked');
 
         const expired = await mint(a, { expiresAt: at(MINUTE) });
@@ -400,7 +390,7 @@ describe('TokenStrategy', function () {
         expect(tokens.validated).to.deep.equal([unknown, revoked.plaintext, expired.plaintext, banned.plaintext]);
         expect(tokens.touched).to.deep.equal([]);
         for (const t of [revoked, expired, banned]) {
-          expect(millis((await row(t.record.id)).LastUsedAt), t.record.name).to.equal(null);
+          expect(millis((await row(t.token.id)).LastUsedAt), t.token.name).to.equal(null);
         }
       });
     });
@@ -422,17 +412,17 @@ describe('TokenStrategy', function () {
       const c = bearer(t.plaintext);
 
       expect((await strategy.verify(c, ctx(NOW, { ip: '192.0.2.1' }))).ok).to.equal(true);
-      let stored = await row(t.record.id);
+      let stored = await row(t.token.id);
       expect(millis(stored.LastUsedAt)).to.equal(NOW.getTime());
       expect(stored.LastUsedIp).to.equal('192.0.2.1');
 
       expect((await strategy.verify(c, ctx(at(60 * SECOND), { ip: '192.0.2.2' }))).ok).to.equal(true);
-      stored = await row(t.record.id);
+      stored = await row(t.token.id);
       expect(millis(stored.LastUsedAt), 'exactly the interval later').to.equal(NOW.getTime());
       expect(stored.LastUsedIp).to.equal('192.0.2.1');
 
       expect((await strategy.verify(c, ctx(at(60 * SECOND + 1), { ip: '192.0.2.3' }))).ok).to.equal(true);
-      stored = await row(t.record.id);
+      stored = await row(t.token.id);
       expect(millis(stored.LastUsedAt)).to.equal(at(60 * SECOND + 1).getTime());
       expect(stored.LastUsedIp).to.equal('192.0.2.3');
 
@@ -447,18 +437,18 @@ describe('TokenStrategy', function () {
 
       setToken('lastUsedUpdateInterval', 5);
       await strategy.verify(c, ctx(at(6 * SECOND)));
-      expect(millis((await row(t.record.id)).LastUsedAt)).to.equal(at(6 * SECOND).getTime());
+      expect(millis((await row(t.token.id)).LastUsedAt)).to.equal(at(6 * SECOND).getTime());
     });
 
     it('stores a null ip when the context has none and cuts a long one to 64 characters', async () => {
       const a = await owner();
       const t = await mint(a);
       await strategy.verify(bearer(t.plaintext), ctx());
-      expect((await row(t.record.id)).LastUsedIp).to.equal(null);
+      expect((await row(t.token.id)).LastUsedIp).to.equal(null);
 
       const long = `2001:db8::${'f'.repeat(80)}`;
       await strategy.verify(bearer(t.plaintext), ctx(at(DAY / 2), { ip: long }));
-      expect((await row(t.record.id)).LastUsedIp).to.equal(long.slice(0, 64));
+      expect((await row(t.token.id)).LastUsedIp).to.equal(long.slice(0, 64));
     });
 
     it('writes at most once per interval when requests race past the same stale record', async () => {
@@ -469,7 +459,7 @@ describe('TokenStrategy', function () {
       await strategy.verify(bearer(t.plaintext), ctx(NOW, { ip: '192.0.2.1' }));
       await strategy.verify(bearer(t.plaintext), ctx(at(SECOND), { ip: '192.0.2.2' }));
 
-      const stored = await row(t.record.id);
+      const stored = await row(t.token.id);
       expect(millis(stored.LastUsedAt)).to.equal(NOW.getTime());
       expect(stored.LastUsedIp).to.equal('192.0.2.1');
       expect(tokens.touched.map((x) => x.written)).to.deep.equal([true, false]);
@@ -481,18 +471,7 @@ describe('TokenStrategy', function () {
       tokens.touchError = new Error('stamp failed');
 
       expect(await strategy.verify(bearer(t.plaintext), ctx())).to.deep.equal({ ok: true, identity: a, method: 'token', ceiling: { roles: ['user'] } });
-      expect(millis((await row(t.record.id)).LastUsedAt)).to.equal(null);
-    });
-
-    it('skips the stamp for a TokenService that cannot record use', async () => {
-      const a = await owner();
-      const t = await mint(a);
-      const plain: TokenService = { validate: (raw: string, c: AuthnContext) => tokens.validate(raw, c) } as unknown as TokenService;
-      const s = tokenStrategyOver(plain);
-      await s.resolve();
-
-      expect((await s.verify(bearer(t.plaintext), ctx())).ok).to.equal(true);
-      expect(tokens.touched).to.deep.equal([]);
+      expect(millis((await row(t.token.id)).LastUsedAt)).to.equal(null);
     });
   });
 
@@ -546,16 +525,16 @@ describe('DbTokenService.touch', function () {
     await insertUserRow(a.id);
     const t = (await tokens.create(a, { name: 'touch', kind: 'pat', expiresAt: at(DAY) }, ctx())) as Ok;
 
-    expect(await tokens.touch(t.record.id, ctx(NOW, { ip: '192.0.2.1' }), 60)).to.equal(true);
-    expect(await tokens.touch(t.record.id, ctx(at(SECOND), { ip: '192.0.2.2' }), 60)).to.equal(false);
-    expect(await tokens.touch(t.record.id, ctx(at(60 * SECOND)), 60)).to.equal(false);
+    expect(await tokens.touch(t.token.id, ctx(NOW, { ip: '192.0.2.1' }), 60)).to.equal(true);
+    expect(await tokens.touch(t.token.id, ctx(at(SECOND), { ip: '192.0.2.2' }), 60)).to.equal(false);
+    expect(await tokens.touch(t.token.id, ctx(at(60 * SECOND)), 60)).to.equal(false);
 
-    let stored = await AccessToken.where('Uuid', t.record.id).firstOrFail();
+    let stored = await AccessToken.where('Uuid', t.token.id).firstOrFail();
     expect(stored.LastUsedAt?.toMillis()).to.equal(NOW.getTime());
     expect(stored.LastUsedIp).to.equal('192.0.2.1');
 
-    expect(await tokens.touch(t.record.id, ctx(at(61 * SECOND)), 60)).to.equal(true);
-    stored = await AccessToken.where('Uuid', t.record.id).firstOrFail();
+    expect(await tokens.touch(t.token.id, ctx(at(61 * SECOND)), 60)).to.equal(true);
+    stored = await AccessToken.where('Uuid', t.token.id).firstOrFail();
     expect(stored.LastUsedAt?.toMillis()).to.equal(at(61 * SECOND).getTime());
     expect(stored.LastUsedIp).to.equal(null);
 

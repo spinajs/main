@@ -22,7 +22,7 @@ No input key is mutable.
 
 `refusal` is the hook's code, or `hook_error` for a `before` hook that threw, timed out or failed to resolve. `KeyRegisterResult` carries this member, `{ ok: false; code: 'refused'; refusal: string }`, so an exhaustive match on `code` needs a branch for it.
 
-A refusal publishes `key.register` or `key.revoke` with outcome `failure`, the owner as `identity` and the reason `hook:<code>` or `hook_error`. A refused revoke adds its `actor` and `data: { kid }`.
+A refusal publishes `key.register` or `key.revoke` with outcome `failure`, the owner as `identity` and the reason `hook:<code>` or `hook_error`. A `hook_error` has the class of the hook and why it failed in `data: { hook, failure }`. A refused revoke adds its `actor`, and the `kid` to `data`.
 
 `POST /user/keys` of [`@spinajs/authn-http`](../authn-http/23-action-hooks.md) answers a refused registration with 403 `{ error: 'action_refused', code, message }`.
 
@@ -38,7 +38,6 @@ The input types are exported from `@spinajs/authn-keys`: `KeyRegisterInput`, `Ke
 - **Hooks get copies.** Each input key is a frozen copy, and the after hooks get a frozen copy of the output. A write in place in a hook reaches nothing the action acts on.
 - **The proof's challenge is redeemed before the hooks run.** A user whose key a hook refused needs a new register challenge.
 - **A refused revoke looks like an unknown key** to the route caller; only the audit event tells them apart.
-- **Without hooks.** A registry built with `new DefaultKeyRegistry(deps)` runs `deps.hooks` when given and no hook otherwise.
 
 ## Example: require an expiry on every machine key
 

@@ -12,7 +12,6 @@ import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
 import { kitHooks } from '@spinajs/authn-testing';
 
-import { IdentityRegistrarRegistered } from '../../src/policies/v3/groups.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { callRoute } from '../support/route-call.js';
@@ -177,40 +176,11 @@ describe('POST /auth/register (FEAT-4)', () => {
   describe('route table', () => {
     const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnRegistrationController.prototype) as IControllerDescriptor;
 
-    it('mounts one anonymous POST route behind the IdentityRegistrar gate', () => {
+    it('holds one public POST route', () => {
       const d = descriptor();
       expect([...d.Routes.keys()]).to.deep.eq(['register']);
       expect(d.Routes.get('register')).to.include({ Type: RouteType.POST, Path: ROUTE });
-      expect(d.Policies.map((group) => group.map((p) => p.Type))).to.deep.eq([[IdentityRegistrarRegistered]]);
       expect(d.Routes.get('register')!.Policies ?? [], 'no session and no principal').to.have.length(0);
-    });
-  });
-
-  describe('gate', () => {
-    const gateOver = (resolved: unknown, registered = true) => {
-      const gate = new IdentityRegistrarRegistered();
-      (gate as unknown as { Container: unknown }).Container = { hasRegistered: () => registered, resolve: async () => resolved };
-      return gate.execute({} as Request, {} as never, {} as never);
-    };
-
-    it('answers 404 not_found while no IdentityRegistrar is registered', async () => {
-      const err = await gateOver(undefined, false).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(err).to.deep.include({ error: 'not_found' });
-    });
-
-    it('answers 404 not_found while the registered one resolves to nothing (users.registration.enabled is off)', async () => {
-      const err = await gateOver(null).then(
-        () => undefined,
-        (e: unknown) => e,
-      );
-      expect(err).to.deep.include({ error: 'not_found' });
-    });
-
-    it('lets a request through while a registrar resolves', async () => {
-      await gateOver(new StubRegistrar());
     });
   });
 

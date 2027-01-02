@@ -1,20 +1,17 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
-import { Container } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { TokenService } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 
 import { expiryOf } from '../../../src/token/fields.js';
-import { TokenServiceRegistered } from '../../../src/token/gate.js';
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
-import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
+import { n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 
 export const TOKEN_ROUTES_V3 = ['GET /user/tokens', 'POST /user/tokens', 'DELETE /user/tokens/:uuid', 'POST /user/tokens/:uuid/rotate', 'PATCH /user/tokens/:uuid'];
@@ -34,35 +31,11 @@ const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as 
 
 type Entry = Record<string, unknown> & { Uuid: string; Expired: boolean };
 
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-token. */
-export function tokenGateSuite(): void {
-  it('the gate asks the container it resolves from', async () => {
-    const empty = new Container();
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    const gate = new TokenServiceRegistered();
-    (gate as unknown as { Container: unknown }).Container = empty;
-    expect(gate.isEnabled(route, ctrl)).to.eq(true);
-    await gate.execute(req, route, ctrl).then(
-      () => expect.fail('the gate passed without a TokenService'),
-      (e: { constructor: { name: string }; error?: unknown }) => {
-        expect(e.constructor.name).to.eq('ResourceNotFound');
-        expect(e.error).to.eq('not_found');
-      },
-    );
-    const child = empty.child();
-    child.register({ StubTokenService: () => ({}) }.StubTokenService).as(TokenService);
-    (gate as unknown as { Container: unknown }).Container = child;
-    await gate.execute(req, route, ctrl);
-  });
-}
-
 let users = 0;
 
 /** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and N1 (the behaviour harness's app). */
 export function tokenRoutesSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
     h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'lane', clock: new FakeClock(), config });
@@ -81,35 +54,35 @@ export function tokenRoutesSuite(): void {
   };
 
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new Client();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
   };
 
   const valid = (over: Record<string, unknown> = {}) => ({ name: 'lane token', expiresAt: isoIn(DAY), ...over });
-  const create = (c: LaneClient, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/tokens', body: payload, headers });
-  const list = (c: LaneClient) => c.send({ method: 'GET', path: '/user/tokens' });
-  const revoke = (c: LaneClient, uuid: string) => c.send({ method: 'DELETE', path: `/user/tokens/${encodeURIComponent(uuid)}` });
-  const rotate = (c: LaneClient, uuid: string, payload: unknown = {}) => c.send({ method: 'POST', path: `/user/tokens/${encodeURIComponent(uuid)}/rotate`, body: payload });
-  const patch = (c: LaneClient, uuid: string, payload: unknown) => c.send({ method: 'PATCH', path: `/user/tokens/${encodeURIComponent(uuid)}`, body: payload });
+  const create = (c: Client, payload: unknown, headers: Record<string, string> = {}) => c.send({ method: 'POST', path: '/user/tokens', body: payload, headers });
+  const list = (c: Client) => c.send({ method: 'GET', path: '/user/tokens' });
+  const revoke = (c: Client, uuid: string) => c.send({ method: 'DELETE', path: `/user/tokens/${encodeURIComponent(uuid)}` });
+  const rotate = (c: Client, uuid: string, payload: unknown = {}) => c.send({ method: 'POST', path: `/user/tokens/${encodeURIComponent(uuid)}/rotate`, body: payload });
+  const patch = (c: Client, uuid: string, payload: unknown) => c.send({ method: 'PATCH', path: `/user/tokens/${encodeURIComponent(uuid)}`, body: payload });
 
   /** A token of `owner` minted through the service, not the route. */
   const mint = async (owner: IdentityRef, expiresAt = new Date(Date.now() + DAY)) => {
     const t = await h.tokens!.create(owner, { name: 'minted', kind: 'pat', expiresAt }, { now: new Date(), purpose: 'request' });
-    if (!t.ok) throw new Error(`token create: ${t.code}`);
+    if (!t.ok) throw new Error(`token create: ${t.reason}`);
     return t;
   };
 
   /** The probe's answer to a request carrying `plaintext`: the principal, or null when the middleware refused it. */
   const principalOf = async (plaintext: string) => {
-    const res = await new LaneClient(h, { authorization: `Bearer ${plaintext}` }).send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
+    const res = await new Client(null, { authorization: `Bearer ${plaintext}` }).send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` });
     if (res.status === 401) return null;
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return body<{ principal: { id: string; ceiling?: { roles?: string[] } } | null }>(res).principal;
   };
 
-  const tokenEvents = (type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update') => laneEvents.filter((e) => e.type === type);
+  const tokenEvents = (type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update') => h.recorded.filter((e) => e.type === type);
   const stored = async (owner: IdentityRef) => (await h.tokens!.list(owner)).length;
 
   function expectEntry(entry: unknown): asserts entry is Entry {
@@ -160,7 +133,7 @@ export function tokenRoutesSuite(): void {
       const seen = {
         answers: others.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`).join('\n'),
         logs: logLines().join('\n'),
-        laneEvents: JSON.stringify(laneEvents),
+        recorded: JSON.stringify(h.recorded),
         events: JSON.stringify(h.events!.all()),
       };
       expect(tokenEvents('token.create'), 'authn-token audited the creation').to.have.length(1);
@@ -181,7 +154,7 @@ export function tokenRoutesSuite(): void {
       const soon = await mint(u.ref, new Date(Date.now() + 10 * MINUTE));
       const viaRoute = body<{ Token: Entry }>(await create(c, valid({ name: 'via route' }))).Token;
       const revoked = await mint(u.ref);
-      await h.tokens!.revoke(u.ref, revoked.record.id, { now: new Date(), purpose: 'request' });
+      await h.tokens!.revoke(u.ref, revoked.token.id, { now: new Date(), purpose: 'request' });
       const foreign = await mint(bob.ref);
       const res = await later(601, () => list(c));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
@@ -190,10 +163,10 @@ export function tokenRoutesSuite(): void {
       expect(entries, 'a bare array').to.be.an('array').with.length(2);
       for (const e of entries) expectEntry(e);
       const byId = new Map((entries as Entry[]).map((e) => [e.Uuid, e]));
-      expect([...byId.keys()]).to.have.members([soon.record.id, viaRoute.Uuid]);
-      expect(byId.get(soon.record.id)!.Expired).to.eq(true);
+      expect([...byId.keys()]).to.have.members([soon.token.id, viaRoute.Uuid]);
+      expect(byId.get(soon.token.id)!.Expired).to.eq(true);
       expect(byId.get(viaRoute.Uuid)).to.deep.eq({ ...viaRoute, Expired: false });
-      expect(JSON.stringify(entries)).to.not.include(foreign.record.id).and.to.not.include(revoked.record.id);
+      expect(JSON.stringify(entries)).to.not.include(foreign.token.id).and.to.not.include(revoked.token.id);
     });
 
     it('SR-08 token without expiry refused', async () => {
@@ -273,7 +246,7 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const c = await login(u);
       expectBadRequest(await create(c, valid({ profile: 'editor' })), 'invalid_scope');
-      laneTokenProfiles(['editor']);
+      h.offerTokenProfiles(['editor']);
       const res = await create(c, valid({ profile: 'editor' }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(body<{ Token: Entry }>(res).Token.Profile).to.eq('editor');
@@ -313,7 +286,7 @@ export function tokenRoutesSuite(): void {
       const bob = await user();
       const c = await login(alice);
       const bobs = await mint(bob.ref);
-      const answers = [await revoke(c, bobs.record.id), await revoke(c, randomUUID()), await revoke(c, 'x'.repeat(65))];
+      const answers = [await revoke(c, bobs.token.id), await revoke(c, randomUUID()), await revoke(c, 'x'.repeat(65))];
       for (const res of answers) {
         expectRefused(res, 404, 'token_not_found');
         expect(res.body).to.deep.eq(answers[0].body);
@@ -394,7 +367,7 @@ export function tokenRoutesSuite(): void {
       const t = await mint(u.ref);
       await later(301, async () => {
         expect((await list(c)).status).to.eq(200);
-        expect((await revoke(c, t.record.id)).status).to.eq(200);
+        expect((await revoke(c, t.token.id)).status).to.eq(200);
       });
       expect(await stored(u.ref)).to.eq(0);
     });
@@ -455,7 +428,7 @@ export function tokenRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      const c = new Client(null, { 'x-forwarded-for': '203.0.113.7' });
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
       const { Token } = body<{ Token: Entry }>(await create(c, valid()));
       expect((await rotate(c, Token.Uuid)).status).to.eq(200);
@@ -508,10 +481,10 @@ export function tokenRoutesSuite(): void {
       const c = await login(alice);
       const bobs = await mint(bob.ref);
       const answers = [
-        await rotate(c, bobs.record.id),
+        await rotate(c, bobs.token.id),
         await rotate(c, randomUUID()),
         await rotate(c, 'x'.repeat(65)),
-        await patch(c, bobs.record.id, { name: 'taken' }),
+        await patch(c, bobs.token.id, { name: 'taken' }),
         await patch(c, randomUUID(), { name: 'taken' }),
         await patch(c, 'x'.repeat(65), { name: 'taken' }),
       ];
@@ -599,12 +572,12 @@ export function tokenRoutesSuite(): void {
     it('anonymous callers and pending sessions answer 401 on every route (A09)', async () => {
       const u = await user();
       const t = await mint(u.ref);
-      const anonymous = new LaneClient(h);
-      for (const res of [await list(anonymous), await create(anonymous, valid()), await revoke(anonymous, t.record.id), await rotate(anonymous, t.record.id), await patch(anonymous, t.record.id, { name: 'x' })]) expectRefused(res, 401, 'unauthenticated');
+      const anonymous = new Client();
+      for (const res of [await list(anonymous), await create(anonymous, valid()), await revoke(anonymous, t.token.id), await rotate(anonymous, t.token.id), await patch(anonymous, t.token.id, { name: 'x' })]) expectRefused(res, 401, 'unauthenticated');
       await h.mfa!.enrol(u.ref);
       const pending = await login(u);
       expect(pending.cookie, 'a pending session').to.be.a('string');
-      for (const res of [await list(pending), await create(pending, valid()), await revoke(pending, t.record.id), await rotate(pending, t.record.id), await patch(pending, t.record.id, { name: 'x' })]) expectRefused(res, 401, 'unauthenticated');
+      for (const res of [await list(pending), await create(pending, valid()), await revoke(pending, t.token.id), await rotate(pending, t.token.id), await patch(pending, t.token.id, { name: 'x' })]) expectRefused(res, 401, 'unauthenticated');
       expect(await stored(u.ref)).to.eq(1);
       expect(tokenEvents('token.revoke')).to.deep.eq([]);
     });
@@ -613,8 +586,8 @@ export function tokenRoutesSuite(): void {
       const u = await user();
       const t = await mint(u.ref);
       const before = tokenEvents('token.create').length;
-      const c = new LaneClient(h, { authorization: `Bearer ${t.plaintext}` });
-      for (const res of [await list(c), await create(c, valid()), await revoke(c, t.record.id), await rotate(c, t.record.id), await patch(c, t.record.id, { name: 'x' })]) expectRefused(res, 403, 'session_required');
+      const c = new Client(null, { authorization: `Bearer ${t.plaintext}` });
+      for (const res of [await list(c), await create(c, valid()), await revoke(c, t.token.id), await rotate(c, t.token.id), await patch(c, t.token.id, { name: 'x' })]) expectRefused(res, 403, 'session_required');
       expect(tokenEvents('token.create')).to.have.length(before);
       expect(await stored(u.ref)).to.eq(1);
       expect((await principalOf(t.plaintext))?.id).to.eq(u.ref.id);
@@ -630,7 +603,7 @@ export function tokenRoutesSuite(): void {
       await later(30, async () => expect((await c.send(ROUTES.mfaVerify!(await h.mfa!.code(admin.ref)))).status).to.eq(200));
       const started = await c.send(ROUTES.impersonateStart!(target.ref, admin.password));
       expect(started.status, JSON.stringify(started.body)).to.eq(200);
-      for (const res of [await list(c), await create(c, valid()), await revoke(c, targets.record.id), await rotate(c, targets.record.id), await patch(c, targets.record.id, { name: 'x' })]) expectRefused(res, 403, 'impersonating');
+      for (const res of [await list(c), await create(c, valid()), await revoke(c, targets.token.id), await rotate(c, targets.token.id), await patch(c, targets.token.id, { name: 'x' })]) expectRefused(res, 403, 'impersonating');
       expect(await stored(target.ref)).to.eq(1);
       expect(await stored(admin.ref)).to.eq(0);
       expect(tokenEvents('token.revoke')).to.deep.eq([]);

@@ -24,6 +24,9 @@
       "path": "../exceptions/tsconfig.json"
     },
     {
+      "path": "../log/tsconfig.json"
+    },
+    {
       "path": "../log-common/tsconfig.json"
     },
     {
@@ -36,7 +39,13 @@
       "path": "../hooks/tsconfig.json"
     },
     {
+      "path": "../testing/tsconfig.json"
+    },
+    {
       "path": "../tracing/tsconfig.json"
+    },
+    {
+      "path": "../throttle/tsconfig.json"
     }
   ]
 }

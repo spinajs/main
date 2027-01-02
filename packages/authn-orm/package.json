@@ -11,19 +11,12 @@
     "./identity": {
       "types": "./lib/identity.d.ts",
       "import": "./lib/identity.js"
-    },
-    "./recovery-codes": {
-      "types": "./lib/recovery-codes.d.ts",
-      "import": "./lib/recovery-codes.js"
     }
   },
   "typesVersions": {
     "*": {
       "identity": [
         "lib/identity.d.ts"
-      ],
-      "recovery-codes": [
-        "lib/recovery-codes.d.ts"
       ]
     }
   },
@@ -67,13 +60,14 @@
     "@spinajs/configuration": "3.0.23",
     "@spinajs/di": "3.0.23",
     "@spinajs/exceptions": "3.0.23",
-    "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
+    "@spinajs/throttle": "3.0.23",
     "@spinajs/util": "3.0.23",
     "luxon": "^3.6.1"
   },
   "devDependencies": {
     "@spinajs/authn-testing": "3.0.23",
+    "@spinajs/log": "3.0.23",
     "@spinajs/orm-mssql": "3.0.23",
     "@spinajs/orm-mysql": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",

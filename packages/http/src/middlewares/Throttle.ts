@@ -1,6 +1,7 @@
-import { Autoinject, Injectable } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
+import { Injectable } from '@spinajs/di';
+import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { Logger, Log } from '@spinajs/log';
+import { THROTTLE_STORE, ThrottleStore } from '@spinajs/throttle';
 import { throttleIp } from '@spinajs/util';
 
 import { ServerMiddleware } from '../interfaces.js';
@@ -39,61 +40,6 @@ export interface IThrottleRule {
 }
 
 /**
- * A single counter state: how many hits landed in the current window and when
- * the window resets ( epoch milliseconds ).
- */
-export interface IThrottleHit {
-  count: number;
-  resetAt: number;
-}
-
-/**
- * Counter storage seam. The default {@link MemoryThrottleStore} keeps counters
- * in process memory - correct for a single instance, per-instance ( so
- * effectively `limit * instances` ) behind a load balancer. Register an own
- * implementation ( eg. redis backed ) as `ThrottleStore` to share counters
- * across instances.
- */
-export abstract class ThrottleStore {
-  public abstract increment(key: string, windowSeconds: number): IThrottleHit | Promise<IThrottleHit>;
-}
-
-/**
- * In-memory fixed-window counters. Expired entries are dropped lazily on hit
- * and swept periodically so long-idle keys do not accumulate forever.
- */
-@Injectable(ThrottleStore)
-export class MemoryThrottleStore extends ThrottleStore {
-  protected Hits = new Map<string, IThrottleHit>();
-  protected SweepCounter = 0;
-
-  /** Every how many increments a full sweep of expired entries runs */
-  public static readonly SWEEP_INTERVAL = 10_000;
-
-  public increment(key: string, windowSeconds: number): IThrottleHit {
-    const now = Date.now();
-
-    if (++this.SweepCounter >= MemoryThrottleStore.SWEEP_INTERVAL) {
-      this.SweepCounter = 0;
-      for (const [k, hit] of this.Hits) {
-        if (hit.resetAt <= now) {
-          this.Hits.delete(k);
-        }
-      }
-    }
-
-    let hit = this.Hits.get(key);
-    if (!hit || hit.resetAt <= now) {
-      hit = { count: 0, resetAt: now + windowSeconds * 1000 };
-      this.Hits.set(key, hit);
-    }
-
-    hit.count++;
-    return hit;
-  }
-}
-
-/**
  * Per-ip, per-route rate limiting. Complements ( does NOT replace ) the
  * authn throttle, the real per-account and per-IP login limiter - this one caps
  * request volume from one address before any handler runs. The address is
@@ -114,14 +60,15 @@ export class MemoryThrottleStore extends ThrottleStore {
  *   }
  *
  * A limited request answers 429 with `Retry-After` through the reply pipeline; a rule with `headers: true` also sends
- * the standard `X-RateLimit-*` headers on every request it counts. The counters live in {@link ThrottleStore}.
+ * the standard `X-RateLimit-*` headers on every request it counts. The counters live in the
+ * {@link ThrottleStore} that `throttle.service` names.
  */
 @Injectable(ServerMiddleware)
 export class ThrottleMiddleware extends ServerMiddleware {
   @Config('http.throttle')
   protected Throttle: { enabled: boolean; rules: IThrottleRule[]; ipv6Prefix: number };
 
-  @Autoinject(ThrottleStore)
+  @AutoinjectNamedService('throttle.service', ThrottleStore, THROTTLE_STORE)
   protected Store!: ThrottleStore;
 
   @Logger('http')

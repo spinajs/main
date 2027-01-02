@@ -21,12 +21,11 @@ interface Ran {
   readonly dateReal: boolean;
 }
 
-/** A BddApi that records the tree, runs every it in order, then the after hooks. */
-async function collect(register: (bdd: BddApi) => void): Promise<{ describes: string[]; ran: Ran[]; logs: string[] }> {
+/** A BddApi that records the tree and runs every it in order. */
+async function collect(register: (bdd: BddApi) => void): Promise<{ describes: string[]; ran: Ran[] }> {
   const describes: string[] = [];
   const its: { title: string; fn: (this: TestThis) => Promise<void> }[] = [];
-  const afters: (() => void)[] = [];
-  register({ describe: (t, fn) => (describes.push(t), fn()), it: (title, fn) => void its.push({ title, fn }), after: (fn) => void afters.push(fn) });
+  register({ describe: (t, fn) => (describes.push(t), fn()), it: (title, fn) => void its.push({ title, fn }) });
   const ran: Ran[] = [];
   for (const c of its) {
     const test = { title: c.title };
@@ -47,15 +46,7 @@ async function collect(register: (bdd: BddApi) => void): Promise<{ describes: st
     }
     ran.push({ title: test.title, ...outcome, timeouts, dateReal: Date === RealDate });
   }
-  const logs: string[] = [];
-  const log = console.log;
-  console.log = (...a: unknown[]) => void logs.push(a.join(' '));
-  try {
-    afters.forEach((f) => f());
-  } finally {
-    console.log = log;
-  }
-  return { describes, ran, logs };
+  return { describes, ran };
 }
 
 /** Counts lifecycle calls per case. */
@@ -76,7 +67,6 @@ function rules(cases: Record<string, AuthnCase[]>): Map<RuleId, AuthnRule> {
 const RULES = rules({
   A01: [defineCase({ name: 'A01 needs nothing', facet: 'A01/core', needs: [], run: ok }), defineCase({ name: 'A01 needs sessions', facet: 'A01/core', needs: ['sessions', 'events'], run: ok })],
   A03: [defineCase({ name: 'A03 store case', facet: 'A03/argon2', needs: ['events'], run: ok })],
-  A04: [],
 });
 
 const factory =
@@ -87,7 +77,7 @@ const factory =
 describe('runAuthnBehaviour: validation', () => {
   const reg = (ids: string[], opts: RunOptions = {}) => {
     let calls = 0;
-    const bdd: BddApi = { describe: () => void calls++, it: () => void calls++, after: () => void calls++ };
+    const bdd: BddApi = { describe: () => void calls++, it: () => void calls++ };
     assert.throws(() => runBehaviourIn(RULES, ids as RuleId[], factory(), { ...opts, bdd }));
     assert.strictEqual(calls, 0, 'nothing registered');
   };
@@ -104,11 +94,6 @@ describe('runAuthnBehaviour: validation', () => {
     reg(['A01', 'A01']);
     reg(['A01'], { claim: ['A03/argon2'] });
     reg(['A01'], { facets: ['A01/http'] });
-  });
-
-  it('accepts any facet kind of a rule still pending transcription', () => {
-    assert.deepStrictEqual(planCasesIn(RULES, ['A04'], { claim: ['A04/local'], facets: ['A04/local'] }), []);
-    assert.throws(() => planCasesIn(RULES, ['A04'], { claim: ['A04/bogus' as never] }));
   });
 
   it('facets filters the registered cases; claim marks facets and whole rules', () => {
@@ -139,8 +124,8 @@ describe('runAuthnBehaviour: execution', () => {
     );
   });
 
-  it('a missing port makes the case pending with the needs in its title and the summary line', async () => {
-    const { ran, logs } = await collect((bdd) => runBehaviourIn(RULES, ['A01'], factory({ events: new RecordingEventListener() }), { bdd }));
+  it('a missing port makes the case pending with the needs in its title', async () => {
+    const { ran } = await collect((bdd) => runBehaviourIn(RULES, ['A01'], factory({ events: new RecordingEventListener() }), { bdd }));
     assert.deepStrictEqual(
       ran.map((r) => [r.title, r.status]),
       [
@@ -148,17 +133,6 @@ describe('runAuthnBehaviour: execution', () => {
         ['A01 needs sessions [pending: missing sessions]', 'pending'],
       ],
     );
-    assert.deepStrictEqual(logs, ['authn-testing pending: A01 needs sessions → sessions']);
-  });
-
-  it('AUTHN_TESTING_SUMMARY=off silences the summary', async () => {
-    process.env.AUTHN_TESTING_SUMMARY = 'off';
-    try {
-      const { logs } = await collect((bdd) => runBehaviourIn(RULES, ['A01'], factory(), { bdd }));
-      assert.deepStrictEqual(logs, []);
-    } finally {
-      delete process.env.AUTHN_TESTING_SUMMARY;
-    }
   });
 
   it('a claimed facet with a missing port fails, naming the ports', async () => {
@@ -327,34 +301,6 @@ describe('runAuthnBehaviour: execution', () => {
     const second = await collect((bdd) => runBehaviourIn(rules({ A01: [r.get('A01')!.cases[1]] }), ['A01'], factory(), { bdd }));
     assert.strictEqual(second.ran[0].status, 'passed', String(second.ran[0].error));
     assert.strictEqual(Date, RealDate);
-  });
-
-  it('a requested rule without cases registers one visible pending case and a summary line', async () => {
-    const { describes, ran, logs } = await collect((bdd) => runBehaviourIn(RULES, ['A03', 'A04'], factory({ events: new RecordingEventListener() }), { bdd }));
-    assert.deepStrictEqual(describes, ['authn behaviour', 'A03 rule A03', 'A04 rule A04']);
-    assert.deepStrictEqual(
-      ran.map((x) => [x.title, x.status]),
-      [
-        ['A03 store case', 'passed'],
-        ['A04 [pending: not transcribed yet (PENDING_TRANSCRIPTION)]', 'pending'],
-      ],
-    );
-    assert.deepStrictEqual(logs, ['authn-testing pending: A04 → not transcribed yet (PENDING_TRANSCRIPTION)']);
-    for (const claim of [['A04/local'], ['A04']] as const) {
-      const claimed = await collect((bdd) => runBehaviourIn(RULES, ['A04'], factory(), { bdd, claim, facets: ['A04/local'] }));
-      assert.deepStrictEqual(
-        claimed.ran.map((x) => x.status),
-        ['failed'],
-        `claimed ${claim[0]}: an untranscribed rule fails`,
-      );
-      assert.match((claimed.ran[0].error as Error).message, /claimed rule A04 is not transcribed yet \(PENDING_TRANSCRIPTION\)/);
-    }
-    const elsewhere = await collect((bdd) => runBehaviourIn(RULES, ['A03', 'A04'], factory(), { bdd, facets: ['A03/argon2'] }));
-    assert.deepStrictEqual(
-      elsewhere.ran.map((x) => x.title),
-      ['A03 store case [pending: missing events]'],
-      'facets of other rules only: nothing registered for it',
-    );
   });
 
   it('config and prepared reach the factory and the case', async () => {

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { jwkOf } from './crypto.js';
 import type { KitKeyPair } from '../harness/index.js';
 
 export interface JwksServer {
@@ -19,7 +20,7 @@ export async function startJwksServer(keys: readonly KitKeyPair[]): Promise<Jwks
     }
     if (req.method === 'GET' && new URL(req.url ?? '/', 'http://x').pathname === '/jwks.json') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ keys: current.map((k) => ({ ...k.publicJwk, kid: k.kid, alg: k.alg, use: 'sig' })) }));
+      res.end(JSON.stringify({ keys: current.map(jwkOf) }));
     } else {
       res.writeHead(404).end();
     }

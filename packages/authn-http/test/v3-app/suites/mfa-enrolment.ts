@@ -1,21 +1,18 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { Container, DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { IdentityStore, MfaEnrolmentService } from '@spinajs/authn/contracts';
-import type { MfaStep } from '@spinajs/authn/contracts';
-import type { IController, IRoute, Request } from '@spinajs/http';
+import { DI } from '@spinajs/di';
+import { IdentityStore, MfaEnrolmentService, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
+import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
-import { TotpEnrolmentOn } from '../../../src/mfa/index.js';
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { Client, clearLog, logLines, read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { failMfaStore, laneEvents, laneMfaConfig, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
+import { n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 export const MFA_ROUTES_V3 = ['GET /user/mfa', 'POST /user/mfa', 'POST /user/mfa/confirm', 'POST /user/mfa/disable', 'POST /user/mfa/recovery-codes'];
 
@@ -28,86 +25,14 @@ const everyRoute = (code = '123456'): [string, string, unknown?][] => [
   ['POST', '/user/mfa/recovery-codes', {}],
 ];
 
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-totp. */
-export function mfaEnrolmentGateSuite(): void {
-  it('the gate is off while no MfaEnrolmentService is registered: a class named TotpService does not open it', async () => {
-    const loaded = DI.RootContainer.hasRegistered(MfaEnrolmentService);
-    const child = DI.RootContainer.child();
-    child.register({ TotpService: class {} }.TotpService).asSelf();
-    for (const container of [new Container(), child]) await expectGateClosed(container);
-    expect(DI.RootContainer.hasRegistered(MfaEnrolmentService), 'the gate loaded no authn-totp').to.eq(loaded);
-  });
-
-  it('a registered MfaEnrolmentService decides over the steps of the MFA policy, as resolved from the container of the gate', async () => {
-    const seen: string[][] = [];
-    let on = false;
-    class SpecEnrolment {
-      enabled(steps: Iterable<MfaStep>): boolean {
-        seen.push([...steps].map((s) => s.name));
-        return on;
-      }
-    }
-    const child = DI.RootContainer.child();
-    child.register(SpecEnrolment).as(MfaEnrolmentService);
-    expect(await gateOn(child)).to.eq('not_found');
-    on = true;
-    expect(await gateOn(child)).to.eq('open');
-    // The app lists the kit's fake step under the name totp.
-    expect(seen).to.deep.eq([['totp'], ['totp']]);
-  });
-}
-
-/** What the gate of the MFA enrolment routes answers when it resolves from `container`. */
-async function gateOn(container: IContainer): Promise<'open' | 'not_found'> {
-  const route = {} as IRoute;
-  const ctrl = {} as IController;
-  const req = { storage: {} } as unknown as Request;
-  const gate = new TotpEnrolmentOn();
-  (gate as unknown as { Container: unknown }).Container = container;
-  bindConfigurationContainer(gate, container);
-  expect(gate.isEnabled(route, ctrl)).to.eq(true);
-  try {
-    await gate.execute(req, route, ctrl);
-    return 'open';
-  } catch (e) {
-    expect((e as object).constructor.name).to.eq('ResourceNotFound');
-    expect((e as { error?: unknown }).error).to.eq('not_found');
-    return 'not_found';
-  }
-}
-
-async function expectGateClosed(container: IContainer): Promise<void> {
-  expect(await gateOn(container)).to.eq('not_found');
-}
-
-/** A browser on the lane harness: keeps the session cookie and sends the app's Origin. */
-export class LaneClient {
-  public cookie: string | undefined;
-  public readonly answers: HttpResponse[] = [];
-
-  constructor(
-    private readonly h: Harness,
-    private readonly headers: Record<string, string> = {},
-  ) {}
-
-  public async send(req: HttpRequest): Promise<HttpResponse> {
-    const http = this.h.http!;
-    const res = await http.send({ ...req, headers: { origin: http.origin, ...this.headers, ...req.headers }, ...(this.cookie ? { cookies: { [http.sessionCookie]: this.cookie } } : {}) });
-    const set = res.setCookie.find((c) => c.startsWith(`${http.sessionCookie}=`));
-    if (set) {
-      const value = set.split(';')[0].slice(http.sessionCookie.length + 1);
-      this.cookie = value === '' ? undefined : value;
-    }
-    this.answers.push(res);
-    return res;
-  }
-
-  public status = () => this.send({ method: 'GET', path: '/user/mfa' });
-  public begin = (body: Record<string, unknown> = {}) => this.send({ method: 'POST', path: '/user/mfa', body });
-  public confirm = (code: unknown) => this.send({ method: 'POST', path: '/user/mfa/confirm', body: { code } });
-  public disable = (code: unknown, body: Record<string, unknown> = {}) => this.send({ method: 'POST', path: '/user/mfa/disable', body: { code, ...body } });
-  public recoveryCodes = (body: Record<string, unknown> = {}) => this.send({ method: 'POST', path: '/user/mfa/recovery-codes', body });
-  public stepUp = (code: unknown, step?: string) => this.send({ method: 'POST', path: '/auth/mfa/step-up', body: { ...(step ? { step } : {}), code } });
+/** A browser that calls the MFA routes. */
+export class MfaClient extends Client {
+  public status = () => this.get('/user/mfa');
+  public begin = (body: Record<string, unknown> = {}) => this.post('/user/mfa', body);
+  public confirm = (code: unknown) => this.post('/user/mfa/confirm', { code });
+  public disable = (code: unknown, body: Record<string, unknown> = {}) => this.post('/user/mfa/disable', { code, ...body });
+  public recoveryCodes = (body: Record<string, unknown> = {}) => this.post('/user/mfa/recovery-codes', body);
+  public stepUp = (code: unknown, step?: string) => this.post('/auth/mfa/step-up', { ...(step ? { step } : {}), code });
 }
 
 /** `fn` with Date `seconds` ahead (the server shares the process clock). */
@@ -139,7 +64,6 @@ export function expectNoRoute(res: { status: number; body: unknown }): void {
   expect(String(problem.detail)).to.match(/^Route not found/);
 }
 
-const enrolmentEvents = () => laneEvents.filter((e) => e.type === 'mfa.enrol' || e.type === 'mfa.disable');
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
@@ -147,10 +71,11 @@ let users = 0;
 
 /** The routes over the real TotpService and TotpMfaStep, authn-session and N1 (the behaviour harness's app). */
 export function mfaEnrolmentRoutesSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
+  const enrolmentEvents = () => h.recorded.filter((e) => e.type === 'mfa.enrol' || e.type === 'mfa.disable');
 
-  const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock: new FakeClock(), config });
+  const open = async (config: ConfigOverrides = {}, over: Record<string, unknown> = {}) => {
+    h = await n8bHarness({ rule: 'A10', facet: 'A10/http', caseName: 'lane', clock: new FakeClock(), config }, over);
     clearLog();
   };
 
@@ -166,28 +91,28 @@ export function mfaEnrolmentRoutesSuite(): void {
   };
 
   const login = async (u: { login: string; password: string }) => {
-    const c = new LaneClient(h);
+    const c = new MfaClient();
     const res = await c.send(ROUTES.login!(u.login, u.password));
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     return c;
   };
 
   /** Begins now and confirms `at` seconds later through the routes; `code(s)` is the code of `s` seconds after the start. */
-  const enrolled = async (c: LaneClient, at = 0) => {
+  const enrolled = async (c: MfaClient, at = 0) => {
     const start = Date.now();
     const begun = await c.begin();
     expect(begun.status, JSON.stringify(begun.body)).to.eq(200);
-    const provisioning = body<{ provisioning: string }>(begun).provisioning;
+    const provisioning = read(begun.body, isNonEmptyString, 'provisioning');
     const code = (seconds: number) => totpFromProvisioning(provisioning, new Date(start + seconds * 1000));
     const confirmed = await later(at, () => c.confirm(code(at)));
     expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
-    return { provisioning, code, recoveryCodes: body<{ recoveryCodes: string[] }>(confirmed).recoveryCodes };
+    return { provisioning, code, recoveryCodes: read(confirmed.body, isStringArray, 'recoveryCodes') };
   };
 
   describe('an enrolled user', () => {
     beforeEach(() => open());
 
-    const gated = (c: LaneClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
+    const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
 
     it('confirms with a second factor before another enrolment or new recovery codes; the password does not replace it', async () => {
       const u = await user();
@@ -231,7 +156,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new LaneClient(h, { 'x-forwarded-for': '203.0.113.7' });
+      const c = new MfaClient(null, { 'x-forwarded-for': '203.0.113.7' });
       expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
       const { recoveryCodes } = await enrolled(c);
       h.events!.clear();
@@ -249,14 +174,8 @@ export function mfaEnrolmentRoutesSuite(): void {
   describe('on a fresh session', () => {
     beforeEach(() => open());
 
-    it('the TotpService of the subpath export is the registered MfaEnrolmentService and opens the gate; another one in a child container decides there', async () => {
-      expect(await DI.resolve(MfaEnrolmentService)).to.be.instanceOf(laneTotpServiceClass());
-      expect(await gateOn(DI.RootContainer)).to.eq('open');
-      const child = DI.RootContainer.child();
-      child.register(class SpecEnrolment {
-        enabled = () => false;
-      }).as(MfaEnrolmentService);
-      await expectGateClosed(child);
+    it('the TotpService of the subpath export is the registered MfaEnrolmentService', async () => {
+      expect(await DI.resolve(MfaEnrolmentService)).to.be.instanceOf(h.TotpService);
     });
 
     it('GET /user/mfa reports each configured step and whether the caller is enrolled, with no-store', async () => {
@@ -299,8 +218,8 @@ export function mfaEnrolmentRoutesSuite(): void {
       const carriers = c.answers.filter((r) => r === confirmAnswer || typeof body<{ provisioning?: unknown }>(r).provisioning === 'string');
       expect(carriers, 'the URI in the begin answer, the codes in the confirm answer').to.have.length(2);
       const others = c.answers.filter((r) => !carriers.includes(r));
-      const seen = [...others.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines(), JSON.stringify(laneEvents), JSON.stringify(h.events!.all())].join('\n');
-      expect(laneEvents.some((e) => e.type === 'mfa.enrol' && e.outcome === 'success'), 'TotpService audited the enrolment').to.eq(true);
+      const seen = [...others.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines(), JSON.stringify(h.recorded), JSON.stringify(h.events!.all())].join('\n');
+      expect(h.recorded.some((e) => e.type === 'mfa.enrol' && e.outcome === 'success'), 'TotpService audited the enrolment').to.eq(true);
       const secret = parseOtpauth(provisioning).secret;
       for (const [name, value] of Object.entries({ secret, provisioning, ...Object.fromEntries(recoveryCodes.map((code, i) => [`recovery ${i}`, code])) })) expect(seen, name).to.not.include(value);
     });
@@ -312,7 +231,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       await enrolled(c);
       expect(c.answers.slice(-2).flatMap((r) => r.setCookie), 'no Set-Cookie on begin or confirm').to.deep.eq([]);
       expect(c.cookie).to.eq(cookie);
-      expect(laneEvents.find((e) => e.type === 'mfa.enrol')?.ip).to.eq(ip);
+      expect(h.recorded.find((e) => e.type === 'mfa.enrol')?.ip).to.eq(ip);
     });
 
     it('begin while enrolled answers 409 mfa_enrolled, confirm without a begun enrolment 409 mfa_not_begun', async () => {
@@ -331,9 +250,9 @@ export function mfaEnrolmentRoutesSuite(): void {
       const c = await login(u);
       await c.begin();
       expectFailureBody(await c.confirm('000000'));
-      expect(laneEvents.filter((e) => e.type === 'mfa.enrol').map((e) => e.reason), 'the wrong code was checked').to.deep.eq(['invalid_code']);
+      expect(h.recorded.filter((e) => e.type === 'mfa.enrol').map((e) => e.reason), 'the wrong code was checked').to.deep.eq(['invalid_code']);
       for (const code of [undefined, '', 42, 'x'.repeat(PASSWORD_HARD_CAP + 1)]) expectFailureBody(await c.confirm(code));
-      expect(laneEvents.filter((e) => e.type === 'mfa.enrol'), 'the malformed codes never reached TotpService').to.have.length(1);
+      expect(h.recorded.filter((e) => e.type === 'mfa.enrol'), 'the malformed codes never reached TotpService').to.have.length(1);
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
     });
 
@@ -354,7 +273,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('a store failure is a 500, not a wrong code', async () => {
       const c = await login(await user());
       const begun = body<{ provisioning: string }>(await c.begin()).provisioning;
-      failMfaStore();
+      h.failMfaStore();
       const res = await c.confirm(totpFromProvisioning(begun, new Date()));
       expect(res.status).to.eq(500);
       expect(JSON.stringify(res.body)).to.not.include(parseOtpauth(begun).secret);
@@ -404,7 +323,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(fresh.some((code) => old.includes(code))).to.eq(false);
       expectFailureBody(await c.disable(old[0]));
       expect((await c.disable(fresh[0])).status).to.eq(200);
-      expect(JSON.stringify(laneEvents)).to.not.include(fresh[1]);
+      expect(JSON.stringify(h.recorded)).to.not.include(fresh[1]);
     });
 
     it('the five routes are mounted once', async () => {
@@ -517,7 +436,7 @@ export function mfaEnrolmentRoutesSuite(): void {
 
     it('a pending session forced to enrol reaches begin and confirm and nothing else, then completes the login with the new step', async () => {
       const u = await user();
-      const c = new LaneClient(h);
+      const c = new MfaClient();
       const pending = await c.send(ROUTES.login!(u.login, u.password));
       expect(pending.body, 'the pending answer asks to enrol').to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: ['totp'] });
       expect(c.cookie, 'a pending session').to.be.a('string');
@@ -558,33 +477,32 @@ export function mfaEnrolmentRoutesSuite(): void {
   });
 
   describe('while login asks for no TOTP step', () => {
-    beforeEach(() => open());
-
     /** Every route answers `c` as a path no route serves, and nothing reached TotpService. */
-    const expectOff = async (c: LaneClient) => {
+    const expectOff = async (c: MfaClient) => {
       for (const [method, path, payload] of everyRoute()) expectNoRoute(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }));
       expect(enrolmentEvents()).to.deep.eq([]);
     };
 
     it('with authn.mfa.steps empty every route answers as no route, although TotpService is registered', async () => {
-      await laneMfaConfig({ steps: [] });
+      await open({}, { 'authn.mfa.steps': [] });
       expect(DI.RootContainer.hasRegistered(MfaEnrolmentService)).to.eq(true);
       const u = await user();
       await expectOff(await login(u));
-      await expectOff(new LaneClient(h));
+      await expectOff(new MfaClient());
       expect(await h.mfa!.step.enrolled(u.ref)).to.eq(false);
     });
 
     it('a listed step named totp that is not the TotpMfaStep of authn-totp keeps every route answering as no route', async () => {
-      await laneMfaConfig({ steps: [{ name: 'totp', service: 'V3AppMfaStep' }] });
+      await open({}, { 'authn.mfa.steps': [{ name: 'totp', service: 'V3AppMfaStep' }] });
       await expectOff(await login(await user()));
     });
 
-    it('without authn.mfa.encryptionKey every route answers as no route, not 500', async () => {
-      const c = await login(await user());
-      await laneMfaConfig({ encryptionKey: undefined });
-      await expectOff(c);
-      await expectOff(new LaneClient(h));
+    it('without authn.mfa.encryptionKey an app that asks for TOTP does not start', async () => {
+      const refusal = await open({}, { 'authn.mfa.encryptionKey': undefined }).then(
+        () => 'started',
+        (e: Error) => e.message,
+      );
+      expect(refusal).to.contain('authn.mfa.encryptionKey.secret is not set');
     });
   });
 
@@ -598,14 +516,14 @@ export function mfaEnrolmentRoutesSuite(): void {
       expect(c.cookie).to.be.a('string');
       for (const res of [await c.begin(), await c.confirm(await h.mfa!.code(u.ref))]) expectRefused(res, 403, 'enrolment_closed');
       expectRefused(await c.status(), 401, 'unauthenticated');
-      expect(laneEvents.filter((e) => e.type === 'mfa.enrol')).to.deep.eq([]);
+      expect(h.recorded.filter((e) => e.type === 'mfa.enrol')).to.deep.eq([]);
     });
 
     it('a token principal is refused 403 session_required on every route', async () => {
       const u = await user();
       const created = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, { now: new Date(), purpose: 'request' });
-      if (!created.ok) throw new Error(`token create: ${created.code}`);
-      const c = new LaneClient(h, { authorization: `Bearer ${created.plaintext}` });
+      if (!created.ok) throw new Error(`token create: ${created.reason}`);
+      const c = new MfaClient(null, { authorization: `Bearer ${created.plaintext}` });
       for (const [method, path, payload] of everyRoute()) expectRefused(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 403, 'session_required');
       expect(enrolmentEvents()).to.deep.eq([]);
     });

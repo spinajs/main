@@ -24,8 +24,9 @@ From `packages/authn`, one file or one test:
 - **Put addresses in throttle keys through `ipKey` or `throttleIp`**: an IPv6 client owns a whole prefix.
 - **A new `StrategyOutcome` field needs a check in `checkOutcome` (`D5`).** `ownFacts` copies `AuthnFacts` by name: a
   new field needs its place there, or it is lost when an impersonation ends.
-- **Only `service` and `agent` skip the status check**; an unknown type is refused (`IdentityStatusCheck`).
-  Test: `D4b`.
+- **Only `service` and `agent` skip the status check**; an unknown type is refused (`IdentityStatusCheck`). Test: `D4b`.
+  The owner of a stored token never skips it (`ownerRefusal`): that check is what vouches for a `service`. Test: "asks
+  the store about the owner of a credential whatever its type".
 - **A second factor is another factor than the one of the login**: the step whose `name` is the login's `method` is
   refused (`same_factor`). A recovery code is exempt. `authn.freshAuth.requireMfa: true` needs a step in
   `authn.mfa.steps`. Test: `test/flow/step-up.test.ts`.
@@ -40,14 +41,18 @@ From `packages/authn`, one file or one test:
 - **Impersonation `start` and `stop` issue the new session, then revoke the old one, and keep the new one only when
   `revoke` answered `true`.** That is the only lock between processes. Test: "lets one of two parallel starts ... (M2)".
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
-- **Without a hook on `authn.impersonation.start` every start is refused**; the hook asks the guard. Test: `no_guard`.
+- **Without an `ImpersonationGuard` every impersonation start is refused**; the guard is asked before the hooks run, and
+  again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
   bare `{ ok: false }`.
-- **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
+- **A store checks and claims in one step and never keeps a plain value; `keyId` holds the flow.** Test: `SR-05`.
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
+- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`; `./store-throttle` loads
+  `@spinajs/throttle`, which registers its memory store, but no `AuthnThrottle`. A module of another
   package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
-  `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
+  `test/contracts/boundary.test.ts` (contracts), `scripts/__tests__/authn-schema-reach.test.mjs`.
+- **The name of a new injectable class starts with `Authn`**: DI caches by class name, so a class of an app with the same
+  name would get this one's instance.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
 
@@ -57,7 +62,8 @@ From `packages/authn`, one file or one test:
   admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
-- **`IdentityStatusCheck`**: `resolvers/session.ts` of `authn-http` ends every session of an identity it refuses.
+- **`SessionPrincipals`**: every request and socket of a session in `authn-http`; it ends every session of an identity that
+  `IdentityStatusCheck` refuses.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
 - **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older
@@ -68,5 +74,5 @@ From `packages/authn`, one file or one test:
 
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
 the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `ipv6PrefixOf`,
-`identityThrottleKeys`, `canPeek`, `timedThrottle`, `FlowLimiter`, throttle limits by constructor, the `DEFAULT_*`
-throttle constants, `AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).
+`identityThrottleKeys`, `canPeek`, `timedThrottle`, throttle limits by constructor, the `DEFAULT_*` throttle constants,
+`AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).

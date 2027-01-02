@@ -6,9 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { DefaultQueueService } from '@spinajs/queue';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { User, UserMetadataBase } from '@spinajs/users';
-import { runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Harness, MetadataActor, MetadataPort, SeedPort } from '@spinajs/authn-testing';
+import { UserMetadataBase } from '@spinajs/users';
+import type { User } from '@spinajs/users';
 
 import { UserMetadataController } from '../src/controllers/UserMetadataController.js';
 import { startUsersHttpApp, stopUsersHttpApp } from './support/http-app.js';
@@ -18,27 +17,11 @@ import type { HttpClient, Res, UsersHttpApp } from './support/http-app.js';
  * Regression tests for SR-01 and SR-02 (design §23.3, plan §3c SEC1).
  *
  * Every case replays an attack through the metadata routes of a running app, as the owner (users' `user` role, on
- * `/user/metadata`) or as an admin (users' `admin` role, on `/user/:uuid/metadata`), and must fail closed. The A12/api
- * facet of the authn kit runs over the same routes through a {@link MetadataPort} adapter.
+ * `/user/metadata`) or as an admin (users' `admin` role, on `/user/:uuid/metadata`), and must fail closed.
  */
 
 /** Reserved `2fa:` keys; users has no constant for them. */
 const TWO_FA_KEYS = { TOKEN: '2fa:token', OTP: '2fa:otp', ENABLED: '2fa:enabled' } as const;
-
-type IdentityRef = Parameters<MetadataPort['seedRaw']>[0];
-
-/** Refusals the routes answer (400, 404); anything else is a bug the case must see. */
-const refused = (res: Res) => res.status === 400 || res.status === 404;
-
-function attempt(res: Res): { ok: boolean } {
-  if (res.status === 200) {
-    return { ok: true };
-  }
-  if (refused(res)) {
-    return { ok: false };
-  }
-  throw new Error(`unexpected ${res.status}: ${res.text}`);
-}
 
 const typeOf = (value: unknown) => (typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string');
 
@@ -64,7 +47,6 @@ describe('SR-01 and SR-02: users-http metadata routes', function () {
 
   const newUser = (login = `u-${randomUUID()}`) => app.seedUser({ login, email: `${login}@spinajs.pl`, roles: ['user'] });
 
-  const byUuid = async (uuid: string) => (await User.where('Uuid', uuid).firstOrFail()) as User;
   const rowOf = (user: User, key: string) => UserMetadataBase.where({ user_id: user.Id, Key: key }).first() as Promise<UserMetadataBase | undefined>;
   const rowsOf = (user: User) => UserMetadataBase.where('user_id', user.Id) as unknown as Promise<UserMetadataBase[]>;
   const listed = (res: Res) => (res.body as { Key: string }[]).map((m) => m.Key);
@@ -85,11 +67,6 @@ describe('SR-01 and SR-02: users-http metadata routes', function () {
     const user = await newUser();
     const row = await plant(user, 'user:ban:is_banned', false);
     return { user, row, client: await app.signIn(user.Uuid) };
-  }
-
-  /** The client of an actor on `user`: the user itself on its own family, or the admin on the uuid family. */
-  async function as(actor: MetadataActor, user: User): Promise<{ client: HttpClient; base: string }> {
-    return actor === 'owner' ? { client: await app.signIn(user.Uuid), base: '/user/metadata' } : { client: adminClient, base: `/user/${user.Uuid}/metadata` };
   }
 
   describe('replays of the attacks', () => {
@@ -182,75 +159,27 @@ describe('SR-01 and SR-02: users-http metadata routes', function () {
     });
   });
 
-  /** The kit's A12/api cases over the same routes. */
-  function harness(): Harness {
-    const created: User[] = [];
+  /** One key under each reserved prefix that the account security state uses, some with two. */
+  const RESERVED_KEYS = ['2fa:token', '2fa:enabled', 'user:2fa:token', 'user:pwd_reset:token', 'user:pwd:reset', 'user:login:attempts', 'user:ban:is_banned', 'user:invite:pending'];
 
-    const seed: SeedPort = {
-      async user(spec) {
-        const u = await newUser(spec.login);
-        created.push(u);
-        return { type: 'user', id: u.Uuid };
-      },
-      async setStatus() {
-        throw new Error('A12/api sets no identity status');
-      },
-    };
+  for (const actor of ['owner', 'admin'] as const) {
+    it(`every reserved key is closed to the ${actor}: a write of it, and a read, change or delete of its row`, async () => {
+      const user = await newUser();
+      const client = actor === 'owner' ? await app.signIn(user.Uuid) : adminClient;
+      const base = actor === 'owner' ? '/user/metadata' : `/user/${user.Uuid}/metadata`;
 
-    const userOf = (id: IdentityRef) => byUuid(id.id);
+      for (const key of RESERVED_KEYS) {
+        expect((await client.post(base, dto(key, 'x'))).status, `write of ${key}`).to.eq(400);
+      }
+      expect(await rowsOf(user)).to.deep.eq([]);
 
-    const metadata: MetadataPort = {
-      async seedRaw(id, key, value) {
-        return String((await plant(await userOf(id), key, value)).Id);
-      },
-      async rawKeys(id) {
-        return (await rowsOf(await userOf(id))).map((m) => m.Key);
-      },
-      async rawValue(id, key) {
-        return (await rowOf(await userOf(id), key))?.Value;
-      },
-      async write(actor, id, key, value) {
-        const { client, base } = await as(actor, await userOf(id));
-        return attempt(await client.post(base, dto(key, value)));
-      },
-      async read(actor, id, key) {
-        const { client, base } = await as(actor, await userOf(id));
-        const res = await client.get(`${base}/${encodeURIComponent(key)}`);
-        if (res.status === 404) {
-          return { found: false };
-        }
-        attempt(res);
-        return { found: true, value: res.body.Value };
-      },
-      async list(actor, id) {
-        const { client, base } = await as(actor, await userOf(id));
-        const res = await client.get(`${base}${ALL}`);
-        attempt(res);
-        return listed(res);
-      },
-      async updateById(actor, id, rowId, value) {
-        const { client, base } = await as(actor, await userOf(id));
-        // A plain body key, so the refusal has to come from the addressed row, not the body.
-        return attempt(await client.patch(`${base}/${rowId}`, dto('kit:renamed', value)));
-      },
-      async deleteById(actor, id, rowId) {
-        const { client, base } = await as(actor, await userOf(id));
-        return attempt(await client.del(`${base}/${rowId}`));
-      },
-    };
-
-    return {
-      seed,
-      metadata,
-      // users only soft-delete, so the fixed login is freed by renaming instead
-      async dispose() {
-        for (const u of created) {
-          const gone = `gone-${randomUUID()}`;
-          await User.update({ Login: gone, Email: `${gone}@spinajs.pl` } as any).where('Id', u.Id);
-        }
-      },
-    };
+      for (const key of RESERVED_KEYS) {
+        const row = await plant(user, key, false);
+        expect((await client.get(`${base}/${encodeURIComponent(key)}`)).status, `read of ${key}`).to.eq(404);
+        expect((await client.patch(`${base}/${row.Id}`, dto('user:note', 'x'))).status, `change of ${key}`).to.eq(404);
+        expect((await client.del(`${base}/${row.Id}`)).status, `delete of ${key}`).to.eq(404);
+      }
+      expect((await rowsOf(user)).map((m) => [m.Key, m.Value])).to.have.deep.members(RESERVED_KEYS.map((key) => [key, false]));
+    });
   }
-
-  runAuthnBehaviour(['A12'], () => harness(), { title: 'A12/api over the users-http metadata routes', facets: ['A12/api'], claim: ['A12/api'], fakeDate: false });
 });

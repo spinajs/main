@@ -37,6 +37,13 @@ describe('IdentityStatusCheck', function () {
     assert.strictEqual(await check.refusal({ type: 'robot', id: 'r1' }), 'unknown_identity');
   });
 
+  it('asks the store about the owner of a credential whatever its type', async () => {
+    const service = parts.identities.add({ type: 'service', login: 'ci', status: { banned: true } });
+    assert.strictEqual(await check.ownerRefusal(service), 'banned');
+    assert.strictEqual(await check.ownerRefusal({ type: 'agent', id: 'a1' }), 'unknown_identity');
+    assert.strictEqual(await check.ownerRefusal(add('ok')), null);
+  });
+
   it('refuses an unverified address only when asked to, and never one the store does not track', async () => {
     const unverified = add('unverified', { addressVerified: false });
     assert.strictEqual(await check.refusal(unverified, { requireVerifiedAddress: true }), 'unverified_address');

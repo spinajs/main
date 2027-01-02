@@ -24,7 +24,7 @@ The owner of an account adds TOTP in two calls: `TotpService.begin` creates a se
 4. It counts the attempt into the `mfa` throttle under `identityThrottleKeys(identity, ctx)` of `@spinajs/authn/contracts`: `account` (`id`), `account-ip` (`id|ip`) and, with `ctx.ip`, `ip`, the keys `AuthnService.completeMfa` uses. A refusal answers `{ ok: false, code: 'throttled', retryAfterSeconds }`.
 5. `TotpMfaStep.confirmEnrolment(identity, code)` decrypts the pending secret and checks the code inside `window`. A wrong code throws `TotpInvalidCode`.
 6. `MfaSecretStore.acceptStep` spends the code's time step, so the same code cannot log in afterwards.
-7. `MfaSecretStore.confirm(id, 'totp', undefined, secretEnc)` confirms only the cipher text the code was checked against. A `begin` that replaced it in between throws `TotpEnrolmentChanged`; another confirmation that won throws `TotpAlreadyEnrolled`.
+7. `MfaSecretStore.confirm(id, 'totp', secretEnc)` confirms only the cipher text the code was checked against. A `begin` that replaced it in between throws `TotpEnrolmentChanged`; another confirmation that won throws `TotpAlreadyEnrolled`.
 8. The step issues `authn.mfa.totp.recoveryCodes` recovery codes; see [Recovery codes](04-recovery-codes.md).
 9. The service resets the `mfa` throttle keys, publishes `mfa.enrol` with outcome `success` and returns `{ ok: true, recoveryCodes }`.
 
@@ -36,6 +36,7 @@ sequenceDiagram
   participant T as TotpMfaStep
   participant K as CipherKeyRing
   participant M as MfaSecretStore
+  participant R as RecoveryCodeStore
   participant H as AuthnThrottle
   C->>S: begin(session, ctx, reauth?)
   S->>I: restore(session.id)
@@ -51,8 +52,8 @@ sequenceDiagram
   S->>T: confirmEnrolment(identity, code)
   T->>K: decrypt(identity|totp, secretEnc, keyId)
   T->>M: acceptStep(identity, 'totp', timeStep)
-  T->>M: confirm(identity, 'totp', at, secretEnc)
-  T->>M: replaceRecoveryCodes(identity, codes)
+  T->>M: confirm(identity, 'totp', secretEnc)
+  T->>R: issue(identity, recoveryCodes)
   T-->>S: { recoveryCodes }
   S->>H: succeed(keys, 'mfa')
   S-->>C: { ok: true, recoveryCodes }

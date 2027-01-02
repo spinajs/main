@@ -1,36 +1,28 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { AuthnContext, Credentials, KeyAlgorithm, KeyOwner, KeyRegistry } from '@spinajs/authn/contracts';
-import { FakeClock, generateKeyPair, runStrategyConformance, signCompactJws } from '@spinajs/authn-testing';
-import type { KitKeyPair } from '@spinajs/authn-testing';
-import { MemoryNonceStore } from '@spinajs/authn/nonces';
-import { keysOptionsFor } from './support/keys-options.js';
-import { JwsAssertionStrategy, assertionIssuer } from '../src/strategies/index.js';
-import { KIT_AUDIENCE, keysParts } from './harness.js';
+import { KeyRegistry } from '@spinajs/authn/contracts';
+import type { Credentials, KeyAlgorithm } from '@spinajs/authn/contracts';
+import { generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
+import type { FakeClock, KitKeyPair } from '@spinajs/authn-testing';
+import { keysApp } from './support/keys-app.js';
+import { JwsAssertionStrategy } from '../src/strategies/index.js';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { Log } from '@spinajs/log';
+import { MemoryKeyStore } from '../src/registry/index.js';
+import { KIT_AUDIENCE, SVC, keysWorld, serviceClient } from './harness.js';
+import { SILENT } from './db.js';
+import type { LogRecorder } from './support/log-recorder.js';
+import './support/log-recorder.js';
 
-const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'runner-1' };
-const ADMIN = { type: 'user', id: 'admin' };
-const TYP = 'spinajs-client+jwt';
-
-async function world(clock = new FakeClock()) {
-  const p = await keysParts({}, 'memory');
-  const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => clock.ctx({ purpose: 'request', ...over });
-  const add = async (kp: KitKeyPair = generateKeyPair('EdDSA'), over: object = {}) => {
-    const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, ...over }, ctx());
-    assert.ok(r.ok, JSON.stringify(r));
-    return { kp, kid: r.key.kid };
-  };
-  const nowS = () => Math.floor(clock.now().getTime() / 1000);
-  const assertion = (kp: KitKeyPair, kid: string, over: Record<string, unknown> = {}, header: Record<string, unknown> = {}): Credentials => ({
-    kind: 'jws-assertion',
-    jws: signCompactJws({ alg: kp.alg, kid, typ: TYP, ...header }, { iss: assertionIssuer(SVC), aud: KIT_AUDIENCE, iat: nowS(), exp: nowS() + 60, jti: randomUUID(), ...over }, kp),
-  });
-  const strategy = p.strategies[0] as JwsAssertionStrategy;
-  return { p, clock, ctx, add, nowS, assertion, strategy };
+async function world(clock?: FakeClock) {
+  const w = await keysWorld({ clock });
+  return { ...w, strategy: w.p.strategies[0] };
 }
 
 describe('JwsAssertionStrategy', () => {
+  afterEach(disposeTestApps);
+
   it('accepts an assertion of a registered key: identity = owner, method jws, ceiling = scope', async () => {
     const w = await world();
     const { kp, kid } = await w.add(generateKeyPair('ES256'), { scope: { roles: ['runner'] } });
@@ -48,15 +40,11 @@ describe('JwsAssertionStrategy', () => {
   });
 
   it('honours a lower configured lifetime', async () => {
-    const clock = new FakeClock();
-    const p = await keysParts({ authn: { keys: { assertion: { maxLifetimeSeconds: 60, skewSeconds: 30 } } } }, 'memory');
-    const kp = generateKeyPair('EdDSA');
-    const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk }, clock.ctx());
-    assert.ok(r.ok);
-    const s = Math.floor(clock.now().getTime() / 1000);
-    const c = (exp: number): Credentials => ({ kind: 'jws-assertion', jws: signCompactJws({ alg: 'EdDSA', kid: r.key.kid, typ: TYP }, { iss: assertionIssuer(SVC), aud: KIT_AUDIENCE, iat: s, exp, jti: randomUUID() }, kp) });
-    assert.ok((await p.strategies[0].verify(c(s + 60), clock.ctx())).ok);
-    assert.strictEqual((await p.strategies[0].verify(c(s + 61), clock.ctx())).ok, false);
+    const w = await keysWorld({ config: { authn: { keys: { assertion: { maxLifetimeSeconds: 60, skewSeconds: 30 } } } } });
+    const { kp, kid } = await w.add();
+    const lasting = (seconds: number) => w.p.strategies[0].verify(w.assertion(kp, kid, { exp: w.nowS() + seconds }), w.ctx());
+    assert.ok((await lasting(60)).ok);
+    assert.strictEqual((await lasting(61)).ok, false);
   });
 
   it('gives revoked and expired as audit reasons, and the same answer for an unknown kid as for a bad signature', async () => {
@@ -117,7 +105,7 @@ describe('JwsAssertionStrategy', () => {
     assert.deepStrictEqual(await w.strategy.verify({ kind: 'bearer', token: 'x' }, w.ctx()), { ok: false, reason: 'unsupported_credentials' });
   });
 
-  it('stamps last use at most once a minute', async () => {
+  it('stamps last use at most once a minute, and again when the clock went back', async () => {
     const w = await world();
     const { kp, kid } = await w.add();
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
@@ -128,31 +116,39 @@ describe('JwsAssertionStrategy', () => {
     w.clock.tick(1_000);
     await w.strategy.verify(w.assertion(kp, kid), w.ctx());
     assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first + 60_000);
+    await w.strategy.verify(w.assertion(kp, kid), w.ctx({ now: new Date(first + 50_000) }));
+    assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first + 50_000);
   });
 
-  it('stamps through any registry that implements touch, and verifies without one', async () => {
-    const w = await world();
-    const { kp, kid } = await w.add();
-    const stamped: string[] = [];
-    const custom = { byId: (k: string) => w.p.registry.byId(k), touch: async (k: string) => void stamped.push(k) } as unknown as KeyRegistry;
-    const deps = { verifier: w.p.verifier, nonces: w.p.nonces, options: w.p.options };
-    assert.ok((await new JwsAssertionStrategy({ ...deps, registry: custom }).verify(w.assertion(kp, kid), w.ctx())).ok);
-    assert.deepStrictEqual(stamped, [kid]);
-    const bare = { byId: (k: string) => w.p.registry.byId(k) } as unknown as KeyRegistry;
-    assert.ok((await new JwsAssertionStrategy({ ...deps, registry: bare }).verify(w.assertion(kp, kid), w.ctx())).ok);
+  it('verifies through a registry that cannot stamp', async () => {
+    const { registry, store, nonces } = (await world()).p;
+    const { add, assertion, ctx } = serviceClient(registry);
+    const { kp, kid } = await add();
+    const readOnly = { byId: (id: string) => registry.byId(id) } as KeyRegistry;
+    const app = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { store, nonces, register: (container) => container.register(() => readOnly).as(KeyRegistry) });
+    assert.ok((await (await app.resolve(JwsAssertionStrategy)).verify(assertion(kp, kid), ctx())).ok);
+    assert.strictEqual((await registry.byId(kid))?.lastUsedAt, undefined);
   });
 
   it('a failed stamp is logged and never fails the verification', async () => {
-    const w = await world();
-    const { kp, kid } = await w.add();
-    w.p.registry.touch = async () => {
-      throw new Error('db down');
-    };
-    const logged: unknown[] = [];
-    Object.defineProperty(w.strategy, 'Log', { value: { error: (data: unknown) => logged.push(data) } });
-    assert.deepStrictEqual(await w.strategy.verify(w.assertion(kp, kid), w.ctx()), { ok: true, identity: SVC, method: 'jws' });
-    assert.strictEqual(logged.length, 1);
-    assert.strictEqual((logged[0] as { kid?: string }).kid, kid);
+    class UnwritableStore extends MemoryKeyStore {
+      touch(): Promise<void> {
+        return Promise.reject(new Error('db down'));
+      }
+    }
+    // Loggers belong to the root container, and without a configuration there they take no targets.
+    await createTestApp({ config: { logger: SILENT } });
+    const app = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { store: new UnwritableStore() });
+    const { add, assertion, ctx } = serviceClient(app.registry);
+    const { kp, kid } = await add();
+    const log = app.container.resolve(Log, ['authn-keys']);
+    const recorder = log.addTarget({ name: 'Stamps', type: 'KeysLogRecorder' }, { level: 'error' }) as LogRecorder;
+    assert.deepStrictEqual(await (await app.resolve(JwsAssertionStrategy)).verify(assertion(kp, kid), ctx()), { ok: true, identity: SVC, method: 'jws' });
+    await log.removeTarget('Stamps');
+    assert.deepStrictEqual(
+      recorder.entries.map(({ Variables }) => Variables.kid),
+      [kid],
+    );
   });
 
   it('keeps a jti until exp plus the skew: a replay just before then fails', async () => {
@@ -172,8 +168,7 @@ describe('JwsAssertionStrategy', () => {
   });
 
   it('does the signature work for unknown, revoked and expired keys, and only for them', async () => {
-    const clock = new FakeClock();
-    const p = await keysParts({}, 'memory');
+    const w = await world();
     let work = 0;
     class Counting extends JwsAssertionStrategy {
       protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {
@@ -181,27 +176,20 @@ describe('JwsAssertionStrategy', () => {
         super.unknownKeyWork(alg, data, signature);
       }
     }
-    const strategy = new Counting({ registry: p.registry, verifier: p.verifier, nonces: p.nonces, options: p.options });
-    const add = async (over: object = {}) => {
-      const kp = generateKeyPair('EdDSA');
-      const r = await p.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, ...over }, clock.ctx());
-      assert.ok(r.ok);
-      return { kp, kid: r.key.kid };
-    };
-    const s = Math.floor(clock.now().getTime() / 1000);
-    const c = (kp: KitKeyPair, kid: string): Credentials => ({ kind: 'jws-assertion', jws: signCompactJws({ alg: 'EdDSA', kid, typ: TYP }, { iss: assertionIssuer(SVC), aud: KIT_AUDIENCE, iat: s, exp: s + 60, jti: randomUUID() }, kp) });
-    const known = await add();
-    await strategy.verify(c(generateKeyPair('EdDSA'), known.kid), clock.ctx());
+    const strategy = await w.p.container.resolve(Counting);
+    const verify = (kp: KitKeyPair, kid: string) => strategy.verify(w.assertion(kp, kid), w.ctx());
+    const known = await w.add();
+    await verify(generateKeyPair('EdDSA'), known.kid);
     assert.strictEqual(work, 0, 'a known key does the real verification');
-    await strategy.verify(c(known.kp, 'kit-unknown'), clock.ctx());
+    await verify(known.kp, 'kit-unknown');
     assert.strictEqual(work, 1, 'unknown kid');
-    const revoked = await add();
-    await p.registry.revoke(SVC, revoked.kid, clock.ctx());
-    await strategy.verify(c(revoked.kp, revoked.kid), clock.ctx());
+    const revoked = await w.add();
+    await w.p.registry.revoke(SVC, revoked.kid, w.ctx());
+    await verify(revoked.kp, revoked.kid);
     assert.strictEqual(work, 2, 'revoked key');
-    const expired = await add({ expiresAt: new Date(clock.now().getTime() + 1000) });
-    clock.tick(1000);
-    await strategy.verify(c(expired.kp, expired.kid), clock.ctx());
+    const expired = await w.add(generateKeyPair('EdDSA'), { expiresAt: new Date(w.clock.now().getTime() + 1000) });
+    w.clock.tick(1000);
+    await verify(expired.kp, expired.kid);
     assert.strictEqual(work, 3, 'expired key');
   });
 
@@ -214,8 +202,8 @@ describe('JwsAssertionStrategy', () => {
   });
 
   it('cannot be built without an audience', async () => {
-    const p = await keysParts({}, 'memory');
-    await assert.rejects(new JwsAssertionStrategy({ registry: p.registry, verifier: p.verifier, nonces: new MemoryNonceStore(), options: keysOptionsFor() }).resolve(), /audience/);
+    const app = await keysApp();
+    await assert.rejects(app.resolve(JwsAssertionStrategy), /audience/);
   });
 });
 
@@ -232,8 +220,9 @@ runStrategyConformance(
       unknown: async () => w.assertion(other, other.kid),
       sameId: async () => w.assertion(kp, kid),
       secretsOf: (c) => [String((c as { jws?: unknown }).jws)],
-      sessions: { count: async () => (await w.p.sessions.storage.storedKeys()).length },
+      sessions: { count: async () => (await w.p.sessionStorage.storedKeys()).length },
       events: w.p.events,
+      dispose: w.p.dispose,
     };
   },
   { title: 'authn-keys: JwsAssertionStrategy conformance' },

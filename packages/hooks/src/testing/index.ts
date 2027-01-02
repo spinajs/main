@@ -1,6 +1,8 @@
 import { ActionHook } from '../contracts.js';
 import type { ActionName, ActionPattern, AfterContext, BeforeContext, FailedContext } from '../contracts.js';
 
+export { matches } from '../match.js';
+
 /** Records every phase it sees, in order; matches `actions`, every action by default. */
 export class RecordingActionHook extends ActionHook {
   readonly calls: { phase: 'before' | 'after' | 'failed'; action: string; input: unknown; output?: unknown; error?: unknown }[] = [];
@@ -14,17 +16,22 @@ export class RecordingActionHook extends ActionHook {
     this.order = opts?.order ?? 0;
   }
 
+  /** The recorded phases of one action, in order. */
+  callsOf(action: string): RecordingActionHook['calls'] {
+    return this.calls.filter((c) => c.action === action);
+  }
+
   before(ctx: BeforeContext<ActionName>): void {
     // A copy: later hooks may still change ctx.input.
     this.calls.push({ phase: 'before', action: ctx.action, input: { ...(ctx.input as object) } });
   }
 
   after(ctx: AfterContext<ActionName>): void {
-    this.calls.push({ phase: 'after', action: ctx.action, input: ctx.input, output: ctx.output });
+    this.calls.push({ phase: 'after', action: ctx.action, input: { ...(ctx.input as object) }, output: ctx.output });
   }
 
   failed(ctx: FailedContext<ActionName>): void {
-    this.calls.push({ phase: 'failed', action: ctx.action, input: ctx.input, error: ctx.error });
+    this.calls.push({ phase: 'failed', action: ctx.action, input: { ...(ctx.input as object) }, error: ctx.error });
   }
 }
 
