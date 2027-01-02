@@ -135,9 +135,9 @@ export const passwordPart: LanePart = {
     time = await ormModule('models/time.js');
     if (!passwordBound) {
       passwordBound = true;
-      bind(local.PasswordMailer, 'N8bPasswordMailer', () => passwordNow().mailer);
+      bind(DI.RootContainer, local.PasswordMailer, 'N8bPasswordMailer', () => passwordNow().mailer);
       // Over the DbSecretStore class the module registers: one store per case, on the current database.
-      bind(SecretStore, 'N8bSecretStore', () => passwordNow().secrets);
+      bind(DI.RootContainer, SecretStore, 'N8bSecretStore', () => passwordNow().secrets);
       DI.register(N8bInviteActivation).as(AuthnEventListener);
     }
   },
@@ -337,8 +337,8 @@ export const totpPart: LanePart = {
     totp = { TotpService, TotpMfaStep, DbMfaStore, DbRecoveryCodeStore, DbMfaEnrolments };
     if (!totpBound) {
       totpBound = true;
-      bind(MfaSecretStore, 'N8bMfaSecretStore', laneMfaStore);
-      bind(RecoveryCodeStore, 'N8bRecoveryCodeStore', laneRecoveryCodes);
+      bind(DI.RootContainer, MfaSecretStore, 'N8bMfaSecretStore', laneMfaStore);
+      bind(DI.RootContainer, RecoveryCodeStore, 'N8bRecoveryCodeStore', laneRecoveryCodes);
     }
     if (!recorderBound) {
       recorderBound = true;
@@ -412,7 +412,7 @@ export const tokenPart: LanePart = {
     if (!tokenBound) {
       tokenBound = true;
       // Over authn-token's NoTokenProfilesPolicy, which offers none.
-      bind(TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
+      bind(DI.RootContainer, TokenProfilePolicy, 'N8bTokenProfiles', () => ({ allowedProfiles: async () => [...tokenProfiles] }));
     }
   },
   routes: TOKEN_ROUTES,

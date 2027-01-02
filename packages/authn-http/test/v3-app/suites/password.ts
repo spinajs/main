@@ -16,7 +16,7 @@ import type {
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, rebuildServer, seedUser, sessionSetCookie, step, switchHooksOn, tokens } from '../app.js';
+import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
 import type { Res } from '../app.js';
 import { FREE, backoffOn } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
@@ -98,10 +98,8 @@ function expectFailureBody(res: Res, retryAfter?: string): void {
 
 /** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
 export function passwordRoutesSuite(): void {
-  before(async () => {
-    bind(PasswordService, 'V3AppPasswordService', () => fake);
-    await rebuildServer();
-  });
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
+  after(stopApp);
 
   beforeEach(() => {
     fake.reset();
@@ -339,7 +337,6 @@ export function passwordRoutesSuite(): void {
     });
 
     describe('while impersonating', () => {
-      before(switchHooksOn);
       beforeEach(() => guard.allowAll());
 
       it('an impersonated session is refused with impersonating: the impersonator never sets the target password', async () => {

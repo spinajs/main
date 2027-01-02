@@ -4,7 +4,7 @@ import { DI } from '@spinajs/di';
 import { RouteIndex } from '@spinajs/http';
 import { IdentityRegistrar } from '@spinajs/authn/contracts';
 
-import { Client, appOrigin, appPort, bind, clearLog, cookieName, logLines, loggedIn, rebuildServer, seedUser } from '../app.js';
+import { Client, appOrigin, appPort, bind, clearLog, cookieName, logLines, loggedIn, seedUser, startApp, stopApp } from '../app.js';
 
 interface RawAnswer {
   status: number;
@@ -47,8 +47,8 @@ const unknownLike = (path: string): string => path.replace(/[a-z]/g, 'q');
 /** Every method a client may send. */
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'];
 
-/** The groups that this app switches on later. */
-const SWITCHED_ON_LATER = ['/auth/active-role', '/auth/impersonate'];
+/** The groups that RoleSource and ImpersonationGuard switch on. */
+const ROLE_PATHS = ['/auth/active-role', '/auth/impersonate'];
 
 /** A path of each group switched off in this app. */
 const OFF_PATHS = [
@@ -66,7 +66,11 @@ const OFF_PATHS = [
   '/authn/admin/users/00000000-0000-4000-8000-000000000000/password-reset',
 ];
 
+// Has to run before behaviour/, whose packages register on import for the whole process and switch these groups on.
 export function groupsOffSuite(): void {
+  before(() => startApp({ roleRoutes: false }));
+  after(stopApp);
+
   it('without a RoleSource the role switch routes answer 404, also to a session', async () => {
     const anonymous = new Client();
     const session = await loggedIn(await seedUser());
@@ -116,21 +120,21 @@ export function groupsOffSuite(): void {
   });
 }
 
-/** Run once RoleSource and ImpersonationGuard are registered: the groups answer with their routes again. */
 export function groupsOnSuite(): void {
   it('a route of a group that is on answers with its own policies', async () => {
-    for (const path of SWITCHED_ON_LATER) {
+    for (const path of ROLE_PATHS) {
       const get = await raw('GET', path, null);
       expect([get.status, (JSON.parse(get.body) as { error?: unknown }).error], `GET ${path}`).to.deep.eq([401, 'unauthenticated']);
     }
   });
 }
 
-/** Run last: the registrar stays registered. Its factory gives none, as that of users does while registration is off. */
+/** The factory of the registrar gives none, as that of users does while registration is off. */
 export function registrationOffSuite(): void {
+  before(() => startApp({ register: (c) => bind(c, IdentityRegistrar, 'V3AppIdentityRegistrar', () => null) }));
+  after(stopApp);
+
   it('/auth/register answers the 404 of a path no route serves, but for the route in `instance`, and another method 405, also to a session', async () => {
-    bind(IdentityRegistrar, 'V3AppIdentityRegistrar', () => null);
-    await rebuildServer();
     const path = '/auth/register';
     const session = await loggedIn(await seedUser());
     for (const cookie of [null, session.cookie]) {

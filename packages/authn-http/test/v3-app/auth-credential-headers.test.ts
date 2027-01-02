@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 
-import { Client, loggedIn, seedUser, startApp, stopApp, switchHooksOn, tokenStrategy, tokens, useFakes } from './app.js';
+import { Client, loggedIn, seedUser, startApp, stopApp, tokenStrategy, tokens } from './app.js';
 
 // An array value makes Node write one header line per element.
 const lines = (...values: string[]) => values as unknown as string;
@@ -25,11 +25,7 @@ const body = (res: { body: unknown }): object => {
 describe('singleton credential headers over HTTP, with the real extractors (RFC 9110 §11.6.2)', function () {
   this.timeout(60000);
 
-  before(async () => {
-    useFakes();
-    await startApp();
-    await switchHooksOn();
-  });
+  before(() => startApp());
   after(stopApp);
 
   it('a valid bearer sent once authenticates', async () => {

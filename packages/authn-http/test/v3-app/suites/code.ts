@@ -4,7 +4,7 @@ import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/a
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, rebuildServer, resetRecorders, seedUser } from '../app.js';
+import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
 import { mountedRoutes } from './route-table.js';
 
 export const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
@@ -66,10 +66,8 @@ const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body as
 
 /** The routes over a recording PasswordService that offers code requests. */
 export function codeRoutesSuite(): void {
-  before(async () => {
-    bind(PasswordService, 'V3AppCodingPasswordService', () => fake);
-    await rebuildServer();
-  });
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppCodingPasswordService', () => fake) }));
+  after(stopApp);
 
   beforeEach(() => {
     fake.reset();

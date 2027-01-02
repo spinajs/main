@@ -8,7 +8,7 @@ import { DI } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import { SwaggerService } from '@spinajs/http-swagger';
 
-import { bind, bootApp, config, startServer, stopApp, switchHooksOn } from './v3-app/app.js';
+import { bind, bootApp, config, startServer, stopApp } from './v3-app/app.js';
 
 class ProbeCredentialAdminRule extends CredentialAdminRule {
   async allowed(): Promise<CredentialAdminVerdict> {
@@ -16,16 +16,19 @@ class ProbeCredentialAdminRule extends CredentialAdminRule {
   }
 }
 
-await bootApp();
 const accepted = async () => ({ status: 'accepted' });
-bind(PasswordService, 'ProbePasswordService', () => ({ requestCode: accepted, requestVerification: accepted, redeemVerification: accepted }));
-bind(MfaEnrolmentService, 'ProbeMfaEnrolmentService', () => ({ enabled: () => true }));
-for (const service of [IdentityRegistrar, JwsSigner, KeyRegistry, PasskeyService, TokenService]) bind(service, `Probe${service.name}`, () => ({}));
-bind(AuthenticationStrategy, 'ProbePasskeyStrategy', () => new FakeStrategy({ name: 'passkey', kinds: ['webauthn'], interactive: true, keys: () => [], verify: async () => ({ ok: false, reason: 'invalid_credentials' }) }));
+
+await bootApp({
+  config: { 'authn.keys.assertion.audience': 'https://openapi-probe.example.test' },
+  register(c) {
+    bind(c, PasswordService, 'ProbePasswordService', () => ({ requestCode: accepted, requestVerification: accepted, redeemVerification: accepted }));
+    bind(c, MfaEnrolmentService, 'ProbeMfaEnrolmentService', () => ({ enabled: () => true }));
+    for (const service of [IdentityRegistrar, JwsSigner, KeyRegistry, PasskeyService, TokenService]) bind(c, service, `Probe${service.name}`, () => ({}));
+    bind(c, AuthenticationStrategy, 'ProbePasskeyStrategy', () => new FakeStrategy({ name: 'passkey', kinds: ['webauthn'], interactive: true, keys: () => [], verify: async () => ({ ok: false, reason: 'invalid_credentials' }) }));
+    c.register(ProbeCredentialAdminRule).as(ActionHook);
+  },
+});
 config().set('authn.strategies', [...config().get<object[]>('authn.strategies'), { name: 'passkey', service: 'ProbePasskeyStrategy' }]);
-config().set('authn.keys.assertion.audience', 'https://openapi-probe.example.test');
-DI.register(ProbeCredentialAdminRule).as(ActionHook);
-await switchHooksOn();
 await startServer();
 const spec = await (await DI.resolve(SwaggerService)).buildSpec();
 process.stdout.write(`<<JSON\n${JSON.stringify(spec)}\nJSON>>\n`);

@@ -2,8 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { StrategyRegistry } from '@spinajs/authn';
-import { AuthenticationStrategy, AuthnService, AuthnThrottle, CredentialExtractor, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, AuthnThrottle, KeyRegistry, NonceStore, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyRegistration } from '@spinajs/authn/contracts';
 import { MemoryNonceStore } from '@spinajs/authn/nonces';
 import { HttpSignatureStrategy, JwsAssertionStrategy, KeyStore, MemoryKeyStore, assertionIssuer, signChallenge } from '@spinajs/authn-keys';
@@ -13,10 +12,9 @@ import { SocketHub, SocketServer } from '@spinajs/http-socket';
 import { SocketClient } from '@spinajs/http-socket-client';
 import type { SocketClientOptions } from '@spinajs/http-socket-client';
 import { createTestApp } from '@spinajs/testing';
-import type { TestApp } from '@spinajs/testing';
 
-import { appOrigin, bind, config, identities, seedUser, startApp, stopApp, switchHooksOn, throttle, useFakes } from '../v3-app/app.js';
-import { startSockets, stopSockets } from './support.js';
+import { appOrigin, bind, bootApp, config, identities, seedUser, startServer, stopApp, throttle } from '../v3-app/app.js';
+import { startSockets } from './support.js';
 
 const REVALIDATE_MS = 300;
 /** Whole seconds, as the claims are: a credential of this lifetime is past its expiry well within STAYS_MS. */
@@ -27,12 +25,13 @@ const TYP = 'spinajs-client+jwt';
 
 const REVOKED = [{ code: 'unauthenticated', message: 'the server disconnected the client: unauthenticated', retryable: false }];
 
-let keys: TestApp;
 let registry: KeyRegistry;
+let assertions: JwsAssertionStrategy;
+let signatures: HttpSignatureStrategy;
 
 /** The key services beside the HTTP application, which has no keys of its own. */
 async function startKeys(): Promise<void> {
-  keys = await createTestApp({
+  const keys = await createTestApp({
     scope: 'child',
     bootstrap: false,
     config: { authn: { keys: { assertion: { audience: AUDIENCE, skewSeconds: 0 }, httpSignature: { skewSeconds: 0 } } } },
@@ -44,10 +43,8 @@ async function startKeys(): Promise<void> {
     },
   });
   registry = await keys.container.resolve(KeyRegistry);
-  const assertions = await keys.resolve(JwsAssertionStrategy);
-  const signatures = await keys.resolve(HttpSignatureStrategy);
-  bind(AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
-  bind(AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
+  assertions = await keys.resolve(JwsAssertionStrategy);
+  signatures = await keys.resolve(HttpSignatureStrategy);
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -58,15 +55,6 @@ async function until(condition: () => boolean, what: string, timeoutMs = 5000): 
     if (Date.now() > end) throw new Error(`${what}: not within ${timeoutMs} ms`);
     await delay(10);
   }
-}
-
-/** The services that keep `authn.strategies` or an origin they read once. */
-function forgetAuthn(): void {
-  for (const base of [AuthnService.name, CredentialExtractor.name]) {
-    for (const type of DI.getRegisteredTypes(base) ?? []) DI.uncache(type);
-    DI.uncache(base);
-  }
-  DI.uncache(StrategyRegistry);
 }
 
 interface Machine {
@@ -148,38 +136,26 @@ async function closed(s: Session): Promise<void> {
 describe('@spinajs/http-socket re-checks of single-use key credentials', function () {
   this.timeout(60000);
 
-  let undo: () => void;
-
   before(async () => {
-    useFakes();
-    await startApp();
-    await switchHooksOn();
-
+    await bootApp({
+      config: {
+        'authn.strategies': [
+          { name: 'keys-jws', service: 'RecheckAssertionStrategy' },
+          { name: 'keys-httpsig', service: 'RecheckSignatureStrategy' },
+        ],
+        'authn.http.publicOrigin': AUDIENCE,
+      },
+      register(c) {
+        bind(c, AuthenticationStrategy, 'RecheckAssertionStrategy', () => assertions);
+        bind(c, AuthenticationStrategy, 'RecheckSignatureStrategy', () => signatures);
+      },
+    });
     await startKeys();
-    const cfg = config();
-    const strategies = cfg.get('authn.strategies');
-    const publicOrigin = cfg.get('authn.http.publicOrigin');
-    cfg.set('authn.strategies', [
-      { name: 'keys-jws', service: 'RecheckAssertionStrategy' },
-      { name: 'keys-httpsig', service: 'RecheckSignatureStrategy' },
-    ]);
-    cfg.set('authn.http.publicOrigin', AUDIENCE);
-    forgetAuthn();
-    undo = () => {
-      cfg.set('authn.strategies', strategies);
-      cfg.set('authn.http.publicOrigin', publicOrigin);
-      forgetAuthn();
-    };
-
+    await startServer();
     await startSockets(REVALIDATE_MS);
   });
 
-  after(async () => {
-    await stopSockets();
-    undo();
-    await keys.dispose();
-    await stopApp();
-  });
+  after(stopApp);
 
   afterEach(async () => {
     await Promise.all(clients.splice(0).map((c) => c.close()));
