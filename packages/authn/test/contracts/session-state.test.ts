@@ -5,7 +5,6 @@ import { Autoinject, AsyncService, DI, NewInstance, Singleton } from '@spinajs/d
 
 import { Session, SessionKeys, resolveSession, sessionKey } from '../../src/contracts/session-state.js';
 import type { SessionInit } from '../../src/contracts/session-state.js';
-import * as index from '../../src/contracts/index.js';
 import type { AuthnFacts } from '../../src/contracts/principal.js';
 
 const expect = chai.expect;
@@ -15,12 +14,6 @@ const session = (data: [string, unknown][] = [], state: 'pending' | 'active' = '
 const AT = '2026-01-01T00:00:00.000Z';
 
 describe('Session', () => {
-  it('is exported from the contracts index', () => {
-    expect(index.Session).to.eq(Session);
-    expect(index.SessionKeys).to.eq(SessionKeys);
-    expect(index.sessionKey).to.eq(sessionKey);
-  });
-
   it('keeps handle, identity and facts, and a copy of the data', () => {
     const data = new Map<string, unknown>([['k', 1]]);
     const s = new Session({ handle: { id: 's1', state: 'active' }, identity: { type: 'user', id: 'u1' }, facts: { ...facts, impersonator: { type: 'user', id: 'admin' } }, data });

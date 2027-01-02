@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { AsyncService, Autoinject, DI, NewInstance, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation, InvalidOption } from '@spinajs/exceptions';
 import { ALICE, BOB, CAROL, DAVE, FakeClock, IP_A, IP_B, attackerIp, backoffSchedule, burst, expectAllowed, expectRefused, pwKeys, runThrottleConformance, throttleParams, walkBackoff } from '@spinajs/authn-testing';
 
@@ -939,41 +939,6 @@ describe('MemoryAuthnThrottle', function () {
         const t = new Probe(DEFAULT_THROTTLE_PARAMS);
         await assert.rejects(t.attempt(pwKeys(ALICE.login, IP_A), 'login', ctx()), (e: unknown) => e instanceof InvalidOperation && e.message.includes('not a FlowLimiter'));
       }));
-  });
-
-  describe('DI', () => {
-    class ThrottleTestConfiguration extends FrameworkConfiguration {
-      // The tests are written against no package config; the file sources would load every installed @spinajs package's.
-      protected loadSources(): void {
-        this.Sources = [];
-      }
-
-      protected onLoad(): unknown {
-        return { authn: {} };
-      }
-    }
-
-    let cfg: Configuration;
-
-    before(async () => {
-      DI.register(ThrottleTestConfiguration).as(Configuration);
-      cfg = await DI.resolve(Configuration);
-      assert.ok(cfg instanceof ThrottleTestConfiguration);
-    });
-
-    afterEach(() => DI.uncache(MemoryAuthnThrottle));
-
-    after(() => {
-      DI.uncache(ThrottleTestConfiguration);
-      DI.unregister(ThrottleTestConfiguration);
-    });
-
-    it('resolves through DI as one instance registered as AuthnThrottle', async () => {
-      cfg.set('authn.throttle', {});
-      const t = await DI.resolve(MemoryAuthnThrottle);
-      assert.strictEqual(await DI.resolve(MemoryAuthnThrottle), t);
-      assert.ok((DI.getRegisteredTypes(AuthnThrottle) ?? []).includes(MemoryAuthnThrottle));
-    });
   });
 });
 

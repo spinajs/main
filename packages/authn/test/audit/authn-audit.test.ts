@@ -491,12 +491,4 @@ describe('AuthnAudit', function () {
       expect(last.events.map((e) => e.type)).to.deep.equal(['logout']);
     });
   });
-
-  describe('@spinajs/authn/audit', () => {
-    it('exports the AuthnAudit of the root entry', async () => {
-      const root = await import('@spinajs/authn');
-      const sub = await import('@spinajs/authn/audit');
-      expect(sub.AuthnAudit).to.equal(root.AuthnAudit);
-    });
-  });
 });

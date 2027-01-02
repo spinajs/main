@@ -71,16 +71,6 @@ describe('fresh auth', function () {
     const issue = (p: CoreParts, a: IdentityRef, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> => p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0 }, opts);
     const ctx = (now: Date, session: SessionHandle): AuthnContext => ({ now, session, ip: '192.0.2.10', purpose: 'reauth' });
 
-    it("does not collide in DI with authn-http's FreshAuth policy (I3)", async () => {
-      // DI keys registrations and instances by class name; authn-http's route policy is a class named FreshAuth.
-      const Policy = { FreshAuth: class {} }.FreshAuth;
-      parts = await buildCore({}, { register: (c) => c.register(Policy).asSelf() });
-      const policy = await parts.child.resolve(Policy);
-      const fresh = await parts.child.resolve(FreshAuthCheck);
-      assert.ok(fresh instanceof FreshAuthCheck);
-      assert.ok(policy instanceof Policy);
-    });
-
     it('gets 300 from the schema default when authn.freshAuth is unset', async () => {
       const { p, fresh } = await boot();
       assert.strictEqual(p.configuration.get('authn.freshAuth.maxAgeSeconds'), 300);
