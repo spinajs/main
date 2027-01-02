@@ -69,11 +69,16 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', function () 
   });
 
   it('answers 200 {} without asking the service when the token is missing, blank, not a string or longer than 1024 characters', async () => {
-    for (const body of ['', '[]', {}, { token: '' }, { token: 42 }, { token: null }, { token: [live] }, { token: { value: live } }, { token: 'x'.repeat(1025) }]) {
+    for (const body of ['[]', {}, { token: '' }, { token: 42 }, { token: null }, { token: [live] }, { token: { value: live } }, { token: 'x'.repeat(1025) }]) {
       expect(answerOf(await post(body)), JSON.stringify(body)).to.deep.include(REVOKED);
     }
-    // The JSON parser refuses these before the route.
+    for (const call of [{}, { headers: { 'Content-Type': 'application/xml' }, body: '<a/>' }]) {
+      expect(answerOf(await app.send('/auth/tokens/revoke', { method: 'POST', ...call })), JSON.stringify(call)).to.deep.include(REVOKED);
+    }
+    // The JSON parser refuses these before the route, so they are not counted either.
+    const counted = throttle.attempts.length;
     for (const body of ['null', '"token=x"']) expect((await post(body)).status, body).to.eq(400);
+    expect(throttle.attempts).to.have.length(counted);
     expect(asked()).to.deep.eq([]);
   });
 
