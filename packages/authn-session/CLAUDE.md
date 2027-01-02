@@ -14,8 +14,8 @@ No live service is needed.
 - In a file on `test/support.ts`, boot with `withSessionConfig(config, [DefaultSessionIssuer, SessionIssuer])` and end
   with `uncacheOwned([DefaultSessionIssuer, SessionIssuer])`: without the list a cached issuer keeps the last store.
 - Move time with `FakeClock` of `@spinajs/authn-testing`; to land a write between a read and a write, copy
-  `beforeNextWrite` from `issuer-hardening.test.ts`. For a write inside `touch`, use `TwoStepStore` of
-  `touch-gating.test.ts`.
+  `beforeNextWrite` from `issuer-hardening.test.ts`. For a write inside `touch`, use `RacedStore` of
+  `test/support.ts`.
 - `contracts.test.ts` loads the compiled `lib/` in its DI case, as the store packages do: rebuild first.
 
 ## Invariants

@@ -1,8 +1,7 @@
 import { DI } from '@spinajs/di';
-import { MemorySessionStore } from '../src/index.js';
 import { runSessionProviderConformance } from '../src/testing/index.js';
 import type { IConformanceExpiration } from '../src/testing/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
+import { RacedStore, uncacheOwned, withSessionConfig } from './support.js';
 
 describe('MemorySessionStore', () => {
   after(() => {
@@ -11,7 +10,11 @@ describe('MemorySessionStore', () => {
 
   const makeProvider = async (expiration: IConformanceExpiration) => {
     await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration } } });
-    return DI.resolve(MemorySessionStore);
+    return DI.resolve(RacedStore);
   };
-  runSessionProviderConformance(makeProvider);
+  runSessionProviderConformance(makeProvider, {
+    interleave: (store, between) => {
+      (store as RacedStore).beforeWrite = [...between];
+    },
+  });
 });
