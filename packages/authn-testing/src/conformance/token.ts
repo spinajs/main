@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { IdentityRef, TokenCreateOptions, TokenCreateResult, TokenRotateResult, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnFailure, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenRotateResult, TokenService, TokenValidation } from '@spinajs/authn/contracts';
 import type { FakeClock } from '../fakes/clock.js';
 import { conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
@@ -28,6 +28,12 @@ async function rotate(t: TokenServiceUnderTest, clock: FakeClock, owner: Identit
   const result = await t.service.rotate(owner, id, clock.ctx({ purpose: 'request' }), opts);
   assert.ok(result.ok, 'rotate refused: ' + (result.ok ? '' : result.reason));
   return result;
+}
+
+/** A refusal of a known token may also name that token in `audit`. */
+async function assertRefused(validation: Promise<TokenValidation>, reason: AuthnFailure, message?: string): Promise<void> {
+  const v = await validation;
+  assert.deepStrictEqual(v.ok ? v : { ok: v.ok, reason: v.reason }, { ok: false, reason }, message);
 }
 
 const agentOptions = (clock: FakeClock): Partial<TokenCreateOptions> => ({ kind: 'agent', expiresAt: new Date(clock.now().getTime() + 5 * MINUTE), scope: { agent: true, permissions: ['conf:read'] } });
@@ -81,7 +87,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const created = await mint(t, clock, owner, 'laptop');
       const ctx = clock.ctx({ purpose: 'request' });
       assert.strictEqual(await t.service.revoke(owner, created.token.id, ctx), true);
-      assert.deepStrictEqual(await t.service.validate(created.plaintext, ctx), { ok: false, reason: 'revoked' });
+      await assertRefused(t.service.validate(created.plaintext, ctx), 'revoked');
       assert.strictEqual(await t.service.revoke(owner, created.token.id, ctx), false);
       assert.deepStrictEqual(await t.service.list(owner), [], 'a revoked token is left out of the list');
     });
@@ -93,7 +99,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       clock.tick(HOUR - 1);
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok, 'still live one millisecond before expiry');
       clock.tick(1);
-      assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
+      await assertRefused(t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), 'expired');
       assert.deepStrictEqual((await t.service.list(owner)).map((r) => r.id), [created.token.id], 'an expired token is still listed');
     });
 
@@ -130,7 +136,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.strictEqual(await t.service.revokeAllFor(owner, ctx), 3);
 
       for (const token of [...pats, agent, already]) {
-        assert.deepStrictEqual(await t.service.validate(token.plaintext, ctx), { ok: false, reason: 'revoked' }, token.token.name);
+        await assertRefused(t.service.validate(token.plaintext, ctx), 'revoked', token.token.name);
       }
       assert.ok((await t.service.validate(foreign.plaintext, ctx)).ok, 'another owner keeps its token');
       assert.deepStrictEqual(await t.service.list(owner), []);
@@ -226,14 +232,14 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const kept = await rotate(t, clock, owner, expiring.token.id, { graceSeconds: 2 * 3600 });
       clock.tick(HOUR);
       for (const plaintext of [expiring.plaintext, kept.plaintext]) {
-        assert.deepStrictEqual(await t.service.validate(plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
+        await assertRefused(t.service.validate(plaintext, clock.ctx({ purpose: 'request' })), 'expired');
       }
 
       const revoked = await mint(t, clock, owner, 'revoked');
       const next = await rotate(t, clock, owner, revoked.token.id, { graceSeconds: 60 });
       assert.strictEqual(await t.service.revoke(owner, revoked.token.id, ctx), true);
       for (const plaintext of [revoked.plaintext, next.plaintext]) {
-        assert.deepStrictEqual(await t.service.validate(plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'revoked' });
+        await assertRefused(t.service.validate(plaintext, clock.ctx({ purpose: 'request' })), 'revoked');
       }
     });
 
@@ -359,7 +365,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
 
       assert.ok((await t.service.update(owner, created.token.id, { expiresAt: at(30 * MINUTE) }, ctx)).ok, 'the same expiry is allowed');
       clock.tick(30 * MINUTE);
-      assert.deepStrictEqual(await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), { ok: false, reason: 'expired' });
+      await assertRefused(t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' })), 'expired');
     });
 
     kase('update renames the token, and an update with no change is a no-op', async (t, clock) => {
@@ -407,7 +413,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.ok((await t.service.validate(r.plaintext, ctx)).ok, 'and the new plaintext is cached in turn');
 
       assert.strictEqual(await t.service.revoke(owner, created.token.id, ctx), true);
-      assert.deepStrictEqual(await t.service.validate(r.plaintext, ctx), { ok: false, reason: 'revoked' });
+      await assertRefused(t.service.validate(r.plaintext, ctx), 'revoked');
     });
 
     kase('revokeByPlaintext revokes the token of that plaintext only, and a second call is false', async (t, clock) => {
@@ -419,13 +425,13 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const foreign = await mint(t, clock, other, 'foreign');
 
       assert.strictEqual(await t.service.revokeByPlaintext(mine.plaintext, ctx), true);
-      assert.deepStrictEqual(await t.service.validate(mine.plaintext, ctx), { ok: false, reason: 'revoked' });
+      await assertRefused(t.service.validate(mine.plaintext, ctx), 'revoked');
       assert.deepStrictEqual((await t.service.list(owner)).map((r) => r.id), [sibling.token.id], 'a revoked token is left out of the list');
       assert.ok((await t.service.validate(sibling.plaintext, ctx)).ok, 'another token of the owner stays valid');
       assert.ok((await t.service.validate(foreign.plaintext, ctx)).ok, 'another owner keeps its token');
 
       assert.strictEqual(await t.service.revokeByPlaintext(mine.plaintext, ctx), false);
-      assert.deepStrictEqual(await t.service.validate(mine.plaintext, ctx), { ok: false, reason: 'revoked' });
+      await assertRefused(t.service.validate(mine.plaintext, ctx), 'revoked');
     });
 
     kase('revokeByPlaintext then revoke by id: only the first one revokes', async (t, clock) => {
@@ -449,7 +455,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       }
 
       assert.strictEqual(await t.service.revokeByPlaintext(created.plaintext, ctx), true);
-      assert.deepStrictEqual(await t.service.validate(created.plaintext, ctx), { ok: false, reason: 'revoked' });
+      await assertRefused(t.service.validate(created.plaintext, ctx), 'revoked');
     });
 
     kase('revokeByPlaintext revokes an agent token and no other token of its owner', async (t, clock) => {
@@ -459,7 +465,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const pat = await mint(t, clock, owner, 'pat');
 
       assert.strictEqual(await t.service.revokeByPlaintext(agent.plaintext, ctx), true);
-      assert.deepStrictEqual(await t.service.validate(agent.plaintext, ctx), { ok: false, reason: 'revoked' });
+      await assertRefused(t.service.validate(agent.plaintext, ctx), 'revoked');
       assert.ok((await t.service.validate(pat.plaintext, ctx)).ok);
     });
 
@@ -484,7 +490,7 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
 
       assert.strictEqual(await t.service.revokeByPlaintext(created.plaintext, ctx), true, 'the old plaintext still proves possession');
       for (const plaintext of [created.plaintext, next.plaintext]) {
-        assert.deepStrictEqual(await t.service.validate(plaintext, ctx), { ok: false, reason: 'revoked' });
+        await assertRefused(t.service.validate(plaintext, ctx), 'revoked');
       }
       assert.deepStrictEqual(await t.service.list(owner), []);
     });

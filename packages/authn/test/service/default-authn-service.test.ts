@@ -654,6 +654,9 @@ describe('DefaultAuthnService', function () {
         { ok: true, method: '', identity: { type: 'user', id: 'u' } },
         { ok: true, method: 'token', identity: { type: 'user', id: 'u' }, tenant: '' },
         { ok: false, reason: 'made_up' as never },
+        { ok: false, reason: 'expired', audit: 'u' as never },
+        { ok: false, reason: 'expired', audit: { identity: { type: 'user', id: '' } } },
+        { ok: false, reason: 'expired', audit: { data: 't-1' as never } },
       ];
       for (const o of outcomes) {
         const p = await boot([strategy('odd', { verify: () => o })]);
@@ -673,6 +676,14 @@ describe('DefaultAuthnService', function () {
       const p = await boot([strategy('exp', { verify: () => ({ ok: false, reason: 'expired' }) })]);
       failure(await p.service.authenticate(bearer('x'), ctx()), 'expired');
       assert.ok(p.events.all().some((e) => e.outcome === 'failure' && e.reason === 'expired' && e.strategy === 'exp'));
+    });
+
+    it('puts what a refusal names for the audit into its event and not into the answer', async () => {
+      const audit = { identity: { type: 'user', id: 'u' }, data: { token: 't-1' } };
+      const p = await boot([strategy('exp', { verify: () => ({ ok: false, reason: 'expired', audit }) })]);
+      assert.deepStrictEqual(await p.service.authenticate(bearer('x'), ctx()), { status: 'failure', reason: 'expired' });
+      const e = loginFailures(p).find((x) => x.reason === 'expired');
+      assert.deepStrictEqual({ identity: e?.identity, data: e?.data }, audit);
     });
 
     it('passes a strategy throttled answer through with its retryAfterSeconds and audits it', async () => {

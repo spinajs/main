@@ -96,6 +96,7 @@ const ALL_CREDENTIALS_TAG = `${AUTHN_TAG_PREFIX}all`;
 ## src/contracts/credentials.ts
 
 ```ts
+import type { AuthnEvent } from "./audit.js";
 import type { AuthnFacts, Ceiling } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** Raw credentials as extracted from a request or passed by code. */
@@ -224,6 +225,11 @@ export type StrategyOutcome = {
     readonly reason: AuthnFailure;
     /** Only with reason 'throttled' (a strategy short of capacity, not a backoff): seconds the client should wait; the service answers 1 when absent. */
     readonly retryAfterSeconds?: number;
+    /**
+     * What the failure event of a login or request names when a stored credential was found: its owner and, in `data`, its public id.
+     * Never the credential or its hash. AuthenticationResult does not carry it.
+     */
+    readonly audit?: Pick<AuthnEvent, "identity" | "data">;
 };
 ```
 
@@ -1463,6 +1469,7 @@ const DEFAULT_THROTTLE_PARAMS = Object.freeze({
 ## src/contracts/token.ts
 
 ```ts
+import type { AuthnEvent } from "./audit.js";
 import type { AuthnContext, AuthnFailure, IdentityRef } from "./credentials.js";
 import type { Ceiling, PrincipalRef, ResourceRef } from "./principal.js";
 export type TokenKind = "pat" | "agent" | "service";
@@ -1583,6 +1590,8 @@ export type TokenValidation = {
 } | {
     readonly ok: false;
     readonly reason: AuthnFailure;
+    /** StrategyOutcome.audit of the token the secret belongs to: `{ token, kind }` and its owner. Absent when no token has the secret. */
+    readonly audit?: Pick<AuthnEvent, "identity" | "data">;
 };
 /** Implemented by @spinajs/authn-token over rbac_access_tokens; tokens are stored as SHA-256 only. */
 export declare abstract class TokenService {

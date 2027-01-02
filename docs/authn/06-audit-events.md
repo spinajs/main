@@ -74,13 +74,13 @@ Latency: a login publishes two success events one after the other, so each block
 | `type` | One of the event types below |
 | `at` | `ctx.now` of the call |
 | `outcome` | `success` or `failure` |
-| `identity` | The `IdentityRef` the event is about; the target of an impersonation |
+| `identity` | The `IdentityRef` the event is about; the target of an impersonation; the owner of a refused API token |
 | `actor` | Who acted: the impersonator |
 | `strategy` | The strategy name |
 | `reason` | The real failure or end reason. Audit only: HTTP answers one shape |
 | `ip`, `userAgent` | From `AuthnContext` |
 | `session` | The hashed session handle, never the raw id |
-| `data` | Extra facts, such as `{ error: '<class name>' }` or `{ steps: [...] }` |
+| `data` | Extra facts, such as `{ error: '<class name>' }` or `{ steps: [...] }`; the `{ token, kind }` of a [refused API token](../authn-token/02-token-authentication.md#the-event-of-a-refused-token) |
 
 Events never carry passwords, tokens, codes, secrets or raw session ids.
 

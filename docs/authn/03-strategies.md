@@ -29,7 +29,7 @@ Boot fails when:
 | `throttleKeys(credentials, ctx)` | The keys this attempt counts against. A per-request strategy derives them from the credential's stable id (a token id, a key id), never from the raw secret |
 | `verify(credentials, ctx)` | Returns a `StrategyOutcome`. It must take the same time for an unknown account as for a known one |
 
-`StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes?, assurance?, mfaAt?, tenant? }`:
+`StrategyOutcome` is `{ ok: false, reason, retryAfterSeconds?, audit? }` or `{ ok: true, method, identity | external, ceiling?, delegation?, attributes?, assurance?, mfaAt?, tenant? }`:
 
 - exactly one of `identity` (an `IdentityRef`) and `external` (an `ExternalSubject` the core links to an identity);
 - `method` becomes `AuthnFacts.method`. `DefaultMfaPolicy` asks for MFA only when `authn.mfa.policy.methods` lists it (`password` by default). When an MFA step checks the same factor, `method` must equal the `name` of that step: [the factor of the login](04-mfa-policy-and-steps.md#the-factor-of-the-login) is recognised by it, whatever the strategy is called;
@@ -43,6 +43,8 @@ Boot fails when:
 A `reason` must be one of `invalid_credentials`, `unsupported_credentials`, `expired`, `revoked`, `not_linked`, `throttled`. Any other shape counts as a broken strategy and fails the attempt.
 
 A strategy answers `throttled` only when it is short of capacity (the local strategy does it when its hasher queue is full), not to back off a client: the core's `AuthnThrottle` does that. `retryAfterSeconds` is the wait the client should observe; a missing or invalid value counts as 1. The result is a `throttled` failure with that wait, audited as a failed login with reason `throttled`.
+
+`audit` is what the failure event names when the refused credential matched a stored one: `{ identity?, data? }`, its owner and its public id. `TokenStrategy` answers it for an [API token](../authn-token/02-token-authentication.md#the-event-of-a-refused-token). It goes to the event only: `authenticate` does not return it, and `reauthenticate` ignores it, since its event names the identity of the session. Never put the credential or its hash in it. An `audit` of another shape counts as a broken strategy.
 
 ### Optional members
 

@@ -1,3 +1,4 @@
+import type { AuthnEvent } from './audit.js';
 import type { AuthnContext, AuthnFailure, IdentityRef } from './credentials.js';
 import type { Ceiling, PrincipalRef, ResourceRef } from './principal.js';
 
@@ -111,7 +112,12 @@ export type TokenValidation =
       readonly profile?: never;
       readonly token: TokenRecord;
     }
-  | { readonly ok: false; readonly reason: AuthnFailure };
+  | {
+      readonly ok: false;
+      readonly reason: AuthnFailure;
+      /** StrategyOutcome.audit of the token the secret belongs to: `{ token, kind }` and its owner. Absent when no token has the secret. */
+      readonly audit?: Pick<AuthnEvent, 'identity' | 'data'>;
+    };
 
 /** Implemented by @spinajs/authn-token over rbac_access_tokens; tokens are stored as SHA-256 only. */
 export abstract class TokenService {
