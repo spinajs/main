@@ -1688,6 +1688,10 @@ describe('DefaultAuthnService', function () {
     it('fails boot on a registered throttle or MFA policy factory that returns nothing, naming it as no throttle or policy', async () => {
       const voidThrottle = { raw: { authn: { throttle: { service: 'VoidThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'VoidThrottle', undefined) };
       await bootFails([failing()], voidThrottle, 'authn.throttle.service "VoidThrottle" is not an AuthnThrottle');
+      // It counts, but builds no keys: every login would fail on it.
+      const keyless = { attempt: async () => ({ allowed: true }), peek: async () => ({ allowed: true, clean: false }), succeed: async () => {} };
+      const plainThrottle = { raw: { authn: { throttle: { service: 'PlainThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'PlainThrottle', keyless) };
+      await bootFails([failing()], plainThrottle, 'authn.throttle.service "PlainThrottle" is not an AuthnThrottle');
       const interactive = strategy('i', { kinds: ['password'], interactive: true, verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
       const voidPolicy = { raw: { authn: { mfa: { policy: { service: 'VoidPolicy' } } } }, register: (c: IContainer) => bind(c, MfaPolicy, 'VoidPolicy', undefined) };
       await bootFails([interactive], voidPolicy, 'authn.mfa.policy.service "VoidPolicy" is not an MfaPolicy');

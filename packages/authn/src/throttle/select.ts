@@ -12,8 +12,10 @@ export function pickAuthnThrottle(registered: readonly string[]): string | undef
   return others.length === 1 ? others[0] : undefined;
 }
 
+const METHODS = ['attempt', 'peek', 'succeed', 'ipKey', 'identityKeys'] as const;
+
 /** `authn.throttle.service`, resolved by `@AutoinjectNamedService` and `resolveNamedService`. */
 export const AUTHN_THROTTLE_SERVICE: INamedServiceOptions<AuthnThrottle> = {
   default: pickAuthnThrottle,
-  is: (t) => isPlainObject(t) && typeof t.attempt === 'function' && typeof t.peek === 'function' && typeof t.succeed === 'function',
+  is: (t) => isPlainObject(t) && METHODS.every((m) => typeof t[m] === 'function'),
 };
