@@ -2,6 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
+import type { ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DI } from '@spinajs/di';
 import { Configuration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
@@ -627,6 +628,36 @@ describe('JwtBearerStrategy', function () {
           await moved.close();
         }
       });
+
+      for (const [label, begin] of [
+        ['answers nothing', () => undefined],
+        ['stops inside the body', (res: ServerResponse) => void res.writeHead(200, { 'content-type': 'application/json' }).write('{"keys":[')],
+      ] as [string, (res: ServerResponse) => void][]) {
+        it(`gives up after five seconds on a JWKS server that ${label}`, async () => {
+          const server = createServer((_req, res) => begin(res));
+          await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+          const { port } = server.address() as AddressInfo;
+          const timeout = AbortSignal.timeout.bind(AbortSignal);
+          const limits: number[] = [];
+          AbortSignal.timeout = (ms) => {
+            limits.push(ms);
+            return timeout(20);
+          };
+          try {
+            const s = await make([remote({ jwksUri: `http://127.0.0.1:${port}/jwks.json` })]);
+            const warnings: unknown[][] = [];
+            Object.defineProperty(s, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
+
+            expect(await s.verify(bearer(sign(kp1)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+            expect(limits).to.deep.equal([5_000]);
+            expect(warnings).to.have.length(1);
+          } finally {
+            AbortSignal.timeout = timeout;
+            server.closeAllConnections();
+            await new Promise((resolve) => server.close(resolve));
+          }
+        });
+      }
 
       it('fetches a failing JWKS at most once a minute', async () => {
         const failing = await startFailingServer(500);

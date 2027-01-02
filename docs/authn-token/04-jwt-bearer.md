@@ -52,7 +52,7 @@ sequenceDiagram
   - A fetch times out after 5 seconds.
   - After a failed fetch (network error, a status other than `200`, a body that is not a JWK Set) no fetch runs for 60 seconds. Known keys keep verifying from the cached set meanwhile.
   - A published key with a private member, a `use` other than `sig`, `key_ops` other than `['verify']`, or RSA under 2048 bits is not used. A token that names it is refused without a refetch.
-  - Each failed fetch logs one warning on the `authn-token` logger, without the token.
+  - Each failed fetch logs one warning on the `authn-token` logger, without the token. While no key set is usable, the audit event says `invalid_credentials` as for a bad token; that warning tells the two apart.
 - **`keys`**: a fixed list of public JWKs. Nothing is fetched; rotating means a config change and a restart.
 
 To rotate a signing key at a JWKS issuer, publish the new key in the set before the issuer signs with it. The first token with the new `kid` triggers the refetch.
