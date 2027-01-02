@@ -46,11 +46,12 @@ sequenceDiagram
 
 ### Keys and rotation
 
-- **`jwksUri`**: one remote key set per issuer, built once at boot and kept, so its cache lives across requests.
+- **`jwksUri`**: one remote key set per issuer, kept by [`IssuerKeys`](../authn/03-strategies.md#keys-of-a-token-issuer) across requests.
   - A token with a `kid` the cached set lacks triggers a refetch, at most once every 60 seconds.
   - The cached set is refetched once it is older than 10 minutes.
   - A fetch times out after 5 seconds.
   - After a failed fetch (network error, a status other than `200`, a body that is not a JWK Set) no fetch runs for 60 seconds. Known keys keep verifying from the cached set meanwhile.
+  - A published key with a private member, a `use` other than `sig`, `key_ops` other than `['verify']`, or RSA under 2048 bits is not used. A token that names it counts as one with an unknown `kid`.
   - Each failed fetch logs one warning on the `authn-token` logger, without the token.
 - **`keys`**: a fixed list of public JWKs. Nothing is fetched; rotating means a config change and a restart.
 

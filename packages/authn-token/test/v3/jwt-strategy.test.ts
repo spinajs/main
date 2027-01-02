@@ -759,7 +759,7 @@ describe('JwtBearerStrategy', function () {
         ['a malformed key', () => ({ kty: 'EC', crv: 'P-256', x: 'AAAA', y: 'BBBB', kid: 'bad', alg: 'ES256', use: 'sig' })],
       ];
       for (const [label, member] of unusableMembers) {
-        it(`a token choosing a JWKS member with ${label} by kid does not hold back a rotated key or log a fetch failure`, async () => {
+        it(`a token choosing a JWKS member with ${label} by kid counts as one with an unknown kid, and logs no fetch failure`, async () => {
           const clock = new FakeClock();
           clock.install();
           const server = await startScriptedServer();
@@ -779,8 +779,10 @@ describe('JwtBearerStrategy', function () {
 
             server.answer(200, { keys: [jwkOf(kp1), bad, jwkOf(kp2)] });
             clock.tick(1_000);
+            expect((await s.verify(bearer(token(kp2)), at())).ok, 'within a minute of that refresh').to.equal(false);
+            clock.tick(60_000);
             expect((await s.verify(bearer(token(kp2)), at())).ok, 'the rotated key').to.equal(true);
-            expect(server.hits()).to.equal(2);
+            expect(server.hits()).to.equal(3);
             expect(warnings).to.deep.equal([]);
           } finally {
             clock.uninstall();
