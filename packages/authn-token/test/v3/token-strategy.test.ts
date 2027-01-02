@@ -13,8 +13,8 @@ import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
-import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
-import { tokenServiceOver, tokenStrategyOver, uncacheTokenServices } from './services.js';
+import { insertUserRow, useTokenApp } from './app.js';
+import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 const NOW = new Date('2026-10-03T10:00:00.000Z');
 const SECOND = 1000;
@@ -76,21 +76,9 @@ describe('TokenStrategy', function () {
   let tokens: SpyTokenService;
   let events: StrategyTestSink;
   let strategy: TokenStrategy;
-  const savedConfig = new Map<string, unknown>();
 
-  const config = () => DI.get(Configuration)!;
-  const setToken = (key: string, value: unknown) => config().set(['authn', 'token', key], value);
-
-  before(async () => {
-    await bootV3Db();
-    for (const key of ['prefix', 'length', 'lastUsedUpdateInterval']) {
-      savedConfig.set(key, config().get(['authn', 'token', key]));
-    }
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  const app = useTokenApp();
+  const setToken = (key: string, value: unknown) => app().config.set(['authn', 'token', key], value);
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
@@ -99,12 +87,6 @@ describe('TokenStrategy', function () {
     tokens = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([events]), type: SpyTokenService });
     strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
-  });
-
-  afterEach(() => {
-    for (const [key, value] of savedConfig) {
-      setToken(key, value);
-    }
   });
 
   async function owner(): Promise<IdentityRef> {
@@ -140,13 +122,6 @@ describe('TokenStrategy', function () {
     });
 
     describe('through DI', () => {
-      afterEach(() => {
-        DI.unregister(StrategyTestIdentityStore);
-        DI.uncache(StrategyTestIdentityStore);
-        DI.uncache(TokenStrategy);
-        uncacheTokenServices();
-      });
-
       it('is registered as an AuthenticationStrategy under the name TokenStrategy', () => {
         expect(DI.getRegisteredTypes(AuthenticationStrategy)).to.include(TokenStrategy);
         expect(TokenStrategy.name).to.equal('TokenStrategy');
@@ -167,17 +142,9 @@ describe('TokenStrategy', function () {
       });
 
       it('fails at boot when no IdentityStore is registered', async () => {
-        // As in the DbTokenService wiring test: @spinajs/users registers an IdentityStore once imported.
-        const registered = [...(DI.getRegisteredTypes(IdentityStore) ?? [])];
-        registered.forEach((type) => DI.unregister(type));
-        const child = DI.child();
-        child.register(DbTokenService).as(TokenService);
-        child.register(TokenStrategy).asSelf();
         const err = await Promise.resolve()
-          .then(() => child.resolve(TokenStrategy))
+          .then(() => DI.resolve(TokenStrategy))
           .catch((e: unknown) => e);
-        await child.dispose();
-        registered.forEach((type) => DI.register(type).as(IdentityStore));
         expect(err).to.be.instanceOf(Error);
         expect((err as Error).message).to.match(/IdentityStore/);
       });
@@ -478,14 +445,8 @@ describe('TokenStrategy', function () {
   describe('side effects', () => {
     let sessions: StrategyTestSessions;
 
-    before(() => {
+    beforeEach(() => {
       DI.register(StrategyTestSessions).as(SessionIssuer);
-    });
-
-    after(() => {
-      DI.unregister(StrategyTestSessions);
-      DI.uncache(StrategyTestSessions);
-      DI.uncache(SessionIssuer);
     });
 
     it('verify publishes no event and issues no session', async () => {
@@ -510,13 +471,7 @@ describe('DbTokenService.touch', function () {
 
   let tokens: DbTokenService;
 
-  before(async () => {
-    await bootV3Db();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  useTokenApp();
 
   it('writes LastUsedAt and LastUsedIp only when the stored stamp is absent or older than the interval', async () => {
     const identities = new FakeIdentityStore();

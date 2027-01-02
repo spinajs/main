@@ -3,7 +3,6 @@ import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AuthnEventListener, AuthnListenerFailed, IdentityStore, RoleSource, TokenService, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
@@ -20,8 +19,8 @@ import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, NoTokenProfilesPolicy, TokenOwnerResolver, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import type { TokenWithOwner } from '../../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
-import { tokenServiceOver, uncacheTokenServices } from './services.js';
+import { connection, insertUserRow, useTokenApp } from './app.js';
+import { tokenServiceOver } from './services.js';
 import { setPastSchema } from '@spinajs/testing';
 
 const TABLE = 'rbac_access_tokens';
@@ -138,34 +137,15 @@ describe('DbTokenService', function () {
   let tokens: DbTokenService;
   let sink: TokenTestSink;
   const rowIds = new Map<string, number>();
-  const savedConfig = new Map<string, unknown>();
 
-  const config = () => DI.get(Configuration)!;
-  const setToken = (key: string, value: unknown) => config().set(['authn', 'token', key], value);
-  const setTokenPastSchema = (key: string, value: unknown) => setPastSchema(config(), `authn.token.${key}`, value);
-
-  before(async () => {
-    await bootV3Db();
-    for (const key of ['maxTtlDays', 'agentMaxTtlMinutes', 'prefix', 'length']) {
-      savedConfig.set(key, config().get(['authn', 'token', key]));
-    }
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  const app = useTokenApp();
+  const setToken = (key: string, value: unknown) => app().config.set(['authn', 'token', key], value);
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
     profiles = new StubProfilePolicy();
     sink = new TokenTestSink();
     tokens = await build();
-  });
-
-  afterEach(() => {
-    for (const [key, value] of savedConfig) {
-      setToken(key, value);
-    }
   });
 
   /** What the code that changes an identity does, so cached validations see the change. */
@@ -204,7 +184,7 @@ describe('DbTokenService', function () {
   }
 
   async function count(): Promise<number> {
-    return ((await v3Connection().select().from(TABLE)) as unknown[]).length;
+    return ((await connection().select().from(TABLE)) as unknown[]).length;
   }
 
   async function row(uuid: string): Promise<AccessToken> {
@@ -270,7 +250,7 @@ describe('DbTokenService', function () {
       // A row without an expiry never validates.
       const plaintext = `spt_${'l'.repeat(43)}`;
       const uuid = randomUUID();
-      await v3Connection()
+      await connection()
         .insert()
         .into(TABLE)
         .values({ Uuid: uuid, Name: 'no expiry', Token: sha256(plaintext), Roles: 'user', CreatedAt: DateTime.fromJSDate(at(-DAY)), user_id: rowIds.get(a.id) });
@@ -530,28 +510,20 @@ describe('DbTokenService', function () {
 
     it('throws when the generator mints a token without the prefix or the configured length, or over 1024 characters, and stores nothing', async () => {
       const a = await owner();
-      const servicePath = ['authn', 'token', 'generation', 'service'];
-      const saved = config().get(servicePath);
       DI.register(FixedTokenProvider).as(AccessTokenGenerationProvider);
-      config().set(servicePath, 'FixedTokenProvider');
+      setToken('generation', { service: 'FixedTokenProvider' });
 
-      try {
-        tokens = await build();
-        for (const plaintext of ['spt_short', `xyz_${'a'.repeat(43)}`, `spt_${'a'.repeat(42)}`, `spt_${'+'.repeat(43)}`, `spt_${'a'.repeat(42)}=`, `spt_${'a'.repeat(1021)}`]) {
-          FixedTokenProvider.plaintext = plaintext;
-          const before = await count();
-          const err = await create(a, { name: 'x', kind: 'pat', expiresAt: at(DAY) }).catch((e: unknown) => e);
-          expect(err, plaintext).to.be.instanceOf(Error);
-          expect(await count(), `${plaintext}: nothing stored`).to.equal(before);
-        }
-
-        FixedTokenProvider.plaintext = `spt_${'a'.repeat(43)}`;
-        expect((await pat(a)).plaintext).to.equal(FixedTokenProvider.plaintext);
-      } finally {
-        config().set(servicePath, saved);
-        DI.unregister(FixedTokenProvider);
-        DI.uncache(FixedTokenProvider);
+      tokens = await build();
+      for (const plaintext of ['spt_short', `xyz_${'a'.repeat(43)}`, `spt_${'a'.repeat(42)}`, `spt_${'+'.repeat(43)}`, `spt_${'a'.repeat(42)}=`, `spt_${'a'.repeat(1021)}`]) {
+        FixedTokenProvider.plaintext = plaintext;
+        const before = await count();
+        const err = await create(a, { name: 'x', kind: 'pat', expiresAt: at(DAY) }).catch((e: unknown) => e);
+        expect(err, plaintext).to.be.instanceOf(Error);
+        expect(await count(), `${plaintext}: nothing stored`).to.equal(before);
       }
+
+      FixedTokenProvider.plaintext = `spt_${'a'.repeat(43)}`;
+      expect((await pat(a)).plaintext).to.equal(FixedTokenProvider.plaintext);
     });
 
     describe('roles against a registered RoleSource', () => {
@@ -562,9 +534,6 @@ describe('DbTokenService', function () {
       }
 
       afterEach(() => {
-        DI.unregister(ViewerRoleSource);
-        DI.uncache(ViewerRoleSource);
-        DI.uncache(RoleSource);
         ViewerRoleSource.asked.length = 0;
       });
 
@@ -690,7 +659,7 @@ describe('DbTokenService', function () {
       const a = await owner();
       profiles.allowed = ['editor'];
       const t = await pat(a, { roles: ['user'], profile: 'editor', scope: { permissions: ['file:read'] } });
-      await v3Connection()
+      await connection()
         .update()
         .in(TABLE)
         .update({ LastUsedAt: DateTime.fromJSDate(at(MINUTE)), LastUsedIp: '192.0.2.1' })
@@ -840,7 +809,7 @@ describe('DbTokenService', function () {
 
       const b = await owner();
       const u = await pat(b);
-      await v3Connection().update().in(TABLE).update({ user_id: 999_999 }).where({ Uuid: u.token.id });
+      await connection().update().in(TABLE).update({ user_id: 999_999 }).where({ Uuid: u.token.id });
       expect(await validate(u.plaintext)).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
     });
 
@@ -943,7 +912,7 @@ describe('DbTokenService', function () {
       expect(stored.PreviousToken).to.equal(sha256(t.plaintext));
       expect(stored.PreviousValidUntil?.toMillis()).to.equal(at(2 * MINUTE).getTime());
 
-      const json = JSON.stringify(await v3Connection().select().from(TABLE));
+      const json = JSON.stringify(await connection().select().from(TABLE));
       expect(json).to.not.contain(t.plaintext);
       expect(json).to.not.contain(r.plaintext);
     });
@@ -1180,9 +1149,6 @@ describe('DbTokenService', function () {
       });
 
       afterEach(() => {
-        DI.unregister(ViewerRoleSource);
-        DI.uncache(ViewerRoleSource);
-        DI.uncache(RoleSource);
         ViewerRoleSource.asked.length = 0;
       });
 
@@ -1385,23 +1351,14 @@ describe('DbTokenService', function () {
     });
 
     describe('a token.create a blocking listener stopped', () => {
-      const servicePath = ['authn', 'token', 'generation', 'service'];
       let plaintext: string;
-      let savedService: unknown;
 
       beforeEach(() => {
-        savedService = config().get(servicePath);
         DI.register(FixedTokenProvider).as(AccessTokenGenerationProvider);
-        config().set(servicePath, 'FixedTokenProvider');
+        setToken('generation', { service: 'FixedTokenProvider' });
         // The stored hash is unique, so each case mints its own.
         plaintext = `spt_${randomUUID().replaceAll('-', '')}${'s'.repeat(11)}`;
         FixedTokenProvider.plaintext = plaintext;
-      });
-
-      afterEach(() => {
-        config().set(servicePath, savedService);
-        DI.unregister(FixedTokenProvider);
-        DI.uncache(FixedTokenProvider);
       });
 
       const stoppedCreate = async (service: DbTokenService, a: IdentityRef): Promise<unknown> =>
@@ -1445,28 +1402,12 @@ describe('DbTokenService', function () {
   });
 
   describe('wiring', () => {
-    afterEach(() => {
-      DI.unregister(TokenTestIdentityStore);
-      DI.uncache(TokenTestIdentityStore);
-      uncacheTokenServices();
-    });
-
     it('refuses to start when DI has no IdentityStore to inject', async () => {
-      // @spinajs/users registers an IdentityStore once any suite imports it; hidden here for the test.
-      const registered = [...(DI.getRegisteredTypes(IdentityStore) ?? [])];
-      registered.forEach((type) => DI.unregister(type));
-      const child = DI.child();
-      child.register(DbTokenService).as(TokenService);
-      try {
-        const err = await Promise.resolve()
-          .then(() => child.resolve(TokenService))
-          .catch((e: unknown) => e);
-        expect(err).to.be.instanceOf(Error);
-        expect((err as Error).message).to.match(/IdentityStore/);
-      } finally {
-        await child.dispose();
-        registered.forEach((type) => DI.register(type).as(IdentityStore));
-      }
+      const err = await Promise.resolve()
+        .then(() => DI.resolve(TokenService))
+        .catch((e: unknown) => e);
+      expect(err).to.be.instanceOf(Error);
+      expect((err as Error).message).to.match(/IdentityStore/);
     });
 
     it('publishes through the AuthnAudit of its container', async () => {
@@ -1501,10 +1442,11 @@ describe('DbTokenService', function () {
         ['agentMaxTtlMinutes', -1],
         ['agentMaxTtlMinutes', 'sixty'],
       ] as const) {
-        setTokenPastSchema(key, value);
+        const accepted = app().config.get(['authn', 'token', key]);
+        setPastSchema(app().config, `authn.token.${key}`, value);
         const agentKind = key === 'agentMaxTtlMinutes';
         await refused(a, { name: 'x', kind: agentKind ? 'agent' : 'pat', ...(agentKind ? { scope: { agent: true } } : {}), expiresAt: at(MINUTE) }, 'invalid_expiry', `${key} = ${value}`);
-        setToken(key, savedConfig.get(key));
+        setToken(key, accepted);
       }
     });
   });

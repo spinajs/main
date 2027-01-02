@@ -1,9 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Credentials, IdentityRef, TokenCreateOptions } from '@spinajs/authn/contracts';
 import { MemoryAuthnThrottle } from '@spinajs/authn';
@@ -14,7 +11,10 @@ import type { ConfigOverrides, KitKeyPair } from '@spinajs/authn-testing';
 import '../../src/generator.js';
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
-import { bootV3Db, insertUserRow, shutdownV3Db } from './db.js';
+import { createTestApp } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
+
+import { insertUserRow, useTokenApp } from './app.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 // K5: the real DefaultAuthnService over TokenStrategy, JwtBearerStrategy and MemoryAuthnThrottle.
@@ -25,30 +25,8 @@ const DAY = 86_400_000;
 const IP = '192.0.2.10';
 const ISSUER = 'https://idp.k5.test';
 const AUDIENCE = 'k5-api';
-const ISSUERS_PATH = ['authn', 'jwt', 'issuers'];
 
 const bearer = (token: string): Credentials => ({ kind: 'bearer', token });
-
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = { [name]: () => value }[name];
-  child.register(factory).as(base);
-}
-
-function configurationOf(values: Record<string, unknown>): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class K5TokenConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      this.Env = 'test';
-    }
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
 
 const statuses = (rs: readonly AuthenticationResult[]): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -62,28 +40,14 @@ const statuses = (rs: readonly AuthenticationResult[]): Record<string, number> =
 describe('authn-token per-request throttling (K5, K6, DefaultAuthnService)', function () {
   this.timeout(30_000);
 
-  let kp: KitKeyPair;
-  let saved: unknown;
-  let child: IContainer | undefined;
+  const kp: KitKeyPair = generateKeyPair('EdDSA');
+  let flow: TestApp | undefined;
 
-  const config = () => DI.get(Configuration)!;
-
-  before(async () => {
-    await bootV3Db();
-    saved = config().get(ISSUERS_PATH);
-    kp = generateKeyPair('EdDSA');
-    // Configuration.set bypasses the schema, so the members it would default are given here.
-    config().set(ISSUERS_PATH, [{ issuer: ISSUER, audience: AUDIENCE, keys: [{ ...kp.publicJwk, kid: kp.kid, alg: kp.alg, use: 'sig' }], algorithms: ['EdDSA'], clockSkewSeconds: 30, subjectClaim: 'sub' }]);
-  });
-
-  after(async () => {
-    config().set(ISSUERS_PATH, saved);
-    await shutdownV3Db();
-  });
+  useTokenApp({ authn: { jwt: { issuers: [{ issuer: ISSUER, audience: AUDIENCE, keys: [{ ...kp.publicJwk, kid: kp.kid, alg: kp.alg, use: 'sig' }], algorithms: ['EdDSA'] }] } } });
 
   afterEach(async () => {
-    await child?.dispose();
-    child = undefined;
+    await flow?.dispose();
+    flow = undefined;
   });
 
   async function world(overrides: ConfigOverrides = {}) {
@@ -94,22 +58,34 @@ describe('authn-token per-request throttling (K5, K6, DefaultAuthnService)', fun
     const jwt = new JwtBearerStrategy();
     await jwt.resolve();
     const links = new MemoryLinkStore();
-    const listed = [
-      { name: token.name, service: 'K5Token', instance: token },
-      { name: jwt.name, service: 'K5Jwt', instance: jwt },
-    ];
-    child = DI.RootContainer.child();
-    child.register(configurationOf({ authn: { strategies: listed.map(({ name, service }) => ({ name, service })), throttle: { service: 'MemoryAuthnThrottle' }, audit: {} } })).as(Configuration);
-    // AuthnService's dependencies resolve together, and StrategyRegistry reads @Config in its resolve: the Configuration must be resolved first.
-    await child.resolve(Configuration);
-    bind(child, AuthnThrottle, 'MemoryAuthnThrottle', new MemoryAuthnThrottle(throttleParams(overrides) as ConstructorParameters<typeof MemoryAuthnThrottle>[0]));
-    bind(child, IdentityStore, 'K5IdentityStore', identities);
-    bind(child, IdentityLinkStore, 'K5Links', links);
-    bind(child, PrincipalFactory, 'K5PrincipalFactory', new RecordingPrincipalFactory());
-    bind(child, SessionIssuer, 'K5SessionIssuer', new MemorySessionIssuer());
-    bind(child, AuthnEventListener, 'K5Events', new RecordingEventListener());
-    for (const s of listed) bind(child, AuthenticationStrategy, s.service, s.instance);
-    const service = (await child.resolve(AuthnService)) as AuthnService;
+    // The configuration names a service by the name of its factory.
+    const K5Token = () => token;
+    const K5Jwt = () => jwt;
+    const K5Throttle = () => new MemoryAuthnThrottle(throttleParams(overrides) as ConstructorParameters<typeof MemoryAuthnThrottle>[0]);
+    flow = await createTestApp({
+      scope: 'child',
+      bootstrap: false,
+      config: {
+        authn: {
+          strategies: [
+            { name: token.name, service: 'K5Token' },
+            { name: jwt.name, service: 'K5Jwt' },
+          ],
+          throttle: { service: 'K5Throttle' },
+        },
+      },
+      register: (container) => {
+        container.register(K5Token).as(AuthenticationStrategy);
+        container.register(K5Jwt).as(AuthenticationStrategy);
+        container.register(K5Throttle).as(AuthnThrottle);
+        container.register(() => identities).as(IdentityStore);
+        container.register(() => links).as(IdentityLinkStore);
+        container.register(() => new RecordingPrincipalFactory()).as(PrincipalFactory);
+        container.register(() => new MemorySessionIssuer()).as(SessionIssuer);
+        container.register(() => new RecordingEventListener()).as(AuthnEventListener);
+      },
+    });
+    const service = await flow.resolve<AuthnService>(AuthnService);
 
     const owner: IdentityRef = identities.add({ login: randomUUID() });
     await insertUserRow(owner.id);

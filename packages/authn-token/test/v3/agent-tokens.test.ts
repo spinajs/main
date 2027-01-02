@@ -2,7 +2,6 @@ import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
@@ -12,7 +11,7 @@ import { MessageBus } from '@spinajs/message-bus';
 import '../../src/generator.js';
 import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
-import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
+import { connection, insertUserRow, useTokenApp } from './app.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 const TABLE = 'rbac_access_tokens';
@@ -41,21 +40,9 @@ describe('agent tokens (A15)', function () {
   let profiles: AgentTestProfilePolicy;
   let tokens: DbTokenService;
   let strategy: TokenStrategy;
-  const savedConfig = new Map<string, unknown>();
 
-  const config = () => DI.get(Configuration)!;
-  const setToken = (key: string, value: unknown) => config().set(['authn', 'token', key], value);
-
-  before(async () => {
-    await bootV3Db();
-    for (const key of ['maxTtlDays', 'agentMaxTtlMinutes']) {
-      savedConfig.set(key, config().get(['authn', 'token', key]));
-    }
-  });
-
-  after(async () => {
-    await shutdownV3Db();
-  });
+  const app = useTokenApp();
+  const setToken = (key: string, value: unknown) => app().config.set(['authn', 'token', key], value);
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
@@ -63,12 +50,6 @@ describe('agent tokens (A15)', function () {
     tokens = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([]) });
     strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
-  });
-
-  afterEach(() => {
-    for (const [key, value] of savedConfig) {
-      setToken(key, value);
-    }
   });
 
   /** What the code that changes an identity does, so cached validations see the change. */
@@ -108,7 +89,7 @@ describe('agent tokens (A15)', function () {
 
   /** Hand-edits a stored row, as an operator with database access could. */
   async function edit(id: string, values: Record<string, unknown>): Promise<void> {
-    await v3Connection().update().in(TABLE).update(values).where({ Uuid: id });
+    await connection().update().in(TABLE).update(values).where({ Uuid: id });
   }
 
   async function failsClosed(plaintext: string, label: string): Promise<void> {

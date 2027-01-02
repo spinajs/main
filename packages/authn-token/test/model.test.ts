@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
 
-import { bootV3Db, insertUserRow, shutdownV3Db } from './v3/db.js';
+import { insertUserRow, useTokenApp } from './v3/app.js';
 import { AccessToken } from '../src/models/AccessToken.js';
 
 // A bare `users` row: the suite boots only this package's migrations.
@@ -12,16 +12,12 @@ const insertOwner = async (): Promise<{ Id: number }> => ({ Id: await insertUser
 describe('AccessToken model', function () {
   this.timeout(15000);
 
-  before(async () => {
-    await bootV3Db();
+  useTokenApp();
 
+  before(async () => {
     // The Profile tests below address their owner by a literal id rather than creating one, so seed a user here -
     // that keeps them passing when mocha is given a filter that skips the tests which create their own owners.
     await insertOwner();
-  });
-
-  after(async () => {
-    await shutdownV3Db();
   });
 
   it('persists and loads a token with roles set and null expiry', async () => {
