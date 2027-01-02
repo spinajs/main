@@ -56,8 +56,8 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`, `fail` in `CreateToken`; in `token-service.ts` the `Auditor` argument and
-the parse functions; the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
+`ambientTenant` in `tenant.ts`, `fail` in `CreateToken`; the parse functions in `token-service.ts`;
+the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
 
 `affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,
 and a revocation that worked would read as "not found" and leave the token in the cache.

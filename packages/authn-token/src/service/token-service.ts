@@ -2,13 +2,12 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { AutoinjectService, Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnAuditor } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
+import type { ActionName } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { ALL_CREDENTIALS_TAG, IdentityStore, RoleSource, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
@@ -236,11 +235,6 @@ export class DbTokenService extends TokenService {
   @AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)
   protected Generator: AccessTokenGenerationProvider;
 
-  /** `Auditor`: a test seam, published to instead of the container's AuthnAudit. */
-  constructor(protected readonly Auditor?: AuthnAuditor) {
-    super();
-  }
-
   /** Built on first use, once the configuration and the bus are injected. */
   protected get cache(): TokenValidationCache {
     return (this.validations ??= new TokenValidationCache(this.CacheConfig, this.Bus));
@@ -263,9 +257,9 @@ export class DbTokenService extends TokenService {
     // Parsed before the hooks run, so a hook that changes opts in place cannot move the limits it is held to.
     const asked: AskedToken = { kind: raw.kind, roles: parseRoles(raw.roles), scope: parseScope(raw.scope, agent), profile };
     try {
-      return await this.runHooked('authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
+      return await this.Hooks.run('authn.token.create', { owner, opts, ctx }, (input) => this.createChecked(owner, input.opts, ctx, now, asked), {
         mutable: ['opts'],
-        output: (r) => (r.ok ? { ok: true as const, record: r.record } : r),
+        output: (r: TokenCreateResult) => (r.ok ? { ok: true as const, record: r.record } : r),
       });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.create', ctx, 'token.create', owner);
@@ -364,7 +358,7 @@ export class DbTokenService extends TokenService {
         this.Log.warn({ token: record.id, errorClass: errorClassOf(revokeErr) }, 'authn-token: token ${token}, whose token.create was stopped, could not be revoked (${errorClass})'),
       );
       // A failure event is never stopped.
-      await (this.Auditor ?? this.Audit).publishIn({ ...ctx, now: new Date(now) }, { type: 'token.create', outcome: 'failure', reason: 'listener_failed', identity: { type: owner.type, id: owner.id }, data });
+      await this.Audit.publishIn({ ...ctx, now: new Date(now) }, { type: 'token.create', outcome: 'failure', reason: 'listener_failed', identity: { type: owner.type, id: owner.id }, data });
       throw err;
     }
   }
@@ -391,7 +385,7 @@ export class DbTokenService extends TokenService {
     }
     const actor = opts?.actor ? { actor: opts.actor } : {};
     try {
-      return await this.runHooked('authn.token.revoke', { owner, id, ...actor, ctx }, () => this.revokeOwn(owner, id, ctx, opts?.actor), { mutable: [] });
+      return await this.Hooks.run('authn.token.revoke', { owner, id, ...actor, ctx }, () => this.revokeOwn(owner, id, ctx, opts?.actor), { mutable: [] });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.revoke', ctx, 'token.revoke', owner, opts?.actor, { token: id });
       throw err;
@@ -422,9 +416,9 @@ export class DbTokenService extends TokenService {
     this.checkFormat();
 
     try {
-      return await this.runHooked('authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
+      return await this.Hooks.run('authn.token.rotate', { owner, id, ...(opts ? { opts } : {}), ctx }, () => this.rotateNow(owner, id, ctx, now, graceSeconds), {
         mutable: [],
-        output: (r) => (r.ok ? { ok: true as const, token: r.token } : r),
+        output: (r: TokenRotateResult) => (r.ok ? { ok: true as const, token: r.token } : r),
       });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.rotate', ctx, 'token.rotate', owner, undefined, { token: id });
@@ -465,7 +459,7 @@ export class DbTokenService extends TokenService {
   public async update(owner: IdentityRef, id: string, change: TokenUpdate, ctx: AuthnContext): Promise<TokenUpdateResult> {
     try {
       // The narrowing check runs inside, on what the hooks left.
-      return await this.runHooked('authn.token.update', { owner, id, opts: change, ctx }, (input) => this.updateNow(owner, id, input.opts, ctx), { mutable: ['opts'] });
+      return await this.Hooks.run('authn.token.update', { owner, id, opts: change, ctx }, (input) => this.updateNow(owner, id, input.opts, ctx), { mutable: ['opts'] });
     } catch (err) {
       await this.publishRefusal(err, 'authn.token.update', ctx, 'token.update', owner, undefined, { token: id });
       throw err;
@@ -613,7 +607,7 @@ export class DbTokenService extends TokenService {
 
   /** A credential's holder revoking it is never refused: its hooks only observe. */
   public async revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean> {
-    return this.runHooked('authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
+    return this.Hooks.run('authn.token.selfRevoke', { ctx }, () => this.revokeByPlaintextNow(raw, ctx), { mutable: [], refusable: false });
   }
 
   protected async revokeByPlaintextNow(raw: string, ctx: AuthnContext): Promise<boolean> {
@@ -840,22 +834,16 @@ export class DbTokenService extends TokenService {
     }
   }
 
-  /** Hooks get copies of `input` and of the result. */
-  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A, R>): Promise<R> {
-    // Built with `new` (a test seam), nothing injects Hooks.
-    return this.Hooks ? this.Hooks.run(action, input, impl, opts) : impl(input);
-  }
-
   /** Audits a refusal by `action`'s hooks; any other error is left to the caller. */
   protected async publishRefusal(err: unknown, action: ActionName, ctx: AuthnContext, type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update', owner: IdentityRef, actor?: PrincipalRef, data: Record<string, unknown> = {}): Promise<void> {
     const reason = hookRefusalOf(err, action)?.reason;
     if (reason) {
-      await (this.Auditor ?? this.Audit).publishIn(ctx, { type, outcome: 'failure', reason, identity: { type: owner.type, id: owner.id }, ...(actor ? { actor } : {}), data });
+      await this.Audit.publishIn(ctx, { type, outcome: 'failure', reason, identity: { type: owner.type, id: owner.id }, ...(actor ? { actor } : {}), data });
     }
   }
 
   protected publish(ctx: AuthnContext, now: number, type: 'token.create' | 'token.revoke' | 'token.rotate' | 'token.update', owner: IdentityRef | null, data: Record<string, unknown>, actor?: PrincipalRef, reason?: string): Promise<void> {
-    return (this.Auditor ?? this.Audit).publishIn({ ...ctx, now: new Date(now) }, {
+    return this.Audit.publishIn({ ...ctx, now: new Date(now) }, {
       type,
       outcome: 'success',
       ...(reason ? { reason } : {}),
