@@ -6,9 +6,8 @@ import { SessionExpirationProvider } from './contracts.js';
 import type { ISession } from './contracts.js';
 
 /**
- * Absolute expiration: the session dies at a fixed instant from creation and is
- * never extended. `touch` is therefore a no-op (renew returns the current
- * Expiration unchanged).
+ * Absolute expiration: the session dies at a fixed instant from creation and is never extended; `touch` still writes
+ * its data.
  *
  * Settings: `authn.session.expiration.ttl` (minutes).
  */
@@ -22,7 +21,6 @@ export class AbsoluteExpiration extends SessionExpirationProvider {
   }
 
   public renew(session: ISession): DateTime | undefined {
-    // no slide — keep whatever absolute instant was set at creation
     return session.Expiration;
   }
 }
@@ -56,21 +54,18 @@ export class SlidingExpiration extends SessionExpirationProvider {
  * `authn.session.expiration.maxLifetime` (both minutes).
  */
 @Injectable(SessionExpirationProvider)
-export class SlidingCappedExpiration extends SessionExpirationProvider {
-  @Config('authn.session.expiration.ttl')
-  protected Ttl!: number;
-
+export class SlidingCappedExpiration extends SlidingExpiration {
   @Config('authn.session.expiration.maxLifetime')
   protected MaxLifetime!: number;
 
   // Capped too: elevate gives an old Creation a fresh initial expiration.
-  public initial(session: ISession): DateTime | undefined {
+  public override initial(session: ISession): DateTime | undefined {
     return this.renew(session);
   }
 
-  public renew(session: ISession): DateTime | undefined {
-    const slide = DateTime.now().plus({ minutes: this.Ttl });
+  public override renew(session: ISession): DateTime | undefined {
+    const slide = super.renew(session);
     const cap = session.Creation.plus({ minutes: this.MaxLifetime });
-    return slide < cap ? slide : cap;
+    return slide && slide < cap ? slide : cap;
   }
 }

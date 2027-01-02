@@ -17,11 +17,11 @@ export interface ISession {
     SessionId: string;
     /** Owner; while impersonating, the target. Indexed. */
     Subject: IdentityRef;
-    /** Set while impersonating. Indexed, so revoking the impersonator reaches the session (SR-06). */
+    /** Set while impersonating. Indexed, so revoking the impersonator reaches the session. */
     Impersonator?: IdentityRef;
     /**
      * A pending (pre-MFA) session yields no principal; SessionIssuer sets its
-     * Expiration to issue + authn.session.pendingTtlSeconds and stores never extend it (A09).
+     * Expiration to issue + authn.session.pendingTtlSeconds and stores never extend it.
      */
     State: SessionHandle["state"];
     Creation: DateTime;
@@ -67,7 +67,7 @@ export declare abstract class SessionProvider<T extends ISession = ISession> ext
     abstract delete(sessionId: string): Promise<boolean>;
     /**
      * Deletes the subject's sessions and returns how many. With includeImpersonations
-     * also the sessions whose impersonator is the subject (SR-06). `except` is a
+     * also the sessions whose impersonator is the subject. `except` is a
      * storage key.
      */
     abstract deleteBySubject(subject: IdentityRef, opts?: {
@@ -251,7 +251,7 @@ const AUTHN_SESSION_CONFIGURATION_SCHEMA = {
             type: "integer",
             minimum: 1,
             default: 300,
-            description: "Pre-MFA session (D25)."
+            description: "A session that waits for its second factor."
         },
         touchThresholdSeconds: {
             type: "integer",

@@ -14,12 +14,12 @@ export interface ISession {
   /** Owner; while impersonating, the target. Indexed. */
   Subject: IdentityRef;
 
-  /** Set while impersonating. Indexed, so revoking the impersonator reaches the session (SR-06). */
+  /** Set while impersonating. Indexed, so revoking the impersonator reaches the session. */
   Impersonator?: IdentityRef;
 
   /**
    * A pending (pre-MFA) session yields no principal; SessionIssuer sets its
-   * Expiration to issue + authn.session.pendingTtlSeconds and stores never extend it (A09).
+   * Expiration to issue + authn.session.pendingTtlSeconds and stores never extend it.
    */
   State: SessionHandle['state'];
 
@@ -83,7 +83,7 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
 
   /**
    * Deletes the subject's sessions and returns how many. With includeImpersonations
-   * also the sessions whose impersonator is the subject (SR-06). `except` is a
+   * also the sessions whose impersonator is the subject. `except` is a
    * storage key.
    */
   public abstract deleteBySubject(subject: IdentityRef, opts?: { includeImpersonations?: boolean; except?: string }): Promise<number>;

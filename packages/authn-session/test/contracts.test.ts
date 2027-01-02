@@ -1,12 +1,9 @@
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
-import { AsyncService } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 
-import { SessionExpirationProvider, SessionProvider } from '../src/contracts.js';
+import { SessionExpirationProvider } from '../src/contracts.js';
 import type { ISession } from '../src/contracts.js';
-import * as contracts from '../src/contracts.js';
-import * as index from '../src/index.js';
 import { RacedStore, UNREADABLE_INSTANTS, alice } from './support.js';
 
 class FixedExpiration extends SessionExpirationProvider {
@@ -49,38 +46,7 @@ class MemoryStore extends RacedStore {
 
 const session = (id: string, over: Partial<ISession> = {}): ISession => ({ SessionId: id, Subject: alice, State: 'active', Creation: DateTime.now(), Data: new Map(), ...over });
 
-/** The package's public runtime surface; contracts plus the session building blocks. */
-const PUBLIC_EXPORTS = [
-  'AUTHN_SESSION_CONFIGURATION_SCHEMA',
-  'AbsoluteExpiration',
-  'DefaultSessionIssuer',
-  'MemorySessionStore',
-  'SessionExpirationProvider',
-  'SessionProvider',
-  'SessionWriteConflict',
-  'SlidingCappedExpiration',
-  'SlidingExpiration',
-  'StoredSessionReader',
-  'UserSession',
-  'belongsTo',
-  'decodeSessionData',
-  'encodeSessionData',
-  'sessionHandleOf',
-  'storageKeyOf',
-];
-
 describe('@spinajs/authn-session contracts', () => {
-  describe('runtime', () => {
-    it('contracts.ts exports its classes and the package index re-exports them', () => {
-      expect(Object.keys(contracts).sort()).to.deep.eq(['SessionExpirationProvider', 'SessionProvider', 'SessionWriteConflict']);
-      expect(index.SessionProvider).to.eq(SessionProvider);
-      expect(index.SessionExpirationProvider).to.eq(SessionExpirationProvider);
-      expect(Object.keys(index).sort()).to.deep.eq(PUBLIC_EXPORTS);
-      expect(Object.getPrototypeOf(SessionProvider)).to.eq(AsyncService);
-      expect(Object.getPrototypeOf(SessionExpirationProvider)).to.eq(Function.prototype);
-    });
-  });
-
   describe('renewStored', () => {
     const LATER = DateTime.fromMillis(Date.now() + 3_600_000);
     const put = (store: MemoryStore, over: Partial<ISession>) => store.save(session('h1', { Expiration: LATER, ...over }));

@@ -1,9 +1,3 @@
-// Side-effect imports: these modules register Injectables when loaded.
-import './session.js';
-import './session-expiration.js';
-import './issuer.js';
-import './stored-session-reader.js';
-
 export * from './contracts.js';
 export * from './session.js';
 export * from './session-expiration.js';
