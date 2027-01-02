@@ -13,7 +13,7 @@ import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { configurationOf, createTestApp } from '@spinajs/testing';
-import { getOwnPath, withOwnPath } from '@spinajs/util';
+import { getOwnPath, isNonEmptyString, isPlainObject, withOwnPath } from '@spinajs/util';
 
 import { resetAuthnProbeHits } from '../../v3/probe.js';
 import { appHttp, bind, bootApp, config, startServer, stopApp } from '../app.js';
@@ -61,12 +61,16 @@ export const ROUTES: Partial<HttpRoutes> = {
 };
 
 interface CaseFakes extends AppFakes {
+  throttle: MemoryAuthnThrottle;
   attributedLogin: FakeStrategy;
   attributedRequest: FakeStrategy;
 }
 
 // The kit's attributed credentials carry the identity to authenticate (AttributedPort), as in N1's core harness.
-const attributedId = (c: Credentials): IdentityRef | undefined => (c as unknown as { id?: IdentityRef }).id;
+const attributedId = (c: Credentials): IdentityRef | undefined => {
+  const id = getOwnPath(c, 'id');
+  return isPlainObject(id) && isNonEmptyString(id.type) && isNonEmptyString(id.id) ? { type: id.type, id: id.id } : undefined;
+};
 
 const attributedStrategy = (name: string, interactive: boolean): FakeStrategy =>
   new FakeStrategy({
@@ -314,7 +318,7 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
         setStatus: (id, status) => base.setStatus(id, status),
       },
       sessions,
-      throttle: { throttle: fakes.throttle, params: (fakes.throttle as MemoryAuthnThrottle).params },
+      throttle: { throttle: fakes.throttle, params: fakes.throttle.params },
       events: fakes.events,
       spy: { verifyCalls: () => [fakes.passwordStrategy, fakes.attributedLogin, fakes.attributedRequest].reduce((n, s) => n + s.verifyCalls.length, 0) },
       mfa: { step: fakes.step, enrol: async (id) => fakes.step.enrol(id), code: async (id) => fakes.step.nextCode(id) },
@@ -325,7 +329,7 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       },
       guard: fakes.guard,
       roles: fakes.roles,
-      attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) as unknown as Credentials },
+      attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) },
       principals: { calls: () => fakes.principals.calls },
       // What C1's ban and deactivate must do (N8a-D4): set the flag, then end every session of the identity, its
       // impersonations included. Without the call the next request through SessionPrincipalResolver ends them.

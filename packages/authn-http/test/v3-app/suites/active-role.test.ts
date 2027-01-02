@@ -177,7 +177,7 @@ describe('active role', function () {
 
     it('a RoleSource answer without a boolean requirePassword counts as true (fail safe, N8a-D9)', async () => {
       const u = await seedUser();
-      await roles.grant(u.ref, [{ role: 'vague', requirePassword: undefined as unknown as boolean }]);
+      await roles.grant(u.ref, [{ role: 'vague' } as { role: string; requirePassword: boolean }]);
       const c = await loggedIn(u);
       clock.tick(STALE_MS);
       const res = await c.post('/auth/active-role', { role: 'vague' });

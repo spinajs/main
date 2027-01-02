@@ -261,11 +261,7 @@ export function credentialAdminRoutesSuite(): void {
         if (code === 'protected_role' || code === 'escalation') await h.targetGuard!.deny(code, bob.ref);
         // The kit's target guard has no not_found: an id the guard does not know stands in for it.
         const target = code === 'not_found' ? { type: 'user', id: randomUUID() } : bob.ref;
-        if (code === 'not_found') {
-          const guard = h.targetGuard! as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
-          const allowed = guard.allowed.bind(guard);
-          guard.allowed = async (actor, t) => ((t as IdentityRef).id === target.id ? { ok: false, code: 'not_found' } : allowed(actor, t));
-        }
+        if (code === 'not_found') h.answerAdmins({ ok: false, code });
         for (const route of ROUTE_NAMES) {
           const res = await a.c.send(request(route, target));
           expectRefused(res, code === 'not_found' ? 404 : 403, code);
@@ -279,8 +275,7 @@ export function credentialAdminRoutesSuite(): void {
     it('a caller without the right gets 403 forbidden, not 404, for an id the guard does not know', async () => {
       const a = await admin(false);
       const unknown = { type: 'user', id: randomUUID() };
-      const guard = h.targetGuard! as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
-      guard.allowed = async () => ({ ok: false, code: 'not_found' });
+      h.answerAdmins({ ok: false, code: 'not_found' });
       for (const route of ROUTE_NAMES) {
         const res = await a.c.send(request(route, unknown));
         expectRefused(res, 403, 'forbidden');
@@ -292,9 +287,8 @@ export function credentialAdminRoutesSuite(): void {
     it('a malformed guard answer refuses every route with 403 forbidden and changes nothing', async () => {
       const bob = await armed();
       const a = await admin();
-      const guard = h.targetGuard! as unknown as { allowed: (...args: unknown[]) => Promise<unknown> };
       for (const verdict of [undefined, null, { ok: 1 }, { ok: 'false' }, { ok: false }, { ok: false, code: 'toString' }]) {
-        guard.allowed = async () => verdict;
+        h.answerAdmins(verdict);
         for (const route of ROUTE_NAMES) {
           const res = await a.c.send(request(route, bob.ref));
           expectRefused(res, 403, 'forbidden');
