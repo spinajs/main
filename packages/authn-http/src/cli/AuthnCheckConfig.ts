@@ -3,7 +3,7 @@ import '@spinajs/authn-session/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
-import { Config, Configuration } from '@spinajs/configuration';
+import { Config } from '@spinajs/configuration';
 import { importIfInstalled } from '@spinajs/util';
 import type { AuthnConfigFinding } from '@spinajs/authn/boot';
 
