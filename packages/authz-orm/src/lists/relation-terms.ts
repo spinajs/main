@@ -1,4 +1,4 @@
-import { AuthzConfigError, principalKey } from '@spinajs/authz';
+import { AuthzConfigError } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
 import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
@@ -26,11 +26,6 @@ function principalsOf(args: unknown, op: string): PrincipalArg[] {
     throw new AuthzConfigError(`authz-orm: ${op} args must be { principals: { type, id }[] }, got ${JSON.stringify(args)}`);
   }
   return list;
-}
-
-/** A relation term reads the row and its args: who the principals are is what can change its rows besides the row. */
-function subjectTags(args: unknown, op: string): string[] {
-  return principalsOf(args, op).map((p) => `subject:${principalKey(p)}`);
 }
 
 function columnsOf(row: PlanRow, name: 'owner' | 'self'): Columns {
@@ -85,10 +80,6 @@ export class RelationOwnerTerm extends PlanTermCompiler {
   applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     row.principalIn(where, rlsColumns(row, 'owner', '@Owner()'));
   }
-
-  cacheTags(args: unknown): readonly string[] {
-    return subjectTags(args, this.op);
-  }
 }
 
 /** The row is one of the user principals (`users` model, design §5). */
@@ -103,10 +94,6 @@ export class RelationSelfTerm extends PlanTermCompiler {
 
   applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     row.principalIn(where, { column: rlsColumns(row, 'self', '@Self()').column });
-  }
-
-  cacheTags(args: unknown): readonly string[] {
-    return subjectTags(args, this.op);
   }
 }
 
@@ -134,10 +121,5 @@ export class RelationColumnTerm extends PlanTermCompiler {
   applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
     const relation = columnRelationOf(args, this.op);
     row.principalIn(where, rlsColumns(row, relation, `@Relation('${relation}')`));
-  }
-
-  cacheTags(args: unknown): readonly string[] {
-    columnRelationOf(args, this.op);
-    return subjectTags(args, this.op);
   }
 }

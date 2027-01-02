@@ -158,6 +158,7 @@ describe('relation.owner / relation.self / relation.column terms', function () {
             decorate: (c, proto) => {
               AccessResource('task')(c);
               Owner()(proto, 'assignee_id');
+              Self()(proto, 'assignee_id');
               Relation('assignee')(proto, 'assignee_id');
             },
           },
@@ -168,8 +169,9 @@ describe('relation.owner / relation.self / relation.column terms', function () {
         const column = new RelationColumnTerm();
         expect(row.relation('assignee')).to.deep.equal({ column: 'assignee_id' });
         expect(() => column.apply({ principals: [] }, where, row)).to.throw(AuthzConfigError, /relation.column args/);
-        for (const name of ['missing', 'owner', 'constructor', 'toString']) {
-          if (name !== 'owner') expect(row.relation(name)).to.equal(undefined);
+        expect(() => column.apply({ relation: '', principals: [] }, where, row)).to.throw(AuthzConfigError, /relation.column args/);
+        for (const name of ['missing', 'owner', 'self', 'constructor', 'toString']) {
+          if (name !== 'owner' && name !== 'self') expect(row.relation(name)).to.equal(undefined);
           expect(() => column.apply({ relation: name, principals: [] }, where, row), name).to.throw(AuthzConfigError, new RegExp(`no column relation '${name}'`));
         }
       });

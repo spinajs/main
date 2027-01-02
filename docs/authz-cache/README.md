@@ -67,14 +67,6 @@ The transport of the message bus decides which processes a change reaches:
 
 With one transport package there is nothing to configure. With two, name one in `messageBus.transport`: [the application does not start](../message-bus/02-transports.md#configuration) without the name, or with a name that is not registered. An application without a transport package starts, and its changes stay in the process.
 
-## Cached access lists
-
-The package registers `MessageBusCacheTags`, the `AuthzCacheTags` of `@spinajs/authz`: it renders the tags of an access plan
-as decision tags under the plan's domain, each of its ancestors and `*`, the domains whose changes reach it. Every change
-`MessageBusChangeBus` publishes that could change the plan sends one of them.
-
-It renders nothing unless the list's domain and every ancestor of it booted with `MessageBusChangeBus` (`authz.bus.service`).
-
 ## With `@spinajs/cache-orm`
 
 The messages go through the table `cache_tag_log` once `@spinajs/cache-orm` is imported and its migration has run ([the tag log](../cache-orm/03-tag-log.md#messages-of-the-message-bus)):

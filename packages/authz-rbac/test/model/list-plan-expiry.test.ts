@@ -41,29 +41,24 @@ class ExpiringMembership extends MembershipStore {
   }
 }
 
-async function plan(rows: readonly Assignment[], membership?: MembershipStore): Promise<{ readonly model: RbacModel; readonly plan: ModelListPlan }> {
+async function plan(rows: readonly Assignment[], membership?: MembershipStore): Promise<ModelListPlan> {
   const registry = new PermissionRegistryImpl();
   registry.register([{ name: 'doc:read', types: ['doc', 'project'], list: true }], 'test');
   registry.freeze();
   const model = new RbacModel({ roles: new MemoryRoleStore(ROLES), assignments: new MemoryAssignmentStore(rows), ...(membership ? { membership } : {}), log: { warn: () => undefined } });
   await model.init(fakeModelInitContext({ model: 'rbac', permissions: registry, config: {} }));
   model.grantIndex();
-  const made = await model.listPlan({ principal: userPrincipal('alice'), permission: registry.require('doc:read'), type: 'doc', env: { now: NOW } }, fakeEvaluationContext({ now: NOW, relations: [] }));
-  return { model, plan: made };
+  return model.listPlan({ principal: userPrincipal('alice'), permission: registry.require('doc:read'), type: 'doc', env: { now: NOW } }, fakeEvaluationContext({ now: NOW, relations: [] }));
 }
 
-describe('authz-rbac plans a cache may keep', () => {
-  it('says its plans may be kept', async () => {
-    expect((await plan([])).model.listPlanCacheable()).to.eq(true);
-  });
-
+describe('how long an authz-rbac list plan holds', () => {
   it('bounds a terms plan by the earliest expiry of a scoped assignment its term reads', async () => {
-    expect((await plan([row('v', 'viewer', P1, SOON), row('w', 'viewer', P2, LATER)])).plan).to.deep.include({ kind: 'terms', validUntil: SOON });
-    expect((await plan([row('v', 'viewer', P1)])).plan).to.not.have.property('validUntil');
+    expect(await plan([row('v', 'viewer', P1, SOON), row('w', 'viewer', P2, LATER)])).to.deep.include({ kind: 'terms', validUntil: SOON });
+    expect(await plan([row('v', 'viewer', P1)])).to.not.have.property('validUntil');
   });
 
   it('bounds a plan by the expiry of a scoped deny its deny term reads, and the term still keeps a deny whose expiry the database cannot read', async () => {
-    const made = (await plan([row('v', 'viewer', GLOBAL), row('b', 'blocked', P1, SOON)])).plan;
+    const made = await plan([row('v', 'viewer', GLOBAL), row('b', 'blocked', P1, SOON)]);
 
     expect(made).to.deep.include({ kind: 'all', validUntil: SOON });
     expect(made.kind === 'all' ? made.deny?.map((t) => t.args) : undefined).to.deep.equal([{ subjects: ['user:*', 'user:alice'], roles: [{ role: 'blocked' }], global: true, deny: true }]);
@@ -71,14 +66,14 @@ describe('authz-rbac plans a cache may keep', () => {
 
   it('bounds a plan by the membership of a set its deny term lists, also when that set holds no deny', async () => {
     const at: ResourceRef = { type: 'team', id: 't1' };
-    const made = (await plan([row('v', 'viewer', GLOBAL), row('b', 'blocked', P1), row('m', 'team.member', at, SOON)])).plan;
+    const made = await plan([row('v', 'viewer', GLOBAL), row('b', 'blocked', P1), row('m', 'team.member', at, SOON)]);
 
     expect(made).to.deep.include({ kind: 'all', validUntil: SOON });
   });
 
   it('bounds a plan by the expiry of the membership through which a set holds a deny', async () => {
     const team: AssignmentSubject = { set: { role: 'team.member', scope: { type: 'team', id: 't1' } } };
-    const made = (await plan([row('v', 'viewer', GLOBAL), { ...row('b', 'blocked', P1), subject: team }], new ExpiringMembership(subjectKeyOf(team), SOON))).plan;
+    const made = await plan([row('v', 'viewer', GLOBAL), { ...row('b', 'blocked', P1), subject: team }], new ExpiringMembership(subjectKeyOf(team), SOON));
 
     expect(made).to.deep.include({ kind: 'all', validUntil: SOON });
   });
