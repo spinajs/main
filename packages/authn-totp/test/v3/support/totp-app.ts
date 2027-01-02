@@ -21,16 +21,18 @@ export interface TotpAppOptions {
   readonly encryptionKey?: { readonly secret: string | null; readonly previous?: readonly string[] };
   /** More of the `authn` section. */
   readonly authn?: Record<string, unknown>;
+  /** Sections beside `authn`. */
+  readonly config?: Record<string, unknown>;
   readonly register?: (container: IContainer) => void;
 }
 
 /** A child app whose only MFA step is the real TotpMfaStep; `disposeTestApps()` ends it. */
-export function totpApp({ store, recoveryCodes = new MemoryRecoveryCodeStore(), identities, totp = {}, encryptionKey = { secret: KEY }, authn = {}, register }: TotpAppOptions = {}): Promise<TestApp> {
+export function totpApp({ store, recoveryCodes = new MemoryRecoveryCodeStore(), identities, totp = {}, encryptionKey = { secret: KEY }, authn = {}, config = {}, register }: TotpAppOptions = {}): Promise<TestApp> {
   return createTestApp({
     scope: 'child',
     bootstrap: false,
     schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_TOTP_CONFIGURATION_SCHEMA],
-    config: { authn: { ...authn, mfa: { totp, encryptionKey } } },
+    config: { ...config, authn: { ...authn, mfa: { totp, encryptionKey } } },
     register: (container) => {
       container.register(TotpMfaStep).as(MfaStep);
       if (store) container.register(() => store).as(MfaSecretStore);
