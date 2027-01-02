@@ -15,7 +15,7 @@ const PARAMS = ['created', 'expires', 'nonce', 'keyid', 'alg'];
 const MAX_NONCE = 256;
 const EMPTY = Buffer.alloc(0);
 
-/** A signature whose form, coverage, digest and times hold; only the key is still to be checked. */
+/** A signature whose form, coverage, digest and times hold. The key, the signature itself and the nonce are checked after this. */
 export interface CheckedSignature {
   readonly input: SignatureInput;
   readonly signature: Buffer;
