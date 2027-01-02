@@ -29,6 +29,7 @@ import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegis
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
+import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -130,7 +131,8 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
 
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
-    Object.assign(bindContainer(controller, container), { Hooks: hooks, Sessions: sessions });
+    const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Sessions: sessions, Answers: answers });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };

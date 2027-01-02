@@ -2,7 +2,7 @@ import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, MountWhen, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
-import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, SessionIssuer, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
@@ -17,10 +17,11 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { failedLogin, throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
+import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
 import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
-import { completeLogin, contextOf, secondSteps } from '../routes.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
@@ -55,8 +56,8 @@ export class AuthnPasskeyController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
@@ -123,7 +124,7 @@ export class AuthnPasskeyController extends BaseController {
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnPasskeyLoginBody, @ClientContext() client: AuthnClientContext) {
-    return completeLogin(this.Container, this.Sessions, this._cfg, client, { kind: 'webauthn', challengeId: body.challengeId, response: body.response });
+    return this.Answers.completeLogin(client, { kind: 'webauthn', challengeId: body.challengeId, response: body.response });
   }
 
   /**

@@ -1,5 +1,4 @@
 import { Config } from '@spinajs/configuration';
-import '@spinajs/authn/register-schema';
 import '../../register-schema.js';
 import { Autoinject, Container, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
@@ -19,9 +18,10 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { runLogoutExtensions } from '../logout-extension.js';
-import { answerFor, auditEnded, completeLogin, contextOf, isNavigation, pendingAnswer, pendingSteps } from '../routes.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
 import '../../webhook/sink.js';
@@ -29,6 +29,9 @@ import '../../webhook/sink.js';
 // Sec-Fetch-Mode values are a few characters; an Accept header is bounded by the header size limit alone.
 const FETCH_MODE_HEADER = { type: 'string', maxLength: 64 } as const;
 const ACCEPT_HEADER = { type: 'string', maxLength: 16384 } as const;
+
+/** A browser navigation (Sec-Fetch-Mode: navigate, or Accept lists text/html) as opposed to a script's request. */
+const isNavigation = (fetchMode: string | undefined, accept: string | undefined): boolean => fetchMode === 'navigate' || /\btext\/html\b/i.test(accept ?? '');
 
 /**
  * Login, logout and whoami of the 3.0 layer (design §22.4, §22.11). Every failed login answers the same 401 body
@@ -43,6 +46,9 @@ export class AuthnLoginController extends BaseController {
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
+
   @Logger('authn-http')
   protected Log!: Log;
 
@@ -51,9 +57,6 @@ export class AuthnLoginController extends BaseController {
 
   @LazyInject(AuthnAudit)
   protected Audit!: Promise<AuthnAudit>;
-
-  @Config('authn.mfa.policy.service')
-  protected MfaPolicyService: string;
 
   @Config('authn.http.logout.clearSiteData')
   protected ClearSiteData: readonly string[];
@@ -74,7 +77,7 @@ export class AuthnLoginController extends BaseController {
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnLoginBody, @ClientContext() client: AuthnClientContext) {
-    return completeLogin(this.Container, this.Sessions, this._cfg, client, { kind: 'password', login: body.login, password: body.password });
+    return this.Answers.completeLogin(client, { kind: 'password', login: body.login, password: body.password });
   }
 
   /**
@@ -109,7 +112,7 @@ export class AuthnLoginController extends BaseController {
         { session: { ...session }, ctx },
         async () => {
           await this.Sessions.revoke(session.handle);
-          await auditEnded(this.Container, ctx, session, 'logout', 'logout');
+          await this.Answers.auditEnded(ctx, session, 'logout', 'logout');
         },
         { mutable: [] },
       );
@@ -141,11 +144,10 @@ export class AuthnLoginController extends BaseController {
   @Public('answers 401 itself when there is no principal and no pending session')
   public async whoami(@ClientContext() client: AuthnClientContext) {
     const principal = client.principal;
-    if (principal?.authenticated === true) return new Ok(await answerFor(this.Container, 'whoami', principal), { Headers: [NO_STORE] });
+    if (principal?.authenticated === true) return new Ok(await this.Answers.answerFor('whoami', principal), { Headers: [NO_STORE] });
     const session = client.session;
     if (session?.handle.state === 'pending') {
-      const steps = await pendingSteps(this.Container, session, this.MfaPolicyService);
-      return new Ok(await pendingAnswer(this.Container, this.MfaPolicyService, session.identity, steps), { Headers: [NO_STORE] });
+      return new Ok(await this.Answers.pendingAnswer(session.identity, await this.Answers.pendingSteps(session)), { Headers: [NO_STORE] });
     }
     throw unauthenticated('this route needs an authenticated caller');
   }

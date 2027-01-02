@@ -11,13 +11,14 @@ import { OnInvalidInput, byField, unknownField } from '../../validation/answers.
 import { uniformFailure } from '../../validation/login.js';
 import { stampClient } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, MfaSatisfied } from '../index.js';
 import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { isSessionPrincipal } from '../../policies/v3/principal.js';
 import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
-import { answerFor, contextOf } from '../routes.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
@@ -38,6 +39,9 @@ export class AuthnImpersonationController extends BaseController {
 
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
+
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   /**
    * Impersonation state
@@ -95,7 +99,7 @@ export class AuthnImpersonationController extends BaseController {
     await stampClient(this.Sessions, started.session, client);
     const principal = await (await this.Container.resolve(SessionPrincipals)).principalOf(started.session, ctx);
     if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
-    return new Ok(await answerFor(this.Container, 'impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
   }
 
   /**
@@ -124,6 +128,6 @@ export class AuthnImpersonationController extends BaseController {
       return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
     }
     await stampClient(sessions, back, client);
-    return new Ok(await answerFor(this.Container, 'impersonation', own), { Coockies: [authnSessionCookie(this._cfg, back)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('impersonation', own), { Coockies: [authnSessionCookie(this._cfg, back)], Headers: [NO_STORE] });
   }
 }

@@ -13,13 +13,14 @@ import { OnInvalidInput, byField, unknownField } from '../../validation/answers.
 import { uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
+import { contextOf } from '../context.js';
+import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
-import { answerFor, contextOf } from '../routes.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
@@ -42,6 +43,9 @@ export class AuthnActiveRoleController extends BaseController {
 
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
+
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   @Autoinject(PrincipalFactory, { optional: true })
   protected Principals: PrincipalFactory | undefined;
@@ -118,7 +122,7 @@ export class AuthnActiveRoleController extends BaseController {
       await (await this.Audit).publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
       return hookRefusedAnswer(refusal.code);
     }
-    return new Ok(await answerFor(this.Container, 'role-switch', principal, { ActiveRole: role }), { Coockies: [authnSessionCookie(this._cfg, rotated!)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('role-switch', principal, { ActiveRole: role }), { Coockies: [authnSessionCookie(this._cfg, rotated!)], Headers: [NO_STORE] });
   }
 
   /** The roles of the session's identity without the current narrowing, so a narrowed session can switch back. */
