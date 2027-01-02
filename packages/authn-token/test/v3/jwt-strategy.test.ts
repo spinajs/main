@@ -1,8 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 import { generateKeyPairSync } from 'node:crypto';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { DI } from '@spinajs/di';
 import { InvalidConfiguration } from '@spinajs/configuration';
@@ -29,52 +27,6 @@ const claims = (over: Record<string, unknown> = {}): Record<string, unknown> => 
 const sign = (key: KitKeyPair, over: Record<string, unknown> = {}, header: Record<string, unknown> = {}): string => signCompactJws({ alg: key.alg, kid: key.kid, typ: 'JWT', ...header }, claims(over), key);
 const jwkOf = (key: KitKeyPair): Record<string, unknown> => ({ ...key.publicJwk, kid: key.kid, alg: key.alg, use: 'sig' });
 
-/** A loopback http server that answers every GET with `status` and counts the GETs. */
-async function startFailingServer(status: number): Promise<{ url: string; hits(): number; close(): Promise<void> }> {
-  let hits = 0;
-  const server = createServer((_req, res) => {
-    hits += 1;
-    res.writeHead(status).end('nope');
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}/jwks.json`,
-    hits: () => hits,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
-  };
-}
-
-/** A loopback http server whose answer the test sets with `answer`; counts the GETs. */
-async function startScriptedServer(): Promise<{ url: string; hits(): number; answer(status: number, body: unknown): void; close(): Promise<void> }> {
-  let hits = 0;
-  let status = 200;
-  let body = '{"keys":[]}';
-  const server = createServer((_req, res) => {
-    hits += 1;
-    res.writeHead(status, { 'content-type': 'application/json' }).end(body);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}/jwks.json`,
-    hits: () => hits,
-    answer(nextStatus, nextBody) {
-      status = nextStatus;
-      body = typeof nextBody === 'string' ? nextBody : JSON.stringify(nextBody);
-    },
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      }),
-  };
-}
-
 describe('JwtBearerStrategy', function () {
   this.timeout(15000);
 
@@ -84,6 +36,8 @@ describe('JwtBearerStrategy', function () {
 
   const remote = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ issuer: ISSUER, audience: AUDIENCE, jwksUri: jwks.url, algorithms: ['EdDSA', 'ES256'], ...over });
 
+  /** An issuer whose keys the server does not have: it answers 404. */
+  const failing = () => remote({ jwksUri: new URL('/gone', jwks.url).href });
   const app = useTokenApp();
 
   /** A strategy over these issuers, which pass the schema as they do at boot. */
@@ -94,8 +48,8 @@ describe('JwtBearerStrategy', function () {
     return s;
   }
 
-  async function bootError(issuers: unknown): Promise<unknown> {
-    return make(issuers as unknown[]).then(
+  async function bootError(issuers: unknown[]): Promise<unknown> {
+    return make(issuers).then(
       () => null,
       (e: unknown) => e,
     );
@@ -160,95 +114,34 @@ describe('JwtBearerStrategy', function () {
       for (const [label, issuer] of allowed) {
         expect(await bootError([issuer]), label).to.equal(null);
       }
+      expect(await bootError([remote(), remote({ issuer: 'https://other.unit.test' })]), 'two issuers that both derive their provider').to.equal(null);
     });
 
     describe('fails boot on', () => {
-      const ecPrivate = () => {
-        const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
-        return { ...jwk, kid: 'p' };
-      };
-      const rsaPrivate = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ format: 'jwk' });
-      // Refused by AUTHN_JWT_CONFIGURATION_SCHEMA. A scalar of another type (a numeric issuer, a string skew) is coerced
-      // by the app validator and then judged as the coerced value, so it is not listed.
-      const schemaRows: Array<[string, () => unknown]> = [
-        ['issuers that are not an array', () => ({ issuer: ISSUER })],
-        ['an issuer that is not an object', () => ['https://idp.unit.test']],
-        ['a null issuer', () => [null]],
-        ['a missing issuer', () => [without(remote(), 'issuer')]],
-        ['an empty issuer', () => [remote({ issuer: '' })]],
-        ['a duplicate issuer', () => [remote(), remote({ provider: 'jwt:other' })]],
-        ['a linking that is not an object', () => [remote({ linking: true })]],
-        ['a linking.jit that is not a boolean', () => [remote({ linking: { jit: 'yes' } })]],
-        ['a linking.byVerifiedEmail (a bearer JWT never links by email)', () => [remote({ linking: { byVerifiedEmail: true } })]],
-        ['a missing audience', () => [without(remote(), 'audience')]],
-        ['an empty audience', () => [remote({ audience: '' })]],
-        ['an audience array', () => [remote({ audience: [AUDIENCE] })]],
-        ['both jwksUri and keys', () => [remote({ keys: [jwkOf(kp1)] })]],
-        ['neither jwksUri nor keys', () => [without(remote(), 'jwksUri')]],
-        ['a jwksUri that is not a URL', () => [remote({ jwksUri: 'not a url' })]],
-        ['a non-string jwksUri', () => [remote({ jwksUri: 42 })]],
-        ['empty keys', () => [without(remote({ keys: [] }), 'jwksUri')]],
-        ['keys that are not an array', () => [without(remote({ keys: jwkOf(kp1) }), 'jwksUri')]],
-        ['a key that is not an object', () => [without(remote({ keys: ['key'] }), 'jwksUri')]],
-        ['an oct key', () => [without(remote({ keys: [{ kty: 'oct', k: encodeB64url('shared-secret-shared-secret-1234') }] }), 'jwksUri')]],
-        ['an EC private key', () => [without(remote({ keys: [ecPrivate()] }), 'jwksUri')]],
-        ['an RSA private key', () => [without(remote({ keys: [rsaPrivate()], algorithms: ['RS256'] }), 'jwksUri')]],
-        ['an unknown key type', () => [without(remote({ keys: [{ kty: 'XYZ' }] }), 'jwksUri')]],
-        ['missing algorithms', () => [without(remote(), 'algorithms')]],
-        ['empty algorithms', () => [remote({ algorithms: [] })]],
-        ['algorithms that are not an array', () => [remote({ algorithms: 'EdDSA' })]],
-        ['the none algorithm', () => [remote({ algorithms: ['EdDSA', 'none'] })]],
-        ['an HMAC algorithm', () => [remote({ algorithms: ['EdDSA', 'HS256'] })]],
-        ['an unknown algorithm', () => [remote({ algorithms: ['EdDSA', 'Ed448'] })]],
-        ['a non-string algorithm', () => [remote({ algorithms: [1] })]],
-        ['a negative skew', () => [remote({ clockSkewSeconds: -1 })]],
-        ['a skew of 61', () => [remote({ clockSkewSeconds: 61 })]],
-        ['a fractional skew', () => [remote({ clockSkewSeconds: 1.5 })]],
-        ['an empty subject claim', () => [remote({ subjectClaim: '' })]],
-        ['an empty provider', () => [remote({ provider: '' })]],
-        ['a provider above 128 characters', () => [remote({ provider: `jwt:${'p'.repeat(125)}` })]],
-        ['an unknown member', () => [remote({ clockSkew: 10 })]],
-        ['a key whose alg is not in algorithms', () => [without(remote({ keys: [jwkOf(kp2)], algorithms: ['EdDSA'] }), 'jwksUri')]],
-        ['an encryption key', () => [without(remote({ keys: [{ ...jwkOf(kp1), use: 'enc' }] }), 'jwksUri')]],
-        ['key_ops without verify', () => [without(remote({ keys: [{ ...jwkOf(kp1), key_ops: ['encrypt'] }] }), 'jwksUri')]],
-        ['key_ops with sign and verify', () => [without(remote({ keys: [{ ...jwkOf(kp1), key_ops: ['sign', 'verify'] }] }), 'jwksUri')]],
-        ['key_ops with verify and encrypt', () => [without(remote({ keys: [{ ...jwkOf(kp1), key_ops: ['verify', 'encrypt'] }] }), 'jwksUri')]],
-        ['key_ops with a duplicate', () => [without(remote({ keys: [{ ...jwkOf(kp1), key_ops: ['verify', 'verify'] }] }), 'jwksUri')]],
-        ['a non-boolean ext', () => [without(remote({ keys: [{ ...jwkOf(kp1), ext: 'yes' }] }), 'jwksUri')]],
-        ['key_ops that are not an array', () => [without(remote({ keys: [{ ...jwkOf(kp1), key_ops: 'verify' }] }), 'jwksUri')]],
+      // What the schema cannot judge: a derived provider, a URL scheme, a key that needs crypto. The rest: config-schema.test.ts.
+      const rows: Array<[string, () => unknown[], RegExp]> = [
+        ['a jwksUri over ftp', () => [remote({ jwksUri: 'ftp://idp.example.com/jwks.json' })], /must use https/],
+        ['a jwksUri over http to a public host', () => [remote({ jwksUri: 'http://idp.example.com/jwks.json' })], /must use https/],
+        ['a jwksUri over http to a private address', () => [remote({ jwksUri: 'http://10.0.0.1/jwks.json' })], /must use https/],
+        ['a jwksUri over http to a host named like loopback', () => [remote({ jwksUri: 'http://127.0.0.1.example.com/jwks.json' })], /must use https/],
+        ['a malformed public key', () => [without(remote({ keys: [{ kty: 'EC', crv: 'P-256', x: 'AAAA', y: 'BBBB' }] }), 'jwksUri')], /is not a valid public JWK/],
+        ['a default provider above 128 characters', () => [remote({ issuer: `https://${'i'.repeat(120)}.test` })], /provider must be at most 128 characters/],
+        ["a provider that is another issuer's derived one", () => [remote({ provider: 'jwt:https://other.unit.test' }), remote({ issuer: 'https://other.unit.test' })], /is used by another issuer/],
+        ['two issuers with one provider', () => [remote({ provider: 'jwt:shared' }), remote({ issuer: 'https://other.unit.test', provider: 'jwt:shared' })], /provider jwt:shared is used by another issuer/],
+        ['a key whose alg does not fit its type', () => [without(remote({ keys: [{ ...jwkOf(kp1), alg: 'ES256' }] }), 'jwksUri')], /fits none of the issuer's algorithms/],
+        ['an X25519 key', () => [without(remote({ keys: [generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' })] }), 'jwksUri')], /fits none of the issuer's algorithms/],
+        ['an Ed448 key, which jose never selects for EdDSA', () => [without(remote({ keys: [generateKeyPairSync('ed448').publicKey.export({ format: 'jwk' })] }), 'jwksUri')], /fits none of the issuer's algorithms/],
+        ['an RSA key under 2048 bits', () => [without(remote({ keys: [generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' })], algorithms: ['RS256'] }), 'jwksUri')], /under 2048 bits/],
+        ['an EC key on a curve no algorithm allows', () => [without(remote({ keys: [generateKeyPairSync('ec', { namedCurve: 'P-384' }).publicKey.export({ format: 'jwk' })] }), 'jwksUri')], /fits none of the issuer's algorithms/],
+        ['an RSA key without an RSA algorithm', () => [without(remote({ keys: [generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' })] }), 'jwksUri')], /fits none of the issuer's algorithms/],
       ];
 
-      // Refused by the strategy: a derived provider, a URL scheme, a key that needs crypto to judge.
-      const codeRows: Array<[string, () => unknown]> = [
-        ['a jwksUri over ftp', () => [remote({ jwksUri: 'ftp://idp.example.com/jwks.json' })]],
-        ['a jwksUri over http to a public host', () => [remote({ jwksUri: 'http://idp.example.com/jwks.json' })]],
-        ['a jwksUri over http to a private address', () => [remote({ jwksUri: 'http://10.0.0.1/jwks.json' })]],
-        ['a jwksUri over http to a host named like loopback', () => [remote({ jwksUri: 'http://127.0.0.1.example.com/jwks.json' })]],
-        ['a malformed public key', () => [without(remote({ keys: [{ kty: 'EC', crv: 'P-256', x: 'AAAA', y: 'BBBB' }] }), 'jwksUri')]],
-        ['a default provider above 128 characters', () => [remote({ issuer: `https://${'i'.repeat(120)}.test` })]],
-        ['two issuers with one provider', () => [remote({ provider: 'jwt:shared' }), remote({ issuer: 'https://other.unit.test', provider: 'jwt:shared' })]],
-        ['a key whose alg does not fit its type', () => [without(remote({ keys: [{ ...jwkOf(kp1), alg: 'ES256' }] }), 'jwksUri')]],
-        ['an X25519 key', () => [without(remote({ keys: [generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' })] }), 'jwksUri')]],
-        ['an Ed448 key, which jose never selects for EdDSA', () => [without(remote({ keys: [generateKeyPairSync('ed448').publicKey.export({ format: 'jwk' })] }), 'jwksUri')]],
-        ['an RSA key under 2048 bits', () => [without(remote({ keys: [generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' })], algorithms: ['RS256'] }), 'jwksUri')]],
-        ['an EC key on a curve no algorithm allows', () => [without(remote({ keys: [generateKeyPairSync('ec', { namedCurve: 'P-384' }).publicKey.export({ format: 'jwk' })] }), 'jwksUri')]],
-        ['an RSA key without an RSA algorithm', () => [without(remote({ keys: [generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'jwk' })] }), 'jwksUri')]],
-      ];
-
-      for (const [label, issuers] of schemaRows) {
-        it(`${label} (schema)`, async () => {
-          const err = await bootError(issuers());
-          expect(err, label).to.be.instanceOf(InvalidConfiguration);
-          expect((err as InvalidConfiguration).violations.map((v) => v.path), label).to.satisfy((paths: string[]) => paths.some((path) => path.startsWith('authn.jwt.issuers')));
-        });
-      }
-
-      for (const [label, issuers] of codeRows) {
+      for (const [label, issuers, message] of rows) {
         it(label, async () => {
           const err = await bootError(issuers());
           expect(err, label).to.be.instanceOf(Error);
           expect(err, label).to.not.be.instanceOf(InvalidConfiguration);
-          expect((err as Error).message, label).to.match(/authn\.jwt\.issuers/);
+          expect((err as Error).message, label).to.match(/authn\.jwt\.issuers/).and.to.match(message);
         });
       }
     });
@@ -576,7 +469,7 @@ describe('JwtBearerStrategy', function () {
 
     describe('JWKS failures', () => {
       it('a JWKS server that is down: invalid_credentials, no throw, a warning without the token', async () => {
-        const down = await startFailingServer(200);
+        const down = await startJwksServer([]);
         await down.close();
         const s = await make([remote({ jwksUri: down.url })]);
 
@@ -590,11 +483,11 @@ describe('JwtBearerStrategy', function () {
       });
 
       it('fetches a failing JWKS at most once a minute', async () => {
-        const failing = await startFailingServer(500);
+        const before = jwks.hits();
         const clock = new FakeClock();
         clock.install();
         try {
-          const s = await make([remote({ jwksUri: failing.url })]);
+          const s = await make([failing()]);
           const at = () => ctx(clock.now());
           const iatNow = () => Math.floor(clock.now().getTime() / 1000);
           const token = () => sign(kp1, { iat: iatNow(), exp: iatNow() + 300 });
@@ -604,15 +497,14 @@ describe('JwtBearerStrategy', function () {
             clock.tick(seconds * 1000);
             expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
           }
-          expect(failing.hits(), 'fetches in 59 s').to.equal(1);
+          expect(jwks.hits() - before, 'fetches in 59 s').to.equal(1);
           expect(logged(LogLevel.Warn)).to.have.length(1);
 
           clock.tick(2000);
           expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-          expect(failing.hits(), 'fetches in 61 s').to.equal(2);
+          expect(jwks.hits() - before, 'fetches in 61 s').to.equal(2);
         } finally {
           clock.uninstall();
-          await failing.close();
         }
       });
 
@@ -640,19 +532,15 @@ describe('JwtBearerStrategy', function () {
       });
 
       it('logs one warning per failed fetch, however many requests wait on it', async () => {
-        const failing = await startFailingServer(500);
-        try {
-          const s = await make([remote({ jwksUri: failing.url })]);
+        const before = jwks.hits();
+        const s = await make([failing()]);
 
-          const outcomes = await Promise.all(Array.from({ length: 5 }, () => s.verify(bearer(sign(kp1)), ctx())));
-          for (const outcome of outcomes) {
-            expect(outcome).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-          }
-          expect(failing.hits()).to.equal(1);
-          expect(logged(LogLevel.Warn)).to.have.length(1);
-        } finally {
-          await failing.close();
+        const outcomes = await Promise.all(Array.from({ length: 5 }, () => s.verify(bearer(sign(kp1)), ctx())));
+        for (const outcome of outcomes) {
+          expect(outcome).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
         }
+        expect(jwks.hits() - before).to.equal(1);
+        expect(logged(LogLevel.Warn)).to.have.length(1);
       });
 
       it('does not import the cached keys again on every request while a refresh is failing', async () => {
@@ -696,9 +584,8 @@ describe('JwtBearerStrategy', function () {
       it('refuses a known key once the cached set is older than ten minutes, even inside a failure window', async () => {
         const clock = new FakeClock();
         clock.install();
-        const server = await startScriptedServer();
+        const server = await startJwksServer([kp1]);
         try {
-          server.answer(200, { keys: [jwkOf(kp1)] });
           const s = await make([remote({ jwksUri: server.url })]);
           const at = () => ctx(clock.now());
           const iatNow = () => Math.floor(clock.now().getTime() / 1000);
@@ -707,37 +594,36 @@ describe('JwtBearerStrategy', function () {
 
           expect((await s.verify(bearer(token(kp1)), at())).ok).to.equal(true);
           clock.tick(595_000);
-          server.answer(500, 'down');
+          await server.close();
           expect(await s.verify(bearer(token(kp2)), at())).to.deep.equal(refusedNow);
-          expect(server.hits(), 'the failed refresh').to.equal(2);
+          expect(logged(LogLevel.Warn), 'the failed refresh').to.have.length(1);
 
           clock.tick(1_000);
           expect((await s.verify(bearer(token(kp1)), at())).ok, 'cached set 596 s old').to.equal(true);
           clock.tick(5_000);
           expect(await s.verify(bearer(token(kp1)), at()), 'cached set 601 s old').to.deep.equal(refusedNow);
-          expect(server.hits(), 'no fetch inside the window').to.equal(2);
+          expect(logged(LogLevel.Warn), 'no fetch inside the window').to.have.length(1);
 
           clock.tick(55_000);
           expect(await s.verify(bearer(token(kp1)), at())).to.deep.equal(refusedNow);
-          expect(server.hits(), 'one fetch after the window').to.equal(3);
+          expect(logged(LogLevel.Warn), 'one fetch after the window').to.have.length(2);
         } finally {
           clock.uninstall();
-          await server.close();
+          await server.close().catch(() => undefined);
         }
       });
 
-      const unusableMembers: Array<[string, () => Record<string, unknown>]> = [
-        ['private key material', () => ({ ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }), kid: 'bad', alg: 'ES256', use: 'sig' })],
-        ['a malformed key', () => ({ kty: 'EC', crv: 'P-256', x: 'AAAA', y: 'BBBB', kid: 'bad', alg: 'ES256', use: 'sig' })],
+      const unusableMembers: Array<[string, () => KitKeyPair['publicJwk']]> = [
+        ['private key material', () => Object.assign({}, kp2.publicJwk, kp2.privateKey.export({ format: 'jwk' }))],
+        ['a malformed key', () => ({ kty: 'EC', crv: 'P-256', x: 'AAAA', y: 'BBBB' })],
       ];
       for (const [label, member] of unusableMembers) {
         it(`a token choosing a JWKS member with ${label} by kid does not hold back a rotated key or log a fetch failure`, async () => {
           const clock = new FakeClock();
           clock.install();
-          const server = await startScriptedServer();
+          const bad: KitKeyPair = { ...kp2, kid: 'bad', publicJwk: member() };
+          const server = await startJwksServer([kp1, bad]);
           try {
-            const bad = member();
-            server.answer(200, { keys: [jwkOf(kp1), bad] });
             const s = await make([remote({ jwksUri: server.url })]);
             const at = () => ctx(clock.now());
             const iatNow = () => Math.floor(clock.now().getTime() / 1000);
@@ -747,7 +633,7 @@ describe('JwtBearerStrategy', function () {
             clock.tick(61_000);
             expect(await s.verify(bearer(token(kp2, { kid: 'bad' })), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
 
-            server.answer(200, { keys: [jwkOf(kp1), bad, jwkOf(kp2)] });
+            server.setKeys([kp1, bad, kp2]);
             clock.tick(1_000);
             expect((await s.verify(bearer(token(kp2)), at())).ok, 'the rotated key').to.equal(true);
             expect(server.hits()).to.equal(2);

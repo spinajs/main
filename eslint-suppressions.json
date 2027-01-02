@@ -613,11 +613,6 @@
       "count": 8
     }
   },
-  "packages/authn-token/test/v3/config-schema.test.ts": {
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
   "packages/authn-token/test/v3/jwt-strategy.test.ts": {
     "@typescript-eslint/unbound-method": {
       "count": 1

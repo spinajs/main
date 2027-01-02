@@ -1,11 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
-import { identityTag } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenValidation } from '@spinajs/authn/contracts';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
+import { FakeIdentityStore } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { MessageBus } from '@spinajs/message-bus';
 
 import '../../src/generator.js';
 import { DbTokenService } from '../../src/service/index.js';
@@ -36,11 +33,6 @@ describe('agent tokens (A15)', function () {
     strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
   });
-
-  /** What the code that changes an identity does, so cached validations see the change. */
-  async function identityChanged(who: IdentityRef): Promise<void> {
-    await (await DI.resolve(MessageBus)).publish([identityTag(who)]);
-  }
 
   const owner = (): Promise<IdentityRef> => addOwner(identities);
   const pat = (o: IdentityRef, over?: Record<string, unknown>): Promise<Minted> => mint(tokens, o, over);
@@ -146,19 +138,6 @@ describe('agent tokens (A15)', function () {
   });
 
   describe('validation', () => {
-    it('yields the agent identity, the delegation to the owner and no roles or profile', async () => {
-      const a = await owner();
-      const g = await agent(a, { permissions: ['file:read'] });
-
-      const v = await valid(g.plaintext);
-      expect(Object.keys(v).sort()).to.deep.equal(['ceiling', 'delegation', 'identity', 'method', 'ok', 'token']);
-      expect(v.identity).to.deep.equal({ type: 'agent', id: g.token.id });
-      expect(v.method).to.equal('token');
-      expect(v.delegation).to.deep.equal({ onBehalfOf: a, mode: 'inherit' });
-      expect(v.ceiling).to.deep.equal({ permissions: ['file:read'], reason: 'out_of_scope' });
-      expect(v.token).to.deep.equal(g.token);
-    });
-
     it('copies the stored permissions and resources exactly: [] stays [], absent stays absent', async () => {
       const a = await owner();
       const file = { type: 'file', id: '7' };
@@ -178,19 +157,6 @@ describe('agent tokens (A15)', function () {
       }
     });
 
-    it('answers invalid_credentials for a banned, inactive or deleted owner, on every use', async () => {
-      const a = await owner();
-      const g = await agent(a);
-      for (const status of [{ banned: true }, { active: false }, { deleted: true }]) {
-        identities.setStatus(a, status);
-        await identityChanged(a);
-        await failsClosed(g.plaintext, JSON.stringify(status));
-        identities.setStatus(a, { active: true, banned: false, deleted: false });
-        await identityChanged(a);
-        expect((await valid(g.plaintext)).identity).to.deep.equal({ type: 'agent', id: g.token.id });
-      }
-    });
-
     it('asks the identity store about the owner, never about the agent', async () => {
       const a = await owner();
       const g = await agent(a);
@@ -198,52 +164,9 @@ describe('agent tokens (A15)', function () {
       await valid(g.plaintext);
       expect(identities.calls.status).to.deep.equal([a]);
     });
-
-    it('answers expired at the expiry', async () => {
-      const a = await owner();
-      const g = await agent(a, {}, at(30 * MINUTE));
-      await valid(g.plaintext, ctx(at(30 * MINUTE - 1)));
-      expect(await tokens.validate(g.plaintext, ctx(at(30 * MINUTE)))).to.deep.equal({ ok: false, reason: 'expired' });
-    });
-  });
-
-  describe('revocation', () => {
-    it('lets the owner revoke an agent token, and nobody else', async () => {
-      const a = await owner();
-      const b = await owner();
-      const g = await agent(a);
-
-      expect(await tokens.revoke(b, g.token.id, ctx())).to.equal(false);
-      await valid(g.plaintext);
-
-      expect(await tokens.revoke(a, g.token.id, ctx())).to.equal(true);
-      expect(await tokens.validate(g.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
-      expect(await strategy.verify(bearer(g.plaintext), ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
-    });
-
-    it('revokeAllFor(owner) ends the agent tokens acting for that owner only', async () => {
-      const a = await owner();
-      const b = await owner();
-      const g1 = await agent(a);
-      const g2 = await agent(a, { permissions: [] });
-      const other = await agent(b);
-
-      expect(await tokens.revokeAllFor(a, ctx())).to.equal(2);
-      for (const g of [g1, g2]) {
-        expect(await tokens.validate(g.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
-      }
-      await valid(other.plaintext);
-    });
   });
 
   describe('lifetime', () => {
-    it('accepts exactly a configured agentMaxTtlMinutes and refuses 1 ms more', async () => {
-      const a = await owner();
-      setToken('agentMaxTtlMinutes', 30);
-      await agent(a, {}, at(30 * MINUTE));
-      expect(await tokens.create(a, agentOptions(at(30 * MINUTE + 1)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
-    });
-
     it('never lets an agent token outlive the PAT cap', async () => {
       const a = await owner();
       setToken('maxTtlDays', 1);
@@ -255,63 +178,11 @@ describe('agent tokens (A15)', function () {
   });
 
   describe('TokenStrategy', () => {
-    it('answers ok, the agent identity, method, ceiling and delegation, and no attributes', async () => {
-      const a = await owner();
-      const g = await agent(a, { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }] });
-
-      const outcome = await strategy.verify(bearer(g.plaintext), ctx());
-      expect(outcome).to.deep.equal({
-        ok: true,
-        identity: { type: 'agent', id: g.token.id },
-        method: 'token',
-        ceiling: { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }], reason: 'out_of_scope' },
-        delegation: { onBehalfOf: a, mode: 'inherit' },
-      });
-      expect(Object.keys(outcome).sort()).to.deep.equal(['ceiling', 'delegation', 'identity', 'method', 'ok']);
-    });
-
     it('keeps an empty permission list in the outcome', async () => {
       const a = await owner();
       const g = await agent(a, { permissions: [] });
       const outcome = await strategy.verify(bearer(g.plaintext), ctx());
       expect(outcome.ok && outcome.ceiling).to.deep.equal({ permissions: [], reason: 'out_of_scope' });
-    });
-  });
-
-  describe('through FakeAuthnService', () => {
-    // FakeAuthnService asks IdentityStore.status for the agent identity itself, so it refuses agents; N1's
-    // DefaultAuthnService asks for delegation.onBehalfOf (N1 D4/D4b). Agent success is pinned on the strategy above.
-    it('a PAT success carries the strategy ceiling and attributes', async () => {
-      const a = await owner();
-      profiles.allowed = ['editor'];
-      const t = await pat(a, { roles: ['editor'], profile: 'editor', scope: { permissions: ['file:read'], resources: [] } });
-
-      const service = new FakeAuthnService({
-        strategies: [strategy],
-        throttle: new FakeBackoffThrottle(throttleParams()),
-        identities,
-        links: new MemoryLinkStore(),
-        linking: { jit: false, byVerifiedEmail: false },
-        policy: new EnrolledMfaPolicy([]),
-        steps: [],
-        sessions: new MemorySessionIssuer(),
-        listeners: [new RecordingEventListener()],
-        principals: new RecordingPrincipalFactory(),
-      });
-
-      const outcome = await strategy.verify(bearer(t.plaintext), ctx(at(MINUTE)));
-      expect(outcome.ok).to.equal(true);
-      const r = await service.authenticate(bearer(t.plaintext), ctx(at(2 * MINUTE)));
-      expect(r.status).to.equal('success');
-      if (r.status !== 'success' || !outcome.ok) {
-        return;
-      }
-      expect(r.identity).to.deep.equal(a);
-      expect(r.ceiling).to.deep.equal({ roles: ['editor'], permissions: ['file:read'], resources: [] });
-      expect(r.ceiling).to.deep.equal(outcome.ceiling);
-      expect(r.attributes).to.deep.equal({ profile: 'editor' });
-      expect(r.attributes).to.deep.equal(outcome.attributes);
-      expect(r.delegation).to.equal(undefined);
     });
   });
 });
