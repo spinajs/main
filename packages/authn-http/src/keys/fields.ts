@@ -1,10 +1,8 @@
 import { BadRequestResponse, Conflict, ForbiddenResponse, NotFound, Ok } from '@spinajs/http';
-import type { KeyChallenge, KeyProof, KeyRecord, KeyRegisterResult, NewKey, PublicJwk } from '@spinajs/authn/contracts';
+import type { KeyChallenge, KeyRecord, KeyRegisterResult, NewKey } from '@spinajs/authn/contracts';
 
 import { KEY_NAME_CAP } from '../dto/keys.js';
-import type { AuthnKeyRegisterBody } from '../dto/keys.js';
 import { throttled } from '../password/fields.js';
-import { expiryOf } from '../token/fields.js';
 import type { InputAnswer } from '../validation/answers.js';
 import { unknownField } from '../validation/answers.js';
 import { NO_STORE, badRequest, hookRefusedAnswer, instant } from '../v3/responses.js';
@@ -37,18 +35,10 @@ export function registerRefusal(result: Extract<KeyRegisterResult, { ok: false }
   return badRequest('invalid_key', 'jwk must be an Ed25519 or P-256 public key');
 }
 
-/**
- * The new key of a POST /user/keys body, or its 400 answer: the public JWK as JSON text within its cap, and an
- * `expiresAt` after `now`. KeyRegistry checks the key itself and the proof.
- */
-export function keyRequestOf(body: AuthnKeyRegisterBody, now: Date): { key: NewKey & { proof: KeyProof } } | { answer: BadRequestResponse } {
-  if (JSON.stringify(body.jwk).length > JWK_JSON_CAP) return { answer: invalidKey() };
-  const expiresAt = body.expiresAt === undefined ? undefined : expiryOf(body.expiresAt);
-  if (expiresAt === null || (expiresAt !== undefined && expiresAt.getTime() <= now.getTime())) return { answer: invalidKeyExpiry() };
-  const { kid, name } = body;
-  const proof = { challengeId: body.proof.challengeId, signature: body.proof.signature };
-  const key = { jwk: body.jwk as unknown as PublicJwk, proof, ...(kid !== undefined ? { kid } : {}), ...(name !== undefined ? { name } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}) };
-  return { key };
+/** The 400 of a new key no registry needs to see: a JWK over its cap as JSON text, or an expiry not after `now`; else null. */
+export function newKeyRefusal(key: NewKey, now: Date): BadRequestResponse | null {
+  if (JSON.stringify(key.jwk).length > JWK_JSON_CAP) return invalidKey();
+  return key.expiresAt !== undefined && key.expiresAt.getTime() <= now.getTime() ? invalidKeyExpiry() : null;
 }
 
 export const challengeAnswer = (c: KeyChallenge): Ok => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() }, { Headers: [NO_STORE] });

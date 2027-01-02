@@ -236,6 +236,22 @@ describe('password routes over a recording PasswordService', function () {
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
 
+    it('a mismatched confirmation answers 400 password_mismatch before any other refused field, for a known and an unknown login alike', async () => {
+      const known = await seedUser();
+      const wrong = { confirmPassword: 'Other-Pass-1234' };
+      const answers = [];
+      for (const over of [{ login: known.login }, { login: 'ghost@example.test' }, { login: '' }, { login: 7 }, { login: 'x'.repeat(PASSWORD_HARD_CAP + 1) }, { secret: 7 }, { remember: true }]) answers.push(await new Client().post('/auth/password/reset', body({ ...wrong, ...over })));
+      for (const res of answers) {
+        expect([res.status, (res.body as { error?: unknown }).error, res.headers['cache-control']]).to.deep.eq([400, 'password_mismatch', 'no-store']);
+        expect(res.body).to.deep.eq(answers[0].body);
+      }
+      expect(fake.of('redeemReset')).to.deep.eq([]);
+    });
+
+    it('a malformed login with a matching confirmation fails like a wrong secret', async () => {
+      for (const login of ['', 7, undefined]) expectFailureBody(await new Client().post('/auth/password/reset', body({ login, confirmPassword: 'Brand-New-Pass-1' })));
+    });
+
     it('a credential route: a secret that is a number and an unknown field fail like a wrong secret (D1, D5, D6)', async () => {
       expectFailureBody(await new Client().post('/auth/password/reset', body({ secret: 12345678 })));
       expectFailureBody(await new Client().post('/auth/password/reset', body({ remember: true })));
@@ -299,6 +315,10 @@ describe('password routes over a recording PasswordService', function () {
       const mismatch = await c.patch('/user/password', body({ confirmPassword: 'Other-Pass-1234' }));
       expect(mismatch.status).to.eq(400);
       expect(mismatch.body).to.have.property('error', 'password_mismatch');
+      for (const over of [{ currentPassword: 'x' }, { oldPassword: 7 }, { oldPassword: undefined }]) {
+        const res = await c.patch('/user/password', body({ confirmPassword: 'Other-Pass-1234', ...over }));
+        expect([res.status, (res.body as { error?: unknown }).error], JSON.stringify(over)).to.deep.eq([400, 'password_mismatch']);
+      }
       const tooLong = await c.patch('/user/password', body({ password: long }));
       expect(tooLong.status).to.eq(400);
       expect(tooLong.body).to.deep.include({ error: 'password_rejected', violations: ['too_long'] });
@@ -399,6 +419,16 @@ describe('password routes over a recording PasswordService', function () {
       for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 7, password: 'Brand-New-Pass-1' }));
       expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), '60');
       expect(fake.of('redeemReset')).to.deep.eq([]);
+    });
+
+    it('a mismatched confirmation on a reset counts against the ip, for any login alike', async () => {
+      const mismatch = { secret: 's', password: 'Brand-New-Pass-1', confirmPassword: 'Other-Pass-1234' };
+      const logins = [(await seedUser()).login, 'ghost@example.test', 7];
+      for (let i = 0; i < FREE; i++) {
+        const res = await new Client().post('/auth/password/reset', { ...mismatch, login: logins[i % logins.length] });
+        expect([res.status, (res.body as { error?: unknown }).error], `mismatch ${i + 1}`).to.deep.eq([400, 'password_mismatch']);
+      }
+      for (const login of logins) expectFailureBody(await new Client().post('/auth/password/reset', { ...mismatch, login }), '60');
     });
   });
 

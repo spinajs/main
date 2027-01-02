@@ -1004,7 +1004,8 @@
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "maxLength": 40
+                    "maxLength": 40,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:[0-5]\\d(\\.\\d{1,9})?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
                   },
                   "reauthPassword": {
                     "type": "string",
@@ -3415,7 +3416,8 @@
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "maxLength": 40
+                    "maxLength": 40,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:[0-5]\\d(\\.\\d{1,9})?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
                   },
                   "kind": {
                     "type": "string",
@@ -3644,7 +3646,8 @@
                   "expiresAt": {
                     "type": "string",
                     "format": "date-time",
-                    "maxLength": 40
+                    "maxLength": 40,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:[0-5]\\d(\\.\\d{1,9})?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
                   }
                 },
                 "additionalProperties": false

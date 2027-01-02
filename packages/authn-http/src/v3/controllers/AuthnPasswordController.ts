@@ -5,7 +5,7 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
-import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/fields.js';
+import { invalidLogin, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/fields.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -93,9 +93,6 @@ export class AuthnPasswordController extends BaseController {
   @IpThrottle('reset', throttledLogin)
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, login: uniformFailure, secret: uniformFailure }, uniformFailure))
   public async reset(@Body({ required: true }) body: AuthnPasswordResetBody, @RequestContext('login', { session: false }) ctx: AuthnContext) {
-    const mismatch = mismatchOf(body);
-    if (mismatch) return mismatch;
-
     const result = await this.Passwords.redeemReset(body.login, body.secret, body.password, ctx);
     switch (result.status) {
       case 'reset':
@@ -130,9 +127,6 @@ export class AuthnPasswordController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, oldPassword: uniformFailure }, unknownField))
   public async change(@Body({ required: true }) body: AuthnPasswordChangeBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext) {
-    const mismatch = mismatchOf(body);
-    if (mismatch) return mismatch;
-
     const result = await this.Passwords.change(session.identity, body.oldPassword, body.password, session.handle, ctx);
     switch (result.status) {
       case 'changed':
