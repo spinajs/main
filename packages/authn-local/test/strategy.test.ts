@@ -2,15 +2,14 @@ import 'mocha';
 import { expect } from 'chai';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
-import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
 import { GatedHasher } from './support/fakes.js';
+import { localApp } from './support/local-app.js';
 import { LOGIN, NEW, OLD, facts, setup as start } from './support/setup.js';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
@@ -371,16 +370,10 @@ describe('LocalPasswordStrategy', function () {
       }
       const identities = new FakeIdentityStore();
       const passwords = new WatchedStore();
-      const app = await createTestApp({
-        scope: 'child',
-        bootstrap: false,
-        schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
-        config: { authn: { local: {} } },
-        register: (c) => {
-          c.register(() => identities).as(IdentityStore);
-          c.register(() => passwords).as(PasswordCredentialStore);
-          c.register(WatchedHasher).as(PasswordHasher);
-        },
+      const { app } = await localApp({}, (c) => {
+        c.register(() => identities).as(IdentityStore);
+        c.register(() => passwords).as(PasswordCredentialStore);
+        c.register(WatchedHasher).as(PasswordHasher);
       });
 
       const strategy = await app.resolve(LocalPasswordStrategy);
@@ -438,16 +431,10 @@ describe('LocalPasswordStrategy boot checks', function () {
   afterEach(disposeTestApps);
 
   it('a policy rule that does not compile fails the strategy at boot', async () => {
-    const app = await createTestApp({
-      scope: 'child',
-      bootstrap: false,
-      schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
-      // Strict ajv refuses a format it does not know.
-      config: { authn: { local: { policy: { rule: { type: 'string', format: 'email' } } } } },
-      register: (c) => {
-        c.register(() => new FakeIdentityStore()).as(IdentityStore);
-        c.register(() => new MemoryPasswordCredentialStore()).as(PasswordCredentialStore);
-      },
+    // Strict ajv refuses a format it does not know.
+    const { app } = await localApp({ policy: { rule: { type: 'string', format: 'email' } } }, (c) => {
+      c.register(() => new FakeIdentityStore()).as(IdentityStore);
+      c.register(() => new MemoryPasswordCredentialStore()).as(PasswordCredentialStore);
     });
     let error: unknown;
     try {

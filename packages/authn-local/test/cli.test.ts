@@ -1,157 +1,76 @@
 import 'mocha';
 import { expect } from 'chai';
 import { Readable } from 'node:stream';
-import { AsyncService, Autoinject, DI, NewInstance } from '@spinajs/di';
+import { AsyncService, Autoinject, NewInstance } from '@spinajs/di';
 import { META_ARGUMENT, META_COMMAND, META_OPTION } from '@spinajs/cli';
 import type { IArgument, ICommand, IOption } from '@spinajs/cli';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { renderTemplate } from '@spinajs/log';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
-import { AuthnEventListener, AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, MemoryTokenService, RecordingEventListener } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySessionIssuer, ScriptedActionHook } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
+import type { TestApp } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
-import { AuthnMailDelivery, AuthnMailDispatcher, AuthnMailRequests, InlineAuthnMailDispatcher } from '../src/mail/index.js';
-import { PasswordMailer } from '../src/mailer.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { CredentialRevocation } from '../src/revocation.js';
-import { LocalPasswordService } from '../src/service.js';
-import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
+import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { ExpirePasswords } from '../src/cli/ExpirePasswords.js';
 import { SetUserPassword } from '../src/cli/SetUserPassword.js';
-import { MapAgeSource, RecordingBackoffThrottle, RecordingMailer, rejection } from './support/fakes.js';
+import { MapAgeSource, RecordingBackoffThrottle, rejection } from './support/fakes.js';
+import { localApp } from './support/local-app.js';
+import { LOGIN, OLD, setup } from './support/setup.js';
 
-const OLD = 'Old-Password-1';
 const DAY = 86_400_000;
-
-class CliTestConfiguration extends FrameworkConfiguration {
-  protected onLoad(): unknown {
-    return {
-      logger: {
-        targets: [{ name: 'Empty', type: 'BlackHoleTarget' }],
-        rules: [{ name: '*', level: 'trace', target: 'Empty' }],
-      },
-      // This configuration is not booted through the schema, so the generator default is repeated here.
-      authn: { local: { hasher: { maxConcurrent: 2 }, expiration: { enabled: true, maxAgeDays: 10 }, generator: { length: 16, characters: ['abcdefghijklmnopqrstuvwxyz', '0123456789'] } } },
-    };
-  }
-}
 
 describe('authn-local cli commands', function () {
   this.timeout(60_000);
 
-  before(async () => {
-    DI.register(CliTestConfiguration).as(Configuration);
-    DI.register(FakeIdentityStore).as(IdentityStore);
-    DI.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
-    DI.register(MemorySessionIssuer).as(SessionIssuer);
-    DI.register(MemoryTokenService).as(TokenService);
-    DI.register(RecordingEventListener).as(AuthnEventListener);
-    DI.register(RecordingBackoffThrottle).as(AuthnThrottle);
-    DI.register(MemorySecretStore).as(SecretStore);
-    DI.register(RecordingMailer).as(PasswordMailer);
-    DI.register(MapAgeSource).as(PasswordAgeSource);
-    await DI.resolve(Configuration);
-  });
-
-  after(() => {
-    DI.unregister(CliTestConfiguration);
-    DI.unregister(FakeIdentityStore);
-    DI.unregister(MemoryPasswordCredentialStore);
-    DI.unregister(MemorySessionIssuer);
-    DI.unregister(MemoryTokenService);
-    DI.unregister(RecordingEventListener);
-    DI.unregister(RecordingBackoffThrottle);
-    DI.unregister(MemorySecretStore);
-    DI.unregister(RecordingMailer);
-    DI.unregister(MapAgeSource);
-    // Singletons are cached under the concrete class name too (task 4 report, decision 8).
-    DI.uncache(FakeIdentityStore);
-    DI.uncache(MemoryPasswordCredentialStore);
-    DI.uncache(MemorySessionIssuer);
-    DI.uncache(MemoryTokenService);
-    DI.uncache(RecordingEventListener);
-    DI.uncache(RecordingBackoffThrottle);
-    DI.uncache(MemorySecretStore);
-    DI.uncache(RecordingMailer);
-    DI.uncache(MapAgeSource);
-    DI.uncache(Configuration);
-    DI.uncache(IdentityStore);
-    DI.uncache(PasswordCredentialStore);
-    DI.uncache(SessionIssuer);
-    DI.uncache(TokenService);
-    DI.uncache(AuthnEventListener);
-    DI.uncache(AuthnThrottle);
-    DI.uncache(SecretStore);
-    DI.uncache(PasswordMailer);
-    DI.uncache(PasswordAgeSource);
-    DI.uncache(PasswordHasher);
-    DI.uncache(Argon2PasswordHasher);
-    DI.uncache(LocalPasswordPolicy);
-    DI.uncache(PasswordService);
-    DI.uncache(LocalPasswordService);
-    DI.uncache(CredentialRevocation);
-    DI.uncache(AuthnMailDelivery);
-    DI.uncache(AuthnMailRequests);
-    DI.uncache(AuthnMailDispatcher);
-    DI.uncache(InlineAuthnMailDispatcher);
-    DI.uncache(PasswordExpirationJob);
-    DI.uncache(ExpirePasswords);
-  });
+  afterEach(disposeTestApps);
 
   describe('authn:password-expire', () => {
+    async function expiring() {
+      const ages = new MapAgeSource();
+      const x = await setup({ ages, local: { expiration: { enabled: true, maxAgeDays: 10 } } });
+      const hash = await x.hasher.hash(OLD);
+      const withPassword = async (login: string, days: number) => {
+        const id = x.identities.add({ login, email: login });
+        await x.passwords.set(id, hash);
+        ages.setAt.set(id, new Date(Date.now() - days * DAY));
+        return id;
+      };
+      return { ...x, hash, withPassword, command: await x.app.resolve(ExpirePasswords) };
+    }
+
     it('runs the expiration job with authn.local.expiration from the config', async () => {
-      const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
-      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const ages = DI.resolve(PasswordAgeSource) as MapAgeSource;
-      const mailer = DI.resolve(PasswordMailer) as RecordingMailer;
-      const stale = identities.add({ login: 'stale@example.com', email: 'stale@example.com' });
-      const recent = identities.add({ login: 'recent@example.com', email: 'recent@example.com' });
-      const hash = await hasher.hash(OLD);
-      await passwords.set(stale, hash);
-      await passwords.set(recent, hash);
-      ages.setAt.set(stale, new Date(Date.now() - 11 * DAY));
-      ages.setAt.set(recent, new Date(Date.now() - 9 * DAY));
+      const x = await expiring();
+      const stale = await x.withPassword('stale@example.com', 11);
+      const recent = await x.withPassword('recent@example.com', 9);
 
-      const command = await DI.resolve(ExpirePasswords);
-      await command.execute();
+      await x.command.execute();
 
-      expect(await passwords.get(stale)).to.equal(EXPIRED_PASSWORD_MARKER);
-      expect(await passwords.get(recent)).to.equal(hash);
-      expect(mailer.mails.map((m) => m.identity)).to.deep.equal([stale]);
+      expect(await x.passwords.get(stale)).to.equal(EXPIRED_PASSWORD_MARKER);
+      expect(await x.passwords.get(recent)).to.equal(x.hash);
+      expect(x.mailer.mails.map((m) => m.identity)).to.deep.equal([stale]);
       expect(process.exitCode).to.equal(undefined);
     });
 
     it('sets a non-zero exit code when a password could not be expired, after it expired the others', async () => {
-      const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
-      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const ages = DI.resolve(PasswordAgeSource) as MapAgeSource;
-      const sessions = DI.resolve(SessionIssuer);
-      const hash = await hasher.hash(OLD);
-      const [broken, stale] = ['broken@example.com', 'stale-2@example.com'].map((login) => identities.add({ login, email: login }));
-      for (const id of [broken, stale]) {
-        await passwords.set(id, hash);
-        ages.setAt.set(id, new Date(Date.now() - 11 * DAY));
-      }
-
-      const revokeAll = sessions.revokeAll.bind(sessions);
-      sessions.revokeAll = async (id, opts) => {
+      const x = await expiring();
+      const broken = await x.withPassword('broken@example.com', 11);
+      const stale = await x.withPassword('stale@example.com', 11);
+      const revokeAll = x.sessions.revokeAll.bind(x.sessions);
+      x.sessions.revokeAll = async (id, opts) => {
         if (id.id === broken.id) throw new Error('store down');
         return revokeAll(id, opts);
       };
+
       try {
-        await (await DI.resolve(ExpirePasswords)).execute();
+        await x.command.execute();
         expect(process.exitCode).to.equal(1);
       } finally {
-        sessions.revokeAll = revokeAll;
         process.exitCode = undefined;
-        ages.setAt.clear();
       }
-      expect(await passwords.get(broken)).to.equal(hash);
-      expect(await passwords.get(stale)).to.equal(EXPIRED_PASSWORD_MARKER);
+      expect(await x.passwords.get(broken)).to.equal(x.hash);
+      expect(await x.passwords.get(stale)).to.equal(EXPIRED_PASSWORD_MARKER);
     });
   });
 
@@ -187,21 +106,8 @@ describe('authn-local cli commands', function () {
       }
     }
 
-    /** Built by DI, so its stores and service are injected as the cli injects them. */
-    async function scripted(stdin: readonly (string | Buffer)[], tty = false): Promise<ScriptedSetUserPassword> {
-      return await DI.resolve(ScriptedSetUserPassword, [stdin, tty]);
-    }
-
-    async function seed(login: string) {
-      const identities = DI.resolve(IdentityStore) as FakeIdentityStore;
-      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const sink = (DI.resolve(Array.ofType(AuthnEventListener)) as unknown[]).find((s) => s instanceof RecordingEventListener) as RecordingEventListener;
-      const id = identities.add({ login });
-      const hash = await hasher.hash(OLD);
-      await passwords.set(id, hash);
-      return { id, hash, passwords, hasher, sink };
-    }
+    /** Built by DI, as the cli builds the command it runs. */
+    const scripted = (app: TestApp, stdin: readonly (string | Buffer)[], tty = false) => app.container.resolve(ScriptedSetUserPassword, [stdin, tty]);
 
     it('takes the login as its only argument, no password argument, and refuses excess arguments', () => {
       const args = Reflect.getMetadata(META_ARGUMENT, SetUserPassword) as IArgument[];
@@ -214,12 +120,11 @@ describe('authn-local cli commands', function () {
     });
 
     it('sets the first stdin line, untrimmed, through PasswordService.set with the cli actor', async () => {
-      const x = await seed('frank@example.com');
-      const events = x.sink.ofType('password.change').length;
-      const command = await scripted(['  Typed-', 'Password-9 \r\nsecond line\n']);
-      await command.execute('frank@example.com', {});
+      const x = await setup({ password: OLD });
+      const command = await scripted(x.app, ['  Typed-', 'Password-9 \r\nsecond line\n']);
+      await command.execute(LOGIN, {});
 
-      const stored = await x.passwords.get(x.id);
+      const stored = await x.passwords.get(x.alice);
       expect(await x.hasher.verify(stored, '  Typed-Password-9 ')).to.equal(true);
       expect(await x.hasher.verify(stored, 'Typed-Password-9')).to.equal(false);
       expect(await x.hasher.verify(stored, OLD)).to.equal(false);
@@ -227,39 +132,38 @@ describe('authn-local cli commands', function () {
       expect(command.prompted).to.deep.equal([]);
       expect(command.logged).to.have.length(1);
       expect(command.logged.join('\n')).to.not.contain('Typed-Password-9');
-      const [e] = x.sink.ofType('password.change').slice(events);
-      expect(e.identity).to.deep.equal(x.id);
+      const [e] = x.events.ofType('password.change');
+      expect(e.identity).to.deep.equal(x.alice);
       expect(e.actor).to.deep.equal({ type: 'system', id: 'cli' });
       expect(e.data).to.deep.equal({ cause: 'set' });
     });
 
     it('prompts on stderr when stdin is a terminal', async () => {
-      const x = await seed('jill@example.com');
-      const command = await scripted(['Typed-Password-8\n'], true);
-      await command.execute('jill@example.com', {});
+      const x = await setup({ password: OLD });
+      const command = await scripted(x.app, ['Typed-Password-8\n'], true);
+      await command.execute(LOGIN, {});
       expect(command.prompted).to.have.length(1);
       expect(command.prompted[0]).to.contain('--generate');
-      expect(await x.hasher.verify(await x.passwords.get(x.id), 'Typed-Password-8')).to.equal(true);
+      expect(await x.hasher.verify(await x.passwords.get(x.alice), 'Typed-Password-8')).to.equal(true);
     });
 
     it('decodes a character split across stdin chunks', async () => {
-      const x = await seed('gina@example.com');
+      const x = await setup({ password: OLD });
       const bytes = Buffer.from('Zażółć-Gęślą-1\n', 'utf8');
-      await (await scripted([bytes.subarray(0, 3), bytes.subarray(3)])).execute('gina@example.com', {});
-      expect(await x.hasher.verify(await x.passwords.get(x.id), 'Zażółć-Gęślą-1')).to.equal(true);
+      await (await scripted(x.app, [bytes.subarray(0, 3), bytes.subarray(3)])).execute(LOGIN, {});
+      expect(await x.hasher.verify(await x.passwords.get(x.alice), 'Zażółć-Gęślą-1')).to.equal(true);
     });
 
     it('with --generate prints a generated password once, which passes check and verifies, and never logs it', async () => {
-      const x = await seed('hank@example.com');
-      const command = await scripted(['ignored-Stdin-1\n']);
-      await command.execute('hank@example.com', { generate: true });
+      const x = await setup({ password: OLD });
+      const command = await scripted(x.app, ['ignored-Stdin-1\n']);
+      await command.execute(LOGIN, { generate: true });
 
       expect(command.printed).to.have.length(1);
-      const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
-      const stored = await x.passwords.get(x.id);
+      const stored = await x.passwords.get(x.alice);
       const generated = command.printed[0].trim().split(/\s+/).pop()!;
       expect(generated).to.have.length(16);
-      expect(await service.check(generated)).to.deep.equal([]);
+      expect(await x.service.check(generated)).to.deep.equal([]);
       expect(await x.hasher.verify(stored, generated)).to.equal(true);
       expect(await x.hasher.verify(stored, 'ignored-Stdin-1')).to.equal(false);
       expect(command.logged).to.have.length(1);
@@ -267,31 +171,23 @@ describe('authn-local cli commands', function () {
     });
 
     it('a policy violation fails the command, leaves the stored hash unchanged and never echoes the password', async () => {
-      const x = await seed('ivy@example.com');
-      const writes = x.passwords.writes.length;
-      const command = await scripted(['Short-7\n']);
-      const error = await rejection(command.execute('ivy@example.com', {}));
+      const x = await setup({ password: OLD });
+      const command = await scripted(x.app, ['Short-7\n']);
+      const error = await rejection(command.execute(LOGIN, {}));
       expect(error).to.be.instanceOf(InvalidArgument);
       expect(error.message).to.contain('too_short');
-      expect(await x.passwords.get(x.id)).to.equal(x.hash);
-      expect(x.passwords.writes.length).to.equal(writes);
+      expect(x.passwords.sets).to.have.length(0);
       expect(command.logged).to.have.length(1);
       expect(command.logged[0]).to.contain('too_short');
       expect([...command.printed, ...command.logged, error.message].join('\n')).to.not.contain('Short-7');
     });
 
     it('a refusal by an action hook fails the command, names its code and prints no generated password', async () => {
-      await seed('nora@example.com');
-      const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
-      const original = service.set.bind(service);
-      service.set = async () => ({ status: 'refused', code: 'change_freeze' });
-      const command = await scripted([]);
-      let error: Error;
-      try {
-        error = await rejection(command.execute('nora@example.com', { generate: true }));
-      } finally {
-        service.set = original;
-      }
+      const hook = new ScriptedActionHook();
+      hook.refuse('authn.password.set', 'change_freeze');
+      const x = await setup({ password: OLD, hook });
+      const command = await scripted(x.app, []);
+      const error = await rejection(command.execute(LOGIN, { generate: true }));
       expect(error).to.be.instanceOf(InvalidArgument);
       expect(error.message).to.contain('change_freeze');
       expect(command.printed).to.deep.equal([]);
@@ -321,66 +217,30 @@ describe('authn-local cli commands', function () {
         }
       }
 
-      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      await passwords.set(id, await hasher.hash(OLD));
-      DI.register(BootingIdentityStore).as(IdentityStore);
-      DI.uncache(IdentityStore);
-      try {
-        const command = await scripted(['Typed-Password-7\n']);
-        await command.execute('kate@example.com', {});
+      const passwords = new MemoryPasswordCredentialStore();
+      // Not `setup()`, which builds the services, and with them the store, before the command runs.
+      const { app } = await localApp({}, (c) => {
+        c.register(() => passwords).as(PasswordCredentialStore);
+        c.register(MemorySessionIssuer).as(SessionIssuer);
+        c.register(RecordingBackoffThrottle).as(AuthnThrottle);
+        c.register(BootingIdentityStore).as(IdentityStore);
+      });
+      const command = await scripted(app, ['Typed-Password-7\n']);
+      await command.execute('kate@example.com', {});
 
-        expect(order).to.deep.equal(['lookup after boot']);
-        expect(await hasher.verify(await passwords.get(id), 'Typed-Password-7')).to.equal(true);
-      } finally {
-        DI.unregister(BootingIdentityStore);
-        DI.uncache(BootingIdentityStore);
-        DI.uncache(BootBackend);
-        DI.uncache(IdentityStore);
-      }
+      expect(order).to.deep.equal(['lookup after boot']);
+      expect(await (await app.resolve(PasswordHasher)).verify(await passwords.get(id), 'Typed-Password-7')).to.equal(true);
     });
 
-    it('authn:password resolves its services in the container that builds it', async () => {
-      class ChildIdentityStore extends FakeIdentityStore {}
-      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-      const hasher = (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher;
-      const child = DI.RootContainer.child();
-      try {
-        child.register(ChildIdentityStore).as(IdentityStore);
-        const id = (child.resolve(IdentityStore) as ChildIdentityStore).add({ login: 'lena@example.com' });
-        const command = await child.resolve(ScriptedSetUserPassword, [['Typed-Password-6\n'], false]);
-        await command.execute('lena@example.com', {});
-        expect(await hasher.verify(await passwords.get(id), 'Typed-Password-6')).to.equal(true);
-      } finally {
-        await child.dispose();
-      }
-    });
-
-    it('an unknown login fails the command without calling set or naming the login', async () => {
-      const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
-      const passwords = DI.resolve(PasswordCredentialStore) as MemoryPasswordCredentialStore;
-      const sink = (DI.resolve(Array.ofType(AuthnEventListener)) as unknown[]).find((s) => s instanceof RecordingEventListener) as RecordingEventListener;
-      const writes = passwords.writes.length;
-      const events = sink.all().length;
-      const original = service.set;
-      let calls = 0;
-      service.set = async (...args) => {
-        calls++;
-        return original.apply(service, args);
-      };
-      const command = await scripted(['Valid-Password-5\n']);
-      let error: Error;
-      try {
-        error = await rejection(command.execute('nobody@example.com', {}));
-      } finally {
-        service.set = original;
-      }
+    it('an unknown login fails the command without setting a password or naming the login', async () => {
+      const x = await setup({ password: OLD });
+      const command = await scripted(x.app, ['Valid-Password-5\n']);
+      const error = await rejection(command.execute('nobody@example.com', {}));
       expect(error).to.be.instanceOf(InvalidArgument);
       expect(command.printed).to.deep.equal([]);
       expect([...command.logged, error.message].join('\n')).to.not.contain('nobody');
-      expect(calls).to.equal(0);
-      expect(passwords.writes.length).to.equal(writes);
-      expect(sink.all().length).to.equal(events);
+      expect(x.passwords.sets).to.have.length(0);
+      expect(x.events.all()).to.have.length(0);
     });
   });
 });

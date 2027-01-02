@@ -278,11 +278,6 @@
       "count": 2
     }
   },
-  "packages/authn-local/test/cli.test.ts": {
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    }
-  },
   "packages/authn-local/test/kit-harness.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
       "count": 3
