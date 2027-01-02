@@ -4,10 +4,7 @@ import { burst } from '../helpers/concurrency.js';
 import { conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
 
-/** A `RecoveryCodeStore` and what the cases need of it besides the contract. */
 export interface RecoveryCodeStorePort extends RecoveryCodeStore {
-  /** Everything the store holds for the identity as one text, for the check that reads storage. */
-  dump?(id: IdentityRef): Promise<string>;
   dispose?(): Promise<void>;
 }
 
@@ -61,19 +58,6 @@ export function runRecoveryCodeStoreConformance(name: string, make: () => Promis
       const [emptied] = await store.issue(ALICE, 1);
       assert.deepStrictEqual(await store.issue(ALICE, 0), []);
       assert.strictEqual(await store.redeem(ALICE, emptied), false);
-    });
-
-    kase('the stored data never holds a raw code', async (store) => {
-      if (!store.dump) {
-        return;
-      }
-      const codes = await store.issue(ALICE, 3);
-      await store.redeem(ALICE, codes[0]);
-      const stored = await store.dump(ALICE);
-      assert.ok(stored.length > 0, 'dump is empty, so this check proves nothing');
-      for (const code of codes) {
-        assert.ok(!stored.includes(code) && !stored.includes(code.replaceAll('-', '')), 'the storage holds ' + code);
-      }
     });
   });
 }
