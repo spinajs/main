@@ -132,11 +132,12 @@ describe('FakeImpersonationGuard', () => {
 });
 
 describe('FakeRoleSource', () => {
-  it('returns granted roles by principal id and an empty list otherwise', async () => {
+  it('returns the roles granted to a principal and an empty list otherwise', async () => {
     const r = new FakeRoleSource();
     assert.deepEqual(await r.rolesOf(principal('a')), []);
     await r.grant(A, [{ role: 'kit-editor', requirePassword: false }]);
     assert.deepEqual(await r.rolesOf(principal('a')), [{ role: 'kit-editor', requirePassword: false }]);
     assert.deepEqual(await r.rolesOf(principal('b')), []);
+    assert.deepEqual(await r.rolesOf({ ...principal('a'), type: 'agent' }), [], 'an agent with the id of a user');
   });
 });
