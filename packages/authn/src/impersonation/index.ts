@@ -1,2 +1,2 @@
 export * from './impersonation-service.js';
-export * from './active-role.js';
+export * from './role-switch-service.js';

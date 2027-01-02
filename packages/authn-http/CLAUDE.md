@@ -47,7 +47,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
-- **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `reauthCredentials`
+- **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `FreshAuthCheck`
   refuses a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
 - **A body DTO checks its values in the schema and gives a built value with a method** (`AuthnTokenCreateBody.options()`). Not
   with a getter: the constructor assigns the fields of the body, so a field of that name would throw, a 500.
@@ -76,6 +76,6 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`, `narrowedBySwitch`,
+the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`,
 `v3/logout-extension.ts`), `pendingSessionKey`, a `catch` with `refusedByHook`, the own
 429 response class.

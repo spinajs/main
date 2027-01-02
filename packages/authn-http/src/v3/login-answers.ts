@@ -5,12 +5,11 @@ import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
 import { AuthnAudit, mfaEnrolmentRefusal } from '@spinajs/authn';
-import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnResponseExtension, AuthnService, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
-import { narrowedBySwitch } from '../resolvers/session.js';
 import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
@@ -54,6 +53,9 @@ export class LoginAnswers {
   // Lazy: an eager AuthnService builds its checked neighbours, missing in apps without them.
   @LazyInject(AuthnService)
   protected Authn!: Promise<AuthnService>;
+
+  @LazyInject(PrincipalFactory)
+  protected Principals!: Promise<PrincipalFactory>;
 
   @LazyInject(AuthnAudit)
   protected Audit!: Promise<AuthnAudit>;
@@ -103,7 +105,8 @@ export class LoginAnswers {
   public async startedPrincipal(handle: SessionHandle, principal: Principal): Promise<Principal> {
     const session = await this.Sessions.restore(handle.id);
     if (!session) throw unauthenticated('the session has ended');
-    return narrowedBySwitch(this.Container, session, principal);
+    const ceiling = session.roleCeiling;
+    return ceiling ? (await this.Principals).principalOf(session.identity, session.facts, { ceiling }) : principal;
   }
 
   /**

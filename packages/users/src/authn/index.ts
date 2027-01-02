@@ -1,7 +1,6 @@
 export { ACCESS_DOMAIN_KEY, AuthzTargetGuard, IMPERSONATION_PERMISSION_KEY, PROTECTED_ROLES_KEY } from './target-guard.js';
 export type { AuthzTargetGuardOptions, TargetRuleAnswer } from './target-guard.js';
 export * from './impersonation-guard.js';
-export * from './impersonation-start-hook.js';
 export * from './access-response.js';
 export * from './rbac-role-source.js';
 export * from './ordered-active-role.js';

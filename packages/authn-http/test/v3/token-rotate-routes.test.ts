@@ -4,12 +4,14 @@ import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import { FreshAuthCheck } from '@spinajs/authn';
-import { AuthnService, IdentityStore, TokenService } from '@spinajs/authn/contracts';
+import { TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult } from '@spinajs/authn/contracts';
 
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute, withParams } from '../support/route-call.js';
+import { bindConfigurationContainer } from '@spinajs/configuration';
+import { fakeContainer } from '@spinajs/testing';
 
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
 const TOKEN_ID = '5b0f35c8-7d0d-4d4e-9d59-8a3f9a7c1e11';
@@ -75,11 +77,15 @@ interface World {
 function world(correctPassword = 'Correct-Pass-1'): World {
   const tokens = new StubTokenService();
   const verified: string[] = [];
+  const fresh = new FreshAuthCheck();
+  bindConfigurationContainer(fresh, fakeContainer({ 'authn.freshAuth.maxAgeSeconds': FRESH_MAX_AGE_SECONDS, 'authn.freshAuth.requireMfa': false }));
+  Object.assign(fresh, {
+    Authn: { reauthenticate: async (_handle: unknown, credentials: { password: string }) => (verified.push(credentials.password), credentials.password === correctPassword) },
+    Identities: { display: async () => ({ email: 'alice@example.test' }) },
+  });
   const services = new Map<unknown, unknown>([
     [TokenService, tokens],
-    [FreshAuthCheck, { maxAgeSeconds: FRESH_MAX_AGE_SECONDS, needsMfa: async () => false }],
-    [AuthnService, { reauthenticate: async (_handle: unknown, credentials: { password: string }) => (verified.push(credentials.password), credentials.password === correctPassword) }],
-    [IdentityStore, { display: async () => ({ email: 'alice@example.test' }) }],
+    [FreshAuthCheck, fresh],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
   const controller = bindContainer(new AuthnTokensController(), container);
