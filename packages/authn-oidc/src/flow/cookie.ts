@@ -8,7 +8,7 @@ import { checkedUrl } from '../support.js';
 import { OIDC_APP_PATH_PATTERN, OIDC_PROVIDER_NAME_PATTERN } from '../options/schema.js';
 
 /**
- * The flow cookie (D1). It carries a random seed and the flow's bindings; state, nonce and the PKCE verifier are
+ * The flow cookie. It carries a random seed and the flow's bindings; state, nonce and the PKCE verifier are
  * derived from it, and state also covers every other member. The cookie needs no server key: it grants nothing
  * without the provider's code, and a changed cookie yields a state the provider never saw.
  */

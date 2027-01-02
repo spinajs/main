@@ -13,7 +13,7 @@ From `packages/authn-oidc`, one file or one test:
   stores; `FakeIdp` can tamper with a token, fail a URL or hold it. `test/core.test.ts` runs the real `AuthnService`.
 - `test/acceptance.test.ts` runs on SQLite, then on Postgres at `127.0.0.1:15432` in a database it creates. Without
   that server the Postgres half is skipped; `N10_REQUIRE_PG=1` makes it a failure.
-- `test/contracts.test.ts` asserts phrases of the doc comments in `src/contracts.ts` and the list of runtime exports.
+- `test/contracts.test.ts` holds the list of runtime exports.
 
 ## Invariants
 
@@ -33,7 +33,7 @@ From `packages/authn-oidc`, one file or one test:
   `E_OIDC_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
 - **The core alone decides about a link**: it needs the global switch and the provider's own, which `linkingFor()`
-  answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core (D5)".
+  answers. A check in the strategy would be a second copy. Test: "per-provider linking switches against the core".
 - **An error message names the check or the config key, never a token, a code or a secret.** Messages of
   `OidcProviders` carry no configured value either.
 - **The env comes from `appEnvOf(config)`, not from `Configuration.Env`**, which falls back to development when none is

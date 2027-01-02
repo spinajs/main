@@ -1,10 +1,9 @@
 /**
- * Plan N10 task 8, canvas-like acceptance (H36): an app with one generic provider configured only by its issuer URL
- * logs in over HTTP and gets a session, with the state and the links in the database (SQLite, and Postgres when the
+ * An app with one generic provider configured only by its issuer URL logs in over HTTP and gets a session, with the state and the links in the database (SQLite, and Postgres when the
  * shared test server answers). The IdP is the in-memory fake behind OidcHttpClient (no network to an IdP, so no
  * Keycloak container). The kit's FakeAuthnService and MemorySessionIssuer stand in for the core service and the
- * session store here; test/core.test.ts runs the strategy under the core's real registry and service. N8a's session
- * middleware is not merged, so the link routes have no session to work with.
+ * session store here; test/core.test.ts runs the strategy under the core's real registry and service. No session
+ * middleware is loaded, so the link routes have no session to work with.
  */
 import 'mocha';
 import '@spinajs/log';
@@ -455,13 +454,13 @@ for (const kind of ['sqlite', 'postgres'] as DbKind[]) {
       }
     });
 
-    it('the link routes need the session authn-http restores (N8a): without it they refuse', async () => {
+    it('the link routes need the session authn-http restores: without it they refuse', async () => {
       const res = await fetch(`${base}/auth/oidc/corp/link`, { method: 'POST', redirect: 'manual', headers: { accept: 'application/json' } });
       expect([401, 404]).to.include(res.status);
     });
 
     // Last: it rebuilds the server with tight limits and a global floor, which the suite's after() then stops.
-    describe('shipped rate limits over HTTP (RL-3)', () => {
+    describe('shipped rate limits over HTTP', () => {
       const KEYS = ['authn.oidc.rateLimit', 'http.routes.middlewares'];
       // A window per database kind and none other tests use: MemoryThrottleStore keys hold the limit and the window.
       const W = kind === 'sqlite' ? 61 : 62;

@@ -217,7 +217,7 @@ describe('authn-oidc config', () => {
     });
   });
 
-  describe('what the schema cannot check (D14)', () => {
+  describe('what the schema cannot check', () => {
     it('refuses a subject mapped to email, upn, preferred_username, login or name (nOAuth)', () => {
       for (const subject of ['email', 'upn', 'preferred_username', 'login', 'name', 'Email', 'UPN', ['user', 'Preferred_Username'], ['profile', 'login']]) {
         refusedProvider(generic({ claims: { subject } }), 'claims.subject');

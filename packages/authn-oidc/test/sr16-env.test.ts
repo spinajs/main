@@ -17,7 +17,7 @@ const generic = { issuer: 'http://localhost:8080/realms/corp', clientId: 'canvas
 const fellBack = { get: (path: string) => (path === 'process.env.APP_ENV' ? 'development' : undefined) } as unknown as Configuration;
 const named = (env: string) => ({ Env: env, get: (path: string) => (path === 'process.env.APP_ENV' ? env : undefined) }) as unknown as Configuration;
 
-describe('authn-oidc without any app env (SR-16)', () => {
+describe('authn-oidc without any app env', () => {
   const saved: Record<string, string | undefined> = {};
   beforeEach(() => {
     for (const k of ['APP_ENV', 'NODE_ENV']) {
@@ -32,7 +32,7 @@ describe('authn-oidc without any app env (SR-16)', () => {
     }
   });
 
-  it('SR-16 an env-less deployment accepts only https OIDC endpoints and a Secure __Host- flow cookie', () => {
+  it('an env-less deployment accepts only https OIDC endpoints and a Secure __Host- flow cookie', () => {
     expect(appEnvOf(fellBack)).to.eq(undefined);
     expect(() => readOidcOptions({ providers: { a: generic } }, appEnvOf(fellBack))).to.throw();
     const cookie = flowCookie({ v: 1, p: 'a', s: 'x'.repeat(43), t: Math.floor(Date.now() / 1000), r: '/', u: 'https://app.example.test/auth/oidc/a/callback', m: 'login' }, appEnvOf(fellBack));

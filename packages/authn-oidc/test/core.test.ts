@@ -1,4 +1,4 @@
-/** The strategy under N1's real StrategyRegistry and DefaultAuthnService (merged after the lane started). */
+/** The strategy under the core's own StrategyRegistry and DefaultAuthnService. */
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';

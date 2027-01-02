@@ -27,7 +27,7 @@ async function linkRound(w: World, session: SessionHandle | null, sub: string, b
   return { begun, query, done };
 }
 
-describe('authn-oidc linking (A19)', () => {
+describe('authn-oidc linking', () => {
   afterEach(disposeTestApps);
 
   it('a first login of an unlinked subject fails with not_linked while JIT is off', async () => {

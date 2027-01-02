@@ -39,8 +39,8 @@ const loginOf = (subject: ExternalSubject, tamper?: IdTokenTamper): FakeLogin =>
 });
 
 /**
- * N10's behaviour harness: one provider 'kit' over the fake IdP, the kit's FakeAuthnService (N1 not merged), and a
- * minimal in-memory HTTP layer standing in for authn-http (N8a not merged): the OIDC routes over OidcLogin, a password
+ * The behaviour harness: one provider 'kit' over the fake IdP, the FakeAuthnService of authn-testing, and a minimal
+ * in-memory HTTP layer in place of authn-http: the OIDC routes over OidcLogin, a password
  * login route and the probe. Both linking switches of the provider follow the global ones, so a case that turns the
  * global switch on gets the documented both-switches setup.
  */

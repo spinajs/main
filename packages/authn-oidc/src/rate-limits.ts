@@ -12,7 +12,7 @@ import { AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS } from './option
 export type AuthnOidcRateLimitName = keyof typeof AUTHN_OIDC_RATE_LIMITS;
 
 /**
- * A rate-limited begin or callback gets the one failure answer of the OIDC routes (D3) with Retry-After, as a
+ * A rate-limited begin or callback gets the one failure answer of the OIDC routes with Retry-After, as a
  * throttled login at the callback does. Whether the request is a navigation is known only once it is answered.
  */
 export class OidcThrottledResponse extends Response {

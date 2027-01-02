@@ -117,7 +117,7 @@ export class OidcProvider extends AsyncService {
   }
 
   /**
-   * The callback (D1, D2, D10–D13): the flow must be this provider's, live, and match the state; the state is claimed
+   * The callback: the flow must be this provider's, live, and match the state; the state is claimed
    * once before any network call; then RFC 9207 iss, the code exchange, the ID token (auth_time no earlier than the
    * start of a reauth flow), userinfo and the mapping. Throws on every failure.
    */
