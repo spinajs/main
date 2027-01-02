@@ -42,5 +42,4 @@ export const oldBreaks = {
   'packages/templates-image/src/cli/render-image.ts': 3,
   'packages/templates-pdf/src/cli/render-pdf.ts': 1,
   'packages/users/src/cli/ActivateUser.ts': 1,
-  'packages/users/src/cli/BanUser.ts': 2,
 };
