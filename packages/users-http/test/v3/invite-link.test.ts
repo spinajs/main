@@ -6,9 +6,9 @@ import { DI } from '@spinajs/di';
 import { ActionRefused } from '@spinajs/hooks';
 import { Log, MemoryTarget } from '@spinajs/log';
 import { DefaultQueueService } from '@spinajs/queue';
-import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordResetService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn-http';
-import { LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
+import { LocalPasswordResetService, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -17,6 +17,7 @@ import { USER_COMMON_METADATA, User, UserAddressChange, UserAddressVerifier, Use
 import { Users } from '../../src/admin/controllers/Users/Users.js';
 import { startUsersHttpApp, stopUsersHttpApp } from '../support/http-app.js';
 import type { Res, RoleDefs, UsersHttpApp } from '../support/http-app.js';
+import { TestPasswordResetService } from '../support/password-service.js';
 import { ACCOUNT_PASSWORD, REAUTH_STRATEGIES } from '../support/reauth-strategy.js';
 import { TOKEN_STRATEGY, bearerTokenOf } from '../support/token-strategy.js';
 
@@ -40,8 +41,9 @@ describe('users-http v3: the invitation link of an account that waits for it', f
 
   let app: UsersHttpApp;
   let emit: sinon.SinonStub;
-  let passwords: PasswordService;
-  let service: LocalPasswordService;
+  const perTest = sinon.createSandbox();
+  let inviteLink: sinon.SinonStub<Parameters<PasswordResetService['inviteLink']>>;
+  let service: LocalPasswordResetService;
   let inviter: User;
   let reader: User;
   let lowerAdmin: User;
@@ -64,7 +66,6 @@ describe('users-http v3: the invitation link of an account that waits for it', f
     });
 
     service = await serviceOf('https://app.test/set-password');
-    passwords = await DI.resolve<PasswordService>(PasswordService);
 
     inviter = await app.seedUser({ login: 'inviter', roles: ['inviter'] });
     reader = await app.seedUser({ login: 'reader', roles: ['reader'] });
@@ -75,22 +76,23 @@ describe('users-http v3: the invitation link of an account that waits for it', f
   });
 
   beforeEach(() => {
-    passwords.inviteLink = service.inviteLink.bind(service);
+    inviteLink = perTest.stub(TestPasswordResetService.prototype, 'inviteLink').callsFake((id, ctx, opts) => service.inviteLink(id, ctx, opts));
     mailer.mails.length = 0;
     events.clear();
     emit.resetHistory();
     (DI.get(MemoryTarget) as MemoryTarget | undefined)?.clear();
   });
 
+  afterEach(() => perTest.restore());
+
   after(async () => {
-    delete passwords.inviteLink;
     for (const logger of Log.Loggers.values()) await logger.removeTarget(MEMORY);
     await stopUsersHttpApp();
     await disposeTestApps();
     sinon.restore();
   });
 
-  async function serviceOf(resetUrl: string): Promise<LocalPasswordService> {
+  async function serviceOf(resetUrl: string): Promise<LocalPasswordResetService> {
     const local = await createTestApp({
       scope: 'child',
       bootstrap: false,
@@ -106,10 +108,10 @@ describe('users-http v3: the invitation link of an account that waits for it', f
         c.register(MemorySecretStore).as(SecretStore);
         c.register(() => mailer).as(PasswordMailer);
         c.register(() => events).as(AuthnEventListener);
-        c.register(LocalPasswordService).as(PasswordService);
+        c.register(LocalPasswordResetService).as(PasswordResetService);
       },
     });
-    return (await local.resolve<PasswordService>(PasswordService)) as LocalPasswordService;
+    return (await local.resolve<PasswordResetService>(PasswordResetService)) as LocalPasswordResetService;
   }
   const logLines = () => ((DI.get(MemoryTarget) as MemoryTarget | undefined)?.getRecords() ?? []).map((r) => JSON.stringify(r));
   const invited = (roles = ['member']) => app.seedUser({ login: `invited-${++seq}`, active: false, roles, metadata: { [USER_COMMON_METADATA.USER_INVITE_PENDING]: true } });
@@ -215,7 +217,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
 
   it('answers a refusing authn.password.invite hook with 403 action_refused', async () => {
     const t = await invited();
-    passwords.inviteLink = () => Promise.reject(new ActionRefused('authn.password.invite', 'not-today'));
+    inviteLink.rejects(new ActionRefused('authn.password.invite', 'not-today'));
 
     const res = await invite(inviter, t.Uuid);
 
@@ -226,7 +228,7 @@ describe('users-http v3: the invitation link of an account that waits for it', f
   it('answers 500 and logs the config key when authn.local.reset.url is missing', async () => {
     const t = await invited();
     const unset = await serviceOf('');
-    passwords.inviteLink = unset.inviteLink.bind(unset);
+    inviteLink.callsFake((id, ctx, opts) => unset.inviteLink(id, ctx, opts));
 
     const res = await invite(inviter, t.Uuid);
 
@@ -235,9 +237,10 @@ describe('users-http v3: the invitation link of an account that waits for it', f
     expect(issued()).to.deep.eq([]);
   });
 
-  it('is off (404) while the PasswordService hands out no links', async () => {
+  it('is off (404) while no PasswordResetService is registered', async () => {
     const t = await invited();
-    passwords.inviteLink = undefined;
+    // The controller is a singleton that got its services at the boot.
+    perTest.stub((await DI.resolve(Users)) as unknown as { Resets?: PasswordResetService }, 'Resets').value(undefined);
     refused(await invite(inviter, t.Uuid), 404, 'not_found');
   });
 });

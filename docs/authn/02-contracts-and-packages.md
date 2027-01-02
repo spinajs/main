@@ -68,7 +68,8 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `SecretStore` | Single-use secrets: reset, invite, key challenge | `DbSecretStore` (authn-orm) | [`@spinajs/authn-orm`](../authn-orm/README.md) |
 | `NonceStore` | Single-use values until they expire: an OIDC `state` | `MemoryNonceStore` (core, `@spinajs/authn/nonces`, not registered); `DbNonceStore` (authn-orm) | [Nonce store](../authn-orm/04-nonce-store.md) |
 | `MfaEnrolmentService` | The owner's enrolment in one MFA step and its admin reset, behind the `/user/mfa` routes | `TotpService` (authn-totp) | [`@spinajs/authn-totp`](../authn-totp/README.md) |
-| `PasswordService` | Change, reset, invite, expire a password | `LocalPasswordService` (authn-local) | [`@spinajs/authn-local`](../authn-local/README.md) |
+| `PasswordService` | Change, set, check, expire a password | `LocalPasswordService` (authn-local) | [Password services](../authn-local/11-password-service.md) |
+| `PasswordResetService` | Set a password with a mailed secret: reset, invite | `LocalPasswordResetService` (authn-local) | [Reset and invite](../authn-local/06-reset-and-invite.md) |
 | `AddressVerificationService` | Prove an email address, or the address an identity moves to | `LocalAddressVerificationService` (authn-local) | [Address verification](../authn-local/14-address-verification.md) |
 | `EmailCodeService` | Mail a code for a login or a second factor | `LocalEmailCodeService` (authn-local) | [Email codes](../authn-local/15-email-codes.md) |
 | `TokenService` | API and agent tokens | `DbTokenService` (authn-token) | [`@spinajs/authn-token`](../authn-token/README.md) |
@@ -79,7 +80,7 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 
 The contract files describe the obligations of each method. Read them before you implement one: for example `SessionIssuer.revoke` resolves `true` only for the call that ended the session.
 
-An action hook's refusal is part of some results: `PasswordRefusal` and `PasswordSetResult` have `{ status: 'refused', code }`, and `KeyRegisterResult` has `{ ok: false, code: 'refused', refusal }`. A caller of `PasswordService` or `KeyRegistry` handles that member; see [Action hooks](14-action-hooks.md#refused-results-in-the-contracts).
+An action hook's refusal is part of some results: `PasswordRefusal` and `PasswordSetResult` have `{ status: 'refused', code }`, and `KeyRegisterResult` has `{ ok: false, code: 'refused', refusal }`. A caller of `PasswordService`, `PasswordResetService` or `KeyRegistry` handles that member; see [Action hooks](14-action-hooks.md#refused-results-in-the-contracts).
 
 ## Package set per app type
 

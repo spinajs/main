@@ -1,6 +1,6 @@
 # `@spinajs/authn-local`
 
-Login and password authentication for SpinaJS. It ships the `local` login strategy, the argon2id hasher with an optional pepper, the password policy, and `LocalPasswordService`, which runs change, set, reset, invite and expiry. It also ships two CLI commands.
+Login and password authentication for SpinaJS. It ships the `local` login strategy, the argon2id hasher with an optional pepper, the password policy, `LocalPasswordService`, which runs change, set and expiry, and `LocalPasswordResetService`, which runs reset and invite. It also ships two CLI commands.
 
 It does **not** store users, password hashes or single-use secrets, and it does not issue sessions or decide MFA. It reads and writes through the `@spinajs/authn` contracts, which other packages implement: [`@spinajs/users`](../users/README.md) holds identities and hashes, [`@spinajs/authn-orm`](../authn-orm/README.md) holds reset and invite secrets, and the authn core runs throttling, MFA and sessions. It serves no HTTP routes; [`@spinajs/authn-http`](../authn-http/README.md) does.
 
@@ -26,7 +26,7 @@ A working login also needs an `IdentityStore` and a `PasswordCredentialStore` (`
 | [Password expiry](08-password-expiry.md) | `PasswordService.expire()`, the `!expired` marker, and `PasswordExpirationJob` |
 | [Password age source](09-password-age-source.md) | `PasswordAgeSource`: the hook that tells the expiry job which passwords are old |
 | [CLI commands](10-cli-commands.md) | `authn:password` and `authn:password-expire` |
-| [Password service](11-password-service.md) | `LocalPasswordService`: its collaborators, the test seam, and how to replace or extend it |
+| [Password services](11-password-service.md) | `LocalPasswordService` and `LocalPasswordResetService`: their collaborators, the test seam, and how to replace or extend them |
 | [Audit events](12-audit-events.md) | The `AuthnEvent`s the password flows publish, with their reasons |
 | [Address verification](14-address-verification.md) | `LocalAddressVerificationService`: a single-use link proves the address, and `authn.login.requireVerifiedAddress` can require it |
 | [Migrating password hashes](15-migrating-password-hashes.md) | `authn.local.legacyHashes`: bcrypt and PBKDF2 hashes verify through the hasher's limiter and are replaced by argon2 on the first login |
@@ -98,7 +98,7 @@ Throttling (`authn.throttle.login`, `reset`, `reauth`), MFA (`authn.mfa.*`) and 
 
 ## Related packages
 
-- [`@spinajs/authn`](../authn/README.md): the contracts this package implements (`AuthenticationStrategy`, `PasswordService`) and the core that runs the login, throttle, MFA and audit.
+- [`@spinajs/authn`](../authn/README.md): the contracts this package implements (`AuthenticationStrategy`, `PasswordService`, `PasswordResetService`) and the core that runs the login, throttle, MFA and audit.
 - [`@spinajs/users`](../users/README.md): the `IdentityStore`, `PasswordCredentialStore` and `PasswordAgeSource` this package reads, and the default `PasswordMailer` registration ([Identity and password stores](../users/07-identity-and-password-stores.md)).
 - [`@spinajs/authn-orm`](../authn-orm/README.md): `DbSecretStore` keeps the reset and invite secrets ([Single-use secrets](../authn-orm/02-secret-store.md)), and `DbAuthnThrottle` counts the attempts.
 - [`@spinajs/authn-http`](../authn-http/README.md): the login, password policy, reset and change routes that call this package.

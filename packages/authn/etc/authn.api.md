@@ -489,6 +489,7 @@ export * from "./secrets.js";
 export * from "./audit.js";
 export * from "./impersonation.js";
 export * from "./password.js";
+export * from "./password-reset.js";
 export * from "./mail-request.js";
 export * from "./address-verification.js";
 export * from "./email-code.js";
@@ -944,12 +945,68 @@ export declare abstract class PasskeyService {
 }
 ```
 
-## src/contracts/password.ts
+## src/contracts/password-reset.ts
 
 ```ts
 import { Service } from "@spinajs/di";
 import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { MailRequestResult } from "./mail-request.js";
+import type { PasswordRefusal } from "./password.js";
+import type { PrincipalRef } from "./principal.js";
+export type PasswordResetResult = {
+    readonly status: "reset";
+    readonly purpose: "reset" | "invite";
+} | PasswordRefusal;
+/** An invitation link, handed out once. Whoever holds it can set the password of the account: never log, store or queue it. */
+export interface InviteLink {
+    readonly url: string;
+    readonly expiresAt: Date;
+    /** Whether the same link was also mailed to the account. */
+    readonly mailed: boolean;
+}
+/** Sets a password with a secret from a mail instead of the old password: the reset and the invitation. Implemented by @spinajs/authn-local. */
+export declare abstract class PasswordResetService extends Service {
+    /**
+     * POST /auth/password/reset-request. Counts the attempt in the 'reset' flow (IP and account keys) before anything else, then answers
+     * at once with the same result whether or not the account exists. Returns no secret: it is issued and rendered when the mail is sent.
+     */
+    abstract requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
+    /**
+     * POST /auth/password/reset. Counts the attempt against the 'reset' flow's IP key only (the account key would refuse a link redeemed
+     * soon after its request), resolves the login, then checks the policy, then the secret, so a violation does not use up the secret.
+     * Only `similar_to_identifier` depends on the account: the policy compares the password with the identifiers of an eligible one.
+     * Single use; takes the same time for an unknown login. Accepts purpose 'reset', or 'invite' while the identity has a pending
+     * invite. Revokes every session of the identity, incl. those where it is the impersonator, and with
+     * authn.local.reset.revokeTokens every token.
+     */
+    abstract redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult>;
+    /** Issues a secret of purpose 'invite' and has it mailed; returns no secret. users marks the identity invite-pending. */
+    abstract invite(id: IdentityRef, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+    }): Promise<void>;
+    /**
+     * The invitation as a link for the caller to pass on: the one secret an administrator may read, once, in the answer to the call
+     * that issued it. It voids every earlier invite secret of `id`; with `mail` the owner is also sent this same link. Throws for an
+     * identity that does not wait for an invitation. Whoever hands the link out vouches for the address: redeeming it marks the
+     * address verified, as for a mailed invitation, although nobody proved it.
+     */
+    abstract inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+        readonly mail?: boolean;
+    }): Promise<InviteLink>;
+    /**
+     * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
+     * secret and points at the reset page. Dispatched, not awaited to delivery.
+     */
+    abstract notifyAccountExists(id: IdentityRef, ctx: AuthnContext): Promise<void>;
+}
+```
+
+## src/contracts/password.ts
+
+```ts
+import { Service } from "@spinajs/di";
+import type { AuthnContext, IdentityRef } from "./credentials.js";
 import type { PrincipalRef } from "./principal.js";
 import type { SessionHandle } from "./session.js";
 /** What a client may show before a password is submitted. */
@@ -996,10 +1053,6 @@ export type PasswordChangeResult = {
     /** The rotated current session. */
     readonly session: SessionHandle;
 } | PasswordRefusal;
-export type PasswordResetResult = {
-    readonly status: "reset";
-    readonly purpose: "reset" | "invite";
-} | PasswordRefusal;
 export type PasswordSetResult = {
     readonly status: "set";
 } | {
@@ -1009,13 +1062,6 @@ export type PasswordSetResult = {
     readonly status: "refused";
     readonly code: string;
 };
-/** An invitation link, handed out once. Whoever holds it can set the password of the account: never log, store or queue it. */
-export interface InviteLink {
-    readonly url: string;
-    readonly expiresAt: Date;
-    /** Whether the same link was also mailed to the account. */
-    readonly mailed: boolean;
-}
 /** Why a password stops working. */
 export type PasswordExpiry = {
     /**
@@ -1043,35 +1089,6 @@ export declare abstract class PasswordService extends Service {
      * and keeps every API and agent token (A30, H32).
      */
     abstract change(id: IdentityRef, oldPassword: string, newPassword: string, session: SessionHandle, ctx: AuthnContext): Promise<PasswordChangeResult>;
-    /**
-     * POST /auth/password/reset-request. Counts the attempt in the 'reset' flow (IP and account keys) before anything else, then answers
-     * at once with the same result whether or not the account exists (A11, SR-04). Returns no secret: it is issued and rendered when the
-     * mail is sent (SR-09).
-     */
-    abstract requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
-    /**
-     * POST /auth/password/reset. Counts the attempt against the 'reset' flow's IP key only (the account key would refuse a link redeemed
-     * soon after its request), resolves the login, then checks the policy, then the secret, so a violation does not use up the secret.
-     * Only `similar_to_identifier` depends on the account: the policy compares the password with the identifiers of an eligible one.
-     * Single use; takes the same time for an unknown login (A02). Accepts purpose 'reset', or 'invite' while the identity
-     * has a pending invite (A32). Revokes every session of the identity, incl. those where it is the impersonator, and with
-     * authn.local.reset.revokeTokens every token (A11, A30).
-     */
-    abstract redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult>;
-    /** Issues a secret of purpose 'invite' and has it mailed; returns no secret (SR-09). users marks the identity invite-pending. */
-    abstract invite(id: IdentityRef, ctx: AuthnContext, opts?: {
-        readonly actor?: PrincipalRef;
-    }): Promise<void>;
-    /**
-     * The invitation as a link for the caller to pass on: the one secret an administrator may read, once, in the answer to the call
-     * that issued it (SR-09). It voids every earlier invite secret of `id`; with `mail` the owner is also sent this same link. Throws
-     * for an identity that does not wait for an invitation. Whoever hands the link out vouches for the address: redeeming it marks the
-     * address verified, as for a mailed invitation, although nobody proved it. Optional: without it invitations go out by mail only.
-     */
-    inviteLink?(id: IdentityRef, ctx: AuthnContext, opts?: {
-        readonly actor?: PrincipalRef;
-        readonly mail?: boolean;
-    }): Promise<InviteLink>;
     /** GET /auth/password/policy. */
     abstract policy(): PasswordPolicy;
     /**
@@ -1090,12 +1107,6 @@ export declare abstract class PasswordService extends Service {
     }): Promise<PasswordSetResult>;
     /** Makes the current password unusable; the rest depends on the cause. */
     abstract expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void>;
-    /**
-     * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
-     * secret and points at the reset page. Dispatched, not awaited to delivery; the registration route calls it for an address
-     * that is taken. Optional: without it that mail is not sent.
-     */
-    notifyAccountExists?(id: IdentityRef, ctx: AuthnContext): Promise<void>;
 }
 
 // values

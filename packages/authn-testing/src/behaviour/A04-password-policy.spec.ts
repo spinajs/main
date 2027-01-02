@@ -67,14 +67,14 @@ export const A04: AuthnRule = defineRule('A04', 'passwords are 8 to 128 characte
   defineCase({
     name: 'A04 a reset violation does not use up the secret',
     facet: 'A04/local',
-    needs: ['password', 'seed', 'outbox', 'service'],
+    needs: ['passwordReset', 'seed', 'outbox', 'service'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx())) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(ALICE.login, k.ctx())) }, { status: 'accepted' });
       const x = await h.outbox.secretFor(a, 'reset');
       assert.ok(x, 'the reset mail holds a secret');
-      assertRejected(await h.password.redeemReset(ALICE.login, x, pwOfLength(7), k.ctx()), 'too_short');
-      assert.deepStrictEqual({ ...(await h.password.redeemReset(ALICE.login, x, NEW_PW, k.ctx())) }, { status: 'reset', purpose: 'reset' });
+      assertRejected(await h.passwordReset.redeemReset(ALICE.login, x, pwOfLength(7), k.ctx()), 'too_short');
+      assert.deepStrictEqual({ ...(await h.passwordReset.redeemReset(ALICE.login, x, NEW_PW, k.ctx())) }, { status: 'reset', purpose: 'reset' });
     },
   }),
   defineCase({
@@ -116,7 +116,7 @@ export const A04: AuthnRule = defineRule('A04', 'passwords are 8 to 128 characte
     defineCase({
       name: `A04 the blocklist applies to ${path}`,
       facet: 'A04/local',
-      needs: ['password', 'seed', 'sessions', 'outbox'],
+      needs: ['password', 'passwordReset', 'seed', 'sessions', 'outbox'],
       config: POLICY,
       async run(h, k) {
         const a = await seedUser(h, ALICE);
@@ -124,10 +124,10 @@ export const A04: AuthnRule = defineRule('A04', 'passwords are 8 to 128 characte
           const s = await h.sessions.issue(a, factsAal1(k));
           assertRejected(await h.password.change(a, ALICE.password, BLOCKED, s, k.ctx({ purpose: 'reauth' })), 'blocklisted');
         } else {
-          await h.password.requestReset(ALICE.login, k.ctx());
+          await h.passwordReset.requestReset(ALICE.login, k.ctx());
           const x = await h.outbox.secretFor(a, 'reset');
           assert.ok(x, 'the reset mail holds a secret');
-          assertRejected(await h.password.redeemReset(ALICE.login, x, BLOCKED, k.ctx()), 'blocklisted');
+          assertRejected(await h.passwordReset.redeemReset(ALICE.login, x, BLOCKED, k.ctx()), 'blocklisted');
         }
       },
     }),
@@ -136,15 +136,15 @@ export const A04: AuthnRule = defineRule('A04', 'passwords are 8 to 128 characte
     defineCase({
       name: `A04 ${path} refuses a password equal to the login`,
       facet: 'A04/local',
-      needs: ['password', 'seed', 'sessions', 'outbox'],
+      needs: ['password', 'passwordReset', 'seed', 'sessions', 'outbox'],
       async run(h, k) {
         if (path === 'invite') {
           const d = await seedUser(h, DAVE, { active: false, invitePending: true });
-          await h.password.invite(d, k.ctx());
+          await h.passwordReset.invite(d, k.ctx());
           const x = await h.outbox.secretFor(d, 'invite');
           assert.ok(x, 'the invite mail holds a secret');
-          assertRejected(await h.password.redeemReset(DAVE.login, x, DAVE.login, k.ctx()), 'similar_to_identifier');
-          assert.deepStrictEqual({ ...(await h.password.redeemReset(DAVE.login, x, NEW_PW, k.ctx())) }, { status: 'reset', purpose: 'invite' });
+          assertRejected(await h.passwordReset.redeemReset(DAVE.login, x, DAVE.login, k.ctx()), 'similar_to_identifier');
+          assert.deepStrictEqual({ ...(await h.passwordReset.redeemReset(DAVE.login, x, NEW_PW, k.ctx())) }, { status: 'reset', purpose: 'invite' });
           return;
         }
         const a = await seedUser(h, ALICE);
@@ -154,10 +154,10 @@ export const A04: AuthnRule = defineRule('A04', 'passwords are 8 to 128 characte
         } else if (path === 'set') {
           assertRejected(await h.password.set(a, ALICE.login, k.ctx()), 'similar_to_identifier');
         } else {
-          await h.password.requestReset(ALICE.login, k.ctx());
+          await h.passwordReset.requestReset(ALICE.login, k.ctx());
           const x = await h.outbox.secretFor(a, 'reset');
           assert.ok(x, 'the reset mail holds a secret');
-          assertRejected(await h.password.redeemReset(ALICE.login, x, ALICE.login, k.ctx()), 'similar_to_identifier');
+          assertRejected(await h.passwordReset.redeemReset(ALICE.login, x, ALICE.login, k.ctx()), 'similar_to_identifier');
         }
       },
     }),

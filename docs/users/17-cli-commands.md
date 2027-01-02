@@ -43,7 +43,7 @@ spinajs rbac:user-delete 3f0e1b8c-2a4d-4e6f-9b1a-7c8d9e0f1a2b
 import { Argument, Command } from '@spinajs/cli';
 import { DI } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PasswordResetService } from '@spinajs/authn/contracts';
 import { AuthnMailRequests } from '@spinajs/authn-local';
 import { AuthzService, SYSTEM } from '@spinajs/authz';
 import { RbacCliCommand, getUser } from '@spinajs/users';
@@ -59,8 +59,8 @@ export class ReinviteUser extends RbacCliCommand {
 
     await authz.runAs(SYSTEM, 'cli', async () => {
       const user = await getUser(idOrUuid);
-      const passwords = (await DI.resolve(PasswordService)) as PasswordService;
-      await passwords.invite({ type: 'user', id: user.Uuid }, { now: new Date(), purpose: 'request' }, { actor: { type: SYSTEM.type, id: SYSTEM.id } });
+      const resets = await DI.resolve(PasswordResetService);
+      await resets.invite({ type: 'user', id: user.Uuid }, { now: new Date(), purpose: 'request' }, { actor: { type: SYSTEM.type, id: SYSTEM.id } });
       // With inline delivery the mail would be lost when the command ends first.
       await DI.get(AuthnMailRequests)?.drain();
     });

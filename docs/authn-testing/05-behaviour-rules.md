@@ -21,11 +21,11 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 | An `AuthnThrottle` | `A05/store`, `A06/store` |
 | A `SecretStore` | `A11/store` |
 | An `IdentityLinkStore` | `A19/store` |
-| The local password strategy and `PasswordService` | `A02/local`, `A03/argon2`, `A04/local`, `A11/local`, `A13/local`, `A30/local` |
+| The local password strategy, `PasswordService` and `PasswordResetService` | `A02/local`, `A03/argon2`, `A04/local`, `A11/local`, `A13/local`, `A30/local` |
 | An `MfaStep` | `A10/step`; a TOTP step also `A10/totp` |
 | The email code step and strategy | `A36/step`, `A36/local` |
 | The authn action hooks (`@spinajs/hooks`) | `A37/core`; with `AccountLinkService` also `A37/flow` |
-| Action hooks in a `PasswordService`, a `TokenService` or a `KeyRegistry` | `A38/local`, `A38/token`, `A38/keys` |
+| Action hooks in a `PasswordService` and a `PasswordResetService`, a `TokenService` or a `KeyRegistry` | `A38/local`, `A38/token`, `A38/keys` |
 | A `TokenService` and token strategies | `A14/token`, `A15/token`, `A16/jwt` |
 | Key registration, JWS and HTTP signatures | `A17/keys`, `A17/jws`, `A17/core`, `A18/core` |
 | The HTTP layer | the `*/http` facets, `A31/config` |

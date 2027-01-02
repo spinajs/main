@@ -25,6 +25,7 @@ const portNames = {
   mfa: 1,
   mfaStorage: 1,
   password: 1,
+  passwordReset: 1,
   addressVerification: 1,
   emailCodes: 1,
   passwordStore: 1,

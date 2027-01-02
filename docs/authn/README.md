@@ -70,7 +70,7 @@ export async function signIn(login: string, password: string, ip: string): Promi
 ## Related packages
 
 - [`@spinajs/authn-http`](../authn-http/README.md): the middleware that resolves `req.storage.AuthnPrincipal`, the credential extractors, the login, MFA, session, token, key and impersonation routes, and `authn:check-config`.
-- [`@spinajs/authn-local`](../authn-local/README.md): the `local` password strategy and `PasswordService` (change, reset, invite, expiry).
+- [`@spinajs/authn-local`](../authn-local/README.md): the `local` password strategy, `PasswordService` (change, set, expiry) and `PasswordResetService` (reset, invite).
 - [`@spinajs/authn-token`](../authn-token/README.md): API and agent tokens (`TokenStrategy`, `TokenService`) and external JWT bearers (`JwtBearerStrategy`).
 - [`@spinajs/authn-keys`](../authn-keys/README.md): public keys, JWS client assertions, HTTP message signatures and challenge login.
 - [`@spinajs/authn-oidc`](../authn-oidc/README.md): OIDC and OAuth2 single sign-on, one `oidc:<provider>` strategy per provider.

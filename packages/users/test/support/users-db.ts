@@ -82,6 +82,7 @@ const USERS_HOST_KEYS = [
   'SystemClock',
   'DefaultAuthzService',
   'TestPasswordService',
+  'TestPasswordResetService',
   'TestAddressVerificationService',
   'DefaultAdminGuard',
   'DbAuthzAdminBackend',

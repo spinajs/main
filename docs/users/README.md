@@ -65,7 +65,7 @@ export async function onboardAndSuspend(): Promise<boolean> {
 }
 ```
 
-`create()` needs the authz host booted with the RBAC stores (it grants roles through `AuthzAdmin`) and authn-local's `PasswordService`, which importing users brings in.
+`create()` needs the authz host booted with the RBAC stores (it grants roles through `AuthzAdmin`) and authn-local's `PasswordService` and `PasswordResetService`, which importing users brings in.
 
 ## Related packages
 

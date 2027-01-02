@@ -2,14 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AddressVerificationService, AuthnEventListener, AuthnService, EmailCodeService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, AuthnService, EmailCodeService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordResetService, PasswordService, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
-import type { AuthnMailRequests, LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
+import type { AuthnMailRequests, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
 
@@ -30,7 +30,7 @@ import type { HarnessLane, StrategyEntry } from './harness.js';
  * the route groups with and without each package boot in their own processes (test/v3/route-groups-boot.test.ts).
  *
  * Boot the lane once per process: registrations outlive shutdownN8bApp. Suites after auth-password.test.ts also keep
- * its recording PasswordService registered beneath authn-local's.
+ * its recording password services registered beneath authn-local's.
  */
 
 export interface PartCase {
@@ -125,7 +125,7 @@ function identityOf(key: string): IdentityRef {
   return { type: key.slice(0, at), id: key.slice(at + 1) };
 }
 
-/** authn-local (LocalPasswordStrategy, LocalPasswordService, argon2) with authn-orm's DbSecretStore. */
+/** authn-local (LocalPasswordStrategy, its password services, argon2) with authn-orm's DbSecretStore. */
 export const passwordPart: LanePart = {
   name: 'password',
   async beforeDb() {
@@ -147,7 +147,7 @@ export const passwordPart: LanePart = {
   ],
   supportedConfig: ['authn.local.reset.revokeTokens', 'authn.local.reset.ttlSeconds', 'authn.local.invite.ttlSeconds'],
   routes: PASSWORD_ROUTES,
-  ports: ['password', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
+  ports: ['password', 'passwordReset', 'passwordStore', 'outbox', 'secrets', 'secretStorage'],
   async open(c) {
     const l = loaded(local, 'authn-local');
     const types = [
@@ -157,6 +157,7 @@ export const passwordPart: LanePart = {
       l.LocalEmailCodeService,
       PasswordService,
       l.LocalPasswordService,
+      PasswordResetService,
       l.LocalPasswordResetService,
       l.CredentialRevocation,
       l.PasswordHasher,
@@ -180,8 +181,14 @@ export const passwordPart: LanePart = {
     const l = loaded(local, 'authn-local');
     const state = passwordNow();
     const hasher = await DI.resolve(l.PasswordHasher);
-    const service = (await DI.resolve(PasswordService)) as LocalPasswordService;
-    if (!(service instanceof l.LocalPasswordService)) throw new Error(`PasswordService resolves to ${(service as object | null)?.constructor?.name}, not authn-local's`);
+    const password = await DI.resolve<PasswordService>(PasswordService);
+    const passwordReset = await DI.resolve<PasswordResetService>(PasswordResetService);
+    for (const [service, type] of [
+      [password, l.LocalPasswordService],
+      [passwordReset, l.LocalPasswordResetService],
+    ] as const) {
+      if (!(service instanceof type)) throw new Error(`${(service as object | null)?.constructor?.name} resolves, not authn-local's ${type.name}`);
+    }
     const mails = await DI.resolve(l.AuthnMailRequests);
     state.mails = mails;
     return {
@@ -196,7 +203,8 @@ export const passwordPart: LanePart = {
       },
       // N8a's spy counts its fake strategies only; none of them takes passwords here.
       spy: undefined,
-      password: service,
+      password,
+      passwordReset,
       passwordStore: c.fakes.passwords,
       secrets: state.secrets,
       secretStorage: {

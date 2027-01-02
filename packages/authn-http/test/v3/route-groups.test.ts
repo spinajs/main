@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AddressVerificationService, AuthnService, EmailCodeService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnService, EmailCodeService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordResetService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { MfaStep } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -68,7 +68,7 @@ describe('which route groups mount', function () {
   const SERVICES: [Controller, Class<unknown>[]][] = [
     [AuthnActiveRoleController, [RoleSource, PrincipalFactory]],
     [AuthnImpersonationController, [ImpersonationGuard]],
-    [AuthnPasswordController, [PasswordService]],
+    [AuthnPasswordController, [PasswordService, PasswordResetService]],
     [AuthnVerificationController, [AddressVerificationService]],
     [AuthnCodeLoginController, [EmailCodeService]],
     [AuthnRegistrationController, [IdentityRegistrar]],

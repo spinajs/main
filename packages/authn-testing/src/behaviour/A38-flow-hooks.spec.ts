@@ -114,11 +114,11 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
   defineCase({
     name: 'A38 a refused reset request answers accepted, mails nothing and audits hook:<code>',
     facet: 'A38/local',
-    needs: [...LOCAL_NEEDS, 'outbox', 'events'],
+    needs: ['passwordReset', 'seed', 'flowHooks', 'outbox', 'events'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       h.flowHooks.refuse('authn.password.reset.request', CODE);
-      assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx({ purpose: 'login' }))) }, { status: 'accepted' }, 'the same answer as for any login');
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(ALICE.login, k.ctx({ purpose: 'login' }))) }, { status: 'accepted' }, 'the same answer as for any login');
       assert.strictEqual(await h.outbox.sent(a, 'reset'), 0, 'no mail');
       assert.ok(audited(h, 'password.reset.request', `hook:${CODE}`));
       assert.deepStrictEqual(Object.keys(h.flowHooks.calls('authn.password.reset.request')[0].input).sort(), ['ctx', 'login'], 'the input names no identity');
@@ -127,12 +127,12 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
   defineCase({
     name: 'A38 a change to a key the reset request does not declare mutable does not reach it',
     facet: 'A38/local',
-    needs: [...LOCAL_NEEDS, 'outbox'],
+    needs: ['passwordReset', 'seed', 'flowHooks', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       const b = await seedUser(h, BOB);
       h.flowHooks.mutate('authn.password.reset.request', { login: BOB.login });
-      assert.deepStrictEqual({ ...(await h.password.requestReset(ALICE.login, k.ctx({ purpose: 'login' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.passwordReset.requestReset(ALICE.login, k.ctx({ purpose: 'login' }))) }, { status: 'accepted' });
       assert.strictEqual(await h.outbox.sent(a, 'reset'), 1, 'the mail goes to the login the caller asked for');
       assert.strictEqual(await h.outbox.sent(b, 'reset'), 0);
     },
@@ -140,17 +140,17 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
   defineCase({
     name: 'A38 a refused reset redemption answers refused and does not spend the secret; after sees status reset with its purpose and identity',
     facet: 'A38/local',
-    needs: [...LOCAL_NEEDS, 'outbox', 'service'],
+    needs: ['passwordReset', 'seed', 'flowHooks', 'outbox', 'service'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
-      await h.password.requestReset(ALICE.login, k.ctx({ purpose: 'login' }));
+      await h.passwordReset.requestReset(ALICE.login, k.ctx({ purpose: 'login' }));
       const secret = await h.outbox.secretFor(a, 'reset');
       assert.ok(secret, 'the reset mail holds a secret');
       h.flowHooks.refuse('authn.password.reset.redeem', CODE);
-      assert.deepStrictEqual({ ...(await h.password.redeemReset(ALICE.login, secret, NEW_PW, k.ctx({ purpose: 'login' }))) }, { status: 'refused', code: CODE });
+      assert.deepStrictEqual({ ...(await h.passwordReset.redeemReset(ALICE.login, secret, NEW_PW, k.ctx({ purpose: 'login' }))) }, { status: 'refused', code: CODE });
       expectSuccess(await auth(h, k, pw(ALICE.login, ALICE.password)), 'the password is unchanged');
       h.flowHooks.reset();
-      assert.deepStrictEqual({ ...(await h.password.redeemReset(ALICE.login, secret, NEW_PW, k.ctx({ purpose: 'login' }))) }, { status: 'reset', purpose: 'reset' }, 'the secret was not spent');
+      assert.deepStrictEqual({ ...(await h.passwordReset.redeemReset(ALICE.login, secret, NEW_PW, k.ctx({ purpose: 'login' }))) }, { status: 'reset', purpose: 'reset' }, 'the secret was not spent');
       // `address` is optional: a PasswordService that does not bind the verified mark to it leaves it out.
       const { address: _address, ...seen } = afterOutput(h.flowHooks, 'authn.password.reset.redeem') as Record<string, unknown>;
       assert.deepStrictEqual(seen, { status: 'reset', purpose: 'reset', id: a }, 'after sees the identity it reset');
@@ -160,11 +160,11 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
   defineCase({
     name: 'A38 a refused invite throws ActionRefused and mails nothing',
     facet: 'A38/local',
-    needs: [...LOCAL_NEEDS, 'outbox'],
+    needs: ['passwordReset', 'seed', 'flowHooks', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE);
       h.flowHooks.refuse('authn.password.invite', CODE);
-      await assert.rejects(h.password.invite(a, k.ctx({ purpose: 'request' }), { actor: ADMIN }), refusedWith(CODE));
+      await assert.rejects(h.passwordReset.invite(a, k.ctx({ purpose: 'request' }), { actor: ADMIN }), refusedWith(CODE));
       assert.strictEqual(await h.outbox.sent(a, 'invite'), 0);
     },
   }),

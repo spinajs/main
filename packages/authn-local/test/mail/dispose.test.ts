@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { mock } from 'node:test';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AuthnThrottle, EmailCodeService, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle, EmailCodeService, IdentityStore, PasswordCredentialStore, PasswordResetService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -11,7 +11,7 @@ import { PasswordMailer } from '../../src/mailer.js';
 import type { PasswordMail } from '../../src/mailer.js';
 import { AuthnMailRequests } from '../../src/mail/requests.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../../src/schema.js';
-import { LocalPasswordService } from '../../src/service.js';
+import { LocalPasswordResetService } from '../../src/password-reset.js';
 import { LOGIN, RecordingMailer, ctx, setup } from './support.js';
 
 class DisposeThrottle extends FakeBackoffThrottle {
@@ -50,9 +50,9 @@ describe('authn mails on their way at a shutdown', function () {
     });
     ((await app.resolve(IdentityStore)) as FakeIdentityStore).add({ login: LOGIN, email: LOGIN });
     const mailer = (await app.resolve(PasswordMailer)) as SlowMailer;
-    const service = await app.resolve(PasswordService);
+    const resets = await app.resolve(PasswordResetService);
 
-    expect(await service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+    expect(await resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
     await app.dispose();
     expect(mailer.mails.map((m) => m.purpose)).to.deep.equal(['reset']);
   });
@@ -66,12 +66,12 @@ describe('authn mails on their way at a shutdown', function () {
     child.register(() => identities).as(IdentityStore);
     child.register(() => secrets).as(SecretStore);
     child.register(() => mailer).as(PasswordMailer);
-    child.register(LocalPasswordService).as(PasswordService);
+    child.register(LocalPasswordResetService).as(PasswordResetService);
     child.register(LocalEmailCodeService).as(EmailCodeService);
     const id = identities.add({ login: 'tenant@example.com', email: 'tenant@example.com' });
 
-    const service = await child.resolve(PasswordService);
-    await service.requestReset('tenant@example.com', ctx());
+    const resets = await child.resolve(PasswordResetService);
+    await resets.requestReset('tenant@example.com', ctx());
     await (await child.resolve(EmailCodeService)).requestCode('tenant@example.com', ctx({ ip: '203.0.113.77' }));
     expect(await child.resolve(AuthnMailRequests)).to.not.equal(root.mails);
     await child.dispose();
@@ -87,7 +87,7 @@ describe('authn mails on their way at a shutdown', function () {
   };
   const lookup = async (x: Started, stuck: Promise<void>) => {
     x.identities.findByLogin = () => stuck.then(() => null);
-    await x.service.requestReset(LOGIN, ctx());
+    await x.resets.requestReset(LOGIN, ctx());
   };
 
   for (const [what, hang] of [

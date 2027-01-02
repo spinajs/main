@@ -3,8 +3,7 @@ import 'mocha';
 
 import { Service } from '@spinajs/di';
 import { PasswordService } from '../../src/contracts/password.js';
-import type { InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordResetResult, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
-import type { MailRequestResult } from '../../src/contracts/mail-request.js';
+import type { PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
 import type { PrincipalRef } from '../../src/contracts/principal.js';
 import type { SessionHandle } from '../../src/contracts/session.js';
@@ -26,8 +25,6 @@ type Refusal =
 // Enough of a service to show the contract can be implemented as §22.7 describes it.
 class MemoryPasswords extends PasswordService {
   readonly passwords = new Map<string, string>([['alice', 'correct horse']]);
-  readonly secrets = new Map<string, { purpose: 'reset' | 'invite'; raw: string }>();
-  readonly invitePending = new Set<string>();
   readonly sessions = new Map<string, string>([
     ['s1', 'alice'],
     ['s2', 'alice'],
@@ -45,23 +42,6 @@ class MemoryPasswords extends PasswordService {
     const rotated = `s${++this.seq}`;
     this.sessions.set(rotated, id.id);
     return { status: 'changed', session: { id: rotated, state: 'active' } };
-  }
-  async requestReset(login: string, _ctx: AuthnContext): Promise<MailRequestResult> {
-    if (this.passwords.has(login)) this.mails.push(login);
-    return { status: 'accepted' };
-  }
-  async redeemReset(login: string, secret: string, newPassword: string, _ctx: AuthnContext): Promise<PasswordResetResult> {
-    const violations = await this.check(newPassword);
-    if (violations.length > 0) return { status: 'rejected', violations };
-    const s = this.secrets.get(login);
-    if (!s || s.raw !== secret || (s.purpose === 'invite' && !this.invitePending.has(login))) return { status: 'invalid' };
-    this.secrets.delete(login);
-    this.passwords.set(login, newPassword);
-    this.revokeEverything(login);
-    return { status: 'reset', purpose: s.purpose };
-  }
-  async invite(id: IdentityRef, _ctx: AuthnContext, _opts?: { readonly actor?: PrincipalRef }): Promise<void> {
-    this.secrets.set(id.id, { purpose: 'invite', raw: 'i-secret' });
   }
   policy(): PasswordPolicy {
     return { minLength: 8, maxLength: 128 };
@@ -110,27 +90,6 @@ describe('password service contract', () => {
       expect(p.tokens).to.eq(2);
     });
 
-    it('a reset request answers alike for known and unknown logins and a redeem is single use', async () => {
-      const p = new MemoryPasswords();
-      expect(await p.requestReset('alice', ctx)).to.deep.eq(await p.requestReset('nobody', ctx));
-      p.secrets.set('alice', { purpose: 'reset', raw: 'r-secret' });
-      expect(await p.redeemReset('alice', 'r-secret', 'short', ctx)).to.deep.eq({ status: 'rejected', violations: ['too_short'] });
-      expect(await p.redeemReset('alice', 'r-secret', 'brand new pass', ctx)).to.deep.eq({ status: 'reset', purpose: 'reset' });
-      expect(await p.redeemReset('alice', 'r-secret', 'brand new pass', ctx)).to.deep.eq({ status: 'invalid' });
-      expect(await p.redeemReset('nobody', 'r-secret', 'brand new pass', ctx)).to.deep.eq({ status: 'invalid' });
-      expect(p.sessions.size).to.eq(0);
-      expect(p.tokens).to.eq(0);
-    });
-
-    it('an invite redeems only while the invite is pending', async () => {
-      const p = new MemoryPasswords();
-      const bob: IdentityRef = { type: 'user', id: 'bob' };
-      await p.invite(bob, ctx, { actor: admin });
-      expect(await p.redeemReset('bob', 'i-secret', 'brand new pass', ctx)).to.deep.eq({ status: 'invalid' });
-      p.invitePending.add('bob');
-      expect(await p.redeemReset('bob', 'i-secret', 'brand new pass', ctx)).to.deep.eq({ status: 'reset', purpose: 'invite' });
-    });
-
     it('policy, check, set and expire', async () => {
       const p = new MemoryPasswords();
       expect(p.policy()).to.deep.eq({ minLength: 8, maxLength: 128 });
@@ -160,15 +119,10 @@ describe('password service contract', () => {
           base: 'Service',
           members: [
             { name: 'change', modifiers: ['abstract'], optional: false, params: ['id', 'oldPassword', 'newPassword', 'session', 'ctx'] },
-            { name: 'requestReset', modifiers: ['abstract'], optional: false, params: ['login', 'ctx'] },
-            { name: 'redeemReset', modifiers: ['abstract'], optional: false, params: ['login', 'secret', 'newPassword', 'ctx'] },
-            { name: 'invite', modifiers: ['abstract'], optional: false, params: ['id', 'ctx', 'opts'] },
-            { name: 'inviteLink', modifiers: [], optional: true, params: ['id', 'ctx', 'opts'] },
             { name: 'policy', modifiers: ['abstract'], optional: false, params: [] },
             { name: 'check', modifiers: ['abstract'], optional: false, params: ['password', 'ctx'] },
             { name: 'set', modifiers: ['abstract'], optional: false, params: ['id', 'newPassword', 'ctx', 'opts'] },
             { name: 'expire', modifiers: ['abstract'], optional: false, params: ['id', 'opts', 'ctx'] },
-            { name: 'notifyAccountExists', modifiers: [], optional: true, params: ['id', 'ctx'] },
           ],
         },
       });
@@ -184,12 +138,6 @@ describe('password service contract', () => {
       expect(c.doc).to.contain('A04');
       const change = docOf(c.members, 'change');
       for (const s of ['PATCH /user/password', 'Checks the policy, then counts the attempt', 'fresh auth', "'reauth' throttle", 'A13', 'SR-20', 'must be an active session of `id`', 'fails closed', 'incl. those where it is the impersonator', 'keeps every API and agent token', 'A30', 'H32']) expect(change).to.contain(s);
-      const request = docOf(c.members, 'requestReset');
-      for (const s of ['POST /auth/password/reset-request', "Counts the attempt in the 'reset' flow (IP and account keys) before anything else", 'same result whether or not the account exists', 'A11', 'SR-04', "'reset' flow", 'Returns no secret', 'SR-09']) expect(request).to.contain(s);
-      const redeem = docOf(c.members, 'redeemReset');
-      for (const s of ['POST /auth/password/reset', "Counts the attempt against the 'reset' flow's IP key only", 'then checks the policy, then the secret', 'Single use', "'invite' while the identity has a pending invite", 'A32', 'authn.local.reset.revokeTokens', 'does not use up the secret', 'same time for an unknown login']) expect(redeem).to.contain(s);
-      expect(docOf(c.members, 'invite')).to.contain('SR-09');
-      for (const s of ['SR-09', 'once', 'voids every earlier invite secret']) expect(docOf(c.members, 'inviteLink')).to.contain(s);
       expect(docOf(c.members, 'policy')).to.contain('GET /auth/password/policy');
       expect(docOf(c.members, 'check')).to.contain('A04');
       expect(docOf(c.members, 'set')).to.contain('A04');
@@ -215,10 +163,7 @@ describe('password service contract', () => {
       same<index.PasswordPolicyContext, PasswordPolicyContext>(true);
       same<index.PasswordRefusal, PasswordRefusal>(true);
       same<index.PasswordChangeResult, PasswordChangeResult>(true);
-      same<index.MailRequestResult, MailRequestResult>(true);
-      same<index.PasswordResetResult, PasswordResetResult>(true);
       same<index.PasswordSetResult, PasswordSetResult>(true);
-      same<index.InviteLink, InviteLink>(true);
       same<index.PasswordExpiry, PasswordExpiry>(true);
     });
 
@@ -228,25 +173,13 @@ describe('password service contract', () => {
       same<PasswordPolicyContext, { readonly login?: string; readonly email?: string; readonly name?: string }>(true);
       same<PasswordRefusal, Refusal>(true);
       same<PasswordChangeResult, { readonly status: 'changed'; readonly session: SessionHandle } | Refusal>(true);
-      same<MailRequestResult, { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number }>(true);
-      same<PasswordResetResult, { readonly status: 'reset'; readonly purpose: 'reset' | 'invite' } | Refusal>(true);
       same<PasswordSetResult, { readonly status: 'set' } | { readonly status: 'rejected'; readonly violations: readonly PasswordViolation[] } | { readonly status: 'refused'; readonly code: string }>(true);
-      same<InviteLink, { readonly url: string; readonly expiresAt: Date; readonly mailed: boolean }>(true);
       same<PasswordExpiry, { readonly cause: 'admin'; readonly actor: PrincipalRef; readonly sendReset?: boolean } | { readonly cause: 'aged' }>(true);
     });
 
     it('members have the planned types', () => {
-      type Actor = { readonly actor?: PrincipalRef };
       same<Parameters<PasswordService['change']>, [IdentityRef, string, string, SessionHandle, AuthnContext]>(true);
       same<ReturnType<PasswordService['change']>, Promise<PasswordChangeResult>>(true);
-      same<Parameters<PasswordService['requestReset']>, [string, AuthnContext]>(true);
-      same<ReturnType<PasswordService['requestReset']>, Promise<MailRequestResult>>(true);
-      same<Parameters<PasswordService['redeemReset']>, [string, string, string, AuthnContext]>(true);
-      same<ReturnType<PasswordService['redeemReset']>, Promise<PasswordResetResult>>(true);
-      same<Parameters<PasswordService['invite']>, [IdentityRef, AuthnContext, Actor?]>(true);
-      same<ReturnType<PasswordService['invite']>, Promise<void>>(true);
-      same<Parameters<NonNullable<PasswordService['inviteLink']>>, [IdentityRef, AuthnContext, { readonly actor?: PrincipalRef; readonly mail?: boolean }?]>(true);
-      same<ReturnType<NonNullable<PasswordService['inviteLink']>>, Promise<InviteLink>>(true);
       same<Parameters<PasswordService['policy']>, []>(true);
       same<ReturnType<PasswordService['policy']>, PasswordPolicy>(true);
       same<Parameters<PasswordService['check']>, [string, PasswordPolicyContext?]>(true);
@@ -257,33 +190,12 @@ describe('password service contract', () => {
       same<ReturnType<PasswordService['expire']>, Promise<void>>(true);
     });
 
-    it('results narrow on status and carry no reason or secret', async () => {
-      const p: PasswordService = new MemoryPasswords();
-      const r = await p.redeemReset('alice', 'x', 'brand new pass', ctx);
-      // @ts-expect-error violations exist only on a rejection
-      const early = r.violations;
-      const out = r.status === 'reset' ? r.purpose : r.status === 'throttled' ? r.retryAfterSeconds : r.status === 'rejected' ? r.violations : r.status;
-      expect(out).to.eq('invalid');
-      if (r.status === 'invalid') {
-        // @ts-expect-error an invalid answer has no reason a route could leak (A02)
-        void r.reason;
-      }
-      const q = await p.requestReset('alice', ctx);
-      if (q.status === 'accepted') {
-        // @ts-expect-error the request returns no secret (SR-09)
-        void q.secret;
-      }
-      void early;
-    });
-
     it('wrong shapes do not compile', () => {
       // @ts-expect-error abstract
       const a = () => new PasswordService();
       const p: PasswordService = new MemoryPasswords();
       // @ts-expect-error change needs the caller's session, which it rotates
       const b = () => p.change(alice, 'old', 'new password', ctx);
-      // @ts-expect-error requestReset takes the login string, not an identity
-      const c = () => p.requestReset(alice, ctx);
       // @ts-expect-error minLength and maxLength are always known (A04)
       const d: PasswordPolicy = { pattern: '.*' };
       // @ts-expect-error no other violation codes
@@ -298,7 +210,7 @@ describe('password service contract', () => {
       const i: PasswordExpiry = { cause: 'aged', actor: admin };
       // @ts-expect-error the cause is required
       const j = () => p.expire(alice, {}, ctx);
-      expect([a, b, c, d, e, f, g, h, i, j]).to.have.length(10);
+      expect([a, b, d, e, f, g, h, i, j]).to.have.length(9);
     });
 
     it('policy is synchronous and check is not', () => {

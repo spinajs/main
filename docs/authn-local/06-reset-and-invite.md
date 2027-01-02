@@ -1,6 +1,6 @@
 # Reset and invite
 
-A user who forgot their password asks for a reset link, then redeems the secret from the mail with a new password. An invited user sets their first password the same way. `LocalPasswordService` runs both through `requestReset()`, `redeemReset()`, `invite()` and `inviteLink()`. Secrets are single use, live in a `SecretStore`, and travel only in the mail; an administrator can also ask for an invitation as a link and pass it on, for an application without mail.
+A user who forgot their password asks for a reset link, then redeems the secret from the mail with a new password. An invited user sets their first password the same way. `LocalPasswordResetService`, this package's `PasswordResetService`, runs both through `requestReset()`, `redeemReset()`, `invite()` and `inviteLink()`. Secrets are single use, live in a `SecretStore`, and travel only in the mail; an administrator can also ask for an invitation as a link and pass it on, for an application without mail.
 
 ## How it works
 
@@ -43,7 +43,7 @@ An error in the deferred work or in an inline delivery is logged by error name a
 sequenceDiagram
   participant U as User
   participant H as authn-http
-  participant S as LocalPasswordService
+  participant S as LocalPasswordResetService
   participant T as AuthnThrottle
   participant I as IdentityStore
   participant K as SecretStore
@@ -79,9 +79,9 @@ The invite secret redeems through `redeemReset()` only while `IdentityStatus.inv
 
 ### `inviteLink(id, ctx, { actor?, mail? })`
 
-The invitation as a link, for the caller to pass on: `{ url, expiresAt, mailed }` (`InviteLink`). Also an admin action without a throttle, so the caller checks who may ask. An optional method of the `PasswordService` contract.
+The invitation as a link, for the caller to pass on: `{ url, expiresAt, mailed }` (`InviteLink`). Also an admin action without a throttle, so the caller checks who may ask.
 
-1. `authn.local.reset.url` must be an absolute URL. Otherwise it throws `InvalidOperation` naming the key, and a link handed out before still works. `LocalPasswordService.assertInviteLinkUrl()` throws the same error, for code that writes something before it asks for the link; `create()` of `@spinajs/users` calls it.
+1. `authn.local.reset.url` must be an absolute URL. Otherwise it throws `InvalidOperation` naming the key, and a link handed out before still works. `LocalPasswordResetService.assertInviteLinkUrl()` throws the same error, for code that writes something before it asks for the link; `create()` of `@spinajs/users` calls it.
 2. The identity must wait for its invitation: exist, not be deleted or banned, and be invite-pending. Otherwise it throws `InvalidArgument` with one message for every reason, and audits `status`.
 3. The `authn.password.invite` [action hooks](16-action-hooks.md) run around the steps below, as for `invite()`. They never see the link.
 4. `SecretStore.issue(id, 'invite', authn.local.invite.ttlSeconds)`. This voids every earlier invite secret, mailed or handed out: only the last link works. An invitation mail that is delivered afterwards voids this link the same way, also when the sending fails: an `AuthnMailJob` still in the queue, or its retry. So do not call `invite()` for the same account before; `create(..., { inviteLink: true })` of `@spinajs/users` asks for no mail.
@@ -119,7 +119,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 | Secret store | `SecretStore`, optional `@Autoinject` of `LocalPasswordResetService`, whose reset and invite throw `InvalidOperation` without it | `DbSecretStore` from [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) | your `SecretStore` | `DI.register(MyStore).as(SecretStore)`. `redeem()` must be constant time and single use. |
 | Mailer | `PasswordMailer`, optional `@Autoinject` of `AuthnMailDelivery` | `EmailPasswordMailer`, registered by `@spinajs/users` | your `PasswordMailer` | See [Password mailer](07-password-mailer.md). |
 | Mail dispatcher | `AuthnMailDispatcher`, optional `@Autoinject` of `AuthnMailRequests` | inline; with `@spinajs/users`, per `authn.local.mail.delivery` | `QueueAuthnMailDispatcher`, your own | See [Mail delivery](13-mail-delivery.md). |
-| Password service | `PasswordService` | `LocalPasswordService` | | See [Password service](11-password-service.md). |
+| Resets and invites | `PasswordResetService` (`@spinajs/authn/contracts`), singleton, `@Injectable(PasswordResetService)` on import | `LocalPasswordResetService` | your `PasswordResetService` | See [Password services](11-password-service.md#services-and-extension-points). |
 
 ## Important behaviour
 
@@ -148,10 +148,10 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 // Don't: telling the user whether the account exists undoes the equal answer of requestReset().
 const id = await identities.findByLogin(login);
 if (!id) return { error: 'No account with this email' };
-await passwords.requestReset(login, ctx);
+await resets.requestReset(login, ctx);
 
 // Do: always show the same message.
-await passwords.requestReset(login, ctx);
+await resets.requestReset(login, ctx);
 return { message: 'If the account exists, a reset link is on its way.' };
 ```
 
@@ -161,13 +161,13 @@ return { message: 'If the account exists, a reset link is on its way.' };
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { PasswordService } from '@spinajs/authn';
+import { PasswordResetService } from '@spinajs/authn';
 import type { IdentityRef, PrincipalRef } from '@spinajs/authn';
 
 /** Mails a fresh invite link; the previous invite secret of this user stops working. */
 export async function resendInvite(user: IdentityRef, admin: PrincipalRef, ip?: string): Promise<void> {
-  const passwords = await DI.resolve(PasswordService);
-  await passwords.invite(user, { now: new Date(), purpose: 'request', ...(ip ? { ip } : {}) }, { actor: admin });
+  const resets = await DI.resolve(PasswordResetService);
+  await resets.invite(user, { now: new Date(), purpose: 'request', ...(ip ? { ip } : {}) }, { actor: admin });
 }
 ```
 
@@ -175,17 +175,13 @@ export async function resendInvite(user: IdentityRef, admin: PrincipalRef, ip?: 
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
-import { PasswordService } from '@spinajs/authn';
+import { PasswordResetService } from '@spinajs/authn';
 import type { IdentityRef, InviteLink, PrincipalRef } from '@spinajs/authn';
 
 /** For the administrator to pass on. Show it once: do not store or log it. */
 export async function inviteLinkFor(user: IdentityRef, admin: PrincipalRef): Promise<InviteLink> {
-  const passwords = await DI.resolve(PasswordService);
-  if (!passwords.inviteLink) {
-    throw new InvalidOption('The registered PasswordService hands out no invite links');
-  }
-  return passwords.inviteLink(user, { now: new Date(), purpose: 'request' }, { actor: admin });
+  const resets = await DI.resolve(PasswordResetService);
+  return resets.inviteLink(user, { now: new Date(), purpose: 'request' }, { actor: admin });
 }
 ```
 

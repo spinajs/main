@@ -18,7 +18,7 @@ import { FindUser } from '../src/cli/FindUser.js';
 import { BanUser } from '../src/cli/BanUser.js';
 import { CreateUser } from '../src/cli/CreateUser.js';
 import { SYSTEM } from '@spinajs/authz';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PasswordResetService } from '@spinajs/authn/contracts';
 import { AuthnMailRequests } from '@spinajs/authn-local';
 import { disposeTestApps } from '@spinajs/testing';
 import { startAuthnLocal } from './support/authn-local.js';
@@ -111,19 +111,19 @@ describe('rbac cli commands', function () {
     });
 
     it('rbac:user-create ends after an inline invite is sent, because the bin exits next', async () => {
-      const { mailer, mails, service } = await startAuthnLocal();
-      const passwords = () => service;
-      DI.register(passwords).as(PasswordService);
+      const { mailer, mails, resets: inviting } = await startAuthnLocal();
+      const resets = () => inviting;
+      DI.register(resets).as(PasswordResetService);
       // The command waits for the mail service that is already built.
       DI.register(mails).asValue(AuthnMailRequests.name, true);
-      DI.uncache(PasswordService);
+      DI.uncache(PasswordResetService);
       try {
         await (await DI.resolve(CreateUser)).execute({ email: 'invited@spinajs.pl', login: 'invited', roles: 'user' });
 
         expect(mailer.mails.map((m) => m.to.email)).to.deep.eq(['invited@spinajs.pl']);
       } finally {
-        DI.unregister(PasswordService, passwords);
-        DI.uncache(PasswordService);
+        DI.unregister(PasswordResetService, resets);
+        DI.uncache(PasswordResetService);
         DI.uncache(AuthnMailRequests);
       }
     });

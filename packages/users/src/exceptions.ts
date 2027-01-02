@@ -42,7 +42,7 @@ export class UserAlreadyExists extends RbacException {}
 /**
  * Thrown by `create()` when a step after the grants failed: the account exists and keeps its roles, so a retry
  * would get {@link UserAlreadyExists}. `data`: `user` (the Uuid), `resendInvite` (the invite was due and the invite
- * call did not complete: send it with `PasswordService.invite`; false does not mean a mail went out, as an invite with
+ * call did not complete: send it with `PasswordResetService.invite`; false does not mean a mail went out, as an invite with
  * no `PasswordMailer` completes without one), `error` (the failure's class; its message is left out, it may echo a
  * secret).
  */

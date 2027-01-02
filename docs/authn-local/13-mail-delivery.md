@@ -1,6 +1,6 @@
 # Mail delivery
 
-Reset and invite mails leave `LocalPasswordService` as an `AuthnMailRequest`: who the mail is for, its purpose, the secret lifetime and when it was asked for. No secret is in it. `AuthnMailRequests` gives it to an `AuthnMailDispatcher`, and `AuthnMailDelivery.deliver()` issues the secret and sends the mail through the `PasswordMailer` in one step, when the request is delivered.
+Reset and invite mails leave `LocalPasswordResetService` as an `AuthnMailRequest`: who the mail is for, its purpose, the secret lifetime and when it was asked for. No secret is in it. `AuthnMailRequests` gives it to an `AuthnMailDispatcher`, and `AuthnMailDelivery.deliver()` issues the secret and sends the mail through the `PasswordMailer` in one step, when the request is delivered.
 
 `authn.local.mail.delivery` picks the dispatcher:
 
@@ -38,7 +38,7 @@ Reset and invite mails leave `LocalPasswordService` as an `AuthnMailRequest`: wh
 ```mermaid
 sequenceDiagram
   participant U as Caller
-  participant S as LocalPasswordService
+  participant S as LocalPasswordResetService
   participant Q as QueueService
   participant W as Queue consumer
   participant D as AuthnMailDelivery
@@ -106,7 +106,7 @@ A custom dispatcher must keep the request as it is: it holds no secret, and must
 - **No secret waits anywhere.** The queue holds the identity and the purpose; the secret is issued when the job runs (SR-09). For the same reason the mail of [`inviteLink()`](06-reset-and-invite.md#invitelinkid-ctx--actor-mail-), whose secret exists already, skips the dispatcher and is sent in the call. `EmailService.sendDeferred()` refuses a mail with secrets for the same reason.
 - **A stale job is dropped**, not sent: past `requestedAt + ttlSeconds` its link could not be redeemed anyway.
 - **The shipped `authn-mail` connection is a black hole.** In development and test the mails vanish; set `authn.local.mail.delivery: 'inline'` there, or configure a real connection.
-- **`AuthnMailRequests.drain()`** waits for the lookups that `requestReset()` and `requestCode()` defer, then for the dispatcher. `DI.dispose()` waits the same way, for at most 10 seconds together, so a server that stops this way sends the mails on their way. With `delivery: 'queue'` resolve `QueueService` at startup, before the services of this package that mail (`PasswordService`, `AddressVerificationService`, `EmailCodeService`): services are disposed in reverse order, and a queue that is first used by a mail closes before the last request reaches it. Call it yourself at the end of a command or script of your own that sends an invite or requests a reset: with `'inline'` a process that exits earlier loses the mail. `authn:password-expire` and `rbac:user-create` do this.
+- **`AuthnMailRequests.drain()`** waits for the lookups that `requestReset()` and `requestCode()` defer, then for the dispatcher. `DI.dispose()` waits the same way, for at most 10 seconds together, so a server that stops this way sends the mails on their way. With `delivery: 'queue'` resolve `QueueService` at startup, before the services of this package that mail (`PasswordService`, `PasswordResetService`, `AddressVerificationService`, `EmailCodeService`): services are disposed in reverse order, and a queue that is first used by a mail closes before the last request reaches it. Call it yourself at the end of a command or script of your own that sends an invite or requests a reset: with `'inline'` a process that exits earlier loses the mail. `authn:password-expire` and `rbac:user-create` do this.
 
 ## Related
 

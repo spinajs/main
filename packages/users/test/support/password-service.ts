@@ -1,4 +1,4 @@
-import { AddressVerificationService, AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, PasswordResetService, PasswordService } from '@spinajs/authn/contracts';
 import type { AddressVerificationResult, AuthnContext, IdentityRef, InviteLink, MailRequestResult, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 
@@ -29,8 +29,7 @@ export function resetPasswordCalls(): void {
 /**
  * The PasswordService users calls in the suites: the test config's rule (8+ characters with a digit); `set` hashes
  * with the test hasher into users.Password, where the login tests read it; `expire` writes
- * authn-local's marker and publishes its event to the registered sinks, as authn-local does. The reset and account-exists
- * calls only record (tests stub their answers).
+ * authn-local's marker and publishes its event to the registered sinks, as authn-local does.
  */
 export class TestPasswordService extends PasswordService {
   public async check(password: string): Promise<readonly PasswordViolation[]> {
@@ -49,6 +48,27 @@ export class TestPasswordService extends PasswordService {
     return { status: 'set' };
   }
 
+  public policy(): PasswordPolicy {
+    return { minLength: 8, maxLength: 128 };
+  }
+
+  public change(): Promise<PasswordChangeResult> {
+    throw new Error('TestPasswordService.change is not used by users');
+  }
+
+  public async expire(id: IdentityRef, expiry: PasswordExpiry, ctx: AuthnContext): Promise<void> {
+    passwordCalls.push({ method: 'expire', id, expiry, ctx });
+    await User.query().Driver.update().in(User.getModelDescriptor().TableName).update({ Password: '!expired' }).where('Uuid', id.id);
+
+    const actor = expiry.cause === 'admin' ? { actor: expiry.actor } : {};
+    for (const sink of await DI.resolve(Array.ofType(AuthnEventListener))) {
+      await sink.on({ type: 'password.change', outcome: 'success', at: ctx.now, identity: id, ...actor, data: { cause: expiry.cause, expired: true } });
+    }
+  }
+}
+
+/** Records its calls among the password calls, in order; tests stub the answers. */
+export class TestPasswordResetService extends PasswordResetService {
   public async invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
     passwordCalls.push({ method: 'invite', id, ctx, ...(opts?.actor ? { actor: opts.actor } : {}) });
   }
@@ -56,14 +76,6 @@ export class TestPasswordService extends PasswordService {
   public async inviteLink(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<InviteLink> {
     passwordCalls.push({ method: 'inviteLink', id, ctx, ...(opts?.actor ? { actor: opts.actor } : {}) });
     return INVITE_LINK;
-  }
-
-  public policy(): PasswordPolicy {
-    return { minLength: 8, maxLength: 128 };
-  }
-
-  public change(): Promise<PasswordChangeResult> {
-    throw new Error('TestPasswordService.change is not used by users');
   }
 
   public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
@@ -78,16 +90,6 @@ export class TestPasswordService extends PasswordService {
 
   public async notifyAccountExists(id: IdentityRef, ctx: AuthnContext): Promise<void> {
     passwordCalls.push({ method: 'notifyAccountExists', id, ctx });
-  }
-
-  public async expire(id: IdentityRef, expiry: PasswordExpiry, ctx: AuthnContext): Promise<void> {
-    passwordCalls.push({ method: 'expire', id, expiry, ctx });
-    await User.query().Driver.update().in(User.getModelDescriptor().TableName).update({ Password: '!expired' }).where('Uuid', id.id);
-
-    const actor = expiry.cause === 'admin' ? { actor: expiry.actor } : {};
-    for (const sink of await DI.resolve(Array.ofType(AuthnEventListener))) {
-      await sink.on({ type: 'password.change', outcome: 'success', at: ctx.now, identity: id, ...actor, data: { cause: expiry.cause, expired: true } });
-    }
   }
 }
 

@@ -7,6 +7,7 @@ import { NO_PASSWORD, USER_COMMON_METADATA, User, isReservedLogin, isReservedMet
 import { cfg } from '@spinajs/configuration';
 import { UserActivated, UserBanned, UserChanged, UserCreated, UserDeactivated, UserDeleted, UserRestored, UserUnbanned } from './events/index.js';
 import { DI } from '@spinajs/di';
+import type { Abstract } from '@spinajs/di';
 import { Log } from '@spinajs/log';
 import { DateTime } from 'luxon';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
@@ -16,9 +17,9 @@ import { UserMetadataChange } from './events/UserMetadataChange.js';
 import { userModel } from './model-token.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
-import { AddressVerificationService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordResetService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
-import { EMAIL_CODE_PURPOSE, LocalPasswordService } from '@spinajs/authn-local';
+import { EMAIL_CODE_PURPOSE, LocalPasswordResetService } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
 import { SYSTEM, currentPrincipal } from '@spinajs/authz';
 import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
@@ -273,7 +274,7 @@ export async function requestEmailChange(identifier: number | string | User, ema
   if (address === u.Email) {
     throw new InvalidArgument('The address is already the email of the account', 'email');
   }
-  const passwords = await passwordService();
+  const resets = await authnLocalService(PasswordResetService);
   const verification = await DI.RootContainer.resolveOptional(AddressVerificationService);
   if (!verification) {
     throw new InvalidOption('users: requestEmailChange() needs an AddressVerificationService (register @spinajs/authn-local)');
@@ -295,7 +296,7 @@ export async function requestEmailChange(identifier: number | string | User, ema
         await restorePendingEmail(row, stored, previous);
         return result;
       }
-      if (holder) await passwords.notifyAccountExists?.(userRef(holder.Uuid), actionContext());
+      if (holder) await resets.notifyAccountExists(userRef(holder.Uuid), actionContext());
       return { status: 'pending', email: address } as const;
     },
     { mutable: [], output: (r) => r },
@@ -497,7 +498,7 @@ export interface ICreateUserData {
 
   /**
    * Plain-text password, set through `PasswordService.set` after its policy check. Omit it and the
-   * account gets no password: it is marked `user:invite:pending` and `PasswordService.invite` hands it
+   * account gets no password: it is marked `user:invite:pending` and `PasswordResetService.invite` hands it
    * to its owner.
    */
   Password?: string;
@@ -519,9 +520,9 @@ export interface ICreateUserResult {
 
 export interface ICreateUserOptions {
   /**
-   * Answer the invitation as a link (`PasswordService.inviteLink`) instead of having it mailed, for an application without
-   * mail. Refused before anything is written: together with a password, with an `InvalidOption` when the PasswordService hands
-   * out no links, and with authn-local's `InvalidOperation` when `authn.local.reset.url` is no absolute URL. Whoever passes the
+   * Answer the invitation as a link (`PasswordResetService.inviteLink`) instead of having it mailed, for an application without
+   * mail. Refused before anything is written: together with a password, with an `InvalidOption` when no PasswordResetService is
+   * registered, and with authn-local's `InvalidOperation` when `authn.local.reset.url` is no absolute URL. Whoever passes the
    * link on vouches for the address: redeeming it marks the address verified.
    */
   inviteLink?: boolean;
@@ -662,28 +663,27 @@ async function discardInsertedUser(u: User, UserModel: typeof User): Promise<voi
   }
 }
 
-async function passwordService(): Promise<PasswordService> {
-  // authn-local, which users imports, registers LocalPasswordService; this only fires in a container that lost it.
-  if (!DI.RootContainer.hasRegistered(PasswordService)) {
-    throw new InvalidOption('users: this action needs a PasswordService (register @spinajs/authn-local)');
+/** authn-local, which users imports, registers both; this only fires in a container that lost one. */
+async function authnLocalService<T extends PasswordService | PasswordResetService>(service: Abstract<T>) {
+  if (!DI.RootContainer.hasRegistered(service)) {
+    throw new InvalidOption(`users: this action needs a ${service.name} (register @spinajs/authn-local)`);
   }
 
-  return (await DI.resolve(PasswordService)) as PasswordService;
+  return DI.resolve(service);
 }
 
-/** What {@link create} makes the link with; refuses where it could make none, before anything is written. */
-function inviteLinkOf(passwords: PasswordService, password: string | undefined): NonNullable<PasswordService['inviteLink']> {
+/** What invites an account created without a password; refuses a link it could not make, before anything is written. */
+async function invitesOf(password: string | undefined, inviteLink: boolean): Promise<PasswordResetService | undefined> {
   if (password !== undefined) {
-    throw new InvalidArgument('An account created with a password gets no invite link', 'inviteLink');
+    if (inviteLink) throw new InvalidArgument('An account created with a password gets no invite link', 'inviteLink');
+    return undefined;
   }
-  if (!passwords.inviteLink) {
-    throw new InvalidOption('users: an invite link needs a PasswordService with inviteLink (register @spinajs/authn-local)');
-  }
+  const resets = await authnLocalService(PasswordResetService);
   // Checked here as well: once the account exists, the caller learns only the class of the error, not the key that is missing.
-  if (passwords instanceof LocalPasswordService) {
-    passwords.assertInviteLinkUrl();
+  if (inviteLink && resets instanceof LocalPasswordResetService) {
+    resets.assertInviteLinkUrl();
   }
-  return passwords.inviteLink.bind(passwords);
+  return resets;
 }
 
 const checkEmail = (value: unknown): string => _check_arg(_trim(), _non_empty(), _is_email(), _max_length(64))(value, 'email') as string;
@@ -784,8 +784,8 @@ async function hookedCreate(changed: Partial<{ data: UsersCreateData; roles: str
 /**
  * Creates a user account.
  *
- * `PasswordService` is the last one registered: authn-local's `LocalPasswordService`, which importing users registers,
- * unless the application registers its own after importing users.
+ * `PasswordService` and `PasswordResetService` are the last ones registered: authn-local's, which importing users
+ * registers, unless the application registers its own after importing users.
  *
  * Refuses, before anything is written and before the `users.create` hooks run: a supplied password that fails its policy
  * (`PasswordService.check`), protected metadata, a taken login or email, and a role `AuthzAdmin` would refuse (a dry run
@@ -795,7 +795,7 @@ async function hookedCreate(changed: Partial<{ data: UsersCreateData; roles: str
  * or the grants fail after the insert, the row is removed again so no half-made account keeps the login. The after hooks
  * see `output.User`; a failing one is logged.
  *
- * A supplied password gets the plain 'created' mail (`UserLifecycleMailHook`); without one, `PasswordService.invite`
+ * A supplied password gets the plain 'created' mail (`UserLifecycleMailHook`); without one, `PasswordResetService.invite`
  * sends the invite (authn-local's mailer), and users sends nothing; with `opts.inviteLink` the result holds the invite as a
  * link instead, which no hook, event or error gets. users never generates, hashes or returns a password.
  *
@@ -814,11 +814,12 @@ export async function create(data: ICreateUserData, roles?: string[], actor: Pri
   const metadata = data.Metadata;
   const roleNames = rolesToGrant(roleList(roles));
 
-  const passwords = await passwordService();
+  const passwords = await authnLocalService(PasswordService);
   if (password !== undefined && (await passwords.check(password, { login, email })).length > 0) {
     throw new InvalidArgument('Password does not meet requirements', 'password', 'E_PASSWORD_DOES_NOT_MEET_REQUIREMENTS');
   }
-  const inviteLink = opts.inviteLink ? inviteLinkOf(passwords, password) : undefined;
+  const inviteLink = opts.inviteLink === true;
+  const resets = await invitesOf(password, inviteLink);
 
   // Ahead of the users.create hooks in particular: a request that is about to be refused must not first run
   // a hook that writes to another system ( e.g. a user mirror ).
@@ -836,12 +837,12 @@ export async function create(data: ICreateUserData, roles?: string[], actor: Pri
   return runUserAction(
     'users.create',
     () => ({ data: hookData(), roles: [...roleNames], user: view(), actor: actorView(actor) }),
-    async (changed) => insertCreated(uuid, Object.keys(changed).length > 0 ? await hookedCreate(changed, plan, view(), uuid, actor, password, passwords) : plan, now, password, passwords, actor, inviteLink),
+    async (changed) => insertCreated(uuid, Object.keys(changed).length > 0 ? await hookedCreate(changed, plan, view(), uuid, actor, password, passwords) : plan, now, password, passwords, resets, inviteLink, actor),
     { mutable: ['user', 'data', 'roles'], output: (r) => ({ User: userView(r.User), Invited: password === undefined }) },
   );
 }
 
-async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>, password: string | undefined, passwords: PasswordService, actor: Principal, inviteLink?: PasswordService['inviteLink']): Promise<ICreateUserResult> {
+async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>, password: string | undefined, passwords: PasswordService, resets: PasswordResetService | undefined, inviteLink: boolean, actor: Principal): Promise<ICreateUserResult> {
   const UserModel = userModel();
   const u = draftOf(UserModel, uuid, plan, now);
   await insertModel(u);
@@ -884,15 +885,15 @@ async function insertCreated(uuid: string, plan: CreatePlan, now: DateTime<true>
 
     await ev(new UserCreated(u, plan.roleNames));
 
-    if (password === undefined) {
-      if (inviteLink) link = await inviteLink(ref, ctx, { actor: by });
-      else await passwords.invite(ref, ctx, { actor: by });
+    if (resets) {
+      if (inviteLink) link = await resets.inviteLink(ref, ctx, { actor: by });
+      else await resets.invite(ref, ctx, { actor: by });
       invited = true;
     }
   } catch (err) {
     const error = (err as Error)?.name ?? typeof err;
     const resendInvite = password === undefined && !invited;
-    const invite = resendInvite ? `; its invite was not sent, send it again with PasswordService.${inviteLink ? 'inviteLink' : 'invite'}` : '';
+    const invite = resendInvite ? `; its invite was not sent, send it again with PasswordResetService.${inviteLink ? 'inviteLink' : 'invite'}` : '';
     throw new UserCreatedIncomplete(`Account ${uuid} was created, but a later step failed (${error})${invite}`, { user: uuid, resendInvite, error });
   }
 
@@ -1057,7 +1058,7 @@ export async function expirePassword(identifier: number | string | User, actor: 
     'users.password.expire',
     () => ({ user: userView(u), actor: actorView(actor) }),
     async () => {
-      await (await passwordService()).expire(userRef(u.Uuid), { cause: 'admin', actor: { type: actor.type, id: actor.id } }, actionContext());
+      await (await authnLocalService(PasswordService)).expire(userRef(u.Uuid), { cause: 'admin', actor: { type: actor.type, id: actor.id } }, actionContext());
     },
     { mutable: [], output: () => undefined },
   );

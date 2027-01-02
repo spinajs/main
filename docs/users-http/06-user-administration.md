@@ -54,7 +54,7 @@ The list sorts by `CreatedAt` by default, for every caller, so any caller may al
 
 1. `userActor(caller)` refuses anything but a signed-in user principal (`403`); `requireEveryUser(users:create)` refuses a conditional grant (`403`).
 2. `roleList()` (from `@spinajs/users`) normalises `Role` (one name or a list) to unique, trimmed names.
-3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordService`. One refused role refuses the request, with the statuses of [step 6 of the update](#update-patch-usersuuid); nothing is created.
+3. `create()` of `@spinajs/users` creates the account **inactive** and without a password, grants the roles at GLOBAL through `AuthzAdmin` as the caller, and sends the owner an invite through authn's `PasswordResetService`. One refused role refuses the request, with the statuses of [step 6 of the update](#update-patch-usersuuid); nothing is created.
 4. `UserAlreadyExists` becomes `409` with `parameter: [{ instancePath: '/Email', keyword: 'duplicate', ... }]` naming the clashing fields.
 5. `UserCreatedIncomplete` (a step after the role grants failed): the account exists, so the answer is still `200` with the account and `Incomplete: { resendInvite }`.
 6. A refusal by a `users.create` [action hook](../users/04-action-hooks.md) answers `403` `{ error: 'action_refused', code }` (`hook_error` for a hook that failed); nothing is created. `PATCH /users/:uuid` (`users.update`), `PATCH /users/:uuid/restore` (`users.restore`) and `DELETE /users/:uuid` (`users.delete`) answer their own refusals the same way; a refused `PATCH /users/:uuid` changes nothing, roles included.
@@ -63,9 +63,9 @@ The list sorts by `CreatedAt` by default, for every caller, so any caller may al
 
 For an account whose owner has not set a password yet: an application without mail, a mail that got lost, or a link that expired. The answer holds the link once; the administrator passes it on.
 
-1. `userActor()`. A `PasswordService` that hands out no links (`inviteLink()` is optional in the contract; `@spinajs/authn-local` has it) answers `404 not_found`.
+1. `userActor()`. Without a registered `PasswordResetService` (`@spinajs/authn-local` has one) it answers `404 not_found`.
 2. Fresh authentication, then `userRowFor(users:update)`, then `withCredentialAdmin(caller, uuid, 'password-reset', ...)`, with the refusals of [step 3 of the update](#update-patch-usersuuid). The link lets its holder set the password, so the route asks what authn-http's admin password reset asks.
-3. [`PasswordService.inviteLink()`](../authn-local/06-reset-and-invite.md) makes the link with the caller as actor. It voids every earlier invitation of the account, mailed or not. With `mail: true` the owner is also sent the same link, and `mailed` tells whether that worked.
+3. [`PasswordResetService.inviteLink()`](../authn-local/06-reset-and-invite.md) makes the link with the caller as actor. It voids every earlier invitation of the account, mailed or not. With `mail: true` the owner is also sent the same link, and `mailed` tells whether that worked.
 4. An account that does not wait for an invitation answers `400`, with one message for an active, a banned and a switched-off account. An `authn.password.invite` hook that refuses answers `403 action_refused` with its `code`.
 
 The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'link', mailed }`) names the caller, never the link. An `authn.local.reset.url` that is not an absolute URL answers `500`; the logged error names the key.
