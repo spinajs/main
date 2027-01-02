@@ -17,6 +17,9 @@ export function refused(code: string, message: string): Forbidden {
   return withProblemFields(new Forbidden(message), { error: code });
 }
 
+/** 403 for a caller that answered no MFA step lately: POST /auth/mfa/step-up, then try again. */
+export const freshMfaRequired = (): Forbidden => refused('fresh_mfa_required', 'this route needs the second factor again');
+
 /** 401 with the login failure body. Never carries retry information, also when a re-authentication was throttled. */
 export function authnFailed(): AuthenticationFailed {
   return withProblemFields(new AuthenticationFailed(AUTHN_FAILURE.message), { error: AUTHN_FAILURE });

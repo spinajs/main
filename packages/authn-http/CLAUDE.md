@@ -13,7 +13,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - `test/v3-app/*.test.ts` start one app and run the files of `suites/` in order: the groups-off cases come first, since
   a service once registered stays. Pick a suite with `--grep` on its `*.test.ts`; `suites/*.ts` run nothing alone.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
-- `switched-on`, `route-groups-boot`, `check-config-cli`, `fresh-auth-export`, `di-name-clash`, `authn-api-contract` and
+- `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and
   `openapi` read the built `lib/`: build first.
 
 ## Invariants
@@ -26,7 +26,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **Check a password with the argument `@FreshCredentials()`, not with a `FreshAuth` policy next to another one.** http
   runs all policies at once: a caller that `RouteOn` or `NoTokenAuthPolicy` refuses would still cost an attempt. A service
   that checks the password itself gets it from `@ReauthCredentials()`. The role switch knows only in its action whether the
-  role asks for a password, so it calls `freshAuthOrAnswer`.
+  role asks for a password, so it calls the injected `FreshAuthentication`, with `@OnReauthFailed()` on the action: a thrown
+  `authnFailed()` has a stack in its body outside production.
 - **A route that gives out or removes a second factor has `FreshMfaIfEnrolled` last in its policy group**, whatever
   `requireMfa` says. 403 `fresh_mfa_required` means step up and retry. `/user/mfa/disable` takes a code instead.
 - **`AuthnSession` and `client.session` may be pending (before MFA).** Only `principal.authenticated` means signed in.
@@ -47,7 +48,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
-- **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `reauthCredentials`
+- **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `FreshAuthCheck`
   refuses a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
 - **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
   `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
@@ -61,8 +62,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   exception: the impersonation route takes back a session it has just issued.
 - **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
   last where 404 wins. Session and principal come after them (-10), so a refused body answers first, and the password
-  check last of all (-20), so none of them costs an attempt. It reads the password from the body DTO and the context from
-  `@RequestContext()`: a route needs both.
+  check last of all (-20), so none of them costs an attempt. It takes the password off the request and the body argument
+  and uses the context of `@RequestContext()` when the action has one.
 
 ## Where a change reaches further
 
@@ -76,6 +77,6 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`, `narrowedBySwitch`),
-`pendingSessionKey`, a `catch` with `refusedByHook`, the own 429 response class.
+They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: a function that
+takes the container and gets `this._container` (`mfaPolicyOf`), `pendingSessionKey`, a `catch` with `refusedByHook`, the
+own 429 response class.

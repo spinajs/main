@@ -25,7 +25,7 @@ sequenceDiagram
   C->>F: principalOf(identity, facts, {})
   C->>R: rolesOf(principal)
   R-->>C: [{ role: "editor", requirePassword: true }, ...]
-  C->>C: assertFreshAuth (recent login or password)
+  C->>C: fresh authentication (recent login or password)
   C->>S: rotate(handle), set(new handle, SessionKeys.ActiveRole.name, "editor")
   C->>F: principalOf(identity, facts, { ceiling: { roles: ["editor"] } })
   C-->>B: 200 { Identity, Authn, ActiveRole: "editor", ... } + Set-Cookie (new id)

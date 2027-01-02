@@ -78,7 +78,7 @@ export class AuthnImpersonationController extends BaseController {
   @AuthnSessionRateLimit('impersonate')
   @Policy([Authenticated, MfaSatisfied])
   @OnInvalidInput(byField({ target: invalidTarget, password: uniformFailure }, unknownField))
-  public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials('password') credentials: Credentials | undefined) {
+  public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials({ field: 'password' }) credentials: Credentials | undefined) {
     const target: IdentityRef = typeof body.target === 'string' ? { type: 'user', id: body.target } : { type: body.target.type, id: body.target.id };
     const service = await this.Impersonation;
     // The service checks freshness again when authn.impersonation.requirePassword is on; a stale session passed above

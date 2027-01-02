@@ -2,6 +2,7 @@ import type { Class, IContainer } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { FreshAuth, FreshMfaIfEnrolled, MfaSatisfied, PendingMfaEnrolment } from '../../src/v3/index.js';
 
 /** The probe controller's base path (support/AuthnPolicyProbeController). */
@@ -15,8 +16,8 @@ export function usePolicyContainer(container: IContainer | null): void {
 }
 
 export class SuiteFreshAuth extends FreshAuth {
-  public execute(req: Request, action: IRoute, instance: IController): Promise<void> {
-    if (suiteContainer) this.Container = suiteContainer;
+  public async execute(req: Request, action: IRoute, instance: IController): Promise<void> {
+    if (suiteContainer) this.Fresh = await suiteContainer.resolve(FreshAuthentication);
     return super.execute(req, action, instance);
   }
 }

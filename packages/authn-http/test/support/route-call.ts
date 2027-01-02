@@ -5,8 +5,10 @@ import type * as express from 'express';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 
 import { AuthnAppOriginArg, AuthnClientContextArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { fakeContainer } from '@spinajs/testing';
+import { bindContainer } from './bind-container.js';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
 let validator: DataValidator | undefined;
@@ -75,7 +77,7 @@ async function argOf(v: DataValidator, route: IRoute, param: IRoute['Parameters'
     default: {
       const arg = AUTHN_ARGS.get(String(param.Type));
       if (!arg) throw new Error(`route-call: no stand-in for a ${String(param.Type)} argument`);
-      Object.assign(arg, { Container: container });
+      Object.assign(arg, { Fresh: bindContainer(new FreshAuthentication(), container) });
       return (await arg.extract({ Payload: {} }, args, param, req, {} as express.Response, route)).Args;
     }
   }

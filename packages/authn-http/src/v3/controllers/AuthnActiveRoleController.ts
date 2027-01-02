@@ -6,17 +6,17 @@ import type { AuthnContext, Principal, Session, SessionHandle } from '@spinajs/a
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
-import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, OnReauthFailed, RequestContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
+import { FreshAuthentication } from '../fresh-authentication.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -37,6 +37,9 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
 export class AuthnActiveRoleController extends BaseController {
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
+
+  @Autoinject(FreshAuthentication)
+  protected Fresh!: FreshAuthentication;
 
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
@@ -79,15 +82,13 @@ export class AuthnActiveRoleController extends BaseController {
   @AuthnSessionRateLimit('activeRole')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ role: invalidRole, password: uniformFailure }, unknownField))
+  @OnReauthFailed()
   public async switch(@Body({ required: true, sensitive: ['password'] }) body: AuthnActiveRoleBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
     const { role } = body;
     const entry = (await this.held(session)).find((r) => r.role === role);
     if (!entry) throw refused('role_not_held', 'the caller does not hold this role');
     // Anything but an explicit false asks for the password.
-    if (entry.requirePassword !== false) {
-      const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.password);
-      if ('answer' in fresh) return fresh.answer;
-    }
+    if (entry.requirePassword !== false) await this.Fresh.confirm(client, body.password, ctx);
 
     const sessions = this.Sessions;
     let rotated: SessionHandle | undefined;
