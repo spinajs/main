@@ -9,11 +9,6 @@
       "count": 2
     }
   },
-  "packages/authn-http/test/v3-app/behaviour/harness.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3-socket/session.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 5

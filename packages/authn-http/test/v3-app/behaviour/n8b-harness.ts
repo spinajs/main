@@ -167,6 +167,8 @@ export interface LaneControls {
   readonly recorded: AuthnEvent[];
   /** The calls of the credential admin rule. */
   readonly adminChecks: { actor: Principal; target: IdentityRef; action: CredentialAdminAction }[];
+  /** What the credential admin rule answers from now on for an admin with the right, in place of the targetGuard port. */
+  answerAdmins(verdict: unknown): void;
   /** Lets every owner pin a token to `profiles`; none at the start, as authn-token's default. */
   offerTokenProfiles(profiles: readonly string[]): void;
 }
@@ -180,6 +182,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
   const adminChecks: LaneControls['adminChecks'] = [];
   const targetGuard = new FakeImpersonationGuard();
   const credentialAdmins = new Set<string>();
+  let adminVerdict: { answer: unknown } | undefined;
   let tokenProfiles: readonly string[] = [];
   let passwordService: LocalPasswordService | undefined;
 
@@ -196,7 +199,7 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
     public async allowed(actor: Principal, target: IdentityRef, action: CredentialAdminAction): Promise<CredentialAdminVerdict> {
       adminChecks.push({ actor, target, action });
       if (actor.authn?.impersonator !== undefined || !credentialAdmins.has(actor.id)) return { ok: false, code: 'forbidden' };
-      return targetGuard.allowed(actor, target);
+      return adminVerdict ? (adminVerdict.answer as CredentialAdminVerdict) : targetGuard.allowed(actor, target);
     }
   }
 
@@ -235,6 +238,9 @@ async function openCase(ctx: HarnessContext, fakes: AppFakes): Promise<CaseExten
         },
         recorded,
         adminChecks,
+        answerAdmins(answer) {
+          adminVerdict = { answer };
+        },
         offerTokenProfiles(profiles) {
           tokenProfiles = profiles;
         },
