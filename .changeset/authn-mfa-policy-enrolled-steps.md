@@ -7,4 +7,4 @@
 
 `DefaultMfaPolicy` gets its `MfaEnrolments` sources when it resolves, not at each login, so a source must be registered before the authn services resolve. One that cannot be built now fails the boot.
 
-Removed: `MFA_POLICY_SERVICE` and the getters `force`, `methods` and `forceForRoles` of `DefaultMfaPolicy`. Inject the policy with `@AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)` and read the settings from `authn.mfa.policy`.
+Removed: `MFA_POLICY_SERVICE`; inject the policy with `@AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy)`. A class that extends `DefaultMfaPolicy` reads `this.Methods`, `this.Force` and `this.ForceForRoles` instead of the getters `methods`, `force` and `forceForRoles`, and no longer inherits `this.Container`: inject it, or what you took from it, in your own class.
