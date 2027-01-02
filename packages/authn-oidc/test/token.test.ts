@@ -43,7 +43,7 @@ describe('authn-oidc tokens', () => {
     it('form-urlencodes the id and secret before the Basic encoding (RFC 6749 §2.3.1)', async () => {
       answering({ access_token: 'a', token_type: 'Bearer', id_token: 'h.p.s' });
       await exchange({ issuer: FAKE_ISSUER, clientId: 'a:b c', clientSecret: { secret: 'p@ss/w:rd+' } });
-      const basic = Buffer.from(idp.requests[0].headers.authorization!.slice(6), 'base64').toString('utf8');
+      const basic = Buffer.from(idp.requests[0].headers.authorization.slice(6), 'base64').toString('utf8');
       expect(basic).to.eq('a%3Ab+c:p%40ss%2Fw%3Ard%2B');
     });
 
