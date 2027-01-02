@@ -1,6 +1,6 @@
 // Existing violations live in eslint-suppressions.json, so only new errors fail `npm run lint`.
 // After fixing old ones run `npm run lint:prune`; never regenerate the file to hide new ones.
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, readdirSync } from 'node:fs';
 import { defineConfig } from 'eslint/config';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
@@ -55,6 +55,13 @@ const OLD_CONSOLE = [
 
 // Test support and the example app: they ship in `src/` but are no part of an application.
 const TEST_KITS = ['packages/{authn-testing,authz-testing,http-socket-example,simulation,testing,testing-orm}/src/**', 'packages/*/src/testing/**'];
+
+// Each file of scripts/lint-rules exports a `rule` and the files that broke it before it existed (`oldBreaks`).
+const LINT_RULES = await Promise.all(
+  readdirSync(new URL('./scripts/lint-rules/', import.meta.url)).map(async (file) => ({ name: file.replace('.mjs', ''), ...(await import(`./scripts/lint-rules/${file}`)) })),
+);
+
+const repo = { rules: { 'no-helper-copies': noHelperCopies, ...Object.fromEntries(LINT_RULES.map(({ name, rule }) => [name, rule])) } };
 
 export default defineConfig(
   {
@@ -144,9 +151,10 @@ export default defineConfig(
     files: OLD_CONSOLE,
     rules: { 'no-console': 'warn' },
   },
+  ...LINT_RULES.flatMap(lintRuleConfig),
   {
     files: dependentsOfExceptions(),
-    plugins: { repo: { rules: { 'no-helper-copies': noHelperCopies } } },
+    plugins: { repo },
     rules: { 'repo/no-helper-copies': 'error' },
   },
   {
@@ -194,6 +202,14 @@ function ormTestingBan(...extra) {
       },
     ],
   };
+}
+
+/** An error in package source and a warning in the files of `oldBreaks`; `ignores` names packages the rule cannot hold for. */
+function lintRuleConfig({ name, ignores = [], oldBreaks }) {
+  return [
+    { files: ['packages/*/src/**/*.ts'], ignores: [...TEST_KITS, ...ignores], plugins: { repo }, rules: { [`repo/${name}`]: 'error' } },
+    { files: oldBreaks, rules: { [`repo/${name}`]: 'warn' } },
+  ];
 }
 
 /** The other packages cannot import errorMessage() without a new dependency, and browser code must not have one. */
