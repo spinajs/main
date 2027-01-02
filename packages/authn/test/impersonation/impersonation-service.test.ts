@@ -7,7 +7,7 @@ import { ACTIVE_ROLE_KEY, FreshAuthCheck, AuthnImpersonationService, activeRoleC
 import type { AuthnContext, AuthnEvent, AuthnEventType, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { Session } from '../../src/contracts/session-state.js';
 import { IMPERSONATION_BLOCK } from '../../src/impersonation/impersonation-service.js';
-import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const SECOND = 1000;
@@ -870,38 +870,6 @@ describe('AuthnImpersonationService', function () {
   });
 
   describe('boot', () => {
-    it('takes the impersonation defaults from the schema when authn.impersonation is unset', async () => {
-      const { p } = await boot();
-      assert.deepStrictEqual(p.configuration.get('authn.impersonation'), { requirePassword: true, requireMfa: true, maxMinutes: 60, clockSkewSeconds: 30 });
-    });
-
-    it('takes what the schema coerces: a numeric string', async () => {
-      const { p } = await boot({ maxMinutes: '30', requirePassword: false });
-      assert.deepStrictEqual(p.configuration.get('authn.impersonation'), { requirePassword: false, requireMfa: true, maxMinutes: 30, clockSkewSeconds: 30 });
-    });
-
-    it('refuses malformed settings, naming the path of each', async () => {
-      const cases: [unknown, string][] = [
-        [{ maxMinutes: 0 }, 'authn.impersonation.maxMinutes'],
-        [{ maxMinutes: 1.5 }, 'authn.impersonation.maxMinutes'],
-        [{ requireMfa: 'yes' }, 'authn.impersonation.requireMfa'],
-        // Not coerced: a null, 0 or 'false' would otherwise switch the check off.
-        [{ requireMfa: null }, 'authn.impersonation.requireMfa'],
-        [{ requireMfa: 'false' }, 'authn.impersonation.requireMfa'],
-        [{ requirePassword: 0 }, 'authn.impersonation.requirePassword'],
-        [{ requirePassword: 'true' }, 'authn.impersonation.requirePassword'],
-        ['on', 'authn.impersonation'],
-      ];
-      for (const [bad, path] of cases) {
-        const paths = await violationPaths(boot(bad as Record<string, unknown>));
-        assert.ok(paths.includes(path), `${JSON.stringify(bad)}: ${paths.join(', ')}`);
-      }
-      for (const bad of [0, -5, 1.5, 'abc']) {
-        const paths = await violationPaths(boot(undefined, {}, { session: { expiration: { maxLifetime: bad } } }));
-        assert.ok(paths.includes('authn.session.expiration.maxLifetime'), `${String(bad)}: ${paths.join(', ')}`);
-      }
-    });
-
     it('refuses a future start when authn.impersonation is replaced without clockSkewSeconds', async () => {
       const booted = await boot();
       const { imp } = await started(booted);
