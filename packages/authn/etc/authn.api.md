@@ -1643,10 +1643,11 @@ export interface IssuerJwk {
     readonly alg?: string;
     readonly [member: string]: unknown;
 }
-export interface IssuerKeyHeader {
+/** A type, not an interface: only then it is assignable to the header type of `jose`, which has an index signature. */
+export type IssuerKeyHeader = {
     readonly alg: string;
     readonly kid?: string;
-}
+};
 export interface IssuerKeysOptions<K> {
     /** Fetches the JSON Web Key Set of the issuer: its parsed body. Throws when the issuer does not answer with one. */
     readonly load: (now: number) => Promise<unknown>;
