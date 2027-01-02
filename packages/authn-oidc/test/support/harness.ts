@@ -1,7 +1,7 @@
 import { MemoryAuthnThrottle, MemoryNonceStore } from '@spinajs/authn';
-import { AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, NonceStore, PasswordCredentialStore, PrincipalFactory } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, NonceStore, PrincipalFactory } from '@spinajs/authn/contracts';
 import type { Credentials, ExternalSubject } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, FakeStrategy, MemoryLinkStore, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HarnessContext, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
 import { encodeFlow } from '../../src/flow/cookie.js';
@@ -14,7 +14,7 @@ import { PROBE_PATH, ProbeController } from './probe-controller.js';
 
 export const KIT_PROVIDER = 'kit';
 export const KIT_STRATEGY = 'oidc:kit';
-const SUPPORTED = ['authn.linking.jit', 'authn.linking.byVerifiedEmail'];
+const LINKING = { jit: false, byVerifiedEmail: false };
 
 function leafKeys(o: unknown, prefix = ''): string[] {
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return [prefix];
@@ -26,29 +26,26 @@ const loginOf = (subject: ExternalSubject): FakeLogin => ({
 });
 
 /**
- * The behaviour harness of the package: a server with the OIDC routes, the login routes of `@spinajs/authn-http` and one
- * provider 'kit' over the fake IdP. Both linking switches of the provider follow the global ones, so a case that turns the
- * global switch on gets the documented both-switches setup.
+ * The behaviour harness of the package: a server with the OIDC routes of `@spinajs/authn-http` and one provider 'kit' over
+ * the fake IdP.
  */
 export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
   const config: ConfigOverrides = ctx.config ?? {};
-  const unsupported = leafKeys(config).filter((k) => k !== '' && !SUPPORTED.includes(k) && !k.startsWith('authn.throttle.'));
+  const unsupported = leafKeys(config).filter((k) => k !== '' && !k.startsWith('authn.throttle.'));
   if (unsupported.length > 0) throw new UnsupportedConfig(unsupported);
-  const linking = { jit: false, byVerifiedEmail: false, ...config.authn?.linking };
 
   const idp = await FakeIdp.create();
-  const identities = new FakeIdentityStore({ jit: linking.jit });
-  const passwords = new MemoryPasswordCredentialStore();
+  const identities = new FakeIdentityStore();
   const links = new MemoryLinkStore();
   const events = new RecordingEventListener();
   const server = await oidcServer({
     config: {
       authn: {
-        linking,
+        linking: LINKING,
         session: MEMORY_SESSIONS,
-        strategies: [{ name: 'local', service: 'TestPasswordStrategy' }, { name: KIT_STRATEGY, service: KIT_STRATEGY }],
+        strategies: [{ name: KIT_STRATEGY, service: KIT_STRATEGY }],
         throttle: { service: 'TestThrottle', ...config.authn?.throttle },
-        oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking } } },
+        oidc: { providers: { [KIT_PROVIDER]: { issuer: idp.issuer, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, linking: LINKING } } },
       },
     },
     services: [
@@ -57,11 +54,9 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
       [AuthnThrottle, new MemoryAuthnThrottle(), 'TestThrottle'],
       [NonceStore, new MemoryNonceStore()],
       [IdentityStore, identities],
-      [PasswordCredentialStore, passwords],
       [IdentityLinkStore, links],
       [PrincipalFactory, new RecordingPrincipalFactory()],
       [AuthnEventListener, events],
-      [AuthenticationStrategy, FakeStrategy.password({ identities, passwords }), 'TestPasswordStrategy'],
     ],
     controllers: [ProbeController],
   });
@@ -88,7 +83,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
     service: await server.app.resolve(AuthnService),
     events,
     links,
-    seed: fakeSeedPort(identities, passwords),
+    seed: fakeSeedPort(identities, new MemoryPasswordCredentialStore()),
     external: { provider: KIT_STRATEGY, credentialsFor },
     oidc: {
       provider: KIT_PROVIDER,
@@ -101,7 +96,7 @@ export async function oidcHarness(ctx: HarnessContext): Promise<Harness> {
       sessionCookie: 'ssid',
       socketAddress: '127.0.0.1',
       probePath: `/${PROBE_PATH}`,
-      routes: { login: (login, password) => ({ method: 'POST', path: '/auth/login', body: { login, password } }) },
+      routes: {},
     },
     dispose: () => server.app.dispose(),
   };

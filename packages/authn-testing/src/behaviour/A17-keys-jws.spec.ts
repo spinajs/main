@@ -60,12 +60,10 @@ const KEY_ROWS: readonly { readonly label: string; readonly jwk: () => unknown; 
   { label: 'secp256k1', jwk: () => publicJwkOf(generateKeyPairSync('ec', { namedCurve: 'secp256k1' })) },
 ];
 
-const PROOF_ROWS: readonly { readonly label: string; readonly ok: boolean; readonly over?: (kp: KitKeyPair, other: KitKeyPair) => Parameters<typeof registerUserKey>[4] }[] = [
-  { label: 'valid', ok: true },
-  { label: 'signed by another key', ok: false, over: (_kp, other) => ({ signWith: other }) },
-  { label: 'login signature', ok: false, over: () => ({ purpose: 'login' }) },
-  { label: 'challenge used twice', ok: false },
-  { label: 'garbage signature', ok: false, over: () => ({ signature: 'AAAA' }) },
+const PROOF_ROWS: readonly { readonly label: string; readonly over: () => Parameters<typeof registerUserKey>[4] }[] = [
+  { label: 'signed by another key', over: () => ({ signWith: generateKeyPair('EdDSA') }) },
+  { label: 'login signature', over: () => ({ purpose: 'login' }) },
+  { label: 'garbage signature', over: () => ({ signature: 'AAAA' }) },
 ];
 
 interface JwsFixture {
@@ -270,26 +268,24 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
       needs: ['keys', 'keyProofs', 'seed'],
       async run(h, k) {
         const owner = userOwner(await seedUser(h, ALICE));
-        const kp = generateKeyPair('EdDSA');
-        const other = generateKeyPair('EdDSA');
-        const first = await registerUserKey(h, k, kp, owner, row.over?.(kp, other));
-        if (row.ok) {
-          assert.ok(first.ok, `registration ${JSON.stringify(first)}`);
-          return;
-        }
-        if (row.label === 'challenge used twice') {
-          assert.ok(first.ok, 'the first use of the challenge');
-          const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
-          assert.ok(ch.ok);
-          assert.ok((await registerUserKey(h, k, other, owner, { challenge: ch.challenge })).ok, 'the first use of a second challenge');
-          const again = await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, { challenge: ch.challenge });
-          assert.deepStrictEqual({ ...again }, { ok: false, code: 'invalid_proof' });
-          return;
-        }
-        assert.deepStrictEqual({ ...first }, { ok: false, code: 'invalid_proof' });
+        const r = await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, row.over());
+        assert.deepStrictEqual({ ...r }, { ok: false, code: 'invalid_proof' });
       },
     }),
   ),
+  defineCase({
+    name: "A17 a register challenge proves one key of its user, once",
+    facet: 'A17/keys',
+    needs: ['keys', 'keyProofs', 'seed'],
+    async run(h, k) {
+      const owner = userOwner(await seedUser(h, ALICE));
+      const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
+      assert.ok(ch.ok);
+      registered(await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, { challenge: ch.challenge }));
+      const again = await registerUserKey(h, k, generateKeyPair('EdDSA'), owner, { challenge: ch.challenge });
+      assert.deepStrictEqual({ ...again }, { ok: false, code: 'invalid_proof' });
+    },
+  }),
   defineCase({
     name: 'A17 revoke is owner-bound and recorded',
     facet: 'A17/keys',

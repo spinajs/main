@@ -20,23 +20,6 @@ const SCOPE_ROWS: readonly { readonly label: string; readonly opts: (expiresAt: 
 ];
 
 export const A15: AuthnRule = defineRule('A15', 'agent tokens act for their owner inside a ceiling', [
-  defineCase({
-    name: 'A15 an agent token yields an agent identity acting for its owner',
-    facet: 'A15/token',
-    needs: ['tokens', 'seed'],
-    async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      const t = await h.tokens.create(a, { name: 'kit-agent', kind: 'agent', scope: { agent: true, permissions: ['file:read'] }, expiresAt: after(k, 60 * MINUTE) }, k.ctx());
-      assert.ok(t.ok, `the agent token is minted: ${JSON.stringify(t)}`);
-      const v = await h.tokens.validate(t.plaintext, k.ctx({ purpose: 'request' }));
-      assert.ok(v.ok && v.delegation, `validation ${JSON.stringify(v)}`);
-      assert.deepStrictEqual({ ...v.identity }, { type: 'agent', id: t.token.id });
-      assert.deepStrictEqual({ ...v.delegation }, { onBehalfOf: a, mode: 'inherit' });
-      assert.strictEqual(v.ceiling.reason, 'out_of_scope');
-      assert.strictEqual(v.ceiling.roles, undefined);
-      assert.deepStrictEqual([...(v.ceiling.permissions ?? [])], ['file:read']);
-    },
-  }),
   table(TTL_ROWS, (row) =>
     defineCase({
       name: `A15 an agent token lives at most agentMaxTtlMinutes: ${row.label}`,

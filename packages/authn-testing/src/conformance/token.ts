@@ -89,6 +89,8 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
     kase('validate fails with expired once the clock passes expiresAt', async (t, clock) => {
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
+      const later = clock.ctx({ purpose: 'request', now: new Date(clock.now().getTime() + HOUR) });
+      assert.deepStrictEqual(await t.service.validate(created.plaintext, later), { ok: false, reason: 'expired' }, 'the time comes from ctx.now');
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok);
       clock.advance(HOUR - 1);
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok, 'still live one millisecond before expiry');
@@ -142,8 +144,11 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const agent = await mint(t, clock, owner, 'agent', agentOptions(clock));
       const result = await t.service.validate(agent.plaintext, clock.ctx({ purpose: 'request' }));
       assert.ok(result.ok);
-      assert.strictEqual(result.identity.type, 'agent');
+      assert.deepStrictEqual({ ...result.identity }, { type: 'agent', id: agent.token.id });
       assert.deepStrictEqual(result.delegation, { onBehalfOf: owner, mode: 'inherit' });
+      assert.strictEqual(result.ceiling?.reason, 'out_of_scope');
+      assert.strictEqual(result.ceiling.roles, undefined);
+      assert.deepStrictEqual([...(result.ceiling.permissions ?? [])], ['conf:read']);
     });
 
     kase('create refuses a missing expiry, and an expiry not after now, with invalid_expiry', async (t, clock) => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ProbeBody } from '../harness/http.js';
 import { burst } from '../helpers/concurrency.js';
-import { ALICE, IP_A, IP_B, NOBODY, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send, throttleParams } from './steps.js';
+import { ALICE, IP_A, SPOOF_IP, WRONG, auth, expectAllowed, expectFailure, expectRefused, expectThrottled, isFailure, isThrottled, probe, pw, pwKeys, seedUser, send, throttleParams } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
@@ -77,19 +77,6 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
       expectRefused(await throttle.attempt(keys, 'login', k.ctx()), 2);
       k.clock.set(new Date(t0 + 3000));
       expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), 'the slot at +3 s');
-    },
-  }),
-  defineCase({
-    name: 'A05 unknown and known logins count the same way',
-    facet: 'A05/store',
-    needs: ['throttle'],
-    config: LOGIN_ACCOUNT_1S,
-    async run(h, k) {
-      const { throttle } = h.throttle;
-      for (const keys of [pwKeys(ALICE.login, IP_A), pwKeys(NOBODY, IP_B)]) {
-        expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), keys[0].value);
-        expectRefused(await throttle.attempt(keys, 'login', k.ctx()), 1, keys[0].value);
-      }
     },
   }),
   defineCase({

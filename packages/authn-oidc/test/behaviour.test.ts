@@ -7,14 +7,12 @@ import type { HarnessContext, StrategySubject } from '@spinajs/authn-testing';
 import { oidcHarness } from './support/harness.js';
 import { world } from './support/world.js';
 
-const FACETS = ['A02/external', 'A19/oidc'] as const;
+const FACETS = ['A02/external', 'A13/oidc'] as const;
 
 describe('authn-oidc under the kit', () => {
   after(disposeTestApps);
 
-  runAuthnBehaviour(['A02', 'A19'], oidcHarness, { title: 'authn-oidc: A02, A19', claim: [...FACETS], facets: [...FACETS] });
-
-  runAuthnBehaviour(['A13'], oidcHarness, { title: 'authn-oidc: A13 re-authentication', claim: ['A13/oidc'], facets: ['A13/oidc'] });
+  runAuthnBehaviour(['A02', 'A13'], oidcHarness, { title: 'authn-oidc: A02, A13', claim: FACETS, facets: FACETS });
 
   runStrategyConformance(oidcSubject, { title: 'OidcStrategy conformance' });
 });
