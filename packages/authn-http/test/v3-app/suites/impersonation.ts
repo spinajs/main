@@ -281,7 +281,7 @@ export function impersonationSuite(): void {
     expect(refusedBody.status).to.eq(400);
     expect(refusedBody.body).to.deep.include({ error: 'invalid_target' });
     const unknownField = await new Client().post('/auth/impersonate', { target: target.ref.id, targetRef: 'x' }, { Authorization: `Bearer ${token}` });
-    expect([unknownField.status, unknownField.body.error]).to.deep.eq([400, 'invalid_field']);
+    expect([unknownField.status, (unknownField.body as { error?: unknown }).error]).to.deep.eq([400, 'invalid_field']);
   });
 
   it('A20 logout during impersonation ends it', async () => {

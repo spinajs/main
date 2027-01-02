@@ -240,7 +240,7 @@ export function passwordRoutesSuite(): void {
       const answers = [];
       for (const over of [{ login: known.login }, { login: 'ghost@example.test' }, { login: '' }, { login: 7 }, { login: 'x'.repeat(PASSWORD_HARD_CAP + 1) }, { secret: 7 }, { remember: true }]) answers.push(await new Client().post('/auth/password/reset', body({ ...wrong, ...over })));
       for (const res of answers) {
-        expect([res.status, res.body.error, res.headers['cache-control']]).to.deep.eq([400, 'password_mismatch', 'no-store']);
+        expect([res.status, (res.body as { error?: unknown }).error, res.headers['cache-control']]).to.deep.eq([400, 'password_mismatch', 'no-store']);
         expect(res.body).to.deep.eq(answers[0].body);
       }
       expect(fake.of('redeemReset')).to.deep.eq([]);
@@ -314,7 +314,7 @@ export function passwordRoutesSuite(): void {
       expect([mismatch.status, mismatch.body.error]).to.deep.eq([400, 'password_mismatch']);
       for (const over of [{ currentPassword: 'x' }, { oldPassword: 7 }, { oldPassword: undefined }]) {
         const res = await c.patch('/user/password', body({ confirmPassword: 'Other-Pass-1234', ...over }));
-        expect([res.status, res.body.error], JSON.stringify(over)).to.deep.eq([400, 'password_mismatch']);
+        expect([res.status, (res.body as { error?: unknown }).error], JSON.stringify(over)).to.deep.eq([400, 'password_mismatch']);
       }
       const tooLong = await c.patch('/user/password', body({ password: long }));
       expect(tooLong.status).to.eq(400);

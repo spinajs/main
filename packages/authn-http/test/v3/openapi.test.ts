@@ -117,7 +117,7 @@ const BODIES: Record<string, abstract new (...args: never[]) => object> = {
   AuthnCredentialAdminController_tokens: AuthnReauthPasswordBody,
 };
 
-// The keywords http-swagger carries from a JSON schema into the document (its convertJsonSchema), `const` as a one-value enum.
+// The keywords http-swagger carries from a JSON schema into the document (its convertJsonSchema), `const` as a one-value enum (a `$data` reference is left out).
 const KEPT = ['type', 'format', 'description', 'enum', 'required', 'minimum', 'maximum', 'minLength', 'maxLength', 'pattern', 'nullable'];
 
 /** `schema` as http-swagger documents it. */
@@ -129,7 +129,7 @@ function documented(schema: Record<string, any>): Record<string, any> {
   if (typeof schema.additionalProperties === 'boolean') out.additionalProperties = schema.additionalProperties;
   else if (schema.additionalProperties) out.additionalProperties = documented(schema.additionalProperties);
   for (const k of ['oneOf', 'anyOf', 'allOf']) if (Array.isArray(schema[k])) out[k] = schema[k].map((x: Record<string, any>) => documented(x));
-  if (schema.const !== undefined) {
+  if (schema.const !== undefined && schema.const.$data === undefined) {
     out.enum = [schema.const];
     out.type ??= typeof schema.const;
   }
