@@ -69,6 +69,18 @@ The userinfo `sub` must then equal the ID token's.
 | The client secret prints as `[redacted]` in JSON and `util.inspect`; config errors name the key, never the value. | `buildOidcOptions()` |
 | Answers carry `Cache-Control: no-store`; the success page sends no referrer. | `OidcResponse`, `OidcLogin` |
 
+### Access marks
+
+Every route of `OidcController` carries `@Public(reason)` of `@spinajs/http`, as the login routes of `@spinajs/authn-http` do, so an app with `authz.http.unguardedRoutes: 'throw'` boots with them. The mark records a reason and checks nothing; each route guards itself:
+
+| Route | Its own guard |
+| --- | --- |
+| `GET /:provider` | none: anyone may start a sign-in |
+| `GET /:provider/callback` | the flow cookie and its one-time state; a link or reauth flow also needs the active session that started it |
+| `POST /:provider/link`, `GET /:provider/reauth` | an active session, else the login failure |
+| `DELETE /:provider/link` | an active session, else 401 |
+| `POST /:provider/backchannel-logout` | the provider's signed logout token |
+
 ### Route inputs
 
 The controller reads its input through decorated arguments (no `@Req()`), each checked against a schema whose `$id` starts with `authn.oidc.` and is validated without type coercion.
