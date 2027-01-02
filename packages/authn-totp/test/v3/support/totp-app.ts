@@ -23,13 +23,15 @@ export interface TotpAppOptions {
   readonly authn?: Record<string, unknown>;
   /** Sections beside `authn`. */
   readonly config?: Record<string, unknown>;
+  /** Default `child`. */
+  readonly scope?: 'root' | 'child';
   readonly register?: (container: IContainer) => void;
 }
 
-/** A child app whose only MFA step is the real TotpMfaStep; `disposeTestApps()` ends it. */
-export function totpApp({ store, recoveryCodes = new MemoryRecoveryCodeStore(), identities, totp = {}, encryptionKey = { secret: KEY }, authn = {}, config = {}, register }: TotpAppOptions = {}): Promise<TestApp> {
+/** An app whose only MFA step is the real TotpMfaStep; `disposeTestApps()` ends it. */
+export function totpApp({ store, recoveryCodes = new MemoryRecoveryCodeStore(), identities, totp = {}, encryptionKey = { secret: KEY }, authn = {}, config = {}, scope = 'child', register }: TotpAppOptions = {}): Promise<TestApp> {
   return createTestApp({
-    scope: 'child',
+    scope,
     bootstrap: false,
     schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_TOTP_CONFIGURATION_SCHEMA],
     config: { ...config, authn: { ...authn, mfa: { totp, encryptionKey } } },
