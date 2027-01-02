@@ -145,7 +145,8 @@ The account keys stay in the services, which need the validated login.
   `fresh_auth_required`. What only the registry of keys or the token service can judge comes after it: an `expiresAt`
   that is past or too far ahead still costs the attempt.
 - On `POST /auth/password/reset` a `confirmPassword` that differs answers 400 `password_mismatch` also next to an unknown
-  field or a malformed `login`. It compares two fields of the body, so the answer is the same for every login.
+  field or a malformed `login`. It compares two fields of the body, so the answer is the same for every login. There and on
+  `POST /auth/register` the body is a refused one, so it counts in the [IP throttle](#the-ip-throttle-gate).
 - `@spinajs/http` extracts route arguments from the last parameter to the first. The token and credential admin
   handlers order their parameters so that the same field is refused first as before (the body before the token id,
   the admin `:uuid` before the body). The check of a password runs after all of them (`Priority` -20).

@@ -417,6 +417,16 @@ export function passwordRoutesSuite(): void {
       expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), '60');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
+
+    it('a mismatched confirmation on a reset counts against the ip, for any login alike', async () => {
+      const mismatch = { secret: 's', password: 'Brand-New-Pass-1', confirmPassword: 'Other-Pass-1234' };
+      const logins = [(await seedUser()).login, 'ghost@example.test', 7];
+      for (let i = 0; i < FREE; i++) {
+        const res = await new Client().post('/auth/password/reset', { ...mismatch, login: logins[i % logins.length] });
+        expect([res.status, (res.body as { error?: unknown }).error], `mismatch ${i + 1}`).to.deep.eq([400, 'password_mismatch']);
+      }
+      for (const login of logins) expectFailureBody(await new Client().post('/auth/password/reset', { ...mismatch, login }), '60');
+    });
   });
 
   it('the four password routes are mounted once', async () => {
