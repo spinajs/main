@@ -325,18 +325,19 @@ describe('users-http v3: admin user routes on @Access', function () {
 
     it('is refused the routes that act as a user actor (AuthzAdmin, account guard), and changes nothing', async () => {
       const t = await target();
-      const actorRoutes: Array<[Method, string, unknown?]> = [
-        ['GET', '/users/roles'],
-        ['POST', '/users', { Login: 'svc-made', Email: 'svc-made@spinajs.test', Role: 'member' }],
-        ['PATCH', `/users/${t.Uuid}`, { Login: 'svc-renamed' }],
-        ['DELETE', `/users/${t.Uuid}`],
-        ['POST', `/users/security/deactivate/${t.Uuid}`],
-        ['POST', `/users/security/ban/${t.Uuid}`, { reason: 'x' }],
+      // Delete, deactivate and ban ask for fresh authentication first, which a caller without an authn principal never has.
+      const actorRoutes: Array<[403 | 401, Method, string, unknown?]> = [
+        [403, 'GET', '/users/roles'],
+        [403, 'POST', '/users', { Login: 'svc-made', Email: 'svc-made@spinajs.test', Role: 'member' }],
+        [403, 'PATCH', `/users/${t.Uuid}`, { Login: 'svc-renamed' }],
+        [401, 'DELETE', `/users/${t.Uuid}`],
+        [401, 'POST', `/users/security/deactivate/${t.Uuid}`],
+        [401, 'POST', `/users/security/ban/${t.Uuid}`, { reason: 'x' }],
       ];
 
-      for (const route of actorRoutes) {
+      for (const [status, ...route] of actorRoutes) {
         const res = await send(app.anonymous(), route, service());
-        expect(res.status, `${route[0]} ${route[1]}: ${res.text}`).to.eq(403);
+        expect(res.status, `${route[0]} ${route[1]}: ${res.text}`).to.eq(status);
       }
       await untouched(t);
       expect(await User.query().withDeleted().whereLogin('svc-made').first()).to.not.exist;
