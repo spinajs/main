@@ -86,7 +86,7 @@ An unknown key under `authn.throttle` fails the boot. So does a `baseDelayMs` of
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnThrottle` | `AuthnThrottle`, named by `authn.throttle.service` or picked | `MemoryAuthnThrottle` (root singleton) | `DbAuthnThrottle` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | Extend `StoreAuthnThrottle`, register with `@Injectable(AuthnThrottle)` and name it. A throttle without that base implements `attempt`, `peek` and `succeed`; `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed` |
+| `AuthnThrottle` | `AuthnThrottle`, named by `authn.throttle.service` or picked | `MemoryAuthnThrottle` (root singleton) | `DbAuthnThrottle` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | Extend `StoreAuthnThrottle`, register with `@Injectable(AuthnThrottle)` and name it. A throttle without that base extends `AuthnThrottle` and implements `attempt`, `peek` and `succeed`: the start refuses one without the key methods of the class. `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed` |
 
 ### Choosing the throttle
 
