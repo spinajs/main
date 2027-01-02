@@ -11,11 +11,10 @@ From this directory, one file or one test:
 `npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
 No live service is needed.
 
-- In a file on `test/support.ts`, boot with `withSessionConfig(config, [DefaultSessionIssuer, SessionIssuer])` and end
-  with `uncacheOwned([DefaultSessionIssuer, SessionIssuer])`: without the list a cached issuer keeps the last store.
-- Move time with `FakeClock` of `@spinajs/authn-testing`; to land a write between a read and a write, copy
-  `beforeNextWrite` from `issuer-hardening.test.ts`. For a write inside `touch`, use `RacedStore` of
-  `test/support.ts`.
+- Boot with `bootIssuer()` or `bootSession()` of `test/support.ts`; each disposes the app before it. End with
+  `afterEach(disposeTestApps)` of `@spinajs/testing`.
+- Move time with `useFakeClock()`, which also disposes the apps. To land a write between a read and a write use
+  `beforeNextWrite()`; for one inside `touch`, `RacedStore`. All three are in `test/support.ts`.
 - `contracts.test.ts` loads the compiled `lib/` in its DI case, as the store packages do: rebuild first.
 
 ## Invariants
