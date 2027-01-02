@@ -10,9 +10,7 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { AcceptedResponse, badRequest } from '../responses.js';
-
-const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
+import { accepted, badRequest } from '../responses.js';
 
 // One answer for every refused secret, so it tells a used link from an expired or a forged one apart for nobody (A02).
 const invalidSecret = () => badRequest('invalid_secret', 'the verification link is invalid or has expired');
@@ -49,7 +47,7 @@ export class AuthnVerificationController extends BaseController {
   public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
     if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
-    return new AcceptedResponse({ ...ACK });
+    return accepted();
   }
 
   /**
@@ -68,6 +66,6 @@ export class AuthnVerificationController extends BaseController {
   public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const result = await (await this.Passwords).redeemVerification!(body.secret, ctx);
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
-    return result.status === 'verified' ? new Ok({ ...ACK }) : invalidSecret();
+    return result.status === 'verified' ? new Ok({ Ok: true }) : invalidSecret();
   }
 }

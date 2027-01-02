@@ -5,7 +5,7 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
-import { invalidLogin, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/index.js';
+import { invalidLogin, newPasswordRefused, passwordMismatch, passwordRejected, resetRequestThrottled } from '../../password/index.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -72,7 +72,7 @@ export class AuthnPasswordController extends BaseController {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A password reset request failed: ${errorName}');
     }
-    return resetAck();
+    return new Ok({ Ok: true });
   }
 
   /**
@@ -97,7 +97,7 @@ export class AuthnPasswordController extends BaseController {
     const result = await this.Passwords.redeemReset(body.login, body.secret, body.password, ctx);
     switch (result.status) {
       case 'reset':
-        return resetAck();
+        return new Ok({ Ok: true });
       case 'rejected':
         return passwordRejected(result.violations);
       case 'refused':
