@@ -1,5 +1,4 @@
 import { createHash, createPublicKey } from 'node:crypto';
-import type { JsonWebKey as NodeJwk } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
@@ -197,7 +196,7 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
       const atKey = `${at}.keys[${j}]`;
       let modulusLength: number | undefined;
       try {
-        modulusLength = createPublicKey({ key: key as NodeJwk, format: 'jwk' }).asymmetricKeyDetails?.modulusLength;
+        modulusLength = createPublicKey({ key, format: 'jwk' }).asymmetricKeyDetails?.modulusLength;
       } catch {
         throw new InvalidOption(`${atKey} is not a valid public JWK`);
       }

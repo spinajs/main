@@ -207,7 +207,7 @@ export class FakeIdp extends OidcHttpClient {
     if (tamper === 'hmac-public-key') {
       // The classic key confusion: HS256 keyed with the published public key, which anyone can compute.
       const rsa = this.keys.find((k) => k.alg === 'RS256') ?? key;
-      const pem = createPublicKey({ key: rsa.publicJwk as never, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
+      const pem = createPublicKey({ key: rsa.publicJwk, format: 'jwk' }).export({ type: 'spki', format: 'pem' });
       const input = `${b64url(JSON.stringify({ alg: 'HS256', kid: rsa.kid }))}.${b64url(payload)}`;
       return `${input}.${createHmac('sha256', pem).update(input).digest('base64url')}`;
     }

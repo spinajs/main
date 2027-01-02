@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^22.20.7",
+    "@types/node": "^24.19.5",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^3.2.3",
     "globals": "^17.15.0",

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createPrivateKey, createPublicKey, sign, verify, type JsonWebKey } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -85,8 +85,8 @@ describe('C8 golden tickets', () => {
         const input = Buffer.from(`${h}.${p}`);
         const pub = keys.jwks.keys.find((k) => k.kid === t.kid)!;
         const priv = keys.signing.find((k) => k.kid === t.kid)!;
-        assert.ok(verify(null, input, createPublicKey({ key: { ...pub } as JsonWebKey, format: 'jwk' }), b64(s)));
-        assert.equal(sign(null, input, createPrivateKey({ key: { ...priv } as JsonWebKey, format: 'jwk' })).toString('base64url'), s);
+        assert.ok(verify(null, input, createPublicKey({ key: { ...pub }, format: 'jwk' }), b64(s)));
+        assert.equal(sign(null, input, createPrivateKey({ key: { ...priv }, format: 'jwk' })).toString('base64url'), s);
       });
     }
   });

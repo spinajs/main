@@ -12,8 +12,8 @@ flushCompileCache();
 
 | Function | Behaviour |
 | --- | --- |
-| `enableCompileCache(host?)` | Turns the cache on in `compileCacheDir()` for every module loaded after the call. Leaves it off without a word when that is `undefined`, when the dir cannot be created, or on Node 22.0 |
-| `flushCompileCache()` | Writes what the cache holds so far. A server calls it once it listens: Node writes the cache at exit, which a server stopped by a signal never reaches. No-op before Node 22.10 |
+| `enableCompileCache(host?)` | Turns the cache on in `compileCacheDir()` for every module loaded after the call. Leaves it off without a word when that is `undefined` or the dir cannot be created |
+| `flushCompileCache()` | Writes what the cache holds so far. A server calls it once it listens: Node writes the cache at exit, which a server stopped by a signal never reaches. |
 | `compileCacheDir(host?)` | The dir, created when missing, or `undefined` for "leave it off". `host` (a `CompileCacheHost`: `env`, `platform`, `homedir`, `uid`) defaults to the running process; a test passes its own |
 
 ## Which dir

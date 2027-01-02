@@ -1,5 +1,4 @@
 import { createPublicKey } from 'node:crypto';
-import type { JsonWebKey as NodeJwk } from 'node:crypto';
 import { importJWK } from 'jose';
 import type { JWK } from 'jose';
 import { AuthenticationFailed, InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
@@ -44,7 +43,7 @@ function publicJwkOf(k: Record<string, unknown>): JWK | null {
   else if (k.kty === 'OKP' && k.crv === 'Ed25519') jwk = { kty: 'OKP', crv: 'Ed25519', x: k.x as string };
   else return null;
   try {
-    const details = createPublicKey({ key: jwk as NodeJwk, format: 'jwk' }).asymmetricKeyDetails;
+    const details = createPublicKey({ key: jwk, format: 'jwk' }).asymmetricKeyDetails;
     if (jwk.kty === 'RSA' && !((details?.modulusLength ?? 0) >= MIN_RSA_BITS)) return null;
   } catch {
     return null;

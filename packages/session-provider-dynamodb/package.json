@@ -46,7 +46,7 @@
   "homepage": "https://github.com/spinajs/main#readme",
   "devDependencies": {
     "@types/luxon": "^3.6.1",
-    "@types/node": "^22.14.1",
+    "@types/node": "^24.19.5",
     "@spinajs/authn-testing": "3.0.23",
     "@spinajs/testing": "3.0.23"
   },

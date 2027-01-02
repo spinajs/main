@@ -1,12 +1,7 @@
 import { lstatSync, mkdirSync, realpathSync, type Stats } from 'node:fs';
-import nodeModule from 'node:module';
+import { enableCompileCache as nodeEnable, flushCompileCache as nodeFlush } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-
-// enableCompileCache came in Node 22.1 and flushCompileCache in 22.10; the engines range starts at 22.0, and packages
-// build against @types/node versions that know neither.
-const nodeEnable = Reflect.get(nodeModule, 'enableCompileCache') as ((dir?: string) => unknown) | undefined;
-const nodeFlush = Reflect.get(nodeModule, 'flushCompileCache') as (() => void) | undefined;
 
 export interface CompileCacheHost {
   env: NodeJS.ProcessEnv;
@@ -51,15 +46,15 @@ export function compileCacheDir(host: CompileCacheHost = currentHost()): string 
 export function enableCompileCache(host?: CompileCacheHost): void {
   try {
     const dir = compileCacheDir(host);
-    if (dir !== undefined) nodeEnable?.(dir);
+    if (dir !== undefined) nodeEnable(dir);
   } catch {
     // a cache that cannot be set up is no reason to fail the start
   }
 }
 
-/** Writes what the compile cache holds so far; a no-op when it is off or before Node 22.10. */
+/** Writes what the compile cache holds so far; a no-op when it is off. */
 export function flushCompileCache(): void {
-  nodeFlush?.();
+  nodeFlush();
 }
 
 function absolute(path: string | undefined): string | undefined {
