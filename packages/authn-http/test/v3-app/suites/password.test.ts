@@ -16,10 +16,10 @@ import type {
   SessionHandle,
 } from '@spinajs/authn/contracts';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, read, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
-import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -91,13 +91,6 @@ const RESET_ACK = { Ok: true };
 
 const clientIp = async () => read((await new Client().get(`/${AUTHN_PROBE_PATH}`)).body, isNonEmptyString, 'clientIp');
 
-function expectFailureBody(res: HttpResponse, retryAfter?: string): void {
-  expect(res.status, JSON.stringify(res.body)).to.eq(401);
-  expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-  expect(res.headers['cache-control']).to.eq('no-store');
-  expect(res.headers['retry-after']).to.eq(retryAfter);
-}
-
 /** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
 describe('password routes over a recording PasswordService', function () {
   this.timeout(60000);
@@ -149,8 +142,7 @@ describe('password routes over a recording PasswordService', function () {
     it('a throttled request answers 429 with Retry-After; the throttle keys never depend on whether the account exists', async () => {
       fake.answer.requestReset = async () => ({ status: 'throttled', retryAfterSeconds: 41.2 });
       const res = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
-      expect(res.status).to.eq(429);
-      expect(res.body).to.have.property('error', 'throttled');
+      expectRefused(res, 429, 'throttled');
       expect(res.headers['retry-after']).to.eq('42');
       expect(res.headers['cache-control']).to.eq('no-store');
     });
@@ -158,15 +150,14 @@ describe('password routes over a recording PasswordService', function () {
     it('a missing, empty or over-long login answers 400 invalid_login and never reaches the service', async () => {
       for (const body of [{}, { login: '' }, { login: 42 }, { login: 'x'.repeat(PASSWORD_HARD_CAP + 1) }]) {
         const res = await new Client().post('/auth/password/reset-request', body);
-        expect(res.status, JSON.stringify(body)).to.eq(400);
-        expect(res.body).to.have.property('error', 'invalid_login');
+        expectRefused(res, 400, 'invalid_login', JSON.stringify(body));
       }
       expect(fake.of('requestReset')).to.deep.eq([]);
     });
 
     it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
       const res = await new Client().post('/auth/password/reset-request', { login: 'me@example.test', captcha: 'x' });
-      expect([res.status, (res.body as { error?: unknown }).error, res.headers['cache-control']]).to.deep.eq([400, 'invalid_field', 'no-store']);
+      expectBadRequest(res, 'invalid_field');
       expect(fake.of('requestReset')).to.deep.eq([]);
     });
   });
@@ -186,8 +177,7 @@ describe('password routes over a recording PasswordService', function () {
 
     it('rejects a mismatched confirmation before the secret is touched', async () => {
       const res = await new Client().post('/auth/password/reset', body({ confirmPassword: 'Other-Pass-1234' }));
-      expect(res.status).to.eq(400);
-      expect(res.body).to.have.property('error', 'password_mismatch');
+      expectRefused(res, 400, 'password_mismatch');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
 
@@ -205,7 +195,7 @@ describe('password routes over a recording PasswordService', function () {
 
     it('a throttled redemption answers the failure body with Retry-After: the reset throttle is keyed by the client ip only', async () => {
       fake.answer.redeemReset = async () => ({ status: 'throttled', retryAfterSeconds: 9 });
-      expectFailureBody(await new Client().post('/auth/password/reset', body()), '9');
+      expectFailureBody(await new Client().post('/auth/password/reset', body()), { retryAfter: '9' });
     });
 
     it('a policy violation answers 400 password_rejected with the violations', async () => {
@@ -231,8 +221,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(tooLong.status).to.eq(400);
       expect(tooLong.body).to.deep.include({ error: 'password_rejected', violations: ['too_long'] });
       const missing = await new Client().post('/auth/password/reset', body({ password: undefined }));
-      expect(missing.status).to.eq(400);
-      expect(missing.body).to.have.property('error', 'invalid_password');
+      expectRefused(missing, 400, 'invalid_password');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
 
@@ -240,7 +229,7 @@ describe('password routes over a recording PasswordService', function () {
       expectFailureBody(await new Client().post('/auth/password/reset', body({ secret: 12345678 })));
       expectFailureBody(await new Client().post('/auth/password/reset', body({ remember: true })));
       const confirm = await new Client().post('/auth/password/reset', body({ confirmPassword: 42 }));
-      expect([confirm.status, (confirm.body as { error?: unknown }).error]).to.deep.eq([400, 'password_mismatch']);
+      expectRefused(confirm, 400, 'password_mismatch');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
   });
@@ -297,16 +286,14 @@ describe('password routes over a recording PasswordService', function () {
       expectFailureBody(await c.patch('/user/password', body({ oldPassword: undefined })));
       expectFailureBody(await c.patch('/user/password', body({ oldPassword: long })));
       const mismatch = await c.patch('/user/password', body({ confirmPassword: 'Other-Pass-1234' }));
-      expect(mismatch.status).to.eq(400);
-      expect(mismatch.body).to.have.property('error', 'password_mismatch');
+      expectRefused(mismatch, 400, 'password_mismatch');
       const tooLong = await c.patch('/user/password', body({ password: long }));
       expect(tooLong.status).to.eq(400);
       expect(tooLong.body).to.deep.include({ error: 'password_rejected', violations: ['too_long'] });
       const missing = await c.patch('/user/password', body({ password: undefined }));
-      expect(missing.status).to.eq(400);
-      expect(missing.body).to.have.property('error', 'invalid_password');
+      expectRefused(missing, 400, 'invalid_password');
       const unknown = await c.patch('/user/password', body({ currentPassword: 'Old-Pass-1234' }));
-      expect([unknown.status, (unknown.body as { error?: unknown }).error]).to.deep.eq([400, 'invalid_field']);
+      expectRefused(unknown, 400, 'invalid_field');
       expect(fake.of('change')).to.deep.eq([]);
     });
 
@@ -337,8 +324,7 @@ describe('password routes over a recording PasswordService', function () {
       const token = `spt_${randomUUID()}`;
       tokens.set(token, u.ref);
       const res = await new Client().patch('/user/password', body(), { Authorization: `Bearer ${token}` });
-      expect(res.status).to.eq(403);
-      expect(res.body).to.have.property('error', 'session_required');
+      expectRefused(res, 403, 'session_required');
       expect(fake.of('change')).to.deep.eq([]);
     });
 
@@ -351,8 +337,7 @@ describe('password routes over a recording PasswordService', function () {
         const c = await loggedInAal2(admin);
         expect((await c.post('/auth/impersonate', { target: target.ref.id })).status).to.eq(200);
         const res = await c.patch('/user/password', body());
-        expect(res.status).to.eq(403);
-        expect(res.body).to.have.property('error', 'impersonating');
+        expectRefused(res, 403, 'impersonating');
         expect(fake.of('change')).to.deep.eq([]);
       });
     });
@@ -385,10 +370,10 @@ describe('password routes over a recording PasswordService', function () {
     it('invalid bodies from one ip count against it: after the free limit 429, and a refused request is never validated', async () => {
       for (let i = 0; i < FREE; i++) {
         const res = await new Client().post('/auth/password/reset-request', {});
-        expect([res.status, (res.body as { error?: unknown }).error], `invalid body ${i + 1}`).to.deep.eq([400, 'invalid_login']);
+        expectRefused(res, 400, 'invalid_login', `invalid body ${i + 1}`);
       }
       const refused = await new Client().post('/auth/password/reset-request', {});
-      expect([refused.status, (refused.body as { error?: unknown }).error], 'not invalid_login: the body was not read').to.deep.eq([429, 'throttled']);
+      expectRefused(refused, 429, 'throttled', 'not invalid_login: the body was not read');
       expect(refused.headers['retry-after']).to.eq('60');
       const valid = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
       expect(valid.status).to.eq(429);
@@ -397,7 +382,7 @@ describe('password routes over a recording PasswordService', function () {
 
     it('a reset redemption, a credential route, answers the throttled login failure body with Retry-After', async () => {
       for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 7, password: 'Brand-New-Pass-1' }));
-      expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), '60');
+      expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), { retryAfter: '60' });
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
   });

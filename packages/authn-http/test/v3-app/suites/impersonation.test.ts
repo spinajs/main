@@ -8,8 +8,8 @@ import type { SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
-import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client, V3AppResponseExtension, events, guard, identities, loggedIn, loggedInAal2, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
 import type { KitUser } from '../app.js';
 
@@ -89,8 +89,7 @@ describe('impersonation', function () {
     const c = await loggedIn(await seedUser());
     const before = c.cookie;
     const res = await c.del('/auth/impersonate');
-    expect(res.status).to.eq(400);
-    expect(res.body).to.have.property('error', 'not_impersonating');
+    expectRefused(res, 400, 'not_impersonating');
     expect(sessionSetCookie(res)).to.eq(undefined);
     expect(c.cookie).to.eq(before);
     expect((await c.get('/auth')).status).to.eq(200);
@@ -122,8 +121,7 @@ describe('impersonation', function () {
     for (const code of ['forbidden', 'protected_role', 'escalation'] as const) {
       await guard.deny(code);
       const res = await c.post('/auth/impersonate', { target: target.ref.id });
-      expect(res.status, code).to.eq(403);
-      expect(res.body, code).to.have.property('error', 'impersonation_refused');
+      expectRefused(res, 403, 'impersonation_refused', code);
     }
     expect(c.cookie).to.eq(before);
     expect((await c.get('/auth')).status).to.eq(200);
@@ -153,8 +151,7 @@ describe('impersonation', function () {
     const target = await seedUser();
     const c = await loggedIn(admin);
     const res = await c.post('/auth/impersonate', { target: target.ref.id });
-    expect(res.status).to.eq(403);
-    expect(res.body).to.have.property('error', 'impersonation_refused');
+    expectRefused(res, 403, 'impersonation_refused');
   });
 
   describe('fresh auth (A13, SR-20)', () => {
@@ -173,8 +170,7 @@ describe('impersonation', function () {
       resetRecorders();
       clock.tick(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id });
-      expect(res.status).to.eq(403);
-      expect(res.body).to.have.property('error', 'fresh_auth_required');
+      expectRefused(res, 403, 'fresh_auth_required');
       expect(reauthAttempts()).to.have.length(0);
     });
 
@@ -197,9 +193,7 @@ describe('impersonation', function () {
       resetRecorders();
       clock.tick(STALE_MS);
       const res = await c.post('/auth/impersonate', { target: target.ref.id, password: 'Wrong-Pass-9876' });
-      expect(res.status).to.eq(401);
-      expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-      expect(res.headers['retry-after']).to.eq(undefined);
+      expectFailureBody(res);
       expect(reauthAttempts()).to.have.length(1);
       expect(guard.calls.filter((x) => x.target.id === target.ref.id)).to.have.length(0);
       expect(c.cookie, 'the session is unchanged').to.eq(before);
@@ -235,8 +229,7 @@ describe('impersonation', function () {
     const token = `spt_${randomUUID()}`;
     tokens.set(token, admin.ref);
     const res = await new Client().post('/auth/impersonate', { target: target.ref.id }, { Authorization: `Bearer ${token}` });
-    expect(res.status).to.eq(403);
-    expect(res.body).to.have.property('error', 'session_required');
+    expectRefused(res, 403, 'session_required');
   });
 
   it('A20 logout during impersonation ends it', async () => {
@@ -342,8 +335,7 @@ describe('impersonation', function () {
       const allowed = sinon.stub(guard, 'allowed').callsFake(async (actor, t) => (actor.ceiling ? { ok: false, code: 'escalation' } : allowed.wrappedMethod.call(guard, actor, t)));
       try {
         const res = await c.post('/auth/impersonate', { target: target.ref.id });
-        expect(res.status).to.eq(403);
-        expect(res.body).to.have.property('error', 'impersonation_refused');
+        expectRefused(res, 403, 'impersonation_refused');
       } finally {
         allowed.restore();
       }
@@ -374,8 +366,7 @@ describe('impersonation with authn.impersonation.requirePassword false', functio
     const c = await loggedInAal2(admin);
     clock.tick(STALE_MS);
     const stale = await c.post('/auth/impersonate', { target: target.ref.id });
-    expect(stale.status).to.eq(403);
-    expect(stale.body).to.have.property('error', 'fresh_auth_required');
+    expectRefused(stale, 403, 'fresh_auth_required');
     resetRecorders();
     const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
     expect(res.status, JSON.stringify(res.body)).to.eq(200);

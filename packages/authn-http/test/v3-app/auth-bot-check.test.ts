@@ -4,12 +4,12 @@ import { DI, Injectable } from '@spinajs/di';
 import { BotCheckMiddleware, BotVerifier, BotVerifierRegistry, CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IControllerDescriptor } from '@spinajs/http';
 
-import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordController.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
+import { expectFailureBody } from './answers.js';
 import { Client, config, events, passwordStrategy, resetRecorders, seedUser, startApp, stopApp, throttle } from './app.js';
 
 const calls: BotCheckInput[] = [];
@@ -124,8 +124,7 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
     it('keeps the uniform 401 for wrong credentials once the check passes (A02)', async () => {
       const u = await seedUser();
       const res = await new Client().post('/auth/login', { login: u.login, password: 'wrong-password' }, { 'x-bot-token': 'tok' });
-      expect(res.status).to.eq(401);
-      expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
+      expectFailureBody(res);
       expect(throttle.attempts.filter((a) => a.flow === 'login')).to.have.length(1);
     });
 

@@ -3,8 +3,9 @@ import { expect } from 'chai';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
+import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
 import { mountedRoutes } from './route-table.js';
 
@@ -104,8 +105,7 @@ describe('email code routes over a recording PasswordService', function () {
     it('a throttled request answers 429 with Retry-After', async () => {
       fake.answer.request = async () => ({ status: 'throttled', retryAfterSeconds: 59.5 });
       const res = await new Client().post('/auth/code/request', { login: 'someone@example.test' });
-      expect(res.status).to.eq(429);
-      expect((res.body as { error?: string }).error).to.eq('throttled');
+      expectRefused(res, 429, 'throttled');
       expect(res.headers['retry-after']).to.eq('60');
     });
 
@@ -121,17 +121,14 @@ describe('email code routes over a recording PasswordService', function () {
     it('a missing, empty, non-string or over-long login answers 400 invalid_login and never reaches the service', async () => {
       for (const body of [{}, { login: '' }, { login: 42 }, { login: 'x'.repeat(PASSWORD_HARD_CAP + 1) }]) {
         const res = await new Client().post('/auth/code/request', body);
-        expect(res.status, JSON.stringify(body).slice(0, 40)).to.eq(400);
-        expect((res.body as { error?: string }).error).to.eq('invalid_login');
+        expectRefused(res, 400, 'invalid_login', JSON.stringify(body).slice(0, 40));
       }
       expect(fake.calls).to.deep.eq([]);
     });
 
     it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
       const res = await new Client().post('/auth/code/request', { login: 'someone@example.test', remember: true });
-      expect(res.status).to.eq(400);
-      expect((res.body as { error?: string }).error).to.eq('invalid_field');
-      expect(res.headers['cache-control']).to.eq('no-store');
+      expectBadRequest(res, 'invalid_field');
       expect(fake.calls).to.deep.eq([]);
     });
   });
@@ -160,9 +157,7 @@ describe('email code routes over a recording PasswordService', function () {
         { login: banned.login, code: KIT_CODE },
       ]) {
         const res = await new Client().post('/auth/code/login', body);
-        expect(res.status, JSON.stringify(body)).to.eq(401);
-        expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
-        expect(res.headers['retry-after']).to.eq(undefined);
+        expectFailureBody(res, { label: JSON.stringify(body) });
       }
     });
 
@@ -170,8 +165,7 @@ describe('email code routes over a recording PasswordService', function () {
       const u = await seedUser();
       for (const body of [{}, { login: u.login }, { code: KIT_CODE }, { login: u.login, code: 123456 }, { login: u.login, code: 'x'.repeat(PASSWORD_HARD_CAP + 1) }, { login: u.login, code: KIT_CODE, extra: 1 }]) {
         const res = await new Client().post('/auth/code/login', body);
-        expect(res.status).to.eq(401);
-        expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
+        expectFailureBody(res);
       }
     });
   });
