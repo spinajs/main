@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ConfiguredMfaPolicy } from '@spinajs/authn';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AuthnEventListener, KeyRegistry, MfaPolicy, MfaStep, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import { AuthnEventListener, KeyRegistry, MfaPolicy, MfaStep, PasswordService, SecretStore, principalKey } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -206,14 +206,14 @@ async function mfaPort(p: Packages): Promise<Harness['mfa']> {
       const { provisioning } = await step.beginEnrolment(id);
       // The previous time step confirms, so the current one stays free for code().
       const { recoveryCodes } = await step.confirmEnrolment(id, totpFromProvisioning(provisioning, new Date(Date.now() - 30_000)));
-      enrolled.set(id.id, { provisioning, recoveryCodes: recoveryCodes ?? [] });
+      enrolled.set(principalKey(id), { provisioning, recoveryCodes: recoveryCodes ?? [] });
     },
     async code(id) {
-      const mine = enrolled.get(id.id);
+      const mine = enrolled.get(principalKey(id));
       if (!mine) throw new Error(`${id.id} is not enrolled through mfa.enrol`);
       return totpFromProvisioning(mine.provisioning, new Date());
     },
-    recoveryCodes: async (id) => enrolled.get(id.id)?.recoveryCodes ?? [],
+    recoveryCodes: async (id) => enrolled.get(principalKey(id))?.recoveryCodes ?? [],
   };
 }
 
