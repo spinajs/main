@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { IdentityLinkStore } from '@spinajs/authn/contracts';
+import { IdentityLinkStore, sameRef } from '@spinajs/authn/contracts';
 import type { ExternalSubject, IdentityLink, IdentityRef } from '@spinajs/authn/contracts';
 
 export class MemoryLinkStore extends IdentityLinkStore {
@@ -14,7 +14,7 @@ export class MemoryLinkStore extends IdentityLinkStore {
   }
 
   async list(identity: IdentityRef): Promise<readonly IdentityLink[]> {
-    return this.all.filter((l) => l.identity.type === identity.type && l.identity.id === identity.id);
+    return this.all.filter((l) => sameRef(l.identity, identity));
   }
 
   async link(identity: IdentityRef, external: ExternalSubject): Promise<IdentityLink> {
