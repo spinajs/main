@@ -59,7 +59,6 @@ describe('authn configuration defaults', () => {
       audit: { listenerTimeoutMs: 2000 },
       http: {},
       session: { expiration: { maxLifetime: 480 } },
-      webhooks: [],
     });
   });
 
