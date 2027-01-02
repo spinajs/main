@@ -8,7 +8,7 @@ a logged out session back, lets a session through without its second factor, or 
 ## Test
 
 From this directory, one file or one test:
-`npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/<file>.test.ts --grep "<name>" --bail`.
+`npx ts-mocha -p tsconfig.json test/<file>.test.ts --grep "<name>" --bail`; `npm test` runs all of them the same way.
 No live service is needed.
 
 - In a file on `test/support.ts`, boot with `withSessionConfig(config, [DefaultSessionIssuer, SessionIssuer])` and end
