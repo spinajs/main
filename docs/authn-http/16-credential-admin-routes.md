@@ -1,10 +1,10 @@
 # Credential admin routes
 
-`AuthnCredentialAdminController` lets an administrator act on another user's credentials: expire the password and send a reset mail, reset TOTP, end every session, revoke every API token. A `CredentialAdminRule` decides who may administer whom: the first before hook of the `authn.admin.credentials` [action](23-action-hooks.md). Without one the group answers 404. [`@spinajs/users`](../users/13-impersonation-and-credential-admin-guards.md) registers `AuthzCredentialAdminRule`. No route ever returns a secret.
+`AuthnCredentialAdminController` lets an administrator act on another user's credentials: expire the password and send a reset mail, reset TOTP, end every session, revoke every API token. A `CredentialAdminRule` decides who may administer whom, before the hooks of the `authn.admin.credentials` [action](23-action-hooks.md). Without one the group answers 404. [`@spinajs/users`](../users/13-impersonation-and-credential-admin-guards.md) registers `AuthzCredentialAdminRule`. No route ever returns a secret.
 
 ## How it works
 
-1. **Controller gate.** `CredentialAdminRuleRegistered`: the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) unless a `CredentialAdminRule` class is registered as an `ActionHook` (`credentialAdminRuleRegistered()` of `@spinajs/authn/hooks`). A rule registered by a factory does not count: the gate finds it by its class.
+1. **Controller gate.** `CredentialAdminRuleRegistered`: the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) unless a `CredentialAdminRule` is registered.
 2. **Route group.** Each route's group starts with its own gate, then `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]`:
 
    | Route | Gate | Needs |
@@ -18,27 +18,26 @@
 4. **`admit()`**, in this order, so a refused call changes nothing:
    1. an active session of the admin, else 403 `session_required`;
    2. [fresh authentication](05-policies.md#fresh-authentication) through `freshAuthOrAnswer()` with the admin's password in `reauthPassword`: 403 `fresh_auth_required` or `fresh_mfa_required`, or 401 login failure body without `Retry-After`.
-5. **`authn.admin.credentials`**, through `runCredentialAdmin()` of `@spinajs/authn/hooks`. Its input is `{ actor, target, action }`, where `actor` is the admin's whole principal:
-   1. the `CredentialAdminRule` runs first (order `-1000`): `allowed(admin, target, action)` must answer `{ ok: true }`. Refusals: 403 `forbidden`, `protected_role` or `escalation`, or 404 `not_found`. They are not audited. An unknown code is 403 `forbidden`;
-   2. the other before hooks: a refusal answers 403 `{ error: 'action_refused', code }` and is audited;
-   3. a rule that throws or times out answers 403 `{ error: 'action_refused', code: 'hook_error' }`;
-   4. an effect no rule admitted is refused 403 `forbidden`. This covers a rule registered after the hooks runner resolved.
+5. **The rule and the hooks**, through `AuthnCredentialAdminService` of `@spinajs/authn`. Both get `{ actor, target, action }`, where `actor` is the admin's whole principal:
+   1. every registered `CredentialAdminRule`: `allowed(admin, target, action)` must answer `{ ok: true }`. Refusals: 403 `forbidden`, `protected_role` or `escalation`, or 404 `not_found`. They are not audited. An unknown code is 403 `forbidden`. A rule that throws answers 403 `{ error: 'action_refused', code: 'hook_error' }`;
+   2. the before hooks of `authn.admin.credentials`: a refusal answers 403 `{ error: 'action_refused', code }` and is audited.
 6. **Effect**, with the admin as the audit actor.
 
 ```mermaid
 sequenceDiagram
   participant A as Admin browser
   participant C as AuthnCredentialAdminController
-  participant H as Hooks (authn.admin.credentials)
+  participant S as AuthnCredentialAdminService
   participant G as CredentialAdminRule
+  participant H as Hooks (authn.admin.credentials)
   participant P as PasswordService
   A->>C: POST /authn/admin/users/:uuid/password-reset { sendReset, reauthPassword? }
   C->>C: gates, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy
   C->>C: :uuid and body checks, then assertFreshAuth
-  C->>H: runCredentialAdmin({ actor, target, action: "password-reset" })
-  H->>G: before: allowed(admin, target, "password-reset")
-  G-->>H: { ok: true }
-  H->>H: other before hooks
+  C->>S: run({ actor, target, action: "password-reset" }, effect)
+  S->>G: allowed(admin, target, "password-reset")
+  G-->>S: { ok: true }
+  S->>H: before hooks
   H->>P: effect: expire(target, { cause: admin, actor, sendReset }, ctx)
   C-->>A: 200 { expired: true, resetMailRequested: true }
 ```
@@ -69,13 +68,13 @@ Errors common to all four: 400 `invalid_send_reset` (password reset, `sendReset`
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `CredentialAdminRule` | an `ActionHook` class (`@Injectable(ActionHook)`); its registration switches the group on | `AuthzCredentialAdminRule` (`@spinajs/users`) | your own | Extend `CredentialAdminRule` from `@spinajs/authn/hooks`, implement `allowed(actor, target, action)` returning `{ ok: true }` or `{ ok: false, code }`, register the class as an `ActionHook`. See [`@spinajs/users`](../users/13-impersonation-and-credential-admin-guards.md). |
+| `CredentialAdminRule` | `@Injectable(CredentialAdminRule)`; its registration switches the group on | `AuthzCredentialAdminRule` (`@spinajs/users`) | your own | Extend `CredentialAdminRule` from `@spinajs/authn/contracts`, implement `allowed(actor, target, action)` returning `{ ok: true }` or `{ ok: false, code }`. With several rules, every one must allow. See [`@spinajs/users`](../users/13-impersonation-and-credential-admin-guards.md). |
 | `PasswordService`, `SessionIssuer`, `TokenService`, `MfaEnrolmentService` | optional autoinject or resolved per call | from `@spinajs/authn-local`, `@spinajs/authn-session`, `@spinajs/authn-token`, `@spinajs/authn-totp` (`TotpService`) | | Each switches its route on. |
 
 ## Important behaviour
 
-- **A refused call changes nothing**: the target and body checks, fresh authentication, the rule and the other before hooks all run before any effect. A malformed `:uuid` or body costs no re-authentication.
-- **Fails closed.** No rule registered: 404. A rule the runner does not hold, or one that throws: 403.
+- **A refused call changes nothing**: the target and body checks, fresh authentication, the rule and the before hooks all run before any effect. A malformed `:uuid` or body costs no re-authentication.
+- **Fails closed.** No rule registered: 404. A rule that throws: 403.
 - **`:uuid` is case-sensitive.** An upper-case uuid answers 404, so a case-insensitive user lookup cannot expire a user while the session store revokes nothing.
 - **Not while impersonating**, and never from an API token or key.
 - **No secret in any answer.** A reset secret travels in the owner's mail only.

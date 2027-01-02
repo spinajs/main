@@ -7,8 +7,9 @@ import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import { AUTHZ_CONFIGURATION_SCHEMA, GLOBAL, SYSTEM } from '@spinajs/authz';
 import type { AuthzCommand, Principal, ResourceRef } from '@spinajs/authz';
-import { CredentialAdminRule, credentialAdminRuleRegistered, runCredentialAdmin } from '@spinajs/authn/hooks';
-import { ActionRefused, Hooks } from '@spinajs/hooks';
+import { AuthnCredentialAdminService } from '@spinajs/authn';
+import { CredentialAdminRule } from '@spinajs/authn/contracts';
+import { ActionRefused } from '@spinajs/hooks';
 import type { AuthnFacts, CredentialAdminAction, IdentityRef } from '@spinajs/authn/contracts';
 
 import { AuthzCredentialAdminRule, AuthzTargetGuard, CREDENTIAL_ADMIN_PERMISSION_KEY, USERS_ACCESS_CONFIGURATION_SCHEMA, USERS_CREDENTIAL_ADMIN_CONFIGURATION_SCHEMA, UserPrincipalFactory } from '../src/index.js';
@@ -89,23 +90,22 @@ describe('AuthzCredentialAdminRule (users DB, root authz host)', function () {
     DI.clearCache();
   });
 
-  it('is a CredentialAdminRule class registered as an ActionHook, so the credential admin routes are on', () => {
-    expect(new AuthzCredentialAdminRule()).to.be.instanceOf(CredentialAdminRule);
-    expect(credentialAdminRuleRegistered(DI.RootContainer)).to.eq(true);
+  it('is registered as the CredentialAdminRule, so the credential admin routes are on', () => {
+    expect(DI.getRegisteredTypes(CredentialAdminRule)).to.include(AuthzCredentialAdminRule);
   });
 
-  it("decides authn.admin.credentials through DI's hooks runner, on a copy of the actor's principal", async () => {
+  it("decides authn.admin.credentials through authn's AuthnCredentialAdminService", async () => {
     const actor = await signedIn(await user('useradmin'));
-    const hooks = await DI.resolve<Hooks>(Hooks);
+    const service = await DI.resolve(AuthnCredentialAdminService);
     let ran = 0;
 
-    await runCredentialAdmin(hooks, { actor, target: await user('member'), action: 'sessions' }, async () => {
+    await service.run({ actor, target: await user('member'), action: 'sessions' }, async () => {
       ran++;
     });
     expect(ran).to.eq(1);
 
     const peer = await user('useradmin.peer');
-    const refused = await runCredentialAdmin(hooks, { actor, target: peer, action: 'sessions' }, async () => {
+    const refused = await service.run({ actor, target: peer, action: 'sessions' }, async () => {
       ran++;
     }).then(
       () => undefined,

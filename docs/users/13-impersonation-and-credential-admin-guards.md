@@ -1,6 +1,6 @@
 # Impersonation guard and credential admin rule
 
-Who may act **as** another user (impersonation) or **on** another user's credentials (reset their password or MFA, end their sessions or tokens). authn asks the impersonation guard, and runs the credential admin rule as the first before hook of `authn.admin.credentials`. users answers both with authz: a permission at GLOBAL, a protected-role rule and a no-escalation rule. Registering them turns the authn-http routes on; without them, those routes answer 404.
+Who may act **as** another user (impersonation) or **on** another user's credentials (reset their password or MFA, end their sessions or tokens). authn asks the impersonation guard, and the credential admin rule before the hooks of `authn.admin.credentials`. users answers both with authz: a permission at GLOBAL, a protected-role rule and a no-escalation rule. Registering them turns the authn-http routes on; without them, those routes answer 404.
 
 ## How it works
 
@@ -18,13 +18,13 @@ Who may act **as** another user (impersonation) or **on** another user's credent
 
 ### `AuthzCredentialAdminRule.allowed(actor, target, action)`
 
-`AuthzCredentialAdminRule` extends `CredentialAdminRule` of `@spinajs/authn/hooks` and registers with `@Injectable(ActionHook)` on import. It is the first before hook of `authn.admin.credentials` (order `-1000`). Its `before` asks `allowed()` and refuses with the answer's code. authn-http's credential admin routes run that action, and so do users-http's admin routes that end a user's sessions, change its login or hand out its invitation link. `actor` is the caller's whole principal, as a frozen copy.
+`AuthzCredentialAdminRule` extends `CredentialAdminRule` of `@spinajs/authn/contracts` and registers with `@Injectable(CredentialAdminRule)` on import. authn's `AuthnCredentialAdminService` asks `allowed()` before the hooks of `authn.admin.credentials` and refuses with the answer's code. authn-http's credential admin routes run that action, and so do users-http's admin routes that end a user's sessions, change its login or hand out its invitation link. `actor` is the caller's whole principal.
 
 1. The same `forbidden` pre-checks as step 1 above.
 2. The actor must hold `authz.credentials.permission` (default `users:credentials`; the schema refuses an empty or non-string value at boot) at GLOBAL in the access domain, or `forbidden`.
 3. `AuthzTargetGuard.checkIdentity(actor, target)`: the target is judged on its rights with `UserPrincipalFactory.rightsPrincipalOf()`, so an inactive or banned account still counts by its roles. An unknown or soft-deleted target gives `not_found`.
 4. Every `action` (`password-reset`, `mfa-reset`, `sessions`, `tokens`) gets the same answer.
-5. Any other error, such as an identity store that is down or `AuthzConfigError`, fails the action closed: the runner turns it into `ActionHookFailed`, and the routes answer 403 `hook_error`.
+5. Any other error, such as an identity store that is down or `AuthzConfigError`, fails the action closed: the service turns it into `ActionHookFailed`, and the routes answer 403 `hook_error`.
 
 ### `AuthzTargetGuard.check(actor, target)`
 
@@ -79,7 +79,7 @@ export default {
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Impersonation guard | `ImpersonationGuard` (`@spinajs/authn/contracts`), singleton, `@Injectable` on import; optional in authn | `AuthzImpersonationGuard` | your guard; none: impersonation off | Subclass and override `allowed()` or the protected `sessionPrincipal()`; pass `{ principals, targets }` to `super()`; `DI.register(Sub).as(ImpersonationGuard)`. |
-| Credential admin rule | an `ActionHook` class (`@Injectable(ActionHook)`), singleton; authn-http's route gate looks for a `CredentialAdminRule` class | `AuthzCredentialAdminRule` | your rule; none: credential admin routes answer 404, users-http's admin routes 403 `forbidden` | Subclass and narrow per `action`; pass `{ targets }` to `super()`. To replace the shipped rule, `DI.unregister(AuthzCredentialAdminRule)`, then register your class as an `ActionHook`; register a class, not a factory. A rule that only narrows can be added beside the shipped one: every rule must allow. `DI.unregister(AuthzCredentialAdminRule)` alone turns the routes off. |
+| Credential admin rule | `CredentialAdminRule` (`@spinajs/authn/contracts`), singleton, `@Injectable` on import | `AuthzCredentialAdminRule` | your rule; none: credential admin routes answer 404, users-http's admin routes 403 `forbidden` | Subclass and narrow per `action`; pass `{ targets }` to `super()`. To replace the shipped rule, `DI.unregister(AuthzCredentialAdminRule)`, then `DI.register(Sub).as(CredentialAdminRule)`. A rule that only narrows can be added beside the shipped one: every rule must allow. `DI.unregister(AuthzCredentialAdminRule)` alone turns the routes off. |
 | Target rule | not in DI; the guard and the rule each do `new AuthzTargetGuard()` unless given `opts.targets` | `AuthzTargetGuard` | your subclass | Subclass and override `check()`; hand it to the guard and the rule through their constructor options. Its own option `users` picks the `UserPrincipalFactory` for `checkIdentity()`. |
 | Config schemas of `authz.http.access` and `authz.credentials` | registered at import | | | Nothing to replace. |
 
@@ -89,9 +89,8 @@ Add a rule on top of the protected roles and the no-escalation check, and use it
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { ImpersonationGuard } from '@spinajs/authn/contracts';
+import { CredentialAdminRule, ImpersonationGuard } from '@spinajs/authn/contracts';
 import type { Principal } from '@spinajs/authz';
-import { ActionHook } from '@spinajs/hooks';
 import { AuthzCredentialAdminRule, AuthzImpersonationGuard, AuthzTargetGuard } from '@spinajs/users';
 import type { TargetRuleAnswer } from '@spinajs/users';
 
@@ -117,17 +116,17 @@ export class TenantCredentialAdminRule extends AuthzCredentialAdminRule {
 }
 
 DI.register(TenantImpersonationGuard).as(ImpersonationGuard);
-// The shipped rule would still allow across tenants, and the routes run every registered rule: replace it.
+// The shipped rule would still allow across tenants, and every registered rule is asked: replace it.
 DI.unregister(AuthzCredentialAdminRule);
-DI.register(TenantCredentialAdminRule).as(ActionHook);
+DI.register(TenantCredentialAdminRule).as(CredentialAdminRule);
 ```
 
 ### Custom credential admin rule: no MFA resets through the API
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { CredentialAdminRule } from '@spinajs/authn/contracts';
 import type { CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
-import { ActionHook } from '@spinajs/hooks';
 import { AuthzCredentialAdminRule } from '@spinajs/users';
 
 export class NoMfaResetRule extends AuthzCredentialAdminRule {
@@ -141,10 +140,10 @@ export class NoMfaResetRule extends AuthzCredentialAdminRule {
 }
 
 DI.unregister(AuthzCredentialAdminRule);
-DI.register(NoMfaResetRule).as(ActionHook);
+DI.register(NoMfaResetRule).as(CredentialAdminRule);
 ```
 
-Do both before anything resolves `Hooks`: the runner reads the registered hooks once.
+Do both before the server starts: the rules are read once.
 
 ## Important behaviour
 

@@ -1,6 +1,7 @@
 import '@spinajs/authn/register-schema';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
+import { AuthnCredentialAdminService } from '@spinajs/authn';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
 import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
@@ -288,6 +289,9 @@ function updateAnswer(requested: EmailChangeResult | undefined): Ok | TooManyReq
 export class Users extends BaseController {
   @Autoinject(AccountGuard)
   protected AccountGuard: AccountGuard;
+
+  @Autoinject(AuthnCredentialAdminService)
+  protected CredentialAdmin: AuthnCredentialAdminService;
 
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
@@ -590,7 +594,7 @@ export class Users extends BaseController {
     const pendingEmail = ownEmail ? data.Email : undefined;
     const update = () => this.applyUpdate(by, target, data, next, renamed, pendingEmail);
     // users' rule refuses the caller's own account.
-    const requested = await (changesIdentity && !own ? withCredentialAdmin(by, target.Uuid, 'password-reset', update) : update());
+    const requested = await (changesIdentity && !own ? withCredentialAdmin(this.CredentialAdmin, by, target.Uuid, 'password-reset', update) : update());
 
     return updateAnswer(requested);
   }
@@ -693,7 +697,7 @@ export class Users extends BaseController {
     }
     const target = await userRowFor(by, 'users:delete', () => userModel().query().where('Uuid', user).populate('Metadata').first());
 
-    await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.delete'], () => deleteUser(target, by)));
+    await withCredentialAdmin(this.CredentialAdmin, by, target.Uuid, 'sessions', () => asActionRefusal(['users.delete'], () => deleteUser(target, by)));
 
     return new Ok();
   }
@@ -732,7 +736,7 @@ export class Users extends BaseController {
     }
     const target = await userRowFor(by, 'users:update', () => userModel().query().where('Uuid', user).first());
 
-    const link = await withCredentialAdmin(by, target.Uuid, 'password-reset', () =>
+    const link = await withCredentialAdmin(this.CredentialAdmin, by, target.Uuid, 'password-reset', () =>
       asActionRefusal(['authn.password.invite'], () => inviteLink(userRef(target.Uuid), { now: new Date(), purpose: 'request', ...auditClient(req) }, { actor: { type: by.type, id: by.id }, mail: data?.mail === true })),
     );
 

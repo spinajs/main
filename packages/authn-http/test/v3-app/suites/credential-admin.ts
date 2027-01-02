@@ -3,11 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { Container, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import { MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
+import { CredentialAdminRule, MfaEnrolmentService, SessionIssuer } from '@spinajs/authn/contracts';
+import type { CredentialAdminVerdict, IdentityRef } from '@spinajs/authn/contracts';
 import { ActionHook } from '@spinajs/hooks';
-import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
@@ -91,7 +89,7 @@ export function credentialAdminGateSuite(): void {
     }
   });
 
-  it('the credential admin gate opens for a CredentialAdminRule class registered as an ActionHook in the container it asks', async () => {
+  it('the credential admin gate opens for a CredentialAdminRule registered in the container it asks, not for a hook of the action', async () => {
     const route = {} as IRoute;
     const ctrl = {} as IController;
     const req = { storage: {} } as unknown as Request;
@@ -116,11 +114,10 @@ export function credentialAdminGateSuite(): void {
     expect(await closed(empty), 'nothing registered').to.eq(true);
     const other = empty.child();
     other.register(OtherHook).as(ActionHook);
-    other.register(() => new SpecRule()).as(ActionHook);
-    expect(await closed(other), 'another hook, and a rule only a factory names').to.eq(true);
+    expect(await closed(other), 'a hook of the action').to.eq(true);
     const ruled = other.child();
-    ruled.register(SpecRule).as(ActionHook);
-    expect(await closed(ruled), 'a rule class').to.eq(false);
+    ruled.register(SpecRule).as(CredentialAdminRule);
+    expect(await closed(ruled), 'a rule').to.eq(false);
   });
 
   it('the MFA reset gate is closed without an MfaEnrolmentService or while it is not enabled, and names its own route', async () => {

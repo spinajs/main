@@ -8,12 +8,10 @@ import type { Request } from '@spinajs/http';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
-import { AuthnAudit, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, KeyRegistry, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
+import { AuthnAudit, AuthnCredentialAdminService, FreshAuthCheck } from '@spinajs/authn';
+import { AuthnThrottle, CredentialAdminRule, IdentityRegistrar, KeyRegistry, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
+import type { AuthnContext, AuthnEvent, AuthnFacts, CredentialAdminVerdict, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
@@ -41,6 +39,14 @@ class AllowAll extends CredentialAdminRule {
     return { ok: true };
   }
 }
+
+/** The credential admin controller over the world's hooks, asking `rules` first. */
+function adminController(w: World, rules: readonly CredentialAdminRule[]): AuthnCredentialAdminController {
+  const service = Object.assign(new AuthnCredentialAdminService(), { Rules: rules, Hooks: w.hooks });
+  Object.defineProperty(service, 'Log', { value: { warn: () => undefined } });
+  return Object.assign(w.wire(new AuthnCredentialAdminController()), { CredentialAdmin: service });
+}
+
 const TARGET_UUID = '0a1b2c3d-0000-4000-8000-000000000001';
 const PASSWORD = 'Newcomer-Pass-6789';
 
@@ -281,9 +287,9 @@ describe('action hooks on the 3.0 routes', function () {
     }
 
     async function admin(verdict: unknown, rule: CredentialAdminRule | null = new VerdictRule(() => verdict)) {
-      const w = await world(rule ? [rule] : []);
+      const w = await world();
       const revoked: IdentityRef[] = [];
-      const controller = w.wire(new AuthnCredentialAdminController());
+      const controller = adminController(w, rule ? [rule] : []);
       Object.assign(controller, {
         Sessions: {
           revokeAll: async (id: IdentityRef) => {
@@ -350,7 +356,7 @@ describe('action hooks on the 3.0 routes', function () {
       expect(revoked).to.deep.equal([]);
     });
 
-    it('with no rule in the runner (one registered after it resolved) the route answers 403 forbidden and changes nothing', async () => {
+    it('with no rule registered the route answers 403 forbidden and changes nothing', async () => {
       const { w, controller, revoked } = await admin(undefined, null);
       const a = answerOf(await callRoute(controller, 'sessions', withParams(w.request(), { uuid: TARGET_UUID })));
       expect(a.status).to.equal(403);
@@ -552,8 +558,8 @@ describe('action hooks on the 3.0 routes', function () {
     });
 
     it('POST /authn/admin/users/:uuid/mfa-reset answers { reset: false } when the TotpService refused it', async () => {
-      const w = await world([new AllowAll()]);
-      const controller = w.wire(new AuthnCredentialAdminController());
+      const w = await world();
+      const controller = adminController(w, [new AllowAll()]);
       Object.assign(controller, { MfaEnrolment: { adminReset: async () => ({ reset: false }) } });
       const a = answerOf(await callRoute(controller, 'mfaReset', withParams(w.request(), { uuid: TARGET_UUID })));
       expect(a.status).to.equal(200);

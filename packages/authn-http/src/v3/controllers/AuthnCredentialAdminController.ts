@@ -2,10 +2,10 @@ import '@spinajs/authn/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Ok, Param, Policy, Post } from '@spinajs/http';
-import { Hooks } from '@spinajs/hooks';
-import { CREDENTIAL_ADMIN_REFUSALS, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
+import { AuthnCredentialAdminService } from '@spinajs/authn';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
-import { MfaEnrolmentService, PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { CREDENTIAL_ADMIN_REFUSALS, MfaEnrolmentService, PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEventType, CredentialAdminAction, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
 import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/fields.js';
@@ -52,9 +52,9 @@ const refusedInput = (fields: Readonly<Record<string, InputAnswer>>): InputAnswe
  * uuid) and the body (400 `invalid_send_reset`, `invalid_field`; a reauthPassword that is no string the login failure
  * body). Then, in this order: fresh auth (a login within authn.freshAuth.maxAgeSeconds or the admin's password in
  * `reauthPassword`; 403 `fresh_auth_required`, or `fresh_mfa_required` under authn.freshAuth.requireMfa, a wrong or
- * throttled password the login failure body without Retry-After), then the `authn.admin.credentials` action: the
- * CredentialAdminRule, its first before hook (403 `forbidden`, `protected_role` or `escalation`, 404 `not_found`), the
- * other hooks (403 `action_refused` with the hook's code), and only then the effect, so a refused call changes nothing.
+ * throttled password the login failure body without Retry-After), then the CredentialAdminRule (403 `forbidden`,
+ * `protected_role` or `escalation`, 404 `not_found`), then the hooks of the `authn.admin.credentials` action (403
+ * `action_refused` with the hook's code), and only then the effect, so a refused call changes nothing.
  * Every answer the routes build carries no-store and no secret. The admin is the audit actor.
  * @tags Authentication
  */
@@ -73,8 +73,8 @@ export class AuthnCredentialAdminController extends BaseController {
   @Autoinject(MfaEnrolmentService, { optional: true })
   protected MfaEnrolment: MfaEnrolmentService | undefined;
 
-  @Autoinject(Hooks)
-  protected Hooks!: Hooks;
+  @Autoinject(AuthnCredentialAdminService)
+  protected CredentialAdmin!: AuthnCredentialAdminService;
 
   /**
    * Reset a user's password
@@ -171,7 +171,7 @@ export class AuthnCredentialAdminController extends BaseController {
    */
   protected async effect(client: AuthnClientContext, admitted: Allowed, action: CredentialAdminAction, run: () => Promise<Readonly<Record<string, unknown>>>) {
     try {
-      return new Ok(await runCredentialAdmin(this.Hooks, { actor: admitted.principal, target: admitted.target, action }, run), { Headers: [NO_STORE] });
+      return new Ok(await this.CredentialAdmin.run({ actor: admitted.principal, target: admitted.target, action }, run), { Headers: [NO_STORE] });
     } catch (err) {
       const own = hookRefusalOf(err, 'authn.admin.credentials');
       if (own && CREDENTIAL_ADMIN_REFUSALS.has(own.code)) return guardRefusal(own.code);
