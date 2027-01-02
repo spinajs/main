@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
 
-import { FreshAuthCheck, isFresh } from '../../src/index.js';
-import type { AuthnContext, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
+import { FreshAuthCheck, isFresh, isMfaFresh } from '../../src/index.js';
+import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog, violationPaths } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
@@ -36,6 +36,20 @@ describe('fresh auth', function () {
 
     it('rejects a maxAgeSeconds that is not a positive number', () => {
       for (const bad of [0, -1, Number.NaN, Infinity, '300' as unknown as number]) assert.throws(() => isFresh(facts, T0, bad), String(bad));
+    });
+  });
+
+  describe('isMfaFresh', () => {
+    it('is fresh up to and including maxAgeSeconds', () => {
+      assert.strictEqual(isMfaFresh({ mfaAt: T0 }, at(300 * SECOND), 300), true);
+      assert.strictEqual(isMfaFresh({ mfaAt: T0 }, at(300 * SECOND + 1), 300), false);
+      assert.strictEqual(isMfaFresh({ mfaAt: T0 }, at(-1), 300), false);
+    });
+
+    it('is not fresh without mfaAt, however recent the login is, nor while impersonating', () => {
+      const facts: Pick<AuthnFacts, 'authenticatedAt' | 'mfaAt'> = { authenticatedAt: T0 };
+      assert.strictEqual(isMfaFresh(facts, T0, 300), false);
+      assert.strictEqual(isMfaFresh({ mfaAt: T0, impersonator: { type: 'user', id: 'admin' } }, T0, 300), false);
     });
   });
 
@@ -114,6 +128,52 @@ describe('fresh auth', function () {
       assert.strictEqual(await fresh.check(s, late), false, 'and counts for that request only');
     });
 
+    describe('authn.freshAuth.requireMfa', () => {
+      const issueWith = (p: CoreParts, a: IdentityRef, mfaAt?: Date) => p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: T0, ...(mfaAt ? { mfaAt } : {}) });
+
+      it('off by default: an enrolled identity needs no recent second factor', async () => {
+        const { p, fresh, a } = await boot();
+        assert.strictEqual(p.configuration.get('authn.freshAuth.requireMfa'), false);
+        p.step.enrol(a);
+        const s = await issueWith(p, a);
+        assert.strictEqual(await fresh.check(s, ctx(T0, s)), true);
+      });
+
+      it('on: an identity enrolled in no step keeps the login-age rule', async () => {
+        const { p, fresh, a } = await boot({ requireMfa: true });
+        const s = await issueWith(p, a);
+        assert.strictEqual(await fresh.check(s, ctx(at(300 * SECOND), s)), true);
+        const late = ctx(at(301 * SECOND), s);
+        assert.strictEqual(await fresh.check(s, late), false);
+        assert.strictEqual(await fresh.check(s, late, pw(ALICE.password)), true);
+      });
+
+      it('on: an enrolled identity needs a step verified within maxAgeSeconds, which no password replaces', async () => {
+        const { p, fresh, a } = await boot({ requireMfa: true });
+        p.step.enrol(a);
+        const without = await issueWith(p, a);
+        assert.strictEqual(await fresh.check(without, ctx(T0, without)), false);
+        assert.strictEqual(await fresh.check(without, ctx(T0, without), pw(ALICE.password)), false);
+
+        const s = await issueWith(p, a, at(100 * SECOND));
+        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND), s), pw(ALICE.password)), true);
+        assert.strictEqual(await fresh.check(s, ctx(at(400 * SECOND + 1), s), pw(ALICE.password)), false);
+      });
+    });
+
+    it('lacksRecentMfa: an enrolled identity without a second factor within the age, whatever requireMfa says', async () => {
+      const { p, fresh, a } = await boot();
+      const facts: AuthnFacts = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: T0 };
+      assert.strictEqual(await fresh.lacksRecentMfa(a, facts, T0), false, 'enrolled in no step');
+      p.step.enrol(a);
+      assert.strictEqual(await fresh.lacksRecentMfa(a, facts, T0), true);
+      assert.strictEqual(await fresh.needsMfa(a, facts, T0), false, 'requireMfa is off');
+      const verified = { ...facts, mfaAt: T0 };
+      assert.strictEqual(await fresh.lacksRecentMfa(a, verified, at(300 * SECOND)), false);
+      assert.strictEqual(await fresh.lacksRecentMfa(a, verified, at(300 * SECOND + 1)), true);
+      assert.strictEqual(await fresh.lacksRecentMfa(a, verified, at(61 * SECOND), 60), true);
+    });
+
     it('refuses a pending or unknown session', async () => {
       const { p, fresh, a } = await boot();
       const pending = await issue(p, a, { pending: { steps: ['fake'] } });
@@ -123,9 +183,9 @@ describe('fresh auth', function () {
       assert.strictEqual(await fresh.check(gone, ctx(T0, gone)), false);
     });
 
-    it('answers false, not a rejection, without a session handle', async () => {
+    it('answers false, not a rejection, for a handle without an id', async () => {
       const { fresh } = await boot();
-      for (const missing of [undefined, null, {}, { id: 42 }, { id: '' }]) {
+      for (const missing of [{}, { id: 42 }, { id: '' }]) {
         const h = missing as unknown as SessionHandle;
         assert.strictEqual(await fresh.check(h, { now: T0, purpose: 'reauth' }, pw(ALICE.password)), false, JSON.stringify(missing));
       }

@@ -4,9 +4,9 @@ import { AUTHZ_CHANGED_EVENT } from '@spinajs/authz';
 import type { AuthzChange, ChangeBus } from '@spinajs/authz';
 import { Log, Logger } from '@spinajs/log';
 import { errorClassOf } from '@spinajs/exceptions';
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
 
 import type { AuthzHttpConfig } from '../http-config.js';
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from './sign.js';
 
 /** One `authz.http.webhooks` entry as configured. */
 export interface AuthzWebhookTarget {

@@ -32,7 +32,7 @@ const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, HT
 const ROUTES: [Ctor, string, Name, IRateLimitSettings][] = [
   [AuthnMfaController, 'verify', 'mfaVerify', { limit: 10, windowSeconds: 300, by: 'ip' }],
   [AuthnMfaController, 'recovery', 'mfaVerify', { limit: 10, windowSeconds: 300, by: 'ip' }],
-  [AuthnMfaController, 'challenge', 'mfaChallenge', { limit: 5, windowSeconds: 600, by: 'ip' }],
+  [AuthnMfaController, 'challenge', 'mfaChallenge', { limit: 5, windowSeconds: 600, by: 'principal' }],
   [AuthnMfaController, 'stepUp', 'mfaStepUp', { limit: 10, windowSeconds: 300, by: 'principal' }],
   [AuthnReauthController, 'reauth', 'reauth', { limit: 10, windowSeconds: 300, by: 'principal' }],
   [AuthnActiveRoleController, 'switch', 'activeRole', { limit: 20, windowSeconds: 60, by: 'principal' }],
@@ -229,6 +229,12 @@ describe('authn-http: the limits of the routes with a session', function () {
   });
 
   describe('code and password checks of an active session', () => {
+    it('challenge: counts per principal, so users behind one address do not share the budget', async () => {
+      const m = await mounted(AuthnMfaController, 'challenge');
+      expect((await exhaust(m, 5, signedIn(ALICE))).status).to.eq(202);
+      expect((await m.hit(signedIn(BOB))).passed).to.eq(true);
+    });
+
     it('step-up: the 11th answers the uniform login failure with Retry-After, per principal', async () => {
       const m = await mounted(AuthnMfaController, 'stepUp');
       const refused = await exhaust(m, 10, signedIn(ALICE));

@@ -57,6 +57,7 @@ const list = { text: 'EventDto[]', schema: id('EventsController_list_Response') 
 const routes: RouteEntry[] = [
   route('get', 'get', '/events/:id', [param(0, 'id', 'FromParams', { in: 'path', name: 'id', shape: 'value' }, 'number')], { text: 'EventDto', schema: id('EventDto') }),
   route('list', 'get', '/events/list', [], list),
+  { ...route('paged', 'get', '/events/paged', [], list), pagination: { kind: 'offset', wire: 'headers', item: { text: 'EventDto', schema: id('EventDto') } } },
   route('since', 'get', '/events/since', [param(0, 'from', 'FromQuery', { in: 'query', name: 'from', shape: 'value' }, 'Date', id('EventsController_since_from'))], list),
   route('save', 'post', '/events/save', [param(0, 'body', 'FromBody', { in: 'body', shape: 'whole' }, 'EventDto', id('EventDto'))], { text: 'void' }),
   route('shape', 'get', '/events/shape', [], { text: 'Shape', schema: id('Shape') }),

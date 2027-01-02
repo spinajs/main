@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { InProcessChangeBus } from '@spinajs/authz';
 import type { AuthzChange } from '@spinajs/authz';
 
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '../src/webhook/sign.js';
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
 import { WebhookChangeSink } from '../src/webhook/change-sink.js';
 import type { AuthzHttpConfig } from '../src/http-config.js';
 

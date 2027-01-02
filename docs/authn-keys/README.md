@@ -12,6 +12,8 @@ npm install @spinajs/authn-keys @spinajs/authn @spinajs/authn-orm @spinajs/orm
 
 Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`.
 
+A client that only signs needs `@spinajs/authn-keys` alone and imports `@spinajs/authn-keys/signer`, which loads no ORM. See [Sign without the key server](08-jws-and-key-material.md#sign-without-the-key-server).
+
 ## Features
 
 | Feature | What it does |

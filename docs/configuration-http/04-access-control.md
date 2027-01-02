@@ -7,7 +7,7 @@ Configuration values can hold secrets, so every route is guarded by `@spinajs/au
 1. **Config fragment.** The package config declares `configuration:read` (`fields`, `list`), `configuration:update` (`fields`) and `configuration:manage`, the role `admin.configuration` that grants all three, and adds it to `admin` through `extends`.
 2. **Boot.** `ConfigurationHttpBootstrapper.bootstrap()` runs with the other bootstrappers, before the authz domain boots. `registerAccessResource(DbConfig, 'configuration')` makes `DbConfig` an access resource: multi-row selects must use `.accessible()`, `.unscoped()` or `runAs(SYSTEM)`. `@spinajs/configuration-db-source` persists exposed options and runs the watch poll as `SYSTEM`, so they pass.
 3. **Route check.** `@Access(permission, { fields: 'filter' })` on each route: 401 without a principal, 403 without the permission at type level.
-4. **Row check.** The list uses `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM` and checked with `authz().can(caller, permission, { type: 'configuration', id }, entry)`; a refusal answers 404.
+4. **Row check.** The list uses `.accessible('configuration:read')`. A single entry is loaded as `SYSTEM` and checked with `can(caller, permission, { type: 'configuration', id }, entry)` of the root `AuthzService`; a refusal answers 404.
 5. **Fields.** `fields: 'filter'` limits the response to the decision's `fields.read` and the `PATCH` body to `fields.write`.
 
 ## Configuration

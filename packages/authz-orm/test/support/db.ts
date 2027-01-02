@@ -17,7 +17,7 @@ export type Dialect = 'sqlite' | 'postgres' | 'pglite' | 'mysql';
 export type ConnectionName = Dialect | 'other' | 'mysql-b';
 
 export const POSTGRES = { Host: 'localhost', Port: Number(process.env.ORM_TEST_POSTGRES_PORT ?? 15432), User: 'postgres', Password: 'postgres' };
-export const MYSQL = { Host: '127.0.0.1', Port: 13306, User: 'root', Password: 'root' };
+export const MYSQL = { Host: '127.0.0.1', Port: Number(process.env.ORM_TEST_MYSQL_PORT ?? 13306), User: 'root', Password: 'root' };
 
 /** Runs `sql` on the MySQL test server without a database, to make or drop the one a TestDb uses. */
 async function mysqlAdmin(sql: string): Promise<void> {
@@ -90,18 +90,20 @@ export class TestDb {
 
   private constructor(readonly orm: Orm, readonly dialects: readonly Dialect[]) {}
 
+  /** Throws instead of answering false with `ORM_TEST_POSTGRES_REQUIRED=1`. */
   static postgresReachable(): Promise<boolean> {
-    return TestDb.reachable(POSTGRES.Host, POSTGRES.Port);
+    return TestDb.reachable(POSTGRES, 'ORM_TEST_POSTGRES_REQUIRED');
   }
 
+  /** Throws instead of answering false with `ORM_TEST_REQUIRE_MYSQL=1`. */
   static mysqlReachable(): Promise<boolean> {
-    return TestDb.reachable(MYSQL.Host, MYSQL.Port);
+    return TestDb.reachable(MYSQL, 'ORM_TEST_REQUIRE_MYSQL');
   }
 
-  private static async reachable(host: string, port: number): Promise<boolean> {
+  private static async reachable(server: { Host: string; Port: number }, required: string): Promise<boolean> {
     const net = await import('node:net');
-    return new Promise((resolve) => {
-      const s = net.createConnection({ host, port });
+    const answers = await new Promise<boolean>((resolve) => {
+      const s = net.createConnection({ host: server.Host, port: server.Port });
       const done = (ok: boolean) => {
         s.destroy();
         resolve(ok);
@@ -110,6 +112,8 @@ export class TestDb {
       s.once('connect', () => done(true));
       s.once('error', () => done(false));
     });
+    if (!answers && process.env[required] === '1') throw new Error(`${server.Host}:${server.Port} is unreachable and ${required}=1`);
+    return answers;
   }
 
   /**

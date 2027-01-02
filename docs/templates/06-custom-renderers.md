@@ -2,7 +2,7 @@
 
 `TemplateRenderer` is the plugin contract of this package. Subclass it and register it with `@Injectable(TemplateRenderer)` to add a template engine or an output format; `Templates` then selects it by its `Extension` or `Type`.
 
-For an engine that compiles a template file into a reusable function, extend [`CompiledTemplateRenderer`](07-compiled-template-renderer.md) instead; it implements `render()` for you.
+For an engine that compiles a template file into a reusable function, extend [`CompiledTemplateRenderer`](07-compiled-template-renderer.md) instead; it implements `render()` for you. For rows streamed as one table, extend [`TabularRenderer`](10-tabular-renderers.md).
 
 ## How it works
 

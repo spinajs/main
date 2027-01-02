@@ -37,7 +37,7 @@ export class AuthzRlsSessionSettings extends ConnectionSessionSettings {
     if (this.computing.getStore() === true || !rlsSessionEnabled() || driver.supportedFeatures().sessionSettings !== true) return undefined;
     const principal = currentPrincipal();
     if (isSystem(principal)) return { [RLS_SETTINGS.subjectKeys]: '[]', [RLS_SETTINGS.principal]: '[]', [RLS_SETTINGS.bypass]: 'on' };
-    const cache = requestScope().cache ?? new Map<string, unknown>();
+    const { cache } = requestScope();
     const key = `${SESSION_MEMO}:${principal.type}:${principal.id}`;
     let memo = cache.get(key) as Promise<Readonly<Record<string, string>>> | undefined;
     if (memo === undefined) {

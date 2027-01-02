@@ -18,7 +18,7 @@ Who may act **as** another user (impersonation) or **on** another user's credent
 
 ### `AuthzCredentialAdminRule.allowed(actor, target, action)`
 
-`AuthzCredentialAdminRule` extends `CredentialAdminRule` of `@spinajs/authn/hooks` and registers with `@Injectable(ActionHook)` on import. It is the first before hook of `authn.admin.credentials` (order `-1000`). Its `before` asks `allowed()` and refuses with the answer's code. authn-http's credential admin routes run that action, and so do users-http's admin routes that end a user's sessions or change its login. `actor` is the caller's whole principal, as a frozen copy.
+`AuthzCredentialAdminRule` extends `CredentialAdminRule` of `@spinajs/authn/hooks` and registers with `@Injectable(ActionHook)` on import. It is the first before hook of `authn.admin.credentials` (order `-1000`). Its `before` asks `allowed()` and refuses with the answer's code. authn-http's credential admin routes run that action, and so do users-http's admin routes that end a user's sessions, change its login or hand out its invitation link. `actor` is the caller's whole principal, as a frozen copy.
 
 1. The same `forbidden` pre-checks as step 1 above.
 2. The actor must hold `authz.credentials.permission` (default `users:credentials`; the schema refuses an empty or non-string value at boot) at GLOBAL in the access domain, or `forbidden`.

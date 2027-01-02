@@ -184,6 +184,14 @@ export const HTTP_CONFIGURATION_SCHEMA = {
         },
       },
     },
+    export: {
+      type: 'object',
+      default: {},
+      propertyNames: { enum: ['maxRows'] },
+      properties: {
+        maxRows: { type: 'integer', minimum: 1, default: 10000, description: 'Most rows one export of a route with @ExportRequest() may hold. The handler gets the number and must refuse a larger export itself. @ExportRequest({ maxRows }) overrides it.' },
+      },
+    },
     etag: {
       enum: ['express', 'weak', 'strong', false],
       default: 'express',

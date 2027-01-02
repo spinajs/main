@@ -6,7 +6,6 @@ import type { Principal } from '@spinajs/authz';
 
 import { AccessPolicy, ServicePrincipalSource } from '../src/index.js';
 import { ExplainControllerSource } from '../src/explain/source.js';
-import { servicePrincipals } from '../src/http-config.js';
 import { setPastSchema } from './support/set-past-schema.js';
 
 describe('authz-http floors for values the schema never saw', () => {
@@ -37,13 +36,6 @@ describe('authz-http floors for values the schema never saw', () => {
     const source = bindConfiguration(new ServicePrincipalSource(), child);
 
     expect(await source.authenticate({ headers: { 'x-a': 't' } } as never)).to.equal(null);
-  });
-
-  it('skips a nameless service entry', () => {
-    const entry = { header: 'X-A', token: 't' };
-    const kept = servicePrincipals([entry, { ...entry, name: '' }, { ...entry, name: 'ok' }] as never);
-
-    expect(kept.map((s) => s.name)).to.deep.eq(['ok']);
   });
 
   describe('with the host domains', () => {

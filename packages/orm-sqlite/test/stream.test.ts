@@ -3,7 +3,7 @@ import type { IConfigLike } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Perf } from '@spinajs/log-common';
-import { Connection, ConnectionSessionSettings, HasManyRelationMiddleware, Model, ModelBase, OrmDriver, OrmException, Primary, QueryContext, QueryMiddleware, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, StreamNotSupported } from '@spinajs/orm';
+import { Connection, ConnectionSessionSettings, HasManyRelationMiddleware, Model, ModelBase, NumberWrapper, OrmDriver, OrmException, Primary, QueryContext, QueryMiddleware, SessionSettingsQueryBuilder, SessionSettingsQueryCompiler, StreamNotSupported } from '@spinajs/orm';
 import type { ICompilerOutput, ISelectQueryBuilder, QueryBuilder } from '@spinajs/orm';
 import * as chai from 'chai';
 import chaiAsPromised from 'chai-as-promised';
@@ -239,6 +239,7 @@ describe('stream() without a driver cursor', function () {
     ['a query without an order', () => UowOrder.select()],
     ['take() and skip()', () => UowOrder.select().order('Id').take(5)],
     ['an order by a relation column', () => UowOrder.select().order('Client.Name').order('Id')],
+    ['a sort through a wrapper', () => UowOrder.select().order({ column: 'Total', wrapper: NumberWrapper }).order('Id')],
     ['groupBy()', () => UowOrder.select().order('Id').groupBy('Total')],
     ['distinct()', () => UowOrder.select().columns(['Id', 'Total']).distinct().order('Id')],
     ['an aggregate column', () => UowOrder.select().max('Total', 'top').order('Id')],

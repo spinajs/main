@@ -851,6 +851,10 @@ export const manifestSchema: Record<string, any> = {
             "cursor"
           ]
         },
+        "wire": {
+          "type": "string",
+          "const": "headers"
+        },
         "item": {
           "$ref": "#/definitions/TypeRef"
         },

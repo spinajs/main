@@ -34,7 +34,7 @@ Revoke:
 List:
 
 1. The `AuthzAssignmentsQuery` schema checks the query and `readAssignmentsQuery` splits `scope` and `subject` (`400 invalid_query` with the `field` on a malformed value).
-2. `AuthzAdmin.list` checks `authz:assignments.read` at `scope`, or at `$global` without one, and answers `{ items, total }`.
+2. `AuthzAdmin.list` checks `authz:assignments.read` at `scope`, or at `$global` without one. The route answers the rows as a plain array, the total in `X-Total-Count` and the other pages in `Link` ([Paging](01-admin-routes.md#paging)).
 
 ## Important behaviour
 
@@ -99,13 +99,13 @@ export async function grantContractorAccess(baseUrl: string, bearer: string, use
 export async function removeFromProject(baseUrl: string, bearer: string, userId: string, projectId: string): Promise<number> {
   const headers = { Authorization: `Bearer ${bearer}` };
   const query = new URLSearchParams({ scope: `project:${projectId}`, subject: `user:${userId}` });
-  const list = (await (await fetch(`${baseUrl}/authz/assignments?${query}`, { headers })).json()) as { items: { id: string }[] };
+  const list = (await (await fetch(`${baseUrl}/authz/assignments?${query}`, { headers })).json()) as { id: string }[];
 
-  for (const row of list.items) {
+  for (const row of list) {
     const res = await fetch(`${baseUrl}/authz/assignments/${encodeURIComponent(row.id)}?reason=left%20project`, { method: 'DELETE', headers });
     if (res.status !== 200) throw new Error(`revoke ${row.id}: ${res.status}`);
   }
-  return list.items.length;
+  return list.length;
 }
 ```
 

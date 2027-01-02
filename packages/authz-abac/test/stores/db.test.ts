@@ -155,7 +155,7 @@ for (const kind of DB_KINDS) {
       reg.freeze();
       await write((tx) => store.put(input(policies[0]), alice, tx, NOW));
       const model = new AbacModel({ stores: [store] });
-      await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+      await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
       expect(model.capabilities.sync).to.equal('never');
       const ctx = fakeEvaluationContext({ now: NOW, permissions: reg, conditions: new DefaultConditionCompiler() });
       const req = { principal: alice, permission: 'file:read', resource: { type: 'file' }, env: { now: NOW } };
@@ -217,7 +217,7 @@ for (const kind of DB_KINDS) {
       const reg = readFile();
       const model = new AbacModel({ stores: [store] });
       try {
-        await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+        await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
         return await decide(model, reg, now);
       } catch (err) {
         return err;
@@ -253,7 +253,7 @@ for (const kind of DB_KINDS) {
       const reg = readFile();
       const model = new AbacModel({ stores: [store], retryMs: 60_000 });
       try {
-        await model.init(fakeModelInitContext({ permissions: reg, container: db.container }));
+        await model.init(fakeModelInitContext({ model: 'abac', permissions: reg, container: db.container }));
         expect((await decide(model, reg, NOW)).permitWhen).to.equal(TRUE);
         await setExpiry('limited', unreadable[0]);
         model.invalidate(policyTags('limited'));

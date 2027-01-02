@@ -5,13 +5,13 @@ export const AUTHN_SESSION_CONFIGURATION_SCHEMA = {
   description: 'Session configuration (authn.session)',
   type: 'object',
   properties: {
-    service: { type: 'string', minLength: 1 },
+    service: { type: 'string', minLength: 1, default: 'MemorySessionStore' },
     expiration: {
       type: 'object',
       default: {},
       description: 'Minutes.',
       properties: {
-        service: { type: 'string', minLength: 1 },
+        service: { type: 'string', minLength: 1, default: 'SlidingCappedExpiration', description: 'AbsoluteExpiration, SlidingExpiration, SlidingCappedExpiration or the class name of a registered SessionExpirationProvider.' },
         ttl: { type: 'integer', minimum: 1, default: 30 },
       },
     },

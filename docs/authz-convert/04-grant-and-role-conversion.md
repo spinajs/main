@@ -42,6 +42,7 @@ The 2.x virtual resource `user:impersonate` (constant `IMPERSONATE_RESOURCE`) be
 - `'user:impersonate': { 'create:any': [...] }` gives the grant `'user:impersonate'`.
 - Any other action on it granted nothing in 2.x: manual `impersonate-action` item, nothing written.
 - A `scope:` token on it is refused.
+- The 3.0 `admin` role of `@spinajs/users` holds `user:impersonate`, which no 2.x package role had. Unless your own `admin` was granted it, directly or through `$extend`, an `admin-impersonates` warning names the `revoke` entry that keeps the 2.x rights.
 
 ## Package grants and `$extend`
 
@@ -49,7 +50,7 @@ The 2.x packages granted keys of their own (`guest`, `user`, `admin.users`; see 
 
 - An app list on such a key with only plain fields is converted, with a `package-grant` note: 3.0 keeps both grants, the same union.
 - An app list on such a key with a `!` negation or a `scope:` token is refused: in 2.x it narrowed the package grant, which 3.0 keeps apart.
-- An app `$extend` on `system` or `admin` is written without the package part, with a `package-extends` finding. For `admin` it is a note: `@spinajs/users` defines `admin` (extending `admin.users`) again, and the loader joins its list with the app's. No 3.0 package defines `system`, so for `system` it is a warning: the role no longer extends `admin` unless you add it.
+- An app `$extend` on `system` or `admin` that does not list the package part itself in the same layer is written without it, with a `package-extends` finding. For `admin` it is a note: `@spinajs/users` defines `admin` (extending `admin.users`) again, and the loader joins its list with the app's. No 3.0 package defines `system`, so for `system` it is a warning: the role no longer extends `admin` unless you add it.
 
 ## Declared roles (`rbac.roles`)
 

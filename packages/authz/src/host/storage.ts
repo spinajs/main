@@ -35,7 +35,7 @@ export function currentPrincipal(): Principal {
   return p !== null && typeof p === 'object' ? p : UNATTENDED;
 }
 
-export function requestScope(): RequestScope {
+export function requestScope(): Required<RequestScope> {
   const store = authzStorage().getStore();
   if (store === undefined) return { cache: new Map() };
   if (!(store.AuthzCache instanceof Map)) store.AuthzCache = new Map();

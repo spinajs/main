@@ -36,8 +36,9 @@ export default config;
 2. Read the account. `GET /user` answers the caller's record cut to the fields the `user` role reads (`Email`, `Login`). The uuid the update route needs is the principal id in `GET /user/access`.
 3. Save the display name with `POST /user/metadata` (an upsert by `Key`). The `user` role holds `user.metadata:*` on its own entries, so this works without new grants.
 4. Change the email or login with `PATCH /users/<own uuid>`. A login changes at once. A new email is only asked for: the answer is `{ EmailPending }`, the new address gets a link, and the account keeps its current email until that link is opened. Ask for the current password in the form and send it as `reauthPassword`: an identity change needs a login within `authn.freshAuth.maxAgeSeconds` (default 300 s) or the password.
-5. Map the answers to the form: `400` is an invalid or reserved value, `409` is a login already in use, `401` is a wrong password, `429` means too many email change requests (`Retry-After` has the seconds).
-6. Serve the page at `authn.local.verify.url`. It reads the secret from the link and sends `POST /auth/verify { secret }`: that moves the account to the new address. It is the page that already confirms addresses, so you may have it.
+5. A user enrolled in an MFA step confirms a new email with the second factor as well. On `403 fresh_mfa_required` ask for the code, send it to [`POST /auth/mfa/step-up`](../../authn-http/08-login-logout-and-mfa-routes.md#post-authmfastep-up) and send the change again. A mailed code or a security key needs its [challenge](../../authn-http/08-login-logout-and-mfa-routes.md#post-authmfachallenge) first.
+6. Map the other answers to the form: `400` is an invalid or reserved value, `409` is a login already in use, `401` is a wrong password, `429` means too many email change requests (`Retry-After` has the seconds).
+7. Serve the page at `authn.local.verify.url`. It reads the secret from the link and sends `POST /auth/verify { secret }`: that moves the account to the new address. It is the page that already confirms addresses, so you may have it.
 
 ```ts sample
 type Api = (path: string, init?: RequestInit) => Promise<Response>;
@@ -49,7 +50,7 @@ export interface MyAccount {
   displayName: string | null;
 }
 
-export type SaveResult = { ok: true; emailPending?: string } | { ok: false; field?: 'Email' | 'Login' | 'password'; reason: string };
+export type SaveResult = { ok: true; emailPending?: string } | { ok: false; field?: 'Email' | 'Login' | 'password' | 'code'; reason: string };
 
 const json = (method: string, body: object): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -81,6 +82,10 @@ export async function changeIdentity(api: Api, uuid: string, change: { Email?: s
     message?: string;
   };
 
+  if (body.error === 'fresh_mfa_required') {
+    return { ok: false, field: 'code', reason: 'second factor needed' };
+  }
+
   switch (res.status) {
     case 401:
       return { ok: false, field: 'password', reason: 'wrong password' };
@@ -110,6 +115,7 @@ sequenceDiagram
   A->>A: users:update on type users, residual self
   A->>U: call
   U->>U: load the row, decide users:update on it
+  U->>F: a new Email of an enrolled user: recent second factor
   U->>F: fresh authentication (recent login or password)
   U->>H: requestEmailChange(target, Email): users.email.change
   U->>M: confirmation link
@@ -123,7 +129,7 @@ sequenceDiagram
 ## How it works
 
 - `@Access('users:update')` admits the conditional grant at the type with the residual `self`. The handler loads the addressed row as `SYSTEM` and decides `users:update` on it as the caller: another user's uuid answers `403`. See [Setup and access](../01-setup-and-access.md#how-it-works).
-- A changed `Email` or `Login` asks authn-http's `FreshAuth` inside the handler. On the caller's own account the credential admin rule is not asked; it is asked only when an administrator changes another account.
+- A changed `Email` or `Login` asks authn-http's `FreshAuth` inside the handler, and a new `Email` of a user enrolled in an MFA step a recent second factor before it. On the caller's own account the credential admin rule is not asked; it is asked only when an administrator changes another account.
 - `requestEmailChange()` of `@spinajs/users` keeps the new address pending and runs the `users.email.change` hooks; [User administration](../06-user-administration.md#own-email-change-waits-for-confirmation) has the details. `updateUser()` writes the login, so the `users.update` [action hooks](../../users/04-action-hooks.md) run and `UserChanged` is emitted. A hook refusal answers `403 { error: 'action_refused', code }` and nothing is written.
 - The metadata routes limit every query to the caller's rows and decide `user.metadata:<action>` per entry; reserved keys answer `400` on write. See [User metadata routes](../04-user-metadata-routes.md).
 

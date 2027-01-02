@@ -128,7 +128,7 @@ Public functions:
 
 ### `RbacAssignmentTerm`: custom implementation
 
-Extend the compiler when you need a policy on top of the SQL, such as a limit on how many subjects one list may carry. Override `apply` only: parse the args, apply your check, then call `applyRbacAssignment`. The subclass inherits `atoms` (one field-set decision per role, so rows reached by different roles do not share one `.withFields()` result), `cacheTags` (list caching) and `applyRls` (`authz:rls`).
+Extend the compiler when you need a policy on top of the SQL, such as a limit on how many subjects one list may carry. Override `apply` only: parse the args, apply your check, then call `applyRbacAssignment`. The subclass inherits `atoms` (one field-set decision per role, so rows reached by different roles do not share one `.withFields()` result) and `applyRls` (`authz:rls`).
 
 ```ts sample
 import { PlanTermCompiler } from '@spinajs/authz-orm/plan';
@@ -156,7 +156,7 @@ DI.register(CappedRbacAssignmentTerm).as(PlanTermCompiler);
 
 Swap the compilers at boot, before the first list runs.
 
-A term that extends `PlanTermCompiler` directly, to combine the RBAC conditions with its own, calls `applyRbacAssignment` in `apply` and `applyRbacAssignmentRls` in `applyRls`, and implements `atoms` and `cacheTags` itself. Without `applyRls` the term is opaque to `authz:rls`, which reports AUTHZ020 for every RBAC permission.
+A term that extends `PlanTermCompiler` directly, to combine the RBAC conditions with its own, calls `applyRbacAssignment` in `apply` and `applyRbacAssignmentRls` in `applyRls`, and implements `atoms` itself. Without `applyRls` the term is opaque to `authz:rls`, which reports AUTHZ020 for every RBAC permission.
 
 - A second compiler for `rbac.assignment` does **not** replace `RbacAssignmentTerm`. With both registered, every `.accessible()` and `.withAccess()` query fails with `AuthzConfigError` (`authz-orm: two PlanTermCompilers for op "rbac.assignment" (...)`), whatever ops its plan holds. Registering the same instance twice is not a conflict. See [Plan term compilers](../authz-orm/02-plan-term-compilers.md).
 - An error thrown by `apply` is not caught or wrapped: the query's `await` rejects with it, no statement reaches the database, and the builder keeps the caller's conditions.
@@ -168,7 +168,7 @@ A term that extends `PlanTermCompiler` directly, to combine the RBAC conditions 
 - **Strict args.** `parseRbacPlanArgs` accepts only `subjects`, `roles`, `global` and `deny`. Other keys, such as `membership` or `memberKeys`, are refused with an `Error`.
 - **Rules block lists.** A `restrict`, `cap` or matching `threshold` rule makes the permission unlistable on that type: boot refuses it, and a plan that still meets one is a `model_error` deny-all.
 - **Plan expiry.** The plan's `validUntil` is the earliest expiry among the assignments and set memberships that contributed, the scoped assignments a permit term reads and the deny assignments a deny term reads included: the term's SQL drops such a row when it expires, and nothing announces that.
-- **Kept plans.** `RbacModel.listPlanCacheable()` answers `true`, so a list cache may keep an RBAC plan until its `validUntil`; `rbac.assignment` names the `subject:<principalKey>` tag of each holder key (`cacheTags`), the tag a change of that holder's assignments or memberships publishes. A deny term keeps `deny: true`, so a deny whose `expires_at` the database cannot read still hides its rows in a kept plan.
+- **Deny terms.** A deny term carries `deny: true`: a deny whose `expires_at` the database cannot read still hides its rows.
 - **Relations need the column.** A relation term on a model without an `owner`/`self` relation column adds nothing for that relation.
 - **Row level security.** `RbacAssignmentTerm.applyRls` builds the term of an `authz:rls` policy with the same query builder as the list form, and both forms share one expiry test. The policy form reads the session's subject keys instead of `subjects`, and one `EXISTS` over `authz_assignment` covers the row, its ancestors and `$global`; a relation role gets its own `EXISTS`, ANDed with the match of the row's relation column against the session's principals. See [Row level security: `applyRls`](../authz-orm/02-plan-term-compilers.md#row-level-security-applyrls).
 

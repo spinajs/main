@@ -13,7 +13,7 @@ import 'mocha';
 import { CheckConfigCommand } from '../../src/cli/index.js';
 import { RoleStore } from '../../src/contracts.js';
 import { RbacService } from '../../src/model/service.js';
-import { ConfigRoleStore } from '../../src/stores/index.js';
+import { configRoleStore, rbacConfiguration } from '../support/config-stores.js';
 import { capture, fakeAuthz } from './fixture.js';
 import type { Captured } from './fixture.js';
 
@@ -43,7 +43,7 @@ function command(rbac: unknown): { cmd: CheckConfigCommand; calls: ReturnType<ty
   const cmd = new CheckConfigCommand();
   cmd.Container = DI.RootContainer;
   cmd.Authz = f.service;
-  cmd.Roles = new ConfigRoleStore(new ObjectConfiguration({ authz: { rbac } }));
+  cmd.Roles = configRoleStore(rbacConfiguration(rbac));
   return { cmd, calls: f.runAs };
 }
 

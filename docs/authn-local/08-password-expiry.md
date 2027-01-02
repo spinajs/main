@@ -96,7 +96,7 @@ A constructor seam reads no configuration: `new PasswordExpirationJob({ ages, pa
 - **The aged expiry keeps tokens (H32);** the admin expiry revokes them under `revokeTokens`.
 - **Order makes the job retry-safe.** For `aged`, sessions are revoked before the marker is stored. A failed revoke leaves the password unmarked, so the next run tries again. For `admin`, the password dies first and the admin sees any error.
 - **Identities without a password are skipped,** with no marker and no mail. An OIDC-only identity listed by mistake gets no reset mail.
-- **One failing identity does not stop the run.** Its error is logged by name only, as a store error may carry the hash.
+- **One failing identity does not stop the run.** Its error is logged by name only, as a store error may carry the hash. [`authn:password-expire`](10-cli-commands.md#authnpassword-expire) then exits with code 1.
 - **A non-positive `maxAgeDays` stops the run** instead of expiring every password at once.
 
 ## Best practices

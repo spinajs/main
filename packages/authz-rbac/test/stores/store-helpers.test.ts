@@ -121,6 +121,9 @@ describe('store helpers', () => {
         async service(): Promise<never> {
           throw new Error('unused');
         }
+        resolved(): undefined {
+          throw new Error('unused');
+        }
         names(): readonly string[] {
           return [];
         }

@@ -61,6 +61,7 @@ sequenceDiagram
 | `merge(path, value)` | Deep-merges `value` into the object at `path`; arrays are concatenated, also an array stored at `path` itself (`merge('http.middlewares', [mw])` appends `mw`). A no-op when `path` holds nothing or a scalar. Validated like `set()`. |
 | `load()` | Rebuilds the tree from the sources, as in step 5. Values set with `set()` are lost. After boot, the new tree is validated and gets its schema defaults; a violation, or a protocol string that cannot be loaded, throws `InvalidConfiguration` and keeps the previous tree. |
 | `mergeSource(sourceClass)` | Resolves a source, loads it and merges the result into the tree at once; its arrays replace. Validated like `set()`: a refused source is not added. Later `load()` calls run it after all other sources, whatever its `Order`. Its protocol strings resolve on the next `load()`. |
+| `isSetByFile(path)` | Whether a config file of the application sets `path`, also when something replaced the value later. See [Values a config file sets](#values-a-config-file-sets). |
 | `RootConfig` | The whole tree. |
 | `RunApp`, `AppBaseDir`, `Env` | The app name, the apps directory and the environment from the options or the command line. |
 | `NamedEnv` | The environment name something named, or `undefined` when the configuration runs on its default. See [Environments](02-environments.md). |
@@ -223,6 +224,27 @@ export default {
 To add to a package's value array instead of replacing it, call `merge()`, for example in a [`configure()` hook](#configure-hooks): `this.merge('http.middlewares', [requestId])`. `load()` rebuilds the tree without running the hooks again.
 
 `mergeConfig(target, source, 'concat' | 'replace')` is the merge itself (`ArrayMerge` is the type of its last argument) and `isComposedConfigArray(path)` tells whether a path is composed, both exported for custom sources and tools.
+
+## Values a config file sets
+
+`isSetByFile(path)` tells whether a config file of the application sets `path`, for example so that a settings page can mark such a value:
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { Configuration } from '@spinajs/configuration';
+
+export async function settingRow(path: string) {
+  const configuration = await DI.resolve(Configuration);
+  return { path, value: configuration.get<unknown>(path), inFile: configuration.isSetByFile(path) };
+}
+```
+
+- **It is a question about the files, not about the value now.** The answer stays `true` when a later source, `onLoad()`, `set()` or `merge()` replaced the value. It is no lock either: with [`@spinajs/configuration-db-source`](../configuration-db-source/01-database-source.md#show-where-a-setting-comes-from) a file value beats the row only at the paths of `configuration_db_source.fileWins`.
+- **The files that count** are those of every [search directory](03-config-files.md#search-directories) but the package ones. Package config files, `__configuration__` values and schema defaults do not count.
+- **A default in the application's own config file counts.** Put a default into the schema instead, and leave the key `undefined` in the file when nothing sets it, as in `publicUrl: process.env.PUBLIC_URL`. `null` counts as set.
+- **An array, a [reference](05-config-var-protocols.md), a scalar or `null` is one value**: any path below it answers `true`. No lazy value is loaded.
+- **[Branch values](11-configuration-branches.md) do not count**, also when a file holds them.
+- A `load()` that is refused leaves the answers as they were.
 
 ## Important behaviour
 

@@ -3,13 +3,15 @@ import { groupBy, sleep, _chain as chain, type ChainStep } from '@spinajs/util';
 import { Orm } from '@spinajs/orm';
 // TODO(spinajs-4): imports a name @spinajs/http no longer has, see docs/codemods/04-removed-names.md
 import type { UuidVersion } from '@spinajs/http';
+// TODO(spinajs-4): imports a name @spinajs/authn-orm/cipher no longer has, see docs/codemods/04-removed-names.md
+import { encryptMfaSecret } from '@spinajs/authn-orm/cipher';
 import * as util from '@spinajs/util';
 import { groupBy as lodashGroupBy } from 'lodash';
 import { RedisEmailVerificationStore } from '@spinajs/email-verification-redis';
 import { DynamoDbSessionProvider } from '@spinajs/session-provider-dynamodb';
 import { RedisSessionStore } from '@spinajs/session-provider-redis';
 
-export const names = [groupBy, sleep, chain, Orm, util, lodashGroupBy];
+export const names = [groupBy, sleep, chain, Orm, util, lodashGroupBy, encryptMfaSecret];
 export type Types = [ChainStep, UuidVersion];
 
 export class MySessionStore extends RedisSessionStore {

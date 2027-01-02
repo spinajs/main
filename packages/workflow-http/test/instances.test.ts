@@ -22,15 +22,24 @@ describe('workflow-http: instances', function () {
       const res = await req().get('workflow/instances').query({ workflow: 'order', status: 'running,waiting', limit: 2, after: 'wf-0' }).set(asRole('workflow-reader'));
       expect(res).to.have.status(200);
       expect(fake.callsTo('list')[0][0]).to.deep.equal({ limit: 2, workflow: 'order', status: ['running', 'waiting'], after: 'wf-0' });
-      expect(res.body).to.containSubset({ next: 'wf-2', items: [{ id: INSTANCE_ID, status: 'waiting' }, { id: 'wf-2', error: { name: 'CardDeclined', message: 'declined', step: 'charge' } }] });
+      expect(res.body).to.be.an('array').with.lengthOf(2);
+      expect(res.body).to.containSubset([{ id: INSTANCE_ID, status: 'waiting' }, { id: 'wf-2', error: { name: 'CardDeclined', message: 'declined', step: 'charge' } }]);
       // the fake's instances carry the input { order: 'A-1' }
       expect(JSON.stringify(res.body)).to.not.match(/A-1|secret\.ts|4111/);
     });
 
-    it('answers next: null on the last page', async () => {
+    it('links the page after a full one and keeps the filters in the link', async () => {
+      fake.instances.set('wf-2', makeInstance({ id: 'wf-2' }));
+      const res = await req().get('workflow/instances').query({ workflow: 'order', limit: 1 }).set(asRole('workflow-reader'));
+      expect(res.body).to.be.an('array').with.lengthOf(1);
+      expect(res).to.have.header('link', `</workflow/instances?workflow=order&limit=1&after=${INSTANCE_ID}>; rel="next"`);
+    });
+
+    it('sends no link on the last page', async () => {
       const res = await req().get('workflow/instances').set(asRole('workflow-reader'));
       expect(fake.callsTo('list')[0][0]).to.deep.equal({ limit: 50 });
-      expect(res.body).to.containSubset({ next: null });
+      expect(res.body).to.be.an('array').with.lengthOf(1);
+      expect(res).to.not.have.header('link');
     });
 
     it('answers 400 to an unknown status', async () => {
