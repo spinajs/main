@@ -15,6 +15,8 @@ export interface ConformanceOptions {
 /** Writes the reason into the title of the running case and skips it, so a check that cannot run never passes. */
 export type MarkPending = (reason: string) => never;
 
+class PendingCase extends Error {}
+
 export type ConformanceCase<T> = (subject: T, clock: FakeClock, pending: MarkPending) => Promise<void>;
 
 /**
@@ -34,11 +36,8 @@ export function conformanceSuite<T extends object>(
     t.timeout(timeoutMs + MOCHA_SLACK_MS);
     const clock = startCaseClock(undefined, fakeDate);
     let subject: (T & { dispose?(): Promise<void> }) | undefined;
-    let skipped = false;
     const pending: MarkPending = (reason) => {
-      skipped = true;
-      markPending(t, reason);
-      return t.skip();
+      throw new PendingCase(reason);
     };
     let failure: { readonly error: unknown } | undefined;
     try {
@@ -56,8 +55,13 @@ export function conformanceSuite<T extends object>(
 
     const cleanup = await cleanUp([['dispose', subject?.dispose ? () => subject!.dispose!() : undefined]]);
     clock.uninstall();
+    const skip = failure?.error instanceof PendingCase ? failure.error : undefined;
     if (cleanup.length > 0) {
-      throw withCleanupErrors(skipped ? undefined : failure?.error, cleanup, what);
+      throw withCleanupErrors(skip ? undefined : failure?.error, cleanup, what);
+    }
+    if (skip) {
+      // Only now: mocha ignores every error thrown after skip().
+      return markPending(t, skip.message);
     }
     if (failure) {
       throw failure.error;

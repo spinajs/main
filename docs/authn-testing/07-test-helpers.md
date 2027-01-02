@@ -71,7 +71,7 @@ Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of ru
 | `walkBackoff(options)` | Makes `attempts` counted attempts on a throttle along the schedule, moving a `FakeClock`; between them it probes early attempts, asserts they are refused, and relies on them not being counted |
 | `generateKeyPair(alg)` | An Ed25519 (`'EdDSA'`) or P-256 key pair as `KitKeyPair`, `kid` the RFC 7638 thumbprint |
 | `jwkOf(key)` | The public key of a `KitKeyPair` as a JWK Set lists it: with `kid`, `alg` and `use` |
-| `thumbprint(jwk)`, `sha256b64(data)` | The RFC 7638 thumbprint of a key; a SHA-256 in padded base64 |
+| `thumbprint(jwk)` | The RFC 7638 thumbprint of a key |
 | `signCompactJws(header, payload, key)` | A compact JWS; `key` may be `'none'` (empty signature) or `{ hmacKey }` (HS256) for negative tests |
 | `signHttpRequest(req, key, kid, params)` | An RFC 9421 signed request with `content-digest`, `signature-input` and `signature` (label `sig1`, no `alg` parameter) |
 | `contentDigest(body)`, `signatureBase(req, components, params)` | The pieces of an HTTP signature |

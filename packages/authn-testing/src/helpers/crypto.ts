@@ -3,10 +3,6 @@ import { sha256 } from '@spinajs/util/crypto';
 import type { KeyAlgorithm, PublicJwk } from '@spinajs/authn/contracts';
 import type { KitKeyPair } from '../harness/index.js';
 
-export function sha256b64(data: Uint8Array): string {
-  return sha256(data, 'buffer').toString('base64');
-}
-
 /** RFC 7638: required members only, in lexicographic order. */
 export function thumbprint(jwk: PublicJwk): string {
   const json = jwk.kty === 'OKP' ? `{"crv":"${jwk.crv}","kty":"OKP","x":"${jwk.x}"}` : `{"crv":"${jwk.crv}","kty":"EC","x":"${jwk.x}","y":"${jwk.y}"}`;
