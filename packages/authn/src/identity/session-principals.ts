@@ -40,7 +40,7 @@ export class SessionPrincipals extends AsyncService {
   public async principalOf(session: Session | SessionHandle, ctx: AuthnContext): Promise<Principal | null> {
     const stored = 'handle' in session ? session : await this.Sessions.restore(session.id);
     if (stored?.handle.state !== 'active') return null;
-    const principal = stored.impersonator ? await this.Impersonation.principalOf(stored, ctx) : await this.ownPrincipal(stored, ctx);
+    const principal = stored.facts.impersonator ? await this.Impersonation.principalOf(stored, ctx) : await this.ownPrincipal(stored, ctx);
     if (!principal) await this.endRefused(stored);
     return principal;
   }
@@ -59,7 +59,8 @@ export class SessionPrincipals extends AsyncService {
 
   /** Nothing else tells authn about a ban made elsewhere, so a refused status found here ends every session of that identity. */
   private async endRefused(stored: Session): Promise<void> {
-    const subjects: IdentityRef[] = [stored.identity, ...(stored.impersonator ? [stored.impersonator] : [])];
+    const { impersonator } = stored.facts;
+    const subjects: IdentityRef[] = [stored.identity, ...(impersonator ? [impersonator] : [])];
     for (const { type, id } of subjects) {
       if (await this.Status.refusal({ type, id })) await this.Sessions.revokeAll({ type, id }, { includeImpersonations: true });
     }

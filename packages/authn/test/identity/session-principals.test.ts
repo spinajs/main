@@ -73,6 +73,16 @@ describe('SessionPrincipals', function () {
 
   const reasons = (p: CoreParts, type: AuthnEventType): (string | undefined)[] => p.events.ofType(type).map((e) => e.reason);
 
+  it('reads the impersonator from the facts of the session, not from the shortcut of its class', async () => {
+    const booted = await boot();
+    const { p, svc, a, b } = booted;
+    const session = Object.defineProperty(await restored(p, await impersonating(booted)), 'impersonator', { value: undefined });
+    assert.strictEqual((await svc.principalOf(session, ctx()))?.id, b.id);
+    p.identities.setStatus(a, { banned: true });
+    assert.strictEqual(await svc.principalOf(session, ctx()), null);
+    assert.deepStrictEqual(reasons(p, 'impersonation.end'), ['impersonator_banned']);
+  });
+
   describe('an ordinary session', () => {
     it('resolves to its identity, with the status checked, and ends every session of a refused one', async () => {
       const { p, svc, a, b } = await boot();

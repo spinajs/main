@@ -15,7 +15,7 @@
 | Method | Obligation |
 | --- | --- |
 | `issue(identity, facts, { pending? })` | A new session. With `pending: { steps }`, a pre-MFA session that yields no principal and expires after `authn.session.pendingTtlSeconds` |
-| `restore(rawId)` | Looks the session up by `sha256(rawId)` only, so a stored hash never works as an id. Answers `null` for an unknown or expired session and for an id that is not a non-empty string; it does not reject |
+| `restore(rawId)` | Looks the session up by `sha256(rawId)` only, so a stored hash never works as an id. Answers `null` for an unknown or expired session and for an id that is not a non-empty string; it does not reject. The answer must be a `Session`: build it with `resolveSession`, as `DefaultSessionIssuer` does |
 | `rotate(handle)` | New id, same data |
 | `elevate(handle, facts)` | `pending` to `active` at `aal2`, with a new id. Stores `facts.mfaAt`, the time of the verified step. Refuses an active session |
 | `reissue(handle, change)` | An active session under a new id with `change` (`assurance: 'aal2'`, `mfa`, `authenticatedAt`, `mfaAt`) merged into its facts; data, subject and impersonator kept. Refuses a pending session. A revocation during the move stays in force |
@@ -37,6 +37,7 @@ Impersonation start and stop rely on `revoke`'s single `true`: only the call tha
 | `data` | The raw public entries, a `ReadonlyMap` |
 | `get(key)`, `has(key)` | Typed read of one entry through a `SessionKey`; `undefined` when absent |
 | `impersonator`, `activeRole`, `impersonation`, `ip`, `userAgent`, `pendingSteps` | Shortcuts for the keys below |
+| `roleCeiling` | The role switch as the ceiling of a principal: `{ roles: [role] }`, `{ roles: [] }` for a stored value that no switch writes, `undefined` before any switch |
 
 `SessionKeys`, the keys authn reads:
 
