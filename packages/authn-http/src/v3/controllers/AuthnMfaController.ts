@@ -9,16 +9,11 @@ import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../pol
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
-import { AcceptedResponse, NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { NO_STORE, accepted, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
 const RECOVERY_STEP = 'recovery';
-
-const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
-
-/** What a challenge answers whatever happened, a body the schema refuses included: it tells nothing about the account. */
-const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
 
 /**
  * Completes the login of a pending (pre-MFA) session (A09, A10). Only a pending session reaches those routes: none

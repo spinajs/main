@@ -1,7 +1,9 @@
 import { NotFound } from '@spinajs/http';
 import type { BadRequestResponse } from '@spinajs/http';
 import type { TokenRecord, TokenScope } from '@spinajs/authn/contracts';
+import { TOKEN_GRACE_SECONDS_MAX, TOKEN_NAME_MAX } from '@spinajs/authn/schemas';
 
+import { TOKEN_PROFILE_CAP, TOKEN_ROLES_MAX, TOKEN_ROLE_CAP } from '../dto/tokens.js';
 import { NO_STORE, badRequest, instant } from '../v3/responses.js';
 
 // Answers of the 3.0 token routes; the DTOs of dto/tokens.ts check and cap every field before TokenService sees it. No
@@ -11,13 +13,13 @@ import { NO_STORE, badRequest, instant } from '../v3/responses.js';
 export const tokenNotFound = (): NotFound => new NotFound({ error: 'token_not_found', message: 'No such token' }, { Headers: [NO_STORE] });
 
 export const invalidExpiry = (): BadRequestResponse => badRequest('invalid_expiry', 'expiresAt must be an ISO 8601 instant after now and within the configured maximum lifetime');
-export const invalidTokenName = (): BadRequestResponse => badRequest('invalid_name', 'name must be a non-blank string of at most 128 characters');
+export const invalidTokenName = (): BadRequestResponse => badRequest('invalid_name', `name must be a non-blank string of at most ${TOKEN_NAME_MAX} characters`);
 export const invalidKind = (): BadRequestResponse => badRequest('invalid_kind', 'kind must be one of pat, service, agent');
-export const invalidRoles = (): BadRequestResponse => badRequest('invalid_roles', 'roles must be a list of at most 64 role names of at most 128 characters');
-export const invalidProfile = (): BadRequestResponse => badRequest('invalid_profile', 'profile must be a non-empty string of at most 128 characters');
+export const invalidRoles = (): BadRequestResponse => badRequest('invalid_roles', `roles must be a list of at most ${TOKEN_ROLES_MAX} role names of at most ${TOKEN_ROLE_CAP} characters`);
+export const invalidProfile = (): BadRequestResponse => badRequest('invalid_profile', `profile must be a non-empty string of at most ${TOKEN_PROFILE_CAP} characters`);
 export const invalidTokenScope = (): BadRequestResponse => badRequest('invalid_scope', 'scope must be { permissions?, resources?, agent? } within the limits');
-export const invalidGrace = (): BadRequestResponse => badRequest('invalid_grace', 'graceSeconds must be a whole number of seconds from 0 to 604800');
-export const invalidUpdateRoles = (): BadRequestResponse => badRequest('invalid_roles', 'roles must be a list of 1 to 64 role names of at most 128 characters');
+export const invalidGrace = (): BadRequestResponse => badRequest('invalid_grace', `graceSeconds must be a whole number of seconds from 0 to ${TOKEN_GRACE_SECONDS_MAX}`);
+export const invalidUpdateRoles = (): BadRequestResponse => badRequest('invalid_roles', `roles must be a list of 1 to ${TOKEN_ROLES_MAX} role names of at most ${TOKEN_ROLE_CAP} characters`);
 
 function scopeEntry(s: TokenScope): Record<string, unknown> {
   return {

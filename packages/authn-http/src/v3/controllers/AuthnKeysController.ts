@@ -19,7 +19,7 @@ import {
   newKeyRefusal,
   registerRefusal,
   unknownKeyField,
-} from '../../keys/fields.js';
+} from '../../keys/answers.js';
 import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/principal.js';
 import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';

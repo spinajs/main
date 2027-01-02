@@ -1,11 +1,10 @@
 import { BadRequestResponse, Conflict, ForbiddenResponse, NotFound, Ok } from '@spinajs/http';
+import { KEY_NAME_MAX } from '@spinajs/authn/schemas';
 import type { KeyChallenge, KeyRecord, KeyRegisterResult, NewKey } from '@spinajs/authn/contracts';
 
-import { KEY_NAME_CAP } from '../dto/keys.js';
-import { throttled } from '../password/fields.js';
 import type { InputAnswer } from '../validation/answers.js';
 import { unknownField } from '../validation/answers.js';
-import { NO_STORE, badRequest, hookRefusedAnswer, instant } from '../v3/responses.js';
+import { NO_STORE, badRequest, hookRefusedAnswer, instant, throttled } from '../v3/responses.js';
 
 // Answers of the 3.0 key routes; the DTOs of dto/keys.ts check and cap every field before KeyRegistry sees it. No answer
 // but the challenge answer carries a challenge.
@@ -15,7 +14,7 @@ const JWK_JSON_CAP = 512;
 
 export const invalidKey = (): BadRequestResponse => badRequest('invalid_key', 'jwk must be an Ed25519 or P-256 public key');
 export const invalidKid = (): BadRequestResponse => badRequest('invalid_kid', 'kid must be 1-64 characters of A-Z, a-z, 0-9, ".", "_" and "-"');
-export const invalidKeyName = (): BadRequestResponse => badRequest('invalid_name', `name must be a non-empty string of at most ${KEY_NAME_CAP} characters without control characters`);
+export const invalidKeyName = (): BadRequestResponse => badRequest('invalid_name', `name must be a non-empty string of at most ${KEY_NAME_MAX} characters without control characters`);
 export const invalidKeyExpiry = (): BadRequestResponse => badRequest('invalid_expiry', 'expiresAt must be an ISO 8601 instant after now');
 export const invalidProof = (): BadRequestResponse => badRequest('invalid_proof', 'proof must be { challengeId, signature } of a register challenge');
 export const invalidPurpose = (): BadRequestResponse => badRequest('invalid_purpose', 'purpose must be login or register');
@@ -32,7 +31,7 @@ export function registerRefusal(result: Extract<KeyRegisterResult, { ok: false }
   const code = result.code;
   if (code === 'duplicate') return new Conflict({ error: 'key_taken', message: 'this key or kid is already registered' }, { Headers: [NO_STORE] });
   if (code === 'invalid_proof') return badRequest('invalid_proof', 'the proof must be a signature of the new key over a register challenge of this user');
-  return badRequest('invalid_key', 'jwk must be an Ed25519 or P-256 public key');
+  return invalidKey();
 }
 
 /** The 400 of a new key no registry needs to see: a JWK over its cap as JSON text, or an expiry not after `now`; else null. */

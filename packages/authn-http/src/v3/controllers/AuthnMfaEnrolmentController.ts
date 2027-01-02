@@ -7,7 +7,7 @@ import { ActiveSession, CurrentSession, ReauthCredentials, RequestContext } from
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { totpRefusal } from '../../mfa/fields.js';
+import { totpRefusal } from '../../mfa/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';

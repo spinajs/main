@@ -4,7 +4,7 @@
 
 ## How it works
 
-- `@spinajs/authn/schemas` (also the package root) exports the field fragments, `bodyOf`, `fieldSchema`, `AUTHN_FIELD_SCHEMAS` and `isValidField`.
+- `@spinajs/authn/schemas` (also the package root) exports the field fragments, `bodyOf`, `fieldSchema`, `AUTHN_FIELD_SCHEMAS`, `isValidField` and the [limits](#limits).
 - A fragment has no `$id`, so it can appear several times in one schema (`password` and `confirmPassword`). ajv refuses one `$id` twice.
 - `bodyOf(required, properties, id)` builds a closed object schema: `type: 'object'`, `additionalProperties: false`, the `required` list and the `properties`, with `$id` = `id`. The id must start with `authn.`, which `@spinajs/validation` validates without type coercion.
 - `fieldSchema(id, field)` turns one fragment into a schema of its own with an `authn.` `$id`. `AUTHN_FIELD_SCHEMAS` holds one per fragment (`authn.field.login`, `authn.field.tokenId`, ...).
@@ -25,6 +25,17 @@
 | `kidField` | `^[A-Za-z0-9._-]{1,64}$` |
 | `isoInstantField` | RFC 3339 date-time, at most 40 characters |
 | `identityRefField` | a string id of 1 to 256 characters, or `{ type (1..64), id (1..256) }` |
+
+## Limits
+
+A limit that a service checks itself is a constant, so the DTO of a route, its message and the service give the same number:
+
+| Constant | Limit |
+| --- | --- |
+| `TOKEN_NAME_MAX` | 128 characters of a token name |
+| `TOKEN_SCOPE_ENTRIES_MAX` | 1000 permissions, and 1000 resources, in a token scope |
+| `TOKEN_GRACE_SECONDS_MAX` | 604800 seconds (seven days) a rotated token may keep its old secret |
+| `KEY_NAME_MAX` | 128 characters of a key name |
 
 ## Services that check their input again
 

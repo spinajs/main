@@ -1,41 +1,30 @@
 import { Schema } from '@spinajs/validation';
-import type { ResourceRef, TokenCreateOptions, TokenScope, TokenUpdate } from '@spinajs/authn/contracts';
-import { bodyOf, fieldSchema, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
+import type { TokenCreateOptions, TokenUpdate } from '@spinajs/authn/contracts';
+import { TOKEN_GRACE_SECONDS_MAX, TOKEN_NAME_MAX, TOKEN_SCOPE_ENTRIES_MAX, bodyOf, fieldSchema, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
 
 import { AuthnInput, bounded, inlinePasswordField, instantField } from './base.js';
 
-/** authn-token's own limits on a token name and its scope entries. */
-const NAME_CAP = 128;
-const ROLE_CAP = 128;
-const ROLES_MAX = 64;
-const PROFILE_CAP = 128;
+export const TOKEN_ROLE_CAP = 128;
+export const TOKEN_ROLES_MAX = 64;
+export const TOKEN_PROFILE_CAP = 128;
 const SCOPE_STRING_CAP = 256;
-const SCOPE_ENTRIES_MAX = 1000;
-/** The longest grace a rotation may leave the old secret: seven days, as in authn-token. */
-const GRACE_MAX = 604_800;
 
-const nameField = { ...bounded(NAME_CAP), pattern: '\\S' } as const;
-const rolesField = { type: 'array', maxItems: ROLES_MAX, items: bounded(ROLE_CAP) } as const;
+const nameField = { ...bounded(TOKEN_NAME_MAX), pattern: '\\S' } as const;
+const rolesField = { type: 'array', maxItems: TOKEN_ROLES_MAX, items: bounded(TOKEN_ROLE_CAP) } as const;
 
 const scopeField = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    permissions: { type: 'array', maxItems: SCOPE_ENTRIES_MAX, items: bounded(SCOPE_STRING_CAP) },
+    permissions: { type: 'array', maxItems: TOKEN_SCOPE_ENTRIES_MAX, items: bounded(SCOPE_STRING_CAP) },
     resources: {
       type: 'array',
-      maxItems: SCOPE_ENTRIES_MAX,
+      maxItems: TOKEN_SCOPE_ENTRIES_MAX,
       items: { type: 'object', additionalProperties: false, required: ['type'], properties: { type: bounded(SCOPE_STRING_CAP), id: bounded(SCOPE_STRING_CAP) } },
     },
     agent: { type: 'boolean' },
   },
 } as const;
-
-/** A copy of the scope with the contract's keys only. */
-function scopeOf(s: NonNullable<AuthnTokenCreateBody['scope']>): TokenScope {
-  const resources = s.resources?.map((r): ResourceRef => (r.id === undefined ? { type: r.type } : { type: r.type, id: r.id }));
-  return { ...(s.permissions !== undefined ? { permissions: [...s.permissions] } : {}), ...(resources !== undefined ? { resources } : {}), ...(s.agent !== undefined ? { agent: s.agent } : {}) };
-}
 
 export const TOKEN_ID_PARAM = fieldSchema('authn.param.tokenId', tokenIdField);
 
@@ -47,7 +36,7 @@ export const TOKEN_ID_PARAM = fieldSchema('authn.param.tokenId', tokenIdField);
       expiresAt: instantField,
       kind: { type: 'string', enum: ['pat', 'service', 'agent'] },
       roles: rolesField,
-      profile: bounded(PROFILE_CAP),
+      profile: bounded(TOKEN_PROFILE_CAP),
       scope: scopeField,
       reauthPassword: inlinePasswordField,
     },
@@ -69,12 +58,12 @@ export class AuthnTokenCreateBody extends AuthnInput {
    */
   public options(): TokenCreateOptions {
     const { name, roles, profile, scope } = this;
-    const opts = { name, expiresAt: new Date(this.expiresAt), kind: this.kind ?? 'pat', ...(roles !== undefined ? { roles: [...roles] } : {}), ...(profile !== undefined ? { profile } : {}), ...(scope !== undefined ? { scope: scopeOf(scope) } : {}) };
+    const opts = { name, expiresAt: new Date(this.expiresAt), kind: this.kind ?? 'pat', ...(roles !== undefined ? { roles: [...roles] } : {}), ...(profile !== undefined ? { profile } : {}), ...(scope !== undefined ? { scope } : {}) };
     return opts as TokenCreateOptions;
   }
 }
 
-@Schema(bodyOf([], { graceSeconds: { type: 'integer', minimum: 0, maximum: GRACE_MAX }, reauthPassword: inlinePasswordField }, 'authn.TokenRotateBody'))
+@Schema(bodyOf([], { graceSeconds: { type: 'integer', minimum: 0, maximum: TOKEN_GRACE_SECONDS_MAX }, reauthPassword: inlinePasswordField }, 'authn.TokenRotateBody'))
 export class AuthnTokenRotateBody extends AuthnInput {
   public readonly graceSeconds?: number;
   public readonly reauthPassword?: string;

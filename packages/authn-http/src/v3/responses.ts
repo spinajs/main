@@ -1,6 +1,6 @@
 import type { Configuration } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
-import { BadRequestResponse, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, Ok, Unauthorized } from '@spinajs/http';
+import { BadRequestResponse, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, Ok, Unauthorized, documentedAnswer } from '@spinajs/http';
 import type { ActionName } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ICookie, IResponseHeader } from '@spinajs/http';
@@ -18,6 +18,28 @@ export { NO_STORE };
 export class AcceptedResponse<T = unknown> extends Ok<T> {
   protected _errorCode = HTTP_STATUS_CODE.ACCEPTED;
 }
+
+/** 200 `{ Ok: true }`: done, and nothing to tell about it. */
+export const done = (): Ok => new Ok({ Ok: true }, { Headers: [NO_STORE] });
+
+/** 202 `{ Ok: true }`: what a route that may send a mail answers whether or not one goes out. */
+export const accepted = (): AcceptedResponse => new AcceptedResponse({ Ok: true }, { Headers: [NO_STORE] });
+
+/** @spinajs/http has no 429 response; like its ForbiddenResponse, a client error over the badRequest template. */
+export class TooManyRequestsResponse<T = unknown> extends BadRequestResponse<T> {
+  protected _errorCode = HTTP_STATUS_CODE.TOO_MANY_REQUESTS;
+}
+
+/**
+ * A 429 `{ error: 'throttled', message }` with Retry-After and no-store, marked for API documents as the `AuthnError`
+ * it sends.
+ */
+export const throttled = (message: string): ((retryAfterSeconds: number) => TooManyRequestsResponse) =>
+  documentedAnswer(
+    (retryAfterSeconds: number): TooManyRequestsResponse =>
+      new TooManyRequestsResponse({ error: 'throttled', message }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: String(Math.max(0, Math.ceil(retryAfterSeconds))) }] }),
+    { status: 429, description: 'Too many attempts', type: 'AuthnError', retryAfter: true },
+  );
 
 export const badRequest = (error: string, message: string): BadRequestResponse => new BadRequestResponse({ error, message }, { Headers: [NO_STORE] });
 

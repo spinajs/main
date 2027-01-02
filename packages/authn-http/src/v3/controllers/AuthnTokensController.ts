@@ -16,7 +16,7 @@ import {
   invalidUpdateRoles,
   tokenEntry,
   tokenNotFound,
-} from '../../token/fields.js';
+} from '../../token/answers.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
