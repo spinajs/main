@@ -116,27 +116,24 @@ class V3AppConfiguration extends FrameworkConfiguration {
   }
 }
 
-/** Adds `Access` to every answer it is asked to extend, and records the calls. */
-export class V3AppResponseExtension extends AuthnResponseExtension {
-  public static calls: { kind: string; principal: Principal }[] = [];
-
+/** Adds `Access` to every answer it is asked to extend. */
+class V3AppResponseExtension extends AuthnResponseExtension {
   public async extend(kind: 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami', principal: Principal, body: Record<string, unknown>): Promise<void> {
-    V3AppResponseExtension.calls.push({ kind, principal });
     body.Access = { kind, id: principal.id, roles: principal.ceiling?.roles ?? null };
   }
 }
 
 /** A before hook on authn.session.start that sets the ceiling `answer` gives (none by default, the 3.0.1 behaviour) and records the calls. */
-export class V3AppSessionStartHook extends ActionHook<'authn.session.start'> {
-  public static answer: ((kind: 'login' | 'mfa', principal: Principal) => Ceiling | undefined) | undefined;
-  public static calls: { kind: 'login' | 'mfa'; session: SessionHandle; principal: Principal }[] = [];
+class SessionStartHook extends ActionHook<'authn.session.start'> {
+  public answer: ((kind: 'login' | 'mfa', principal: Principal) => Ceiling | undefined) | undefined;
+  public readonly calls: { kind: 'login' | 'mfa'; session: SessionHandle; principal: Principal }[] = [];
 
   readonly actions: readonly ActionPattern[] = ['authn.session.start'];
 
   public before(ctx: BeforeContext<'authn.session.start'>): void {
     const { kind, session, principal } = ctx.input;
-    V3AppSessionStartHook.calls.push({ kind, session, principal });
-    const ceiling = V3AppSessionStartHook.answer?.(kind, principal);
+    this.calls.push({ kind, session, principal });
+    const ceiling = this.answer?.(kind, principal);
     if (ceiling !== undefined) ctx.input.ceiling = ceiling;
   }
 }
@@ -166,6 +163,7 @@ export const codeStrategy = new FakeStrategy({
   },
 });
 export const events = new RecordingEventListener();
+export const sessionStartHook = new SessionStartHook();
 
 /** The instances the registrations of an app answer with. */
 export interface AppFakes {
@@ -184,8 +182,8 @@ export interface AppFakes {
 const shared: AppFakes = { identities, passwords, throttle, step, guard, roles, principals, passwordStrategy, tokenStrategy, events };
 
 export interface AppOptions {
-  /** In place of the fakes this file exports. */
-  fakes?: AppFakes;
+  /** In place of those this file exports. */
+  fakes?: Partial<AppFakes>;
   /** Set over the app's configuration, by dotted path. */
   config?: Readonly<Record<string, unknown>>;
   /** Registrations over those of every app. */
@@ -210,7 +208,7 @@ function registerApp(c: IContainer, f: AppFakes, roleRoutes: boolean): void {
   bind(c, AuthenticationStrategy, 'V3AppCodeStrategy', () => codeStrategy);
   bind(c, MfaStep, 'V3AppMfaStep', () => f.step);
   c.register(V3AppResponseExtension).as(AuthnResponseExtension);
-  c.register(V3AppSessionStartHook).as(ActionHook);
+  bind(c, ActionHook, 'V3AppSessionStartHook', () => sessionStartHook);
   // The impersonation start check, as users registers it.
   const startHook = new FakeImpersonationStartHook(() => f.guard);
   bind(c, ActionHook, 'V3AppImpersonationStartHook', () => startHook);
@@ -220,7 +218,7 @@ function registerApp(c: IContainer, f: AppFakes, roleRoutes: boolean): void {
 }
 
 /** A new app on the root container, without its http server; stopApp() puts the container back. */
-export async function bootApp({ fakes = shared, config: values = {}, register, roleRoutes = true }: AppOptions = {}): Promise<void> {
+export async function bootApp({ fakes, config: values = {}, register, roleRoutes = true }: AppOptions = {}): Promise<void> {
   await createTestApp({
     configuration: class extends V3AppConfiguration {
       public async resolve(): Promise<void> {
@@ -229,7 +227,7 @@ export async function bootApp({ fakes = shared, config: values = {}, register, r
       }
     },
     register: async (c) => {
-      registerApp(c, fakes, roleRoutes);
+      registerApp(c, { ...shared, ...fakes }, roleRoutes);
       await register?.(c);
     },
     resolve: [fsService],
@@ -449,9 +447,8 @@ export function resetRecorders(): void {
   throttle.attempts.length = 0;
   throttle.succeeds.length = 0;
   passwordStrategy.verifyCalls.length = 0;
-  V3AppResponseExtension.calls.length = 0;
-  V3AppSessionStartHook.calls.length = 0;
-  V3AppSessionStartHook.answer = undefined;
+  sessionStartHook.calls.length = 0;
+  sessionStartHook.answer = undefined;
   events.clear();
 }
 

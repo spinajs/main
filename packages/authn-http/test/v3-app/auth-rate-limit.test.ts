@@ -3,11 +3,11 @@ import { expect } from 'chai';
 
 import { AUTHN_FAILURE_BODY } from '../../src/v3/index.js';
 import { rateLimitHeaders } from './answers.js';
-import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp } from './app.js';
+import { Client, passwordStrategy, resetRecorders, seedUser, startApp, stopApp, throttle } from './app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
-import { FREE, backoffOn } from './suites/ip-gate.js';
 
 const KEY = 'authn.http.rateLimit.login';
+const LIMIT = 4;
 const WINDOW = 59;
 
 // The app config raises every limit; each test starts an app with its own.
@@ -17,22 +17,17 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
   beforeEach(resetRecorders);
   afterEach(stopApp);
 
-  it("a login over the configured limit gets the IP throttle's answer: 401, the one failure body, Retry-After, no X-RateLimit-*, nothing verified", async () => {
-    await startApp({ config: { [KEY]: { limit: FREE + 1, windowSeconds: WINDOW } } });
+  it("a login over the configured limit gets the answer of the throttle: 401, the one failure body, Retry-After, no X-RateLimit-*, nothing verified", async () => {
+    await startApp({ config: { [KEY]: { limit: LIMIT, windowSeconds: WINDOW } } });
     const u = await seedUser();
-    const restore = backoffOn();
     const seen: HttpResponse[] = [];
-    let held: HttpResponse;
-    try {
-      for (let i = 0; i < FREE; i++) seen.push(await new Client().post('/auth/login', { login: u.login }));
-      held = await new Client().post('/auth/login', { login: u.login, password: u.password });
-      expect([held.status, held.headers['retry-after']], 'the IP throttle holds the ip').to.deep.eq([401, '60']);
-    } finally {
-      restore();
-    }
+    for (let i = 1; i < LIMIT; i++) seen.push(await new Client().post('/auth/login', { login: u.login }));
+    throttle.refuse(60);
+    const held = await new Client().post('/auth/login', { login: u.login, password: u.password });
+    expect([held.status, held.headers['retry-after']], 'the throttle refused').to.deep.eq([401, '60']);
     passwordStrategy.verifyCalls.length = 0;
 
-    // The IP throttle lets everything through again: only the rate limit can refuse the right password now.
+    // The throttle refuses once: only the rate limit can refuse the right password now.
     const limited = await new Client().post('/auth/login', { login: u.login, password: u.password });
     expect(limited.status, JSON.stringify(limited.body)).to.eq(held.status);
     expect(limited.body).to.deep.eq(held.body).and.to.deep.eq(AUTHN_FAILURE_BODY);
@@ -45,7 +40,7 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
   it('false takes the limit off the route', async () => {
     await startApp({ config: { [KEY]: false } });
     const u = await seedUser();
-    for (let i = 0; i < 3 * (FREE + 1); i++) {
+    for (let i = 0; i < 3 * LIMIT; i++) {
       const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
       expect(res.status, `login ${i + 1}`).to.eq(200);
       expect(rateLimitHeaders(res)).to.deep.eq([]);

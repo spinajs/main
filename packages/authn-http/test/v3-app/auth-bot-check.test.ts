@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI, Injectable } from '@spinajs/di';
+import { DI } from '@spinajs/di';
 import { BotCheckMiddleware, BotVerifier, BotVerifierRegistry, CONTROLLED_DESCRIPTOR_SYMBOL } from '@spinajs/http';
 import type { BotCheckInput, BotVerdict, IControllerDescriptor } from '@spinajs/http';
 import { getOwnPath } from '@spinajs/util';
@@ -11,16 +11,15 @@ import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyCon
 import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordController.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { expectFailureBody } from './answers.js';
-import { Client, config, events, passwordStrategy, resetRecorders, seedUser, startApp, stopApp, throttle } from './app.js';
+import { Client, bind, config, events, passwordStrategy, resetRecorders, seedUser, startApp, stopApp, throttle } from './app.js';
 
-const calls: BotCheckInput[] = [];
-let verdict: BotVerdict = { result: 'passed' };
+class RecordingBotVerifier extends BotVerifier {
+  public readonly calls: BotCheckInput[] = [];
+  public verdict: BotVerdict = { result: 'passed' };
 
-@Injectable(BotVerifier)
-export class V3AppBotVerifier extends BotVerifier {
   public async verify(input: BotCheckInput): Promise<BotVerdict> {
-    calls.push(input);
-    return verdict;
+    this.calls.push(input);
+    return this.verdict;
   }
 }
 
@@ -41,16 +40,13 @@ function middlewaresOf(controller: ControllerClass, method: string) {
 
 describe('3.0 bot checks (HARD-BOT B2)', function () {
   this.timeout(60000);
+  let verifier: RecordingBotVerifier;
 
-  beforeEach(() => {
-    resetRecorders();
-    calls.length = 0;
-    verdict = { result: 'passed' };
-  });
+  beforeEach(resetRecorders);
+  afterEach(stopApp);
 
   describe('the shipped configuration', () => {
-    before(() => startApp());
-    after(stopApp);
+    beforeEach(() => startApp());
 
     it('marks login, register, reset request, code request and passkey challenge with their check', () => {
       for (const [controller, method, check] of CHECKS) {
@@ -70,14 +66,18 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
       const u = await seedUser();
       const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(calls).to.be.empty;
       expect(DI.get(BotVerifierRegistry), 'the verifier registry').to.not.be.ok;
     });
   });
 
   describe('with the login check on', () => {
-    before(() => startApp({ config: { 'http.bot.verifiers': [{ service: 'V3AppBotVerifier', name: 'recaptcha-v3' }], 'http.bot.checks.login.enabled': true, 'http.bot.enabled': true } }));
-    after(stopApp);
+    beforeEach(() => {
+      verifier = new RecordingBotVerifier({ name: 'recaptcha-v3' });
+      return startApp({
+        config: { 'http.bot.verifiers': [{ service: 'V3AppBotVerifier', name: 'recaptcha-v3' }], 'http.bot.checks.login.enabled': true, 'http.bot.enabled': true },
+        register: (c) => bind(c, BotVerifier, 'V3AppBotVerifier', () => verifier),
+      });
+    });
 
     it('refuses a login without a token: 400 bot_check_failed, no-store, no throttle attempt, no strategy, no audit', async () => {
       const u = await seedUser();
@@ -89,11 +89,11 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
       expect(passwordStrategy.verifyCalls).to.have.length(0);
       expect(events.ofType('login')).to.deep.eq([]);
       expect(events.all()).to.deep.eq([]);
-      expect(calls).to.be.empty;
+      expect(verifier.calls).to.be.empty;
     });
 
     it('refuses a token the verifier fails, with the same answer shape', async () => {
-      verdict = { result: 'failed', reason: 'low_score', score: 0.1 };
+      verifier.verdict = { result: 'failed', reason: 'low_score', score: 0.1 };
       const u = await seedUser();
       const res = await new Client().post('/auth/login', { login: u.login, password: u.password }, { 'x-bot-token': 'tok' });
       expect(res.status).to.eq(400);
@@ -102,7 +102,7 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
     });
 
     it('answers 503 bot_check_unavailable when the verifier is down', async () => {
-      verdict = { result: 'unavailable', reason: 'timeout' };
+      verifier.verdict = { result: 'unavailable', reason: 'timeout' };
       const u = await seedUser();
       const res = await new Client().post('/auth/login', { login: u.login, password: u.password }, { 'x-bot-token': 'tok' });
       expect(res.status).to.eq(503);
@@ -117,8 +117,8 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
       const res = await c.post('/auth/login', { login: u.login, password: u.password }, { 'x-bot-token': 'tok-ok' });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(c.cookie).to.not.eq(null);
-      expect(calls).to.have.length(1);
-      expect(calls[0]).to.include({ token: 'tok-ok', action: 'login' });
+      expect(verifier.calls).to.have.length(1);
+      expect(verifier.calls[0]).to.include({ token: 'tok-ok', action: 'login' });
       expect(events.ofType('login')).to.have.length(1);
     });
 
@@ -132,7 +132,7 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
     it('leaves the routes whose check stays off alone', async () => {
       const res = await new Client().post('/auth/password/reset-request', { login: 'nobody@example.test' });
       expect(getOwnPath(res.body, 'error')).to.not.eq('bot_check_failed');
-      expect(calls).to.be.empty;
+      expect(verifier.calls).to.be.empty;
     });
   });
 });

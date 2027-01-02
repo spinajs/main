@@ -8,7 +8,7 @@ import type { SessionHandle } from '@spinajs/authn/contracts';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, events, fakeTokenOf, guard, identities, loggedIn, loggedInAal2, loggedInPending, probe, read, reauthAttempts, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
+import { Client, events, fakeTokenOf, guard, identities, loggedIn, loggedInAal2, loggedInPending, probe, read, reauthAttempts, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
 import { stoppedClock } from '../clock.js';
 
@@ -38,7 +38,6 @@ describe('impersonation', function () {
     expect(res.body).to.have.deep.property('Identity', { type: 'user', id: target.ref.id });
     expect(res.body).to.have.deep.nested.property('Authn.impersonator', { type: 'user', id: admin.ref.id });
     expect(res.body).to.have.property('Access').that.includes({ kind: 'impersonation', id: target.ref.id });
-    expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['impersonation']);
     expect((await new Client(before).get('/auth')).status, 'the admin session ended').to.eq(401);
 
     const p = await probe(c);

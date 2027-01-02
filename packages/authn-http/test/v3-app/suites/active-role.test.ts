@@ -6,7 +6,7 @@ import { SessionIssuer } from '@spinajs/authn/contracts';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, fakeTokenOf, loggedIn, loggedInAal2, loggedInPending, probe, reauthAttempts, resetRecorders, roles, seedUser, startApp, stopApp, throttle, withToken } from '../app.js';
+import { Client, fakeTokenOf, loggedIn, loggedInAal2, loggedInPending, probe, reauthAttempts, resetRecorders, roles, seedUser, startApp, stopApp, throttle, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
 import { stoppedClock } from '../clock.js';
 
@@ -86,7 +86,6 @@ describe('active role', function () {
     expect(res.body).to.have.property('ActiveRole', 'editor');
     expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
     expect(res.body).to.have.deep.property('Access', { kind: 'role-switch', id: u.ref.id, roles: ['editor'] });
-    expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['role-switch']);
     expect(await probe(c)).to.have.deep.nested.property('principal.ceiling', { roles: ['editor'] });
     expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'editor');
   });

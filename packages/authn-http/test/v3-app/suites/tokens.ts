@@ -1,8 +1,9 @@
 import { expect } from 'chai';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString, isPlainObject } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { expiryOf } from '../../../src/token/fields.js';
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
@@ -111,7 +112,7 @@ export function tokenRoutesSuite(): void {
         events: JSON.stringify(h.events!.all()),
       };
       expect(tokenEvents('token.create'), 'authn-token audited the creation').to.have.length(1);
-      const secrets = { plaintext: Plaintext, suffix: Plaintext.slice('spt_'.length), hash: createHash('sha256').update(Plaintext).digest('hex') };
+      const secrets = { plaintext: Plaintext, suffix: Plaintext.slice('spt_'.length), hash: sha256(Plaintext) };
       for (const [where, text] of Object.entries(seen)) {
         for (const [name, value] of Object.entries(secrets)) {
           // orm-driver-sqlite logs SQL bindings at trace level, the stored hash among them (open item for the orm owner).

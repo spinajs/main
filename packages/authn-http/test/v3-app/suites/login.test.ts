@@ -8,7 +8,7 @@ import { isNonEmptyString } from '@spinajs/util';
 import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, fakeTokenOf, guard, isRows, logLines, loggedIn, loggedInAal2, loggedInPending, passwordStrategy, probe, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, withToken } from '../app.js';
+import { Client, clearLog, config, cookieName, events, fakeTokenOf, guard, isRows, loggedIn, loggedInAal2, loggedInPending, logLines, passwordStrategy, probe, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, sessionStartHook, startApp, step, stopApp, throttle, withToken } from '../app.js';
 
 const activeRole = async (c: Client) => (await c.get('/auth/active-role')).body;
 
@@ -29,7 +29,6 @@ describe('login, logout, whoami', function () {
       expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
       expect(res.body).to.have.property('Authn').that.includes({ method: 'password', strategy: 'local', assurance: 'aal1' });
       expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
-      expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['login']);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(JSON.stringify(res.body)).to.not.include(c.sessionId!);
 
@@ -178,13 +177,13 @@ describe('login, logout, whoami', function () {
       const res = await c.post('/auth/login', { login: u.login, password: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
-      expect(V3AppSessionStartHook.calls.map((x) => [x.kind, x.principal.id])).to.deep.eq([['login', u.ref.id]]);
-      expect(V3AppSessionStartHook.calls[0].session.state).to.eq('active');
+      expect(sessionStartHook.calls.map((x) => [x.kind, x.principal.id])).to.deep.eq([['login', u.ref.id]]);
+      expect(sessionStartHook.calls[0].session.state).to.eq('active');
       expect(await activeRole(c)).to.have.property('ActiveRole', null);
     });
 
     it('the ceiling a hook answers at login becomes the ActiveRole: the answer, GET /auth/active-role and later requests are narrowed', async () => {
-      V3AppSessionStartHook.answer = first('a');
+      sessionStartHook.answer = first('a');
       const u = await holdingBAndA();
       const c = new Client();
       const res = await c.post('/auth/login', { login: u.login, password: u.password });
@@ -197,22 +196,22 @@ describe('login, logout, whoami', function () {
     });
 
     it('a pending login asks no hook; the MFA completion does, with the same effect', async () => {
-      V3AppSessionStartHook.answer = first('a');
+      sessionStartHook.answer = first('a');
       const u = await holdingBAndA();
       step.enrol(u.ref);
       const c = new Client();
       const pending = await c.post('/auth/login', { login: u.login, password: u.password });
       expect(pending.body).to.have.deep.property('MfaRequired', ['totp']);
-      expect(V3AppSessionStartHook.calls, 'no hook sees a pending session').to.deep.eq([]);
+      expect(sessionStartHook.calls, 'no hook sees a pending session').to.deep.eq([]);
       const verified = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
       expect(verified.status, JSON.stringify(verified.body)).to.eq(200);
       expect(verified.body).to.have.deep.property('Access', { kind: 'mfa', id: u.ref.id, roles: ['a'] });
-      expect(V3AppSessionStartHook.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
+      expect(sessionStartHook.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
       expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'a');
     });
 
     it('a ceiling of no role narrows to none', async () => {
-      V3AppSessionStartHook.answer = () => ({ roles: [] });
+      sessionStartHook.answer = () => ({ roles: [] });
       const u = await holdingBAndA();
       const c = new Client();
       const res = await c.post('/auth/login', { login: u.login, password: u.password });
@@ -220,7 +219,7 @@ describe('login, logout, whoami', function () {
       expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', '');
     });
 
-    const BAD: [string, () => ReturnType<NonNullable<typeof V3AppSessionStartHook.answer>>][] = [
+    const BAD: [string, () => ReturnType<NonNullable<typeof sessionStartHook.answer>>][] = [
       [
         'throws',
         () => {
@@ -232,7 +231,7 @@ describe('login, logout, whoami', function () {
     ];
     for (const [label, answer] of BAD) {
       it(`a hook that ${label} fails the login as a wrong password does and ends the session it was asked about`, async () => {
-        V3AppSessionStartHook.answer = answer;
+        sessionStartHook.answer = answer;
         const u = await holdingBAndA();
         const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
         expectFailureBody(res);
@@ -321,7 +320,6 @@ describe('login, logout, whoami', function () {
       expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal1' });
       expect(res.body).to.have.property('Authn').that.does.not.have.property('sessionHandle');
       expect(res.body).to.have.property('Access').that.includes({ kind: 'whoami' });
-      expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['whoami']);
     });
 
     it('SR-07 pending login and whoami show only MfaRequired and MfaEnrol, empty for an enrolled user', async () => {
@@ -335,7 +333,6 @@ describe('login, logout, whoami', function () {
       const res = await c.get('/auth');
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
-      expect(V3AppResponseExtension.calls, 'no extension sees a pending session').to.deep.eq([]);
     });
   });
 

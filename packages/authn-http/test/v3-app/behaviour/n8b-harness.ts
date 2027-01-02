@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { ConfiguredMfaPolicy } from '@spinajs/authn';
 import { DI } from '@spinajs/di';
-import { AuthnEventListener, KeyRegistry, MfaPolicy, PasswordService, SecretStore, principalKey } from '@spinajs/authn/contracts';
+import { AuthnEventListener, KeyRegistry, MfaPolicy, PasswordService, SecretStore, principalKey, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -93,11 +93,11 @@ class LaneMailer {
   }
 
   public sentTo(id: IdentityRef, purpose: PasswordMail['purpose']): number {
-    return this.mails.filter((m) => m.identity.type === id.type && m.identity.id === id.id && m.purpose === purpose).length;
+    return this.mails.filter((m) => sameRef(m.identity, id) && m.purpose === purpose).length;
   }
 
   public secretFor(id: IdentityRef, purpose: 'reset' | 'invite' | 'verify' | 'code'): string | null {
-    const mail = [...this.mails].reverse().find((m) => m.identity.type === id.type && m.identity.id === id.id && m.purpose === purpose);
+    const mail = [...this.mails].reverse().find((m) => sameRef(m.identity, id) && m.purpose === purpose);
     return mail?.secret ?? null;
   }
 }

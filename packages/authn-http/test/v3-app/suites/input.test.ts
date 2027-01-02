@@ -6,9 +6,16 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, events, loggedIn, loggedInAal2, loggedInPending, passwordStrategy, reauthAttempts, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
-import { FREE, backoffOn } from './ip-gate.js';
+import { FREE, ipThrottle } from './ip-gate.js';
 
 const OVER = 'x'.repeat(PASSWORD_HARD_CAP + 1);
+
+const EVIL = 'https://evil.example.net';
+
+function expectCsrfRefusal(res: HttpResponse, label: string): void {
+  expect(res.status, `${label}: ${JSON.stringify(res.body)}`).to.eq(403);
+  expect(res.body, label).to.deep.eq(CSRF_REFUSED_BODY);
+}
 
 /** The account routes' answers to bodies their DTOs refuse (V2): the contract of each route, never the generic 400. */
 describe('account routes: input the DTOs refuse', function () {
@@ -45,22 +52,6 @@ describe('account routes: input the DTOs refuse', function () {
       expect(sessionSetCookie(res)).to.eq(undefined);
     });
 
-    describe('behind the IP throttle gate (V8)', () => {
-      let restore: () => void;
-      beforeEach(() => {
-        restore = backoffOn();
-      });
-      afterEach(() => restore());
-
-      it('invalid bodies count against the ip: after the free limit even the right password answers the throttled failure, unverified', async () => {
-        const u = await seedUser();
-        for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/login', { login: u.login }), { label: `invalid ${i + 1}` });
-        const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
-        expectFailureBody(res, { retryAfter: '60' });
-        expect(passwordStrategy.verifyCalls).to.have.length(0);
-      });
-    });
-
     it('ends the session the caller held, as any failed login does', async () => {
       const u = await seedUser();
       const c = await loggedIn(u);
@@ -74,13 +65,6 @@ describe('account routes: input the DTOs refuse', function () {
   });
 
   describe('the CSRF guard runs before the IP gate and validation (V6)', () => {
-    const EVIL = 'https://evil.example.net';
-
-    function expectCsrfRefusal(res: HttpResponse, label: string): void {
-      expect(res.status, `${label}: ${JSON.stringify(res.body)}`).to.eq(403);
-      expect(res.body, label).to.deep.eq(CSRF_REFUSED_BODY);
-    }
-
     it('refuses a cross-origin login whatever the body: never the uniform failure, nothing counted or verified', async () => {
       const u = await seedUser();
       for (const body of [{ login: u.login }, { login: u.login, password: u.password }, { login: 123, password: 'p', extra: 1 }]) {
@@ -97,22 +81,6 @@ describe('account routes: input the DTOs refuse', function () {
       expectCsrfRefusal(await c.post('/auth/reauth', { password: 42 }, { Origin: EVIL }), 'reauth');
       expectCsrfRefusal(await c.post('/auth/reauth', { password: u.password }, { Origin: EVIL }), 'reauth with the password');
       expect(throttle.attempts).to.have.length(0);
-    });
-
-    describe('with the ip held by the IP gate', () => {
-      let restore: () => void;
-      beforeEach(() => {
-        restore = backoffOn();
-      });
-      afterEach(() => restore());
-
-      it('a cross-origin login still answers the CSRF refusal, not the throttled failure', async () => {
-        for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/login', { login: 'a' }), { label: `invalid ${i + 1}` });
-        expect((await new Client().post('/auth/login', { login: 'a' })).headers['retry-after']).to.eq('60');
-        const res = await new Client().post('/auth/login', { login: 'a' }, { Origin: EVIL });
-        expectCsrfRefusal(res, 'held ip');
-        expect(res.headers['retry-after']).to.eq(undefined);
-      });
     });
   });
 
@@ -218,5 +186,31 @@ describe('account routes: input the DTOs refuse', function () {
       }
       expect(step.challenges).to.have.length(sent);
     });
+  });
+});
+
+describe('account routes behind the IP throttle gate (V8)', function () {
+  this.timeout(60000);
+
+  beforeEach(() => {
+    resetRecorders();
+    return startApp({ fakes: { throttle: ipThrottle() } });
+  });
+  afterEach(stopApp);
+
+  it('invalid bodies count against the ip: after the free limit even the right password answers the throttled failure, unverified', async () => {
+    const u = await seedUser();
+    for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/login', { login: u.login }), { label: `invalid ${i + 1}` });
+    const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
+    expectFailureBody(res, { retryAfter: '60' });
+    expect(passwordStrategy.verifyCalls).to.have.length(0);
+  });
+
+  it('a cross-origin login from a held ip still answers the CSRF refusal, not the throttled failure', async () => {
+    for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/login', { login: 'a' }), { label: `invalid ${i + 1}` });
+    expect((await new Client().post('/auth/login', { login: 'a' })).headers['retry-after']).to.eq('60');
+    const res = await new Client().post('/auth/login', { login: 'a' }, { Origin: EVIL });
+    expectCsrfRefusal(res, 'held ip');
+    expect(res.headers['retry-after']).to.eq(undefined);
   });
 });

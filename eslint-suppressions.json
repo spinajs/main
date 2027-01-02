@@ -11,7 +11,7 @@
   },
   "packages/authn-http/test/v3-app/behaviour/harness.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
+      "count": 1
     }
   },
   "packages/authn-http/test/v3-app/suites/route-table.ts": {
