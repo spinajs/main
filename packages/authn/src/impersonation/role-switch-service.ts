@@ -13,15 +13,21 @@ import { SessionKeys } from '../contracts/session-state.js';
 import type { Session } from '../contracts/session-state.js';
 import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import type { FreshAuthCode } from '../freshauth/fresh-auth-check.js';
-import { hookRefusalOf, runHookedAction } from '../hooks.js';
+import { hookRefusalOf } from '../hooks.js';
 
 export interface HeldRole {
   readonly role: string;
   readonly requirePassword: boolean;
 }
 
+interface Switched {
+  readonly ok: true;
+  readonly session: SessionHandle;
+  readonly principal: Principal;
+}
+
 /** `hook` is the code of the `authn.role.switch` hook that refused. */
-export type RoleSwitchResult = { readonly ok: true; readonly session: SessionHandle; readonly principal: Principal } | { readonly ok: false; readonly code: FreshAuthCode | 'impersonating' | 'role_not_held' | 'session_ended' } | { readonly ok: false; readonly code: 'action_refused'; readonly hook: string };
+export type RoleSwitchResult = Switched | { readonly ok: false; readonly code: FreshAuthCode | 'impersonating' | 'role_not_held' | 'session_ended' } | { readonly ok: false; readonly code: 'action_refused'; readonly hook: string };
 
 /** Only the session issuer says that a session ended; an InvalidOperation of an application's service is a fault. */
 class SessionEnded extends InvalidOperation {}
@@ -68,19 +74,17 @@ export class AuthnRoleSwitchService extends AsyncService {
       if (!fresh.ok) return fresh;
     }
     try {
-      const switched = await runHookedAction(this.Hooks, 'authn.role.switch', { session, role, ctx }, () => this.rotate(session, role), { mutable: [], output: (r) => r.principal });
-      return { ok: true, ...switched };
+      return await this.Hooks.run('authn.role.switch', { session: { ...session }, role, ctx }, () => this.rotate(session, role), { mutable: [], output: (r: Switched) => r.principal });
     } catch (err) {
       if (err instanceof SessionEnded) return { ok: false, code: 'session_ended' };
       const refusal = hookRefusalOf(err, 'authn.role.switch');
       if (!refusal) throw err;
-      const { sessionHandle } = session.facts;
-      await this.Auditor.publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+      await this.Auditor.publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, session: session.facts.sessionHandle });
       return { ok: false, code: 'action_refused', hook: refusal.code };
     }
   }
 
-  private async rotate(session: Session, role: string): Promise<{ session: SessionHandle; principal: Principal }> {
+  private async rotate(session: Session, role: string): Promise<Switched> {
     let next: SessionHandle;
     try {
       next = await this.Sessions.rotate(session.handle);
@@ -90,6 +94,6 @@ export class AuthnRoleSwitchService extends AsyncService {
     }
     const now = await this.Sessions.restore(next.id);
     if (!now) throw new SessionEnded('authn: the session ended during a role switch');
-    return { session: next, principal: await this.Principals.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } }) };
+    return { ok: true, session: next, principal: await this.Principals.principalOf(now.identity, now.facts, { ceiling: { roles: [role] } }) };
   }
 }

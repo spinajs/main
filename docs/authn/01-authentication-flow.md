@@ -6,14 +6,15 @@ Use this page to see what runs, in which order, and what each step can refuse. T
 
 ## How it works
 
-`AuthnService` has five entry points:
+`AuthnService` has six entry points:
 
 | Method | Called by | Result |
 | --- | --- | --- |
 | `authenticate(credentials, ctx)` | A login route, the request middleware for tokens and keys, your code | `AuthenticationResult`: `success`, `mfa_required` or `failure` |
 | `completeMfa(pending, step, response, ctx)` | The MFA route, with the pending session | `success` with an `aal2` session, or `failure` |
 | `stepUp(session, step, response, ctx)` | The step-up route, with an active session | `success` with an `aal2` session under a new id, or `failure` |
-| `reauthenticate(session, credentials, ctx)` | `FreshAuthCheck`, routes that ask for the password again | `true` or `false` |
+| `reauthenticate(session, credentials, ctx)` | `FreshAuthCheck`, for the current request only | `true` or `false` |
+| `reauthenticateSession(session, credentials, ctx)` | The re-authentication routes, with an active session | `success` with the session under a new id, `failure` or `session_ended` |
 | `principalOf(result)` | Whoever got a `success` | The `Principal` that authorization uses |
 
 `strategies()` returns the listed strategies in list order.
@@ -135,6 +136,8 @@ An `aal1` session meets a route behind `MfaSatisfied`: its login method needed n
 
 A success changes no session fact and does not rotate the session id. It counts for the current request only. [Fresh authentication](09-fresh-authentication.md) wraps it.
 
+`reauthenticateSession` makes it last: after the steps above, `SessionIssuer.reissue(session, { authenticatedAt: ctx.now })` moves the session to a new id, and the result goes to `principalOf` like that of a login. Every failure answers `invalid_credentials`; a throttled one names no wait. `status: 'session_ended'` means that the session ended meanwhile. An error of a store or the throttle is thrown.
+
 ### Principal: `principalOf`
 
 1. A result with a session: `SessionIssuer.restore` must return an active session of the same identity, or `principalOf` throws `InvalidOperation`. The facts come from the session.
@@ -176,7 +179,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnService` | `AuthnService`, per child container | `DefaultAuthnService` | `FakeAuthnService` in [`@spinajs/authn-testing`](../authn-testing/README.md) | Subclass `DefaultAuthnService`, declare `@PerChildInstance()` again and register it with `@Injectable(AuthnService)`; a single resolve takes the last registration |
+| `AuthnService` | `AuthnService`, per child container | `DefaultAuthnService` | `FakeAuthnService` in [`@spinajs/authn-testing`](../authn-testing/README.md) | Subclass `DefaultAuthnService`, declare `@PerChildInstance()` again and register it with `@Injectable(AuthnService)`; a single resolve takes the last registration. To change what the service works with, register that service (`MfaPolicy`, `AuthnThrottle`, `SessionIssuer`, `Hooks`): the second factor and the start of a session are parts of their own and do not see what a subclass injects |
 
 `DefaultAuthnService` needs these neighbours at boot. A missing one fails the boot, also when only per-request strategies are listed:
 
@@ -187,7 +190,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 | `MfaPolicy` | Named by `authn.mfa.policy.service` | `DefaultMfaPolicy` |
 | `AuthnThrottle` | Named by `authn.throttle.service`, or picked | `MemoryAuthnThrottle`, `DbAuthnThrottle` |
 | `IdentityLinkStore` | Optional | [`@spinajs/authn-orm`](../authn-orm/README.md) |
-| `StrategyRegistry`, `IdentityStatusCheck`, `AuthnAudit` | Built in | `@spinajs/authn` |
+| `StrategyRegistry`, `IdentityStatusCheck`, `AuthnSecondFactor`, `AuthnExternalIdentities`, `AuthnSessionStart`, `AuthnAudit` | Built in | `@spinajs/authn` |
 
 ## Important behaviour
 

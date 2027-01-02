@@ -171,8 +171,8 @@ export class OidcLogin {
 
   /**
    * `GET /auth/oidc/:provider/reauth`: re-authenticates the current active session at the provider (prompt=login,
-   * max_age=0). The callback checks auth_time, proves the session's own identity through AuthnService.reauthenticate and
-   * moves the session to a new id with a fresh authenticatedAt; a failure leaves the session as it was.
+   * max_age=0). The callback checks auth_time, proves the session's own identity through AuthnService.reauthenticateSession,
+   * which moves the session to a new id with a fresh authenticatedAt; a failure leaves the session as it was.
    */
   public async beginReauth(provider: string, req: OidcRequest): Promise<OidcAnswer> {
     const strategy = this.d.strategies.get(provider);
@@ -199,8 +199,9 @@ export class OidcLogin {
     const ctx: AuthnContext = { ...req.ctx, purpose: 'reauth', session };
     let next: SessionHandle;
     try {
-      if (!(await this.d.service.reauthenticate(session, credentials, ctx))) return this.failure(req);
-      next = await this.d.sessions.reissue(session, { authenticatedAt: ctx.now });
+      const result = await this.d.service.reauthenticateSession(session, credentials, ctx);
+      if (result.status !== 'success') return this.failure(req);
+      next = result.session;
     } catch (err) {
       this.d.log?.warn({ strategy: strategy.name, errorName: errorClassOf(err) }, 'authn-oidc: the re-authentication with ${strategy} failed: ${errorName}');
       return this.failure(req);

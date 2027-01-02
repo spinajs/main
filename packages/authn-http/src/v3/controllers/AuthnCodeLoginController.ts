@@ -5,7 +5,7 @@ import { AuthnAudit } from '@spinajs/authn';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
@@ -59,7 +59,7 @@ export class AuthnCodeLoginController extends BaseController {
   public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const login = body.login;
     try {
-      const result = await runHookedAction(this.Hooks, 'authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
+      const result = await this.Hooks.run('authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
       if (result.status === 'throttled') return codeRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.code.request');

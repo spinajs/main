@@ -4,7 +4,6 @@ import type { Class, IContainer } from '@spinajs/di';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, MountCondition, Request } from '@spinajs/http';
-import { MFA_POLICY_SERVICE } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
 import { MfaEnrolmentService, MfaPolicy } from '@spinajs/authn/contracts';
 
@@ -21,7 +20,7 @@ export const registered =
 export const mfaEnrolmentOn: MountCondition = async (container) => {
   if (!container.hasRegistered(MfaEnrolmentService)) return false;
   const enrolment = await container.resolve(MfaEnrolmentService);
-  const policy = await resolveNamedService(container, 'authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE);
+  const policy = await resolveNamedService(container, 'authn.mfa.policy.service', MfaPolicy);
   return enrolment.enabled((await policy.steps()).values());
 };
 

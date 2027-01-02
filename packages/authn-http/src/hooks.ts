@@ -1,6 +1,7 @@
 // The augmentation below resolves '@spinajs/hooks' only when this file imports it.
 import '@spinajs/hooks';
-import type { AuthnContext, CodeRequestResult, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, CodeRequestResult, IdentityRef, Principal } from '@spinajs/authn/contracts';
+import type { HookedSession } from '@spinajs/authn/hooks';
 
 // `authn.admin.credentials` is authn's (`@spinajs/authn/hooks`): users-http's admin routes run it too.
 export type { CredentialAdminInput } from '@spinajs/authn/hooks';
@@ -24,7 +25,7 @@ export interface RegistrationInput {
 export type RegistrationOutput = { readonly status: 'created'; readonly id: IdentityRef } | { readonly status: 'exists'; readonly id: IdentityRef };
 
 export interface LogoutInput {
-  readonly session: Session;
+  readonly session: HookedSession;
   readonly ctx: AuthnContext;
 }
 

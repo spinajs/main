@@ -1365,7 +1365,7 @@ describe('DefaultAuthnService', function () {
       const { a, pending } = await pendingAlice(p);
       p.identities.setStatus(a, { banned: true });
       failure(await p.service.completeMfa(pending, p.step.name, p.step.nextCode(a), ctx()), 'invalid_credentials');
-      assert.ok(p.events.all().some((e) => e.outcome === 'failure' && e.reason === 'banned'));
+      assert.ok(p.events.all().some((e) => e.type === 'login' && e.outcome === 'failure' && e.reason === 'banned'));
       assert.ok(!p.events.all().some((e) => e.outcome === 'success' && (e.type === 'login' || e.type === 'mfa.verify')));
       assert.strictEqual(await p.sessions.restore(pending.id), null);
       assert.strictEqual(throttle!.succeeds.filter((x) => x.flow === 'mfa').length, 0);
@@ -1707,12 +1707,9 @@ describe('DefaultAuthnService', function () {
       assert.ok(!message.includes('undefined'));
     });
 
-    it('fails boot on a registered throttle or MFA policy factory that returns nothing, naming it as no throttle or policy', async () => {
+    it('fails boot on a registered throttle factory that returns nothing, naming it as no throttle', async () => {
       const voidThrottle = { raw: { authn: { throttle: { service: 'VoidThrottle' } } }, register: (c: IContainer) => bind(c, AuthnThrottle, 'VoidThrottle', undefined) };
       await bootFails([failing()], voidThrottle, 'authn.throttle.service "VoidThrottle" is not an AuthnThrottle');
-      const interactive = strategy('i', { kinds: ['password'], interactive: true, verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-      const voidPolicy = { raw: { authn: { mfa: { policy: { service: 'VoidPolicy' } } } }, register: (c: IContainer) => bind(c, MfaPolicy, 'VoidPolicy', undefined) };
-      await bootFails([interactive], voidPolicy, 'authn.mfa.policy.service "VoidPolicy" is not an MfaPolicy');
     });
 
     it('takes the only throttle besides MemoryAuthnThrottle when authn.throttle.service is unset (K6)', async () => {

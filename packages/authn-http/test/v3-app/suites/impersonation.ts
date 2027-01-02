@@ -83,6 +83,21 @@ export function impersonationSuite(): void {
     expect((await new Client(impersonating).get('/auth')).status).to.eq(401);
   });
 
+  it('POST /auth/reauth is 403 impersonating whatever the body, and never reaches the credential check', async () => {
+    const target = await seedUser();
+    const c = await loggedInAal2(await seedUser());
+    await c.post('/auth/impersonate', { target: target.ref.id });
+    const impersonating = c.cookie;
+    resetRecorders();
+    for (const body of [{ password: target.password }, { password: 'Wrong-Pass-9876' }, {}]) {
+      const res = await c.post('/auth/reauth', body);
+      expect([res.status, (res.body as { error?: unknown }).error], JSON.stringify(res.body)).to.deep.eq([403, 'impersonating']);
+    }
+    expect(reauthAttempts()).to.deep.eq([]);
+    expect(events.ofType('reauth'), 'the credential check audits each refusal').to.deep.eq([]);
+    expect(c.cookie).to.eq(impersonating);
+  });
+
   it('DELETE without an impersonation is 400 not_impersonating and leaves the session alone', async () => {
     const c = await loggedIn(await seedUser());
     const before = c.cookie;

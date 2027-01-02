@@ -4,7 +4,7 @@ import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { SESSION_HANDLE_PARAM } from '../../dto/sessions.js';
@@ -103,7 +103,7 @@ export class AuthnSessionsController extends BaseController {
   }
 
   protected revoking(ctx: AuthnContext, subject: IdentityRef, handle: string, revoke: () => Promise<number>): Promise<number> {
-    return runHookedAction(this.Hooks, 'authn.sessions.revoke', { subject: { type: subject.type, id: subject.id }, handle, ctx }, revoke, { mutable: [] });
+    return this.Hooks.run('authn.sessions.revoke', { subject: { type: subject.type, id: subject.id }, handle, ctx }, revoke, { mutable: [] });
   }
 
   protected async refused(ctx: AuthnContext, err: unknown, subject: IdentityRef): Promise<never> {

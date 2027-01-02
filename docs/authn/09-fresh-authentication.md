@@ -33,11 +33,11 @@ Code that holds the restored `Session` and the password from a request body call
 | `{ ok: false, code: 'fresh_auth_required' }` | The login is not recent and there is no password |
 | `{ ok: false, code: 'reauth_failed' }` | The password is wrong, throttled, or longer than 1024 characters (audited as `password_too_long`) |
 
-`passwordCredentials(session, password, ctx)` only builds the credentials of the session's identity, for code that calls `reauthenticate` itself.
+`passwordCredentials(session, password, ctx)` only builds the credentials of the session's identity, for code that calls `reauthenticate` or `reauthenticateSession` itself.
 
 ### Refreshing the session
 
-A route can make a re-authentication last: after `reauthenticate` succeeds, `SessionIssuer.reissue(h, { authenticatedAt: ctx.now })` moves the session to a new id with a fresh `authenticatedAt`, keeping its identity, assurance, MFA steps and data. Every fresh-auth check then passes for `maxAgeSeconds`. Two routes do this:
+A route can make a re-authentication last: `AuthnService.reauthenticateSession(session, credentials, ctx)` re-authenticates as above and moves the session to a new id with a fresh `authenticatedAt`, keeping its identity, assurance, MFA steps and data. Every fresh-auth check then passes for `maxAgeSeconds`. Two routes do this:
 
 - `POST /auth/reauth` in `@spinajs/authn-http`, with the password.
 - `GET /auth/oidc/:provider/reauth` in `@spinajs/authn-oidc`, for users who log in through an OIDC provider. The provider must log the user in again (`prompt=login`, `max_age=0`), and the callback checks the ID token's `auth_time`.
