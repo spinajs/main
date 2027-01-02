@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
+import { MfaStep } from '@spinajs/authn/contracts';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
 import { LogLevel } from '@spinajs/log-common';
@@ -258,6 +259,10 @@ describe('MfaStep.storesSecrets (D3)', () => {
 
 });
 
+class SecretStoringStep extends FakeMfaStep {
+  public readonly storesSecrets = true;
+}
+
 describe('DefaultAuthnService boot: secrets', function () {
   // Each case boots one or two containers.
   this.timeout(20000);
@@ -289,6 +294,19 @@ describe('DefaultAuthnService boot: secrets', function () {
       expect((error as Error).message).to.contain('authn.mfa.steps').and.contain('NotRegistered').and.not.contain('encryptionKey');
     });
   }
+
+  it('fails boot in production without an MFA key when a listed step stores secrets', async () => {
+    const raw = { http: { cookie: { secret: STRONG } }, authn: { mfa: { steps: [{ name: 'fake', service: SecretStoringStep.name }], encryptionKey: { secret: null } } } };
+    let error: unknown;
+    try {
+      const p = await buildCore({ env: 'production' }, { raw, register: (child) => child.register(SecretStoringStep).as(MfaStep) });
+      await p.dispose();
+    } catch (e) {
+      error = e;
+    }
+    expect(error).to.be.instanceOf(InvalidOption);
+    expect((error as Error).message).to.contain('authn.mfa.encryptionKey.secret');
+  });
 
   describe('with no env set (SR-16)', () => {
     withoutProcessEnv();
