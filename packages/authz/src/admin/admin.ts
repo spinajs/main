@@ -1,6 +1,7 @@
 import { Container, Inject, Injectable, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import { errorMessage } from '@spinajs/exceptions';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
 import { deepFreeze, quote as q, isObjectLike, tryStringify } from '@spinajs/util';
 import { describeError } from '../describe.js';
@@ -23,11 +24,10 @@ import { AuthzAdminBackend } from './backend.js';
 import { mapPermission } from './config.js';
 import type { AdminConfig, AdminPermissionMap } from './config.js';
 import type { AdminCallContext } from './context.js';
-import { checkListSupport } from './list-guard.js';
+import { ListSupportGuard } from './list-guard.js';
 import { requirePermitted } from './permit.js';
 import { PolicyWriteRefused, checkPolicyWrites } from './policy-guard.js';
 import type { PolicyWriteNote, PolicyWriteVerdict } from './policy-guard.js';
-import { bindContext, keptFailure, wasListChecked } from './refusals.js';
 import { AuthzAdminReader } from './ports.js';
 import { idempotencyKeyField, isValidField, reasonField } from '../schemas/fields.js';
 // The default AuthzEventSink registration.
@@ -35,6 +35,8 @@ import './sink.js';
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 const SECRET_KEY = /token|secret|password/i;
+/** The kinds a ListSupportGuard judges, and the field its refusal names. */
+const LIST_CHECKED: Readonly<Record<string, string>> = Object.freeze({ 'policy.put': 'policy', 'rule.put': 'rule' });
 
 type Applied = { readonly id?: string; readonly token?: string; readonly affected: number; readonly tags: readonly string[]; readonly events: readonly AuthzEvent[]; readonly row?: unknown };
 type Checked = { readonly handler: AuthzWriteHandler; readonly permission: Permission; readonly resource: ResourceRef };
@@ -265,7 +267,7 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
       if (stored !== undefined) return { results: structuredClone(stored.results), rows: structuredClone(stored.rows), replayed: true, dryRun: false };
     }
 
-    // Phase A, outside the transaction: validate and the permission check, then the authz.admin.command hooks (ListSupportHook among them).
+    // Phase A, outside the transaction: validate and the permission check, the authz.admin.command hooks, the list check.
     const handlers = await this.handlers(env.where);
     const checked: Checked[] = [];
     for (const [i, c] of list.entries()) {
@@ -275,25 +277,26 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
         // The command a hook leaves meets validate() and the permission check again; the guard sees the changed one too.
         if (env.hooks.has('authz.admin.command')) {
           const seen = tryStringify(command);
-          bindContext(command, ctx);
           await mapRefusal('authz.admin.command', () =>
             env.hooks.run(
               'authz.admin.command',
               { actor, command },
               async (merged) => {
+                // deepFreeze does not stop a hook from changing a Date in place, so identity alone proves nothing; the
+                // fingerprint shows that change.
+                if (merged.command !== command || seen === undefined || tryStringify(merged.command) !== seen) {
+                  command = frozenCommand(merged.command, i);
+                  verdict = await this.check(env, handlers, actor, command, ctx);
+                }
+                await this.checkListSupport(env, command, ctx);
                 // The output is a copy: an after hook can change a Date in place, and phase B applies only `command`.
-                // ListSupportHook always runs, so a command no hook changed is not checked twice. deepFreeze does not stop
-                // a hook from changing a Date in place, so identity alone proves nothing; the fingerprint shows that change.
-                if (merged.command === command && seen !== undefined && tryStringify(merged.command) === seen) return { command: frozenCommand(command, i) };
-                command = frozenCommand(merged.command, i);
-                verdict = await this.check(env, handlers, actor, command, ctx);
-                // A hook that ran after ListSupportHook replaced the command it judged.
-                if (!wasListChecked(merged.command)) await checkListSupport(command, ctx);
                 return { command: frozenCommand(command, i) };
               },
               { mutable: ['command'] },
             ),
           );
+        } else {
+          await this.checkListSupport(env, command, ctx);
         }
         list.splice(i, 1, command);
         checked.push(verdict);
@@ -385,6 +388,21 @@ export class DefaultAuthzAdmin extends AuthzAdmin {
     const permission = mapPermission(env.cfg.permissions, kind, resource.type, wanted.permission);
     await this.permit(env, actor, permission, resource);
     return { handler, permission, resource };
+  }
+
+  /** After the hooks, so the guards judge the command that would be applied. */
+  private async checkListSupport(env: Env, c: AuthzCommand, ctx: AdminCallContext): Promise<void> {
+    const field = LIST_CHECKED[c.kind];
+    if (field === undefined) return;
+    for (const guard of await resolveChain(this.container, ListSupportGuard)) {
+      if (!isObjectLike(guard) || typeof guard.checkCommand !== 'function') throw new AuthzConfigError(`${env.where}: ${className(guard)} is not a ListSupportGuard`);
+      try {
+        await guard.checkCommand(c, ctx);
+      } catch (e) {
+        if (e instanceof AuthzAdminFailure || e instanceof AuthzConfigError) throw e;
+        throw new AuthzAdminFailure('not_list_filterable', errorMessage(e), field, { cause: e });
+      }
+    }
   }
 
   /** Bus, sinks and audit; the batch is committed, so their failures are logged, never thrown. */
@@ -592,7 +610,7 @@ async function mapRefusal<T>(action: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ActionRefused && e.action === action) throw keptFailure(e) ?? new AuthzAdminFailure(`hook:${e.code}`, e.message);
+    if (e instanceof ActionRefused && e.action === action) throw new AuthzAdminFailure(`hook:${e.code}`, e.message);
     if (e instanceof ActionHookFailed && e.action === action) throw new AuthzAdminFailure('hook_error', `an action hook failed on ${e.action}`);
     throw e;
   }

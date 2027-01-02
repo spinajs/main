@@ -16,7 +16,7 @@ declare module '@spinajs/hooks' {
     'authz.admin.batch': { input: { actor: Principal; commands: readonly AuthzCommand[]; opts: AuthzAdminOptions & { readonly dryRun: boolean } }; output: { results: readonly AuthzCommandResult[]; replayed: boolean; dryRun: boolean } };
     /**
      * Per command, after validate() and the permission check, before AdminGuard.check(); a changed `command` is validated
-     * and permission-checked again. Product rules on commands live here; the built-in ListSupportHook runs last.
+     * and permission-checked again. Product rules on commands live here; the ListSupportGuards judge the command the hooks leave.
      */
     'authz.admin.command': { input: { actor: Principal; command: AuthzCommand }; output: { command: AuthzCommand } };
     /** Opt-in (authz.hooks.check): after the decision cache lookup of check, can and assert. A refusal denies; nothing is mutable. */
