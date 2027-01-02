@@ -166,3 +166,10 @@ export async function rejection(work: Promise<unknown>): Promise<Error> {
   }
   throw new Error('expected a rejection');
 }
+
+/** How many hashes and verifies `hasher` ran during `work`. */
+export async function runs(hasher: Argon2PasswordHasher, work: () => Promise<unknown>): Promise<number> {
+  const before = hasher.stats.runs;
+  await work();
+  return hasher.stats.runs - before;
+}

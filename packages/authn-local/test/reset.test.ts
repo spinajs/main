@@ -227,6 +227,7 @@ describe('LocalPasswordResetService', function () {
       expect(await x.sessions.restore(si.id)).to.equal(null);
       expect(await x.sessions.restore(carols.id)).to.not.equal(null);
       expect(await x.tokens.list(x.alice)).to.have.length(0);
+      expect(x.tokens.revocations).to.deep.equal([{ owner: x.alice, actor: undefined }]);
       const [e] = x.events.ofType('password.reset');
       expect(e).to.include({ outcome: 'success' });
       expect(e.identity).to.deep.equal(x.alice);

@@ -273,27 +273,9 @@
       "count": 1
     }
   },
-  "packages/authn-local/test/argon2-hasher.test.ts": {
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
-    }
-  },
   "packages/authn-local/test/kit-harness.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
       "count": 3
-    }
-  },
-  "packages/authn-local/test/strategy.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/restrict-template-expressions": {
-      "count": 2
-    }
-  },
-  "packages/authn-local/test/support/recording-log.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
     }
   },
   "packages/authn-oidc/src/flow/authorize.ts": {

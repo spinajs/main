@@ -9,7 +9,7 @@ export function logLine(...args: unknown[]): string {
     return [String(template), JSON.stringify(first, withErrors), ...rest.map(String)].join(' ');
   }
   if (first !== null && typeof first === 'object') {
-    return [renderTemplate(String(template ?? ''), first as Record<string, unknown>), JSON.stringify(first, withErrors), ...rest.map(String)].join(' ');
+    return [renderTemplate(typeof template === 'string' ? template : '', first as Record<string, unknown>), JSON.stringify(first, withErrors), ...rest.map(String)].join(' ');
   }
   return args.map(String).join(' ');
 }

@@ -5,7 +5,7 @@ import { ActionHook } from '@spinajs/hooks';
 import { Log } from '@spinajs/log-common';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AddressVerificationService, AuthnEventListener, AuthnThrottle, EmailCodeService, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, PasswordCredentialStore, PasswordResetService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import { createTestApp } from '@spinajs/testing';
+import { configurationViolations, createTestApp } from '@spinajs/testing';
 
 import '../../src/address-verification.js';
 import '../../src/email-code/service.js';
@@ -43,6 +43,11 @@ const CONTRACTS = {
 /** What the app registers under each contract; null or missing: nothing. */
 type Fakes = { readonly [K in keyof typeof CONTRACTS]?: (typeof CONTRACTS)[K]['prototype'] | null };
 
+export const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
+
+/** The keys the schema refuses in this `authn.local`. */
+export const violations = (local: Record<string, unknown>) => configurationViolations({ schemas: SCHEMAS, config: { authn: { local } } });
+
 export interface LocalAppOptions extends Fakes {
   /** The `authn.local` configuration. */
   readonly local?: Record<string, unknown>;
@@ -55,7 +60,7 @@ export async function localApp(local: Record<string, unknown> = {}, register?: (
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
-    schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
+    schemas: SCHEMAS,
     config: { authn: { local } },
     register,
   });

@@ -18,16 +18,15 @@ export const facts = (impersonator?: IdentityRef): AuthnFacts => ({ method: 'pas
 
 export interface SetupOptions extends LocalAppOptions {
   readonly identities?: FakeIdentityStore;
-  readonly sessions?: MemorySessionIssuer;
   /** Alice's password; she has none without it. */
   readonly password?: string;
 }
 
-/** `startLocal` over the recording fakes, with alice, who holds one API token. The answer holds the fakes: a mailer or a sink that a test gives is its own. */
-export async function setup({ local, register, password, identities = new FakeIdentityStore(), sessions = new MemorySessionIssuer(), ...over }: SetupOptions = {}) {
+/** `startLocal` over the recording fakes, with alice, who holds one API token. A fake that a test gives is its own: the answer holds the default one, but for `identities`. */
+export async function setup({ local, register, password, identities = new FakeIdentityStore(), ...over }: SetupOptions = {}) {
   const fakes = {
     identities,
-    sessions,
+    sessions: new MemorySessionIssuer(),
     passwords: new WatchedPasswordStore(),
     throttle: new RecordingBackoffThrottle(),
     tokens: new RecordingTokenService(),

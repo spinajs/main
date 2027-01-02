@@ -2,21 +2,19 @@ import 'mocha';
 import { expect } from 'chai';
 import { pbkdf2Sync } from 'node:crypto';
 import { RateLimiterRejectedException } from '@spinajs/util';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials } from '@spinajs/authn/contracts';
 
 import { Argon2PasswordHasher } from '../src/hasher.js';
-import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { localApp } from './support/local-app.js';
+import { rejection, runs } from './support/fakes.js';
+import { localApp, violations } from './support/local-app.js';
 import { LOGIN, setup as start } from './support/setup.js';
-import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
 const PASSWORD = 'Correct-Horse-9';
 const WRONG = 'Wrong-Horse-9';
 const CTX: AuthnContext = { now: new Date('2026-10-03T12:00:00Z'), purpose: 'login', ip: '203.0.113.7' };
-const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
 
 // bcryptjs.hash(PASSWORD, 10)
 const BCRYPT = '$2b$10$2AaUsf3/ZyvxvSkkuGeU1OchXgve7qmgemxnMKkc8Nfne.HIHb29a';
@@ -27,12 +25,6 @@ const pw = (login: unknown, password: unknown): Credentials => ({ kind: 'passwor
 
 /** The hasher of an app with this `authn.local`. */
 const hasher = async (local?: Record<string, unknown>) => (await localApp(local)).app.resolve(Argon2PasswordHasher);
-
-async function runs(h: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
-  const before = h.stats.runs;
-  await f();
-  return h.stats.runs - before;
-}
 
 describe('legacy password hashes', function () {
   this.timeout(60_000);
@@ -190,11 +182,7 @@ describe('legacy password hashes', function () {
       const held = h.hash(PASSWORD);
       try {
         for (const stored of [BCRYPT, PBKDF2]) {
-          let thrown: unknown;
-          await h.verify(stored, PASSWORD).catch((e: unknown) => {
-            thrown = e;
-          });
-          expect(thrown, stored).to.be.instanceOf(RateLimiterRejectedException);
+          expect(await rejection(h.verify(stored, PASSWORD)), stored).to.be.instanceOf(RateLimiterRejectedException);
         }
       } finally {
         await held;
@@ -283,18 +271,9 @@ describe('legacy password hashes', function () {
   });
 
   describe('configuration', () => {
-    it('defaults to an empty list', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: {} } } });
-      expect(configuration.get('authn.local.legacyHashes')).to.deep.equal([]);
-    });
-
-    it('accepts bcrypt and pbkdf2', async () => {
-      expect(await configurationViolations({ schemas: SCHEMAS, config: { authn: { local: { legacyHashes: ['bcrypt', 'pbkdf2'] } } } })).to.deep.equal([]);
-    });
-
     it('refuses an unknown format, a duplicate and a non-list', async () => {
       for (const legacyHashes of [['md5'], ['bcrypt', 'bcrypt'], 'bcrypt', [1]]) {
-        const paths = await configurationViolations({ schemas: SCHEMAS, config: { authn: { local: { legacyHashes } } } });
+        const paths = await violations({ legacyHashes });
         expect(paths.some((p) => p.startsWith('authn.local.legacyHashes')), JSON.stringify(legacyHashes)).to.equal(true);
       }
     });

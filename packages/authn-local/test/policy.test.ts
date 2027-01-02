@@ -2,9 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
 import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import type { PasswordPolicyContext } from '@spinajs/authn/contracts';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { codePointLength, isLoginLength, LocalPasswordPolicy, PASSWORD_HARD_CAP, PasswordBlocklist } from '../src/policy.js';
+import { rejection } from './support/fakes.js';
 import { localApp } from './support/local-app.js';
 
 const DIGIT_RULE = { type: 'string', pattern: '[0-9]' };
@@ -32,13 +34,16 @@ function policyWithList(list: readonly string[], settings: Record<string, unknow
   return policy({ ...settings, blocklist: ListBlocklist.name });
 }
 
-async function failure(f: () => unknown): Promise<unknown> {
-  try {
-    await f();
-  } catch (e) {
-    return e;
+/** Counts the runs of the length and rule check, and shows the compiled rule. */
+class WatchedPolicy extends LocalPasswordPolicy {
+  public checks = 0;
+  public get rule() {
+    return this.settings.rule;
   }
-  return undefined;
+  protected checkSync(password: string) {
+    this.checks++;
+    return super.checkSync(password);
+  }
 }
 
 describe('LocalPasswordPolicy', function () {
@@ -106,16 +111,20 @@ describe('LocalPasswordPolicy', function () {
     });
 
     it('a rule that does not compile fails when the policy is resolved', async () => {
-      expect(await failure(() => policy({ rule: { type: 'string', pattern: '(' } }))).to.be.instanceOf(InvalidOption);
-      expect(await failure(() => policy({ rule: { type: 'no-such-type' } }))).to.be.instanceOf(InvalidOption);
+      for (const rule of [{ type: 'string', pattern: '(' }, { type: 'no-such-type' }]) {
+        const error = await rejection(policy({ rule }));
+        expect(error).to.be.instanceOf(InvalidOption);
+        expect(error.message).to.contain('authn.local.policy.rule does not compile');
+      }
     });
 
     it('compiles the rule once', async () => {
-      const p = await policy({ rule: DIGIT_RULE });
-      const compiled = (p as unknown as { settings: { rule: unknown } }).settings.rule;
+      const p = await (await localApp({ policy: { rule: DIGIT_RULE } })).app.resolve(WatchedPolicy);
+      const compiled = p.rule;
+      expect(compiled).to.be.a('function');
       await p.check('abcdefgh');
       await p.check('abcdefg1');
-      expect((p as unknown as { settings: { rule: unknown } }).settings.rule).to.equal(compiled);
+      expect(p.rule).to.equal(compiled);
     });
   });
 
@@ -160,21 +169,17 @@ describe('LocalPasswordPolicy', function () {
   describe('hard cap', () => {
     it(`above ${PASSWORD_HARD_CAP} code points only too_long comes back, without the rule or the hook`, async () => {
       expect(PASSWORD_HARD_CAP).to.equal(1024);
-      let ruleCalls = 0;
-      const p = await policyWithList(['x'.repeat(PASSWORD_HARD_CAP), 'x'.repeat(PASSWORD_HARD_CAP + 1)], { rule: DIGIT_RULE });
-      const rule = (p as unknown as { settings: { rule: (x: string) => boolean } }).settings.rule;
-      (p as unknown as { settings: { rule: (x: string) => boolean } }).settings.rule = (x: string) => {
-        ruleCalls++;
-        return rule(x);
-      };
+      ListBlocklist.list = ['x'.repeat(PASSWORD_HARD_CAP), 'x'.repeat(PASSWORD_HARD_CAP + 1)];
+      ListBlocklist.calls = 0;
+      const p = await (await localApp({ policy: { rule: DIGIT_RULE, blocklist: ListBlocklist.name } })).app.resolve(WatchedPolicy);
 
       expect(await p.check('x'.repeat(PASSWORD_HARD_CAP + 1))).to.deep.equal(['too_long']);
       expect(await p.check('😀'.repeat(PASSWORD_HARD_CAP + 1))).to.deep.equal(['too_long']);
-      expect(ruleCalls).to.equal(0);
+      expect(p.checks).to.equal(0);
       expect(ListBlocklist.calls).to.equal(0);
 
       expect(await p.check('x'.repeat(PASSWORD_HARD_CAP))).to.deep.equal(['too_long', 'rule', 'blocklisted']);
-      expect(ruleCalls).to.equal(1);
+      expect(p.checks).to.equal(1);
       expect(ListBlocklist.calls).to.equal(1);
     });
   });
@@ -220,9 +225,7 @@ describe('LocalPasswordPolicy', function () {
         { maxLength: 20, generator: { length: 21, characters: ['abc'] } },
       ]) {
         const p = await policy(settings);
-        const error = await failure(() => p.generate());
-        expect(error).to.be.instanceOf(UnexpectedServerError);
-        expect((error as Error).message).to.contain('outside');
+        expect(() => p.generate()).to.throw(UnexpectedServerError, 'outside');
       }
     });
 
@@ -238,9 +241,7 @@ describe('LocalPasswordPolicy', function () {
 
     it('a rule the pool cannot satisfy throws after the attempts', async () => {
       const p = await policy({ rule: DIGIT_RULE, generator: { length: 16, characters: ['abc'] } });
-      const error = await failure(() => p.generate());
-      expect(error).to.be.instanceOf(UnexpectedServerError);
-      expect((error as Error).message).to.contain('attempts');
+      expect(() => p.generate()).to.throw(UnexpectedServerError, 'attempts');
     });
   });
 
@@ -258,22 +259,73 @@ describe('LocalPasswordPolicy', function () {
 
       ListBlocklist.list = ['Blocked-123'];
       const p = await (await localApp({ policy: { blocklist: ListBlocklist.name } })).app.resolve(FlakyPolicy);
-      expect(((await failure(() => p.check('Blocked-123'))) as Error).message).to.equal('blocklist backend is down');
+      expect((await rejection(p.check('Blocked-123'))).message).to.equal('blocklist backend is down');
       expect(await p.check('Blocked-123')).to.deep.equal(['blocklisted']);
       expect(p.attempts).to.equal(2);
     });
 
     it('an unknown name fails when the policy is resolved, also with no PasswordBlocklist registered at all', async () => {
-      expect(await failure(() => policy({ blocklist: 'NoSuchBlocklist' }))).to.be.instanceOf(InvalidOption);
+      expect(await rejection(policy({ blocklist: 'NoSuchBlocklist' }))).to.be.instanceOf(InvalidOption);
 
       DI.unregister(ListBlocklist);
       try {
-        const error = await failure(() => policy({ blocklist: ListBlocklist.name }));
+        const error = await rejection(policy({ blocklist: ListBlocklist.name }));
         expect(error).to.be.instanceOf(InvalidOption);
-        expect((error as Error).message).to.contain('is not registered as a PasswordBlocklist');
+        expect(error.message).to.contain('is not registered as a PasswordBlocklist');
       } finally {
         DI.register(ListBlocklist).as(PasswordBlocklist);
       }
+    });
+  });
+
+  describe('similarity to an identifier', () => {
+    const CTX: PasswordPolicyContext = { login: 'margaret', email: 'maggie.smith@example.com' };
+
+    it('refuses a password equal to the login', async () => {
+      expect(await (await policy()).check('margaret', CTX)).to.deep.equal(['similar_to_identifier']);
+    });
+
+    it('refuses a password that contains the login, ignoring case', async () => {
+      expect(await (await policy()).check('My-MARGARET-2024', CTX)).to.deep.equal(['similar_to_identifier']);
+    });
+
+    it('refuses a password that contains the local part of the email', async () => {
+      expect(await (await policy()).check('xx-Maggie.Smith-99', CTX)).to.deep.equal(['similar_to_identifier']);
+    });
+
+    it('refuses a password within Levenshtein distance 2 of the login', async () => {
+      expect(await (await policy()).check('margerat', CTX)).to.deep.equal(['similar_to_identifier']);
+      expect(await (await policy()).check('margaret', { login: 'margarita' })).to.deep.equal(['similar_to_identifier']);
+    });
+
+    it('passes a password 3 edits away from the login', async () => {
+      expect(await (await policy()).check('morgerat', CTX)).to.deep.equal([]);
+    });
+
+    it('treats the display name like the login', async () => {
+      expect(await (await policy()).check('Hello-Margaret-1', { name: 'margaret' })).to.deep.equal(['similar_to_identifier']);
+    });
+
+    it('passes an unrelated password', async () => {
+      expect(await (await policy()).check('Tulip-Harbour-81', CTX)).to.deep.equal([]);
+    });
+
+    it('skips the rule without a context', async () => {
+      expect(await (await policy()).check('margaret')).to.deep.equal([]);
+      expect(await (await policy()).check('margaret', {})).to.deep.equal([]);
+    });
+
+    it('does not match an identifier shorter than three characters inside a password', async () => {
+      expect(await (await policy()).check('Totally-Fine-1', { login: 'al', email: 'to@example.com' })).to.deep.equal([]);
+    });
+
+    it('is off with similarity false', async () => {
+      expect(await (await policy({ similarity: false })).check('margaret', CTX)).to.deep.equal([]);
+    });
+
+    it('reports the refusal after the length and rule violations', async () => {
+      const p = await policy({ minLength: 12, rule: { type: 'string', pattern: '[0-9]' } });
+      expect(await p.check('margaret', CTX)).to.deep.equal(['too_short', 'rule', 'similar_to_identifier']);
     });
   });
 });

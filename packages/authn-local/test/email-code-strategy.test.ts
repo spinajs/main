@@ -85,7 +85,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
         return x.secrets.redeems.length;
       };
       const counts = [await count(() => x.strategy.verify(code(LOGIN, otherThan(value)), ctx())), await count(() => x.strategy.verify(code('nobody@example.com', value), ctx())), await count(() => x.strategy.verify(code(LOGIN, value), ctx()))];
-      expect(new Set(counts).size, counts.join(',')).to.equal(1);
+      expect(counts).to.deep.equal([6, 6, 6]);
     });
 
     it('other credential kinds are unsupported and malformed ones are invalid', async () => {
