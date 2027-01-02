@@ -134,7 +134,6 @@ export class SessionCookies extends SyncService {
     this.Log.warn({ cookie: value === undefined ? undefined : logHash(value), ip }, 'Rejected a session cookie with an invalid signature:${?cookie} cookie ${cookie},${/cookie} ip ${ip}');
   }
 
-  // A value that is no flag counts as on.
   private flag(flag: CookieFlag | undefined): boolean {
     return flag === undefined || flag === 'auto' ? !this.RelaxedEnv : flag !== false && flag !== 'false';
   }
