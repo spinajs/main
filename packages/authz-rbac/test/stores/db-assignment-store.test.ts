@@ -483,9 +483,8 @@ for (const kind of DB_KINDS) {
         await seed(row({ id: 'w1' }));
 
         await expect(other((tx) => store.assign({ subject: alice, role: 'viewer', scope: P1 }, root, tx))).to.be.rejectedWith(AuthzConfigError, /l2-assign_store-second/);
-        await expect(other((tx) => store.revokeWhere({ scope: P1 }, tx))).to.be.rejectedWith(AuthzConfigError, /connection/);
         await expect(other((tx) => store.forgetScope(P1, tx))).to.be.rejectedWith(AuthzConfigError, /connection/);
-        await expect(other((tx) => store.setTags('w1', ['x'], tx))).to.be.rejectedWith(AuthzConfigError, /connection/);
+        await expect(other((tx) => store.update('w1', { tags: ['x'] }, root, tx))).to.be.rejectedWith(AuthzConfigError, /connection/);
         await expect(other((tx) => store.revokeSubjects([alice], tx))).to.be.rejectedWith(AuthzConfigError, /connection/);
 
         expect(await rawQuery(db.second!, 'SELECT id FROM authz_assignment')).to.deep.eq([]);
@@ -594,79 +593,6 @@ for (const kind of DB_KINDS) {
       });
     });
 
-    describe('tags and expiry', () => {
-      beforeEach(async () => {
-        await seed(row({ id: 't1', tags: ',a,b,' }));
-      });
-
-      it('setTags replaces the tags', async () => {
-        const a = await inTx((tx) => store.setTags('t1', ['z', 'c', 'z'], tx));
-
-        expect(a.tags).to.deep.eq(['c', 'z']);
-        expect((await rows())[0].tags).to.eq(',c,z,');
-        expect(await version()).to.eq('1');
-      });
-
-      it('setTags to none stores the empty text', async () => {
-        const a = await inTx((tx) => store.setTags('t1', [], tx));
-
-        expect(a).to.not.have.property('tags');
-        expect((await rows())[0].tags).to.eq('');
-      });
-
-      it('addTags merges', async () => {
-        const a = await inTx((tx) => store.addTags('t1', ['c', 'a'], tx));
-
-        expect(a.tags).to.deep.eq(['a', 'b', 'c']);
-        expect(await version()).to.eq('1');
-      });
-
-      it('removeTags removes', async () => {
-        const a = await inTx((tx) => store.removeTags('t1', ['a', 'x'], tx));
-
-        expect(a.tags).to.deep.eq(['b']);
-        expect((await rows())[0].tags).to.eq(',b,');
-        expect(await version()).to.eq('1');
-      });
-
-      it('refuses invalid tags', async () => {
-        await expect(inTx((tx) => store.addTags('t1', ['x,y'], tx))).to.be.rejectedWith(AuthzAdminFailure, /"x,y"/);
-        expect((await rows())[0].tags).to.eq(',a,b,');
-      });
-
-      it('refuses tags whose stored text is wider than 512 characters', async () => {
-        await expect(inTx((tx) => store.setTags('t1', ['t'.repeat(511)], tx))).to.be.rejectedWith(AuthzAdminFailure, /512/);
-        await expect(inTx((tx) => store.addTags('t1', ['t'.repeat(507)], tx))).to.be.rejectedWith(AuthzAdminFailure, /512/);
-        expect((await rows())[0].tags).to.eq(',a,b,');
-      });
-
-      it('setExpiry sets and clears the expiry', async () => {
-        const set = await inTx((tx) => store.setExpiry('t1', AFTER, tx));
-        expect(set.expiresAt).to.deep.eq(AFTER);
-        expect((await store.byId('t1'))!.expiresAt).to.deep.eq(AFTER);
-
-        const cleared = await inTx((tx) => store.setExpiry('t1', null, tx));
-        expect(cleared.expiresAt).to.eq(null);
-        expect(await version()).to.eq('2');
-      });
-
-      it('refuses an unknown id with not_found', async () => {
-        for (const call of [(tx: AuthzTx) => store.setTags('missing', ['a'], tx), (tx: AuthzTx) => store.addTags('missing', ['a'], tx), (tx: AuthzTx) => store.removeTags('missing', ['a'], tx), (tx: AuthzTx) => store.setExpiry('missing', null, tx)]) {
-          const err = await inTx(call).catch((e) => e);
-          expect(err).to.be.instanceOf(AuthzAdminFailure);
-          expect((err as AuthzAdminFailure).code).to.eq('not_found');
-        }
-      });
-
-      it('refuse to write outside a transaction', async () => {
-        await expect(store.setTags('t1', ['x'], { driver: db.driver })).to.be.rejectedWith(/transaction/);
-        await expect(store.addTags('t1', ['x'], { driver: db.driver })).to.be.rejectedWith(/transaction/);
-        await expect(store.removeTags('t1', ['a'], { driver: db.driver })).to.be.rejectedWith(/transaction/);
-        await expect(store.setExpiry('t1', null, { driver: db.driver })).to.be.rejectedWith(/transaction/);
-        expect((await rows())[0].tags).to.eq(',a,b,');
-      });
-    });
-
     describe('AdminAssignmentStore port', () => {
       beforeEach(async () => {
         await seed(row({ id: 't1', tags: ',a,b,', expires_at: AFTER, created_at: new Date(CREATED.getTime() - 1000) }), row({ id: 't2', subject_id: 'bob', expires_at: BEFORE }), row({ id: 't3', role: 'viewer', scope_id: 'p2', created_at: new Date(CREATED.getTime() + 1000) }));
@@ -692,12 +618,13 @@ for (const kind of DB_KINDS) {
         expect(missing).to.be.instanceOf(AuthzAdminFailure);
         expect((missing as AuthzAdminFailure).code).to.eq('not_found');
         await expect(inTx((tx) => store.update('t1', { tags: ['x,y'] }, root, tx))).to.be.rejectedWith(AuthzAdminFailure, /"x,y"/);
+        await expect(inTx((tx) => store.update('t1', { tags: ['t'.repeat(511)] }, root, tx))).to.be.rejectedWith(AuthzAdminFailure, /512/);
         await expect(store.update('t1', { tags: ['x'] }, root, { driver: db.driver })).to.be.rejectedWith(AuthzConfigError, /transaction/);
         expect((await rows())[0].tags).to.eq(',a,b,');
         expect(await version()).to.eq('0');
       });
 
-      it('find filters as list does, reads q.at as now and takes the page as a second argument', async () => {
+      it('find reads q.at as now and takes the page as a second argument', async () => {
         expect((await store.find({ at: AT })).items.map((a) => a.id)).to.deep.eq(['t1', 't3']);
         expect((await store.find({ at: AT, includeExpired: true })).total).to.eq(3);
         expect((await store.find({ at: new Date(BEFORE.getTime() - 1) })).items.map((a) => a.id)).to.deep.eq(['t1', 't2', 't3']);
@@ -708,31 +635,9 @@ for (const kind of DB_KINDS) {
       });
     });
 
-    describe('revokeWhere and forgetScope', () => {
+    describe('forgetScope and revokeSubjects', () => {
       beforeEach(async () => {
         await seed(row({ id: 'w1' }), row({ id: 'w2', role: 'viewer' }), row({ id: 'w3', subject_id: 'bob' }), row({ id: 'w4', subject_type: 'group', subject_id: 'g1', subject_role: 'group.member' }), row({ id: 'w5', scope_id: 'p2' }), row({ id: 'w6', scope_type: 'file', scope_id: 'f1' }), row({ id: 'w7', subject_id: 'bob', role: 'owner', expires_at: BEFORE }));
-      });
-
-      it('revokeWhere deletes the rows at the scope that match subject and role, and returns them', async () => {
-        const gone = await inTx((tx) => store.revokeWhere({ scope: P1, subject: alice, role: 'editor' }, tx));
-
-        expect(gone.map((a) => a.id)).to.deep.eq(['w1']);
-        expect((await rows()).map((r) => r.id)).to.deep.eq(['w2', 'w3', 'w4', 'w5', 'w6', 'w7']);
-        expect(await version()).to.eq('1');
-      });
-
-      it('revokeWhere by subject (a set), by role alone, and on expired rows', async () => {
-        expect((await inTx((tx) => store.revokeWhere({ scope: P1, subject: g1Members }, tx))).map((a) => a.id)).to.deep.eq(['w4']);
-        expect((await inTx((tx) => store.revokeWhere({ scope: P1, role: 'editor' }, tx))).map((a) => a.id).sort()).to.deep.eq(['w1', 'w3']);
-        expect((await inTx((tx) => store.revokeWhere({ scope: P1, role: 'owner' }, tx))).map((a) => a.id)).to.deep.eq(['w7']);
-        expect((await rows()).map((r) => r.id)).to.deep.eq(['w2', 'w5', 'w6']);
-        expect(await version()).to.eq('3');
-      });
-
-      it('revokeWhere matching nothing returns [] and still bumps once', async () => {
-        expect(await inTx((tx) => store.revokeWhere({ scope: P2, role: 'ghost' }, tx))).to.deep.eq([]);
-        expect(await rows()).to.have.length(7);
-        expect(await version()).to.eq('1');
       });
 
       it('forgetScope deletes every row at the scope, expired too, and nothing below it', async () => {
@@ -849,7 +754,6 @@ for (const kind of DB_KINDS) {
       });
 
       it('refuse to write outside a transaction', async () => {
-        await expect(store.revokeWhere({ scope: P1 }, { driver: db.driver })).to.be.rejectedWith(/transaction/);
         await expect(store.forgetScope(P1, { driver: db.driver })).to.be.rejectedWith(/transaction/);
         await expect(store.revokeSubjects([alice], { driver: db.driver })).to.be.rejectedWith(/transaction/);
         expect(await rows()).to.have.length(7);
@@ -861,7 +765,7 @@ for (const kind of DB_KINDS) {
 
       it('sends no capture read and no trail insert for a grant, a tag change and a revoke', async () => {
         const granted = await statementsOf(db.driver, () => inTx((tx) => store.assign({ subject: alice, role: 'editor', scope: P1 }, root, tx)));
-        const tagged = await statementsOf(db.driver, () => inTx((tx) => store.setTags(granted.result.id, ['x'], tx)));
+        const tagged = await statementsOf(db.driver, () => inTx((tx) => store.update(granted.result.id, { tags: ['x'] }, root, tx)));
         const revoked = await statementsOf(db.driver, () => inTx((tx) => store.revoke(granted.result.id, root, tx)));
 
         expect([onAssignments(granted.statements), onAssignments(tagged.statements), onAssignments(revoked.statements)]).to.deep.eq([
@@ -918,28 +822,28 @@ for (const kind of DB_KINDS) {
       });
     });
 
-    describe('list', () => {
+    describe('find', () => {
       beforeEach(async () => {
         await seed(row({ id: 'l1', created_at: new Date(CREATED.getTime() + 1) }), row({ id: 'l2', role: 'viewer', created_at: new Date(CREATED.getTime() + 2) }), row({ id: 'l3', subject_id: 'bob', created_at: new Date(CREATED.getTime() + 3) }), row({ id: 'l4', subject_type: 'group', subject_id: 'g1', subject_role: 'group.member', created_at: new Date(CREATED.getTime() + 4) }), row({ id: 'l5', scope_id: 'p2', created_at: new Date(CREATED.getTime() + 5) }), row({ id: 'l6', subject_id: 'bob', role: 'owner', expires_at: BEFORE, created_at: new Date(CREATED.getTime() + 6) }));
       });
 
       it('filters by scope, subject and role, live rows only by default', async () => {
-        expect((await store.list({ scope: P1 }, AT)).items.map((a) => a.id)).to.deep.eq(['l1', 'l2', 'l3', 'l4']);
-        expect((await store.list({ subject: bob }, AT)).items.map((a) => a.id)).to.deep.eq(['l3']);
-        expect((await store.list({ subject: g1Members }, AT)).items.map((a) => a.id)).to.deep.eq(['l4']);
-        expect((await store.list({ role: 'editor' }, AT)).items.map((a) => a.id)).to.deep.eq(['l1', 'l3', 'l4', 'l5']);
-        expect((await store.list({ scope: P1, subject: alice, role: 'viewer' }, AT)).items.map((a) => a.id)).to.deep.eq(['l2']);
+        expect((await store.find({ at: AT, scope: P1 })).items.map((a) => a.id)).to.deep.eq(['l1', 'l2', 'l3', 'l4']);
+        expect((await store.find({ at: AT, subject: bob })).items.map((a) => a.id)).to.deep.eq(['l3']);
+        expect((await store.find({ at: AT, subject: g1Members })).items.map((a) => a.id)).to.deep.eq(['l4']);
+        expect((await store.find({ at: AT, role: 'editor' })).items.map((a) => a.id)).to.deep.eq(['l1', 'l3', 'l4', 'l5']);
+        expect((await store.find({ at: AT, scope: P1, subject: alice, role: 'viewer' })).items.map((a) => a.id)).to.deep.eq(['l2']);
       });
 
       it('includes expired rows on request', async () => {
-        const res = await store.list({ subject: bob, includeExpired: true }, AT);
+        const res = await store.find({ at: AT, subject: bob, includeExpired: true });
 
         expect(res.items.map((a) => a.id)).to.deep.eq(['l3', 'l6']);
         expect(res.total).to.eq(2);
       });
 
       it('pages, with the total of the unpaged result', async () => {
-        const res = await store.list({ scope: P1, page: { limit: 2, offset: 1 } }, AT);
+        const res = await store.find({ at: AT, scope: P1 }, { limit: 2, offset: 1 });
 
         expect(res.items.map((a) => a.id)).to.deep.eq(['l2', 'l3']);
         expect(res.total).to.eq(4);
@@ -953,31 +857,14 @@ for (const kind of DB_KINDS) {
           { limit: 1.5, offset: 0 },
           { limit: 2, offset: Number.NaN },
         ]) {
-          const err = await store.list({ scope: P1, page }, AT).catch((e) => e);
+          const err = await store.find({ at: AT, scope: P1 }, page).catch((e) => e);
           expect(err, JSON.stringify(page)).to.be.instanceOf(AuthzAdminFailure);
           expect((err as AuthzAdminFailure).code).to.eq('invalid_page');
           expect((err as AuthzAdminFailure).field).to.eq('page');
         }
       });
 
-      it(`caps the page at ${ASSIGNMENT_LIST_MAX_LIMIT} rows, with or without a page`, async () => {
-        expect(ASSIGNMENT_LIST_MAX_LIMIT).to.eq(1000);
-
-        class Capped extends DbAssignmentStore {
-          protected override readonly maxListLimit = 2;
-        }
-        const capped = new Capped(db.container);
-
-        const big = await capped.list({ scope: P1, page: { limit: 50, offset: 1 } }, AT);
-        expect(big.items.map((a) => a.id)).to.deep.eq(['l2', 'l3']);
-        expect(big.total).to.eq(4);
-
-        const all = await capped.list({ scope: P1 }, AT);
-        expect(all.items.map((a) => a.id)).to.deep.eq(['l1', 'l2']);
-        expect(all.total).to.eq(4);
-      });
-
-      it('find without a page returns every match in one query; with a page it is capped', async () => {
+      it('returns every match in one query without a page, and at most the limit with one', async () => {
         class Capped extends DbAssignmentStore {
           protected override readonly maxListLimit = 2;
         }
@@ -988,9 +875,12 @@ for (const kind of DB_KINDS) {
         expect(result.total).to.eq(4);
         expect(selects).to.eq(1);
 
-        const paged = await capped.find({ at: AT, scope: P1 }, { limit: 50, offset: 0 });
-        expect(paged.items.map((a) => a.id)).to.deep.eq(['l1', 'l2']);
-        expect(paged.total).to.eq(4);
+        expect(ASSIGNMENT_LIST_MAX_LIMIT).to.eq(1000);
+        for (const [offset, expected] of [[0, ['l1', 'l2']], [1, ['l2', 'l3']]] as const) {
+          const paged = await capped.find({ at: AT, scope: P1 }, { limit: 50, offset });
+          expect(paged.items.map((a) => a.id)).to.deep.eq(expected);
+          expect(paged.total).to.eq(4);
+        }
       });
     });
   });
