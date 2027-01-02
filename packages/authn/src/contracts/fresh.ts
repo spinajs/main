@@ -4,7 +4,7 @@ import type { AuthnFacts } from './principal.js';
 
 /**
  * True when `authenticatedAt` lies within `maxAgeSeconds` before `now`, the boundary included. A time after `now` or
- * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials (M6).
+ * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials.
  */
 export function isFresh(facts: Pick<AuthnFacts, 'authenticatedAt' | 'impersonator'>, now: Date, maxAgeSeconds: number): boolean {
   return isWithin(facts?.authenticatedAt, facts?.impersonator, now, maxAgeSeconds);

@@ -199,7 +199,7 @@ describe('credential, context and result contracts', () => {
     it('attributes are strategy-owned keys that lose to derived ones (review I3, R2)', () => {
       const pinned: StrategyOutcome = { ok: true, method: 'token', identity: user, attributes: { profile: 'dev' } };
       expect(pinned.ok && pinned.attributes).to.deep.eq({ profile: 'dev' });
-      for (const s of ['Merged into Principal.attributes', 'ABAC may read them', 'asserted by the strategy', 'only keys it owns', 'attributes.profile', '§18.3(e)', 'server-side records or validated claims', 'never from raw request input', 'PrincipalFactory or a PrincipalAttributeProvider derives win', 'sessions do not keep them']) expect(memberDocs('credentials.ts', 'StrategyOutcome').attributes).to.contain(s);
+      for (const s of ['Merged into Principal.attributes', 'ABAC may read them', 'asserted by the strategy', 'only keys it owns', 'attributes.profile', 'server-side records or validated claims', 'never from raw request input', 'PrincipalFactory or a PrincipalAttributeProvider derives win', 'sessions do not keep them']) expect(memberDocs('credentials.ts', 'StrategyOutcome').attributes).to.contain(s);
     });
 
     it('rejects incomplete members', () => {

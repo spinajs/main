@@ -202,12 +202,12 @@ export type StrategyOutcome = {
     };
     /**
      * Merged into Principal.attributes. ABAC may read them, so they count as asserted by the strategy: it sets only keys it owns (today
-     * profile: a token's Profile travels as attributes.profile, §18.3(e)), from server-side records or validated claims, never from raw
+     * profile: a token's Profile travels as attributes.profile), from server-side records or validated claims, never from raw
      * request input. Keys that PrincipalFactory or a PrincipalAttributeProvider derives win over them. They apply to per-request
      * credentials; sessions do not keep them.
      */
     readonly attributes?: Readonly<Record<string, unknown>>;
-    /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification (D7). */
+    /** Default 'aal1'. 'aal2' only for a credential that is two factors on its own: a passkey with user verification. */
     readonly assurance?: "aal1" | "aal2";
     /**
      * AuthnFacts.mfaAt of the login's session. Only for a second factor this verification saw itself, as a passkey with user
@@ -233,7 +233,7 @@ export type StrategyOutcome = {
 import type { Credentials, SignedRequest } from "./credentials.js";
 /**
  * Turns a request into credentials. Registered with Array.ofType; AuthnMiddleware asks them in ascending `order` and uses the first non-null
- * answer. Default order (§22.11): signature headers → http-signature; Authorization: Bearer with three parts and typ spinajs-client+jwt →
+ * answer. Default order: signature headers → http-signature; Authorization: Bearer with three parts and typ spinajs-client+jwt →
  * jws-assertion; other three-part values → bearer (JWT); spt_ values → bearer; x-api-key → bearer.
  * Sync: it reads headers only; verification belongs to the strategy, after the throttle (A05).
  */
@@ -283,7 +283,7 @@ const AUTHN_FAILURE_BODY = Object.freeze({
 import type { AuthnFacts } from "./principal.js";
 /**
  * True when `authenticatedAt` lies within `maxAgeSeconds` before `now`, the boundary included. A time after `now` or
- * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials (M6).
+ * an invalid one is not fresh, nor is an impersonation: the impersonator must not act on the target's credentials.
  */
 export declare function isFresh(facts: Pick<AuthnFacts, "authenticatedAt" | "impersonator">, now: Date, maxAgeSeconds: number): boolean;
 /**
@@ -298,7 +298,7 @@ export declare function isMfaFresh(facts: Pick<AuthnFacts, "mfaAt" | "impersonat
 ```ts
 import type { Principal } from "./principal.js";
 export type { IAuthnPrincipalStorage } from "@spinajs/principal";
-/** Registered with Array.ofType; users' AccessResponseExtension adds `Access` (D26). */
+/** Registered with Array.ofType; users' AccessResponseExtension adds `Access`. */
 export declare abstract class AuthnResponseExtension {
     /** Adds fields to body, the answer being built. */
     abstract extend(kind: "login" | "mfa" | "role-switch" | "impersonation" | "whoami", principal: Principal, body: Record<string, unknown>): Promise<void>;
@@ -399,7 +399,7 @@ export declare abstract class PasswordCredentialStore {
 import type { IdentityRef } from "./credentials.js";
 import type { Principal } from "./principal.js";
 /**
- * Implemented in users by AuthzImpersonationGuard with authz (D26): forbidden without user:impersonate (B26),
+ * Implemented in users by AuthzImpersonationGuard with authz: forbidden without user:impersonate,
  * protected_role when the target holds a protected role, escalation when the actor does not cover the target's rights.
  * AuthnImpersonationService asks it on every request of an impersonation session; the start is checked by the before
  * hooks on `authn.impersonation.start` (users' ImpersonationGuardStartHook asks this guard there).
@@ -448,7 +448,7 @@ export * from "./credential-tags.js";
 
 ```ts
 import type { KeyAlgorithm, KeyMaterial } from "./keys.js";
-/** Canvas C8 D4 codes in check order; a verification reports the first check that fails. */
+/** The codes in check order; a verification reports the first check that fails. */
 export type JwsErrorCode = "malformed" | "bad_header" | "unknown_key" | "bad_signature" | "invalid_claims" | "wrong_issuer" | "wrong_audience" | "expired" | "not_yet_valid";
 /** Exactly these members, written in this order. */
 export interface JwsHeader {
@@ -494,7 +494,7 @@ export type JwsVerification<C extends JwsClaims, K extends JwsKey = JwsKey> = {
     readonly ok: false;
     readonly code: JwsErrorCode;
 };
-/** Implemented by @spinajs/authn-keys: compact JWS under the canvas C8 rules (A17). */
+/** Implemented by @spinajs/authn-keys: compact JWS only (A17). */
 export declare abstract class JwsVerifier {
     /**
      * malformed: not three strict base64url parts, or a signature that is not 64 bytes; bad_header: not exactly { alg, kid, typ } with an
@@ -512,10 +512,10 @@ export interface JwsSignOptions {
 export declare abstract class JwsSigner {
     /**
      * Header { alg, kid, typ } in that order, alg from the key; the claims as JSON.stringify writes them, in the caller's key order.
-     * EdDSA is deterministic, so the C8 golden tickets come out byte for byte. Throws for a kid it does not hold: a configuration error.
+     * EdDSA is deterministic, so the C8 golden tickets of @spinajs/authn-testing come out byte for byte. Throws for a kid it does not hold: a configuration error.
      */
     abstract sign<C extends JwsClaims>(claims: C, opts: JwsSignOptions): Promise<string>;
-    /** For a JWKS route (C8 D5) and the verifiers' key lookup. */
+    /** For a JWKS route and the verifiers' key lookup. */
     abstract publicKeys(): Promise<readonly JwsKey[]>;
 }
 ```
@@ -1094,7 +1094,7 @@ export type { ResourceType, ResourceRef, PrincipalType, PrincipalRef, Principal,
 
 ```ts
 import type { IdentityRef } from "./credentials.js";
-/** Single-use secrets: reset, invite, email confirm, key challenge. Stored as SHA-256 only (SR-09); DbSecretStore in authn-orm. */
+/** Single-use secrets: reset, invite, email confirm, key challenge. Stored as SHA-256 only; DbSecretStore in authn-orm. */
 export declare abstract class SecretStore {
     /**
      * Returns the raw secret once (≥ 128 bits); replaces older ones of that purpose (A11). `value` makes the secret that string
@@ -1138,7 +1138,7 @@ export declare abstract class AuthnService extends AsyncService {
 }
 /** users: UserPrincipalFactory; apps: service and agent principals. */
 export declare abstract class PrincipalFactory {
-    /** extra.attributes come from the strategy (see StrategyOutcome.attributes); keys this factory or a PrincipalAttributeProvider derives win over them (§18.3(e)). */
+    /** extra.attributes come from the strategy (see StrategyOutcome.attributes); keys this factory or a PrincipalAttributeProvider derives win over them. */
     abstract principalOf(id: IdentityRef, facts: AuthnFacts, extra: {
         ceiling?: Ceiling;
         onBehalfOf?: Principal;
@@ -1330,8 +1330,8 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
      * Throttle keys this attempt counts against (account key needs the login string).
      * Non-interactive strategies (token, keys, jwt) return an account key and an account-ip key derived from the credential's stable id
      * (e.g. token id, key id; never the raw secret). Non-interactive strategies count only their failures in the 'login' flow: the
-     * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off (K5), and it
-     * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner (K6). A parallel
+     * service peeks before verify and counts after a failure, so parallel requests on a valid credential never back off, and it
+     * scopes their account key by the client ip, so failures sent from elsewhere never delay the credential's owner. A parallel
      * burst is verified in full, so they must take only unguessable credentials (128 bits or more, or signatures).
      */
     abstract throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[];

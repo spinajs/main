@@ -27,6 +27,6 @@ export abstract class AuthnService extends AsyncService {
 
 /** users: UserPrincipalFactory; apps: service and agent principals. */
 export abstract class PrincipalFactory {
-  /** extra.attributes come from the strategy (see StrategyOutcome.attributes); keys this factory or a PrincipalAttributeProvider derives win over them (§18.3(e)). */
+  /** extra.attributes come from the strategy (see StrategyOutcome.attributes); keys this factory or a PrincipalAttributeProvider derives win over them. */
   abstract principalOf(id: IdentityRef, facts: AuthnFacts, extra: { ceiling?: Ceiling; onBehalfOf?: Principal; delegation?: 'inherit' | 'intersect'; attributes?: Readonly<Record<string, unknown>> }): Promise<Principal>;
 }

@@ -185,8 +185,7 @@ describe('audit and impersonation guard contracts', () => {
       expect(listener.members.find((m) => m.name === 'flush')?.doc).to.contain('AuthnAudit.settled()');
       const guard = classMembers('impersonation.ts').ImpersonationGuard;
       expect(guard.doc).to.contain('users');
-      expect(guard.doc).to.contain('D26');
-      expect(guard.doc).to.contain('forbidden without user:impersonate (B26)');
+      expect(guard.doc).to.contain('forbidden without user:impersonate');
     });
   });
 

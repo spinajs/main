@@ -2,7 +2,7 @@ import type { IdentityRef } from './credentials.js';
 import type { Principal } from './principal.js';
 
 /**
- * Implemented in users by AuthzImpersonationGuard with authz (D26): forbidden without user:impersonate (B26),
+ * Implemented in users by AuthzImpersonationGuard with authz: forbidden without user:impersonate,
  * protected_role when the target holds a protected role, escalation when the actor does not cover the target's rights.
  * AuthnImpersonationService asks it on every request of an impersonation session; the start is checked by the before
  * hooks on `authn.impersonation.start` (users' ImpersonationGuardStartHook asks this guard there).
