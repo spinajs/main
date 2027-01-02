@@ -149,7 +149,7 @@ describe('A23 session attribute mutants', () => {
       const restore = parts.sessions.restore.bind(parts.sessions);
       parts.sessions.restore = async (raw) => {
         const s = await restore(raw);
-        return s && Object.assign(Object.create(s), { data: new Map([...s.data, ['kit', value]]) });
+        return s && Object.assign(Object.create(s) as typeof s, { data: new Map([...s.data, ['kit', value]]) });
       };
       return logSinkExtras()(ctx)(base, parts);
     };
