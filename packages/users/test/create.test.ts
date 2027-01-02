@@ -17,7 +17,7 @@ import type { CaptureInterest, CapturedWrite, QueryBuilder, WriteStatement } fro
 import { RBAC_USER_MODEL, User, UserCreated, UserCreatedIncomplete, USER_COMMON_METADATA } from '../src/index.js';
 import { create } from '../src/actions.js';
 import { globalRolesOf, rootAuthz } from './support/authz-host.js';
-import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
+import { INVITE_LINK, TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 import { testHasher } from './support/hasher.js';
 import { ThrowingAfterHook, withHook } from './hooks/support.js';
 import { bootUsersDb, registerUsersTestHost } from './support/users-db.js';
@@ -251,6 +251,63 @@ describe('create(user, roles?)', function () {
       expect(emit.args.map((a) => a[0]).filter((e) => e instanceof EmailSend)).to.deep.eq([]);
       expect(Object.keys(user.Metadata).some((k) => k.startsWith('user:pwd_reset:'))).to.eq(false);
       expect(emit.args.map((a) => a[0]).some((e) => e instanceof UserCreated)).to.eq(true);
+    });
+  });
+
+  describe('without a password, asked for the invite link', () => {
+    const askLink = (login: string, data: { Password?: string } = {}) => create({ Email: `${login}@spinajs.pl`, Login: login, ...data }, ['editor'], SYSTEM, { inviteLink: true });
+
+    it('answers the link instead of having the invite mailed, for an account marked invite-pending', async () => {
+      const { User: u, Invite } = await askLink('linked');
+
+      expect(Invite).to.deep.eq(INVITE_LINK);
+      expect(passwordCalls).to.have.lengthOf(1);
+      expect(passwordCalls[0]).to.deep.include({ method: 'inviteLink', id: { type: 'user', id: u.Uuid }, actor: { type: SYSTEM.type, id: SYSTEM.id } });
+      const user = await User.query().whereLogin('linked').populate('Metadata').firstOrFail();
+      expect(user.Metadata[USER_COMMON_METADATA.USER_INVITE_PENDING]).to.eq(true);
+    });
+
+    it('answers no Invite unless asked', async () => {
+      expect(Object.keys(await create({ Email: 'unasked@spinajs.pl', Login: 'unasked' }))).to.deep.eq(['User']);
+    });
+
+    it('is refused before anything is written when the PasswordService hands out no links', async () => {
+      sinon.stub(TestPasswordService.prototype, 'inviteLink').value(undefined);
+
+      const err = await rejection(askLink('nolinks'));
+
+      expect(err).to.be.instanceOf(InvalidOption);
+      expect(err.message).to.contain('inviteLink');
+      await nothingWritten('nolinks');
+    });
+
+    it('is refused before anything is written together with a password', async () => {
+      const err = await rejection(askLink('both', { Password: 'passw0rd123' }));
+
+      expect(err).to.be.instanceOf(InvalidArgument);
+      await nothingWritten('both');
+    });
+
+    it('that fails to make the link says the account exists, without the error text', async () => {
+      sinon.stub(TestPasswordService.prototype, 'inviteLink').rejects(new Error(`down: ${INVITE_LINK.url}`));
+
+      const err = await rejection(askLink('unlinked'));
+
+      const user = await User.query().whereLogin('unlinked').firstOrFail();
+      expect(err).to.be.instanceOf(UserCreatedIncomplete);
+      expect((err as UserCreatedIncomplete).data).to.deep.eq({ user: user.Uuid, resendInvite: true, error: 'Error' });
+      expect(JSON.stringify({ message: err.message, data: (err as UserCreatedIncomplete).data, inner: (err as { inner?: unknown }).inner ?? null })).to.not.contain('s3cret-link');
+    });
+
+    it('SR-09 hands the link to the caller only: no hook, event or queued job has it', async () => {
+      const hook = new ThrowingAfterHook(['users.create']);
+
+      const { Invite } = await withHook(hook, () => askLink('quiet'));
+
+      expect(Invite).to.deep.eq(INVITE_LINK);
+      expect(hook.seen).to.have.lengthOf(1);
+      expect(emit.calledWithMatch(sinon.match.instanceOf(UserCreated))).to.eq(true);
+      expect(JSON.stringify([hook.seen, emit.args])).to.not.contain('s3cret-link');
     });
   });
 

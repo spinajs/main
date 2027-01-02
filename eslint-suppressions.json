@@ -1132,7 +1132,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 107
+      "count": 96
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 11
@@ -1162,7 +1162,7 @@
       "count": 12
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 80
+      "count": 79
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 9
@@ -7011,7 +7011,7 @@
   },
   "packages/teams-http/test/members.test.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 43
+      "count": 38
     }
   },
   "packages/teams-http/test/support/app.ts": {
@@ -7043,7 +7043,7 @@
       "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 88
+      "count": 85
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 4

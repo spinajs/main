@@ -75,3 +75,4 @@ export async function exportOrders(orders: AsyncIterable<Order>, path: string): 
 
 - [Tabular renderers](../templates/10-tabular-renderers.md): the contract, its failure rules and how to write your own.
 - [CSV format options](02-csv-format-options.md): delimiter, line ending, BOM and formatters.
+- [Tabular export of `@spinajs/templates-xlsx`](../templates-xlsx/03-tabular-export.md): the same rows as a spreadsheet.

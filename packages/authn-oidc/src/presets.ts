@@ -68,6 +68,7 @@ function githubEndpoints(host: string): OidcEndpoints {
     authorization: `https://${host}/login/oauth/authorize`,
     token: `https://${host}/login/oauth/access_token`,
     userinfo: host === GITHUB_HOST ? 'https://api.github.com/user' : `https://${host}/api/v3/user`,
+    issuer: `https://${host}/login/oauth`,
   };
 }
 
@@ -80,7 +81,7 @@ function trimTrailingSlashes(s: string): string {
   return s.slice(0, end);
 }
 
-/** The issuer a source resolves to; throws for GitHub, which has none. Inputs are assumed checked by the config reader. */
+/** The issuer a source resolves to; throws for GitHub, whose preset uses fixed endpoints and no discovery. Inputs are assumed checked by the config reader. */
 export function resolveIssuer(source: OidcProviderSource): string {
   switch (source.preset) {
     case undefined:

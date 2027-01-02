@@ -113,12 +113,17 @@ export interface GlobalMiddlewareRef { type: string; fromClass?: true; withOptio
  */
 export interface PaginationParam { arg: string; path: string[] }
 
-/** On a route whose reply is the `@spinajs/http` `Page<T>` (`offset`) or `CursorPage<T>` (`cursor`). */
+/** On a route whose reply is the `@spinajs/http` `Page<T>` (`offset`) or `CursorPage<T>` (`cursor`), and on a `@Paged()` route. */
 export interface RoutePagination {
   kind: 'offset' | 'cursor';
+  /**
+   * `headers` on a `@Paged()` route: the body is the plain array of rows, and the paging data is in `X-Total-Count` and
+   * `Link`. Absent when the page is the body, and in fragments older than the field.
+   */
+  wire?: 'headers';
   /** Schema of one item, so the client can type `items` without unwrapping the page schema. */
   item: TypeRef;
-  /** Where the page parameter travels: `page` for `offset`, `cursor` or `after` for `cursor`. Absent when the route has none (doctor HTTP007). */
+  /** Where the page parameter travels: `page` for `offset`, `cursor` or `after` for `cursor`. Absent when the route has none (doctor HTTP007), as on a list paged by `offset`. */
   param?: PaginationParam;
   /** Where the page size travels: `pageSize`, `perPage` or `limit`. */
   size?: PaginationParam;

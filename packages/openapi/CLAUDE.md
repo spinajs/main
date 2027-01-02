@@ -18,10 +18,13 @@ From `packages/openapi`, one file or one test (without `--no-config` the whole s
 
 - **Same manifest and options, same bytes.** Sort by code unit (`a < b`), not `localeCompare`. No clock or file
   access.
-- **`@spinajs/http` is a devDependency only.** `cache-headers.ts`, `idempotency.ts` and `problem.ts` repeat its names,
-  texts and schema; `test/cache-headers.test.ts`, `test/idempotency.test.ts` and `test/build.test.ts` compare them.
+- **`@spinajs/http` is a devDependency only.** `cache-headers.ts`, `idempotency.ts`, `list-headers.ts` and `problem.ts` repeat its
+  names, texts and schema; the test of the same name, or `test/build.test.ts` for `problem.ts`, compares them.
+- **An `@ExportRequest()` or `@Paged()` route reads the same here and in the builder of `@spinajs/http-swagger`**, apart
+  from the JSON body, the text of the 400 and what the build cannot read:
+  `packages/http-swagger/test/swagger-paged-list.test.ts` compares both documents of one controller.
 - **Steps of `buildResponses` never replace a status an earlier step gave.** The order decides whose description wins:
-  `idempotent` comes before the implied 400 of the arguments.
+  `idempotent` and `exporting` come before the implied 400 of the arguments.
 - **The registry reserves a component name before it rewrites the schema** (`ref`, `hoistDefs`), or a recursive type
   never ends. A `$ref` that resolves to nothing throws; do not drop it.
 - **A key under `properties` or `patternProperties` is a user's name; `enum`, `const`, `default` and examples hold

@@ -198,7 +198,7 @@ A list route answers its rows as a plain JSON array and its paging data in respo
 | --- | --- | --- |
 | `X-Total-Count` | `total`: the rows the list matches before paging | only when `total` is given |
 | `Content-Range` | `items <first>-<last>/<total>`, counted from 0, such as `items 50-99/1234`. A page without rows, past the end or of an empty list: `items */1234`, `items */0` | not sent |
-| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing on the last page |
+| `Link` | `first`, `prev`, `next` and `last`, when `links` is given and `limit` is at least 1; only `next` when they are longer than 2048 characters together. `prev` is missing on the first page, `next` on the last one; past the end `prev` is the last page | `next`, missing when the route passes `next: null`. A route that passes a cursor for every full page links a last page that is exactly full to an empty one |
 | `Vary` | `Accept` joins the fields already there | the same |
 
 ```ts sample
@@ -250,12 +250,15 @@ Vary: Accept
 `CursorOk` writes the cursor into the parameter `after`. Pass `param` for another name, such as `cursor`, the name in `CursorQuery`.
 
 - **Link targets.** A link is the path and query of the request with the page changed: `</orders?...>`. It has no host, so no `Host` or `X-Forwarded-*` value reaches it, and a client resolves it against the URL it called. Behind a proxy that strips a path prefix, the link lacks that prefix.
+- **A long query gets `next` alone.** The links of `PagedOk` repeat the query up to four times, and with a long filter the response headers would pass the 4 KB that nginx reads by default, which it answers with a 502. So when the links are longer than 2048 characters together, the reply leaves out `first`, `prev` and `last`. `next` is always sent when more rows follow, in both replies, so a client can follow it to the end of the list. It finds the other pages from `X-Total-Count`.
+- **Links repeat the filter values,** an e-mail address included. A proxy that logs response headers needs the same care as one that logs request addresses.
 - **Credentials stay out of links.** Proxies log response headers, so a query key that contains `token`, `secret`, `password`, `signature`, `apikey` or `api_key`, in any case, is left out. A filter named like that, such as `tokenId`, is left out too, and a client that follows the link gets rows that filter no longer limits: give it another name. Only query keys are checked. The path is repeated as it is, so keep secrets out of the path of a list route.
 - **`Link` of `@Deprecated`.** The deprecation link and the page links go out together.
 - **Own `Vary` and `Link`.** The reply sets both, so a `Vary` or `Link` in its `IResponseOptions.Headers` is lost. Add `Vary` fields with [`CacheControl`](33-built-in-route-middlewares.md#cachecontrol-and-nostore) or `appendVary()`.
 - **A `query parser` of your own.** `jsonPageLinks()` does not replace bracket keys such as `pagination[page]=0`, so a route that reads those needs an `IPageLinks` that returns the same bracket keys.
 - **`@ResponseCache`** of `@spinajs/cache-http` stores `Link`, but not `X-Total-Count` and `Content-Range`: a `PagedOk` reply from the cache lacks both, so do not cache a route whose clients read them. On a route that is also `@Deprecated` with a `link`, `Link` is not stored either.
-- **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the document of `@spinajs/http-swagger`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
+- **API documents.** [`@Paged()`](33-built-in-route-middlewares.md#paged) puts the headers into the documents of `@spinajs/http-swagger` and `@spinajs/openapi`. The reply schema comes from the type argument, so `PagedOk<OrderRow[]>` is documented as an array of `OrderRow`.
+- **The manifest.** The compiler records a `@Paged()` route in `app.manifest.json` as a list whose paging data is in headers, with its row type and page parameter; see [Route pagination](../manifest/07-recorded-facts.md#route-pagination). The generated client [makes a page object](../client/calling-the-api.md#list-replies) from it. Without `@Paged()` the route is recorded as one that answers a plain array.
 
 ## Exports through `Accept`
 
@@ -327,6 +330,7 @@ The argument is an `IExportRequest`, `{ renderer, maxRows }`, or `undefined` whe
 - **`@Deadline`** sends no 504 once `ExportResponse` reads the first row; it only aborts the signal.
 - **`HEAD`** reads every row and sends only the headers.
 - **No `@ResponseCache`** of `@spinajs/cache-http` on a route that exports. A reply from that cache can lack `Vary: Accept`, and the scopes `tenant` and `shared` refuse the route at start.
+- **API documents.** `@spinajs/http-swagger` documents the export types, the 406 and the 400 [by itself](../http-swagger/02-documenting-routes.md#paged-lists-and-exports); with a return type such as the union above, name the rows for it with `@returns {OrderRow[]}`. `generate:openapi` reads the rows from the union, and documents [only the types the route names](../openapi/02-how-the-manifest-maps.md#paged-lists-and-exports).
 - **The file name.** `filename` has no extension; the renderer adds it. Quotes, slashes and control characters become `_`. A name with other than Latin-1 letters is also sent as `filename*`.
 - **`Vary: Accept`** is on every reply from the moment the arguments are read, so a cache does not hand the JSON to a client that asked for a file. A 401 or 403 of a policy comes earlier and lacks it.
 
@@ -343,7 +347,7 @@ URL.revokeObjectURL(url);
 
 ## Paginated replies
 
-**Deprecated for new routes that no generated client pages through: use [list replies](#list-replies).** The generated client pages through the types below only; it does not read the headers of a list reply. The types stay supported.
+**Deprecated for new routes: use [list replies](#list-replies).** The generated client pages through both. The types stay supported.
 
 `@spinajs/http` exports four type-only shapes for list routes. They exist for the compiler, not for the runtime: a route that returns `Page<T>` or `CursorPage<T>` gets a `pagination` field in `app.manifest.json`, which the generated client reads.
 
@@ -379,7 +383,7 @@ export class UsersController extends BaseController {
 How the compiler reads a route:
 
 - **The reply.** Only the `Page` and `CursorPage` declared in `@spinajs/http` count, after the wrappers (`Promise`, `Ok`, ...) are unwrapped. The compiler matches the declaration the type was instantiated from, so an alias of your own (`type UserPage = Page<UserDto>`), an interface that extends one (`interface FacetedPage<T> extends Page<T> { facets: string[] }`), `Readonly<Page<T>>` and `Page<T> & { facets: string[] }` count too, and the item type is read from `items`. A type of the same shape or name declared anywhere else, such as `teams`' `Paged<T>` or `scheduler`'s `Page<T>`, is not marked, so a reply that happens to have `items` and `total` is never taken for a page.
-- **A union reply is not marked.** `Promise<Ok<Page<UserDto>> | NotFound>` describes several answers, and one reply schema cannot. The build warns with `HTTP007` (repeated by `spinajs doctor`) instead of staying silent, at each controller that serves the route: an abstract base that declares it gets no warning of its own. Return the page type itself and answer the other cases by throwing (`ResourceNotFound` becomes a 404). An optional page, `Promise<Page<UserDto> | undefined>`, is one answer and is marked; `Promise<Ok<Page<UserDto>> | undefined>` is not, because its reply schema is not derived through the wrapper.
+- **A union reply is not marked.** `Promise<Ok<Page<UserDto>> | NotFound>` describes several answers, and one reply schema cannot. The build warns with `HTTP007` (repeated by `spinajs doctor`) instead of staying silent, at each controller that serves the route: an abstract base that declares it gets no warning of its own. Return the page type itself and answer the other cases by throwing (`ResourceNotFound` becomes a 404). An optional page, `Promise<Page<UserDto> | undefined>`, is one answer and is marked; `Promise<Ok<Page<UserDto>> | undefined>` is not, because its reply schema is not derived through the wrapper. `ExportResponse` does not count as an answer: `PagedOk<OrderRow[]> | ExportResponse` is read as `PagedOk<OrderRow[]>`.
 - **The page parameter.** `page` for `Page<T>`, then `cursor` and `after` for `CursorPage<T>`, looked up among the route's query arguments: a `@Query()` value argument of that name, or a property of a `@Query()` JSON object or of `@QueryField()`. The first hit is recorded.
 - **The page size.** `pageSize`, then `perPage` and `limit`, looked up the same way.
 - **The first page.** `page` counts from 1. When its schema starts at 0, it counts from 0: `minimum: 0` (a JSDoc `@minimum 0` on the property, or an explicit `@Query({ type: 'integer', minimum: 0 })`), or `exclusiveMinimum: -1`, which counts as the integer above it. A `$ref` on the page property is followed to the schema it names.
@@ -395,7 +399,7 @@ import type { Page as HttpPage } from '@spinajs/http';
 import type { Page } from '@spinajs/orm-http';
 ```
 
-**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, `manifest:diff` reports it, and the generated client no longer pages through the route.
+**Moving an existing route to list replies.** Return `PagedOk` or `CursorOk` and mark the route `@Paged()` (see [List replies](#list-replies)). A route that answers a plain array keeps its body and gains the headers, so its clients keep working; one that sends `X-Total-Count` by hand switches to `PagedOk`, which sends it too. A route that answers `{ items, total }` or `{ items, next }` changes its body: that is a breaking change, and `manifest:diff` reports it. A client generated from the new manifest still returns `{ items, total }` or `{ items, next }`, [made from the headers](../client/calling-the-api.md#list-replies), so its callers stay as they are; one generated before the change reads the array as the page.
 
 ## Configuration
 

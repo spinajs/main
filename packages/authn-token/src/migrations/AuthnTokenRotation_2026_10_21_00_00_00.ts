@@ -11,7 +11,8 @@ export class AuthnTokenRotation_2026_10_21_00_00_00 extends OrmMigration {
       table.dateTime('PreviousValidUntil');
     });
 
-    await connection.index().unique().table(TABLE).name('access_token_previous_hash_idx').columns(['PreviousToken']);
+    // Not unique: SQL Server allows only one empty value in a unique index, and most tokens have no previous secret.
+    await connection.index().table(TABLE).name('access_token_previous_hash_idx').columns(['PreviousToken']);
   }
 
   public async down(connection: OrmDriver): Promise<void> {

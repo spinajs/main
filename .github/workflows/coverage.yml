@@ -5,14 +5,16 @@
 # are measured locally only ( `npm run coverage` ).
 #
 # Secrets
-#   CODECOV_TOKEN - optional; when set, lcov is uploaded to Codecov for history and PR comments.
+#   CODECOV_TOKEN - optional; when set, lcov is uploaded to Codecov for history.
+#
+# Not on pull requests: a run holds a runner for about two hours, and build.yml runs the same suites there. For the
+# report of one branch, start the workflow on it by hand.
 
 name: coverage
 
 on:
   push:
-    branches: [master]
-  pull_request:
+    branches: [master, v4]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +23,7 @@ permissions:
 jobs:
   coverage:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     concurrency:
       group: coverage-${{ github.ref }}

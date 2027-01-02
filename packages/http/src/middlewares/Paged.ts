@@ -17,13 +17,13 @@ export class PagedMiddleware extends RouteMiddleware {
 
   public override documentation(): IRouteMiddlewareDoc {
     if (this.by === 'cursor') {
-      return { headers: { Link: { description: 'RFC 8288 link to the next page, rel="next"; absent on the last page', type: 'string' } } };
+      return { headers: { Link: { description: 'RFC 8288 link to the next page, rel="next", which can be empty; absent when no page follows', type: 'string' } } };
     }
     return {
       headers: {
         'X-Total-Count': { description: 'Rows the list matches before paging', type: 'integer' },
         'Content-Range': { description: '`items <first>-<last>/<total>`; `items */<total>` for a page without rows', type: 'string' },
-        Link: { description: 'RFC 8288 links to the first, previous, next and last page', type: 'string' },
+        Link: { description: 'RFC 8288 links to the first, previous, next and last page; only the next one when they are longer than 2048 characters', type: 'string' },
       },
     };
   }

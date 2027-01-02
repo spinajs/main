@@ -6,8 +6,9 @@ import { InvalidOption } from '@spinajs/exceptions';
 import { decodeB64url } from '@spinajs/util/crypto';
 import { KEY_ALGORITHMS } from '../jwk/keys.js';
 import { parseStrictJson } from '../jws/json.js';
+import { assertionIssuer } from './issuer.js';
 import { nonceKey } from './nonce-key.js';
-import { KeyStrategy, MAX_CREDENTIAL_LENGTH, assertionIssuer, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
+import { KeyStrategy, MAX_CREDENTIAL_LENGTH, failure, keyThrottleKeys, requireNonceStore, usableKey } from './keys.js';
 import type { KeyStrategyDeps } from './keys.js';
 
 const MAX_JTI = 128;
@@ -99,7 +100,7 @@ export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> 
       claims: assertionClaims,
       issuer: (iss, key) => iss === assertionIssuer(key.owner),
       audience: this.audience,
-      now: ctx.now,
+      now: ctx.acceptedAt ?? ctx.now,
       skewSeconds: a.skewSeconds,
       maxLifetimeSeconds: a.maxLifetimeSeconds,
     });
@@ -111,7 +112,7 @@ export class JwsAssertionStrategy extends KeyStrategy<JwsAssertionStrategyDeps> 
       }
       return failure('invalid_credentials');
     }
-    if (!(await this.nonces.claim(nonceKey('jti', r.key.kid, r.claims.jti), new Date((r.claims.exp + a.skewSeconds) * 1000), ctx.now))) {
+    if (!ctx.acceptedAt && !(await this.nonces.claim(nonceKey('jti', r.key.kid, r.claims.jti), new Date((r.claims.exp + a.skewSeconds) * 1000), ctx.now))) {
       return failure('invalid_credentials');
     }
     return this.success(r.key, 'jws', ctx);

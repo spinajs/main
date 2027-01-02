@@ -543,7 +543,8 @@ function assertActor(actor: unknown, where: string, what: string): asserts actor
 
 // The first-party models' kinds stay known without their reader, so a missing reader answers not_found, not invalid_query.
 const FIRST_PARTY_QUERY_KINDS: ReadonlySet<string> = new Set(['assignments', 'links', 'rules', 'policies', 'attributes', 'holders']);
-const DEFAULT_PAGE = Object.freeze({ limit: 50, offset: 0 });
+/** The page `AuthzAdmin.list` reads when a query names none. */
+export const ADMIN_DEFAULT_PAGE = Object.freeze({ limit: 50, offset: 0 });
 
 function copyOf(v: unknown): unknown {
   try {
@@ -574,12 +575,12 @@ function readQuery(query: unknown, readers: ReadonlyMap<string, unknown>): Authz
     if (!isPermission(query.permission)) bad(`permission must be a permission name, got ${q(query.permission)}`, 'permission');
     if (query.expandSets !== undefined && typeof query.expandSets !== 'boolean') bad(`expandSets must be a boolean, got ${q(query.expandSets)}`, 'expandSets');
   }
-  let page: { limit: number; offset: number; after?: string } = { ...DEFAULT_PAGE };
+  let page: { limit: number; offset: number; after?: string } = { ...ADMIN_DEFAULT_PAGE };
   if (query.page !== undefined) {
     const p = query.page;
     if (!isObjectLike(p)) return bad(`page must be { limit, offset }, got ${q(p)}`, 'page');
-    const limit = p.limit ?? DEFAULT_PAGE.limit;
-    const offset = p.offset ?? DEFAULT_PAGE.offset;
+    const limit = p.limit ?? ADMIN_DEFAULT_PAGE.limit;
+    const offset = p.offset ?? ADMIN_DEFAULT_PAGE.offset;
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) bad(`page.limit must be an integer >= 1, got ${q(limit)}`, 'page.limit');
     if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) bad(`page.offset must be an integer >= 0, got ${q(offset)}`, 'page.offset');
     const after = p.after;

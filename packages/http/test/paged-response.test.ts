@@ -77,6 +77,26 @@ describe('PagedOk', () => {
     expect(countOnly.header['content-range']).to.eq('items */5');
   });
 
+  it('sends only next when the links pass 2048 characters, which still leads through every row', async () => {
+    const all = Array.from({ length: 5 }, (_, id) => ({ id }));
+    const read: unknown[] = [];
+    let query: string | undefined = `?filter=${'x'.repeat(900)}&offset=0&limit=2`;
+    while (query) {
+      const offset = Number(new URLSearchParams(query).get('offset'));
+      const rows = all.slice(offset, offset + 2);
+      const res = await get(page(rows, { total: 5, offset, limit: 2, links: offsetLinks() }), query);
+
+      expect(res.header['x-total-count']).to.eq('5');
+      expect(res.header['content-range']).to.eq(`items ${offset}-${offset + rows.length - 1}/5`);
+      read.push(...(res.body as unknown[]));
+      const next = /^<\/orders([^>]+)>; rel="next"$/.exec(res.header.link ?? '');
+      if (offset === 4) expect(res.header.link).to.eq(undefined);
+      else expect(next, res.header.link).to.not.eq(null);
+      query = next?.[1];
+    }
+    expect(read).to.deep.eq(all);
+  });
+
   it('writes page-index and JSON page links', async () => {
     const indexed = await get(page([{}], { total: 30, offset: 10, limit: 10, links: pageIndexLinks('page', 'size', 0) }), '?page=1&size=10');
     expect(links(indexed.header.link)[2]).to.eq('</orders?page=2&size=10>; rel="next"');
@@ -126,6 +146,11 @@ describe('CursorOk', () => {
     expect(res.body).to.deep.eq([{ id: 'a' }]);
     expect(res.header.link).to.eq('</orders?limit=1&after=wf_9>; rel="next"');
     expect(res.header['x-total-count']).to.eq('3');
+  });
+
+  it('sends next with a query of any length', async () => {
+    const res = await get(() => new CursorOk([{}], { next: 'c2' }), `?filter=${'x'.repeat(3000)}`);
+    expect(res.header.link).to.match(/&after=c2>; rel="next"$/);
   });
 
   it('sends no Link and no total on the last page of an uncounted list', async () => {

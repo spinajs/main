@@ -2,7 +2,7 @@
 
 `TabularRenderer` writes rows as one table to a stream, for one media type. Subclass it when the output is a table, has no template and can be too large for one string.
 
-A [`TemplateRenderer`](06-custom-renderers.md) returns a string or writes a file. This package ships no `TabularRenderer`; [`@spinajs/templates-csv`](../templates-csv/04-tabular-export.md) has one for `text/csv`.
+A [`TemplateRenderer`](06-custom-renderers.md) returns a string or writes a file. This package ships no `TabularRenderer`.
 
 ## How it works
 

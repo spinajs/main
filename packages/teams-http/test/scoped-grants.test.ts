@@ -17,8 +17,8 @@ describe('teams routes: grants held in one scope', function () {
   const listed = async (user: string, ceiling?: string) => {
     const res = await send('GET', '/teams?size=200', { as: user, ceiling });
     expect(res.status).to.eq(200);
-    const page = res.body as { items: { id: string }[] };
-    return page.items.map((t) => t.id).filter((id) => ours().has(id));
+    const teams = res.body as { id: string }[];
+    return teams.map((t) => t.id).filter((id) => ours().has(id));
   };
 
   before(async () => {

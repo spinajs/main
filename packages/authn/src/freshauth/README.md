@@ -10,6 +10,10 @@ session handle. The HTTP layer wraps it in a route policy.
 - `FreshAuthCheck.check(session, ctx, reauth?)`: resolves to `true` when the
   session is fresh, or when `reauth` re-authenticates its identity; `false`
   otherwise. It never throws for a bad session or bad credentials.
+- `FreshAuthCheck.lacksRecentMfa(identity, facts, now, maxAgeSeconds?)`: whether
+  an identity enrolled in an MFA step answered none within the window, whatever
+  `requireMfa` says. Ask it before you give such an identity another factor or
+  new recovery codes. `needsMfa` is the same test under `requireMfa`.
 - `FreshAuthCheck.maxAgeSeconds`: the configured window.
 - `isFresh(facts, now, maxAgeSeconds)` (`contracts/fresh.ts`): the pure age
   test, also usable on a `Principal`'s `authn` facts. It is true when
@@ -17,6 +21,9 @@ session handle. The HTTP layer wraps it in a route policy.
   included. A time after `now`, an invalid time and any impersonation are
   not fresh. A `maxAgeSeconds` that is not a positive finite number throws
   `InvalidArgument`.
+- `isMfaFresh(facts, now, maxAgeSeconds)`: the same test on `mfaAt`, the time
+  an MFA step was last verified. False without one: `authenticatedAt` never
+  stands in for it. The `FreshMfa` policy in `@spinajs/authn-http` uses it.
 - The `FreshAuth` policy in `@spinajs/authn-http`
   (`policies/v3/fresh-auth.ts`), for routes:
   `@Policy(FreshAuth)` or `@Policy(FreshAuth, 600)` for a stricter window.
@@ -41,6 +48,7 @@ policy has that name.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `authn.freshAuth.maxAgeSeconds` | `300` | A session authenticated this many seconds ago or less counts as fresh. Minimum 1. |
+| `authn.freshAuth.requireMfa` | `false` | An identity enrolled in an MFA step also needs one verified within `maxAgeSeconds`; `reauth` does not replace it. `needsMfa()` says when that is what is missing. Needs an entry in `authn.mfa.steps`. |
 
 ## Flow
 
@@ -49,7 +57,8 @@ policy has that name.
 1. A handle without an id, a session that is gone, one that is not `active`
    (a pending pre-MFA session is not) or one with an `impersonator` returns
    `false`. An impersonator must not act on the target's credentials, and
-   `reauth` is not tried.
+   `reauth` is not tried. Neither is it under `requireMfa` for an enrolled
+   identity without a recent second factor: also `false`.
 2. A session whose `authenticatedAt` is within `maxAgeSeconds` of `ctx.now`
    returns `true`, and `reauth` is not looked at.
 3. Otherwise, with `reauth` given, `AuthnService.reauthenticate(session,
@@ -70,11 +79,12 @@ passes without a password until `maxAgeSeconds` has passed again.
 
 ```ts
 import { FreshAuthCheck } from '@spinajs/authn';
-import type { AuthnContext, SessionHandle } from '@spinajs/authn';
+import type { AuthnContext, Session } from '@spinajs/authn';
 
-async function guarded(check: FreshAuthCheck, session: SessionHandle, ctx: AuthnContext, password?: string): Promise<'done' | 'fresh_auth_required'> {
+async function guarded(check: FreshAuthCheck, session: Session, ctx: AuthnContext, password?: string): Promise<'done' | 'fresh_auth_required' | 'fresh_mfa_required'> {
+  if (await check.needsMfa(session.identity, session.facts, ctx.now)) return 'fresh_mfa_required';
   const fresh = await check.check(
-    session,
+    session.handle,
     { ...ctx, purpose: 'reauth' },
     password === undefined ? undefined : { kind: 'password', login: 'alice@example.test', password },
   );
@@ -93,10 +103,11 @@ never reaches a model copy or a request log. Answers:
   throttled (the usual authentication-failure body, no retry information);
 - 403 `session_required` for a per-request principal such as a token or key;
 - 403 `impersonating` during an impersonation;
+- 403 `fresh_mfa_required` under `requireMfa` for an enrolled caller without a
+  recent second factor;
 - 403 `fresh_auth_required` for a stale session with no password.
 
-When a route sets a `maxAgeSeconds` stricter than the configured one, the
-policy verifies the password through `reauthenticate` itself: `check` would
-pass a session that is fresh under the longer window. Routes that take the
+The policy verifies the password through `reauthenticate`, not through `check`:
+`check` applies the configured window, not the one of the route. Routes that take the
 password in their own body (role switch, impersonation) call
 `assertFreshAuth(container, req, maxAgeSeconds, password)` directly.
