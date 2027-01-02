@@ -3,11 +3,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { DEFAULT_THROTTLE_PARAMS } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnEventType, AuthnFacts, BackoffParams, Credentials, IdentityRef, ThrottleFlowParams, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
 import type { ConfigOverrides } from '../harness/config.js';
-import type { HttpPort, HttpRequest, HttpResponse, HttpRoutes } from '../harness/http.js';
+import type { HttpPort, HttpRequest, HttpResponse } from '../harness/http.js';
 import type { EventsPort, Harness, StatusFlags } from '../harness/ports.js';
 import { CookieJar, parseSetCookie } from '../helpers/cookies.js';
 import type { SetCookie } from '../helpers/cookies.js';
-import type { CaseKit } from './types.js';
+import type { CaseKit, HarnessWith } from './types.js';
 
 export interface KitUser {
   readonly login: string;
@@ -40,10 +40,10 @@ export const pwKeys = (login: string, ip: string): ThrottleKey[] => [
 ];
 
 /** `h.service.authenticate(c, k.ctx(over))`. */
-export const auth = (h: Harness, k: CaseKit, c: Credentials, over?: Parameters<CaseKit['ctx']>[0]): Promise<AuthenticationResult> => h.service!.authenticate(c, k.ctx(over));
+export const auth = (h: HarnessWith<'service'>, k: CaseKit, c: Credentials, over?: Parameters<CaseKit['ctx']>[0]): Promise<AuthenticationResult> => h.service.authenticate(c, k.ctx(over));
 
 /** Seeds the user with its password (and status flags); returns the IdentityRef. */
-export const seedUser = (h: Harness, u: KitUser, status?: StatusFlags): Promise<IdentityRef> => h.seed!.user({ login: u.login, password: u.password, ...(status ? { status } : {}) });
+export const seedUser = (h: HarnessWith<'seed'>, u: KitUser, status?: StatusFlags): Promise<IdentityRef> => h.seed.user({ login: u.login, password: u.password, ...(status ? { status } : {}) });
 
 export const factsAal1 = (k: CaseKit): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: k.clock.now() });
 
@@ -130,8 +130,8 @@ export function throttleParams(config: ConfigOverrides = {}): ThrottleParams {
 
 type WithHttp = Pick<Required<Harness>, 'http'>;
 
-/** The route builders; a case lists the ones it uses in `needs`. */
-export const routes = (h: WithHttp): HttpRoutes => h.http.routes as HttpRoutes;
+/** The route builders that the case lists in `needs`. */
+export const routes = <R>(h: { readonly http: { readonly routes: R } }): R => h.http.routes;
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 

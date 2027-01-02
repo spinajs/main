@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import type { IdentityRef, JwsClaims, JwsKey, JwsVerifyOptions, KeyAlgorithm, KeyChallenge, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistry } from '@spinajs/authn/contracts';
-import type { Harness, KitKeyPair } from '../harness/ports.js';
+import type { KitKeyPair } from '../harness/ports.js';
 import { generateKeyPair, retryAfterSeconds, signCompactJws, thumbprint } from '../helpers/index.js';
 import { backoffDelayMs } from '@spinajs/util';
 import { decodeB64url, encodeB64url } from '@spinajs/util/crypto';
-import { SECOND } from './setup.js';
-import { ALICE, auth, expectFail, expectSuccess, probe, send, seedUser, sessionCookieOf } from './steps.js';
+import { MINUTE, SECOND, after, is2xx } from './setup.js';
+import { ALICE, auth, expectFail, expectSuccess, probe, routes, send, seedUser, sessionCookieOf } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
-import type { AuthnRule, CaseKit } from './types.js';
+import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 const SERVICE_OWNER: KeyOwner = { type: 'service', id: 'kit-svc' };
 const ADMIN = { type: 'user', id: 'kit-admin' } as const;
@@ -27,10 +27,8 @@ const registered = (r: KeyRegisterResult): KeyRecord => {
 /** reg(kp, owner = service): the admin path, no proof. */
 const reg = (keys: KeyRegistry, k: CaseKit, kp: KitKeyPair, over: { owner?: KeyOwner & { type: 'service' | 'agent' }; kid?: string } = {}): Promise<KeyRegisterResult> => keys.register({ owner: over.owner ?? (SERVICE_OWNER as KeyOwner & { type: 'service' }), actor: ADMIN, jwk: kp.publicJwk, ...(over.kid ? { kid: over.kid } : {}) }, k.ctx());
 
-type WithKeyProofs = Harness & Required<Pick<Harness, 'keys' | 'keyProofs'>>;
-
 /** The user path: a register challenge, the key's signature over it, then the registration. */
-async function registerUserKey(h: WithKeyProofs, k: CaseKit, kp: KitKeyPair, owner: UserOwner, over: { expiresAt?: Date; signature?: string; signWith?: KitKeyPair; purpose?: 'register' | 'login'; challenge?: KeyChallenge } = {}): Promise<KeyRegisterResult> {
+async function registerUserKey(h: HarnessWith<'keys' | 'keyProofs'>, k: CaseKit, kp: KitKeyPair, owner: UserOwner, over: { expiresAt?: Date; signature?: string; signWith?: KitKeyPair; purpose?: 'register' | 'login'; challenge?: KeyChallenge } = {}): Promise<KeyRegisterResult> {
   let challenge = over.challenge;
   if (!challenge) {
     const ch = await h.keys.challenge({ purpose: 'register', owner }, k.ctx());
@@ -175,17 +173,15 @@ const JWS_ROWS: readonly JwsRow[] = [
   { label: 'iat at the skew edge', code: 'ok', token: (f) => baseToken(f, baseClaims(f, { iat: f.tS + 30, exp: f.tS + 90 })) },
 ];
 
-type AssertionHarness = Harness & Required<Pick<Harness, 'service' | 'keys' | 'keyProofs' | 'assertion' | 'seed'>>;
-
 const ASSERTION_TYP = 'spinajs-client+jwt';
 
-function assertionFor(h: AssertionHarness, k: CaseKit, kp: KitKeyPair, kid: string, owner: UserOwner, lifetime: number): string {
+function assertionFor(h: HarnessWith<'assertion'>, k: CaseKit, kp: KitKeyPair, kid: string, owner: UserOwner, lifetime: number): string {
   const nowS = nowSeconds(k);
   return signCompactJws({ alg: kp.alg, kid, typ: ASSERTION_TYP }, { iss: h.assertion.issuerOf(owner), aud: h.assertion.audience, iat: nowS, exp: nowS + lifetime, jti: randomUUID() }, kp);
 }
 
 /** A seeded user with a key (Ed25519 by default) registered through the proof path. */
-async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date } = {}) {
+async function userKey(h: HarnessWith<'keys' | 'keyProofs' | 'seed'>, k: CaseKit, over: { expiresAt?: Date } = {}) {
   const a = await seedUser(h, ALICE);
   const owner = userOwner(a);
   const kp = generateKeyPair('EdDSA');
@@ -377,7 +373,7 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
     facet: 'A17/core',
     needs: [...ASSERTION_NEEDS, 'fakeDate'],
     async run(h, k) {
-      const { owner, kp, kid } = await userKey(h, k, { expiresAt: new Date(k.clock.now().getTime() + 60 * SECOND) });
+      const { owner, kp, kid } = await userKey(h, k, { expiresAt: after(k, MINUTE) });
       k.clock.tick(59 * SECOND);
       expectSuccess(await auth(h, k, { kind: 'jws-assertion', jws: assertionFor(h, k, kp, kid, owner, 120) }, { purpose: 'request' }), 'the key before its expiry');
       k.clock.tick(2 * SECOND);
@@ -432,13 +428,13 @@ export const A17: AuthnRule = defineRule('A17', 'keys are Ed25519 or P-256 and J
       const kp = generateKeyPair('EdDSA');
       const { kid } = registered(await registerUserKey(h, k, kp, userOwner(a)));
       const jar = k.jar();
-      const challenge = await send(h, h.http.routes.keyChallenge!({ purpose: 'login', kid }), jar);
-      assert.ok(challenge.status >= 200 && challenge.status < 300, `challenge status ${challenge.status}`);
+      const challenge = await send(h, routes(h).keyChallenge({ purpose: 'login', kid }), jar);
+      assert.ok(is2xx(challenge.status), `challenge status ${challenge.status}`);
       const ch = findChallenge(challenge.body);
       assert.ok(ch, `a challenge in ${JSON.stringify(challenge.body)}`);
       const signature = await h.keyProofs.sign({ id: ch.id, nonce: ch.nonce, expiresAt: challengeExpiry(ch.expiresAt) }, 'login', kp);
-      const login = await send(h, h.http.routes.keyLogin!({ keyId: kid, challengeId: ch.id, signature }), jar);
-      assert.ok(login.status >= 200 && login.status < 300, `login status ${login.status}`);
+      const login = await send(h, routes(h).keyLogin({ keyId: kid, challengeId: ch.id, signature }), jar);
+      assert.ok(is2xx(login.status), `login status ${login.status}`);
       assert.ok(sessionCookieOf(h, login), 'the login sets the session cookie');
       const res = await send(h, probe(h, 'GET'), jar);
       assert.strictEqual((res.body as { principal?: { id?: string } | null }).principal?.id, a.id);

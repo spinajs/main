@@ -45,7 +45,7 @@ export async function pendingLogin(h: HarnessWith<'service' | 'seed' | 'mfa'>, k
 }
 
 /** Logs a seeded user in over HTTP; the jar then holds the returned session cookie. */
-export async function httpLogin(h: HarnessWith<'http'>, jar: CookieJar, u: KitUser = ALICE): Promise<string> {
+export async function httpLogin(h: HarnessWith<'http' | 'http.routes.login'>, jar: CookieJar, u: KitUser = ALICE): Promise<string> {
   const res = await send(h, routes(h).login(u.login, u.password), jar);
   assert.strictEqual(res.status, 200, `the login answered ${res.status}`);
   return jar.get(h.http.sessionCookie) ?? assert.fail('the login sets the session cookie');

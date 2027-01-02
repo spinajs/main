@@ -6,7 +6,7 @@ import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 /** ALICE enrolled and logged in over HTTP: a jar holding the pending session cookie. */
-async function pendingJar(h: HarnessWith<'http' | 'seed' | 'mfa'>, k: CaseKit) {
+async function pendingJar(h: HarnessWith<'http' | 'http.routes.login' | 'seed' | 'mfa'>, k: CaseKit) {
   const a = await seedUser(h, ALICE);
   await h.mfa.enrol(a);
   const jar = k.jar();
@@ -16,7 +16,7 @@ async function pendingJar(h: HarnessWith<'http' | 'seed' | 'mfa'>, k: CaseKit) {
 
 interface RouteRow {
   readonly label: 'sessionsList' | 'tokenList' | 'activeRoleSet';
-  readonly req: (R: HttpRoutes) => HttpRequest;
+  readonly req: (R: Pick<HttpRoutes, RouteRow['label']>) => HttpRequest;
 }
 
 const ROUTE_ROWS: readonly RouteRow[] = [

@@ -4,7 +4,7 @@ import { withTimeout } from '@spinajs/util';
 import { FakeClock } from '../fakes/clock.js';
 import type { Harness, Need } from '../harness/ports.js';
 import { CookieJar } from '../helpers/cookies.js';
-import type { AuthnCase, AuthnRule, BddApi, Facet, HarnessFactory, RuleId, RunOptions, TestThis } from './types.js';
+import type { AuthnCase, AuthnRule, BddApi, Facet, HarnessFactory, HarnessWith, RuleId, RunOptions, TestThis } from './types.js';
 
 export const DEFAULT_CASE_TIMEOUT_MS = 10_000;
 /** How long the `dispose` of a case may take. */
@@ -181,7 +181,7 @@ export async function executeCase(p: PlannedCase, factory: HarnessFactory, opts:
     if (absent.length > 0) {
       throw missing(absent);
     }
-    await kase.run(h as never, { clock, ctx: (over) => clock.ctx(over), config, jar: () => new CookieJar() });
+    await kase.run(h as HarnessWith<Need>, { clock, ctx: (over) => clock.ctx(over), config, jar: () => new CookieJar() });
   });
 }
 
