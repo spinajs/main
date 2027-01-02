@@ -94,7 +94,7 @@ A role switch narrows a session to one role. `@spinajs/authn-http` stores it und
 | No [`authn.role.switch`](14-action-hooks.md) hook refuses | `action_refused`, with the hook's code in `hook`; audited as `role.switch` |
 | The session does not end during the switch | `session_ended` |
 
-An error of a `RoleSource`, a `PrincipalFactory` or a store is thrown, an `InvalidOperation` too.
+An error of a `RoleSource` or a `PrincipalFactory` is thrown, an `InvalidOperation` too.
 
 ## Configuration
 
