@@ -29,7 +29,6 @@ import { AuthnMfaEnrolmentController } from '../../src/v3/controllers/AuthnMfaEn
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordController.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
-import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 
@@ -71,7 +70,6 @@ describe('which route groups mount', function () {
     [AuthnPasswordController, [PasswordService]],
     [AuthnRegistrationController, [IdentityRegistrar]],
     [AuthnTokensController, [TokenService]],
-    [AuthnTokenRevocationController, [TokenService]],
     [AuthnJwksController, [JwsSigner]],
   ];
 

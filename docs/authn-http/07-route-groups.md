@@ -1,6 +1,6 @@
 # Route groups
 
-The package mounts its routes from seventeen controllers in `lib/v3/controllers`, which the shipped config adds to the controller scan. Most groups switch on by themselves when the service behind them is registered: install the strategy package (or `@spinajs/users`) and the routes appear; leave it out and they do not exist.
+The package mounts its routes from sixteen controllers in `lib/v3/controllers`, which the shipped config adds to the controller scan. Most groups switch on by themselves when the service behind them is registered: install the strategy package (or `@spinajs/users`) and the routes appear; leave it out and they do not exist.
 
 ## How it works
 
@@ -72,7 +72,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `DELETE` | `/user/tokens/:uuid` | `AuthnTokensController` | same | session principal |
 | `POST` | `/user/tokens/:uuid/rotate` | `AuthnTokensController` | same | session principal, fresh |
 | `PATCH` | `/user/tokens/:uuid` | `AuthnTokensController` | same | session principal |
-| `POST` | `/auth/tokens/revoke` | `AuthnTokenRevocationController` | none | none (the secret in the body) |
+| `POST` | `/auth/tokens/revoke` | `AuthnTokensController` | none | none (the secret in the body) |
 | `GET` | `/user/keys` | `AuthnKeysController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | user session principal |
 | `POST` | `/user/keys` | `AuthnKeysController` | same | user session principal, fresh |
 | `DELETE` | `/user/keys/:kid` | `AuthnKeysController` | same | user session principal |
@@ -107,7 +107,7 @@ Answers about an account, its session or its credentials carry `Cache-Control: n
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Route controllers | mounted by the controller scan from the shipped `system.dirs.controllers` entry | the seventeen `Authn*Controller` classes | | Not exported. Switch a group through its service and add fields to the answers with `AuthnResponseExtension`. <!-- TODO(docs-hook): verify whether an app can replace or drop a single shipped controller (config arrays concatenate across files) --> |
+| Route controllers | mounted by the controller scan from the shipped `system.dirs.controllers` entry | the sixteen `Authn*Controller` classes | | Not exported. Switch a group through its service and add fields to the answers with `AuthnResponseExtension`. <!-- TODO(docs-hook): verify whether an app can replace or drop a single shipped controller (config arrays concatenate across files) --> |
 | `AuthnResponseExtension` | `Array.ofType` | none in this package | `AccessResponseExtension` of `@spinajs/users` | See [Answers and response extensions](17-answers-and-response-extensions.md). |
 
 ## Important behaviour

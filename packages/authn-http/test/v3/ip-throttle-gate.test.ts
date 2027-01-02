@@ -15,7 +15,7 @@ import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginControl
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
 import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordController.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
-import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
+import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 
 type ControllerClass = abstract new (...args: never[]) => object;
@@ -32,7 +32,7 @@ const GATED: [ControllerClass, string, string, 'gate' | 'count'][] = [
   [AuthnPasswordController, 'reset', 'reset', 'gate'],
   [AuthnVerificationController, 'verify', 'reset', 'gate'],
   [AuthnRegistrationController, 'register', 'register', 'gate'],
-  [AuthnTokenRevocationController, 'revoke', 'reset', 'count'],
+  [AuthnTokensController, 'revokeByPlaintext', 'reset', 'count'],
 ];
 
 const routeOf = (controller: ControllerClass, method: string) => (Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, controller.prototype) as IControllerDescriptor).Routes.get(method)!;

@@ -57,14 +57,16 @@ export const challengeAnswer = (c: KeyChallenge): Ok<AuthnKeyChallenge> => new O
 /** 429 for a throttled login challenge. Its key is the client ip alone, so a known and an unknown kid throttle alike. */
 export const challengeThrottled = throttled('too many key challenges, try again later');
 
+/** Member by member: whatever else a key object carries, a private member too, never reaches the wire. */
+export const publicJwkOf = (jwk: PublicJwk): AuthnKeyEntry['jwk'] => ({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, ...(jwk.kty === 'EC' ? { y: jwk.y } : {}) });
+
 /** The wire shape of one key: public material only, revoked and expired keys marked, absent values null. */
 export function keyEntry(r: KeyRecord, now: Date): AuthnKeyEntry {
-  const jwk = r.jwk.kty === 'OKP' ? { kty: r.jwk.kty, crv: r.jwk.crv, x: r.jwk.x } : { kty: r.jwk.kty, crv: r.jwk.crv, x: r.jwk.x, y: r.jwk.y };
   return {
     kid: r.kid,
     name: r.name ?? null,
     alg: r.alg,
-    jwk,
+    jwk: publicJwkOf(r.jwk),
     thumbprint: r.thumbprint,
     scope: r.scope ? (JSON.parse(JSON.stringify(r.scope)) as unknown) : null,
     createdAt: instant(r.createdAt),
