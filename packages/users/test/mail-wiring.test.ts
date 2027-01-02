@@ -131,6 +131,12 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
     expect((err as Error).message).to.contain(ROUTE);
   });
 
+  it('in production, an app that configures no queue at all fails the boot', async () => {
+    const err = await bootError(delivery('queue'), 'production');
+    expect(err).to.be.instanceOf(InvalidOption);
+    expect((err as Error).message).to.contain('"black-hole"');
+  });
+
   it("delivery 'inline' needs no queue connection in production", async () => {
     expect(await bootError(routedTo('BlackHoleQueueClient', 'inline'), 'production')).to.equal(null);
   });

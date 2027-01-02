@@ -89,9 +89,8 @@ describe('authn.local through the schema', function () {
       });
     }
 
-    it('ships AuthnMailJob on its own queue connection and lists the job directory', () => {
-      expect(authnLocal.queue.routing.AuthnMailJob).to.deep.eq({ connection: 'authn-mail' });
-      expect(authnLocal.queue.connections.map((c) => c.name)).to.include('authn-mail');
+    it('ships no queue route or connection and lists the job directory', () => {
+      expect(authnLocal).to.not.have.property('queue');
       expect(authnLocal.system.dirs.jobs.every((d) => /queue$/.test(d))).to.eq(true);
     });
 

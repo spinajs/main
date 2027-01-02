@@ -18,7 +18,7 @@ function routedConnections(config: AuthnConfigSource): (string | undefined)[] {
 
 /**
  * D12: outside development and test, queued authn mails need a connection that delivers. A missing connection or a
- * `BlackHoleQueueClient` (what authn-local ships as `authn-mail`) would lose every reset and invite mail.
+ * `BlackHoleQueueClient` (the default connection of `@spinajs/queue`) would lose every reset and invite mail.
  */
 export function checkAuthnMailRouting(config: AuthnConfigSource): void {
   if (isDevOrTestEnv(authnAppEnv(config))) {
