@@ -11,7 +11,9 @@ import type { OidcRequest } from '../../src/login.js';
 const CONTROLLERS = new URL('../../src/controllers/', import.meta.url);
 const namesOf = (type: Parameters<typeof DI.RootContainer.getRegisteredTypes>[0]) => DI.RootContainer.getRegisteredTypes(type).map((t) => (t as { name: string }).name);
 
-const app = await createTestApp({ bootstrap: false, env: 'development', config: JSON.parse(process.argv[2]) as Record<string, unknown> });
+// The session cookie service refuses to start without a secret.
+const config = { http: { cookie: { secret: 'ab'.repeat(32) } }, ...(JSON.parse(process.argv[2]) as Record<string, unknown>) };
+const app = await createTestApp({ bootstrap: false, env: 'development', config });
 for (const file of readdirSync(CONTROLLERS).filter((f) => f.endsWith('.ts'))) await import(new URL(file, CONTROLLERS).href);
 
 const { AuthnLogoutExtension } = await import('@spinajs/authn-http');
