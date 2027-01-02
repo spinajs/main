@@ -11,7 +11,7 @@ const LIMIT = 4;
 const WINDOW = 59;
 
 // The app config raises every limit; each test starts an app with its own.
-describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
+describe('shipped rate limits over HTTP', function () {
   this.timeout(60000);
 
   beforeEach(resetRecorders);

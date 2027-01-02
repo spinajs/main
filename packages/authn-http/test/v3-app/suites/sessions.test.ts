@@ -96,7 +96,7 @@ describe('sessions', function () {
     expectRefused(res, 403, 'session_required');
   });
 
-  it('N8a decision: refused while impersonating, so the impersonator neither sees the target devices nor ends its sessions; the target sees the impersonation session', async () => {
+  it('refused while impersonating, so the impersonator neither sees the target devices nor ends its sessions; the target sees the impersonation session', async () => {
     const admin = await seedUser();
     const target = await seedUser();
     const own = await loggedIn(target);

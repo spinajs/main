@@ -10,8 +10,8 @@ import { expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, config, logLines, loggedIn, probe, read, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
-import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, packagesHarness } from '../behaviour/packages-harness.js';
+import type { PackagesHarness } from '../behaviour/packages-harness.js';
 import { impersonating, newUser, tokenOf } from './users.js';
 
 type AdminRoute = 'adminPasswordReset' | 'adminMfaReset' | 'adminSessionsRevoke' | 'adminTokensRevoke';
@@ -27,13 +27,13 @@ const request = (route: AdminRoute, target: IdentityRef, payload?: unknown): Htt
 
 const pathOf = (route: AdminRoute, id: string): string => ADMIN_ROUTES[route]!({ type: 'user', id }).path;
 
-/** The routes over authn-local, authn-totp, authn-token, authn-session and N1, behind the lane's CredentialAdminRule. */
+/** The routes over authn-local, authn-totp, authn-token, authn-session and authn, behind the harness's CredentialAdminRule. */
 export function credentialAdminRoutesSuite(): void {
-  let h: LaneHarness;
+  let h: PackagesHarness;
   const clock = stoppedClock();
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A25', facet: 'A25/http', caseName: 'lane', clock, config });
+    h = await packagesHarness({ rule: 'A25', facet: 'A25/http', caseName: 'admin routes', clock, config });
     clearLog();
   };
 
@@ -140,7 +140,7 @@ export function credentialAdminRoutesSuite(): void {
       await bob.untouched();
     });
 
-    it('an unknown field answers 400 invalid_field and a malformed uuid wins over a malformed body (V2, D5)', async () => {
+    it('an unknown field answers 400 invalid_field and a malformed uuid wins over a malformed body', async () => {
       const bob = await armed();
       const a = await admin();
       for (const route of ROUTE_NAMES) expectRefused(await a.c.send(request(route, bob.ref, { reason: 'x' })), 400, 'invalid_field');
@@ -151,7 +151,7 @@ export function credentialAdminRoutesSuite(): void {
       await bob.untouched();
     });
 
-    it('SR-10 admin MFA reset returns no secret', async () => {
+    it('admin MFA reset returns no secret', async () => {
       const bob = await user();
       const own = await loggedIn(bob);
       const begun = await own.send(MFA_ROUTES.mfaEnrol!());

@@ -17,9 +17,9 @@ const RESET_ACK = { Ok: true };
 
 const clientIp = async () => read(await probe(new Client()), isNonEmptyString, 'clientIp');
 
-const register: AppOptions['register'] = (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake);
+const register: AppOptions['register'] = (c) => bind(c, PasswordService, 'FakePasswordService', () => fake);
 
-/** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
+/** The routes over a recording PasswordService (the real one runs in behaviour/packages.test.ts). */
 describe('password routes over a recording PasswordService', function () {
   this.timeout(60000);
 
@@ -83,7 +83,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(fake.calls.requestReset).to.deep.eq([]);
     });
 
-    it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
+    it('an unknown field answers 400 invalid_field and never reaches the service', async () => {
       const res = await new Client().post('/auth/password/reset-request', { login: 'me@example.test', captcha: 'x' });
       expectBadRequest(res, 'invalid_field');
       expect(fake.calls.requestReset).to.deep.eq([]);
@@ -153,7 +153,7 @@ describe('password routes over a recording PasswordService', function () {
       expect(fake.calls.redeemReset).to.deep.eq([]);
     });
 
-    it('a credential route: a secret that is a number and an unknown field fail like a wrong secret (D1, D5, D6)', async () => {
+    it('a credential route: a secret that is a number and an unknown field fail like a wrong secret', async () => {
       expectFailureBody(await new Client().post('/auth/password/reset', body({ secret: 12345678 })));
       expectFailureBody(await new Client().post('/auth/password/reset', body({ remember: true })));
       const confirm = await new Client().post('/auth/password/reset', body({ confirmPassword: 42 }));
@@ -187,7 +187,7 @@ describe('password routes over a recording PasswordService', function () {
       expect((await new Client(before).get('/auth')).status, 'the old id is gone').to.eq(401);
     });
 
-    it('a wrong old password and a throttled change answer the login failure body without Retry-After (N3)', async () => {
+    it('a wrong old password and a throttled change answer the login failure body without Retry-After', async () => {
       const c = await loggedIn(await seedUser());
       const before = c.cookie;
       fake.answer.change = async () => ({ status: 'invalid' });
@@ -273,7 +273,7 @@ describe('password routes over a recording PasswordService', function () {
   });
 });
 
-describe('password routes behind the IP throttle gate (V8)', function () {
+describe('password routes behind the IP throttle gate', function () {
   this.timeout(60000);
 
   beforeEach(() => {

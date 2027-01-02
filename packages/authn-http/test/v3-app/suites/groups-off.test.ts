@@ -142,7 +142,7 @@ describe('account route groups with their service', function () {
 describe('registration switched off', function () {
   this.timeout(60000);
 
-  before(() => startApp({ register: (c) => bind(c, IdentityRegistrar, 'V3AppIdentityRegistrar', () => null) }));
+  before(() => startApp({ register: (c) => bind(c, IdentityRegistrar, 'FakeIdentityRegistrar', () => null) }));
   after(stopApp);
 
   it('/auth/register answers the 404 of a path no route serves, but for the route in `instance`, and another method 405, also to a session', async () => {

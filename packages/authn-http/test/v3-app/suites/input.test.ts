@@ -17,7 +17,7 @@ function expectCsrfRefusal(res: HttpResponse, label: string): void {
   expect(res.body, label).to.deep.eq(CSRF_REFUSED_BODY);
 }
 
-/** The account routes' answers to bodies their DTOs refuse (V2): the contract of each route, never the generic 400. */
+/** The account routes' answers to bodies their DTOs refuse: the contract of each route, never the generic 400. */
 describe('account routes: input the DTOs refuse', function () {
   this.timeout(60000);
 
@@ -61,7 +61,7 @@ describe('account routes: input the DTOs refuse', function () {
     });
   });
 
-  describe('the CSRF guard runs before the IP gate and validation (V6)', () => {
+  describe('the CSRF guard runs before the IP gate and validation', () => {
     it('refuses a cross-origin login whatever the body: never the uniform failure, nothing counted or verified', async () => {
       const u = await seedUser();
       for (const body of [{ login: u.login }, { login: u.login, password: u.password }, { login: 123, password: 'p', extra: 1 }]) {
@@ -186,7 +186,7 @@ describe('account routes: input the DTOs refuse', function () {
   });
 });
 
-describe('account routes behind the IP throttle gate (V8)', function () {
+describe('account routes behind the IP throttle gate', function () {
   this.timeout(60000);
 
   beforeEach(() => {

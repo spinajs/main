@@ -9,8 +9,8 @@ import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } fro
 import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, sessionSetCookie, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
-import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, PACKAGE_STRATEGIES, packagesHarness } from '../behaviour/packages-harness.js';
+import type { PackagesHarness } from '../behaviour/packages-harness.js';
 import { endOfTomorrow } from './tokens.js';
 import { impersonating, newUser, tokenOf } from './users.js';
 
@@ -30,14 +30,14 @@ const asChallenge = (w: WireChallenge): KeyChallenge => ({ id: w.id, nonce: w.no
 /** A proof that is well formed but names no challenge. */
 const FAKE_PROOF = { challengeId: 'x', signature: 'y' };
 
-/** The routes over authn-keys' DefaultKeyRegistry and KeyChallengeStrategy, authn-session and N1 (the behaviour harness's app). */
+/** The routes over authn-keys' DefaultKeyRegistry and KeyChallengeStrategy, authn-session and authn (the behaviour harness's app). */
 export function keyRoutesSuite(): void {
-  let h: LaneHarness;
+  let h: PackagesHarness;
   const clock = stoppedClock();
 
   const open = async (over: Record<string, unknown> = {}) => {
     await h?.dispose?.();
-    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock, config: {} }, over);
+    h = await packagesHarness({ rule: 'A17', facet: 'A17/http', caseName: 'key routes', clock, config: {} }, over);
     clearLog();
   };
 
@@ -236,8 +236,8 @@ export function keyRoutesSuite(): void {
     });
   });
 
-  describe('input the DTOs refuse (V2)', () => {
-    it('an unknown field answers 400 invalid_field on registration and challenges, a scope still invalid_scope (D5)', async () => {
+  describe('input the DTOs refuse', () => {
+    it('an unknown field answers 400 invalid_field on registration and challenges, a scope still invalid_scope', async () => {
       const u = await user();
       const c = await loggedIn(u);
       const jwk = generateKeyPair('EdDSA').publicJwk;
@@ -497,7 +497,7 @@ export function keyRoutesSuite(): void {
       expect(unknown.headers['retry-after']).to.eq(known.headers['retry-after']);
     });
 
-    it('an MFA-enrolled user logs in with a key without the MFA step (N1 D13: a key challenge proves possession)', async () => {
+    it('an MFA-enrolled user logs in with a key without the MFA step (a key challenge proves possession)', async () => {
       const u = await user();
       await h.mfa!.enrol(u.ref);
       const { kp, kid } = await mintKey(u.ref);
@@ -530,7 +530,7 @@ export function keyRoutesSuite(): void {
     const all = async (c: Client, kid: string) => [await list(c), await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF }), await revoke(c, kid), await challenge(c, { purpose: 'register' }), await challenge(c, { purpose: 'login', kid }), await keyLogin(c, { keyId: kid, ...FAKE_PROOF })];
 
     // An app that lists a key strategy without the audience it checks does not start.
-    const strategiesWithout = (...names: string[]) => N8B_STRATEGIES.filter((s) => !names.includes(s.name));
+    const strategiesWithout = (...names: string[]) => PACKAGE_STRATEGIES.filter((s) => !names.includes(s.name));
 
     it('the key routes are off: every route answers as no route, to a session and to anyone', async () => {
       await open({ 'authn.keys.assertion.audience': null, 'authn.strategies': strategiesWithout('keys-challenge', 'keys-jws') });

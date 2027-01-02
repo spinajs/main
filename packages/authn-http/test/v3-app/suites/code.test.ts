@@ -14,7 +14,7 @@ const ACK = { Ok: true };
 describe('email code routes over a recording PasswordService', function () {
   this.timeout(60000);
 
-  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'FakePasswordService', () => fake) }));
   after(stopApp);
 
   beforeEach(() => {
@@ -66,7 +66,7 @@ describe('email code routes over a recording PasswordService', function () {
       expect(fake.calls.requestCode).to.deep.eq([]);
     });
 
-    it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
+    it('an unknown field answers 400 invalid_field and never reaches the service', async () => {
       const res = await new Client().post('/auth/code/request', { login: 'someone@example.test', remember: true });
       expectBadRequest(res, 'invalid_field');
       expect(fake.calls.requestCode).to.deep.eq([]);

@@ -16,7 +16,7 @@ import { Client, bind, clearLog, config, cookieName, events, fakeTokenOf, guard,
 
 const activeRole = async (c: Client) => (await c.get('/auth/active-role')).body;
 
-/** A before hook on authn.session.start that sets the ceiling `answer` gives (none by default, the 3.0.1 behaviour) and records the calls. */
+/** A before hook on authn.session.start that sets the ceiling `answer` gives (none by default) and records the calls. */
 class SessionStartHook extends ActionHook<'authn.session.start'> {
   public answer: ((kind: 'login' | 'mfa', principal: Principal) => Ceiling | undefined) | undefined;
   public readonly calls: { kind: 'login' | 'mfa'; session: SessionHandle; principal: Principal }[] = [];
@@ -67,7 +67,7 @@ describe('login, logout, whoami', function () {
       expect(login[0].ctx).to.include({ ip, purpose: 'login' });
     });
 
-    it('SR-16 the session cookie without any app env: __Host-ssid, Secure, HttpOnly, SameSite=Strict, Path=/, no Domain, no lifetime (D7)', async () => {
+    it('the session cookie without any app env: __Host-ssid, Secure, HttpOnly, SameSite=Strict, Path=/, no Domain, no lifetime', async () => {
       expect(config().get('process.env.APP_ENV'), 'the configuration fell back on its own').to.eq('development');
       const u = await seedUser();
       const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
@@ -148,7 +148,7 @@ describe('login, logout, whoami', function () {
       });
     });
 
-    it('SR-19 the login never logs the submitted login string', async () => {
+    it('the login never logs the submitted login string', async () => {
       const u = await seedUser();
       const unknown = `sr19-${randomUUID()}@example.test`;
       clearLog();
@@ -245,7 +245,7 @@ describe('login, logout, whoami', function () {
       expect(res.body).to.have.deep.property('Access', { kind: 'whoami', id: u.ref.id, roles: null });
     });
 
-    it('SR-07 pending login and whoami show only MfaRequired and MfaEnrol, empty for an enrolled user', async () => {
+    it('pending login and whoami show only MfaRequired and MfaEnrol, empty for an enrolled user', async () => {
       const u = await seedUser();
       step.enrol(u.ref);
       const c = new Client();
@@ -367,7 +367,7 @@ describe('authn.session.start: the initial active role', function () {
   beforeEach(() => {
     resetRecorders();
     hook = new SessionStartHook();
-    return startApp({ register: (c) => bind(c, ActionHook, 'V3AppSessionStartHook', () => hook) });
+    return startApp({ register: (c) => bind(c, ActionHook, 'FakeSessionStartHook', () => hook) });
   });
   afterEach(stopApp);
 
@@ -382,7 +382,7 @@ describe('authn.session.start: the initial active role', function () {
   const first = (role: string) => () => ({ roles: [role] });
   const sessionsOf = async (u: { ref: { type: string; id: string } }) => (await DI.resolve(SessionIssuer)).list(u.ref);
 
-  it('no hook answers a ceiling: the login answer and the session keep every held role, as in 3.0.1', async () => {
+  it('no hook answers a ceiling: the login answer and the session keep every held role', async () => {
     const u = await holdingBAndA();
     const c = new Client();
     const res = await c.post('/auth/login', { login: u.login, password: u.password });

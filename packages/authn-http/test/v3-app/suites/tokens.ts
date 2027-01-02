@@ -10,8 +10,8 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
-import { n8bHarness } from '../behaviour/n8b-harness.js';
-import type { LaneHarness } from '../behaviour/n8b-harness.js';
+import { packagesHarness } from '../behaviour/packages-harness.js';
+import type { PackagesHarness } from '../behaviour/packages-harness.js';
 import { impersonating, newUser, tokenOf } from './users.js';
 
 /** The keys of one token in a list or create answer. */
@@ -35,13 +35,13 @@ const entryOf = (res: HttpResponse) => read(res.body, isEntry, 'Token');
 /** What a create or a rotation answers. */
 const issued = (res: HttpResponse) => ({ Token: entryOf(res), Plaintext: read(res.body, isNonEmptyString, 'Plaintext') });
 
-/** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and N1 (the behaviour harness's app). */
+/** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and authn (the behaviour harness's app). */
 export function tokenRoutesSuite(): void {
-  let h: LaneHarness;
+  let h: PackagesHarness;
   const clock = stoppedClock();
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'lane', clock, config });
+    h = await packagesHarness({ rule: 'A14', facet: 'A14/http', caseName: 'token routes', clock, config });
     clearLog();
   };
 
@@ -88,7 +88,7 @@ export function tokenRoutesSuite(): void {
       expect(tokenEvents('token.create').map((e) => e.identity?.id)).to.deep.eq([u.ref.id]);
     });
 
-    it('the plaintext is in the create answer only: not in the list, another answer, a log line or an audit event (A14, SR-08)', async () => {
+    it('the plaintext is in the create answer only: not in the list, another answer, a log line or an audit event', async () => {
       const u = await user();
       const c = await loggedIn(u);
       const created = await create(c, valid());
@@ -140,7 +140,7 @@ export function tokenRoutesSuite(): void {
       expect(JSON.stringify(entries)).to.not.include(foreign.record.id).and.to.not.include(revoked.record.id);
     });
 
-    it('SR-08 token without expiry refused', async () => {
+    it('token without expiry refused', async () => {
       const u = await user();
       const c = await loggedIn(u);
       const withoutExpiry = { name: 'lane token' };
@@ -191,7 +191,7 @@ export function tokenRoutesSuite(): void {
       expect(tokenEvents('token.create')).to.deep.eq([]);
     });
 
-    it('an unknown field answers 400 invalid_field and a reauthPassword that is no string the login failure body (D5, D6)', async () => {
+    it('an unknown field answers 400 invalid_field and a reauthPassword that is no string the login failure body', async () => {
       const u = await user();
       const c = await loggedIn(u);
       expectBadRequest(await create(c, valid({ owner: 'someone-else' })), 'invalid_field');
@@ -287,7 +287,7 @@ export function tokenRoutesSuite(): void {
   describe('fresh authentication (A13)', () => {
     beforeEach(() => open());
 
-    it('SR-08 minting a token needs fresh auth', async () => {
+    it('minting a token needs fresh auth', async () => {
       const u = await user();
       const c = await loggedIn(u);
       clock.tick(301_000);
@@ -331,7 +331,7 @@ export function tokenRoutesSuite(): void {
       expect(await stored(u.ref)).to.eq(0);
     });
 
-    it('SR-20 a throttled re-authentication on POST /user/tokens answers the login failure body without Retry-After, also to the right password', async () => {
+    it('a throttled re-authentication on POST /user/tokens answers the login failure body without Retry-After, also to the right password', async () => {
       const u = await user();
       const c = await loggedIn(u);
       const blocks = () => h.events!.all().filter((e) => e.type === 'throttle.block').length;

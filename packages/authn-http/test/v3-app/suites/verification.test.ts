@@ -21,7 +21,7 @@ function expectInvalidSecret(res: HttpResponse): void {
 describe('address verification routes over a recording PasswordService', function () {
   this.timeout(60000);
 
-  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
+  before(() => startApp({ register: (c) => bind(c, PasswordService, 'FakePasswordService', () => fake) }));
   after(stopApp);
 
   beforeEach(() => fake.reset());
@@ -87,7 +87,7 @@ describe('address verification routes over a recording PasswordService', functio
       expect(fake.calls.redeemVerification).to.have.length(1);
     });
 
-    it('an unknown field answers 400 invalid_field (D5) and never reaches the service', async () => {
+    it('an unknown field answers 400 invalid_field and never reaches the service', async () => {
       const res = await new Client().post('/auth/verify', { secret: 'kit-verify-secret', token: 'x' });
       expectRefused(res, 400, 'invalid_field');
       expect(fake.calls.redeemVerification).to.deep.eq([]);
