@@ -38,7 +38,6 @@ export class MatchFilter extends LogFilter {
       if (options?.pattern === undefined) {
         throw new Error("MatchFilter requires a `pattern` option");
       }
-      // eslint-disable-next-line security/detect-non-literal-regexp
       this.regex = new RegExp(options.pattern, options.flags);
     } catch (err) {
       this.regex = null;

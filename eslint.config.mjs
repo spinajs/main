@@ -92,6 +92,11 @@ export default defineConfig(
       '@typescript-eslint/await-thenable': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_', destructuredArrayIgnorePattern: '^_' }],
       'security/detect-unsafe-regex': 'off',
+      // They report every comparison with a name like "token", every built pattern and every variable path, nearly all harmless.
+      // For paths: repo/no-node-fs and repo/no-path-prefix-check.
+      'security/detect-possible-timing-attacks': 'off',
+      'security/detect-non-literal-regexp': 'off',
+      'security/detect-non-literal-fs-filename': 'off',
       // Flags the open endpoints of existing controllers (login, metrics) and many test fixtures; opt in per package once they carry @AllowAnonymous.
       '@spinajs/authz/require-access': 'off',
     },

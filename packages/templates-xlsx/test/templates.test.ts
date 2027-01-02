@@ -63,7 +63,7 @@ describe('templates', () => {
 
   afterEach(async () => {
     return new Promise((resolve) => {
-      // eslint-disable-next-line security/detect-non-literal-fs-filename, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
       fs.rm(dir('./templates/rendered_template.xlsx'), () => {
         resolve();
       });

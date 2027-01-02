@@ -14,7 +14,6 @@ describe('durations, limits, part math and error codes', () => {
   });
 
   it('parses a positive duration as the schema pattern accepts it: never zero, at least 1 ms', () => {
-    // eslint-disable-next-line security/detect-non-literal-regexp -- the package's own constant pattern
     const positive = new RegExp(POSITIVE_DURATION_PATTERN);
     for (const zero of ['0s', '0ms', '0.0h', '00m']) {
       expect(() => parsePositiveDuration(zero, 'upload.assembly.staleAfter'), zero).to.throw(InvalidOption, /upload\.assembly\.staleAfter/);
