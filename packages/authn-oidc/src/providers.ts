@@ -7,7 +7,7 @@ import { AuthenticationStrategy, IdentityLinkStore, IdentityStore, NonceStore } 
 import { Log, Logger } from '@spinajs/log';
 import { appEnvOf } from '@spinajs/authn-session';
 import { publicOriginOf } from '@spinajs/authn-http';
-import { InvalidArgument } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 
 import { buildOidcOptions } from './options/options.js';
 import type { ConfiguredOidc, OidcOptions } from './options/options.js';
@@ -32,8 +32,8 @@ export class OidcProviders extends AsyncService {
   @Autoinject(OidcHttpClient)
   protected Http!: OidcHttpClient;
 
-  @Autoinject(NonceStore)
-  protected Nonces!: NonceStore;
+  @Autoinject(NonceStore, { optional: true })
+  protected Nonces: NonceStore | undefined;
 
   @Autoinject(IdentityLinkStore)
   protected Links!: IdentityLinkStore;
@@ -64,6 +64,11 @@ export class OidcProviders extends AsyncService {
       log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
     });
     if (this.options.providers.size > 0) {
+      // Every callback claims its state there, so without a store no flow of any provider can complete.
+      if (!this.Nonces) {
+        const [name] = this.options.providers.keys();
+        throw new InvalidOption(`authn-oidc: authn.oidc.providers.${name} needs a NonceStore: import @spinajs/authn-orm (DbNonceStore) or register your own NonceStore`);
+      }
       const identities = this.Identities ?? null;
       const relaxed = isDevOrTestEnv(this.env);
       for (const [name, options] of this.options.providers) {
