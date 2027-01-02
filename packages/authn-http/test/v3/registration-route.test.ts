@@ -188,11 +188,16 @@ describe('POST /auth/register', function () {
 
   describe('the body', () => {
     it('answers 400 and asks nobody for a missing, blank, non-string or over-long login or email', async () => {
-      const bad: unknown[] = ['', '[]', {}, { ...BODY, login: '' }, { ...BODY, login: 7 }, { ...BODY, login: 'x'.repeat(256) }, { ...BODY, email: '' }, { ...BODY, email: ['a@b.c'] }, { ...BODY, email: 'x'.repeat(255) }, { ...BODY, email: 'no-at-sign' }, { login: BODY.login, password: BODY.password }];
+      const bad: unknown[] = ['[]', {}, { ...BODY, login: '' }, { ...BODY, login: 7 }, { ...BODY, login: 'x'.repeat(256) }, { ...BODY, email: '' }, { ...BODY, email: ['a@b.c'] }, { ...BODY, email: 'x'.repeat(255) }, { ...BODY, email: 'no-at-sign' }, { login: BODY.login, password: BODY.password }];
       for (const [i, body] of bad.entries()) {
         const res = answerOf(await post(body, `192.0.2.${100 + i}`));
         expect(res.status, JSON.stringify(body)).to.eq(400);
         expect(res.noStore, JSON.stringify(body)).to.eq(true);
+      }
+      for (const call of [{}, { headers: { 'Content-Type': 'application/xml' }, body: '<a/>' }]) {
+        const res = await app.send('/auth/register', { method: 'POST', ...call });
+        expect(answerOf(res), JSON.stringify(call)).to.deep.include({ status: 400, noStore: true });
+        expect(res.body, JSON.stringify(call)).to.have.property('error', 'invalid_login');
       }
       // The JSON parser refuses these before the route, so its headers are missing.
       for (const body of ['null', '"x"']) expect((await post(body)).status, body).to.eq(400);
