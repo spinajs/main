@@ -24,7 +24,7 @@ From `packages/authn-oidc`, one file or one test:
   every member".
 - **The labels and member order in `flow/cookie.ts` are a format**: a change fails sign-ins under way during a deploy.
 - **Each flow mode is refused by the branches of the others.** `verify()` takes `login`, or `reauth` with that purpose;
-  only `verifyLink()` takes `link`. Tests: "never runs a link flow as a login", "never logs in with a reauth flow".
+  only the link branch of `OidcLogin` takes `link`. Tests: "never runs a link flow as a login", "never logs in with a reauth flow".
 - **`sessionHop()` runs before anything is verified or claimed**: the same callback URL comes back with the cookie.
 - **A browser success is a 200 page that moves on, never a 303**: a redirect chain that began at the provider does not
   carry the `SameSite=Strict` session cookie. For the same reason the flow cookie stays `Lax`.
