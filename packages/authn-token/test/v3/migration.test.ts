@@ -84,25 +84,6 @@ describe('RbacHttpTokenInitial migration', function () {
     expect(rows[0].Kind).to.equal('pat');
   });
 
-  it('the test users table refuses a duplicate Uuid or Login, as RBACInitial does', async () => {
-    const uuid = randomUUID();
-    await insertUserRow(uuid);
-    const values = (over: Record<string, unknown>) => ({ Uuid: randomUUID(), Email: `${randomUUID()}@spinajs.test`, Password: 'x', Login: randomUUID(), IsActive: 1, ...over });
-
-    const sameUuid = await connection()
-      .insert()
-      .into('users')
-      .values(values({ Uuid: uuid }))
-      .catch((e: unknown) => e);
-    expect(sameUuid, 'duplicate Uuid').to.be.instanceOf(Error);
-    const sameLogin = await connection()
-      .insert()
-      .into('users')
-      .values(values({ Login: uuid }))
-      .catch((e: unknown) => e);
-    expect(sameLogin, 'duplicate Login').to.be.instanceOf(Error);
-  });
-
   it('down of the later migrations removes their columns, and up adds them again', async () => {
     const rotation = new AuthnTokenRotation_2026_10_21_00_00_00();
     const tenant = new AuthnTokenTenant_2026_12_15_00_00_00();

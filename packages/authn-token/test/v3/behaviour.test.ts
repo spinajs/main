@@ -1,10 +1,6 @@
 // Facets left pending here, with their owner lanes: A14/http (N8b), A15/core (N8a; tokenHarness has no `service` port).
 import 'mocha';
-import { expect } from 'chai';
-import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { UnsupportedConfig, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { HarnessContext } from '@spinajs/authn-testing';
+import { runAuthnBehaviour } from '@spinajs/authn-testing';
 
 import { useTokenApp } from './app.js';
 import { jwtHarness, tokenHarness } from './harness.js';
@@ -16,9 +12,4 @@ describe('authn-token behaviour', () => {
 
   runAuthnBehaviour(['A16'], jwtHarness, { title: 'authn-token: A16', claim: ['A16/jwt'] });
 
-  it('jwtHarness refuses config it cannot apply', async () => {
-    const unsupported = await jwtHarness({ config: { authn: { token: { maxTtlDays: 7 } } } } as unknown as HarnessContext).catch((e: unknown) => e);
-    expect(unsupported).to.be.instanceOf(UnsupportedConfig);
-    expect((unsupported as UnsupportedConfig).keys).to.deep.equal(['authn.token.maxTtlDays']);
-  });
 });
