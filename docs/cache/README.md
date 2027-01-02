@@ -85,7 +85,7 @@ writes use, so that your tag is the one a write bumps.
 | --- | --- |
 | `wrap(key, options, compute)` | The cached value, else the result of `compute()`, which is then stored |
 | `get(key)` | A fresh value, else `undefined` |
-| `lookup(key, options)` | A fresh or stale hit, or a miss with `fill(value)`. For a read and a write that are two calls |
+| `lookup(key, options)` | A fresh or stale hit, or a miss with `fill(value, tags?)`. For a read and a write that are two calls |
 | `set(key, value, options)` | Stores under the versions of this moment. For a value read earlier use `wrap` or `lookup` |
 | `delete(key)` | Removes one entry of this cache |
 | `invalidate(tags)` | Bumps the tags in every configured cache, also one the process has not used yet, and tells the other processes over the [message bus](01-bus-and-tiers.md#the-message-bus) |
@@ -114,6 +114,7 @@ writes use, so that your tag is the one a write bumps.
 
 - The `fill` of a `lookup` stores under the versions read at the lookup, so an invalidation in between leaves the value invalid.
 - A stale hit has a `fill` too. It claims nothing: the stale entry stays until a fill replaces it.
+- **Tags only the value tells**, such as the owner of a row found by its key, go into `fill(value, tags)`. They are added to the tags of the lookup, and the value is stored only if the store heard no invalidation at all since the lookup, also none of another tag. In a busy process such a value is sometimes stored by a later request instead. Only the memory store can tell: under any other store, `fill` with tags stores nothing.
 - A caller that learns its tags while it computes reads `versions(tags)` at each step and compares once more before
   `lookup(...).fill()`: equal readings mean no bump in between. `@spinajs/cache-http` stores its responses that way.
 
@@ -122,9 +123,9 @@ writes use, so that your tag is the one a write bumps.
 - `cache.maxTtl` (default `'1h'`) caps `ttl + swr`. It counts from the reading of the tag versions, however long the value took to compute and however late a `lookup` was filled.
 - Every `ttl` is then shortened by a random fraction of itself up to `cache.ttlJitter` (default 0.1, at most 0.5), so
   that entries written together do not all end together. `ttlJitter: 0` keeps every `ttl` as given.
-- Lifetimes are read from the wall clock (`Date.now()`). When the clock is set back, entries live that much longer in
-  real time, also past `cache.maxTtl`. An entry an invalidation made invalid stays invalid, because versions do not
-  depend on the clock.
+- Lifetimes are read from the wall clock (`Date.now()`). When the clock is set back, the memory store drops the entries
+  written at a later time than now; in another store they live that much longer in real time, also past `cache.maxTtl`.
+  An entry an invalidation made invalid stays invalid, because versions do not depend on the clock.
 
 ### Stale-while-revalidate
 

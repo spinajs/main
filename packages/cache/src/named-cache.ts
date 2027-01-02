@@ -33,6 +33,8 @@ interface Reading {
   readonly tags: readonly string[];
   readonly versions: readonly string[];
   readonly at: number;
+  /** The epoch of the store before the versions were read. */
+  readonly epoch: number | undefined;
 }
 
 interface Produced<T> {
@@ -103,9 +105,10 @@ export class NamedCache extends Cache {
     if (found !== undefined && !found.stale) return found;
     const reading = await this.versionsOf(tags, options);
     // Claims nothing: the stale entry stays, and whoever calls fill() stores under the versions read here.
-    const fill = async (value: T): Promise<void> => {
+    const fill = async (value: T, late: readonly string[] = []): Promise<void> => {
       const bytes = encodeValue(value);
-      if (reading !== undefined) await this.save(storeKey, bytes, reading, life, options);
+      const current = late.length === 0 ? reading : await this.withLateTags(reading, late, options);
+      if (current !== undefined) await this.save(storeKey, bytes, current, life, options);
     };
     return found === undefined ? { hit: false, fill } : { ...found, fill };
   }
@@ -215,8 +218,21 @@ export class NamedCache extends Cache {
 
   private async versionsOf(tags: readonly string[], options: CacheReadOptions): Promise<Reading | undefined> {
     const at = Date.now();
-    const versions = await this.store().call('versions', this.labels(options), (store) => store.versions(tags));
-    return versions === undefined ? undefined : { tags, versions, at };
+    return this.store().call('versions', this.labels(options), async (store) => {
+      const { epoch } = store;
+      return { tags, versions: await store.versions(tags), at, epoch };
+    });
+  }
+
+  /** `reading` with the versions of `late` too; undefined when a bump since then may have been of one of them. */
+  private async withLateTags(reading: Reading | undefined, late: readonly string[], options: CacheReadOptions): Promise<Reading | undefined> {
+    if (reading?.epoch === undefined) return undefined;
+    const tags = [...new Set([...reading.tags, ...late])];
+    return this.store().call('versions', this.labels(options), async (store) => {
+      const versions = await store.versions(tags);
+      // Compared after the versions: a bump that comes later moves one of them.
+      return store.epoch === reading.epoch ? { ...reading, tags, versions } : undefined;
+    });
   }
 
   private async save(storeKey: string, bytes: Uint8Array, reading: Reading, life: Lifetime, options: CacheReadOptions): Promise<void> {

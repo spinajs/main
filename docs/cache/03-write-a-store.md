@@ -36,6 +36,7 @@ A store that several processes share can also be the lower tier of a [tiered sto
 | `bump(tags)` | Make every version of these tags that was read before invalid |
 | `configure(settings, container)` | Optional. Called once, before the first use. Open the store here |
 | `clearLocal()` | Optional. Drop what the store holds in the memory of this process. Called when messages of the bus may be lost |
+| `epoch` | Optional getter. A number that moves with every `bump()` and `clearLocal()`. Only for a store that hears every invalidation of its entries, so not for one that other processes invalidate. Without it, `fill(value, tags)` stores nothing |
 
 [`RedisCacheStore`](../../packages/cache-redis/src/store.ts) is a complete store to start from.
 
