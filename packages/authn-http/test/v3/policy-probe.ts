@@ -22,10 +22,6 @@ export class SuiteFreshAuth extends FreshAuth {
 }
 
 export class SuiteMfaSatisfied extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(req: Request, action: IRoute, instance: IController): Promise<void> {
     await (await suiteContainer!.resolve(MfaSatisfied)).execute(req, action, instance);
   }

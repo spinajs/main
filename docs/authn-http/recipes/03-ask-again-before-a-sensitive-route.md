@@ -125,10 +125,6 @@ import { BaseController, BasePath, BasePolicy, BodyField, Ok, Policy, Post, Req 
 import type { Request } from '@spinajs/http';
 
 export class ExportsEnabled extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(): Promise<void> {
     if (process.env.EXPORTS !== 'on') throw new ResourceNotFound('no such route');
   }

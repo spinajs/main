@@ -31,10 +31,6 @@ export class MfaSatisfied extends BasePolicy {
   @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
   protected Policy: MfaPolicy;
 
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const principal = authenticatedPrincipal(clientOf(req));
     const authn = principal.authn;
@@ -62,10 +58,6 @@ export class PendingMfaEnrolment extends BasePolicy {
 
   @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
   protected Policy: MfaPolicy;
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     const session = req.storage.AuthnSession;

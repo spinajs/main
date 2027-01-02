@@ -142,10 +142,6 @@ export class FreshAuth extends BasePolicy {
     checkMaxAge(maxAgeSeconds);
   }
 
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
-  }
-
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     await freshAuthOf(this.Container, clientOf(req), this.maxAgeSeconds, takeReauthPassword(req));
   }
@@ -164,10 +160,6 @@ export class FreshMfa extends BasePolicy {
   constructor(public readonly maxAgeSeconds?: number) {
     super();
     checkMaxAge(maxAgeSeconds);
-  }
-
-  public isEnabled(_action: IRoute, _instance: IController): boolean {
-    return true;
   }
 
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
