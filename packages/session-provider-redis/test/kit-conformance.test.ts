@@ -1,7 +1,6 @@
 import { DI } from '@spinajs/di';
-import { runSessionIssuerConformance } from '@spinajs/authn-testing';
+import { runSessionIssuerConformance, sessionKitHarness } from '@spinajs/authn-testing';
 import { DefaultSessionIssuer } from '@spinajs/authn-session';
-import { sessionKitHarness } from '../../authn-session/test/kit-harness.js';
 import { bootStore, disposeStore, storedKeys } from './support.js';
 
 runSessionIssuerConformance(

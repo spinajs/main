@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { runLinkStoreConformance, runSecretStoreConformance, runSessionIssuerConformance, runThrottleConformance } from '../src/conformance/index.js';
+import { runLinkStoreConformance, runSecretStoreConformance, runSessionIssuerConformance, runThrottleConformance, sessionKitHarness } from '../src/conformance/index.js';
 import { AUTHN_RULES } from '../src/behaviour/index.js';
 import type { Facet, RuleId } from '../src/behaviour/index.js';
 import { runSuite } from './reference/conformance-support.js';
 import type { CaseOutcome } from './reference/conformance-support.js';
-import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, fakeSeedPort } from '../src/fakes/index.js';
+import { FakeClock, FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, fakeSeedPort } from '../src/fakes/index.js';
+import { UnsupportedConfig } from '../src/harness/index.js';
+import type { ConfigOverrides } from '../src/harness/index.js';
 import { fakeStoreHarness, throttleHarness } from './reference/harness.js';
 
 /** The titles a wrapper registers for the facets. */
@@ -28,6 +30,25 @@ describe('store conformance wrappers', function () {
   it('runSessionIssuerConformance claims its facets: a missing port fails', async () => {
     const r = await runSuite((bdd) => runSessionIssuerConformance(() => ({}), { bdd }));
     assert.ok(r.length > 0 && r.every((c) => c.status === 'failed'));
+  });
+
+  describe('sessionKitHarness', () => {
+    const asked: Record<string, unknown>[] = [];
+    const harness = sessionKitHarness('ShopSessionStore', async (session) => {
+      asked.push(session);
+      const issuer = new MemorySessionIssuer();
+      return { issuer, storage: issuer.storage, dispose: async () => undefined };
+    });
+    const build = async (config: ConfigOverrides) => harness({ rule: 'A08', facet: 'A08/store', caseName: 'a case', clock: new FakeClock(), config });
+
+    it('asks for the store with the settings of the case over the shipped defaults', async () => {
+      await build({ authn: { session: { expiration: { ttl: 5 } } } });
+      assert.deepStrictEqual(asked.at(-1), { service: 'ShopSessionStore', expiration: { service: 'SlidingCappedExpiration', ttl: 5, maxLifetime: 480 }, pendingTtlSeconds: 300 });
+    });
+
+    it('refuses a setting outside authn.session', async () => {
+      await assert.rejects(build({ authn: { linking: { jit: true } } }), (error) => error instanceof UnsupportedConfig && error.keys.join() === 'authn.linking');
+    });
   });
 
   it('runThrottleConformance runs the claimed A05 and A06 store facets green on the reference throttle', async () => {

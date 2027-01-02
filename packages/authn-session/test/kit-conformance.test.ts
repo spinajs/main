@@ -1,6 +1,5 @@
-import { runSessionIssuerConformance } from '@spinajs/authn-testing';
+import { runSessionIssuerConformance, sessionKitHarness } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
-import { sessionKitHarness } from './kit-harness.js';
 import { bootIssuer, rowsOf } from './support.js';
 
 runSessionIssuerConformance(
