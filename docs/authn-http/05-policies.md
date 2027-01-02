@@ -38,7 +38,7 @@ The policy `FreshAuth`, the route argument [`@FreshCredentials()`](06-route-argu
 7. The password re-authenticates the session's identity with purpose `'reauth'`, counted in the `reauth` throttle. The login is the email from `IdentityStore.display(identity)`. A password over 1024 characters, an identity without an email, a wrong password or a throttled attempt: 401 with the [login failure body](17-answers-and-response-extensions.md#the-shared-401-body), without `Retry-After`.
 8. Success: passes; the argument and the service give the verified credentials.
 
-`FreshAuth` and `@FreshCredentials()` remove the password from a plain-object `req.body` and drop `req.rawBody` before the action runs, and the argument also takes it off the `@Body()` value, so the password never reaches the action, a model or a request log.
+`FreshAuth` and `@FreshCredentials()` remove the password from a plain-object `req.body` and drop `req.rawBody` before the action runs, and the argument also takes it off the `@Body()` value, so the password reaches no model and no request log. The action sees it only in the verified credentials of the argument.
 
 `maxAgeSeconds` decides for the login and for the second factor. The password is verified through `AuthnService.reauthenticate()` of `@spinajs/authn`.
 
