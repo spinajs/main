@@ -994,6 +994,8 @@ export declare abstract class PasswordResetService extends Service {
         readonly actor?: PrincipalRef;
         readonly mail?: boolean;
     }): Promise<InviteLink>;
+    /** Throws when `inviteLink` has no page to link to. For a caller that writes something before it asks for the link. */
+    abstract assertInviteLinkUrl(): void;
     /**
      * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
      * secret and points at the reset page. Dispatched, not awaited to delivery.

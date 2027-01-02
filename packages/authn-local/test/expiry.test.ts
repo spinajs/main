@@ -9,7 +9,7 @@ import { disposeTestApps } from '@spinajs/testing';
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
+import { PasswordAgeSource, PasswordExpiration } from '../src/expiration.js';
 import { RecordingTokenService } from './recording-token-service.js';
 import { startLocal } from './support/local-app.js';
 import type { LocalAppOptions } from './support/local-app.js';
@@ -55,7 +55,7 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
     ...over,
   });
   const strategy = await started.app.resolve(LocalPasswordStrategy);
-  const job = await started.app.resolve(PasswordExpirationJob);
+  const job = await started.app.resolve(PasswordExpiration);
 
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
   await passwords.set(alice, await started.hasher.hash(OLD));
@@ -246,7 +246,7 @@ class RecordingExpiryService extends PasswordService {
   }
 }
 
-describe('PasswordExpirationJob (D16)', function () {
+describe('PasswordExpiration (D16)', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
@@ -277,7 +277,7 @@ describe('PasswordExpirationJob (D16)', function () {
       local: { expiration },
       register: (c) => c.register(() => service).as(PasswordService),
     });
-    return { passwords, ages, service, warnings, job: await app.resolve(PasswordExpirationJob) };
+    return { passwords, ages, service, warnings, job: await app.resolve(PasswordExpiration) };
   }
 
   it('expires only identities older than now − maxAgeDays (default 31) and skips marked ones', async () => {

@@ -1,6 +1,6 @@
 # Password expiry
 
-Expiring a password makes it stop working until the owner sets a new one through a reset. An admin expires one password with `PasswordService.expire()`. `PasswordExpirationJob` expires every password older than `authn.local.expiration.maxAgeDays`; it is off by default and runs only when you call it.
+Expiring a password makes it stop working until the owner sets a new one through a reset. An admin expires one password with `PasswordService.expire()`. `PasswordExpiration` expires every password older than `authn.local.expiration.maxAgeDays`; it is off by default and runs only when you call it.
 
 ## How it works
 
@@ -24,7 +24,7 @@ The reset mail goes only to an identity that could redeem it: existing, not dele
 
 The `authn.password.expire` [action hooks](16-action-hooks.md) run around every step. For `cause: 'admin'` a refusal changes nothing, audits a `password.change` failure with `data: { cause: 'admin', expired: false }` and rethrows the `ActionRefused` or `ActionHookFailed`. For `cause: 'aged'` the action is not refusable: a refusal is logged and the password expires.
 
-### `PasswordExpirationJob.run(now?)`
+### `PasswordExpiration.run(now?)`
 
 1. With `authn.local.expiration.enabled` off: answers `{ idle: 'disabled' }` and does nothing.
 2. No `PasswordAgeSource` registered: logs a warning and answers `{ idle: 'no_source' }`.
@@ -38,7 +38,7 @@ The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`
 ```mermaid
 sequenceDiagram
   participant Cron as Scheduler
-  participant J as PasswordExpirationJob
+  participant J as PasswordExpiration
   participant A as PasswordAgeSource
   participant P as PasswordCredentialStore
   participant S as LocalPasswordService
@@ -82,7 +82,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Expiry job | `PasswordExpirationJob`, singleton, `@Injectable()` on import | `PasswordExpirationJob` | | Subclass and `DI.register(MyJob).as(PasswordExpirationJob)`; the `authn:password-expire` command resolves it per run. |
+| Expiry run | `PasswordExpiration`, singleton, `@Injectable()` on import | `PasswordExpiration` | | Subclass and `DI.register(MyExpiration).as(PasswordExpiration)`; the `authn:password-expire` command resolves it per run. |
 | Age source | `PasswordAgeSource`, `@Autoinject` with `optional: true` | `UserPasswordAgeSource` from `@spinajs/users` | your source | See [Password age source](09-password-age-source.md). |
 | Expiry | `PasswordService.expire()` | `LocalPasswordService` | | See [Password services](11-password-service.md). |
 
@@ -119,13 +119,13 @@ authn: { local: { expiration: { enabled: true, maxAgeDays: 90 } } }
 
 ```ts sample
 import { DI } from '@spinajs/di';
-import { PasswordExpirationJob } from '@spinajs/authn-local';
+import { PasswordExpiration } from '@spinajs/authn-local';
 
 /** Runs the expiry once a day inside a long-running worker that has no cron. */
 export function scheduleDailyExpiry(): ReturnType<typeof setInterval> {
   return setInterval(async () => {
-    const job = await DI.resolve(PasswordExpirationJob);
-    const result = await job.run();
+    const expiration = await DI.resolve(PasswordExpiration);
+    const result = await expiration.run();
     console.info(`password expiry: ${result.idle ?? `${result.expired} expired, ${result.skipped} skipped, ${result.failed} failed`}`);
   }, 24 * 60 * 60 * 1000);
 }

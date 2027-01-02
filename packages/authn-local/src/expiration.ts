@@ -29,7 +29,7 @@ export interface PasswordExpirationResult {
  * `authn:password-expire` command); apps schedule it.
  */
 @Injectable()
-export class PasswordExpirationJob {
+export class PasswordExpiration {
   @Config('authn.local.expiration.enabled')
   protected Enabled: boolean;
 

@@ -78,6 +78,8 @@ export class TestPasswordResetService extends PasswordResetService {
     return INVITE_LINK;
   }
 
+  public assertInviteLinkUrl(): void {}
+
   public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
     passwordCalls.push({ method: 'requestReset', login, ctx });
     return { status: 'accepted' };

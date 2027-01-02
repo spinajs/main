@@ -4,7 +4,7 @@ import * as sinon from 'sinon';
 import { DefaultQueueService } from '@spinajs/queue';
 import { PasswordResetService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordExpirationJob } from '@spinajs/authn-local';
+import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordExpiration } from '@spinajs/authn-local';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { UserActivated, UserPasswordAgeSource, UserPasswordChanged } from '../src/index.js';
@@ -170,7 +170,7 @@ describe('authn-local password flows over the users stores', function () {
     // The fixture accounts hold a password without PasswordSetAt, an unknown age that counts as old, so date them.
     await User.query().Driver.update().in('users').update({ PasswordSetAt: later(20) }).whereNull('PasswordSetAt');
 
-    const job = await x.app.resolve(PasswordExpirationJob);
+    const job = await x.app.resolve(PasswordExpiration);
     const result = await job.run(later(40));
 
     expect(result).to.deep.include({ expired: 1, failed: 0 });

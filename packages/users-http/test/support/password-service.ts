@@ -65,6 +65,8 @@ export class TestPasswordResetService extends PasswordResetService {
     return { url: 'https://app.test/reset?token=s3cret-link&email=x', expiresAt: new Date('2030-01-01T00:00:00.000Z'), mailed: false };
   }
 
+  public assertInviteLinkUrl(): void {}
+
   public async requestReset(login: string): Promise<MailRequestResult> {
     passwordCalls.push({ method: 'requestReset', login });
     return { status: 'accepted' };
