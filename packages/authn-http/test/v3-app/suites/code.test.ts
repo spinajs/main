@@ -5,7 +5,7 @@ import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/a
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
-import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, probe, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
+import { Client, KIT_CODE, bind, identities, probe, resetRecorders, seedUser, startApp, stopApp } from '../app.js';
 import { mountedRoutes } from './route-table.js';
 
 const CODE_ROUTES_V3 = ['POST /auth/code/request', 'POST /auth/code/login'];
@@ -138,7 +138,7 @@ describe('email code routes over a recording PasswordService', function () {
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
       expect(res.body).to.have.property('Authn').that.includes({ method: 'email-code', strategy: 'email-code', assurance: 'aal1' });
-      expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['login']);
+      expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
     });

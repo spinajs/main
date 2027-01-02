@@ -3,14 +3,33 @@ import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
+import type { Ceiling, Principal, SessionHandle } from '@spinajs/authn/contracts';
+import type {} from '@spinajs/authn/hooks';
 import { isCleared } from '@spinajs/authn-testing';
+import { ActionHook } from '@spinajs/hooks';
+import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { isNonEmptyString } from '@spinajs/util';
 import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, fakeTokenOf, guard, isRows, logLines, loggedIn, loggedInAal2, loggedInPending, passwordStrategy, probe, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, withToken } from '../app.js';
+import { Client, bind, clearLog, config, cookieName, events, fakeTokenOf, guard, isRows, loggedIn, loggedInAal2, loggedInPending, logLines, passwordStrategy, probe, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, withToken } from '../app.js';
 
 const activeRole = async (c: Client) => (await c.get('/auth/active-role')).body;
+
+/** A before hook on authn.session.start that sets the ceiling `answer` gives (none by default, the 3.0.1 behaviour) and records the calls. */
+class SessionStartHook extends ActionHook<'authn.session.start'> {
+  public answer: ((kind: 'login' | 'mfa', principal: Principal) => Ceiling | undefined) | undefined;
+  public readonly calls: { kind: 'login' | 'mfa'; session: SessionHandle; principal: Principal }[] = [];
+
+  readonly actions: readonly ActionPattern[] = ['authn.session.start'];
+
+  public before(ctx: BeforeContext<'authn.session.start'>): void {
+    const { kind, session, principal } = ctx.input;
+    this.calls.push({ kind, session, principal });
+    const ceiling = this.answer?.(kind, principal);
+    if (ceiling !== undefined) ctx.input.ceiling = ceiling;
+  }
+}
 
 describe('login, logout, whoami', function () {
   this.timeout(60000);
@@ -29,7 +48,6 @@ describe('login, logout, whoami', function () {
       expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
       expect(res.body).to.have.property('Authn').that.includes({ method: 'password', strategy: 'local', assurance: 'aal1' });
       expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
-      expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['login']);
       expect(res.headers['cache-control']).to.eq('no-store');
       expect(JSON.stringify(res.body)).to.not.include(c.sessionId!);
 
@@ -160,88 +178,6 @@ describe('login, logout, whoami', function () {
     });
   });
 
-  describe('authn.session.start: the initial active role', () => {
-    const holdingBAndA = async () => {
-      const u = await seedUser();
-      await roles.grant(u.ref, [
-        { role: 'b', requirePassword: true },
-        { role: 'a', requirePassword: true },
-      ]);
-      return u;
-    };
-    const first = (role: string) => () => ({ roles: [role] });
-    const sessionsOf = async (u: { ref: { type: string; id: string } }) => (await DI.resolve(SessionIssuer)).list(u.ref);
-
-    it('no hook answers a ceiling: the login answer and the session keep every held role, as in 3.0.1', async () => {
-      const u = await holdingBAndA();
-      const c = new Client();
-      const res = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
-      expect(V3AppSessionStartHook.calls.map((x) => [x.kind, x.principal.id])).to.deep.eq([['login', u.ref.id]]);
-      expect(V3AppSessionStartHook.calls[0].session.state).to.eq('active');
-      expect(await activeRole(c)).to.have.property('ActiveRole', null);
-    });
-
-    it('the ceiling a hook answers at login becomes the ActiveRole: the answer, GET /auth/active-role and later requests are narrowed', async () => {
-      V3AppSessionStartHook.answer = first('a');
-      const u = await holdingBAndA();
-      const c = new Client();
-      const res = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(res.status, JSON.stringify(res.body)).to.eq(200);
-      expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: ['a'] });
-      const state = await activeRole(c);
-      expect(state).to.have.property('ActiveRole', 'a');
-      expect(read(state, isRows, 'Roles').map((r) => r.role)).to.deep.eq(['b', 'a']);
-      expect((await c.get('/auth')).body).to.have.deep.nested.property('Access.roles', ['a']);
-    });
-
-    it('a pending login asks no hook; the MFA completion does, with the same effect', async () => {
-      V3AppSessionStartHook.answer = first('a');
-      const u = await holdingBAndA();
-      step.enrol(u.ref);
-      const c = new Client();
-      const pending = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(pending.body).to.have.deep.property('MfaRequired', ['totp']);
-      expect(V3AppSessionStartHook.calls, 'no hook sees a pending session').to.deep.eq([]);
-      const verified = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
-      expect(verified.status, JSON.stringify(verified.body)).to.eq(200);
-      expect(verified.body).to.have.deep.property('Access', { kind: 'mfa', id: u.ref.id, roles: ['a'] });
-      expect(V3AppSessionStartHook.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
-      expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'a');
-    });
-
-    it('a ceiling of no role narrows to none', async () => {
-      V3AppSessionStartHook.answer = () => ({ roles: [] });
-      const u = await holdingBAndA();
-      const c = new Client();
-      const res = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(res.body).to.have.deep.nested.property('Access.roles', []);
-      expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', '');
-    });
-
-    const BAD: [string, () => ReturnType<NonNullable<typeof V3AppSessionStartHook.answer>>][] = [
-      [
-        'throws',
-        () => {
-          throw new Error('hook down');
-        },
-      ],
-      ['answers two roles', () => ({ roles: ['a', 'b'] })],
-      ['answers a permission ceiling', () => ({ roles: ['a'], permissions: ['doc:read'] })],
-    ];
-    for (const [label, answer] of BAD) {
-      it(`a hook that ${label} fails the login as a wrong password does and ends the session it was asked about`, async () => {
-        V3AppSessionStartHook.answer = answer;
-        const u = await holdingBAndA();
-        const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
-        expectFailureBody(res);
-        expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
-        expect(await sessionsOf(u), 'the session is gone').to.deep.eq([]);
-      });
-    }
-  });
-
   describe('POST /auth/reauth', () => {
     it('moves the session to a new id with its assurance and active role, and answers authenticatedAt without caching', async () => {
       const u = await seedUser();
@@ -320,8 +256,7 @@ describe('login, logout, whoami', function () {
       expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
       expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal1' });
       expect(res.body).to.have.property('Authn').that.does.not.have.property('sessionHandle');
-      expect(res.body).to.have.property('Access').that.includes({ kind: 'whoami' });
-      expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['whoami']);
+      expect(res.body).to.have.deep.property('Access', { kind: 'whoami', id: u.ref.id, roles: null });
     });
 
     it('SR-07 pending login and whoami show only MfaRequired and MfaEnrol, empty for an enrolled user', async () => {
@@ -335,7 +270,6 @@ describe('login, logout, whoami', function () {
       const res = await c.get('/auth');
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: [] });
-      expect(V3AppResponseExtension.calls, 'no extension sees a pending session').to.deep.eq([]);
     });
   });
 
@@ -438,4 +372,96 @@ describe('login, logout, whoami', function () {
       expectNowhere(res, ['Zq7curPwRt5', 'Zq7newPw']);
     });
   });
+});
+
+describe('authn.session.start: the initial active role', function () {
+  this.timeout(60000);
+  let hook: SessionStartHook;
+
+  beforeEach(() => {
+    resetRecorders();
+    hook = new SessionStartHook();
+    return startApp({ register: (c) => bind(c, ActionHook, 'V3AppSessionStartHook', () => hook) });
+  });
+  afterEach(stopApp);
+
+  const holdingBAndA = async () => {
+    const u = await seedUser();
+    await roles.grant(u.ref, [
+      { role: 'b', requirePassword: true },
+      { role: 'a', requirePassword: true },
+    ]);
+    return u;
+  };
+  const first = (role: string) => () => ({ roles: [role] });
+  const sessionsOf = async (u: { ref: { type: string; id: string } }) => (await DI.resolve(SessionIssuer)).list(u.ref);
+
+  it('no hook answers a ceiling: the login answer and the session keep every held role, as in 3.0.1', async () => {
+    const u = await holdingBAndA();
+    const c = new Client();
+    const res = await c.post('/auth/login', { login: u.login, password: u.password });
+    expect(res.status, JSON.stringify(res.body)).to.eq(200);
+    expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: null });
+    expect(hook.calls.map((x) => [x.kind, x.principal.id])).to.deep.eq([['login', u.ref.id]]);
+    expect(hook.calls[0].session.state).to.eq('active');
+    expect(await activeRole(c)).to.have.property('ActiveRole', null);
+  });
+
+  it('the ceiling a hook answers at login becomes the ActiveRole: the answer, GET /auth/active-role and later requests are narrowed', async () => {
+    hook.answer = first('a');
+    const u = await holdingBAndA();
+    const c = new Client();
+    const res = await c.post('/auth/login', { login: u.login, password: u.password });
+    expect(res.status, JSON.stringify(res.body)).to.eq(200);
+    expect(res.body).to.have.deep.property('Access', { kind: 'login', id: u.ref.id, roles: ['a'] });
+    const state = await activeRole(c);
+    expect(state).to.have.property('ActiveRole', 'a');
+    expect(read(state, isRows, 'Roles').map((r) => r.role)).to.deep.eq(['b', 'a']);
+    expect((await c.get('/auth')).body).to.have.deep.nested.property('Access.roles', ['a']);
+  });
+
+  it('a pending login asks no hook; the MFA completion does, with the same effect', async () => {
+    hook.answer = first('a');
+    const u = await holdingBAndA();
+    step.enrol(u.ref);
+    const c = new Client();
+    const pending = await c.post('/auth/login', { login: u.login, password: u.password });
+    expect(pending.body).to.have.deep.property('MfaRequired', ['totp']);
+    expect(hook.calls, 'no hook sees a pending session').to.deep.eq([]);
+    const verified = await c.post('/auth/mfa/verify', { code: step.nextCode(u.ref) });
+    expect(verified.status, JSON.stringify(verified.body)).to.eq(200);
+    expect(verified.body).to.have.deep.property('Access', { kind: 'mfa', id: u.ref.id, roles: ['a'] });
+    expect(hook.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
+    expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', 'a');
+  });
+
+  it('a ceiling of no role narrows to none', async () => {
+    hook.answer = () => ({ roles: [] });
+    const u = await holdingBAndA();
+    const c = new Client();
+    const res = await c.post('/auth/login', { login: u.login, password: u.password });
+    expect(res.body).to.have.deep.nested.property('Access.roles', []);
+    expect((await c.get('/auth/active-role')).body).to.have.property('ActiveRole', '');
+  });
+
+  const BAD: [string, () => ReturnType<NonNullable<SessionStartHook['answer']>>][] = [
+    [
+      'throws',
+      () => {
+        throw new Error('hook down');
+      },
+    ],
+    ['answers two roles', () => ({ roles: ['a', 'b'] })],
+    ['answers a permission ceiling', () => ({ roles: ['a'], permissions: ['doc:read'] })],
+  ];
+  for (const [label, answer] of BAD) {
+    it(`a hook that ${label} fails the login as a wrong password does and ends the session it was asked about`, async () => {
+      hook.answer = answer;
+      const u = await holdingBAndA();
+      const res = await new Client().post('/auth/login', { login: u.login, password: u.password });
+      expectFailureBody(res);
+      expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
+      expect(await sessionsOf(u), 'the session is gone').to.deep.eq([]);
+    });
+  }
 });

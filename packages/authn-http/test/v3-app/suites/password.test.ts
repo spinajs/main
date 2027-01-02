@@ -19,7 +19,8 @@ import type {
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectRefused } from '../answers.js';
 import { Client, bind, clearLog, fakeTokenOf, guard, logLines, loggedIn, loggedInAal2, loggedInPending, probe, read, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
-import { FREE, backoffOn } from './ip-gate.js';
+import type { AppOptions } from '../app.js';
+import { FREE, ipThrottle } from './ip-gate.js';
 import { mountedRoutes } from './route-table.js';
 
 const PASSWORD_ROUTES_V3 = ['GET /auth/password/policy', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'PATCH /user/password'];
@@ -90,11 +91,13 @@ const RESET_ACK = { Ok: true };
 
 const clientIp = async () => read(await probe(new Client()), isNonEmptyString, 'clientIp');
 
+const register: AppOptions['register'] = (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake);
+
 /** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */
 describe('password routes over a recording PasswordService', function () {
   this.timeout(60000);
 
-  before(() => startApp({ register: (c) => bind(c, PasswordService, 'V3AppPasswordService', () => fake) }));
+  before(() => startApp({ register }));
   after(stopApp);
 
   beforeEach(() => {
@@ -355,36 +358,38 @@ describe('password routes over a recording PasswordService', function () {
     for (const [name, value] of Object.entries(marks)) expect(seen, name).to.not.include(value);
   });
 
-  describe('the IP throttle gate (V8)', () => {
-    let restore: () => void;
-    beforeEach(() => {
-      restore = backoffOn();
-    });
-    afterEach(() => restore());
-
-    it('invalid bodies from one ip count against it: after the free limit 429, and a refused request is never validated', async () => {
-      for (let i = 0; i < FREE; i++) {
-        const res = await new Client().post('/auth/password/reset-request', {});
-        expectRefused(res, 400, 'invalid_login', `invalid body ${i + 1}`);
-      }
-      const refused = await new Client().post('/auth/password/reset-request', {});
-      expectRefused(refused, 429, 'throttled', 'not invalid_login: the body was not read');
-      expect(refused.headers['retry-after']).to.eq('60');
-      const valid = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
-      expect(valid.status).to.eq(429);
-      expect(fake.of('requestReset')).to.deep.eq([]);
-    });
-
-    it('a reset redemption, a credential route, answers the throttled login failure body with Retry-After', async () => {
-      for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 7, password: 'Brand-New-Pass-1' }));
-      expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), { retryAfter: '60' });
-      expect(fake.of('redeemReset')).to.deep.eq([]);
-    });
-  });
-
   it('the four password routes are mounted once', async () => {
     const routes = await mountedRoutes();
     expect(routes).to.include.members(PASSWORD_ROUTES_V3);
     for (const route of PASSWORD_ROUTES_V3) expect(routes.filter((r) => r === route), route).to.have.length(1);
+  });
+});
+
+describe('password routes behind the IP throttle gate (V8)', function () {
+  this.timeout(60000);
+
+  beforeEach(() => {
+    fake.reset();
+    return startApp({ fakes: { throttle: ipThrottle() }, register });
+  });
+  afterEach(stopApp);
+
+  it('invalid bodies from one ip count against it: after the free limit 429, and a refused request is never validated', async () => {
+    for (let i = 0; i < FREE; i++) {
+      const res = await new Client().post('/auth/password/reset-request', {});
+      expectRefused(res, 400, 'invalid_login', `invalid body ${i + 1}`);
+    }
+    const refused = await new Client().post('/auth/password/reset-request', {});
+    expectRefused(refused, 429, 'throttled', 'not invalid_login: the body was not read');
+    expect(refused.headers['retry-after']).to.eq('60');
+    const valid = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
+    expect(valid.status).to.eq(429);
+    expect(fake.of('requestReset')).to.deep.eq([]);
+  });
+
+  it('a reset redemption, a credential route, answers the throttled login failure body with Retry-After', async () => {
+    for (let i = 0; i < FREE; i++) expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 7, password: 'Brand-New-Pass-1' }));
+    expectFailureBody(await new Client().post('/auth/password/reset', { login: 'a', secret: 's', password: 'Brand-New-Pass-1' }), { retryAfter: '60' });
+    expect(fake.of('redeemReset')).to.deep.eq([]);
   });
 });

@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, guard, loggedIn, loggedInAal2, loggedInPending, probe, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
+import { Client, guard, loggedIn, loggedInAal2, loggedInPending, probe, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 
 describe('MFA completion of a pending session', function () {
   this.timeout(60000);
@@ -38,8 +38,7 @@ describe('MFA completion of a pending session', function () {
     expect(c.cookie).to.not.eq(before);
     expect(res.body).to.have.deep.property('Identity', { type: 'user', id: u.ref.id });
     expect(res.body).to.have.property('Authn').that.includes({ assurance: 'aal2' });
-    expect(res.body).to.have.property('Access').that.includes({ kind: 'mfa' });
-    expect(V3AppResponseExtension.calls.map((x) => x.kind)).to.deep.eq(['mfa']);
+    expect(res.body).to.have.deep.property('Access', { kind: 'mfa', id: u.ref.id, roles: null });
 
     const p = await probe(c);
     expect(p).to.have.nested.property('principal.id', u.ref.id);

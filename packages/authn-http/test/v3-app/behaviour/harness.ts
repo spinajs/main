@@ -13,7 +13,7 @@ import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { configurationOf, createTestApp } from '@spinajs/testing';
-import { getOwnPath } from '@spinajs/util';
+import { getOwnPath, withOwnPath } from '@spinajs/util';
 
 import { resetAuthnProbeHits } from '../../v3/probe.js';
 import { appHttp, bind, bootApp, config, startServer, stopApp } from '../app.js';
@@ -188,14 +188,6 @@ async function migrateDb(): Promise<void> {
     });
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-
-function deepMerge(base: Record<string, unknown>, over: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [k, v] of Object.entries(over)) out[k] = isObject(v) && isObject(out[k]) ? deepMerge(out[k] as Record<string, unknown>, v) : v;
-  return out;
-}
-
 const BOOT_SUPPORTED: readonly string[] = ['env', 'authn.http', 'http.cors', 'http.trustProxy'];
 const strong = (): string => randomBytes(32).toString('hex');
 
@@ -212,15 +204,13 @@ function bootPort(): BootPort {
       if ((spec.strategies?.length ?? 0) > 0) throw new UnsupportedConfig(['boot.strategies']);
       if (spec.mfaStep === 'secret-storing') throw new UnsupportedConfig(['boot.mfaStep']);
       const given = spec.config ?? {};
-      checkSupported(given, BOOT_SUPPORTED);
+      const leaves = checkSupported(given, BOOT_SUPPORTED);
       const s = spec.secrets ?? {};
-      const values = deepMerge(
-        {
-          http: { cookie: { secret: s.cookie === 'public' ? PUBLIC_DEFAULT_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
-          authn: { strategies: [], local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } }, mfa: { steps: [], encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } } },
-        },
-        { ...(given.http ? { http: given.http } : {}), ...(given.authn ? { authn: given.authn } : {}) } as Record<string, unknown>,
-      );
+      const base = {
+        http: { cookie: { secret: s.cookie === 'public' ? PUBLIC_DEFAULT_COOKIE_SECRET : s.cookie === 'missing' ? null : strong() } },
+        authn: { strategies: [], local: { pepper: { secret: s.pepper === 'strong' ? strong() : null, version: 1 } }, mfa: { steps: [], encryptionKey: { secret: s.mfaKey === 'missing' ? null : strong() } } },
+      };
+      const values = leaves.filter((path) => path !== 'env').reduce((v, path) => withOwnPath(v, path, getOwnPath(given, path)), base);
       const app = await createTestApp({ scope: 'child', bootstrap: false, configuration: configurationOf(values, spec.env ?? given.env) });
       try {
         const { checkAuthnConfig } = await import('@spinajs/authn/boot');

@@ -1,7 +1,8 @@
 import { expect } from 'chai';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
@@ -159,7 +160,7 @@ export function tokenEndToEndSuite(): void {
         recorded: JSON.stringify(h.recorded),
       };
       for (const t of [good, old]) {
-        const secrets = { plaintext: t.plaintext, suffix: t.plaintext.slice('spt_'.length), hash: createHash('sha256').update(t.plaintext).digest('hex') };
+        const secrets = { plaintext: t.plaintext, suffix: t.plaintext.slice('spt_'.length), hash: sha256(t.plaintext) };
         for (const [where, text] of Object.entries(seen)) {
           for (const [name, value] of Object.entries(secrets)) {
             // orm-driver-sqlite logs SQL bindings at trace level, the stored hash among them (open item for the orm owner).

@@ -1,12 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash } from 'node:crypto';
 import { isNonEmptyString } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 
 import { expectRefused } from '../answers.js';
 import { Client, events, fakeTokenOf, loggedIn, loggedInAal2, loggedInPending, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
-
-const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 describe('sessions', function () {
   this.timeout(60000);
