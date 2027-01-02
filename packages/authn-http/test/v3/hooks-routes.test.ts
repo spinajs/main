@@ -54,8 +54,8 @@ interface Answer {
 }
 
 function answerOf(res: unknown): Answer {
-  const r = res as { _errorCode: number; responseData: Record<string, unknown>; options?: { Headers?: { Name: string; Value: string }[]; Coockies?: unknown[] } };
-  return { status: r._errorCode, body: r.responseData, headers: Object.fromEntries((r.options?.Headers ?? []).map((h) => [h.Name, h.Value])), cookies: r.options?.Coockies ?? [] };
+  const r = res as { statusCode: number; responseData: Record<string, unknown>; options?: { Headers?: { Name: string; Value: string }[]; Coockies?: unknown[] } };
+  return { status: r.statusCode, body: r.responseData, headers: Object.fromEntries((r.options?.Headers ?? []).map((h) => [h.Name, h.Value])), cookies: r.options?.Coockies ?? [] };
 }
 
 function expectRefused(res: unknown, status: number, code = CODE): Answer {

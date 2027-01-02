@@ -12,10 +12,8 @@ import type { ISessionCookieConfig } from '@spinajs/authn-session';
 // Also the body @spinajs/http makes of a thrown authnFailed() in production.
 export { AUTHN_FAILURE_BODY };
 
-/** @spinajs/http has no 202 response. */
-export class AcceptedResponse<T = unknown> extends Ok<T> {
-  protected _errorCode = HTTP_STATUS_CODE.ACCEPTED;
-}
+/** 202 `{ Ok: true }`, the same whether or not anything was sent. */
+export const accepted = (): Ok => new Ok({ Ok: true }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
 
 export const badRequest = (error: string, message: string): BadRequestResponse => new BadRequestResponse({ error, message });
 

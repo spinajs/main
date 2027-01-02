@@ -15,10 +15,8 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { AcceptedResponse } from '../responses.js';
+import { accepted } from '../responses.js';
 import '../../hooks.js';
-
-const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
 /**
  * Login with a code mailed to the account's address, over the optional `requestCode` of the PasswordService and the
@@ -69,7 +67,7 @@ export class AuthnCodeLoginController extends BaseController {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A login code request failed: ${errorName}');
     }
-    return new AcceptedResponse({ ...ACK });
+    return accepted();
   }
 
   private async refused(ctx: AuthnContext, reason: string) {
@@ -78,7 +76,7 @@ export class AuthnCodeLoginController extends BaseController {
     } catch (err) {
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A refused login code request could not be audited: ${errorName}');
     }
-    return new AcceptedResponse({ ...ACK });
+    return accepted();
   }
 
   /**

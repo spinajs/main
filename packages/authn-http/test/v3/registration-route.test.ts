@@ -159,10 +159,10 @@ interface Answer {
 }
 
 function answerOf(res: unknown): Answer {
-  const r = res as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
+  const r = res as { statusCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
   const headers = r.options?.Headers ?? [];
   return {
-    status: r._errorCode,
+    status: r.statusCode,
     body: r.responseData,
     retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
   };
