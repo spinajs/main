@@ -33,7 +33,7 @@
       "path": "../log-common/tsconfig.build.json"
     },
     {
-      "path": "../message-bus/tsconfig.build.json"
+      "path": "../cache/tsconfig.build.json"
     },
     {
       "path": "../util/tsconfig.build.json"

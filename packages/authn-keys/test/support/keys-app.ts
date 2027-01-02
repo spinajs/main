@@ -15,6 +15,10 @@ export interface KeysFakes {
   readonly throttle?: AuthnThrottle;
   readonly nonces?: NonceStore | null;
   readonly bus?: MessageBus;
+  /** Settings of the cache `authn-keys`. */
+  readonly cache?: Record<string, unknown>;
+  /** Caches beside `authn-keys`. */
+  readonly caches?: Record<string, unknown>;
   readonly listeners?: readonly AuthnEventListener[];
   readonly hooks?: readonly ActionHook[];
   /** What else the app needs, for a test of more than the key services. */
@@ -27,11 +31,11 @@ export interface KeysApp extends TestApp {
 
 /** An application with the key services and the given `authn` configuration. Dispose it with `afterEach(disposeTestApps)`. */
 export async function keysApp(authn: Record<string, unknown> = {}, fakes: KeysFakes = {}): Promise<KeysApp> {
-  const { store = new MemoryKeyStore(), secrets = new MemorySecretStore(), throttle = new FakeBackoffThrottle(throttleParams()), nonces = new MemoryNonceStore(), bus, listeners = [], hooks = [], register } = fakes;
+  const { store = new MemoryKeyStore(), secrets = new MemorySecretStore(), throttle = new FakeBackoffThrottle(throttleParams()), nonces = new MemoryNonceStore(), bus, cache = {}, caches = {}, listeners = [], hooks = [], register } = fakes;
   const app = await createTestApp({
     scope: 'child',
     bootstrap: false,
-    config: { authn },
+    config: { authn, cache: { ttlJitter: 0, caches: { ...caches, 'authn-keys': cache } } },
     register: (container) => {
       container.register(() => store).as(KeyStore);
       container.register(() => secrets).as(SecretStore);

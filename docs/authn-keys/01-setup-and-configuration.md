@@ -30,7 +30,7 @@ Importing `@spinajs/authn-keys` registers the key registry, the stores, the JWS 
 | `authn.keys.httpSignature.skewSeconds` | `integer` | `30` | `0`-`300` | How far `created` may lie in the future |
 | `authn.keys.httpSignature.requiredComponents` | `string[]` | `['@method', '@target-uri', 'content-digest']` | component names | Components every signature must cover; `content-digest` only applies to a request with a body |
 | `authn.keys.cache.ttlSeconds` | `integer` | `10` | `0`-`300` | Seconds `KeyRegistry.byId` serves a key from memory; `0` turns the cache off. See [Key cache](02-key-registry.md#key-cache) |
-| `authn.keys.cache.maxEntries` | `integer` | `10000` | `>= 1` | Cached keys held at most |
+| `cache.caches.authn-keys.maxEntries` | `integer` | `10000` | `>= 0` | Cached keys held at most; the least recently used goes first. The other keys of a [named cache](../cache/README.md#configuration) work too, except `store`: with anything but `MemoryCacheStore` every key lookup fails, because keys stay in the memory of the process. |
 | `authn.keys.signer` | `{ current, keys } \| null` | `null` | `keys` non-empty secret references to private JWKs; `current` one of their `kid`s | Registers a `JwsSigner`; see [Signing keys and rotation](10-signing-keys.md) |
 | `authn.strategies` | `{ name, service }[]` | `[]` | see below | The strategies that run; owned by `@spinajs/authn` |
 
@@ -95,7 +95,8 @@ The registry and the strategies also resolve services this package does not regi
 
 - The schema fills the whole `authn.keys` block with defaults, even when the app sets none of it.
 - Every module that reads `authn.keys` registers both schemas at import, so they apply even in a CLI process that never loads the `@spinajs/authn` root. There a violation does not fail the import; the first read throws `InvalidConfiguration` naming the path, for example `authn.keys.challenge.ttlSeconds`.
-- A value set on the configuration at run time counts from the next use, except `authn.keys.cache`, which the registry reads once.
+- A value set on the configuration at run time counts from the next use.
+- The package config file lists the cache `authn-keys` under `cache.caches`. An application or a test that does not load the config files of the packages lists it itself: `cache: { caches: { 'authn-keys': {} } }`.
 - In a child container that registers only its own registry or strategy, `KeyChallengeService` still comes from the root, with the configuration and the `SecretStore` of the root. Register it in the child too, or isolate the child, as `createTestApp({ scope: 'child' })` does.
 - `authn.keys.algorithms` is read by `register` and by the JWS assertion check only. Dropping `ES256` stops new P-256 keys and P-256 assertions, but HTTP signatures and challenge logins of P-256 keys registered before still verify. Revoke those keys.
 - A `requiredComponents` entry the signature base cannot hold (an unknown `@` name, `signature`, `signature-input`) makes every signed request fail. See [HTTP message signatures](06-http-signatures.md#how-it-works).

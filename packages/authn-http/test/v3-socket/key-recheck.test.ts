@@ -35,7 +35,7 @@ async function startKeys(): Promise<void> {
   keys = await createTestApp({
     scope: 'child',
     bootstrap: false,
-    config: { authn: { keys: { assertion: { audience: AUDIENCE, skewSeconds: 0 }, httpSignature: { skewSeconds: 0 } } } },
+    config: { authn: { keys: { assertion: { audience: AUDIENCE, skewSeconds: 0 }, httpSignature: { skewSeconds: 0 } } }, cache: { caches: { 'authn-keys': {} } } },
     register: (container) => {
       container.register(MemoryKeyStore).as(KeyStore);
       container.register(MemorySecretStore).as(SecretStore);

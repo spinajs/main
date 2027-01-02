@@ -1,16 +1,13 @@
 import 'mocha';
 import assert from 'node:assert/strict';
-import { ALL_CREDENTIALS_TAG } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { KeyRecord } from '@spinajs/authn/contracts';
 import { FakeClock, MemoryKeyStore } from '@spinajs/authn-testing';
-import { DI, Injectable, NewInstance } from '@spinajs/di';
-import { Log, LogTarget } from '@spinajs/log';
-import type { ICommonTargetOptions, ILogEntry } from '@spinajs/log';
+import { CacheStore, MemoryCacheStore } from '@spinajs/cache';
+import { Injectable, NewInstance } from '@spinajs/di';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import { CachedKeyStore } from '../src/registry/cache.js';
-import { bootSqlite } from './db.js';
 import { keysApp } from './support/keys-app.js';
 
 const KEY: KeyRecord = {
@@ -37,13 +34,15 @@ class HeldKeyStore extends MemoryKeyStore {
   }
 }
 
+/** The store of another cache, which takes no bump before `gate` resolves. */
 @NewInstance()
-@Injectable('KeyBusRecorder')
-class Recorder extends LogTarget<ICommonTargetOptions> {
-  public readonly entries: ILogEntry[] = [];
+@Injectable(CacheStore)
+class HeldBumpStore extends MemoryCacheStore {
+  public static gate = Promise.resolve();
 
-  public write(entry: ILogEntry): void {
-    this.entries.push(entry);
+  public override async bump(tags: readonly string[]): Promise<void> {
+    await HeldBumpStore.gate;
+    await super.bump(tags);
   }
 }
 
@@ -51,7 +50,7 @@ describe('the key cache on the message bus', () => {
   afterEach(disposeTestApps);
 
   /** Two processes over one store of keys. */
-  async function processes() {
+  async function processes(caches: Record<string, unknown> = {}) {
     const wire = new FakeWire();
     const store = new HeldKeyStore();
     await store.insert(KEY);
@@ -59,7 +58,7 @@ describe('the key cache on the message bus', () => {
     const clock = new FakeClock();
     const buses = [new ProcessBus(new FakeTransport(wire)), new ProcessBus(new FakeTransport(wire))];
     await Promise.all(buses.map((bus) => bus.live()));
-    const [here, there] = (await Promise.all(buses.map((bus) => keysApp({}, { store, bus })))).map((app) => app.registry);
+    const [here, there] = (await Promise.all(buses.map((bus) => keysApp({}, { store, bus, caches })))).map((app) => app.registry);
     for (const registry of [here, there]) assert.strictEqual((await registry.byId(KEY.kid))?.revokedAt, undefined);
     const revoked = async () => Promise.all([here, there].map(async (registry) => (await registry.byId(KEY.kid))?.revokedAt !== undefined));
     return { wire, store, buses, here, revoke: () => here.revoke(KEY.owner, KEY.kid, clock.ctx()), revoked };
@@ -74,21 +73,26 @@ describe('the key cache on the message bus', () => {
     assert.deepStrictEqual(p.wire.sent.map(({ tags }) => tags), [['authn:key:k-1']]);
   });
 
-  it('a revoke that the transport refuses holds here, and is logged', async () => {
-    await bootSqlite();
+  it('a revoke that the transport refuses holds here', async () => {
     const p = await processes();
     p.wire.down = true;
-    const log = DI.resolve(Log, ['authn-keys']);
-    const recorder = log.addTarget({ name: 'KeyBus', type: 'KeyBusRecorder' }, { level: 'error' }) as Recorder;
 
     assert.strictEqual(await p.revoke(), true);
-    await log.removeTarget('KeyBus');
 
     assert.deepStrictEqual(await p.revoked(), [true, false]);
-    assert.deepStrictEqual(
-      recorder.entries.map(({ Variables }) => Variables.kid),
-      [KEY.kid],
-    );
+  });
+
+  it('a revoke holds on both while the store of another cache hangs', async () => {
+    const slow = Promise.withResolvers<void>();
+    HeldBumpStore.gate = slow.promise;
+    const p = await processes({ slow: { store: HeldBumpStore.name } });
+
+    const revoking = p.revoke();
+    while (p.wire.sent.length === 0) await new Promise(setImmediate);
+
+    assert.deepStrictEqual(await p.revoked(), [true, true]);
+    slow.resolve();
+    assert.strictEqual(await revoking, true);
   });
 
   it('a revoke after the bus is disposed holds here', async () => {
@@ -114,41 +118,54 @@ describe('the key cache on the message bus', () => {
     const store = new MemoryKeyStore();
     await store.insert(KEY);
     const late = new ProcessBus(new FakeTransport(new FakeWire(), 1));
-    const cache = new CachedKeyStore(store, { ttlSeconds: 10, maxEntries: 100 }, late);
-    await cache.get(KEY.kid);
+    const { registry } = await keysApp({}, { store, bus: late });
+    await registry.byId(KEY.kid);
     await store.revoke(KEY.owner, KEY.kid, new Date(1000));
-    assert.strictEqual((await cache.get(KEY.kid))?.revokedAt, undefined, 'served from the cache');
+    assert.strictEqual((await registry.byId(KEY.kid))?.revokedAt, undefined, 'served from the cache');
 
     await late.live();
 
-    assert.deepStrictEqual((await cache.get(KEY.kid))?.revokedAt, new Date(1000));
-    await cache.dispose();
-    await late.dispose();
+    assert.deepStrictEqual((await registry.byId(KEY.kid))?.revokedAt, new Date(1000));
   });
 
-  it('authn:all empties it, and a read that started before stores nothing; a tag of another package does neither', async () => {
-    const store = new HeldKeyStore();
-    await store.insert(KEY);
-    await store.insert(OTHER);
-    const bus = new ProcessBus(new FakeTransport(new FakeWire()));
-    await bus.live();
-
-    for (const [tag, reads] of [[ALL_CREDENTIALS_TAG, 2], ['rates:eur', 0]] as const) {
-      const cache = new CachedKeyStore(store, { ttlSeconds: 10, maxEntries: 100 }, bus);
-      await cache.get(KEY.kid);
+  for (const [what, tag] of [
+    ['authn:all', ALL_CREDENTIALS_TAG],
+    ['the tag of the key', credentialTag('key', KEY.kid)],
+    ['the tag of its owner', identityTag(KEY.owner)],
+  ]) {
+    it(`a read that ${what} overtook stores nothing`, async () => {
+      const store = new HeldKeyStore();
+      await store.insert(KEY);
+      const bus = new ProcessBus(new FakeTransport(new FakeWire()));
+      await bus.live();
+      const { registry } = await keysApp({}, { store, bus });
       const held = Promise.withResolvers<void>();
       store.hold = held.promise;
-      const reading = cache.get(OTHER.kid);
+      const reading = registry.byId(KEY.kid);
+      while (store.reads === 0) await new Promise(setImmediate);
+
       await bus.publish([tag]);
       store.hold = undefined;
       held.resolve();
       await reading;
-      const before = store.reads;
-      await cache.get(KEY.kid);
-      await cache.get(OTHER.kid);
 
-      assert.strictEqual(store.reads - before, reads, tag);
-      await cache.dispose();
-    }
+      await registry.byId(KEY.kid);
+      assert.strictEqual(store.reads, 2);
+      await registry.byId(KEY.kid);
+      assert.strictEqual(store.reads, 2, 'the second read is stored');
+    });
+  }
+
+  it('authn:all empties it, a tag of another package does not', async () => {
+    const p = await processes();
+    const readsAfter = async (tag: string) => {
+      await p.buses[1].publish([tag]);
+      const before = p.store.reads;
+      await p.here.byId(KEY.kid);
+      return p.store.reads - before;
+    };
+
+    assert.strictEqual(await readsAfter('rates:eur'), 0);
+    assert.strictEqual(await readsAfter(ALL_CREDENTIALS_TAG), 1);
   });
 });

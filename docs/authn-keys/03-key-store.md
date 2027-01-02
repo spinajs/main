@@ -59,7 +59,8 @@ A custom `KeyStore` implements five methods. Keep these rules, `DefaultKeyRegist
 - `listByOwner` includes revoked and expired keys.
 - `get` and `listByOwner` never leave out an `expiresAt` or `revokedAt` the row holds but the store cannot read: give it as an invalid `Date` (`new Date(NaN)`), which `isUsableKey` reads as expired and revoked. A missing member means never expires or not revoked. A subclass of `OrmKeyStore` that overrides `get` or `listByOwner` takes this on itself.
 - They never leave out a `scope` they cannot read: a key without one has no limits. Give such a key an invalid `expiresAt`, so it does not work.
-- `afterCommit(cb)` runs `cb` at once by default. A store that writes inside a transaction overrides it to run `cb` after the commit, so the registry publishes a revoke only once it is visible. A store that delegates to another store forwards `afterCommit` to it, as `CachedKeyStore` does; otherwise it runs `cb` at once.
+- `afterCommit(cb)` runs `cb` at once by default. A store that writes inside a transaction overrides it to run `cb` after the commit, so the registry publishes a revoke only once it is visible. A store that delegates to another store forwards `afterCommit` to it; otherwise it runs `cb` at once.
+- `get` returns plain data, as `KeyRecord` describes it. The [key cache](02-key-registry.md#key-cache) refuses an instance of a class of yours, and the lookup throws.
 
 ### Key store: custom implementation
 

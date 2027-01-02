@@ -9,8 +9,8 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { thumbprint } from '../src/jwk/index.js';
 import { AuthnKey } from '../src/models/index.js';
-import { CachedKeyStore, OrmKeyStore } from '../src/registry/index.js';
-import { bootSqlite, clearKeys } from './db.js';
+import { OrmKeyStore } from '../src/registry/index.js';
+import { bootSqlite } from './db.js';
 import { keysApp } from './support/keys-app.js';
 
 const SVC: KeyOwner & { type: 'service' } = { type: 'service', id: 'svc-commit' };
@@ -46,27 +46,24 @@ describe('a key revoked inside a transaction', () => {
   afterEach(disposeTestApps);
 
   it('is evicted from the key cache again after the commit, so a read before the commit does not stay cached', async () => {
-    const inner = new OneTransactionKeyStore();
-    const cache = new CachedKeyStore(inner, { ttlSeconds: 10, maxEntries: 100 });
+    const store = new OneTransactionKeyStore();
+    const { registry } = await keysApp({}, { store });
     const kp = generateKeyPair('EdDSA');
     const key = { alg: 'EdDSA', jwk: kp.publicJwk, kid: 'k-commit', owner: SVC, thumbprint: thumbprint(kp.publicJwk), createdAt: new Date() } as KeyRecord;
-    await cache.insert(key);
-    await cache.get(key.kid);
+    await store.insert(key);
+    await registry.byId(key.kid);
 
-    inner.open = true;
-    const at = new Date();
-    assert.strictEqual(await cache.revoke(SVC, key.kid, at), 'revoked');
-    assert.strictEqual((await cache.get(key.kid))?.revokedAt, undefined, 'before the commit the store answers the old row, and the cache keeps it');
-    await inner.commit();
+    store.open = true;
+    const now = new Date();
+    assert.strictEqual(await registry.revoke(SVC, key.kid, { now, purpose: 'request' }), true);
+    assert.strictEqual((await registry.byId(key.kid))?.revokedAt, undefined, 'before the commit the store answers the old row, and the cache keeps it');
+    await store.commit();
 
-    assert.strictEqual((await cache.get(key.kid))?.revokedAt?.getTime(), at.getTime());
+    assert.strictEqual((await registry.byId(key.kid))?.revokedAt?.getTime(), now.getTime());
   });
 
   describe('through the registry on the ORM store', () => {
-    beforeEach(async () => {
-      await bootSqlite();
-      await clearKeys();
-    });
+    beforeEach(bootSqlite);
 
     it('publishes the revoke after the commit, and nothing for one rolled back', async () => {
       const clock = new FakeClock();
@@ -166,10 +163,7 @@ describe('a key revoke whose store write fails', () => {
 
 describe('a key registered inside a transaction', () => {
   afterEach(disposeTestApps);
-  beforeEach(async () => {
-    await bootSqlite();
-    await clearKeys();
-  });
+  beforeEach(bootSqlite);
 
   async function world() {
     const clock = new FakeClock();

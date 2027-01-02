@@ -3,23 +3,23 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, KeyStore, credentialTag, ipKey, ipv6PrefixOf, isPrincipalRef, principalKey } from '@spinajs/authn/contracts';
+import { ALL_CREDENTIALS_TAG, AuthnThrottle, KeyRegistry, KeyStore, credentialTag, identityTag, ipKey, ipv6PrefixOf, isPrincipalRef, principalKey } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { isValidField, kidField } from '@spinajs/authn/schemas';
-import { _between, _contains, _is_string, _try_check_arg, isPlainObject } from '@spinajs/util';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log-common';
-import { MessageBus } from '@spinajs/message-bus';
+import { _between, _contains, _is_string, _try_check_arg, isPlainObject, once } from '@spinajs/util';
+import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
+import { CacheService, MemoryCacheStore } from '@spinajs/cache';
+import type { Cache } from '@spinajs/cache';
 import { Hooks } from '@spinajs/hooks';
 import { hookFailure } from '@spinajs/authn/hooks';
 import { KeyChallengeService } from '../challenge/service.js';
 import { checkPublicJwk, thumbprint } from '../jwk/keys.js';
 import '../hooks.js';
-import { CachedKeyStore } from './cache.js';
-import type { KeyCacheOptions } from './cache.js';
 import { ceilingOf, isStorableCeiling } from './ceiling.js';
 import { KEY_OWNER_TYPES } from './owner-types.js';
 
+/** The name under `cache.caches`. */
+const CACHE = 'authn-keys';
 const MAX_OWNER_ID = 64;
 const MAX_NAME = 128;
 const MAX_CREATED_BY = 100;
@@ -52,17 +52,15 @@ function principalRefOf(v: unknown): PrincipalRef | null {
 /** Usable for verification: neither revoked nor expired at `now`, and created at a readable instant. */
 export const isUsableKey = (key: KeyRecord, now: Date): boolean => !key.revokedAt && !Number.isNaN(key.createdAt.getTime()) && (!key.expiresAt || now.getTime() < key.expiresAt.getTime());
 
-/**
- * KeyRegistry over a KeyStore. The store is wrapped in a {@link CachedKeyStore} unless
- * `authn.keys.cache.ttlSeconds` is 0.
- */
+/** KeyRegistry over a KeyStore. {@link byId} answers from the cache `authn-keys` for `authn.keys.cache.ttlSeconds`. */
 @Injectable(KeyRegistry)
 export class DefaultKeyRegistry extends KeyRegistry {
   @Config('authn.keys.algorithms')
   protected Algorithms: readonly KeyAlgorithm[];
 
-  @Config('authn.keys.cache')
-  protected CacheOptions: KeyCacheOptions;
+  /** 0 turns the cache off. */
+  @Config('authn.keys.cache.ttlSeconds')
+  protected CacheTtlSeconds: number;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: number | undefined;
@@ -82,21 +80,20 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
 
-  @Autoinject(MessageBus)
-  protected Bus: MessageBus;
-
-  @Logger('authn-keys')
-  protected Log: Log;
+  @Autoinject(CacheService)
+  protected Caches: CacheService;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
 
-  private cached: KeyStore | undefined;
-
-  /** The injected store, behind a {@link CachedKeyStore} unless the cache is off. */
-  protected get store(): KeyStore {
-    return (this.cached ??= this.CacheOptions.ttlSeconds > 0 ? new CachedKeyStore(this.Store, this.CacheOptions, this.Bus) : this.Store);
-  }
+  /** Refuses a store outside this process: who writes to it could add a key that verifies. */
+  private readonly keys = once((): Cache => {
+    const { store } = this.Caches.settings(CACHE);
+    if (store !== MemoryCacheStore.name) {
+      throw new InvalidOption(`cache.caches.${CACHE}.store is '${store}': keys stay in the memory of the process, in a ${MemoryCacheStore.name}`);
+    }
+    return this.Caches.cache(CACHE);
+  });
 
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
     return this.Audit.publishIn(ctx, e);
@@ -165,7 +162,9 @@ export class DefaultKeyRegistry extends KeyRegistry {
   /** Stores the key the checks of register passed. */
   protected async insertKey(key: KeyRecord, ctx: AuthnContext): Promise<KeyRegisterResult> {
     const { owner, kid, createdBy } = key;
-    if ((await this.store.insert(key)) === 'duplicate') {
+    const stored = await this.Store.insert(key);
+    await this.Caches.apply([credentialTag('key', kid)]);
+    if (stored === 'duplicate') {
       await this.publish(ctx, { type: 'key.register', outcome: 'failure', identity: owner, reason: 'duplicate' });
       return { ok: false, code: 'duplicate' };
     }
@@ -174,7 +173,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   async list(owner: IdentityRef): Promise<readonly KeyRecord[]> {
-    return this.store.listByOwner(owner);
+    return this.Store.listByOwner(owner);
   }
 
   async revoke(owner: IdentityRef, kid: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
@@ -193,7 +192,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   protected async revokeKey(owner: IdentityRef, kid: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
-    const done = await this.store.revoke(owner, kid, ctx.now);
+    const done = await this.revokeStored(owner, kid, ctx.now);
     if (done === 'none') {
       return false;
     }
@@ -205,23 +204,55 @@ export class DefaultKeyRegistry extends KeyRegistry {
     return true;
   }
 
-  /** Tells the other caches once the revoke is committed; a revoke that rolls back tells nobody. The store evicted its own. */
-  protected changed(kid: string): Promise<void> {
-    return this.store.afterCommit(async () => {
-      try {
-        await this.Bus.publish([credentialTag('key', kid)]);
-      } catch (err) {
-        this.Log.error({ error: err, kid }, 'Could not publish the revoke of key ${kid}; the other processes drop it when their cache TTL ends');
-      }
+  private async revokeStored(owner: IdentityRef, kid: string, at: Date): Promise<'revoked' | 'already' | 'none'> {
+    try {
+      return await this.Store.revoke(owner, kid, at);
+    } catch (err) {
+      // The store may have written the revoke before it failed.
+      await this.Caches.apply([credentialTag('key', kid)]);
+      throw err;
+    }
+  }
+
+  /** Drops the key here, then in the other processes once the revoke is committed; a revoke that rolls back tells nobody. */
+  protected async changed(kid: string): Promise<void> {
+    const tags = [credentialTag('key', kid)];
+    const here = this.Caches.apply(tags);
+    await this.Store.afterCommit(async () => {
+      // Dropped again, because in a caller's transaction a read before the commit stored the old row. Not left to the
+      // bus: it waits for its members first, and rejects once it is disposed. Side by side, because a slow store of
+      // another cache must not keep the message from the other processes.
+      await Promise.all([this.Caches.apply(tags), this.Caches.invalidate(tags)]);
     });
+    await here;
   }
 
   async byId(kid: string): Promise<KeyRecord | null> {
-    return isValidField(kidField, kid) ? this.store.get(kid) : null;
+    if (!isValidField(kidField, kid)) {
+      return null;
+    }
+    if (this.CacheTtlSeconds === 0) {
+      return this.Store.get(kid);
+    }
+    // Before the store is read, or a revoke that overtakes the read would be lost.
+    const cached = await this.keys().lookup<KeyRecord>(kid, { ttl: this.CacheTtlSeconds * 1000, tags: [credentialTag('key', kid), ALL_CREDENTIALS_TAG] });
+    if (cached.hit) {
+      return cached.value;
+    }
+    const key = await this.Store.get(kid);
+    if (key !== null) {
+      await cached.fill(key, [identityTag(key.owner)]);
+    }
+    return key;
   }
 
-  touch(kid: string, at: Date): Promise<void> {
-    return this.store.touch(kid, at);
+  async touch(kid: string, at: Date): Promise<void> {
+    try {
+      await this.Store.touch(kid, at);
+    } finally {
+      // Not awaited: a shared store of another cache may be slow.
+      void this.Caches.apply([credentialTag('key', kid)]);
+    }
   }
 
   async challenge(req: KeyChallengeRequest, ctx: AuthnContext): Promise<KeyChallengeResult> {
