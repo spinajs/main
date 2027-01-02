@@ -1,4 +1,4 @@
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';

@@ -9,6 +9,8 @@ Three `spinajs` commands manage API tokens from a terminal or a scheduler: creat
 3. `authn:token-create` calls the service with `ctx = { now: new Date(), purpose: 'request' }`; `authn:token-delete` with `cliContext()` from `@spinajs/authn/contracts`, which adds `userAgent: 'spinajs-cli'`.
 4. A failure sets `process.exitCode = 1` and logs an error on the `authn-token` logger; the commands never throw out of `execute`.
 
+The commands write log lines only when `@spinajs/log` is loaded. `@spinajs/users` loads it; an application without that package installs it and imports it in a config module (`import '@spinajs/log';`). Without it `authn:token-delete` and `authn:token-delete-expired` print nothing, and a refused `authn:token-create` ends with exit code 1 and no text.
+
 ### `authn:token-create <ownerUuid>`
 
 1. `--kind` must be `pat` or `service`. Agent tokens are never minted from the CLI.

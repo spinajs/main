@@ -1,4 +1,4 @@
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Argument, CliCommand, Command } from '@spinajs/cli';
 import { Autoinject } from '@spinajs/di';
 import { CLI_ACTOR, TokenService, cliContext } from '@spinajs/authn/contracts';
