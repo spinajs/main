@@ -39,7 +39,7 @@ const REQUIRED_BY_OPTION_ONLY = new Set(['ContentDigestArg']);
 const WIRE_FIRST_ARG = new Set(['Header', 'PKey', 'Uuid']);
 // `@PKey(type?)` / `@Uuid(type?)` register under the ParameterType given as their first argument.
 const TYPED_BY_FIRST_ARG = new Set(['PKey', 'Uuid']);
-const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, BodyField: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0 };
+const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, BodyField: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0, ExportRequest: 0 };
 
 function isRequired(p: ts.ParameterDeclaration, type: ts.Type): boolean {
   if (p.questionToken || p.initializer) return false;
