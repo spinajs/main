@@ -99,9 +99,6 @@ export abstract class SessionProvider<T extends ISession = ISession> extends Asy
 
   public abstract truncate(): Promise<void>;
 
-  /** Optional; the issuer calls it when the authn service boots, so a store that must not run in this deployment fails the boot. */
-  public checkConfiguration?(booting: { get<T>(path: string | string[]): T }): Promise<void>;
-
   /** An `Expiration` that is present but no readable instant becomes the epoch, so a store never writes it as "never". */
   protected applyInitialExpiration(s: ISession): void {
     if (s.Expiration !== undefined) {

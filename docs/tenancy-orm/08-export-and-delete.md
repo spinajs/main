@@ -178,11 +178,13 @@ trails that record what happened:
 What acts for the tenant goes, each through the data part of the package that keeps it. These parts delete; they
 write nothing into an export.
 
-- `@spinajs/tenancy/sessions` (part `sessions`, order 10, first; `@spinajs/authn-session` installed): with it imported,
-  deleting a tenant ends every session bound to it. The next request of one is refused on every process, an open
+- `@spinajs/tenancy/sessions` (part `sessions`, order 10, first; `@spinajs/authn` and a session issuer such as
+  `@spinajs/authn-session` installed): with it imported, deleting a tenant ends every session bound to it through
+  `revokeTenant` of the registered `SessionIssuer`. The next request of one is refused on every process, an open
   socket of one closes at its next revalidation (`http.socket.auth.revalidateMs`; never when it is `0`). A socket
   opened without a session, a session issued outside any tenant and one issued across all tenants are not ended by
-  this part. When the session store fails, the deletion stops at this part.
+  this part. When the session store fails, the deletion stops at this part. A session issuer that binds no session to
+  a tenant rejects `revokeTenant`, which stops it here too.
 - `@spinajs/tenancy/tokens` (part `tokens`, order 15; `@spinajs/authn` and a token service such as
   `@spinajs/authn-token` installed): with it imported, deleting a tenant revokes every live API token bound to it
   through `revokeTenant` of the registered `TokenService`. The rows stay, revoked; the next

@@ -78,7 +78,7 @@ Protected helpers for stores: `applyInitialExpiration(s)`, `applyRenewedExpirati
 - Every 256th `save` also drops every expired row, so abandoned sessions that are never restored again do not pile up.
 - `deleteBySubject` and `listBySubject` scan every row.
 - It is per process: two app instances do not see each other's sessions, and a restart logs everyone out.
-- `checkConfiguration` fails the boot when the app env is neither development nor test (an unset env counts as production), unless `authn.session.allowMemoryStore` is `true`. The error names the key and `@spinajs/session-provider-db`. `DefaultSessionIssuer.checkConfiguration` forwards to the store, and `DefaultAuthnService` calls it when it resolves.
+- `resolve()` throws `InvalidOption` when the app env is neither development nor test (an unset env counts as production), unless `authn.session.allowMemoryStore` is `true`. The error names the key and `@spinajs/session-provider-db`. The issuer injects the store and `DefaultAuthnService` injects the issuer, so the boot fails.
 
 ## Important behaviour
 

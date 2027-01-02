@@ -1,5 +1,4 @@
-import { AsyncService, Autoinject, Container, PerChildInstance } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import { Hooks } from '@spinajs/hooks';
 import { Log, Logger } from '@spinajs/log-common';
@@ -18,8 +17,8 @@ import type { SessionHandle } from '../contracts/session.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
-import { Session, SessionKeys, resolveSession } from '../contracts/session-state.js';
-import type { SessionInit } from '../contracts/session-state.js';
+import { SessionKeys } from '../contracts/session-state.js';
+import type { Session } from '../contracts/session-state.js';
 import { ACTIVE_ROLE_KEY, activeRoleCeiling } from './active-role.js';
 import { hookFailure } from '../hooks.js';
 
@@ -50,8 +49,7 @@ type Live = { readonly block: Block } | { readonly ending: Ending };
 
 const refOf = (r: PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
-// Structural, not instanceof: an issuer outside TypeScript may hand back a plain SessionInit, as AuthnMiddleware allows.
-const isRestored = (s: unknown): s is Session | SessionInit => s instanceof Session || (isPlainObject(s) && 'identity' in s && 'facts' in s && 'handle' in s);
+const isSession = (s: Session | SessionHandle): s is Session => isPlainObject(s) && 'facts' in s;
 
 /** The facts of the impersonator's own session, rebuilt from those of an impersonation session. */
 function ownFacts(f: AuthnFacts): AuthnFacts {
@@ -76,9 +74,6 @@ export class AuthnImpersonationService extends AsyncService {
 
   @Config('authn.session.expiration.maxLifetime')
   protected MaxLifetimeMinutes: number;
-
-  @Autoinject(Container)
-  protected Container!: IContainer;
 
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
@@ -246,10 +241,8 @@ export class AuthnImpersonationService extends AsyncService {
   }
 
   private async restore(s: Session | SessionHandle): Promise<Session | null> {
-    const stored = isRestored(s) ? s : await this.Sessions.restore(s.id);
-    if (!stored) return null;
-    const session = resolveSession(this.Container, stored);
-    return session.handle.state === 'active' ? session : null;
+    const session = isSession(s) ? s : await this.Sessions.restore(s.id);
+    return session?.handle.state === 'active' ? session : null;
   }
 
   /** The block of a live impersonation, or why the impersonation is over whatever the stores say. */

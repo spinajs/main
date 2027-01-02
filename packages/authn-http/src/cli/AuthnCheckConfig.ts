@@ -55,9 +55,8 @@ export class AuthnCheckConfig extends CliCommand {
     const service = config.get<string>('authn.session.service');
     if (!this.Container.getRegisteredNames(SessionProvider).includes(service)) return undefined;
     try {
-      // As the boot asks: the issuer builds its store with the options of `authn.session`.
-      const issuer = await this.Container.resolve(SessionIssuer);
-      await issuer.checkConfiguration?.(config);
+      // As the boot does: the issuer builds its store with the options of `authn.session`, and the store refuses in its resolve().
+      await this.Container.resolve(SessionIssuer);
       return undefined;
     } catch (e) {
       return { topic: 'session', level: 'error', message: safeMessage(e, 'checking the session store') };

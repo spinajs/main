@@ -439,7 +439,6 @@ describe('@spinajs/authn-session contracts', function () {
         { name: 'deleteByExternalKey', modifiers: ['public', 'abstract'], params: ['externalKey'], decorators: [] },
         { name: 'deleteByTenant', modifiers: ['public', 'abstract'], params: ['tenant'], decorators: [] },
         { name: 'truncate', modifiers: ['public', 'abstract'], params: [], decorators: [] },
-        { name: 'checkConfiguration', modifiers: ['public'], params: ['booting'], decorators: [] },
         { name: 'applyInitialExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
         { name: 'applyRenewedExpiration', modifiers: ['protected'], params: ['s'], decorators: [] },
         { name: 'renewalOf', modifiers: ['protected'], params: ['stored', 'view', 'only'], decorators: [] },

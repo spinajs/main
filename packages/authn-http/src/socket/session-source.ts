@@ -1,10 +1,9 @@
-import { Autoinject, Container, Injectable } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, Injectable } from '@spinajs/di';
 import { Config, Configuration } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
 import { AuthenticationFailed } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
-import { SessionIssuer, resolveSession } from '@spinajs/authn/contracts';
+import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Principal } from '@spinajs/authn/contracts';
 import { appEnvOf, assertSessionCookieSecret, peekingSessions, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -27,9 +26,6 @@ import { clientContext } from '../v3/context.js';
 export class SessionSocketPrincipalSource extends SocketPrincipalSource {
   public readonly name = 'session';
   public readonly order = 40;
-
-  @Autoinject(Container)
-  protected Container!: IContainer;
 
   @Autoinject(SessionIssuer, { optional: true })
   protected Sessions: SessionIssuer | undefined;
@@ -61,12 +57,11 @@ export class SessionSocketPrincipalSource extends SocketPrincipalSource {
       return null;
     }
 
-    const restored = await this.Sessions.restore(rawId);
-    if (!restored) {
+    const session = await this.Sessions.restore(rawId);
+    if (!session) {
       warnNoLiveSession(this.Log, rawId, handshake.address);
       return null;
     }
-    const session = resolveSession(this.Container, restored);
 
     const principal = await this.Resolver.principalOfSession(session, this.context(handshake));
     if (principal === null && session.handle.state === 'active') {
