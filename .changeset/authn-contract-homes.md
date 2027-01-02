@@ -8,4 +8,4 @@
 '@spinajs/authn-totp': patch
 ---
 
-`@spinajs/authn/contracts` and the root of `@spinajs/authn` hold contracts only. Import `AUTHN_FAILURE_BODY` from `@spinajs/authn-http`, and `CLI_ACTOR` and `cliContext` from `@spinajs/authn/boot`. The values are the same.
+`@spinajs/authn/contracts` holds contracts only. Three names leave it and the root of `@spinajs/authn`: import `AUTHN_FAILURE_BODY` from `@spinajs/authn-http`, and `CLI_ACTOR` and `cliContext` from `@spinajs/authn/boot`. The values are the same.
