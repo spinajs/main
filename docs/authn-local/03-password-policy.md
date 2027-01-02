@@ -62,7 +62,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy` and `LocalPasswordService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`). |
+| Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy` and `LocalPasswordService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`). Register the class, not a factory that calls `new`: such a policy has no blocklist, and its `check()` throws `InvalidOperation` while `authn.local.policy.blocklist` names one. |
 | Blocklist | `PasswordBlocklist`, by class name from `authn.local.policy.blocklist` | none | your `PasswordBlocklist` | See [Password blocklist](04-password-blocklist.md). |
 
 ### Policy: custom implementation

@@ -5,7 +5,7 @@ import { Injectable, SyncService } from '@spinajs/di';
 import type { ResolvesAsync } from '@spinajs/di';
 import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { PasswordPolicy, PasswordPolicyContext, PasswordViolation } from '@spinajs/authn/contracts';
 
@@ -129,6 +129,9 @@ export class LocalPasswordPolicy extends SyncService {
   @Config('authn.local.policy.similarity')
   protected Similarity: boolean;
 
+  @Config('authn.local.policy.blocklist')
+  protected BlocklistName: string | null;
+
   @AutoinjectNamedService('authn.local.policy.blocklist', PasswordBlocklist, { optional: true })
   protected Blocklist: PasswordBlocklist | undefined;
 
@@ -148,6 +151,9 @@ export class LocalPasswordPolicy extends SyncService {
     const violations = this.checkSync(password);
     if (ctx && this.Similarity && isSimilarToIdentifier(password, ctx)) {
       violations.push('similar_to_identifier');
+    }
+    if (this.BlocklistName && !this.Blocklist) {
+      throw new InvalidOperation(`authn.local.policy.blocklist names ${this.BlocklistName}, but this policy was not built by the container and has no blocklist`);
     }
     if (await this.Blocklist?.isBlocked(password, ctx)) {
       violations.push('blocklisted');
