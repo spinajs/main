@@ -13,7 +13,7 @@ export abstract class AuthnInput {
 
 /**
  * The password a FreshAuth route, the role switch or impersonation re-authenticates with. No maxLength:
- * reauthCredentials refuses a longer one as a failed re-authentication and audits it (`password_too_long`). An empty
+ * FreshAuthCheck refuses a longer one as a failed re-authentication and audits it (`password_too_long`). An empty
  * one counts as none.
  */
 export const inlinePasswordField = { type: 'string', description: 'the account password, when the session is not fresh' } as const;

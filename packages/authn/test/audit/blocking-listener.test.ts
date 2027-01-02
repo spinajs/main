@@ -394,7 +394,7 @@ describe('blocking listeners', function () {
     assert.deepStrictEqual(await p.sessions.list(id), []);
   });
 
-  /** An admin and a target user, with `gate` registered next to the kit's impersonation guard and start hook. */
+  /** An admin and a target user, with `gate` registered next to the kit's impersonation guard. */
   async function bootImpersonation(gate: Gate): Promise<{ p: CoreParts; svc: AuthnImpersonationService; admin: SessionHandle; target: IdentityRef }> {
     parts = await buildCore({}, { register: (c) => bind(c, AuthnEventListener, 'Gate', gate) });
     const adminId = parts.identities.add({ login: 'admin-blocking@example.test' });

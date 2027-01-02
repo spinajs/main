@@ -9,7 +9,7 @@ To run code around a login, an MFA completion, the start of a session, a step-up
 | `AuthnResponseExtension` | `@spinajs/authn-http`, when it builds an answer | Every registration | `AccessResponseExtension` (users) |
 | `RoleSource` | `DefaultMfaPolicy` (`forceForRoles`), `@spinajs/authn-http` (role switch) | One, optional | `RbacRoleSource` (users) |
 | `CredentialExtractor` | `@spinajs/authn-http`'s `AuthnMiddleware` | Every registration, by `order` | The extractors of `@spinajs/authn-http` |
-| `ImpersonationGuard` | `AuthnImpersonationService`, on every request of an impersonation session; the start is checked by before hooks on `authn.impersonation.start` | One, optional | `AuthzImpersonationGuard` (users); see [Impersonation](11-impersonation-and-active-role.md) |
+| `ImpersonationGuard` | `AuthnImpersonationService`, at the start and on every request of an impersonation session | One, optional | `AuthzImpersonationGuard` (users); see [Impersonation](11-impersonation-and-active-role.md) |
 
 ## `AuthnResponseExtension`
 

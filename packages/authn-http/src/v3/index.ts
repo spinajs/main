@@ -12,5 +12,5 @@ export { AuthnMiddleware } from '../middleware/authn.js';
 export { AuthnPrincipalResolver } from '../api.js';
 export type { AuthnIdentity } from '../api.js';
 export { KeyPrincipalResolver, TokenPrincipalResolver } from '../resolvers/credential.js';
-export { SessionPrincipalResolver, ACTIVE_ROLE_KEY } from '../resolvers/session.js';
+export { SessionPrincipalResolver } from '../resolvers/session.js';
 export { registerAuthnHttpV3 } from './register.js';

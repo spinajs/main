@@ -1,19 +1,19 @@
 import { Autoinject, Container, LazyInject, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BasePolicy } from '@spinajs/http';
-import type { IController, IRoute, Request, Unauthorized } from '@spinajs/http';
+import type { IController, IRoute, Request } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
-import { AuthnAudit, FreshAuthCheck, isFresh, isMfaFresh } from '@spinajs/authn';
+import { FreshAuthCheck, isMfaFresh } from '@spinajs/authn';
+import type { FreshAuthCode } from '@spinajs/authn';
 import '@spinajs/authn/register-schema';
-import { AuthnService, IdentityStore, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, Credentials, Session } from '@spinajs/authn/contracts';
 import { _check_arg, _gte, _integer, _is_number, isPlainObject } from '@spinajs/util';
 
 import { clientOf } from '../../v3/client.js';
 import type { AuthnClientContext } from '../../v3/client.js';
 import { contextOf } from '../../v3/context.js';
-import { authnFailureResponse } from '../../v3/responses.js';
-import { authnFailed, isAuthnFailed, refused } from './errors.js';
+import { authnFailed, refused } from './errors.js';
 import { authenticatedPrincipal, isSessionPrincipal } from './principal.js';
 
 /** The body field of an inline re-authentication on a FreshAuth route. */
@@ -33,25 +33,6 @@ export function takeReauthPassword(req: Request): unknown {
   delete body[REAUTH_PASSWORD_FIELD];
   delete (req as { rawBody?: unknown }).rawBody;
   return password;
-}
-
-/**
- * The password credentials of the session's identity, or null after auditing why there are none: a password over
- * PASSWORD_HARD_CAP, or an identity without a login (a store defect that looks like a wrong password). Core never sees
- * these attempts, so it cannot audit them. `ctx` has the purpose 'reauth'.
- */
-export async function reauthCredentials(container: IContainer, ctx: AuthnContext, session: Session, password: string): Promise<Credentials | null> {
-  let reason = 'password_too_long';
-  if (password.length <= PASSWORD_HARD_CAP) {
-    // The principal carries no login. IdentityStore.findByLogin takes an email, so display's email is one; reauthenticate
-    // still refuses a password whose identity is not the session's.
-    const { email } = await (await container.resolve(IdentityStore)).display(session.identity);
-    if (typeof email === 'string' && email !== '') return { kind: 'password', login: email, password };
-    reason = 'no_login';
-  }
-  const { sessionHandle } = session.facts;
-  await (await container.resolve(AuthnAudit)).publishIn(ctx, { type: 'reauth', outcome: 'failure', reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
-  return null;
 }
 
 /**
@@ -82,38 +63,18 @@ function ownSessionOf(client: AuthnClientContext): { authn: AuthnFacts; session:
 
 const freshMfaRequired = () => refused('fresh_mfa_required', 'this route needs the second factor again');
 
-/** assertFreshAuth within a request that has its context already. */
-export async function freshAuthOf(container: IContainer, client: AuthnClientContext, request: AuthnContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
-  const { authn, session } = ownSessionOf(client);
-
-  const check = await container.resolve(FreshAuthCheck);
-  const maxAge = maxAgeSeconds ?? check.maxAgeSeconds;
-  // The time of the request: with a later one the audit puts the action before the password that allowed it, and the
-  // throttle refuses a second check of the password.
-  const ctx: AuthnContext = { ...request, purpose: 'reauth' };
-  if (await check.needsMfa(session.identity, authn, ctx.now, maxAge)) throw freshMfaRequired();
-  if (isFresh(authn, ctx.now, maxAge)) return null;
-
-  if (typeof password !== 'string' || password === '') throw refused('fresh_auth_required', 'this route needs a recent login or the password');
-  const credentials = await reauthCredentials(container, ctx, session, password);
-  if (!credentials) throw authnFailed();
-  // Not FreshAuthCheck.check: it applies the configured age, not the one of the route.
-  if (!(await (await container.resolve(AuthnService)).reauthenticate(session.handle, credentials, ctx))) throw authnFailed();
-  return credentials;
+/** The error of a route for what FreshAuthCheck finds missing. */
+export function freshAuthRefusal(code: FreshAuthCode): Error {
+  if (code === 'reauth_failed') return authnFailed();
+  return code === 'fresh_mfa_required' ? freshMfaRequired() : refused(code, 'this route needs a recent login or the password');
 }
 
-/**
- * freshAuthOf for the role switch, which knows only in its action whether the role asks for a password; every other route
- * takes `@FreshCredentials()`. A failed re-authentication becomes the login failure answer, since the thrown error's body
- * carries a stack outside production.
- */
-export async function freshAuthOrAnswer(container: IContainer, client: AuthnClientContext, ctx: AuthnContext, password: unknown): Promise<{ credentials: Credentials | null } | { answer: Unauthorized }> {
-  try {
-    return { credentials: await freshAuthOf(container, client, ctx, undefined, password) };
-  } catch (err) {
-    if (isAuthnFailed(err)) return { answer: authnFailureResponse() };
-    throw err;
-  }
+/** assertFreshAuth within a request that has its context already. */
+export async function freshAuthOf(container: IContainer, client: AuthnClientContext, ctx: AuthnContext, maxAgeSeconds?: number, password?: unknown): Promise<Credentials | null> {
+  const { session } = ownSessionOf(client);
+  const answer = await (await container.resolve(FreshAuthCheck)).confirm(session, password, ctx, maxAgeSeconds);
+  if (answer.ok) return answer.credentials ?? null;
+  throw freshAuthRefusal(answer.code);
 }
 
 const checkMaxAge = (maxAgeSeconds: number | undefined): void => {

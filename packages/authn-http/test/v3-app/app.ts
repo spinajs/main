@@ -20,7 +20,7 @@ import { appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from '../../src/rate-limit-config.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
@@ -188,9 +188,6 @@ async function wire(): Promise<void> {
   bind(MfaStep, 'V3AppMfaStep', () => current.step);
   DI.register(V3AppResponseExtension).as(AuthnResponseExtension);
   DI.register(V3AppSessionStartHook).as(ActionHook);
-  // The impersonation start check, as users registers it; the routes stay off until switchHooksOn registers the guard.
-  const startHook = new FakeImpersonationStartHook(() => current.guard);
-  bind(ActionHook, 'V3AppImpersonationStartHook', () => startHook);
   await registerAuthnHttpV3();
 }
 
@@ -205,8 +202,9 @@ export async function switchHooksOn(): Promise<void> {
   bind(RoleSource, 'V3AppRoleSource', () => current.roles);
   bind(ImpersonationGuard, 'V3AppImpersonationGuard', () => current.guard);
   // It reads the guard when it resolves, which a request with a session may have done already.
-  const { AuthnImpersonationService } = await import('@spinajs/authn');
+  const { AuthnImpersonationService, SessionPrincipals } = await import('@spinajs/authn');
   DI.uncache(AuthnImpersonationService);
+  DI.uncache(SessionPrincipals);
   await rebuildServer();
 }
 

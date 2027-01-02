@@ -5,7 +5,7 @@ import type { Class } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 
-import { AuthenticationStrategy, StrategyRegistry, isCredentialSelector } from '../../src/index.js';
+import { AuthenticationStrategy, StrategyRegistry } from '../../src/index.js';
 import type { Credentials, StrategyOutcome, ThrottleKey } from '../../src/index.js';
 import { UncheckedConfiguration, configuredChild, invalidOf, violationPaths } from '../behaviour/harness.js';
 
@@ -448,16 +448,6 @@ describe('StrategyRegistry', function () {
       expect(cand(r, null as unknown as Credentials)).to.deep.equal([]);
       expect(cand(r, {} as unknown as Credentials)).to.deep.equal([]);
       expect(cand(r, { kind: 1 } as unknown as Credentials)).to.deep.equal([]);
-    });
-  });
-
-  describe('isCredentialSelector', () => {
-    it('is true only for objects with an accepts function', () => {
-      expect(isCredentialSelector(new PrefixBearer())).to.equal(true);
-      expect(isCredentialSelector(new LocalPassword())).to.equal(false);
-      expect(isCredentialSelector({ accepts: true })).to.equal(false);
-      expect(isCredentialSelector(null)).to.equal(false);
-      expect(isCredentialSelector(undefined)).to.equal(false);
     });
   });
 });
