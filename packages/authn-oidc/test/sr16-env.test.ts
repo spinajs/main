@@ -7,24 +7,12 @@ import { flowCookie } from '../src/flow/cookie.js';
 import { FetchOidcHttpClient } from '../src/http/client.js';
 import { OidcProviders } from '../src/providers.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET } from './support/fake-idp.js';
-import { oidcApp } from './support/oidc-app.js';
+import { oidcApp, useNoAppEnv } from './support/oidc-app.js';
 import { rejects } from './support/rejects.js';
 
 // test/config.test.ts and test/hardening.test.ts show that the same http URLs pass where an env is named.
 describe('authn-oidc without any app env (SR-16)', () => {
-  const saved: Record<string, string | undefined> = {};
-  beforeEach(() => {
-    for (const k of ['APP_ENV', 'NODE_ENV']) {
-      saved[k] = process.env[k];
-      delete process.env[k];
-    }
-  });
-  afterEach(() => {
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
+  useNoAppEnv();
   afterEach(disposeTestApps);
 
   /** An app that no source names an env for, so its Configuration falls back to development. */
