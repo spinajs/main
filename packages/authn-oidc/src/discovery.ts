@@ -1,6 +1,7 @@
 import { InvalidArgument, UnexpectedServerError } from '@spinajs/exceptions';
+import { isPlainObject } from '@spinajs/util';
 import type { OidcHttpClient } from './http/client.js';
-import { checkedUrl, isPlainObject } from './support.js';
+import { checkedUrl } from './support.js';
 
 /** The members of a discovery document the flow uses, validated. */
 export interface OidcProviderMetadata {

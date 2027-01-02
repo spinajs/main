@@ -54,7 +54,7 @@
     "@spinajs/exceptions": "3.0.23",
     "@spinajs/hooks": "3.0.23",
     "@spinajs/http": "3.0.23",
-    "@spinajs/log": "3.0.23",
+    "@spinajs/log-common": "3.0.23",
     "@spinajs/util": "3.0.23",
     "@spinajs/validation": "3.0.23",
     "jose": "^6.1.0"
@@ -63,6 +63,7 @@
     "@spinajs/authn-orm": "3.0.23",
     "@spinajs/authn-testing": "3.0.23",
     "@spinajs/fs": "3.0.23",
+    "@spinajs/log": "3.0.23",
     "@spinajs/orm": "3.0.23",
     "@spinajs/orm-postgres": "3.0.23",
     "@spinajs/orm-sqlite": "3.0.23",

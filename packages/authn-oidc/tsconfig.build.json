@@ -21,7 +21,7 @@
       "path": "../authn-session/tsconfig.build.json"
     },
     {
-      "path": "../log/tsconfig.build.json"
+      "path": "../log-common/tsconfig.build.json"
     },
     {
       "path": "../util/tsconfig.build.json"

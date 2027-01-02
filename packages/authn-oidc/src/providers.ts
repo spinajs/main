@@ -6,7 +6,7 @@ import '@spinajs/authn-http/register-schema';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { appEnvOf } from '@spinajs/authn-session';
 import { publicOriginOf } from '@spinajs/authn-http';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
