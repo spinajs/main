@@ -69,7 +69,7 @@ const DISABLE_ROWS = [
   { label: 'stale and a valid code', staleSeconds: 301, valid: true, disabled: false },
 ] as const;
 
-export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single use and kept secret', [
+export const A10: AuthnRule = defineRule('A10', 'MFA codes are single use and kept secret', [
   defineCase({
     name: 'A10 a code is accepted once',
     facet: 'A10/step',

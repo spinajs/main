@@ -89,6 +89,8 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
     kase('validate fails with expired once the clock passes expiresAt', async (t, clock) => {
       const owner = await t.owners.make();
       const created = await mint(t, clock, owner, 'laptop');
+      const later = clock.ctx({ purpose: 'request', now: new Date(clock.now().getTime() + HOUR) });
+      assert.deepStrictEqual(await t.service.validate(created.plaintext, later), { ok: false, reason: 'expired' }, 'the time comes from ctx.now');
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok);
       clock.tick(HOUR - 1);
       assert.ok((await t.service.validate(created.plaintext, clock.ctx({ purpose: 'request' }))).ok, 'still live one millisecond before expiry');
