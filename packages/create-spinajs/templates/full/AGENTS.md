@@ -84,7 +84,7 @@ No row fits: look in the [documentation index](https://github.com/spinajs/main/b
 - `src/config/authz.ts` declares `authz:assignments.manage` because granting a role goes through `AuthzAdmin`, which checks it even for the CLI; keep it.
 - Production needs `COOKIE_SECRET` in the environment (`.env` is not shipped); without it the app refuses to boot.
 - Schedules live in `src/schedules/` and run while the app runs. A schedule runs as SYSTEM, so it says why with `@SystemTask('<reason>')` from `@spinajs/util` (doctor rule `AUTHZ009`).
-- Reset and invite mails are sent from the app process (`authn.local.mail.delivery: 'inline'` in `src/config/authn.ts`; the app has no queue), through the `email` connection named by `email.defaultConnection`. The app ships none: until you add one, each reset or invite logs an error and no mail goes out.
+- Reset and invite mails are sent from the app process (`authn.local.mail.delivery: 'InlineAuthnMailDispatcher'` in `src/config/authn.ts`; the app has no queue), through the `email` connection named by `email.defaultConnection`. The app ships none: until you add one, each reset or invite logs an error and no mail goes out.
 
 ## Documentation
 

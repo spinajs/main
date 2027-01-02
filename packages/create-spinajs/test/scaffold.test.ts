@@ -201,7 +201,7 @@ describe('scaffold', () => {
     expect(controller).to.contain("@Access('todo:list')");
     expect(controller).to.not.contain('@Public');
     expect(readFileSync(join(tmp, 'my-app', 'src/schedules/TodosReport.ts'), 'utf8')).to.contain("@SystemTask('");
-    expect(readFileSync(join(tmp, 'my-app', 'src/config/authn.ts'), 'utf8')).to.contain("mail: { delivery: 'inline' }");
+    expect(readFileSync(join(tmp, 'my-app', 'src/config/authn.ts'), 'utf8')).to.contain("mail: { delivery: 'InlineAuthnMailDispatcher' }");
   });
 
   it('adds the schedules folder and the cookie secret in config files of their own and keeps the base ones', () => {
