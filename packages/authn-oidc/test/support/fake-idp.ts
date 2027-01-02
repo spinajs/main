@@ -3,6 +3,7 @@ import { CompactSign, exportJWK, generateKeyPair } from 'jose';
 import type { JWK } from 'jose';
 import { OidcHttpClient } from '../../src/http/client.js';
 import type { OidcHttpHeaders, OidcHttpResponse } from '../../src/http/client.js';
+import { atHashOf } from '../../src/token/id-token.js';
 import { BACKCHANNEL_LOGOUT_EVENT } from '../../src/token/logout-token.js';
 
 export interface FakeRequest {
@@ -58,11 +59,6 @@ interface IssuedCode {
 
 const b64url = (b: Buffer | string): string => Buffer.from(b).toString('base64url');
 let sharedKeys: Promise<FakeIdpKey[]> | undefined;
-
-export function atHash(accessToken: string, alg: FakeKeyAlgorithm): string {
-  const digest = createHash(alg === 'EdDSA' ? 'sha512' : 'sha256').update(accessToken, 'ascii').digest();
-  return digest.subarray(0, digest.length / 2).toString('base64url');
-}
 
 /**
  * An in-memory identity provider behind the OidcHttpClient port: serves discovery, JWKS, token and userinfo from
@@ -197,7 +193,7 @@ export class FakeIdp extends OidcHttpClient {
       // OIDC Core §3.1.2.1: a request with max_age gets auth_time; every login here is immediate.
       ...(issued.maxAge !== undefined ? { auth_time: now } : {}),
       ...(issued.nonce !== null ? { nonce: issued.nonce } : {}),
-      at_hash: atHash(accessToken, key.alg),
+      at_hash: atHashOf(accessToken, key.alg),
       ...login.claims,
     };
     if (tamper === 'wrong-iss') claims.iss = 'https://evil.example.test/realms/corp';
@@ -206,7 +202,7 @@ export class FakeIdp extends OidcHttpClient {
     if (tamper === 'wrong-nonce') claims.nonce = b64url(randomBytes(32));
     if (tamper === 'expired') Object.assign(claims, { iat: now - 7200, exp: now - 3600 });
     if (tamper === 'iat-future') Object.assign(claims, { iat: now + 3600, exp: now + 7200 });
-    if (tamper === 'at-hash-mismatch') claims.at_hash = atHash(b64url(randomBytes(32)), key.alg);
+    if (tamper === 'at-hash-mismatch') claims.at_hash = atHashOf(b64url(randomBytes(32)), key.alg);
     claims = { ...claims, ...login.override };
     const payload = JSON.stringify(claims);
     if (tamper === 'alg-none') {

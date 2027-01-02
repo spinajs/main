@@ -252,7 +252,7 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
     it('answers nothing for a session without an OIDC login', async () => {
       const w = await worldWith();
       const alice = w.identities.add({ login: 'alice' });
-      const h = await w.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
+      const h = await w.passwordSession(alice);
       expect(await extensionFor(w).afterLogout((await w.sessions.restore(h.id))!, requestOf())).to.eq(undefined);
     });
 

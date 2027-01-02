@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
+import type { SessionHandle } from '@spinajs/authn/contracts';
 import { fakeHash } from '@spinajs/authn-testing';
 import { refusingHook } from '@spinajs/hooks/testing';
 
@@ -12,11 +12,6 @@ import type { World } from './support/world.js';
 import { locationOf, pageOf } from './support/responses.js';
 
 const FLOW = flowCookieName(ENV);
-
-async function sessionOf(w: World, id: IdentityRef, ageSeconds = 0, pending = false): Promise<SessionHandle> {
-  const facts = { method: 'password', strategy: 'local', assurance: 'aal1' as const, mfa: [], authenticatedAt: new Date(Date.now() - ageSeconds * 1000) };
-  return w.sessions.issue(id, facts, pending ? { pending: { steps: ['totp'] } } : undefined);
-}
 
 /** beginLink as `session`, play the IdP for `sub`, then call back with `back` (default: the same session). */
 async function linkRound(w: World, session: SessionHandle | null, sub: string, back: SessionHandle | null = session, navigation = false) {
@@ -41,7 +36,7 @@ describe('authn-oidc linking (A19)', () => {
   it('links from a fresh session, after which the subject logs in to that identity', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice@example.test' });
-    const session = await sessionOf(w, alice);
+    const session = await w.passwordSession(alice);
     const { begun, done } = await linkRound(w, session, 'kc-9');
     expect(begun.statusCode).to.eq(302);
     expect([done.statusCode, locationOf(done)]).to.deep.eq([303, '/home']);
@@ -57,15 +52,15 @@ describe('authn-oidc linking (A19)', () => {
   it('refuses a stale or pending session and writes nothing', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice@example.test' });
-    expect((await linkRound(w, await sessionOf(w, alice, 301), 'kc-9')).done.statusCode).to.eq(401);
-    expect((await linkRound(w, await sessionOf(w, alice, 0, true), 'kc-9')).done.statusCode).to.eq(401);
+    expect((await linkRound(w, await w.passwordSession(alice, { ageSeconds: 301 }), 'kc-9')).done.statusCode).to.eq(401);
+    expect((await linkRound(w, await w.passwordSession(alice, { pending: true }), 'kc-9')).done.statusCode).to.eq(401);
     expect((await linkRound(w, null, 'kc-9')).done.statusCode).to.eq(401);
     expect(await w.links.find('oidc:corp', 'kc-9')).to.eq(null);
   });
 
   it('a rule of the app on authn.link refuses the link', async () => {
     const w = await world({ hooks: [refusingHook('authn.link', 'app_rule')] });
-    const { done } = await linkRound(w, await sessionOf(w, w.identities.add({ login: 'alice@example.test' })), 'kc-9');
+    const { done } = await linkRound(w, await w.passwordSession(w.identities.add({ login: 'alice@example.test' })), 'kc-9');
     expect(done.statusCode).to.eq(401);
     expect(await w.links.find('oidc:corp', 'kc-9')).to.eq(null);
   });
@@ -74,7 +69,7 @@ describe('authn-oidc linking (A19)', () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice@example.test' });
     const mallory = w.identities.add({ login: 'mallory@example.test' });
-    const { done } = await linkRound(w, await sessionOf(w, alice), 'kc-9', await sessionOf(w, mallory));
+    const { done } = await linkRound(w, await w.passwordSession(alice), 'kc-9', await w.passwordSession(mallory));
     expect(done.statusCode).to.eq(401);
     expect(await w.links.find('oidc:corp', 'kc-9')).to.eq(null);
   });
@@ -84,14 +79,14 @@ describe('authn-oidc linking (A19)', () => {
     const alice = w.identities.add({ login: 'alice@example.test' });
     const bob = w.identities.add({ login: 'bob@example.test' });
     await w.links.link(bob, { provider: 'oidc:corp', subject: 'kc-bob' });
-    expect((await linkRound(w, await sessionOf(w, alice), 'kc-bob')).done.statusCode).to.eq(401);
+    expect((await linkRound(w, await w.passwordSession(alice), 'kc-bob')).done.statusCode).to.eq(401);
     expect((await w.links.find('oidc:corp', 'kc-bob'))?.identity).to.deep.eq(bob);
   });
 
   it('never lets a link callback through the login path, nor a login callback link', async () => {
     const w = await world();
     const alice = w.identities.add({ login: 'alice@example.test' });
-    const session = await sessionOf(w, alice);
+    const session = await w.passwordSession(alice);
     // A login flow's callback while a session is present still logs in (or fails); it never links.
     const { done } = await w.roundTrip({ claims: { sub: 'kc-unlinked' } });
     expect(done.statusCode).to.eq(401);
@@ -107,7 +102,7 @@ describe('authn-oidc linking (A19)', () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-      const a = await unlink(w, await sessionOf(w, alice));
+      const a = await unlink(w, await w.passwordSession(alice));
       expect(a.statusCode).to.eq(403);
       expect((await w.links.find('oidc:corp', 'kc-1'))?.identity).to.deep.eq(alice);
     });
@@ -117,16 +112,16 @@ describe('authn-oidc linking (A19)', () => {
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.passwords.set(alice, fakeHash('a-password'));
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-      expect((await unlink(w, await sessionOf(w, alice))).statusCode).to.eq(204);
+      expect((await unlink(w, await w.passwordSession(alice))).statusCode).to.eq(204);
       expect(await w.links.find('oidc:corp', 'kc-1')).to.eq(null);
     });
 
     it('answers 404 without a link of that provider, and 401 without an active session', async () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
-      expect((await unlink(w, await sessionOf(w, alice))).statusCode).to.eq(404);
+      expect((await unlink(w, await w.passwordSession(alice))).statusCode).to.eq(404);
       expect((await unlink(w, null)).statusCode).to.eq(401);
-      expect((await unlink(w, await sessionOf(w, alice, 0, true))).statusCode).to.eq(401);
+      expect((await unlink(w, await w.passwordSession(alice, { pending: true }))).statusCode).to.eq(401);
     });
   });
 
@@ -134,7 +129,7 @@ describe('authn-oidc linking (A19)', () => {
     it('a link callback that arrives without the session cookie hops once same-site, consuming nothing', async () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
-      const session = await sessionOf(w, alice);
+      const session = await w.passwordSession(alice);
       const { begun, query, done } = await linkRound(w, session, 'kc-9', null, true);
       expect(done.statusCode).to.eq(200);
       expect(done.cookies).to.deep.eq([]);
@@ -152,7 +147,7 @@ describe('authn-oidc linking (A19)', () => {
     it('does not hop twice', async () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
-      const { begun, query } = await linkRound(w, await sessionOf(w, alice), 'kc-9', null, true);
+      const { begun, query } = await linkRound(w, await w.passwordSession(alice), 'kc-9', null, true);
       const second = await w.login.callback('corp', { ...query, bounce: '1' }, { ...w.request({ [FLOW]: w.flowOf(begun) }, true), session: null });
       expect([second.statusCode, locationOf(second)]).to.deep.eq([303, '/login']);
     });
