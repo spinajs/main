@@ -20,6 +20,7 @@ For editing `packages/configuration` itself, read its `CLAUDE.md` instead.
 | Secrets, values known later | `proto://` string, `ConfigVarProtocol` | `recipes/03-keep-secrets-out-of-files.md` |
 | A Redis connection opened from a section | A subclass of `RedisConnection` of `@spinajs/redis` | `docs/redis/README.md` |
 | Config names the implementation | `@AutoinjectNamedService`, `@AutoinjectService` | `08-config-selected-services.md` |
+| Config lists implementations by name | `@AutoinjectNamedServices`; an `@OptionsSchema` on a class gives it its entry | `08-config-selected-services.md` |
 | A setting that operators change at runtime | `@Config(path, { expose: true, exposeOptions })` with `@spinajs/configuration-db-source` | `docs/configuration-db-source/recipes/01-settings-operators-can-change.md` |
 | Read and change those settings over HTTP | `@spinajs/configuration-http`, no controller of your own | `docs/configuration-http/recipes/01-let-admins-change-settings.md` |
 | A file as a setting | `type: 'file'` and `ConfigFileUploads`; the upload route is yours | `docs/configuration-http/recipes/03-upload-a-file-setting.md` |

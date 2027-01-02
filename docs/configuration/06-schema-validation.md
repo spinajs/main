@@ -200,7 +200,7 @@ void main();
 
 ## Options schemas
 
-A section schema cannot describe a list whose entries pick a class by name (`{ service: 'FtpStore', host: '...' }`): each class takes other options, and an application may add a class of its own. `@OptionsSchema(schema)` puts the schema on the class. `@AutoinjectService` checks every entry against the class it names, just before it creates the instance; the constructor gets a checked copy with defaults and coercion applied.
+A section schema cannot describe a list whose entries pick a class by name (`{ service: 'FtpStore', host: '...' }`): each class takes other options, and an application may add a class of its own. `@OptionsSchema(schema)` puts the schema on the class. `@AutoinjectService` and `@AutoinjectNamedServices` check every entry against the class it names, just before they create the instance; the constructor gets a checked copy with defaults and coercion applied.
 
 A subclass inherits the check. To add options, it declares a schema with its own keys only:
 
