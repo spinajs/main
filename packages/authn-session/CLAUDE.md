@@ -60,5 +60,4 @@ No live service is needed.
 ## Old patterns
 
 They break the rules of `using-di`, `using-configuration` and `shared-helpers`. Do not copy or extend
-them: `peekingSessions` and its module-level store, `ambientTenant` and `bindTenant`, the second names
-`SESSION_*_KEY`, the service names in `config/session.ts`.
+them: `peekingSessions` and its module-level store, `ambientTenant` and `bindTenant`.

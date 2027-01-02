@@ -53,7 +53,7 @@ Callers in the monorepo:
 
 1. `list()` calls `SessionProvider.listBySubject(subject)`: live rows whose `Subject` is the subject. Sessions in which someone impersonates the subject are included (their `Subject` is the subject); sessions the subject impersonates from are not.
 2. It keeps active rows only; pending sessions are never listed.
-3. Each entry is `{ handle, createdAt, lastSeenAt, ip?, userAgent?, current? }`. `lastSeenAt` is the last-seen time the issuer records (at most once a minute), or `createdAt` when missing. `ip` and `userAgent` come from the `SESSION_IP_KEY` and `SESSION_USER_AGENT_KEY` data entries. `current: true` marks the row of `opts.current`.
+3. Each entry is `{ handle, createdAt, lastSeenAt, ip?, userAgent?, current? }`. `lastSeenAt` is the last-seen time the issuer records (at most once a minute), or `createdAt` when missing. `ip` and `userAgent` come from the `SessionKeys.Ip` and `SessionKeys.UserAgent` data entries. `current: true` marks the row of `opts.current`.
 
 `GET /user/sessions` of `@spinajs/authn-http` returns this list for the caller.
 

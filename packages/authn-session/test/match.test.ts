@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { UserSession, belongsTo, refFromKey, refMatches } from '../src/index.js';
+import { UserSession, belongsTo } from '../src/index.js';
 
 const me: IdentityRef = { type: 'user', id: 'u1' };
 const other: IdentityRef = { type: 'user', id: 'u2' };
@@ -14,20 +14,12 @@ describe('session owner matching', () => {
     expect(belongsTo(session(other, me), me, true)).to.eq(true);
   });
 
-  it('a missing ref matches nothing', () => {
-    expect(refMatches(undefined, me)).to.eq(false);
+  it('a session without an impersonator matches nobody else', () => {
+    expect(belongsTo(session(other), me, true)).to.eq(false);
   });
 
-  it('a ref matches by type and id together', () => {
-    expect(refMatches(me, me)).to.eq(true);
-    expect(refMatches(sameIdOtherType, me)).to.eq(false);
+  it('matches by type and id together', () => {
     expect(belongsTo(session(sameIdOtherType), me)).to.eq(false);
     expect(belongsTo(session(other, sameIdOtherType), me, true)).to.eq(false);
-  });
-
-  it('refFromKey reads a principal key and refuses anything else', () => {
-    expect(refFromKey('user:u1')).to.deep.eq(me);
-    expect(refFromKey('u1')).to.eq(undefined);
-    expect(refFromKey(null)).to.eq(undefined);
   });
 });

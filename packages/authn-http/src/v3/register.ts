@@ -5,6 +5,8 @@ import type { RouteArgs } from '@spinajs/http';
 import { Log } from '@spinajs/log';
 // The authn root registers its services (AuthnService, the MFA policy, the throttle, ...) in the root container.
 import '@spinajs/authn';
+// Registers DefaultSessionIssuer, which AuthnMiddleware injects.
+import '@spinajs/authn-session';
 import { CredentialExtractor } from '@spinajs/authn/contracts';
 
 import { AuthnPrincipalResolver } from '../api.js';

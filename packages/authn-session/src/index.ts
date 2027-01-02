@@ -12,4 +12,4 @@ export * from './issuer.js';
 export { sessionHandleOf, storageKeyOf } from './session-ids.js';
 export * from './schema.js';
 export * from './stored-session-reader.js';
-export { belongsTo, refFromKey, refMatches } from './match.js';
+export { belongsTo } from './match.js';

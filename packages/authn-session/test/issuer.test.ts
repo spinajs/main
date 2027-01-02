@@ -1,9 +1,9 @@
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { SessionIssuer, SessionKeys } from '@spinajs/authn/contracts';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { DefaultSessionIssuer, SESSION_IP_KEY, SESSION_USER_AGENT_KEY } from '../src/index.js';
+import { DefaultSessionIssuer } from '../src/index.js';
 import { MIN, alice, bob, bootIssuer, carol, facts, rowOf, useFakeClock } from './support.js';
 
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -220,8 +220,8 @@ describe('DefaultSessionIssuer', () => {
     it('lists live active sessions with handle, times, ip, user agent and the current flag', async () => {
       const { issuer } = await bootIssuer();
       const h1 = await issuer.issue(alice, facts());
-      await issuer.set(h1, SESSION_IP_KEY, '203.0.113.5');
-      await issuer.set(h1, SESSION_USER_AGENT_KEY, 'kit-agent');
+      await issuer.set(h1, SessionKeys.Ip.name, '203.0.113.5');
+      await issuer.set(h1, SessionKeys.UserAgent.name, 'kit-agent');
       const h2 = await issuer.issue(alice, facts());
       await issuer.issue(bob, facts());
 

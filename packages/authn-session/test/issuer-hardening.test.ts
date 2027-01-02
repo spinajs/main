@@ -1,8 +1,9 @@
 import { expect } from 'chai';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { SessionKeys } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { setPastSchema } from '@spinajs/testing';
-import { DefaultSessionIssuer, MemorySessionStore, SESSION_PENDING_STEPS_KEY, UserSession, storageKeyOf } from '../src/index.js';
+import { DefaultSessionIssuer, MemorySessionStore, UserSession, storageKeyOf } from '../src/index.js';
 import { MIN, alice, beforeNextWrite, bootIssuer, bootSession, carol, facts, rowOf, rowsOf, useFakeClock } from './support.js';
 
 const rejects = async (p: Promise<unknown>) => {
@@ -113,38 +114,37 @@ describe('DefaultSessionIssuer hardening', () => {
       expect(rowOf(store, pd)!.Expiration!.toMillis()).to.equal(clock.now().getTime());
     });
 
-    it('restore of a pending session carries its steps, read-only, under SESSION_PENDING_STEPS_KEY', async () => {
+    it('restore of a pending session carries its steps, read-only, under SessionKeys.PendingSteps', async () => {
       const { issuer } = await bootIssuer();
-      expect(SESSION_PENDING_STEPS_KEY).to.equal('authn:pendingSteps');
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp', 'webauthn'] } });
 
-      const steps = (await issuer.restore(pd.id))!.data.get(SESSION_PENDING_STEPS_KEY) as string[];
+      const steps = (await issuer.restore(pd.id))!.data.get(SessionKeys.PendingSteps.name) as string[];
       expect(steps).to.deep.equal(['totp', 'webauthn']);
       expect(Object.isFrozen(steps), 'read-only').to.be.true;
       expect(() => steps.push('none')).to.throw(TypeError);
-      expect((await issuer.restore(pd.id))!.data.get(SESSION_PENDING_STEPS_KEY)).to.deep.equal(['totp', 'webauthn']);
+      expect((await issuer.restore(pd.id))!.data.get(SessionKeys.PendingSteps.name)).to.deep.equal(['totp', 'webauthn']);
     });
 
-    it('set refuses SESSION_PENDING_STEPS_KEY', async () => {
+    it('set refuses the pending steps', async () => {
       const { issuer } = await bootIssuer();
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
-      const refused = await issuer.set(pd, SESSION_PENDING_STEPS_KEY, []).catch((e: Error) => e);
+      const refused = await issuer.set(pd, SessionKeys.PendingSteps.name, []).catch((e: Error) => e);
       expect(refused).to.be.instanceOf(InvalidArgument);
-      expect((await issuer.restore(pd.id))!.data.get(SESSION_PENDING_STEPS_KEY)).to.deep.equal(['totp']);
+      expect((await issuer.restore(pd.id))!.data.get(SessionKeys.PendingSteps.name)).to.deep.equal(['totp']);
     });
 
     it('an active session never carries the pending steps, issued active or elevated', async () => {
       const { issuer, store } = await bootIssuer();
       const active = await issuer.issue(alice, facts());
-      expect((await issuer.restore(active.id))!.data.has(SESSION_PENDING_STEPS_KEY)).to.be.false;
+      expect((await issuer.restore(active.id))!.data.has(SessionKeys.PendingSteps.name)).to.be.false;
 
       const pd = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });
       const e = await issuer.elevate(pd, { mfa: ['totp'] });
-      expect((await issuer.restore(e.id))!.data.has(SESSION_PENDING_STEPS_KEY)).to.be.false;
+      expect((await issuer.restore(e.id))!.data.has(SessionKeys.PendingSteps.name)).to.be.false;
 
       // A stray pending entry on an active row (a store bug, a hand-edited row) is still not exposed.
       rowOf(store, e)!.Data.set('authn:pending', { steps: ['totp'] });
-      expect((await issuer.restore(e.id))!.data.has(SESSION_PENDING_STEPS_KEY)).to.be.false;
+      expect((await issuer.restore(e.id))!.data.has(SessionKeys.PendingSteps.name)).to.be.false;
     });
 
     it('SR-07 set and rotate measure the pending TTL from issue, never from use', async () => {
