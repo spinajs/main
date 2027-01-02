@@ -731,11 +731,6 @@
       "count": 2
     }
   },
-  "packages/authn/test/service/default-authn-service.test.ts": {
-    "@typescript-eslint/no-base-to-string": {
-      "count": 1
-    }
-  },
   "packages/authn/test/throttle/memory-throttle.test.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
