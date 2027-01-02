@@ -1,9 +1,9 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Policy, Post, Public } from '@spinajs/http';
 import { KeyRegistry } from '@spinajs/authn/contracts';
-import type { KeyChallengeResult } from '@spinajs/authn/contracts';
+import type { KeyChallengeResult, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { AuthnKeyChallengeBody, AuthnKeyLoginBody, AuthnKeyRegisterBody, KID_PARAM } from '../../dto/keys.js';
 import {
   challengeAnswer,
@@ -15,13 +15,14 @@ import {
   invalidProof,
   invalidPurpose,
   keyEntry,
-  keyManager,
   keyNotFound,
   keyRequestOf,
   registerRefusal,
   unknownKeyField,
 } from '../../keys/fields.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
+import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/principal.js';
+import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -31,6 +32,15 @@ import { contextOf } from '../context.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE } from '../responses.js';
+
+/**
+ * The session of a user who asks for a register challenge: the rules of the `/user/keys` policies, checked here because
+ * the route is public for a login challenge.
+ */
+function registeringSession(client: AuthnClientContext): Session {
+  refuseImpersonation(authenticatedPrincipal(client));
+  return activeSession(client.session, 'user');
+}
 
 /**
  * Public keys over the KeyRegistry contract (design §22.10, §22.11; A02, A13, A17). Off (404) while no KeyRegistry is
@@ -62,8 +72,7 @@ export class AuthnKeysController extends BaseController {
    */
   @Get('user/keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async list(@ActiveSession({ identity: 'user' }) session: Session) {
     const records = await (await this.Keys).list(session.identity);
     const now = new Date();
     return new Ok(
@@ -94,8 +103,7 @@ export class AuthnKeysController extends BaseController {
   @AuthnSessionRateLimit('keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
-  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
     const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = keyRequestOf(body, new Date());
@@ -115,8 +123,7 @@ export class AuthnKeysController extends BaseController {
   @Del('user/keys/:kid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(keyNotFound)
-  public async revoke(@Param(KID_PARAM) kid: string, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async revoke(@Param(KID_PARAM) kid: string, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
     const revoked = await (await this.Keys).revoke(session.identity, kid, contextOf(client, 'request', session.handle));
     if (!revoked) return keyNotFound();
     return new Ok(null, { Headers: [NO_STORE] });
@@ -143,7 +150,7 @@ export class AuthnKeysController extends BaseController {
     const registry = await this.Keys;
     let result: KeyChallengeResult;
     if (body.purpose === 'register') {
-      const session = keyManager(client);
+      const session = registeringSession(client);
       result = await registry.challenge({ purpose: 'register', owner: { type: 'user', id: session.identity.id } }, contextOf(client, 'request', session.handle));
     } else {
       result = await registry.challenge({ purpose: 'login', kid: body.kid! }, contextOf(client, 'login'));

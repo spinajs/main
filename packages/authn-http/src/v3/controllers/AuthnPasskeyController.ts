@@ -2,12 +2,11 @@ import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, MountWhen, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
-import type { PasskeyCeremony, PasskeyEntry } from '@spinajs/authn/contracts';
+import type { PasskeyCeremony, PasskeyEntry, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { keyManager } from '../../keys/fields.js';
 import { refused } from '../../policies/v3/errors.js';
 import { assertRequiredMfa, freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { ownSession } from '../../policies/v3/session-state.js';
@@ -141,8 +140,7 @@ export class AuthnPasskeyController extends BaseController {
   @AuthnSessionRateLimit('passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async options(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async options(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     const fresh = await freshAuthOrAnswer(this._container, client, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
@@ -166,8 +164,7 @@ export class AuthnPasskeyController extends BaseController {
   @AuthnSessionRateLimit('passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, challengeId: invalidResponse, response: invalidResponse, name: invalidName }, unknownField))
-  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnPasskeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
@@ -192,8 +189,7 @@ export class AuthnPasskeyController extends BaseController {
    */
   @Get('user/passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async list(@ActiveSession({ identity: 'user' }) session: Session) {
     return new Ok((await (await this.Passkeys).list(session.identity)).map(passkeyEntry), { Headers: [NO_STORE] });
   }
 
@@ -209,8 +205,7 @@ export class AuthnPasskeyController extends BaseController {
   @Del('user/passkeys/:id')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(passkeyNotFound)
-  public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ClientContext() client: AuthnClientContext) {
-    const session = keyManager(client);
+  public async remove(@Param(PASSKEY_ID_PARAM) id: string, @ActiveSession({ identity: 'user' }) session: Session, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     let removed: boolean;
     try {

@@ -1,6 +1,7 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, BotCheck, MountWhen, Policy, Post } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { AuthnAudit } from '@spinajs/authn';

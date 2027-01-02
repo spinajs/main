@@ -1,11 +1,11 @@
 import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
+import type { Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
 import { throttled, tooManyRequests, verifyThrottled } from '../../password/fields.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
@@ -47,8 +47,7 @@ export class AuthnVerificationController extends BaseController {
   @Post('auth/verify/request')
   @AuthnSessionRateLimit('verifyRequest', { answer: verifyRequestThrottled })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async request(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async request(@ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const result = await (await this.Passwords).requestVerification!(session.identity, contextOf(client, 'request', session.handle));
     if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
     return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });

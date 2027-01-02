@@ -2,9 +2,9 @@ import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnImpersonationService, SessionPrincipals } from '@spinajs/authn';
 import { ImpersonationGuard, SessionIssuer } from '@spinajs/authn/contracts';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, AuthnPrincipal, ClientContext } from '../../args/authn.js';
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
@@ -16,7 +16,6 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, MfaSatisfied } from '../index.js';
 import { refused } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { isSessionPrincipal } from '../../policies/v3/principal.js';
 import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
@@ -53,8 +52,7 @@ export class AuthnImpersonationController extends BaseController {
    */
   @Get('impersonate')
   @Policy(Authenticated)
-  public async state(@ClientContext() client: AuthnClientContext) {
-    const principal = client.principal!;
+  public async state(@AuthnPrincipal() principal: Principal, @ClientContext() client: AuthnClientContext) {
     const impersonator = principal.authn?.impersonator;
     if (!impersonator) return new Ok({ Active: false }, { Headers: [NO_STORE] });
     const startedAt = client.session?.impersonation?.startedAt;
@@ -82,9 +80,7 @@ export class AuthnImpersonationController extends BaseController {
   @AuthnSessionRateLimit('impersonate')
   @Policy([Authenticated, MfaSatisfied])
   @OnInvalidInput(byField({ target: invalidTarget, password: uniformFailure }, unknownField))
-  public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ClientContext() client: AuthnClientContext) {
-    const session = client.session;
-    if (!isSessionPrincipal(client.principal!) || session?.handle.state !== 'active') throw refused('session_required', 'impersonation needs a session');
+  public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const target: IdentityRef = typeof body.target === 'string' ? { type: 'user', id: body.target } : { type: body.target.type, id: body.target.id };
 
     const fresh = await freshAuthOrAnswer(this._container, client, body.password);

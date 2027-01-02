@@ -41,15 +41,21 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   or differs per route, uses the policy `RouteOn`, first in the only group of its scope. A route left without a policy
   carries `@Public(reason)`. `route-groups.test.ts` and `route-groups-boot.test.ts` pin this.
 - **A controller takes the services of other authn packages with `@LazyInject`, not `@Autoinject`**, which stops the boot
-  of an app that does not have them. Two stay `@Autoinject(X, { optional: true })`, so that a wrong setting stops the
-  start: `PasswordService` in the password and `MfaEnrolmentService` in the MFA enrolment controller.
+  of an app that does not have them. Two stay `@Autoinject`, so that a wrong setting stops the start: `PasswordService`
+  in the password and `MfaEnrolmentService` in the MFA enrolment controller. http never builds an unmounted controller.
 - **What loads by itself registers nothing extra.** The barrel reaches no controller, `@spinajs/users` or authn-totp
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
 - **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** The handler refuses
   a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
-- **Parameter order is behaviour:** http reads arguments from the last to the first, so `:uuid` is last where 404 wins.
+- **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
+  `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
+  and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
+  `mfa_pending` where `@ActiveSession()` answers `session_required`. `@PendingSession()` and `@CurrentSession()` are not
+  exported.
+- **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
+  last where 404 wins. Session and principal come after them (-10), so a refused body answers first.
 
 ## Where a change reaches further
 

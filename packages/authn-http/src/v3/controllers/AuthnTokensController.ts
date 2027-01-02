@@ -1,11 +1,11 @@
 import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
+import type { Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import {
   invalidExpiry,
   invalidGrace,
@@ -60,8 +60,7 @@ export class AuthnTokensController extends BaseController {
    */
   @Get('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async list(@ActiveSession() session: Session) {
     const records = await (await this.Tokens).list(session.identity);
     const now = new Date();
     return new Ok(
@@ -91,8 +90,7 @@ export class AuthnTokensController extends BaseController {
   @AuthnSessionRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
-  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const fresh = await freshAuthOrAnswer(this._container, client, body.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const parsed = tokenRequestOf(body);
@@ -121,8 +119,7 @@ export class AuthnTokensController extends BaseController {
   @Del('tokens/:uuid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(tokenNotFound)
-  public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     let revoked: boolean;
     try {
       revoked = await (await this.Tokens).revoke(session.identity, uuid, contextOf(client, 'request', session.handle));
@@ -151,9 +148,8 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))
   // The body last: route args are extracted from the last parameter on, so the body is checked before the id, as before.
-  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
+  public async rotate(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext, @Body({ sensitive: ['reauthPassword'] }) body: AuthnTokenRotateBody) {
     const input = body as AuthnTokenRotateBody | null;
-    const session = activeSessionOf(client);
     const fresh = await freshAuthOrAnswer(this._container, client, input?.reauthPassword);
     if ('answer' in fresh) return fresh.answer;
     const grace = input?.graceSeconds;
@@ -184,8 +180,7 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, updateRefused))
   // The body last, so it is checked before the id, as before.
-  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ClientContext() client: AuthnClientContext, @Body() body: AuthnTokenUpdateBody) {
-    const session = activeSessionOf(client);
+  public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext, @Body() body: AuthnTokenUpdateBody) {
     const parsed = tokenUpdateOf(body);
     if ('answer' in parsed) return parsed.answer;
 

@@ -5,9 +5,8 @@ import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http'
 import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, CurrentSession, PendingSession } from '../../args/authn.js';
 import { AuthnMfaChallengeBody, AuthnMfaCodeBody, AuthnMfaStepUpBody, AuthnMfaVerifyBody } from '../../dto/mfa.js';
-import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
 import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
@@ -58,8 +57,8 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
   @Policy(PendingSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async verify(@Body({ required: true }) body: AuthnMfaVerifyBody, @ClientContext() client: AuthnClientContext) {
-    return this.complete(client, body.code, false, body.step);
+  public async verify(@Body({ required: true }) body: AuthnMfaVerifyBody, @PendingSession() session: Session, @ClientContext() client: AuthnClientContext) {
+    return this.complete(session, client, body.code, false, body.step);
   }
 
   /**
@@ -74,8 +73,8 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaVerify', { answer: throttledLogin, key: pendingSessionKey })
   @Policy(PendingSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async recovery(@Body({ required: true }) body: AuthnMfaCodeBody, @ClientContext() client: AuthnClientContext) {
-    return this.complete(client, body.code, true);
+  public async recovery(@Body({ required: true }) body: AuthnMfaCodeBody, @PendingSession() session: Session, @ClientContext() client: AuthnClientContext) {
+    return this.complete(session, client, body.code, true);
   }
 
   /**
@@ -91,11 +90,7 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaStepUp', { answer: throttledLogin })
   @Policy(ActiveSessionOnly)
   @OnInvalidInput(uniformFailure)
-  public async stepUp(@Body({ required: true }) body: AuthnMfaStepUpBody, @ClientContext() client: AuthnClientContext) {
-    const session = client.session;
-    if (!session) throw unauthenticated('this route needs a session');
-    if (session.handle.state !== 'active') throw refused('mfa_pending', 'complete the pending second factor instead');
-
+  public async stepUp(@Body({ required: true }) body: AuthnMfaStepUpBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const step = body.step ?? (await this.enrolledSteps(session))[0];
     if (step === undefined) return authnFailureResponse();
 
@@ -118,9 +113,7 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
   @Policy(OwnSessionOnly)
   @OnInvalidInput(accepted)
-  public async challenge(@Body() body: AuthnMfaChallengeBody, @ClientContext() client: AuthnClientContext) {
-    const session = client.session;
-    if (!session) throw unauthenticated('this route needs a session');
+  public async challenge(@Body() body: AuthnMfaChallengeBody, @CurrentSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const steps = session.handle.state === 'pending' ? await this.Answers.pendingSteps(session) : await this.enrolledSteps(session);
     const asked = (body as AuthnMfaChallengeBody | null)?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
@@ -136,17 +129,8 @@ export class AuthnMfaController extends BaseController {
     return accepted();
   }
 
-  protected pendingSession(client: AuthnClientContext) {
-    const session = client.session;
-    if (!session) throw unauthenticated('this route needs a pending session');
-    if (session.handle.state !== 'pending') throw refused('mfa_not_pending', 'this session needs no second factor');
-    return session;
-  }
-
   /** The step: `asked` when it is pending, else the first pending one; RECOVERY_STEP for a recovery code. */
-  protected async complete(client: AuthnClientContext, code: string, recovery: boolean, asked?: string) {
-    const session = this.pendingSession(client);
-
+  protected async complete(session: Session, client: AuthnClientContext, code: string, recovery: boolean, asked?: string) {
     let step = RECOVERY_STEP;
     if (!recovery) {
       const steps = await this.Answers.pendingSteps(session);

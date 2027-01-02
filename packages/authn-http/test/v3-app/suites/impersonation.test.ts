@@ -229,7 +229,7 @@ describe('impersonation', function () {
     expect(await probe(c)).to.have.property('principal', null);
   });
 
-  it('a per-request credential cannot impersonate: 403 session_required', async () => {
+  it('a per-request credential cannot impersonate: 403 session_required, after the 400 of a refused body', async () => {
     const admin = await seedUser();
     const target = await seedUser();
     const token = `spt_${randomUUID()}`;
@@ -237,6 +237,9 @@ describe('impersonation', function () {
     const res = await new Client().post('/auth/impersonate', { target: target.ref.id }, { Authorization: `Bearer ${token}` });
     expect(res.status).to.eq(403);
     expect(res.body).to.have.property('error', 'session_required');
+    const refusedBody = await new Client().post('/auth/impersonate', { target: 7 }, { Authorization: `Bearer ${token}` });
+    expect(refusedBody.status).to.eq(400);
+    expect(refusedBody.body).to.deep.include({ error: 'invalid_target' });
   });
 
   it('A20 logout during impersonation ends it', async () => {

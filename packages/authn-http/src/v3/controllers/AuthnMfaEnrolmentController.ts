@@ -5,15 +5,13 @@ import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, CurrentSession } from '../../args/authn.js';
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { reauthOf, totpRefusal } from '../../mfa/fields.js';
-import { unauthenticated } from '../../policies/v3/errors.js';
 import { assertRequiredMfa } from '../../policies/v3/fresh-auth.js';
 import { mfaPolicyOf } from '../../policies/v3/mfa.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
@@ -47,8 +45,8 @@ import { mfaEnrolmentOn } from '../../route-groups.js';
 @BasePath('user')
 @MountWhen(mfaEnrolmentOn)
 export class AuthnMfaEnrolmentController extends BaseController {
-  // Not lazy: built at boot, so a wrong MFA setting stops the start. Missing only while the group answers 404.
-  @Autoinject(MfaEnrolmentService, { optional: true })
+  // Not lazy: built at boot, so a wrong MFA setting stops the start.
+  @Autoinject(MfaEnrolmentService)
   protected MfaEnrolment!: MfaEnrolmentService;
 
   @Config('authn.mfa.policy.service')
@@ -63,8 +61,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    */
   @Get('mfa')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
-  public async status(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async status(@ActiveSession() session: Session) {
     const steps = [];
     for (const step of (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
     return new Ok({ steps }, { Headers: [NO_STORE] });
@@ -88,8 +85,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
-    const session = enrollingSession(client);
+  public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @CurrentSession() session: Session, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
@@ -118,8 +114,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ code: uniformFailure }, unknownField))
-  public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @ClientContext() client: AuthnClientContext) {
-    const session = enrollingSession(client);
+  public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @CurrentSession() session: Session, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
     try {
@@ -143,8 +138,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, code: uniformFailure }, unknownField))
-  public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const reauth = await reauthOf(this._container, client, session, body.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['disable']>>;
@@ -170,8 +164,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @AuthnSessionRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
-  public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     await assertRequiredMfa(this._container, session);
     const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
@@ -184,11 +177,4 @@ export class AuthnMfaEnrolmentController extends BaseController {
     if (!result.ok) return totpRefusal(result.code, { reauthTried: reauth.credentials !== undefined });
     return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
   }
-}
-
-/** The caller's session, active or pending; the policies have chosen which. */
-function enrollingSession(client: AuthnClientContext): Session {
-  const session = client.session;
-  if (!session) throw unauthenticated('this route needs a session');
-  return session;
 }

@@ -1,11 +1,11 @@
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, Get, MountWhen, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
+import type { Session } from '@spinajs/authn/contracts';
 
-import { ClientContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
 import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/fields.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
@@ -33,8 +33,8 @@ import { contextOf } from '../context.js';
 @BasePath('/')
 @MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
-  // Not lazy: built at boot, so a wrong password setting stops the start. Missing only while the group answers 404.
-  @Autoinject(PasswordService, { optional: true })
+  // Not lazy: built at boot, so a wrong password setting stops the start.
+  @Autoinject(PasswordService)
   protected Passwords!: PasswordService;
 
   /**
@@ -131,8 +131,7 @@ export class AuthnPasswordController extends BaseController {
   @AuthnSessionRateLimit('passwordChange', { answer: throttledPassword })
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, oldPassword: uniformFailure }, unknownField))
-  public async change(@Body({ required: true }) body: AuthnPasswordChangeBody, @ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async change(@Body({ required: true }) body: AuthnPasswordChangeBody, @ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const mismatch = mismatchOf(body);
     if (mismatch) return mismatch;
 

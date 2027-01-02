@@ -2,13 +2,12 @@ import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Del, Get, NotFound, Ok, Param, Policy } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { fieldSchema, sessionHandleField } from '@spinajs/authn/schemas';
 
-import { ClientContext } from '../../args/authn.js';
-import { activeSessionOf } from '../../policies/v3/principal.js';
+import { ActiveSession, ClientContext } from '../../args/authn.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
@@ -47,8 +46,7 @@ export class AuthnSessionsController extends BaseController {
    * @security cookieAuth
    */
   @Get('sessions')
-  public async list(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async list(@ActiveSession() session: Session) {
     const rows = await this.Sessions.list(session.identity, { current: session.handle });
     const entries = [...rows]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
@@ -73,8 +71,7 @@ export class AuthnSessionsController extends BaseController {
    */
   @Del('sessions/:handle')
   @OnInvalidInput(sessionNotFound)
-  public async revoke(@ClientContext() client: AuthnClientContext, @Param(SESSION_HANDLE_PARAM) handle: string) {
-    const session = activeSessionOf(client);
+  public async revoke(@ActiveSession() session: Session, @ClientContext() client: AuthnClientContext, @Param(SESSION_HANDLE_PARAM) handle: string) {
     const ctx = contextOf(client, 'request', session.handle);
     let ended: number;
     try {
@@ -97,8 +94,7 @@ export class AuthnSessionsController extends BaseController {
    * @security cookieAuth
    */
   @Del('sessions')
-  public async revokeOthers(@ClientContext() client: AuthnClientContext) {
-    const session = activeSessionOf(client);
+  public async revokeOthers(@ActiveSession() session: Session, @ClientContext() client: AuthnClientContext) {
     const ctx = contextOf(client, 'request', session.handle);
     let revoked: number;
     try {

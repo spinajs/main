@@ -14,11 +14,10 @@ import { kitHooks } from '@spinajs/authn-testing';
 import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
-import { clientOf } from '../../src/v3/client.js';
 import { bindContainer } from '../support/bind-container.js';
+import { callRoute } from '../support/route-call.js';
 
-// The handler's arguments as the route extracts them from `req`.
-const logoutOf = (c: AuthnLoginController, req: Request) => c.logout(clientOf(req), req.get('sec-fetch-mode') as string, req.get('accept') as string, req);
+const logoutOf = (c: AuthnLoginController, req: Request) => callRoute(c, 'logout', req);
 
 /** The Hooks DI injects into the controller, with no hook registered. */
 let hooks: Hooks;
