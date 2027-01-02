@@ -46,8 +46,8 @@ container. Neighbours resolved at start:
 
 | Neighbour | How | If missing |
 | --- | --- | --- |
-| `IdentityLinkStore`, `SessionIssuer`, `IdentityStore` | `resolve(T, true)` | boot fails |
-| `FreshAuthCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself |
+| `IdentityLinkStore`, `SessionIssuer` | `resolve(T, true)` | boot fails |
+| `FreshAuthCheck`, `IdentityStatusCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself; `IdentityStatusCheck` needs an `IdentityStore` |
 | `PasswordCredentialStore` | `resolveOptional(T)` | a password is not counted as a credential |
 | `KeyRegistry` | `resolveOptional(T)` | keys are not counted as credentials |
 
