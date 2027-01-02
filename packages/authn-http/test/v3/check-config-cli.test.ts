@@ -259,6 +259,13 @@ describe('authn:check-config in a process that loads only what the CLI loads', f
     expect(r.output).to.not.contain(STRONG).and.not.contain(other);
   });
 
+  it('reports a wrong target of authn.webhooks, whose schema belongs to authn-http, and never its secret', () => {
+    const r = cliProcess([{ name: 'local', service: 'LocalPasswordStrategy' }], { webhooks: [{ url: 'hooks.example.com', secret: { secret: STRONG } }] });
+    expect(r.findings.some((l) => l.startsWith('error schema: authn.webhooks.0.url '))).to.eq(true);
+    expect(r.exitCode).to.eq(1);
+    expect(r.output).to.not.contain(STRONG);
+  });
+
   it('reports a non-array authn.strategies as a schema finding instead of crashing', () => {
     const r = cliProcess({ name: 'local', service: 'LocalPasswordStrategy' });
     expect(r.findings.some((l) => l.startsWith('error schema: authn.strategies '))).to.eq(true);
