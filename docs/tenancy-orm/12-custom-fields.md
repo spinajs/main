@@ -38,6 +38,25 @@ Import it before the application boots. The `spinajs` command does not load the 
    await runInTenant('acme', () => definitions.define('customers', { key: 'rating', type: 'integer', labels: { en: 'Rating' } }));
    ```
 
+## Who manages the fields of a tenant
+
+The [routes for definitions](../custom-fields-http/README.md#permissions) of `@spinajs/custom-fields-http` check `custom-fields.definition:read` and `custom-fields.definition:write` at the tenant of the request. The shipped [tenant roles](10-authz.md#roles-and-permissions) grant neither. Add them in the configuration of your app, where `grants` adds to the shipped ones:
+
+```ts title="src/config/custom-fields.ts"
+export default {
+  authz: {
+    rbac: {
+      roles: {
+        'tenant.admin': { grants: ['custom-fields.definition:write'] },
+        'tenant.member': { grants: ['custom-fields.definition:read'] },
+      },
+    },
+  },
+};
+```
+
+An admin of `acme` then manages the fields of Acme, and its members read them for their forms and tables. `tenant.admin` extends `tenant.member`, so it can read them too. A role that is held globally has its permissions in every tenant its holder can enter.
+
 ## What changes
 
 - `CustomFieldDefinition` is a tenant model on the column `tenant_id`. Each read or write of a definition needs a tenant scope and throws `TenantRequired` without one, also at startup.

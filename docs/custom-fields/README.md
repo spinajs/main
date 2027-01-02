@@ -98,7 +98,7 @@ export class CustomerForm {
 - Two models cannot share an entity. A subclass of a marked model uses the fields of its base.
 - A mark that breaks a rule about the table or the relation is refused at the first use of `CustomFieldModels`, because the tables are not read before the boot.
 
-`CustomFieldModels` answers the marked models: `of(Model)`, `byEntity(name)` and `all()` give the entity, the relation, the metadata model and the key columns.
+`CustomFieldModels` answers the marked models: `of(Model)`, `byEntity(name)` and `all()` give the entity, the relation, the metadata model and the key columns. `definitionsScope()` answers the scope that owns the definitions, such as [the current tenant](../tenancy-orm/12-custom-fields.md), and undefined when there is none.
 
 ## Field types
 
