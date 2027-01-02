@@ -66,7 +66,7 @@ export default defineConfig(
       // The Next.js fixture's build output and generated client.
       'fixtures/*/.next/**',
       'fixtures/*/generated/**',
-      // Their tsconfig.json does not include test/, so the typed rules have no program for it.
+      // Never linted before, 239 errors to fix first. Take packages out, never add one.
       'packages/{di,orm-threading,session-provider-redis,util}/test/**',
       // Files copied into new apps; they compile only inside a generated app.
       'packages/create-spinajs/templates/**',

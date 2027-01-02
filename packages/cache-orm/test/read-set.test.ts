@@ -159,7 +159,8 @@ describe('readSet', function () {
 
     expect(tablesOf(CoOrder.where('client_id', 5).orWhere('client_id', 6))).to.deep.equal([{ table: 'co_order', kind: 'any' }]);
     expect(tablesOf(negated)).to.deep.equal([{ table: 'co_order', kind: 'any' }]);
-    expect(tablesOf(CoOrder.where('client_id', '05'))).to.deep.equal([{ table: 'co_order', kind: 'any' }]);
+    const text: any = '05'; // the column is a number
+    expect(tablesOf(CoOrder.where('client_id', text))).to.deep.equal([{ table: 'co_order', kind: 'any' }]);
   });
 
   it('reads any row for a negated or non-equality condition on the key', () => {
@@ -167,7 +168,8 @@ describe('readSet', function () {
     expect(tablesOf(CoOrder.query().whereNotIn('Id', [1]))).to.deep.equal(any);
     expect(tablesOf(CoOrder.query().whereNot('Id', 1))).to.deep.equal(any);
     expect(tablesOf(CoOrder.query().where('Id', '>', 1))).to.deep.equal(any);
-    expect(tablesOf(CoOrder.query().where('Id', 'like', '1'))).to.deep.equal(any);
+    const text: any = '1'; // the column is a number
+    expect(tablesOf(CoOrder.query().where('Id', 'like', text))).to.deep.equal(any);
     expect(tablesOf(CoOrder.query().whereNotIn('client_id', [5]), orderPartition)).to.deep.equal(any);
   });
 

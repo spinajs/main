@@ -84,7 +84,7 @@ describe('a repeated failure warns once per cause', () => {
     s = await DI.resolve(Scheduler, [{ replicaId: 'r1', autoStart: false }]);
     const log = DI.resolve(ObservedSignals).logger;
     for (const level of ['warn', 'debug', 'info'] as const) {
-      sinon.stub(log, level).callsFake((message: unknown) => void lines.push([level, String(message)]));
+      sinon.stub(log, level).callsFake((...args: unknown[]) => void lines.push([level, String(args[0])]));
     }
   });
   afterEach(() => {

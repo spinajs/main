@@ -72,6 +72,7 @@ the topic. To write or run tests: also "Tests", with the exact command for one f
 - Build one package, from the root: `node node_modules/typescript-7/lib/tsc.js -b packages/<name>/tsconfig.build.json`.
   Not `npx tsc` (5.9).
 - Lint, from the root: `npm run lint -- packages/<name>`. New files must have zero errors.
+- After a test edit: `npm run check:test-types -- <name>`; the suites do not check types.
 - After a new import: `npm run deps`. After changing exports: `npm run check:packages`.
 
 ## Tests

@@ -2,7 +2,7 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import type { IConfigLike } from '@spinajs/configuration';
 import { _modelProxyFactory, MigrationTransactionMode, Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { __mutex__, OrmMutex, dbNowMs } from '../src/index';
+import { __mutex__, OrmMutex, dbNowMs } from '../src/index.js';
 
 import chaiAsPromised from 'chai-as-promised';
 import * as chai from 'chai';
@@ -208,7 +208,7 @@ describe('orm-threading', function () {
   });
 
   it('should not release by other holder', async () => {
-    const r = await mutex_acquire({
+    await mutex_acquire({
       Name: 'test',
       Holder: 'test-1',
     });
@@ -241,7 +241,7 @@ describe('orm-threading', function () {
   });
 
   it('Should get', async () => {
-    const r = await mutex_acquire({
+    await mutex_acquire({
       Name: 'test',
       Holder: 'test-1',
     });
@@ -256,7 +256,7 @@ describe('orm-threading', function () {
   });
 
   it('should wait', async () => {
-    const r = await mutex_acquire({
+    await mutex_acquire({
       Name: 'test',
       Holder: 'test-1',
     });
