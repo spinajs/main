@@ -1,20 +1,19 @@
 import type { IAuthzResource } from './interfaces.js';
 
 /**
- * Reads what `@spinajs/authz-http` writes through its global symbols instead of importing it:
+ * Reads the metadata `@spinajs/authz-http` writes under its global symbols instead of importing it:
  * the barrel registers `PrincipalMiddleware`, which boots the authz domain with the server and
  * stops the server when that fails, so a swagger app without authz would break.
  * `swaggerAccess` of authz-http returns the same value (the snapshot test keeps them equal).
  */
 const ACCESS_DESCRIPTOR = Symbol.for('authz:access');
 const ACCESS_CLASS = Symbol.for('authz:access:class');
-const EXTRACTOR = Symbol.for('authz:access:extractor');
 
 type AccessKey = string | symbol;
 
 interface AccessRule {
   permissions: readonly string[];
-  options: { resource?: unknown; domain?: string };
+  options: { resource?: { info?: ExtractorInfo }; domain?: string };
 }
 
 interface AccessDescriptor {
@@ -52,7 +51,7 @@ function resourceOf(rule: AccessRule): IAuthzResource {
     return { type: colon < 0 ? first : first.slice(0, colon) };
   }
 
-  const info = (extractor as Record<symbol, ExtractorInfo | undefined>)[EXTRACTOR];
+  const { info } = extractor;
   if (!info) return {};
   if (info.from === 'model') return { in: 'path', name: info.name, model: info.model?.name };
   return {

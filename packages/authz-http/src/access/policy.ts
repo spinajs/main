@@ -9,7 +9,7 @@ import type { IController, IRoute, Request } from '@spinajs/http';
 import { domainConfig } from '../domains.js';
 import { routeAccess, routeDomain } from './descriptor.js';
 import { resolveAuthzDomain } from './domain-resolver.js';
-import { isUnloadedModel } from './extractors.js';
+import { UnloadedModel } from './extractors.js';
 import type { IAccessRule } from './descriptor.js';
 import '../storage.js';
 
@@ -103,7 +103,7 @@ export class AccessPolicy extends BasePolicy {
     if (rule.options.resource && (extracted === null || extracted === undefined)) {
       throw new InvalidArgument(`the resource extractor of ${controller.constructor.name}.${String(route.Method)} found no resource`, 'resource');
     }
-    const resource = isUnloadedModel(extracted) ? await this.refOf(domain, extracted) : extracted;
+    const resource = extracted instanceof UnloadedModel ? await this.refOf(domain, extracted.instance) : extracted;
     const decision = await this.inStore(req, () => this.decide(authz, domain, rule, principal, resource));
 
     if (!decision.allowed) {
