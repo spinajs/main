@@ -16,7 +16,7 @@ Add one ORM driver, for example `@spinajs/orm-sqlite` or `@spinajs/orm-postgres`
 
 | Feature | What it does |
 | --- | --- |
-| [Database throttle](01-throttle.md) | `DbAuthnThrottle`: per-key backoff in the table `throttle`, shared by every app instance, keyed by an HMAC of the key |
+| [Database throttle](01-throttle.md) | The login throttle counts in the table `throttle`, shared by every app instance, keyed by an HMAC of the key |
 | [Single-use secrets](02-secret-store.md) | `DbSecretStore`: reset, invite and key-challenge secrets in `authn_secret`, stored as SHA-256, redeemed once |
 | [Identity links](03-identity-links.md) | `DbIdentityLinkStore`: external subjects (OIDC, JWT issuers) linked to identities in `authn_identity` |
 | [Nonce store](04-nonce-store.md) | `DbNonceStore`, and the re-exported `NonceStore` and `MemoryNonceStore` of `@spinajs/authn`: values claimed exactly once until they expire, in `authn_nonce` |
@@ -34,7 +34,7 @@ Each store implements a port of `@spinajs/authn` or of a strategy package. The s
 
 | Store | Port it fills | Flow step that calls it | Consuming packages |
 | --- | --- | --- | --- |
-| `DbAuthnThrottle` | `AuthnThrottle` | Login step 2 (count or peek) and steps 6 and 7 (reset on success); `completeMfa` (`mfa` flow); `reauthenticate` (`reauth` flow) | [`@spinajs/authn`](../authn/README.md), [`@spinajs/authn-local`](../authn-local/README.md) (`reset`, `reauth`), [`@spinajs/authn-totp`](../authn-totp/README.md) (`mfa`), [`@spinajs/authn-keys`](../authn-keys/README.md) (login challenges) |
+| `DbThrottleStore` of [`@spinajs/throttle`](../throttle/03-throttle-stores.md#dbthrottlestore) | `ThrottleStore`, for `AuthnThrottle` | Login step 2 (count or peek) and steps 6 and 7 (reset on success); `completeMfa` (`mfa` flow); `reauthenticate` (`reauth` flow) | [`@spinajs/authn`](../authn/README.md), [`@spinajs/authn-local`](../authn-local/README.md) (`reset`, `reauth`), [`@spinajs/authn-totp`](../authn-totp/README.md) (`mfa`), [`@spinajs/authn-keys`](../authn-keys/README.md) (login challenges) |
 | `DbSecretStore` | `SecretStore` | Password reset and invite; key challenges, redeemed in login step 3 | [`@spinajs/authn-local`](../authn-local/README.md), [`@spinajs/authn-keys`](../authn-keys/README.md) |
 | `DbIdentityLinkStore` | `IdentityLinkStore` | Login step 4, mapping an external subject to an identity; account linking | [`@spinajs/authn`](../authn/README.md), [`@spinajs/authn-oidc`](../authn-oidc/README.md), [`@spinajs/authn-token`](../authn-token/README.md) (JWT bearer subjects) |
 | `DbNonceStore` | `NonceStore` | Login step 3 of an OIDC callback: the `state` is claimed once | [`@spinajs/authn-oidc`](../authn-oidc/README.md) |
@@ -78,7 +78,7 @@ export async function issueResetSecret(userUuid: string): Promise<string> {
 }
 ```
 
-Importing `@spinajs/authn-orm` registers the stores, the five models and the migration `AuthnInitial_2026_10_02_00_00_00`, and with `@spinajs/throttle/db` the model and migration of the table `throttle`. `db.DefaultConnection` creates the `default` connection the models and the migration use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `authn.throttle.service` unset, the authn core picks `DbAuthnThrottle`, the only registered throttle besides `MemoryAuthnThrottle`.
+Importing `@spinajs/authn-orm` registers the stores, the five models and the migration `AuthnInitial_2026_10_02_00_00_00`, and with `@spinajs/throttle/db` the model and migration of the table `throttle`. `db.DefaultConnection` creates the `default` connection the models and the migration use. `npx spinajs migrate-up` creates the tables; resolving the `Orm`, also through a store, runs no migration. With `throttle.service` unset, the login throttle and the rate limits count in `DbThrottleStore`, the only registered store besides `MemoryThrottleStore`.
 
 ## Supported databases
 

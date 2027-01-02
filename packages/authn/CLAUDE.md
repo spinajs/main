@@ -42,10 +42,10 @@ From `packages/authn`, one file or one test:
 - **Without a hook on `authn.impersonation.start` every start is refused**; the hook asks the guard. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside `oneAtATime`; a refusal answers a bare `{ ok: false }`.
 - **A store checks and claims in one step and never keeps a plain value; `keyId` holds the flow.** Test: `SR-05`.
-- **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`; `./store-throttle` loads
-  `@spinajs/throttle`, which registers its memory store, but no `AuthnThrottle`. A module of another
-  package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
+- **`MemoryNonceStore` stays out of DI; a missing named throttle store fails the boot.** Another process sees no memory
+  store.
+- **Contracts and subpath entries register nothing**, except `./hooks`, `./register-schema` and `./throttle`, which
+  loads `@spinajs/throttle` and with it the memory store. A module of another package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
@@ -56,7 +56,7 @@ From `packages/authn`, one file or one test:
   admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
-- **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
+- **Throttle flows, key kinds and `rules()`**: the schema, and the ids `authn.<flow>|<kind>|<value>` of stored rows.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
 - **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older
   version during a deployment, and applications tag their own cached values with it. Never change it.
@@ -66,5 +66,5 @@ From `packages/authn`, one file or one test:
 
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
 the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `restoreHandle`, `statusRefusal`,
-`linkingSwitchesOf`, `isCredentialSelector`, `unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle
-constants, `AuthnAudit.over`, `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).
+`linkingSwitchesOf`, `isCredentialSelector`, `unlinking`, throttle limits by constructor, `AuthnAudit.over`, `errorClass`
+(use `errorClassOf` of `@spinajs/exceptions`).

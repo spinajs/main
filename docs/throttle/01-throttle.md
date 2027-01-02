@@ -122,4 +122,4 @@ onSuccess: { lower: [{ kind: 'ip', by: 'account-ip' }], clear: ['account', 'acco
 
 - [Keyed backoff](02-keyed-backoff.md): the per-flow table inside `MemoryThrottleStore`.
 - [Throttle stores](03-throttle-stores.md): which store is used, the contract, a shared store.
-- [`@spinajs/authn`](../authn/README.md): `MemoryAuthnThrottle` and `StoreAuthnThrottle` build their flows on `Throttle`.
+- [`@spinajs/authn`](../authn/README.md): `AuthnThrottle` builds the login flows on `Throttle`.

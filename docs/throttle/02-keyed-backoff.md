@@ -134,4 +134,4 @@ console.log(passwordResets.refusals, passwordResets.row(gate.key));
 
 - [Throttle](01-throttle.md): flow rules and pluggable storage on top of this table.
 - [Throttle stores](03-throttle-stores.md): the store that keeps one such table per flow.
-- [`@spinajs/authn`](../authn/README.md): `MemoryAuthnThrottle` keeps one table per login flow.
+- [`@spinajs/authn`](../authn/README.md): its login flows each fill one table while `MemoryThrottleStore` is the store.

@@ -33,7 +33,7 @@ No limit ships on `POST /auth/tokens/revoke` (its IP throttle already counts eve
 
 - The limit is an `'outer'` route middleware: it runs after the policy gate and before `@BotCheck`, the IP throttle
   gate, the body validation and the action. A refused request costs no bot verifier call, no authn throttle read (a
-  `DbAuthnThrottle` query) and no password hash; it costs one increment in the `ThrottleStore`.
+  query with `DbThrottleStore`) and no password hash; it costs one increment in the `ThrottleStore`.
 - A refused client gets the **same answer** the route's IP throttle gives, with the same status, body and headers:
   the uniform 401 login failure body with `Retry-After` on the credential routes (A02), the route's 429 `throttled`
   body with `Retry-After` elsewhere. The `Retry-After` value differs (the rest of the window here, the backoff

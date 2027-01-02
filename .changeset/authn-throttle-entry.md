@@ -14,7 +14,7 @@ To migrate:
 
 - Import `AuthnThrottle` from `@spinajs/authn/throttle`.
 - `ipKey(ctx, prefix)`, `identityThrottleKeys(id, ctx, prefix)` and `ipv6PrefixOf` are gone: call `throttle.ipKey(ctx)` and `throttle.identityKeys(id, ctx)`. The entry `@spinajs/authn/ip-key` is gone: import `throttleIp` and `DEFAULT_IPV6_PREFIX` from `@spinajs/util`.
-- A throttle of your own extends `AuthnThrottle`. The start refuses one without `ipKey`, `identityKeys` or `peek`, such as a plain object from a factory. `peek` is part of the contract; `PeekableThrottle` and `canPeek` are gone. Answer `clean: false` when unsure.
+- A throttle of your own extends `AuthnThrottle`; a plain object from a factory has no `ipKey` and `identityKeys`. `peek` is part of the contract; `PeekableThrottle` and `canPeek` are gone. Answer `clean: false` when unsure.
 - `AuthnThrottle.checkConfiguration` is gone: a throttle that cannot run throws in its constructor or when its injected services start.
 - The metric `authn.throttle.db` is a `span` with `durationMs`, like `authn.authenticate`; it was a `value`.
 - `timedThrottle` is gone. `ipv6Prefix` is no longer a dependency of `DefaultKeyRegistry`, `LocalPasswordService`, `TotpService` and `FakeAuthnService`.
