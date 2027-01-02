@@ -6,7 +6,7 @@ import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, identityThrottleKeys, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
 import type {
   AuthnContext,
@@ -95,18 +95,15 @@ export class LocalPasswordService extends PasswordService {
       return INVALID;
     }
 
-    try {
-      // The rotated session id is a credential: the after hooks see only the status.
-      return await this.Hooks.run('authn.password.change', { id, session, ctx }, () => this.verifyAndChange(id, oldPassword, newPassword, session, ctx, handle), {
-        mutable: [],
-        output: (r: PasswordChangeResult): PasswordChangeOutput => (r.status === 'changed' ? { status: 'changed' } : r),
-      });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.change');
-      if (!refusal) throw err;
-      await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, reason: refusal.reason, session: handle });
-      return { status: 'refused', code: refusal.code };
-    }
+    // The rotated session id is a credential: the after hooks see only the status.
+    return this.Hooks.run('authn.password.change', { id, session, ctx }, () => this.verifyAndChange(id, oldPassword, newPassword, session, ctx, handle), {
+      mutable: [],
+      output: (r: PasswordChangeResult): PasswordChangeOutput => (r.status === 'changed' ? { status: 'changed' } : r),
+      onRefused: async (refusal): Promise<PasswordChangeResult> => {
+        await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, reason: hookFailure(refusal).reason, session: handle });
+        return { status: 'refused', code: refusal.code };
+      },
+    });
   }
 
   /** The throttled re-authentication with the old password, then the change itself. */
@@ -147,16 +144,15 @@ export class LocalPasswordService extends PasswordService {
     }
 
     const actor = opts?.actor ? { actor: opts.actor } : {};
-    try {
-      return await this.Hooks.run('authn.password.set', { id, ...actor, ctx }, () => this.setNow(id, newPassword, ctx, opts?.actor, opts?.newIdentity), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.set');
-      if (!refusal) throw err;
-      // The hash a set makes: a refusal nested in a registration then costs what the taken address's spent hash does.
-      await this.Hasher.hash(newPassword);
-      await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, ...actor, reason: refusal.reason, data: { cause: 'set' } });
-      return { status: 'refused', code: refusal.code };
-    }
+    return this.Hooks.run('authn.password.set', { id, ...actor, ctx }, () => this.setNow(id, newPassword, ctx, opts?.actor, opts?.newIdentity), {
+      mutable: [],
+      onRefused: async (refusal): Promise<PasswordSetResult> => {
+        // The hash a set makes: a refusal nested in a registration then costs what the taken address's spent hash does.
+        await this.Hasher.hash(newPassword);
+        await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, ...actor, reason: hookFailure(refusal).reason, data: { cause: 'set' } });
+        return { status: 'refused', code: refusal.code };
+      },
+    });
   }
 
   protected async setNow(id: IdentityRef, newPassword: string, ctx: AuthnContext, actor?: PrincipalRef, newIdentity = false): Promise<PasswordSetResult> {
@@ -178,17 +174,16 @@ export class LocalPasswordService extends PasswordService {
 
   /** D15. `admin` revokes tokens under reset.revokeTokens and mails only with `sendReset`; `aged` keeps tokens (H32) and mails. */
   public async expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void> {
-    try {
+    await this.Hooks.run('authn.password.expire', { id, opts, ctx }, () => this.expireNow(id, opts, ctx), {
+      mutable: [],
       // An aged password expires whatever a hook says.
-      await this.Hooks.run('authn.password.expire', { id, opts, ctx }, () => this.expireNow(id, opts, ctx), { mutable: [], refusable: opts.cause !== 'aged' });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.expire');
-      if (refusal) {
+      refusable: opts.cause !== 'aged',
+      onRefused: async (refusal) => {
         const actor = opts.cause === 'admin' ? opts.actor : undefined;
-        await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, ...(actor ? { actor } : {}), reason: refusal.reason, data: { cause: opts.cause, expired: false } });
-      }
-      throw err;
-    }
+        await this.audit(ctx, { type: 'password.change', outcome: 'failure', identity: id, ...(actor ? { actor } : {}), reason: hookFailure(refusal).reason, data: { cause: opts.cause, expired: false } });
+        throw refusal;
+      },
+    });
   }
 
   protected async expireNow(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void> {

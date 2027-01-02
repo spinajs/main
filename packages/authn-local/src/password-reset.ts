@@ -5,7 +5,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordResetService, SecretStore, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, InviteLink, MailRequestResult, PasswordResetResult, PrincipalRef, ThrottleKey } from '@spinajs/authn/contracts';
 
@@ -90,23 +90,22 @@ export class LocalPasswordResetService extends PasswordResetService {
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
 
-    try {
-      return await this.Hooks.run(
-        'authn.password.reset.request',
-        { login, ctx },
-        async () => {
-          this.Mails.defer(() => this.sendReset(login, ctx));
-          return { status: 'accepted' } as const;
+    return this.Hooks.run(
+      'authn.password.reset.request',
+      { login, ctx },
+      async () => {
+        this.Mails.defer(() => this.sendReset(login, ctx));
+        return { status: 'accepted' } as const;
+      },
+      {
+        mutable: [],
+        onRefused: async (refusal): Promise<MailRequestResult> => {
+          await this.Audit.publishIn(ctx, { type: 'password.reset.request', outcome: 'failure', reason: hookFailure(refusal).reason });
+          // The answer of any other login: only the audit tells.
+          return { status: 'accepted' };
         },
-        { mutable: [] },
-      );
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.reset.request');
-      if (!refusal) throw err;
-      await this.Audit.publishIn(ctx, { type: 'password.reset.request', outcome: 'failure', reason: refusal.reason });
-      // The answer of any other login: only the audit tells.
-      return { status: 'accepted' };
-    }
+      },
+    );
   }
 
   /** Every refusal answers `invalid`; the reason goes to audit only. */
@@ -119,17 +118,14 @@ export class LocalPasswordResetService extends PasswordResetService {
 
     // Before the lookup and the redeems: a refusal tells nothing about the login and spends no secret.
     const redeemed: { id?: IdentityRef; address?: string } = {};
-    try {
-      return await this.Hooks.run('authn.password.reset.redeem', { login, ctx }, () => this.redeemNow(login, secret, newPassword, ctx, redeemed), {
-        mutable: [],
-        output: (r: PasswordResetResult): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef, ...(redeemed.address ? { address: redeemed.address } : {}) } : r),
-      });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.reset.redeem');
-      if (!refusal) throw err;
-      await this.Audit.publishIn(ctx, { type: 'password.reset', outcome: 'failure', reason: refusal.reason });
-      return { status: 'refused', code: refusal.code };
-    }
+    return this.Hooks.run('authn.password.reset.redeem', { login, ctx }, () => this.redeemNow(login, secret, newPassword, ctx, redeemed), {
+      mutable: [],
+      output: (r: PasswordResetResult): PasswordResetOutput => (r.status === 'reset' ? { ...r, id: redeemed.id as IdentityRef, ...(redeemed.address ? { address: redeemed.address } : {}) } : r),
+      onRefused: async (refusal): Promise<PasswordResetResult> => {
+        await this.Audit.publishIn(ctx, { type: 'password.reset', outcome: 'failure', reason: hookFailure(refusal).reason });
+        return { status: 'refused', code: refusal.code };
+      },
+    });
   }
 
   /** `redeemed` gets the identity whose password the redeem set and the address read before it, for the after hooks. */
@@ -188,15 +184,13 @@ export class LocalPasswordResetService extends PasswordResetService {
   /** An admin action, in the call and not throttled. */
   public async invite(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
     const actor = opts?.actor ? { actor: opts.actor } : {};
-    try {
-      await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteNow(id, ctx, opts), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.invite');
-      if (refusal) {
-        await this.Audit.publishIn(ctx, { type: 'password.reset.request', outcome: 'failure', identity: id, ...actor, reason: refusal.reason, data: { purpose: 'invite' } });
-      }
-      throw err;
-    }
+    await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteNow(id, ctx, opts), {
+      mutable: [],
+      onRefused: async (refusal) => {
+        await this.Audit.publishIn(ctx, { type: 'password.reset.request', outcome: 'failure', identity: id, ...actor, reason: hookFailure(refusal).reason, data: { purpose: 'invite' } });
+        throw refusal;
+      },
+    });
   }
 
   protected async inviteNow(id: IdentityRef, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<void> {
@@ -225,15 +219,14 @@ export class LocalPasswordResetService extends PasswordResetService {
       throw new InvalidArgument('The account does not wait for an invitation', 'id');
     }
 
-    try {
-      return await this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteLinkNow(id, ctx, opts), { mutable: [], output: (_link: InviteLink) => undefined });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.password.invite');
-      if (refusal) {
-        await this.Audit.publishIn(ctx, { ...event, outcome: 'failure', reason: refusal.reason, data });
-      }
-      throw err;
-    }
+    return this.Hooks.run('authn.password.invite', { id, ...actor, ctx }, () => this.inviteLinkNow(id, ctx, opts), {
+      mutable: [],
+      output: (_link: InviteLink) => undefined,
+      onRefused: async (refusal) => {
+        await this.Audit.publishIn(ctx, { ...event, outcome: 'failure', reason: hookFailure(refusal).reason, data });
+        throw refusal;
+      },
+    });
   }
 
   /** Throws, naming the key, when `inviteLink` has no page to link to. For a caller that writes something before it asks for the link. */
