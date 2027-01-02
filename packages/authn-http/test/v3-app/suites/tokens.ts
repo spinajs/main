@@ -514,8 +514,11 @@ export function tokenRoutesSuite(): void {
       expect((await principalOf(Plaintext))?.ceiling?.roles).to.have.members(['editor', 'viewer']);
 
       const shorter = isoIn(10 * MINUTE);
-      const withOffset = new Date(Date.parse(shorter) + 330 * MINUTE).toISOString().replace('Z', '456789+05:30');
-      expect(body<{ Token: Entry }>(await patch(c, Token.Uuid, { expiresAt: withOffset })).Token.ExpiresAt, withOffset).to.eq(shorter);
+      // A store may keep whole seconds only.
+      const seconds = (iso: unknown) => Math.floor(Date.parse(iso as string) / 1000);
+      const first = isoIn(20 * MINUTE);
+      const withOffset = new Date(Date.parse(first) + 330 * MINUTE).toISOString().replace('Z', '456789+05:30');
+      expect(seconds(body<{ Token: Entry }>(await patch(c, Token.Uuid, { expiresAt: withOffset })).Token.ExpiresAt), withOffset).to.eq(seconds(first));
       h.events!.clear();
       const res = await patch(c, Token.Uuid, { name: 'renamed', roles: ['viewer'], expiresAt: shorter });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
