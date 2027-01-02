@@ -7,6 +7,7 @@ import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
+import type { AuthnSessionEntry, AuthnSessionsRevoked } from '../../dto/answers.js';
 import { SESSION_HANDLE_PARAM } from '../../dto/sessions.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
@@ -54,7 +55,7 @@ export class AuthnSessionsController extends BaseController {
         ...(r.userAgent !== undefined ? { UserAgent: r.userAgent } : {}),
         Current: r.current === true,
       }));
-    return new Ok(entries, { Headers: [NO_STORE] });
+    return new Ok<AuthnSessionEntry[]>(entries, { Headers: [NO_STORE] });
   }
 
   /**
@@ -97,7 +98,7 @@ export class AuthnSessionsController extends BaseController {
       return this.refused(ctx, err, session.identity);
     }
     await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'owner_others', identity: { type: session.identity.type, id: session.identity.id }, data: { count: revoked } });
-    return new Ok({ Revoked: revoked }, { Headers: [NO_STORE] });
+    return new Ok<AuthnSessionsRevoked>({ Revoked: revoked }, { Headers: [NO_STORE] });
   }
 
   protected revoking(ctx: AuthnContext, subject: IdentityRef, handle: string, revoke: () => Promise<number>): Promise<number> {

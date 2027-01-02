@@ -4,6 +4,7 @@ import { TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
+import type { AuthnTokenCreated, AuthnTokenUpdated } from '../../dto/answers.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import {
@@ -104,7 +105,7 @@ export class AuthnTokensController extends BaseController {
     if (!result.ok) {
       return result.code === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles, profile or scope are not allowed for this token');
     }
-    return new Ok({ Token: tokenEntry(result.record, new Date()), Plaintext: result.plaintext }, { Headers: [NO_STORE] });
+    return new Ok<AuthnTokenCreated>({ Token: tokenEntry(result.record, new Date()), Plaintext: result.plaintext }, { Headers: [NO_STORE] });
   }
 
   /**
@@ -160,7 +161,7 @@ export class AuthnTokensController extends BaseController {
       return refusedByHook(err, 'authn.token.rotate');
     }
     if (!result.ok) return tokenNotFound();
-    return new Ok({ Token: tokenEntry(result.token, new Date()), Plaintext: result.plaintext }, { Headers: [NO_STORE] });
+    return new Ok<AuthnTokenCreated>({ Token: tokenEntry(result.token, new Date()), Plaintext: result.plaintext }, { Headers: [NO_STORE] });
   }
 
   /**
@@ -189,7 +190,7 @@ export class AuthnTokensController extends BaseController {
     } catch (err) {
       return refusedByHook(err, 'authn.token.update');
     }
-    if (result.ok) return new Ok({ Token: tokenEntry(result.token, new Date()) }, { Headers: [NO_STORE] });
+    if (result.ok) return new Ok<AuthnTokenUpdated>({ Token: tokenEntry(result.token, new Date()) }, { Headers: [NO_STORE] });
     if (result.reason === 'not_found') return tokenNotFound();
     return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
   }

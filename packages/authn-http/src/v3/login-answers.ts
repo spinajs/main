@@ -8,6 +8,7 @@ import { AuthnAudit, mfaEnrolmentRefusal } from '@spinajs/authn';
 import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
+import type { AuthnPendingAnswer, AuthnPrincipalAnswer } from '../dto/answers.js';
 import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { narrowedBySwitch } from '../resolvers/session.js';
@@ -22,7 +23,7 @@ export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'wh
 export const secondSteps = (session: Session, steps: Iterable<string>): string[] => [...steps].filter((name) => name !== session.facts.method);
 
 /** What every successful answer says about the principal; never a session id, handle or storage key. */
-function summaryOf(p: Principal): Record<string, unknown> {
+function summaryOf(p: Principal): AuthnPrincipalAnswer {
   const a = p.authn;
   return {
     Identity: { type: p.type, id: p.id },
@@ -120,8 +121,8 @@ export class LoginAnswers {
   }
 
   /** The principal summary, then each registered AuthnResponseExtension in turn (users adds `Access`). */
-  public async answerFor(kind: AnswerKind, principal: Principal, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-    const body: Record<string, unknown> = { ...summaryOf(principal), ...extra };
+  public async answerFor(kind: AnswerKind, principal: Principal, extra: Record<string, unknown> = {}): Promise<AuthnPrincipalAnswer> {
+    const body = { ...summaryOf(principal), ...extra };
     const extensions = await this.Extensions;
     // A resolve of the abstract base itself would leave an instance of it in the list; it extends nothing.
     for (const ext of extensions.filter((e) => e?.constructor !== AuthnResponseExtension && typeof e?.extend === 'function')) await ext.extend(kind, principal, body);
@@ -150,7 +151,7 @@ export class LoginAnswers {
    * those of them the identity has not enrolled in, which it must enrol (`POST /user/mfa`) before it can verify them. A
    * step the MFA policy does not list counts as enrolled: no route could enrol it.
    */
-  public async pendingAnswer(identity: IdentityRef, steps: readonly string[]): Promise<{ MfaRequired: string[]; MfaEnrol: string[] }> {
+  public async pendingAnswer(identity: IdentityRef, steps: readonly string[]): Promise<AuthnPendingAnswer> {
     const listed: ReadonlyMap<string, MfaStep> = steps.length > 0 ? await (await mfaPolicyOf(this.Container, this.MfaPolicyService)).steps() : new Map();
     const enrol: string[] = [];
     for (const name of steps) {

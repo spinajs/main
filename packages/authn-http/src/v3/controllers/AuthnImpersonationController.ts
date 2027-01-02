@@ -5,6 +5,7 @@ import { ImpersonationGuard, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, AuthnPrincipal, ClientContext, RequestContext } from '../../args/authn.js';
+import type { AuthnImpersonationState } from '../../dto/answers.js';
 import { AuthnImpersonationBody } from '../../dto/impersonation.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
@@ -51,9 +52,9 @@ export class AuthnImpersonationController extends BaseController {
   @Policy(Authenticated)
   public async state(@AuthnPrincipal() principal: Principal, @ClientContext() client: AuthnClientContext) {
     const impersonator = principal.authn?.impersonator;
-    if (!impersonator) return new Ok({ Active: false }, { Headers: [NO_STORE] });
+    if (!impersonator) return new Ok<AuthnImpersonationState>({ Active: false }, { Headers: [NO_STORE] });
     const startedAt = client.session?.impersonation?.startedAt;
-    return new Ok(
+    return new Ok<AuthnImpersonationState>(
       {
         Active: true,
         Impersonator: { type: impersonator.type, id: impersonator.id },
@@ -91,7 +92,7 @@ export class AuthnImpersonationController extends BaseController {
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
     await stampClient(this.Sessions, started.session, ctx);
     const principal = await service.principalOf(started.session, ctx);
-    if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
+    if (!principal) return new Ok<AuthnImpersonationState>({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
     return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
   }
 
@@ -117,7 +118,7 @@ export class AuthnImpersonationController extends BaseController {
     if (!back || !own || !restored) {
       // principalOf revokes only past the lifetime; a status refused since stop would leave this session live.
       if (back) await sessions.revoke(back);
-      return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
+      return new Ok<AuthnImpersonationState>({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
     }
     await stampClient(sessions, back, ctx);
     // stop gave the actor its role switch back; answer with the principal the next request resolves to.

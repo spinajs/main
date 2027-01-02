@@ -6,6 +6,7 @@ import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, CurrentSession, RequestContext } from '../../args/authn.js';
+import type { AuthnMfaProvisioning, AuthnMfaStatus, AuthnRecoveryCodes } from '../../dto/answers.js';
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
@@ -62,7 +63,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   public async status(@ActiveSession() session: Session) {
     const steps = [];
     for (const step of (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
-    return new Ok({ steps }, { Headers: [NO_STORE] });
+    return new Ok<AuthnMfaStatus>({ steps }, { Headers: [NO_STORE] });
   }
 
   /**
@@ -94,7 +95,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.enrol.begin');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: reauth.credentials !== undefined });
-    return new Ok({ provisioning: result.provisioning }, { Headers: [NO_STORE] });
+    return new Ok<AuthnMfaProvisioning>({ provisioning: result.provisioning }, { Headers: [NO_STORE] });
   }
 
   /**
@@ -121,7 +122,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.enrol.confirm');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: false, retryAfterSeconds: result.retryAfterSeconds });
-    return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
+    return new Ok<AuthnRecoveryCodes>({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
   }
 
   /**
@@ -173,6 +174,6 @@ export class AuthnMfaEnrolmentController extends BaseController {
       return refusedByHook(err, 'authn.mfa.recovery.regenerate');
     }
     if (!result.ok) return totpRefusal(result.code, { reauthTried: reauth.credentials !== undefined });
-    return new Ok({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
+    return new Ok<AuthnRecoveryCodes>({ recoveryCodes: [...result.recoveryCodes] }, { Headers: [NO_STORE] });
   }
 }

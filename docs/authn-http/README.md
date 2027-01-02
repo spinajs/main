@@ -23,7 +23,7 @@ Import the package in the app entry, **before** anything resolves `Controllers` 
 | [Policies](05-policies.md) | `Authenticated`, `FreshAuth`, `FreshMfa`, `MfaSatisfied`, `NoSession` and the other route guards. |
 | [Route arguments](06-route-arguments.md) | `@Identity()`, `@AuthnSession()`, `@SessionId()`, `@FromSession(key)`, `@ClientContext()`, `@RequestContext()` and the arguments that refuse. |
 | [Input validation](24-input-validation.md) | The DTO of every route, the answer each gives a body its schema refuses, and the IP throttle gate before validation. |
-| [Route groups](07-route-groups.md) | Every route the package mounts, the service that switches each group on, the shared answers, and the OpenAPI schemas (`AUTHN_HTTP_SCHEMAS`). |
+| [Route groups](07-route-groups.md) | Every route the package mounts, the service that switches each group on, the shared answers, and their OpenAPI schemas. |
 | [Login, logout and MFA routes](08-login-logout-and-mfa-routes.md) | `POST /auth/login`, `POST /auth/logout` (its `Clear-Site-Data` and `AuthnLogoutExtension` redirects), `GET /auth`, `POST /auth/mfa/verify`, `POST /auth/mfa/recovery`, `POST /auth/mfa/step-up`, `POST /auth/mfa/challenge`, `POST /auth/reauth`. |
 | [Session management routes](09-session-management-routes.md) | List and end the caller's own sessions under `/user/sessions`. |
 | [Active role routes](10-active-role-routes.md) | Narrow a session to one role it holds under `/auth/active-role`. |
