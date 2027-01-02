@@ -1,7 +1,9 @@
 import { InvalidArgument } from '@spinajs/exceptions';
+import { deepFreeze } from '@spinajs/util';
+import type { BackoffParams } from '@spinajs/util';
 
-import { deepFreeze } from '../object.js';
-import type { BackoffParams, KeyedBackoffVerdict } from './keyed-backoff.js';
+import type { KeyedBackoffVerdict } from './keyed-backoff.js';
+import type { ThrottleGate, ThrottlePeekVerdict, ThrottleStore } from './store.js';
 
 export interface ThrottleKey {
   readonly kind: string;
@@ -22,42 +24,11 @@ export interface ThrottleFlowRules {
   };
 }
 
-export interface ThrottleGate {
-  readonly id: string;
-  readonly backoff: BackoffParams;
-}
-
-/** One `onSuccess.lower` rule, keyed: lower `targets` by what the `by` rows counted, consuming them. */
-export interface ThrottleLower {
-  readonly targets: readonly ThrottleGate[];
-  readonly by: readonly string[];
-}
-
-/**
- * Keeps the throttle's rows; `Throttle` decides which ids to pass. Ids are opaque. Parallel `attempt`s of one gate must
- * not both pass a check that only one of them may pass.
- */
-export interface ThrottleStore {
-  /** Atomic per call: refuse with the longest running delay among `gates`, else count every gate and every `counted` id. */
-  attempt(flow: string, gates: readonly ThrottleGate[], counted: readonly string[], nowMs: number): Promise<KeyedBackoffVerdict>;
-  /** The same delay check, counting nothing. */
-  peek(flow: string, gates: readonly ThrottleGate[], nowMs: number): Promise<KeyedBackoffVerdict>;
-  /**
-   * One call per success. A store applies it without interleaving where it can (memory); otherwise row by row with
-   * compare-and-set, where a lost race only throttles more.
-   *
-   * Applies each `lower` rule in order: consumes its `by` rows and lowers each target by the largest count among them,
-   * or by less where the store can tell a `by` row predates the target (memory compares runs); a target at 0 is
-   * deleted, otherwise its delay is recomputed from its last attempt with its backoff. Then deletes the `clear` rows
-   * and ends the store's full-table refusal for that flow, where it has one.
-   */
-  succeed(flow: string, lower: readonly ThrottleLower[], clear: readonly string[], nowMs: number): Promise<void>;
-}
-
 export interface ThrottleOptions {
   readonly flows: Readonly<Record<string, ThrottleFlowRules>>;
-  readonly store: ThrottleStore;
-  /** Default `${flow}|${kind}|${value}`; a caller that must not keep raw keys hashes them here. */
+  /** Growing waits only, so a store without windows will do. */
+  readonly store: Pick<ThrottleStore, 'attempt' | 'peek' | 'succeed'>;
+  /** Default `${flow}|${kind}|${value}`. */
   readonly keyId?: (flow: string, key: ThrottleKey) => string;
   /** Prefixes its error messages. Default `Throttle`. */
   readonly name?: string;
@@ -74,7 +45,7 @@ const defaultKeyId = (flow: string, key: ThrottleKey): string => `${flow}|${key.
  */
 export class Throttle {
   private readonly flows: Readonly<Record<string, ThrottleFlowRules>>;
-  private readonly store: ThrottleStore;
+  private readonly store: ThrottleOptions['store'];
   private readonly keyId: (flow: string, key: ThrottleKey) => string;
   private readonly name: string;
 
@@ -101,8 +72,8 @@ export class Throttle {
     return this.store.attempt(flow, gates, counted, nowMs);
   }
 
-  /** Refuses as `attempt` would for a delay, counting nothing. */
-  async peek(keys: readonly ThrottleKey[], flow: string, nowMs: number): Promise<KeyedBackoffVerdict> {
+  /** Refuses as `attempt` would for a delay, counting nothing. `clean`: a success has nothing to do, so `succeed` may be skipped. */
+  async peek(keys: readonly ThrottleKey[], flow: string, nowMs: number): Promise<ThrottlePeekVerdict> {
     const rules = this.rules(flow, nowMs);
     return this.store.peek(flow, this.gates(keys, flow, rules), nowMs);
   }

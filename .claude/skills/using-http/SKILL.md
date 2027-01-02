@@ -24,6 +24,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 | A thrown error with its own status or code | `@HandleException`, `@OnError`, `CodedHttpException` | `11-error-handling.md` |
 | Check, change or store an upload | `FileUploadMiddleware`, `FormFileUploader` | `09-upload-middlewares-and-uploaders.md` |
 | Limit how often a route is called | `@RateLimit`, `configuredRateLimit` | `18-throttling.md` |
+| A wait that grows with each attempt of an account or address, or a store for counters | `Throttle`, `ThrottleStore` of `@spinajs/throttle` | `docs/throttle/README.md` |
 | A create that is safe to retry | `@Idempotent` | `26-idempotency.md` |
 | Keep the reply of a GET route | `@ResponseCache` of `@spinajs/cache-http` | skill `using-cache` |
 | Caller's IP, own origin | `req.storage.realIp`, `requestOrigin` | `17-client-ip-and-trust-proxy.md` |

@@ -37,6 +37,9 @@
     },
     {
       "path": "../tracing/tsconfig.json"
+    },
+    {
+      "path": "../throttle/tsconfig.json"
     }
   ]
 }

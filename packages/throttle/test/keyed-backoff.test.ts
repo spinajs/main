@@ -1,7 +1,8 @@
 import { expect } from 'chai';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { KeyedBackoff } from '../src/index.js';
-import type { BackoffParams, KeyedBackoffGate, KeyedBackoffOptions } from '../src/index.js';
+import type { BackoffParams } from '@spinajs/util';
+import type { KeyedBackoffGate, KeyedBackoffOptions } from '../src/index.js';
 
 const P: BackoffParams = { free: 5, baseDelayMs: 1000, maxDelayMs: 60_000 };
 const LONG: BackoffParams = { free: 1, baseDelayMs: 600_000, maxDelayMs: 600_000 };

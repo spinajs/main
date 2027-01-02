@@ -116,7 +116,7 @@ Details: [Throttling](../18-throttling.md).
 - **Your own throttled answer.** `answer: (retryAfterSeconds) => new RawJsonResponse(401, { error: { code: 'E_SIGN_IN_FAILED' } }, { Headers: [{ Name: 'Retry-After', Value: String(retryAfterSeconds) }] })` keeps the answer of a sign-in route uniform, so a throttled client cannot tell it from a wrong password.
 - **Your own counting key.** `key: (ctx) => ...` counts per pending sign-in or per session the server already validated. Never take the key straight from a header or a body field: a client picks a new value per request ([the options form](../18-throttling.md#the-options-form-configured-limits-answer-headers-key)).
 - **A floor for every route.** `http.routes.middlewares: [{ service: 'RateLimitMiddleware', options: [600, 60] }]`; a route with its own `@RateLimit` replaces the floor, and `@RateLimit({ config: false })` exempts one.
-- **Several instances.** Register a shared `ThrottleStore` (Redis or any store with an atomic increment) with `@Injectable(ThrottleStore)` ([custom store](../18-throttling.md#throttlestore-custom-implementation)).
+- **Several instances.** Register a shared `ThrottleStore` of `@spinajs/throttle` ([write one](../../throttle/03-throttle-stores.md#write-a-shared-store)).
 - **Together with `@Idempotent`.** Put `@RateLimit` below `@Idempotent()` to count retries, above it to let replays through uncounted. A signed-in user's completed key on a route with policies is replayed before any limit, in either order ([Replays before the policies](../26-idempotency.md#replays-before-the-policies)).
 
 ## Pitfalls

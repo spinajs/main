@@ -41,9 +41,10 @@ From `packages/authn`, one file or one test:
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
 - **Without a hook on `authn.impersonation.start` every start is refused**; the hook asks the guard. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside `oneAtATime`; a refusal answers a bare `{ ok: false }`.
-- **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
+- **A store checks and claims in one step and never keeps a plain value; `keyId` holds the flow.** Test: `SR-05`.
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
+- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`; `./store-throttle` loads
+  `@spinajs/throttle`, which registers its memory store, but no `AuthnThrottle`. A module of another
   package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
@@ -66,5 +67,5 @@ From `packages/authn`, one file or one test:
 They break the rules of `using-di`, `using-configuration`, `using-log` and `shared-helpers`. Do not copy or extend them:
 the functions in `service/boot/`, `runCredentialAdmin` and `admitted` in `hooks.ts`, `restoreHandle`, `statusRefusal`,
 `ipv6PrefixOf`, `identityThrottleKeys`, `canPeek`, `timedThrottle`,
-`FlowLimiter`, `unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle constants, `AuthnAudit.over`,
+`unlinking`, throttle limits by constructor, the `DEFAULT_*` throttle constants, `AuthnAudit.over`,
 `errorClass` (use `errorClassOf` of `@spinajs/exceptions`).

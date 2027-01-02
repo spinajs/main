@@ -1,6 +1,6 @@
 import { DEFAULT_THROTTLE, FakeClock, pwKeys } from '@spinajs/authn-testing';
 import type { AuthnContext, ThrottleKey } from '@spinajs/authn/contracts';
-import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
@@ -137,15 +137,15 @@ describe('DbAuthnThrottle arguments', () => {
     expect(await new DbAuthnThrottle(DEFAULT_THROTTLE).peek([{ kind: 'device', value: 42 }] as unknown as ThrottleKey[], 'login', ctxAt(T0))).to.deep.eq({ allowed: true, clean: true });
   });
 
-  it('rejects ctx.now first, then the flow, before it loads anything', async () => {
-    class CountingInit extends DbAuthnThrottle {
-      public inits = 0;
-      public override async init(): Promise<void> {
-        this.inits++;
-        throw new InvalidOperation('init');
+  it('rejects ctx.now first, then the flow, before it builds the store', async () => {
+    class CountingStores extends DbAuthnThrottle {
+      public stores = 0;
+      protected override createStore(options: DbThrottleStoreOptions): DbThrottleStore {
+        this.stores++;
+        return super.createStore(options);
       }
     }
-    const t = new CountingInit();
+    const t = new CountingStores(DEFAULT_THROTTLE);
     const bad = [{ kind: 'account', value: 42 }] as unknown as ThrottleKey[];
     await rejectsWith(t.attempt(bad, 'signup' as never, ctxAt(new Date(NaN))), /^DbAuthnThrottle\.attempt: ctx\.now must be a valid Date$/);
     await rejectsWith(t.attempt(bad, 'login', ctxAt(new Date(Date.UTC(10000, 0, 1)))), /^DbAuthnThrottle\.attempt: ctx\.now must be a valid Date$/);
@@ -153,7 +153,7 @@ describe('DbAuthnThrottle arguments', () => {
     await rejectsWith(t.attempt(bad, 'signup' as never, ctxAt(T0)), /^DbAuthnThrottle: unknown flow "signup"$/);
     await rejectsWith(t.peek(bad, 'signup' as never, ctxAt(T0)), /^DbAuthnThrottle: unknown flow "signup"$/);
     await rejectsWith(t.succeed(bad, 'signup' as never), /^DbAuthnThrottle: unknown flow "signup"$/);
-    expect(t.inits).to.eq(0);
+    expect(t.stores).to.eq(0);
   });
 
   it('keeps k stable for the same input and apart per flow, kind and hash key', () => {
@@ -215,7 +215,6 @@ for (const kind of DB_KINDS) {
     it('reads authn.throttle from its container when given no params', async () => {
       const throttle = await db.container.resolve(DbAuthnThrottle);
       const keys: ThrottleKey[] = [{ kind: 'account', value: 'from-config@example.test' }];
-      await throttle.init();
       expect(throttle.params.login.account?.free).to.eq(2);
       expect(await throttle.attempt(keys, 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
       expect(await throttle.attempt(keys, 'login', ctxAt(T0))).to.deep.eq({ allowed: true });
@@ -225,7 +224,6 @@ for (const kind of DB_KINDS) {
     it('keys rows with authn.audit.hashKey.secret from the configuration', async () => {
       const key: ThrottleKey = { kind: 'account', value: 'keyed@example.test' };
       const fromConfig = await db.container.resolve(DbAuthnThrottle);
-      await fromConfig.init();
       const expected = createHmac('sha256', HASH_KEY).update('login|account|keyed@example.test', 'utf8').digest('base64url');
       expect(fromConfig.rowKey('login', key)).to.eq(expected);
       expect(fromConfig.rowKey('login', key)).to.eq(new DbAuthnThrottle(DEFAULT_THROTTLE, { hashKey: HASH_KEY }).rowKey('login', key));

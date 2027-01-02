@@ -66,6 +66,9 @@
     },
     {
       "path": "../idempotency/tsconfig.build.json"
+    },
+    {
+      "path": "../throttle/tsconfig.build.json"
     }
   ]
 }
