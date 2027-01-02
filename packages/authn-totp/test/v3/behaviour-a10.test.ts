@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { FakeClock, runAuthnBehaviour, UnsupportedConfig } from '@spinajs/authn-testing';
 import type { ConfigOverrides } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
-import { disposeTotpHarnessDb, totpHarness } from './harness.js';
+import { totpHarness } from './harness.js';
 
 // A10/http belongs to N8b (the routes) and is not registered here.
 for (const kind of ['memory', 'sqlite'] as const) {
@@ -37,9 +37,4 @@ describe('v3 totpHarness config', () => {
       await assert.rejects(build(config), (e: Error) => e instanceof UnsupportedConfig && e.message.includes(key), key);
     }
   });
-});
-
-after(async () => {
-  await disposeTestApps();
-  await disposeTotpHarnessDb();
 });
