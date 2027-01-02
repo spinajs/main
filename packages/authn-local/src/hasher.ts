@@ -6,7 +6,6 @@ import { concurrencyLimiterStrategy, ResiliencePipelineBuilder } from '@spinajs/
 import type { ConcurrencyLimiterStats, ResiliencePipeline } from '@spinajs/util';
 import './register-schema.js';
 
-import { AUTHN_LOCAL_DEFAULTS, defaultMaxConcurrent } from './defaults.js';
 import { legacyKind, verifyLegacy } from './legacy/index.js';
 import type { LegacyHashKind } from './legacy/index.js';
 import { formatStored, parseStored, pepperInput, PepperEntry } from './pepper.js';
@@ -22,18 +21,11 @@ export interface Argon2Cost {
 
 /** `authn.local.pepper`. */
 export interface PepperConfig {
-  /** Null: no pepper. The schema refuses an empty one; only the Options seam can pass '', which also means none. */
+  /** Null: no pepper. */
   readonly secret: string | null;
   readonly version: number;
   /** Older peppers that stored hashes may still carry; such hashes verify and need a rehash. */
   readonly previous?: readonly PepperEntry[];
-}
-
-export interface Argon2PasswordHasherOptions {
-  readonly maxConcurrent?: number;
-  readonly maxQueue?: number;
-  readonly pepper?: PepperConfig;
-  readonly legacyHashes?: readonly LegacyHashKind[];
 }
 
 export abstract class PasswordHasher extends AsyncService {
@@ -55,6 +47,12 @@ interface HasherSettings {
   readonly current: PepperEntry | null;
   readonly peppers: ReadonlyMap<number, PepperEntry>;
   readonly legacy: ReadonlySet<LegacyHashKind>;
+}
+
+/** One thread of the libuv pool stays free for the other work that needs it (fs, dns, crypto). */
+function defaultMaxConcurrent(): number {
+  const pool = Number(process.env.UV_THREADPOOL_SIZE ?? 4);
+  return Math.max(1, (Number.isFinite(pool) ? Math.floor(pool) : 4) - 1);
 }
 
 /**
@@ -79,11 +77,6 @@ export class Argon2PasswordHasher extends PasswordHasher {
 
   private _settings?: HasherSettings;
   private _dummy?: Promise<string>;
-
-  /** With `options` the configuration is not read at all, so a test can build one without a container. */
-  constructor(protected readonly Options?: Argon2PasswordHasherOptions) {
-    super();
-  }
 
   public async resolve(): Promise<void> {
     await this.dummy();
@@ -153,11 +146,7 @@ export class Argon2PasswordHasher extends PasswordHasher {
   }
 
   protected get settings(): HasherSettings {
-    return (this._settings ??= this.buildSettings(
-      this.Options
-        ? { ...this.Options, maxConcurrent: this.Options.maxConcurrent ?? defaultMaxConcurrent(), maxQueue: this.Options.maxQueue ?? AUTHN_LOCAL_DEFAULTS.hasher.maxQueue }
-        : { maxConcurrent: this.MaxConcurrent ?? defaultMaxConcurrent(), maxQueue: this.MaxQueue, pepper: this.Pepper, legacyHashes: this.LegacyHashes },
-    ));
+    return (this._settings ??= this.buildSettings());
   }
 
   /** The enabled legacy format `stored` is in, or null. */
@@ -195,20 +184,20 @@ export class Argon2PasswordHasher extends PasswordHasher {
     await argon2.verify(parsed.argon2, pepper ? pepperInput(password, pepper.secret) : password);
   }
 
-  private buildSettings(options: Argon2PasswordHasherOptions & { readonly maxConcurrent: number; readonly maxQueue: number }): HasherSettings {
+  private buildSettings(): HasherSettings {
     const peppers = new Map<number, PepperEntry>();
     let current: PepperEntry | null = null;
 
-    if (options.pepper?.secret) {
-      current = { secret: options.pepper.secret, version: options.pepper.version };
+    if (this.Pepper.secret) {
+      current = { secret: this.Pepper.secret, version: this.Pepper.version };
       peppers.set(current.version, current);
     }
 
-    for (const entry of options.pepper?.previous ?? []) {
+    for (const entry of this.Pepper.previous ?? []) {
       peppers.set(entry.version, { secret: entry.secret, version: entry.version });
     }
 
-    const limiter = concurrencyLimiterStrategy<void>({ PermitLimit: options.maxConcurrent, QueueLimit: options.maxQueue });
-    return { limiter: new ResiliencePipelineBuilder<void>().addStrategy(limiter).build(), stats: limiter.stats, current, peppers, legacy: new Set(options.legacyHashes ?? []) };
+    const limiter = concurrencyLimiterStrategy<void>({ PermitLimit: this.MaxConcurrent ?? defaultMaxConcurrent(), QueueLimit: this.MaxQueue });
+    return { limiter: new ResiliencePipelineBuilder<void>().addStrategy(limiter).build(), stats: limiter.stats, current, peppers, legacy: new Set(this.LegacyHashes) };
   }
 }

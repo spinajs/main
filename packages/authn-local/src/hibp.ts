@@ -5,21 +5,12 @@ import './register-schema.js';
 import { Log, Logger } from '@spinajs/log-common';
 import type { PasswordPolicyContext } from '@spinajs/authn/contracts';
 
-import type { AuditLog } from './audit.js';
-import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
 import { PasswordBlocklist } from './policy.js';
-
-export interface HibpPasswordBlocklistOptions {
-  /** The range endpoint the 5-character prefix is appended to; default `authn.local.hibp.url`. */
-  readonly url?: string;
-  readonly timeoutMs?: number;
-  readonly log?: AuditLog;
-}
 
 /**
  * Refuses passwords listed by the Have I Been Pwned range API (k-anonymity: only the first five hex characters of the SHA-1
  * leave the process, and every answer is padded). Fails open: a timeout, a network error or an error answer lets the password
- * through and logs a warning. With `options` the configuration is not read at all.
+ * through and logs a warning.
  */
 @Injectable(PasswordBlocklist)
 export class HibpPasswordBlocklist extends PasswordBlocklist {
@@ -32,19 +23,15 @@ export class HibpPasswordBlocklist extends PasswordBlocklist {
   @Logger('authn-local')
   protected Log: Log;
 
-  constructor(protected readonly Options?: HibpPasswordBlocklistOptions) {
-    super();
-  }
-
   public async isBlocked(password: string, _ctx?: PasswordPolicyContext): Promise<boolean> {
     const hash = createHash('sha1').update(password, 'utf8').digest('hex').toUpperCase();
     const suffix = hash.slice(5);
     let body: string;
     try {
-      const response = await fetch(`${this.url()}${hash.slice(0, 5)}`, {
+      const response = await fetch(`${this.Url}${hash.slice(0, 5)}`, {
         headers: { 'Add-Padding': 'true' },
         redirect: 'manual',
-        signal: AbortSignal.timeout(this.timeoutMs()),
+        signal: AbortSignal.timeout(this.TimeoutMs),
       });
       if (!response.ok) {
         await response.body?.cancel();
@@ -62,19 +49,7 @@ export class HibpPasswordBlocklist extends PasswordBlocklist {
   }
 
   protected passUnchecked(reason: string): false {
-    this.log().warn({ reason }, 'The breached-password check failed (${reason}); the password was accepted without it');
+    this.Log.warn({ reason }, 'The breached-password check failed (${reason}); the password was accepted without it');
     return false;
-  }
-
-  protected url(): string {
-    return this.Options ? (this.Options.url ?? AUTHN_LOCAL_DEFAULTS.hibp.url) : this.Url;
-  }
-
-  protected timeoutMs(): number {
-    return this.Options ? (this.Options.timeoutMs ?? AUTHN_LOCAL_DEFAULTS.hibp.timeoutMs) : this.TimeoutMs;
-  }
-
-  protected log(): AuditLog {
-    return this.Options ? (this.Options.log ?? { warn: () => undefined }) : this.Log;
   }
 }

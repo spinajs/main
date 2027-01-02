@@ -8,7 +8,6 @@ import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { DI } from '@spinajs/di';
 
 import authnLocal from '../src/config/authn-local.js';
-import { AUTHN_LOCAL_DEFAULTS } from '../src/defaults.js';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -74,23 +73,6 @@ describe('authn.local through the schema', function () {
       expect(configuration.get('authn.local.invite.ttlSeconds')).to.eq(900);
       expect(configuration.get('authn.local.emailCode.ttlSeconds')).to.eq(600);
       expect(configuration.get('authn.local.expiration')).to.deep.eq({ enabled: false, maxAgeDays: 31 });
-    });
-
-    it('AUTHN_LOCAL_DEFAULTS, the fallback of the options seam, is what the schema fills', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
-      const filled = configuration.get<Record<string, Record<string, unknown>>>('authn.local');
-      expect(AUTHN_LOCAL_DEFAULTS).to.deep.eq({
-        hasher: { maxQueue: filled.hasher.maxQueue },
-        policy: { minLength: filled.policy.minLength, maxLength: filled.policy.maxLength, similarity: filled.policy.similarity },
-        hibp: filled.hibp,
-        generator: filled.generator,
-        reset: filled.reset,
-        invite: filled.invite,
-        verify: filled.verify,
-        emailCode: filled.emailCode,
-        expiration: filled.expiration,
-        mail: filled.mail,
-      });
     });
 
     // The shipped config is evaluated once per process, so each env gets its own process.

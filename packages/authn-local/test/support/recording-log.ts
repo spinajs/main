@@ -13,8 +13,3 @@ export function logLine(...args: unknown[]): string {
   }
   return args.map(String).join(' ');
 }
-
-/** A `warn`-only log double that records into `lines`. */
-export function recordingLog(lines: string[]): { warn: (...args: unknown[]) => void } {
-  return { warn: (...args: unknown[]) => void lines.push(logLine(...args)) };
-}
