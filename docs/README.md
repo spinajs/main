@@ -160,6 +160,7 @@ Models, SQL drivers, migrations, file systems, and configuration kept outside co
 | [`@spinajs/orm-http`](orm-http/README.md) | Route arguments that load models, validated filters, DTO fields that resolve to rows | Integration |
 | [`@spinajs/tenancy-orm`](tenancy-orm/README.md) | Limits `@Tenant()` models to the rows of the current tenant; keeps the tenants table | Integration |
 | [`@spinajs/intl-orm`](intl-orm/README.md) | Per-language values of model columns, loaded per entity or per query | Integration |
+| [`@spinajs/custom-fields`](custom-fields/README.md) | Fields of a model that an app defines at run time, kept in its metadata table | Core |
 | [`@spinajs/orm-threading`](orm-threading/README.md) | Mutex in a database table, for processes that share the database | Integration |
 | [`@spinajs/dynamodb`](dynamodb/README.md) | Creates DynamoDB tables with item expiry for stores, and an in-memory client for tests | Core |
 | [`@spinajs/orm-sql`](orm-sql/README.md) | The SQL layer the drivers build on; installed with a driver | Core |

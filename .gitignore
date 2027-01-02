@@ -151,6 +151,7 @@ graphify-out/
 !/docs/configuration-fs-protocol/
 !/docs/configuration-http/
 !/docs/create-spinajs/
+!/docs/custom-fields/
 !/docs/di/
 !/docs/durable/
 !/docs/dynamodb/
