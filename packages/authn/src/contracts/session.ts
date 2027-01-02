@@ -1,3 +1,5 @@
+import { AuthenticationFailed } from '@spinajs/exceptions';
+
 import type { AuthnContext, IdentityRef } from './credentials.js';
 import type { AuthnFacts } from './principal.js';
 import type { Session } from './session-state.js';
@@ -17,6 +19,17 @@ export interface SessionFactsChange {
   readonly mfaAt?: Date;
 }
 
+/** The session of a call has ended meanwhile: a logout, a ban or its expiry. `@spinajs/http` answers 401. */
+export class SessionEnded extends AuthenticationFailed {
+  public static readonly problemFields = ['error'];
+
+  public readonly error = 'unauthenticated';
+
+  constructor() {
+    super('the session has ended');
+  }
+}
+
 export interface SessionIssueOptions {
   readonly pending?: { readonly steps: readonly string[] };
   readonly client?: Pick<AuthnContext, 'ip' | 'userAgent'>;
@@ -33,7 +46,10 @@ export interface ListedSession {
   current?: boolean;
 }
 
-/** Implemented by @spinajs/authn-session. */
+/**
+ * Implemented by @spinajs/authn-session. `rotate`, `elevate`, `reissue` and `set` throw `SessionEnded` for a session
+ * that no longer exists.
+ */
 export abstract class SessionIssuer {
   /**
    * With `pending`: a pre-MFA session that yields no principal and expires after authn.session.pendingTtlSeconds (A09).

@@ -1,8 +1,8 @@
 import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Session, SessionIssuer, SessionKeys, sameRef } from '@spinajs/authn/contracts';
+import { NotSupported } from '@spinajs/exceptions';
+import { Session, SessionEnded, SessionIssuer, SessionKeys, sameRef } from '@spinajs/authn/contracts';
 import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionIssueOptions } from '@spinajs/authn/contracts';
 import type { SessionStoragePort } from '../harness/ports.js';
 
@@ -72,8 +72,7 @@ export class MemorySessionIssuer extends SessionIssuer {
   private need(h: SessionHandle): { key: string; row: Row } {
     const found = this.find(h);
     if (!found) {
-      // The issuer contract's error: routes map it to the caller's session having ended.
-      throw new InvalidOperation('unknown or expired session');
+      throw new SessionEnded();
     }
     return found;
   }

@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { SessionEnded } from '@spinajs/authn/contracts';
 import { disposeTestApps } from '@spinajs/testing';
 import { alice, beforeNextWrite, bootIssuer, facts, rowOf, rowsOf } from './support.js';
 
@@ -81,9 +81,9 @@ describe('DefaultSessionIssuer.reissue', () => {
     expect([kept.method, kept.strategy, kept.authenticatedAt.getTime()]).to.deep.equal(['password', 'local', LOGIN_AT.getTime()]);
   });
 
-  it('refuses an unknown session with InvalidOperation', async () => {
+  it('refuses an unknown session with SessionEnded', async () => {
     const { issuer } = await bootIssuer();
-    expect(await rejection(issuer.reissue({ id: 'kQ7c1d0yYcH1m3S2bA9x_w', state: 'active' }, { assurance: 'aal2' }))).to.be.instanceOf(InvalidOperation);
+    expect(await rejection(issuer.reissue({ id: 'kQ7c1d0yYcH1m3S2bA9x_w', state: 'active' }, { assurance: 'aal2' }))).to.be.instanceOf(SessionEnded);
   });
 
   it('a ban that lands during the move is not undone', async () => {
@@ -91,7 +91,7 @@ describe('DefaultSessionIssuer.reissue', () => {
     const h = await issuer.issue(alice, facts());
 
     beforeNextWrite(store, () => issuer.revokeAll(alice));
-    expect(await rejection(issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] }))).to.be.instanceOf(InvalidOperation);
+    expect(await rejection(issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] }))).to.be.instanceOf(SessionEnded);
 
     expect(await issuer.restore(h.id)).to.be.null;
     expect(rowsOf(store).size, 'no reissued row survives').to.equal(0);
@@ -102,7 +102,7 @@ describe('DefaultSessionIssuer.reissue', () => {
     const h = await issuer.issue(alice, facts());
 
     beforeNextWrite(store, () => issuer.revoke(h));
-    expect(await rejection(issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] }))).to.be.instanceOf(InvalidOperation);
+    expect(await rejection(issuer.reissue(h, { assurance: 'aal2', mfa: ['totp'] }))).to.be.instanceOf(SessionEnded);
 
     expect(rowsOf(store).size).to.equal(0);
   });

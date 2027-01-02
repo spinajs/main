@@ -1,8 +1,5 @@
-import { InvalidOperation } from '@spinajs/exceptions';
 import type { Request } from '@spinajs/http';
 import type { AuthnContext, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
-
-import { unauthenticated } from '../policies/v3/errors.js';
 
 /**
  * What `@ClientContext()` resolves to: the caller as the global middlewares left it. `ip` is ClientIp (the
@@ -33,17 +30,4 @@ export function clientOf(req: Request): AuthnClientContext {
 
 export function contextOf(client: AuthnClientContext, purpose: AuthnContext['purpose'], session?: SessionHandle): AuthnContext {
   return { ...addressOf(client.ip, client.userAgent), now: new Date(), purpose, ...(session ? { session } : {}) };
-}
-
-/**
- * Runs `step` against the issuer; the session vanishing meanwhile (logout or ban in parallel) is the caller's session
- * having ended, a 401, not a server error.
- */
-export async function onLiveSession<T>(step: () => Promise<T>): Promise<T> {
-  try {
-    return await step();
-  } catch (err) {
-    if (err instanceof InvalidOperation) throw unauthenticated('the session has ended');
-    throw err;
-  }
 }

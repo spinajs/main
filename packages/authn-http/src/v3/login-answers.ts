@@ -5,10 +5,9 @@ import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
 import { AuthnAudit, mfaEnrolmentRefusal } from '@spinajs/authn';
-import { AuthnResponseExtension, AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnResponseExtension, AuthnService, SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
-import { unauthenticated } from '../policies/v3/errors.js';
 import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { narrowedBySwitch } from '../resolvers/session.js';
 import { SessionCookies } from '../session-cookie.js';
@@ -100,7 +99,7 @@ export class LoginAnswers {
    */
   public async startedPrincipal(handle: SessionHandle, principal: Principal): Promise<Principal> {
     const session = await this.Sessions.restore(handle.id);
-    if (!session) throw unauthenticated('the session has ended');
+    if (!session) throw new SessionEnded();
     return narrowedBySwitch(this.Container, session, principal);
   }
 

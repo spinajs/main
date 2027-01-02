@@ -1,7 +1,7 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService, SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
@@ -10,7 +10,6 @@ import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
-import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
@@ -64,9 +63,9 @@ export class AuthnReauthController extends BaseController {
     if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
 
     const sessions = this.Sessions;
-    const next = await onLiveSession(() => sessions.reissue(session.handle, { authenticatedAt: ctx.now }));
+    const next = await sessions.reissue(session.handle, { authenticatedAt: ctx.now });
     const now = await sessions.restore(next.id);
-    if (!now) throw unauthenticated('the session has ended');
+    if (!now) throw new SessionEnded();
     const { authenticatedAt: _at, ...facts } = now.facts;
     const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
     return new Ok(await this.Answers.answerFor('whoami', principal), { Coockies: [this.Cookies.set(next)], Headers: [NO_STORE] });

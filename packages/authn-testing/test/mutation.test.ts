@@ -194,6 +194,15 @@ class MovesEndedSession extends MemorySessionIssuer {
   }
 }
 
+/** M08c: a call on an ended session answers a plain error. */
+class PlainError extends MemorySessionIssuer {
+  async rotate(h: SessionHandle): Promise<SessionHandle> {
+    return super.rotate(h).catch(() => {
+      throw new Error('unknown session');
+    });
+  }
+}
+
 const withService =
   (S: typeof ReferenceAuthnService): HarnessFactory =>
   (ctx) =>
@@ -325,5 +334,11 @@ describe('mutation checks (design §10.4)', function () {
       'A08 a peek reads the session without extending it',
       issuer,
       withIssuer((o) => new PeekExtends(o)),
+    ));
+  it('M08c a call on an ended session throws a plain error', () =>
+    bites(
+      'A08 a call on an ended session throws SessionEnded',
+      issuer,
+      withIssuer((o) => new PlainError(o)),
     ));
 });

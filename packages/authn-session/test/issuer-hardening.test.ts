@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { SessionKeys } from '@spinajs/authn/contracts';
+import { SessionEnded, SessionKeys } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
 import { setPastSchema } from '@spinajs/testing';
 import { DefaultSessionIssuer, MemorySessionStore, UserSession, storageKeyOf } from '../src/index.js';
@@ -238,7 +238,7 @@ describe('DefaultSessionIssuer hardening', () => {
       const won = results.filter((r): r is PromiseFulfilledResult<SessionHandle> => r.status === 'fulfilled');
       expect(won).to.have.length(1);
       for (const r of results.filter((x) => x.status === 'rejected')) {
-        expect((r as PromiseRejectedResult).reason).to.be.instanceOf(InvalidOperation);
+        expect((r as PromiseRejectedResult).reason).to.be.instanceOf(SessionEnded);
       }
       expect(rowsOf(store).size).to.equal(1);
       expect(await issuer.restore(won[0].value.id)).to.not.be.null;
@@ -301,13 +301,13 @@ describe('DefaultSessionIssuer hardening', () => {
       });
     }
 
-    it('refuses a reserved key with InvalidArgument, and an unknown session or one in the wrong state with InvalidOperation', async () => {
+    it('refuses a reserved key with InvalidArgument, an unknown session with SessionEnded and one in the wrong state with InvalidOperation', async () => {
       const { issuer } = await bootIssuer();
       const h = await issuer.issue(alice, facts());
       const reserved = await issuer.set(h, 'authn:facts', {}).catch((e: Error) => e);
       expect(reserved).to.be.instanceOf(InvalidArgument);
       const unknown = await issuer.rotate({ id: 'kQ7c1d0yYcH1m3S2bA9x_w', state: 'active' }).catch((e: Error) => e);
-      expect(unknown).to.be.instanceOf(InvalidOperation);
+      expect(unknown).to.be.instanceOf(SessionEnded);
       const active = await issuer.elevate(h, {}).catch((e: Error) => e);
       expect(active).to.be.instanceOf(InvalidOperation);
       const pending = await issuer.issue(alice, facts(), { pending: { steps: ['totp'] } });

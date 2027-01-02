@@ -181,9 +181,9 @@ describe('session issuer contract', () => {
   });
 
   describe('source shape (member names, modifiers, parameter names)', () => {
-    it('session.ts holds SessionIssuer with the design members', () => {
+    it('session.ts holds SessionIssuer with its members, and its error', () => {
       const c = classMembers('session.ts');
-      expect(Object.keys(c)).to.deep.eq(['SessionIssuer']);
+      expect(Object.keys(c)).to.deep.eq(['SessionEnded', 'SessionIssuer']);
       expect(c.SessionIssuer.base).to.eq(null);
       expect(shape(c.SessionIssuer.members)).to.deep.eq([
         { name: 'issue', modifiers: ['abstract'], optional: false, params: ['identity', 'facts', 'opts'] },
