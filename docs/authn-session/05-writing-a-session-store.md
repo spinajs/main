@@ -21,7 +21,7 @@ The rules every store keeps (the issuer's guarantees depend on them):
 | `deleteBySubject(subject, opts)` | Match with `belongsTo(session, subject, opts?.includeImpersonations)`: `Subject` (and `Impersonator` with `includeImpersonations: true`) by `type` and `id`; skip the `except` key; answer the number of live rows deleted. End also a session that gets a new id during the call: a store that reads page by page or key by key repeats until two passes in a row find nothing |
 | `listBySubject(subject, opts)` | The same matching; live rows only |
 | `deleteByExternalKey(externalKey)` | Delete every row whose `ExternalKey` equals it (back-channel logout), also one that gets a new id during the call; answer the number of live rows deleted. Persist `ExternalKey` in `save` and give it back in `restore` |
-| `deleteByTenant(tenant)` | Delete every row whose `Tenant` equals it, in the same way; answer the number of live rows deleted. `DefaultSessionIssuer.revokeTenant` calls it, and only with a valid tenant id. Persist `Tenant` in `save` and give it back in `restore` |
+| `deleteByTenant(tenant)` | Delete every row whose `Tenant` equals it, in the same way; answer the number of live rows deleted. `DefaultSessionIssuer.revokeTenant` calls it, never with `'*'` or an empty value; it passes any other text as it is. Persist `Tenant` in `save` and give it back in `restore` |
 | `truncate()` | Delete every row |
 | `resolve()` | Optional, from `AsyncService`. Read the settings with `@Config` and throw when the store cannot run in this deployment: the issuer injects the store, so the boot fails. Call `super.resolve()` |
 
