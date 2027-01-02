@@ -1,6 +1,6 @@
 import { AsyncService, Autoinject, Container, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { Config, Configuration, FrameworkConfiguration, InvalidConfiguration, isDevOrTestEnv, resolveNamedService } from '@spinajs/configuration';
+import { Config, Configuration, FrameworkConfiguration, InvalidConfiguration, explicitAppEnv, isDevOrTestEnv, resolveNamedService } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { isDefined } from '@spinajs/util';
@@ -15,9 +15,12 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '../../schemas/authn.configuration.js
 import { q } from '../../support/format.js';
 import { AUTHN_THROTTLE_SERVICE } from '../../throttle/select.js';
 import { clientAddressFindings } from './client-address.js';
-import { AUTHN_ENV_FALLBACK_WARNING, AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, authnEnvFellBack } from './env.js';
+import { AUTHN_PUBLIC_COOKIE_SECRET } from './env.js';
 import { safeMessage } from './finding.js';
 import type { AuthnConfigFinding } from './finding.js';
+
+/** Logged at boot and reported by authn:check-config (topic `env`) when no source names the app env. */
+export const AUTHN_ENV_FALLBACK_WARNING = 'No app env is set (--env, APP_ENV or NODE_ENV): the configuration fell back to "development", but authn treats the deployment as production and its secret checks are strict; name the env';
 
 type Topic = AuthnConfigFinding['topic'];
 
@@ -128,7 +131,7 @@ export class AuthnBootCheck extends AsyncService {
   }
 
   private envFindings(config: Configuration): AuthnConfigFinding[] {
-    return authnEnvFellBack(config) ? [warning('env', AUTHN_ENV_FALLBACK_WARNING)] : [];
+    return explicitAppEnv(config) === undefined ? [warning('env', AUTHN_ENV_FALLBACK_WARNING)] : [];
   }
 
   private strategyFindings(): AuthnConfigFinding[] {
@@ -145,7 +148,7 @@ export class AuthnBootCheck extends AsyncService {
    * schema's. MFA steps that cannot be resolved count as a missing key.
    */
   private async secretFindings(config: Configuration, policy: MfaPolicy | undefined): Promise<AuthnConfigFinding[]> {
-    const env = authnAppEnv(config);
+    const env = explicitAppEnv(config);
     const weak = (message: string) => (isDevOrTestEnv(env) ? warning('secrets', message) : error('secrets', `${message} (env ${q(env ?? 'unset')})`));
     const out: AuthnConfigFinding[] = [];
     if (!this.CookieSecret) out.push(weak('http.cookie.secret is not set: signed cookies and sessions cannot be trusted'));

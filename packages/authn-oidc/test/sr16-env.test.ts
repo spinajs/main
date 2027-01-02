@@ -13,7 +13,7 @@ const generic = { issuer: 'http://localhost:8080/realms/corp', clientId: 'canvas
 
 /** A Configuration as Configuration.load leaves it when no env source was given: APP_ENV fell back to development. */
 const fellBack = { get: (path: string) => (path === 'process.env.APP_ENV' ? 'development' : undefined) } as unknown as Configuration;
-const named = (env: string) => ({ Env: env, get: (path: string) => (path === 'process.env.APP_ENV' ? env : undefined) }) as unknown as Configuration;
+const named = (env: string) => ({ NamedEnv: env, get: (path: string) => (path === 'process.env.APP_ENV' ? env : undefined) }) as unknown as Configuration;
 
 describe('authn-oidc without any app env (SR-16)', () => {
   const saved: Record<string, string | undefined> = {};
