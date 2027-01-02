@@ -90,7 +90,7 @@ All tenancy errors extend `Exception` from `@spinajs/exceptions`.
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Request store | `AsyncLocalStorage` (`node:async_hooks`), resolved from `DI` on every call | the DI singleton `@spinajs/http` and `@spinajs/log` share | none | Not meant to be replaced: the scope must live in the same store as the request |
-| Tenant of a record | `TenantContext` of `@spinajs/principal`, singleton | `ScopeTenantContext` | your subclass | Packages that do not depend on tenancy inject it as optional and call `current()`: the tenant id, `'*'` across all tenants, `undefined` outside every scope. `@spinajs/authn-session` binds a session with it |
+| Tenant of a record | `TenantContext` of `@spinajs/principal`, singleton | `ScopeTenantContext` | your subclass | Packages that do not depend on tenancy inject it as optional and call `current()`: the tenant id, `'*'` across all tenants, `undefined` outside every scope. `@spinajs/authn-session` binds a session with it, and `@spinajs/authn-token` a token. Import `@spinajs/tenancy` in the entry of the application, not only in a schedule or socket file: these services ask for `TenantContext` once, when they start |
 | Scope guards | `onTenantScopeChange(guard)`, process-wide | none registered | your guards | See [Scope guards and entry-point glue](02-scope-guards-and-entry-points.md) |
 
 ## Important behaviour
