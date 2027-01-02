@@ -36,7 +36,7 @@ import { checkAuthnSecrets } from './boot/secrets.js';
 import { clientAddressFindings } from './boot/client-address.js';
 import { AUTHENTICATE_SPAN, authenticationAttributes } from './tracing.js';
 import { hookFailure } from '../hooks.js';
-import { fail, policyRefusal } from './answers.js';
+import { fail, policyRefusal, throttled } from './answers.js';
 import type { Failure, Success } from './answers.js';
 import { AuthnSecondFactor } from './second-factor.js';
 import { AuthnSessionStart } from './session-start.js';
@@ -289,7 +289,7 @@ export class DefaultAuthnService extends AuthnService {
     }
     const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
     if (!(await this.Throttle.attempt(keys, 'reauth', ctx)).allowed) {
-      await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });
+      await this.Auditor.publishThrottled(ctx, about);
       return false;
     }
     return this.Hooks.run('authn.reauth', { session, credentials: c, ctx }, () => this.reverify(candidates, c, id, keys, about, ctx), {
@@ -463,8 +463,8 @@ export class DefaultAuthnService extends AuthnService {
   }
 
   private async throttled(ctx: AuthnContext, retryAfterSeconds: number, only: { strategy?: string }): Promise<Failure> {
-    await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...only });
-    return { status: 'failure', reason: 'throttled', retryAfterSeconds };
+    await this.Auditor.publishThrottled(ctx, only);
+    return throttled(retryAfterSeconds);
   }
 
   private async refuse(ctx: AuthnContext, s: AuthenticationStrategy, reason: string, answer: AuthnFailure, extra: Partial<AuthnEventBody> = {}): Promise<Failure> {

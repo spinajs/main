@@ -1,7 +1,6 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
-import { InvalidArgument, InvalidOperation, errorClassOf } from '@spinajs/exceptions';
+import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
-import { Log, Logger } from '@spinajs/log-common';
 import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 
 import { AuthnAudit } from '../audit/authn-audit.js';
@@ -47,9 +46,6 @@ export class AuthnSessionStart extends AsyncService {
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
-
-  @Logger('authn-audit')
-  protected AuditLog: Log;
 
   public async principalOf(result: Success): Promise<Principal> {
     if (!isPlainObject(result) || result.status !== 'success' || !isRef(result.identity)) {
@@ -104,28 +100,8 @@ export class AuthnSessionStart extends AsyncService {
     return { roles: role === '' ? [] : [role] };
   }
 
-  /**
-   * Publishes what a session that was just issued or elevated did. Every event goes to the blocking listeners first;
-   * the others hear any of them only when all were taken, so no webhook or queue event announces a login that did not
-   * stand. When a blocking listener stops one, the session is revoked before the failure goes on: no session outlives
-   * a login that could not be announced.
-   */
-  public async announce(ctx: AuthnContext, session: SessionHandle, ...events: AuthnEventBody[]): Promise<void> {
-    let told = 0;
-    const tells: (() => Promise<void>)[] = [];
-    try {
-      for (const e of events) {
-        told++;
-        tells.push(await this.Auditor.holdIn(ctx, e));
-      }
-    } catch (err) {
-      // A failed revocation must not replace the 503: no client holds the session, which lives until it expires.
-      await this.Sessions.revoke(session).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClassOf(revokeErr) }, 'authn: a session whose announcement was stopped could not be revoked (${errorClass})'));
-      // Each event up to the stopped one again, as a failure: a listener that took an earlier one as a success learns
-      // that it did not stand, and the refusal is recorded. A failure event is never stopped.
-      for (const e of events.slice(0, told)) await this.Auditor.publishIn(ctx, { ...e, outcome: 'failure', reason: 'listener_failed' });
-      throw err;
-    }
-    for (const tell of tells) await tell();
+  /** Publishes what a session that was just issued or raised did, and revokes it when a blocking listener stops an event. */
+  public announce(ctx: AuthnContext, session: SessionHandle, ...events: AuthnEventBody[]): Promise<void> {
+    return this.Auditor.publishOrUndo(ctx, events, () => this.Sessions.revoke(session));
   }
 }
