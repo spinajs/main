@@ -3,10 +3,10 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
-import { IdentityStore, PasswordCredentialStore, PasswordService } from '@spinajs/authn/contracts';
+import { IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
-import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, AuthnMailDispatcher, InlineAuthnMailDispatcher, PasswordMailer } from '@spinajs/authn-local';
+import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, AuthnMailDelivery, AuthnMailDispatcher, InlineAuthnMailDispatcher, PasswordMailer } from '@spinajs/authn-local';
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '@spinajs/authn-local/queue';
 import { EmailPasswordMailer, EmailSend, EmailService } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
@@ -38,10 +38,12 @@ function configurationOf(values: Record<string, unknown>, env: string): Class<Co
 const children: IContainer[] = [];
 
 async function boot(values: Record<string, unknown>, env = 'test'): Promise<IContainer> {
-  const child = DI.RootContainer.child();
+  const child = DI.RootContainer.child({ isolateSingletons: true });
   children.push(child);
   child.register(AUTHN_LOCAL_CONFIGURATION_SCHEMA).asValue('__configurationSchema__');
   child.register(configurationOf(values, env)).as(Configuration);
+  // Only the kind of dispatcher is under test: a delivery made by hand has no stores, which would boot the database of root.
+  child.register(() => new AuthnMailDelivery()).as(AuthnMailDelivery);
   await child.resolve(Configuration);
   return child;
 }
@@ -146,11 +148,11 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
     expect(() => checkAuthnMailRouting(child.get(Configuration)!)).to.throw(InvalidOption, ROUTE);
   });
 
-  it('a queued mail runs AuthnMailJob -> LocalPasswordService.deliver -> EmailPasswordMailer -> EmailService.send, never sendDeferred', async () => {
+  it('a queued mail runs AuthnMailJob -> AuthnMailDelivery.deliver -> EmailPasswordMailer -> EmailService.send, never sendDeferred', async () => {
     const email = new RecordingEmailService();
     const emitted: IQueueMessage[] = [];
     const identities = new FakeIdentityStore();
-    const { service } = await startAuthnLocal({
+    const { app, service } = await startAuthnLocal({
       register: (c) => {
         c.register(() => identities).as(IdentityStore);
         c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
@@ -175,17 +177,18 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
     expect(emitted).to.have.length(1);
     expect(email.Sent).to.have.length(0);
 
-    const factory = () => service;
-    DI.register(factory).as(PasswordService);
-    DI.uncache(PasswordService);
+    const delivery = await app.resolve(AuthnMailDelivery);
+    const factory = () => delivery;
+    DI.register(factory).as(AuthnMailDelivery);
+    DI.uncache(AuthnMailDelivery);
     try {
       const job = new AuthnMailJob();
       job.hydrate(JSON.parse(JSON.stringify(emitted[0])));
       expect(await job.execute()).to.deep.equal({ result: true });
     } finally {
       // By identity: unregister(factory) alone drops a factory under every other token too.
-      DI.unregister(PasswordService, factory);
-      DI.uncache(PasswordService);
+      DI.unregister(AuthnMailDelivery, factory);
+      DI.uncache(AuthnMailDelivery);
     }
 
     expect(email.deferred).to.equal(0);

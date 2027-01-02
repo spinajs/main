@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
+import { errorClassOf } from '@spinajs/exceptions';
 import './register-schema.js';
 import { Log, Logger } from '@spinajs/log-common';
 import type { PasswordPolicyContext } from '@spinajs/authn/contracts';
@@ -39,7 +40,7 @@ export class HibpPasswordBlocklist extends PasswordBlocklist {
       }
       body = await response.text();
     } catch (err) {
-      return this.passUnchecked((err as Error)?.name ?? typeof err);
+      return this.passUnchecked(errorClassOf(err));
     }
     // Padding rows carry a count of 0.
     return body.split(/\r?\n/).some((line) => {

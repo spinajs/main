@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationStrategy, IdentityStore } from '@spinajs/authn/contracts';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
-import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { EmailCodes } from './codes.js';
 import { normalizeLogin } from '../strategy.js';
+import { throwaway } from '../throwaway.js';
 
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
@@ -44,8 +44,7 @@ export class EmailCodeStrategy extends AuthenticationStrategy {
     }
     const fields = codeFields(c);
     const id = fields ? await this.Identities.findByLogin(fields.login) : null;
-    const known: IdentityRef = id ?? { type: 'user', id: randomUUID() };
-    const matched = await this.Codes.verify(known, fields?.code ?? '');
+    const matched = await this.Codes.verify(id ?? throwaway(), fields?.code ?? '');
     return fields && id && matched ? { ok: true, identity: id, method: 'email-code', assurance: 'aal1' } : INVALID;
   }
 }

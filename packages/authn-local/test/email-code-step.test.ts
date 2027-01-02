@@ -5,16 +5,13 @@ import { FakeClock, MemoryMfaEnrolmentMarks, RecordingThrottle } from '@spinajs/
 import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodeMfaStep } from '../src/email-code/step.js';
-import type { AuthnMailDelivery } from '../src/mail/contracts.js';
-import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
 
-const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined }));
 const SIX_DIGITS = /^\d{6}$/;
 
 async function stepSetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
   const marks = new MemoryMfaEnrolmentMarks();
-  const x = await setup({ marks, ...(backoff ? over : { throttle: new RecordingThrottle(), ...over }) }, recording);
+  const x = await setup({ marks, ...(backoff ? over : { throttle: new RecordingThrottle(), ...over }) }, RecordingDispatcher);
   x.identities.setStatus(x.alice, { addressVerified: true });
   const step = await x.app.resolve(EmailCodeMfaStep);
   return { ...x, marks, step };

@@ -1,8 +1,7 @@
 import { DI } from '@spinajs/di';
-import { PasswordService } from '@spinajs/authn/contracts';
 import { Job, QueueJob, SystemTask } from '@spinajs/queue';
 
-import { authnMailDeliveryOf } from '../mail/contracts.js';
+import { AuthnMailDelivery } from '../mail/delivery.js';
 import type { AuthnMailPurpose } from '../mail/contracts.js';
 
 /**
@@ -22,8 +21,8 @@ export class AuthnMailJob extends QueueJob {
 
   /** `result: false` when the mail was not sent: the request outlived its ttl, or there is no mailer or address. */
   public async execute(): Promise<{ result: boolean }> {
-    const deliver = authnMailDeliveryOf(await DI.resolve(PasswordService));
-    const result = await deliver({
+    const delivery = await DI.resolve(AuthnMailDelivery);
+    const result = await delivery.deliver({
       identity: { type: this.identityType, id: this.identityId },
       purpose: this.purpose,
       ttlSeconds: this.ttlSeconds,

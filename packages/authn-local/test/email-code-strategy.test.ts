@@ -6,17 +6,13 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { EmailCodes } from '../src/email-code/codes.js';
 import { EmailCodeStrategy } from '../src/email-code/strategy.js';
-import type { AuthnMailDelivery } from '../src/mail/contracts.js';
-import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
 import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
-
-const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined }));
 
 const code = (login: unknown, value: unknown): Credentials => ({ kind: 'email-code', login, code: value });
 const INVALID = { ok: false, reason: 'invalid_credentials' };
 
 async function strategySetup(over: Parameters<typeof setup>[0] = {}, backoff = false) {
-  const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over }, recording);
+  const x = await setup(backoff ? over : { throttle: new RecordingThrottle(), ...over }, RecordingDispatcher);
   x.identities.setStatus(x.alice, { addressVerified: true });
   const strategy = await x.app.resolve(EmailCodeStrategy);
   return { ...x, strategy };
@@ -197,7 +193,7 @@ describe('EmailCodeStrategy and code requests (FEAT-3)', function () {
     it('a request older than its lifetime is dropped at delivery', async () => {
       const x = await strategySetup();
       const stale = { identity: x.alice, purpose: 'code' as const, ttlSeconds: 600, requestedAt: new Date(Date.now() - 601_000) };
-      expect(await x.service.deliver(stale)).to.equal(false);
+      expect(await x.delivery.deliver(stale)).to.equal(false);
       expect(x.secrets.rows()).to.have.length(0);
     });
   });
