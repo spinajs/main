@@ -91,6 +91,7 @@ export class CustomerForm {
 
 - Custom fields are answered under the property `meta`, so a marked model has no column and no relation of that name.
 - The relation is a `@HasMany` of a `MetadataModel` whose table has the columns `Key`, `Type` and `Value`, and it is the only one to that metadata model.
+- Give that table a [unique index](../orm/15-metadata-models.md#best-practices) on the foreign key and `Key`. Without it two saves at the same time can store a value twice, and a sort by the field then repeats the row.
 - The model has no member `customFields` of its own, or the mark is refused with `ExtensionMethodCollision`.
 - The line `declare customFields: CustomFieldsRow['customFields'];` in the class types the rows as well as the merged interface.
 - Two models cannot share an entity. A subclass of a marked model uses the fields of its base.
@@ -110,7 +111,7 @@ export class CustomerForm {
 | `number` | Number | `float` | Decimal text | As `integer` |
 | `boolean` | `true` or `false` | `boolean` | `true` or `false` | `eq`, `neq` |
 | `date` | `2026-12-19` | `string` | `2026-12-19` | `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `notbetween` |
-| `datetime` | ISO 8601 with an offset | `datetime` | The instant in UTC | As `date` |
+| `datetime` | ISO 8601; without an offset it is UTC | `datetime` | The instant in UTC | As `date` |
 | `enum` | One of the choices | `string` | As sent | `eq`, `neq`, `in`, `nin` |
 | `multi-enum` | An array of choices | `string` | Sorted, joined with `,` | `in-set`, `nin-set` |
 
@@ -176,6 +177,50 @@ copy.customFields().stage((await customer.customFields().load()).toObject() ?? {
 await copy.insert();
 ```
 
+## Filtering and sorting
+
+`whereCustomField(field, operator, value)` and `orderByCustomField(field, order)` are methods of every select. They take a definition, not a key. `CustomFieldDefinitions` reads the definitions:
+
+```ts
+import { SortOrder } from '@spinajs/orm';
+
+const fields = await this.Definitions.of('customers');
+const rating = fields.get('rating');
+if (rating !== undefined) {
+  await Customer.query().whereCustomField(rating, 'gte', 4).orderByCustomField(rating, SortOrder.DESC).orderBy('Id');
+}
+```
+
+| Operator | Value | Keeps a row when its value |
+| --- | --- | --- |
+| `eq`, `neq`, `gt`, `gte`, `lt`, `lte` | One | Is equal, is different, is above, and so on |
+| `between`, `notbetween` | A list of two | Is between them or equal to one; is outside |
+| `in`, `nin` | A list | Is one of them; is none of them |
+| `like`, `nlike` | Text | Contains the text; does not contain it |
+| `e-like`, `b-like` | Text | Begins with the text; ends with it |
+| `in-set`, `nin-set` | A list of choices | Has at least one of them; has none of them |
+| `isnull`, `notnull` | None | Does not exist; exists |
+
+[Field types](#field-types) lists the operators of each type.
+
+- A value has the form that a client sends. A `date` or `datetime` field also takes a Luxon `DateTime`. Any other value, `null` included, throws `InvalidArgument`, as an operator that the type does not take.
+- `min`, `max`, `minLength` and `maxLength` do not limit the value of a condition. A choice must be one of the `choices` of the definition.
+- An empty list matches no row with `in` and `in-set`, and each row that has a value with `nin` and `nin-set`.
+- Numbers are compared and sorted as numbers. `%` and `_` in a text have no special meaning. The database decides whether upper and lower case are different.
+- Only stored values count. A row without one matches `isnull` and no other operator, not `neq` or `nin` either. This is also true for a field whose default the row answers.
+- A method of a select does not exist in a where group. `condition()` of `CustomFieldDefinitions` makes the same condition for an OR, a group or a `whereExist()` of a related model:
+
+  ```ts
+  await Customer.query().where(this.Definitions.condition(rating, 'gte', 4)).orWhere(this.Definitions.condition(color, 'eq', 'red'));
+  ```
+
+- In a query of another model than the one the field belongs to, all three throw `InvalidArgument`.
+- Only a field with `sortable: true` can be sorted by; any other throws `InvalidArgument`. `filterable` does not limit `whereCustomField()`.
+- A row without a value stays in a sorted result. It is first in ascending order on SQLite, MySQL and SQL Server, and last on PostgreSQL. Add `orderBy('Id')` for an order that is the same each time.
+- `orderByCustomField()` joins the metadata table as `cf_<Id of the definition>`. In a `populate()` or join callback it throws `InvalidOperation`.
+- Count the rows of a sorted query with `selectCount()`, which drops the order.
+- `paginate()` cannot follow `orderByCustomField()`, and a `stream()` that [pages by keyset](../orm/20-streams.md) refuses the sort. Use `take()` and `skip()`.
+
 ## Changing definitions
 
 `CustomFieldDefinitions` checks and writes definitions. It is a singleton; `await DI.resolve(CustomFieldDefinitions)`, because it has an async dependency.
@@ -186,6 +231,7 @@ await copy.insert();
 | `define(entity, input)` | Adds a field; without a `position` it goes last | Not touched |
 | `change(entity, key, change, { force })` | Changes what `change` names; a new `key` renames the field | Follow a rename. See below for a new type |
 | `remove(entity, key)` | Deletes the field | Deleted |
+| `condition(field, operator, value)` | Makes a condition for a query, see [Filtering and sorting](#filtering-and-sorting) | Not touched |
 
 Errors:
 

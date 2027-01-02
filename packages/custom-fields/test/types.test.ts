@@ -27,6 +27,8 @@ describe('field types', () => {
 
   it('compares a datetime as the canonical UTC text the converter stores', () => {
     expect(FIELD_TYPES.datetime.compared('2026-12-19T10:00:00+02:00')).to.eq('2026-12-19T08:00:00.000Z');
+    expect(FIELD_TYPES.datetime.compared('2026-12-19T10:00:00')).to.eq('2026-12-19T10:00:00.000Z');
+    expect(FIELD_TYPES.datetime.compared('2026-12-19 10:00:00Z')).to.eq('2026-12-19T10:00:00.000Z');
   });
 
   it('stores a multi-enum as sorted unique choices joined by the set delimiter', () => {

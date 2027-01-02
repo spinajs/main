@@ -4,6 +4,7 @@ export * from './custom-field-models.js';
 export * from './definition-set.js';
 export * from './definition-input.js';
 export * from './definitions.js';
+export * from './extension.js';
 export * from './values.js';
 export * from './row.js';
 export * from './hydrator.js';

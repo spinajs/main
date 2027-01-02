@@ -1,23 +1,16 @@
 import { InvalidOperation } from '@spinajs/exceptions';
 import { MetadataRelation } from '@spinajs/orm';
 import type { MetadataModel, ModelBase } from '@spinajs/orm';
-import { DateTime } from 'luxon';
 import type { CustomFieldsSpec, MetadataRows } from './custom-field-models.js';
 import type { CustomFieldDefinitionSet, CustomFieldsMode } from './definition-set.js';
 import { CustomFieldDefinitions } from './definitions.js';
 import type { CustomFieldDefinition } from './models/CustomFieldDefinition.js';
-import { FIELD_TYPES, STORAGE_PREFIX, storageKey } from './types.js';
+import { FIELD_TYPES, STORAGE_PREFIX, clientForm, storageKey } from './types.js';
 import type { CustomFieldType } from './types.js';
 
 type ValueRelation = MetadataRelation<MetadataModel<unknown>, ModelBase>;
 
 const isValueRelation = (relation: unknown): relation is ValueRelation => relation instanceof MetadataRelation;
-
-/** A value as a client sends and reads it. An invalid DateTime becomes a text that no date schema takes. */
-function clientForm(type: CustomFieldType | undefined, value: unknown): unknown {
-  if (!DateTime.isDateTime(value)) return value;
-  return (type === 'date' ? value.toISODate() : value.toUTC().toISO()) ?? value.toString();
-}
 
 /** The custom fields of one row, as `row.customFields()` answers them. */
 export class CustomFieldValues {

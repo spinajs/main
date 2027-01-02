@@ -8,7 +8,7 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DateTime } from 'luxon';
 import { CustomFieldDefinition, CustomFieldModels, CustomFieldValues, CustomFields } from '../src/index.js';
-import type { CustomFieldsRow } from '../src/index.js';
+import type { CustomFieldDefinitions, CustomFieldInput, CustomFieldsRow } from '../src/index.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
@@ -50,9 +50,22 @@ export class CustomFieldsFixture_2026_12_31_01_00_00 extends OrmMigration {
       table.int('supplier_id');
     });
     await connection.index().unique().table('cfx_customers_metadata').name('cfx_customer_meta_key').columns(['customer_id', 'Key']);
+    await connection.schema().createTable('cfx_parcels', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+    });
+    await connection.schema().createTable('cfx_parcels_metadata', (table) => {
+      table.int('Id').primaryKey().autoIncrement();
+      table.string('Key', 255).notNull();
+      table.enum('Type', ['number', 'float', 'string', 'json', 'boolean', 'datetime']).notNull();
+      table.text('Value');
+      table.int('parcel_id');
+      table.dateTime('DeletedAt');
+    });
   }
 
   public async down(connection: OrmDriver): Promise<void> {
+    await connection.schema().dropTable('cfx_parcels_metadata');
+    await connection.schema().dropTable('cfx_parcels');
     await connection.schema().dropTable('cfx_customers_metadata');
     await connection.schema().dropTable('cfx_suppliers');
     await connection.schema().dropTable('cfx_customers');
@@ -112,6 +125,33 @@ export class Supplier extends ModelBase<Supplier> {
   public Metadata: MetadataRelation<CustomerMetadata, Supplier>;
 }
 
+@Connection('default')
+@Model('cfx_parcels_metadata')
+export class ParcelMetadata extends MetadataModel<ParcelMetadata> {
+  @Hidden()
+  public parcel_id: number;
+
+  @SoftDelete()
+  public DeletedAt: DateTime;
+}
+
+/** Keeps the removed values of its custom fields. */
+@CustomFields()
+@Connection('default')
+@Model('cfx_parcels')
+export class Parcel extends ModelBase<Parcel> {
+  declare customFields: CustomFieldsRow['customFields'];
+
+  declare _customFields: CustomFieldsRow['_customFields'];
+
+  @Primary()
+  public Id: number;
+
+  @Hidden()
+  @HasMany(ParcelMetadata, { foreignKey: 'parcel_id' })
+  public Metadata: MetadataRelation<ParcelMetadata, Parcel>;
+}
+
 /** Three customers and one supplier, without definitions and values. */
 export async function resetRows(): Promise<void> {
   await CustomFieldDefinition.truncate();
@@ -124,6 +164,35 @@ export async function resetRows(): Promise<void> {
     { Id: 3, Name: 'cord' },
   ]);
   await Supplier.insert({ Id: 1 });
+}
+
+const choices = (...values: string[]) => ({ choices: values.map((value) => ({ value, labels: { en: value } })) });
+const QUERIED: CustomFieldInput[] = [
+  { key: 'rate', type: 'number', labels: { en: 'Rate' }, options: { min: 1 }, sortable: true },
+  { key: 'level', type: 'integer', labels: { en: 'Level' } },
+  { key: 'due', type: 'date', labels: { en: 'Due' } },
+  { key: 'seen', type: 'datetime', labels: { en: 'Seen' } },
+  { key: 'color', type: 'enum', labels: { en: 'Color' }, options: choices('red', 'blue') },
+  { key: 'tags', type: 'multi-enum', labels: { en: 'Tags' }, options: choices('a', 'b') },
+  { key: 'title', type: 'string', labels: { en: 'Title' }, options: { minLength: 4 } },
+  { key: 'active', type: 'boolean', labels: { en: 'Active' }, sortable: true },
+];
+
+/** Two more customers, and values for the first three of the five. Answers the definitions by key. */
+export async function seedFields(definitions: CustomFieldDefinitions): Promise<Record<string, CustomFieldDefinition>> {
+  await Customer.insert([
+    { Id: 4, Name: 'dune' },
+    { Id: 5, Name: 'echo' },
+  ]);
+  const fields: Record<string, CustomFieldDefinition> = {};
+  for (const field of QUERIED) fields[field.key] = await definitions.define('cfx_customers', field);
+  const values = [
+    { rate: 9, level: 1, due: '2026-12-19', seen: '2026-12-19T08:00:00Z', color: 'red', tags: ['b', 'a'], title: 'alpha 100%', active: true },
+    { rate: 10.5, level: 2, due: '2027-01-10', seen: '2026-12-19T11:00:00+01:00', color: 'blue', tags: ['a'], title: 'beta', active: false },
+    { rate: 100, level: 3, due: '2026-12-31', seen: '2026-12-18T10:00:00Z', color: 'red', tags: ['b'], title: 'alphabet', active: true },
+  ];
+  for (const [i, row] of values.entries()) await (await Customer.getOrFail(i + 1)).customFields().stage(row).save();
+  return fields;
 }
 
 export async function storeValue(owner: { customer_id?: number; supplier_id?: number }, key: string, type: CustomerMetadata['Type'], value: unknown): Promise<void> {
