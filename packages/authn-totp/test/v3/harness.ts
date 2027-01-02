@@ -11,7 +11,7 @@ import type { TotpAppOptions } from './support/totp-app.js';
 import { TOTP_DEFAULTS, totpOpts } from './support/totp-defaults.js';
 import { sqliteTotpApp } from './support/sqlite.js';
 
-export type StoreKind = 'memory' | 'sqlite';
+type StoreKind = 'memory' | 'sqlite';
 
 const SUPPORTED = ['authn.throttle', ...Object.keys(TOTP_DEFAULTS).map((k) => `authn.mfa.totp.${k}`)];
 
@@ -57,7 +57,7 @@ const LANES: Record<StoreKind, Lane> = {
 };
 
 /** The real TotpMfaStep over the kit fakes, on the memory stores or on the stores of authn-orm. */
-export async function totpHarness(ctx: HarnessContext, kind: StoreKind = 'memory'): Promise<Harness> {
+export async function totpHarness(ctx: HarnessContext, kind: StoreKind): Promise<Harness> {
   checkConfig(ctx.config);
   const options = totpOpts((ctx.config.authn?.mfa?.totp ?? {}) as Partial<TotpOptions>);
   const identities = new FakeIdentityStore();
