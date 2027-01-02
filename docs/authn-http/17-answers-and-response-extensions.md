@@ -47,11 +47,11 @@ Inject `SessionCookies` to write or read the session cookie. `AuthnMiddleware`, 
 | --- | --- |
 | `set(handle)` | The session cookie for `handle`, for the `Coockies` response option: signed with `http.cookie.secret`, a browser-session cookie with the flags of the app env (an absent env counts as production), named and flagged by `authn.session.cookie`. |
 | `clear()` | The expired session cookie that clears it in the browser. |
-| `fromRequest(req)`, `fromHandshake(handshake)` | The session id the cookie names; `null` for no cookie, a bad signature (logged with a hashed value) or an empty id. Both accept the raw and the Express `s:` form. |
+| `fromRequest(req)`, `fromHandshake(handshake)` | The session id the cookie names; `null` for no cookie, a bad signature (logged with a hashed value) or an empty id. Both accept the raw and the Express `s:` form; a request needs a cookie parser with the secret for the `s:` form. |
 | `name`, `names` | The name the app uses; the name without and with `__Host-`. |
 | `sameSite` | The `SameSite` a browser gets, `false` for none. |
 
-The service reads its settings when it is resolved: a missing `http.cookie.secret`, or the public default outside development and test, throws `InvalidOption`, and the public default inside them logs a warning.
+The service reads the app env and checks the secret when it is resolved: a missing `http.cookie.secret`, or the public default outside development and test, throws `InvalidOption`, and the public default inside them logs a warning.
 
 `stampClient(sessions, handle, client)` stores the `ip` and `userAgent` of `client` (what `@ClientContext()` gives) in a new session, pending ones included, so `GET /user/sessions` shows them. The user agent is cut to 512 characters. When the session ended meanwhile, it throws the 401 of an ended session.
 

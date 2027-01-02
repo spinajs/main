@@ -9,7 +9,8 @@ Three server middlewares find the caller of every request: `ClientIp` (order 2),
 3. **`AuthnMiddleware.authenticate()`** sets `req.storage.AuthnSession` and `req.storage.AuthnPrincipal` to `null`, then builds an `AuthnContext` with `contextOf(req, 'request')`: `ip` from `req.storage.ClientIp` and `userAgent`, each only when it is a string, `now` and purpose `'request'`.
 4. **`AuthnMiddleware.restoreSession()`** reads the session cookie through [`SessionCookies`](17-answers-and-response-extensions.md#the-session-cookie) (name from `authn.session.cookie`):
    - an Express `s:`-signed cookie is taken from `req.signedCookies`, where `cookie-parser` put it;
-   - a raw cookie, and every cookie when the parser has no secret, is in `req.cookies` and is verified with `http.cookie.secret`;
+   - a raw cookie is in `req.cookies` and is verified with `http.cookie.secret`;
+   - when the parser has no secret, the `s:` form stays in `req.cookies` and is refused;
    - a bad signature logs a warning with a hashed value and restores nothing;
    - a valid id goes to `SessionIssuer.restore(id)`; an unknown or expired id logs a warning and restores nothing.
 

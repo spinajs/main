@@ -24,6 +24,14 @@ describe('SessionCookies', () => {
     return container.resolve(SessionCookies);
   }
 
+  /** As when nobody named the env and the configuration fell back to development on its own. */
+  async function cookiesWithoutEnv(secret: string) {
+    const { container, config } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, env: 'development', config: { http: { cookie: { secret } } } });
+    expect(config.get('process.env.APP_ENV')).to.eq('development');
+    Object.defineProperty(config, 'Env', { value: undefined });
+    return container.resolve(SessionCookies);
+  }
+
   /** A request after cookie-parser, with the secret or without one. */
   function requestOf(name: string, value: string | undefined, secret?: string): Request {
     const req = { headers: value === undefined ? {} : { cookie: `${name}=${encodeURIComponent(value)}` }, storage: { ClientIp: '10.0.0.1' } } as unknown as Request;
@@ -55,7 +63,7 @@ describe('SessionCookies', () => {
           const { name } = cookies;
           const readers = {
             'request, parser with the secret': () => cookies.fromRequest(requestOf(name, value, SECRET)),
-            'request, parser without a secret': () => cookies.fromRequest(requestOf(name, value)),
+            ...(value?.startsWith('s:') ? {} : { 'request, parser without a secret': () => cookies.fromRequest(requestOf(name, value)) }),
             handshake: () => cookies.fromHandshake({ cookies: value === undefined ? {} : { [name]: value }, address: '10.0.0.1' }),
           };
 
@@ -68,6 +76,14 @@ describe('SessionCookies', () => {
         });
       }
     }
+
+    it('refuses the s: form of a request whose cookie parser has no secret', async () => {
+      const cookies = await cookiesOf();
+      const warnings: unknown[] = [];
+      Object.defineProperty(cookies, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
+      expect(cookies.fromRequest(requestOf(cookies.name, `s:${signed}`))).to.eq(null);
+      expect(warnings).to.have.length(1);
+    });
 
     it('reads no cookie of another name', async () => {
       const cookies = await cookiesOf();
@@ -96,11 +112,7 @@ describe('SessionCookies', () => {
     }
 
     it('an env nobody named counts as production', async () => {
-      const { container, config } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, env: 'development', config: { http: { cookie: { secret: SECRET } } } });
-      expect(config.get('process.env.APP_ENV')).to.eq('development');
-      // as when the configuration fell back to development on its own
-      Object.defineProperty(config, 'Env', { value: undefined });
-      expect((await container.resolve(SessionCookies)).set(HANDLE)).to.deep.include({ Name: '__Host-ssid' }).and.have.nested.property('Options.secure', true);
+      expect((await cookiesWithoutEnv(SECRET)).set(HANDLE)).to.deep.include({ Name: '__Host-ssid' }).and.have.nested.property('Options.secure', true);
     });
 
     it('configuration cannot make the cookie readable to scripts, unsigned or longer-lived', async () => {
@@ -150,6 +162,11 @@ describe('SessionCookies', () => {
         () => undefined,
         (err: unknown) => err,
       );
+
+    it('refuses the public secret when nobody named the env', async () => {
+      const refused = await cookiesWithoutEnv(HTTP_PUBLIC_COOKIE_SECRET).catch((err: unknown) => err);
+      expect(refused).to.be.instanceOf(InvalidOption).with.property('message').that.contains('public default');
+    });
 
     it('refuses a missing secret in any env, and the public one outside development and test', async () => {
       for (const env of ['production', 'test']) expect(await refusal(env, '')).to.be.instanceOf(InvalidOption).with.property('message').that.contains('http.cookie.secret is not set');
