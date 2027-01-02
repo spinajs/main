@@ -30,16 +30,18 @@ From `packages/authn`, one file or one test:
   refused (`same_factor`). A recovery code is exempt. `authn.freshAuth.requireMfa: true` needs a step in
   `authn.mfa.steps`. Test: `test/flow/step-up.test.ts`.
 - **Read the status again after the second factor**, before `elevate` or `reissue`. Test: "banned between the two ...".
-- **Hooks get copies (`hookView`, `hookCopy`), the action reads its own values.** A changed `pending.id` must not choose
-  the session that is elevated. Without a hook nothing is copied (`Hooks.has`). Test: `test/hooks/refs.test.ts`.
-- **A state change that hands out a session publishes last, and revokes it when a blocking listener stops the event.**
-  Let `AuthnListenerFailed` through a `catch`. Test: `test/audit/blocking-listener.test.ts`.
+- **The runner gives hooks copies, the action reads its own values.** A changed `pending.id` must not choose the session
+  that is elevated. It passes a class instance as it is, so give it plain data. Test: `test/hooks/refs.test.ts`.
+- **A state change that hands out a session publishes last, and revokes it when a blocking listener stops the event**:
+  `AuthnAudit.publishOrUndo`. Let `AuthnListenerFailed` through a `catch`. Test: `test/audit/blocking-listener.test.ts`.
 - **Log and audit the class of a strategy, hook, store or audit listener error, never its message, a login, a code or a
   raw session id**: a message can echo a credential.
 - **An impersonation never proves the target**: `reauthenticate`, `stepUp`, linking and `FreshAuthCheck` refuse it (M6).
 - **Impersonation `start` and `stop` issue the new session, then revoke the old one, and keep the new one only when
   `revoke` answered `true`.** That is the only lock between processes. Test: "lets one of two parallel starts ... (M2)".
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
+- **`SessionPrincipals` builds the principal a request of a live session acts as, `AuthnSessionStart` only the one of an
+  authentication result.** Do not join them: through impersonation and `FreshAuthCheck` each would need the other.
 - **Without an `ImpersonationGuard` every impersonation start is refused**; the guard is asked before the hooks run, and
   again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
@@ -49,6 +51,8 @@ From `packages/authn`, one file or one test:
 - **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
   package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
+- **The name of a new injectable class starts with `Authn`**: DI caches by class name, so a class of an app with the same
+  name would get this one's instance.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
 

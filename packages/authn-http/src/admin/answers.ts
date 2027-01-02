@@ -1,11 +1,12 @@
-import { BadRequestResponse, ForbiddenResponse, NotFound } from '@spinajs/http';
+import { ForbiddenResponse, NotFound } from '@spinajs/http';
+import type { BadRequestResponse } from '@spinajs/http';
 
-import { NO_STORE } from '../v3/responses.js';
+import { NO_STORE, badRequest } from '../v3/responses.js';
 
 // Answers of the credential admin routes; dto/credential-admin.ts checks the `:uuid` and the bodies. No answer carries a
 // secret: a reset secret travels in the owner's mail only, and an MFA reset hands out nothing.
 
-export const invalidSendReset = (): BadRequestResponse => new BadRequestResponse({ error: 'invalid_send_reset', message: 'sendReset must be true or false' }, { Headers: [NO_STORE] });
+export const invalidSendReset = (): BadRequestResponse => badRequest('invalid_send_reset', 'sendReset must be true or false');
 
 /** One answer for an id that cannot be a user and for one the guard does not know. */
 export const targetNotFound = (): NotFound => new NotFound({ error: 'not_found', message: 'No such user' }, { Headers: [NO_STORE] });

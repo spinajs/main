@@ -295,13 +295,13 @@ describe('action hooks: authn flows', function () {
   });
 
   describe('zero cost', () => {
-    it('with no hook on them, impersonation start and stop, link and unlink never call the runner', async () => {
+    it('with no hook on them, impersonation start and stop, link and unlink build no hook context', async () => {
       const p = await boot([], { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
       const a = await seed(p);
       const b = await seed(p, BOB);
       const admin = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: new Date() });
       const impersonation = await p.child.resolve(AuthnImpersonationService);
-      const run = sinon.spy(DefaultHooks.prototype, 'run');
+      const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
       const started = await impersonation.start(admin, b, ctx());
       assert.ok(started.ok);
       const own = await impersonation.stop(started.session, ctx());
@@ -310,7 +310,7 @@ describe('action hooks: authn flows', function () {
       const linked = await links.link(own, G1, { now: new Date(), session: own, ip: IP, purpose: 'link' });
       assert.ok(linked.ok);
       assert.deepStrictEqual(await links.unlink(own, linked.link.id, { now: new Date(), session: own, ip: IP, purpose: 'link' }), { ok: true });
-      assert.strictEqual(run.callCount, 0);
+      assert.strictEqual(createContext.callCount, 0);
     });
   });
 });

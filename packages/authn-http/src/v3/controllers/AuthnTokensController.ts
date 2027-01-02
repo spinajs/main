@@ -16,9 +16,7 @@ import {
   invalidUpdateRoles,
   tokenEntry,
   tokenNotFound,
-  tokenRequestOf,
-  tokenUpdateOf,
-} from '../../token/fields.js';
+} from '../../token/answers.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';
@@ -88,12 +86,9 @@ export class AuthnTokensController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
   public async create(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnTokenCreateBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
-    const parsed = tokenRequestOf(body);
-    if ('answer' in parsed) return parsed.answer;
-
     let result: Awaited<ReturnType<TokenService['create']>>;
     try {
-      result = await (await this.Tokens).create(session.identity, parsed.opts, ctx);
+      result = await (await this.Tokens).create(session.identity, body.options(), ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.create');
     }
@@ -173,12 +168,11 @@ export class AuthnTokensController extends BaseController {
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, updateRefused))
   // The body last, so it is checked before the id, as before.
   public async update(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @Body() body: AuthnTokenUpdateBody) {
-    const parsed = tokenUpdateOf(body);
-    if ('answer' in parsed) return parsed.answer;
+    const change = (body as AuthnTokenUpdateBody | null)?.change() ?? {};
 
     let result: Awaited<ReturnType<TokenService['update']>>;
     try {
-      result = await (await this.Tokens).update(session.identity, uuid, parsed.change, ctx);
+      result = await (await this.Tokens).update(session.identity, uuid, change, ctx);
     } catch (err) {
       return refusedByHook(err, 'authn.token.update');
     }

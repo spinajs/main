@@ -2,13 +2,14 @@ import type { AuthenticationResult, AuthnContext, Credentials, ExternalSubject, 
 import type { CredentialAdminAction } from './contracts/hooks.js';
 import type { Ceiling, Principal } from './contracts/principal.js';
 import type { SessionHandle } from './contracts/session.js';
+import type { Session } from './contracts/session-state.js';
 import type { ImpersonationStart } from './impersonation/impersonation-service.js';
 import type { LinkResult } from './link/account-link-service.js';
 import { isConstructor } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { isStrictPlainObject } from '@spinajs/util';
+import { frozenCopy, isStrictPlainObject } from '@spinajs/util';
 import { ActionHook, ActionHookFailed, ActionRefused } from '@spinajs/hooks';
-import type { ActionName, ActionPattern, BeforeContext, Hooks, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
+import type { ActionName, ActionPattern, BeforeContext, Hooks, RunRefusal } from '@spinajs/hooks';
 
 /**
  * `authn.login`: `AuthnService.authenticate` of a login (not of a per-request credential), before the throttle
@@ -85,6 +86,16 @@ export interface AuthnImpersonationStopInput {
   readonly ctx: AuthnContext;
 }
 
+/** A Session as plain data, which the runner can copy: an instance would be passed to the hooks as it is. */
+export type HookedSession = Pick<Session, 'handle' | 'identity' | 'facts' | 'data'>;
+
+/** `authn.role.switch`: a session is about to narrow itself to `role`, which its identity holds. */
+export interface RoleSwitchInput {
+  readonly session: HookedSession;
+  readonly role: string;
+  readonly ctx: AuthnContext;
+}
+
 export interface AuthnLinkInput {
   readonly session: SessionHandle;
   readonly external: ExternalSubject;
@@ -108,126 +119,32 @@ declare module '@spinajs/hooks' {
     'authn.session.start': { input: AuthnSessionStartInput; output: Ceiling | undefined };
     'authn.impersonation.start': { input: AuthnImpersonationStartInput; output: ImpersonationStart };
     'authn.impersonation.stop': { input: AuthnImpersonationStopInput; output: SessionHandle | null };
+    /** The output is the principal narrowed to the role. */
+    'authn.role.switch': { input: RoleSwitchInput; output: Principal };
     'authn.link': { input: AuthnLinkInput; output: LinkResult };
     'authn.unlink': { input: AuthnUnlinkInput; output: { ok: boolean } };
   }
 }
 
-/** What a refused or failed action hook audits: `hook:<code>` for a refusal, `hook_error` (with the hook class and why) for a hook that failed. */
-export interface HookRefusal {
-  /** The code a refused action answers with: the hook's, or `hook_error` for a hook that failed. */
-  readonly code: string;
+/** What the audit says of a run that hooks stopped: `hook:<code>` for a refusal, `hook_error` (with the hook class and why) for a hook that failed. */
+export interface HookFailure {
   readonly reason: string;
   readonly data?: Readonly<Record<string, unknown>>;
 }
 
-/** The audit reason of an error `Hooks.run(action, ...)` threw for its own hooks, or null for any other error, which the caller handles as before. */
+export interface HookRefusal extends HookFailure {
+  /** The code a refused action answers with: the hook's, or `hook_error` for a hook that failed. */
+  readonly code: string;
+}
+
+/** The reason and data of the failure event an action's `onRefused` publishes. */
+export const hookFailure = (refusal: RunRefusal): HookFailure => (refusal instanceof ActionRefused ? { reason: `hook:${refusal.code}` } : { reason: 'hook_error', data: { hook: refusal.hook, failure: refusal.reason } });
+
+/** The refusal of an error `Hooks.run(action, ...)` threw for its own hooks, or null for any other error, which the caller handles as before. */
 export function hookRefusalOf(err: unknown, action: ActionName): HookRefusal | null {
   // A nested action's refusal is that action's to answer; one escaping it is not this action's refusal.
-  if (err instanceof ActionRefused && err.action === action) return { code: err.code, reason: `hook:${err.code}` };
-  if (err instanceof ActionHookFailed && err.action === action) return { code: 'hook_error', reason: 'hook_error', data: { hook: err.hook, failure: err.reason } };
-  return null;
-}
-
-function deepFreeze<T>(value: T): T {
-  // A typed array with elements cannot be frozen; its bytes are a copy anyway.
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value) || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value;
-  Object.freeze(value);
-  for (const v of Object.values(value)) deepFreeze(v);
-  return value;
-}
-
-/** A deep copy of `value`, or null when structuredClone refuses it (a function or a class with private state inside). */
-function deepCopy<T>(value: T): T | null {
-  try {
-    return structuredClone(value);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The copy of a value structuredClone refused: plain objects, arrays, Dates, Maps, Sets and typed arrays are copied
- * depth-first (frozen when `freeze`); a class instance (an ORM model holding its container) or a function is passed
- * through as is and never frozen, because it is the caller's. `seen` keeps a cycle through plain data one copy.
- */
-function partialCopy(value: unknown, freeze: boolean, seen: Map<object, unknown>): unknown {
-  if (value === null || typeof value !== 'object') return value;
-  if (seen.has(value)) return seen.get(value);
-  if (value instanceof Date) return finish(new Date(value.getTime()), freeze);
-  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return deepCopy(value) ?? value;
-  if (value instanceof Map || value instanceof Set || Array.isArray(value)) return copyCollection(value, freeze, seen);
-  if (!isStrictPlainObject(value)) return value;
-  const out = Object.create(Object.getPrototypeOf(value) as object | null) as object;
-  seen.set(value, out);
-  Object.assign(out, Object.fromEntries(Object.entries(value).map(([k, v]) => [k, partialCopy(v, freeze, seen)])));
-  return finish(out, freeze);
-}
-
-const finish = <V>(copy: V, freeze: boolean): V => (freeze ? Object.freeze(copy) : copy);
-
-function copyCollection(value: Map<unknown, unknown> | Set<unknown> | unknown[], freeze: boolean, seen: Map<object, unknown>): unknown {
-  if (Array.isArray(value)) {
-    const out: unknown[] = [];
-    seen.set(value, out);
-    for (const v of value) out.push(partialCopy(v, freeze, seen));
-    return finish(out, freeze);
-  }
-  if (value instanceof Map) {
-    const out = new Map<unknown, unknown>();
-    seen.set(value, out);
-    for (const [k, v] of value) out.set(k, partialCopy(v, freeze, seen));
-    return finish(out, freeze);
-  }
-  const out = new Set<unknown>();
-  seen.set(value, out);
-  for (const v of value) out.add(partialCopy(v, freeze, seen));
-  return finish(out, freeze);
-}
-
-/**
- * A copy of `value`, so a hook that changes it in place cannot reach the action's own data. A value structuredClone
- * refuses is copied as far as it is plain data; its class instances and functions are the caller's, shared.
- */
-export function hookCopy<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value;
-  return deepCopy(value) ?? (partialCopy(value, false, new Map()) as T);
-}
-
-/**
- * What a hook gets for a key it may not change: a deep copy, frozen, so a write in place fails in the hook. A value
- * structuredClone refuses keeps its plain data as frozen copies; only the leaves that cannot be cloned (a class
- * instance such as an ORM model, a function) are passed through, unfrozen: they are the caller's, and must not be
- * changed by a hook.
- */
-export function hookView<T>(value: T): T {
-  if (value === null || typeof value !== 'object') return value;
-  const deep = deepCopy(value);
-  return deep !== null ? deepFreeze(deep) : (partialCopy(value, true, new Map()) as T);
-}
-
-/**
- * Runs `action` through `hooks` on copies: each input key is a hookView for the hooks, a hookCopy when the action
- * declares it mutable, and the after hooks get a hookView of `output(result)`. `impl` gets the merged input and the
- * caller its own result. Without a matching hook, `impl` runs on `input` and nothing is copied. `impl` reads the keys
- * it does not declare mutable from its own captured values, never from the merged input.
- */
-export async function runHookedAction<A extends ActionName, R>(hooks: Hooks, action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> }): Promise<R> {
-  if (!hooks.has(action)) return impl(input);
-  const mutable = new Set<PropertyKey>(opts.mutable as readonly PropertyKey[]);
-  const copies = Object.fromEntries(Object.entries(input as object).map(([k, v]) => [k, mutable.has(k) ? hookCopy(v) : hookView(v)])) as InputOf<A>;
-  let result: R | undefined;
-  await hooks.run(
-    action,
-    copies,
-    async (merged) => {
-      const r = await impl(merged);
-      result = r;
-      return hookView(opts.output ? opts.output(r) : (r as unknown as OutputOf<A>));
-    },
-    opts,
-  );
-  return result as R;
+  if (!(err instanceof ActionRefused || err instanceof ActionHookFailed) || err.action !== action) return null;
+  return { code: err.code, ...hookFailure(err) };
 }
 
 /**
@@ -257,7 +174,7 @@ export const CREDENTIAL_ADMIN_REFUSALS: ReadonlySet<string> = new Set<Credential
 /** A CredentialAdminRule's `order`: before the hooks of the default order, so they only see actions a rule admitted. */
 export const CREDENTIAL_ADMIN_RULE_ORDER = -1000;
 
-/** The `target` copies of the runs a rule admitted; the action reads the same copy, so no other run can pass for one. */
+/** The `target` copies of the runs a rule admitted, one made per run, so no other run can pass for an admitted one. */
 const admitted = new WeakSet<object>();
 
 /**
@@ -298,17 +215,18 @@ export function credentialAdminRuleRegistered(container: IContainer): boolean {
 const answerOf = (result: unknown): Readonly<Record<string, unknown>> => (isStrictPlainObject(result) ? result : {});
 
 /**
- * Runs `effect` as `authn.admin.credentials` on copies of `input`, once a CredentialAdminRule admitted it. Without
+ * Runs `effect` as `authn.admin.credentials`, once a CredentialAdminRule admitted it. Without
  * one, the run throws `ActionRefused('authn.admin.credentials', 'forbidden')` and `effect` never runs. The after
  * hooks get `output(result)`, by default the result when it is a plain object and `{}` otherwise.
  */
 export async function runCredentialAdmin<R>(hooks: Hooks, input: CredentialAdminInput, effect: () => Promise<R>, output: (result: R) => Readonly<Record<string, unknown>> = answerOf): Promise<R> {
-  return runHookedAction(
-    hooks,
+  // Frozen, so the hooks get this very object and not a copy of it.
+  const target = frozenCopy(input.target);
+  return hooks.run(
     'authn.admin.credentials',
-    input,
-    async (merged) => {
-      if (!admitted.has(merged.target)) throw new ActionRefused('authn.admin.credentials', 'forbidden', 'no credential admin rule admitted the action');
+    { ...input, target },
+    async () => {
+      if (!admitted.has(target)) throw new ActionRefused('authn.admin.credentials', 'forbidden', 'no credential admin rule admitted the action');
       return effect();
     },
     { mutable: [], output },

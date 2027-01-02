@@ -44,6 +44,13 @@ function checkedId(id: string): string {
   return id;
 }
 
+/** What TokenService and KeyRegistry take at most; the DTOs of authn-http and their messages use the same limits. */
+export const TOKEN_NAME_MAX = 128;
+export const TOKEN_SCOPE_ENTRIES_MAX = 1000;
+/** The longest grace a rotation may leave the old secret: seven days. */
+export const TOKEN_GRACE_SECONDS_MAX = 604_800;
+export const KEY_NAME_MAX = 128;
+
 /** A closed object schema (unknown keys are refused) with an `authn.` `$id`. */
 export function bodyOf(required: readonly string[], properties: Record<string, object>, id: string): object {
   return { $id: checkedId(id), type: 'object', additionalProperties: false, required: [...required], properties: { ...properties } };

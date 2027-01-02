@@ -8,15 +8,17 @@ import type { AuthnContext } from '@spinajs/authn/contracts';
 
 import { RequestContext } from '../../args/authn.js';
 import { AuthnRegistrationBody, IDENTIFIER_CAP } from '../../dto/registration.js';
-import { mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, registerThrottled } from '../../password/fields.js';
+import { newPasswordRefused, passwordMismatch, passwordRejected } from '../../password/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
-import { AcceptedResponse, NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { AcceptedResponse, NO_STORE, hookRefusedAnswer, throttled } from '../responses.js';
 import { SelfRegistration } from '../registration.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
+
+const registerThrottled = throttled('too many registrations, try again later');
 
 /**
  * Self-service registration over the IdentityRegistrar contract (FEAT-4, A35). Off (404) while none is registered, or the
@@ -70,8 +72,6 @@ export class AuthnRegistrationController extends BaseController {
     ),
   )
   public async register(@Body({ required: true }) body: AuthnRegistrationBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
-    const mismatch = mismatchOf(body);
-    if (mismatch) return mismatch;
     const { login, email, password } = body;
 
     const gate = await (await this.Throttle).attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);

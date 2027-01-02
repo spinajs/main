@@ -225,14 +225,14 @@ describe('AuthnAudit', function () {
       expect(first).to.deep.equal(['token.use', 'token.use', 'token.use', 'token.use', 'token.use', 'key.use']);
     });
 
-    it('publishIn stamps at, ip and userAgent from the context and leaves out empty ones', async () => {
+    it('publishIn stamps at, ip and userAgent from the context and leaves out empty ones and undefined fields', async () => {
       const a = await boot({});
       const now = new Date('2026-10-03T11:00:00Z');
       await a.publishIn({ now, ip: IP, userAgent: 'curl/8' }, { type: 'logout', outcome: 'success', identity: { type: 'user', id: 'u-1' } });
-      await a.publishIn({ now, ip: '', userAgent: '' }, { type: 'logout', outcome: 'failure' });
+      await a.publishIn({ now, ip: '', userAgent: '' }, { type: 'logout', outcome: 'failure', session: undefined, data: undefined });
       const [full, bare] = (await DI.resolve(FirstSink)).events;
       expect(full).to.deep.include({ type: 'logout', outcome: 'success', at: now, ip: IP, userAgent: 'curl/8', identity: { type: 'user', id: 'u-1' } });
-      expect(bare).to.not.have.any.keys('ip', 'userAgent');
+      expect(bare).to.have.all.keys('type', 'outcome', 'at');
       expect(bare.at.getTime()).to.equal(now.getTime());
     });
 

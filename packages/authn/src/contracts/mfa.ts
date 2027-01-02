@@ -43,6 +43,13 @@ export abstract class MfaStep {
 export abstract class MfaPolicy extends AsyncService {
   /** The steps by name, in list order; login, completeMfa and the enrolment routes take them from the configured policy. */
   abstract steps(): Promise<ReadonlyMap<string, MfaStep>>;
+  /** The names of the steps the identity is enrolled in, in list order. */
+  public async enrolledSteps(id: IdentityRef): Promise<string[]> {
+    const enrolled: string[] = [];
+    for (const step of (await this.steps()).values()) if (await step.enrolled(id)) enrolled.push(step.name);
+    return enrolled;
+  }
+
   /** Names of the steps still to pass; empty: no MFA for this login. */
   abstract required(id: IdentityRef, facts: Pick<AuthnFacts, 'method' | 'strategy'>): Promise<readonly string[]>;
 }

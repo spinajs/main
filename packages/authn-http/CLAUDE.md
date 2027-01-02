@@ -25,9 +25,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   The passkey challenge counts in its handler instead, because only a login challenge counts there.
 - **Check a password with the argument `@FreshCredentials()`, not with a `FreshAuth` policy next to another one.** http
   runs all policies at once: a caller that `RouteOn` or `NoTokenAuthPolicy` refuses would still cost an attempt. A service
-  that checks the password itself gets it from `@ReauthCredentials()`. The role switch knows only in its action whether the
-  role asks for a password, so it calls the injected `FreshAuthentication`, with `@OnReauthFailed()` on the action: a thrown
-  `authnFailed()` has a stack in its body outside production.
+  that checks the password itself gets it from `@ReauthCredentials()`. For the role switch only the role
+  says whether a password is needed, so `AuthnRoleSwitchService` checks it.
 - **A route that gives out or removes a second factor has `FreshMfaIfEnrolled` last in its policy group**, whatever
   `requireMfa` says. 403 `fresh_mfa_required` means step up and retry. `/user/mfa/disable` takes a code instead.
 - **`AuthnSession` and `client.session` may be pending (before MFA).** Only `principal.authenticated` means signed in.
@@ -50,6 +49,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
 - **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `FreshAuthCheck`
   refuses a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
+- **A body DTO checks its values in the schema and gives a built value with a method** (`AuthnTokenCreateBody.options()`). Not
+  with a getter: the constructor assigns the fields of the body, so a field of that name would throw, a 500.
 - **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
   `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
   and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
@@ -77,6 +78,5 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: a function that
-takes the container and gets `this._container` (`mfaPolicyOf`), `pendingSessionKey`, a `catch` with `refusedByHook`, the
-own 429 response class.
+They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: `pendingSessionKey`,
+a `catch` with `refusedByHook`, the own 429 response class.

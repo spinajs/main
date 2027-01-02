@@ -10,7 +10,7 @@ import { clearLog, logLines, rebuildServer } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, laneEvents, laneKeysConfig, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectNoRoute, expectRefused, later } from './mfa-enrolment.js';
-import { endOfTomorrow } from './tokens.js';
+import { NOT_AN_INSTANT, endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
 
 export const KEY_ROUTES_V3 = ['GET /user/keys', 'POST /user/keys', 'DELETE /user/keys/:kid', 'POST /auth/keys/challenge', 'POST /auth/keys/login'];
@@ -279,6 +279,7 @@ export function keyRoutesSuite(): void {
       const c = await login(u);
       const jwk = generateKeyPair('EdDSA').publicJwk;
       expectBadRequest(await register(c, { jwk, proof: FAKE_PROOF, label: 'x' }), 'invalid_field');
+      expectBadRequest(await register(c, { jwk, proof: FAKE_PROOF, key: {} }), 'invalid_field');
       expectBadRequest(await register(c, { jwk, proof: FAKE_PROOF, label: 'x', scope: {} }), 'invalid_scope');
       expectBadRequest(await register(c, { jwk, proof: { ...FAKE_PROOF, extra: 1 } }), 'invalid_proof');
       expectBadRequest(await challenge(c, { purpose: 'register', nonce: 'x' }), 'invalid_field');
@@ -290,7 +291,9 @@ export function keyRoutesSuite(): void {
       const c = await login(u);
       await later(301, async () => {
         expectBadRequest(await register(c, { jwk: 'jwk', proof: FAKE_PROOF }), 'invalid_key');
-        expectFailureBody(await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF, reauthPassword: 42 }));
+        const key = { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF };
+        expectFailureBody(await register(c, { ...key, reauthPassword: 42 }));
+        for (const expiresAt of NOT_AN_INSTANT) expectBadRequest(await register(c, { ...key, expiresAt, reauthPassword: 'Not-The-Pass-1' }), 'invalid_expiry');
       });
       expect(laneEvents.filter((e) => e.type === 'reauth')).to.deep.eq([]);
     });

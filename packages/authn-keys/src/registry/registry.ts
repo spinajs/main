@@ -5,13 +5,14 @@ import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditor, AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnThrottle, KeyRegistry, SecretStore, DEFAULT_IPV6_PREFIX, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { KEY_NAME_MAX } from '@spinajs/authn/schemas';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
@@ -23,7 +24,6 @@ import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './st
 
 const OWNER_TYPES: readonly string[] = ['user', 'service', 'agent'];
 const MAX_OWNER_ID = 64;
-const MAX_NAME = 128;
 const TOUCH_INTERVAL_MS = 60_000;
 const MAX_CREATED_BY = 100;
 const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
@@ -163,7 +163,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
   protected runHooked<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, opts: RunOptions<A>): Promise<OutputOf<A>> {
     // Built with `new` and without deps.hooks, nothing injects Hooks.
     const hooks = this.Deps?.hooks ?? this.Hooks;
-    return hooks ? runHookedAction(hooks, action, input, impl, opts) : impl(input);
+    return hooks ? hooks.run(action, input, impl, opts) : impl(input);
   }
 
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
@@ -196,7 +196,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     const expiresAt = r.expiresAt;
     const badExpiry = expiresAt !== undefined && (!(expiresAt instanceof Date) || !(expiresAt.getTime() > ctx.now.getTime()));
     // Names reach admin terminals (authn:key-list): no control characters.
-    const badName = r.name !== undefined && (!nonEmpty(r.name, MAX_NAME) || /[\u0000-\u001f\u007f-\u009f]/.test(r.name));
+    const badName = r.name !== undefined && (!nonEmpty(r.name, KEY_NAME_MAX) || /[\u0000-\u001f\u007f-\u009f]/.test(r.name));
     const badScope = r.scope !== undefined && !isCeiling(r.scope);
     if (!material || !isValidKid(kid) || badExpiry || badName || badScope) {
       return fail('invalid_key');

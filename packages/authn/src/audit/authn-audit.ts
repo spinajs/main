@@ -1,8 +1,8 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
-import { InvalidOperation } from '@spinajs/exceptions';
+import { InvalidOperation, errorClassOf } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
-import { ResiliencePipelineBuilder, TimeoutRejectedException, TimeSpan, frozenCopy, isNonEmptyString } from '@spinajs/util';
+import { ResiliencePipelineBuilder, TimeoutRejectedException, TimeSpan, frozenCopy, omitUndefined } from '@spinajs/util';
 import type { ResiliencePipeline } from '@spinajs/util';
 
 import { AuthnEventListener, AuthnListenerFailed } from '../contracts/audit.js';
@@ -11,7 +11,7 @@ import type { AuthnContext } from '../contracts/credentials.js';
 import { errorClass } from '../support/guards.js';
 import type { AuditConfig } from './config.js';
 
-/** An AuthnEvent without the fields AuthnAudit.publishIn takes from the AuthnContext. */
+/** An AuthnEvent without the fields AuthnAudit.publishIn takes from the AuthnContext. A field that is undefined is left out of the event. */
 export type AuthnEventBody = Omit<AuthnEvent, 'at' | 'ip' | 'userAgent'>;
 
 /** What an event emitter needs of AuthnAudit. */
@@ -24,7 +24,7 @@ export interface AuthnAuditOverOptions {
   readonly log?: Pick<Log, 'warn'>;
 }
 
-const stamped = (ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, body: AuthnEventBody): AuthnEvent => ({ ...body, at: ctx.now, ...(isNonEmptyString(ctx.ip) ? { ip: ctx.ip } : {}), ...(isNonEmptyString(ctx.userAgent) ? { userAgent: ctx.userAgent } : {}) });
+const stamped = (ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, body: AuthnEventBody): AuthnEvent => ({ ...omitUndefined({ ...body, ip: ctx.ip || undefined, userAgent: ctx.userAgent || undefined }), type: body.type, outcome: body.outcome, at: ctx.now });
 
 /** A blocking listener and how it takes a stoppable event. */
 interface Gate {
@@ -202,6 +202,32 @@ export class AuthnAudit extends AsyncService {
   public holdIn(ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, body: AuthnEventBody): Promise<() => Promise<void>> {
     this.assertResolved();
     return this.delivery.holdIn(ctx, body);
+  }
+
+  /**
+   * Publishes the events of a change that hands something out, such as a session. Every event goes to the blocking
+   * listeners first; the others hear any of them only when all were taken, so no webhook or queue event announces a
+   * change that did not stand. When one is stopped, `undo` runs before the AuthnListenerFailed goes on: nothing outlives
+   * a change that could not be announced.
+   */
+  public async publishOrUndo(ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, events: readonly AuthnEventBody[], undo: () => Promise<unknown>): Promise<void> {
+    const tells: (() => Promise<void>)[] = [];
+    try {
+      for (const e of events) tells.push(await this.holdIn(ctx, e));
+    } catch (err) {
+      // A failed undo must not replace the 503: no client holds what was handed out.
+      await undo().catch((undoErr: unknown) => this.Log.warn({ errorClass: errorClassOf(undoErr) }, 'AuthnAudit: a change whose event was stopped could not be undone (${errorClass})'));
+      // Each event up to the stopped one again, as a failure: a listener that took an earlier one as a success learns
+      // that it did not stand, and the refusal is recorded. A failure event is never stopped.
+      for (const e of events.slice(0, tells.length + 1)) await this.publishIn(ctx, { ...e, outcome: 'failure', reason: 'listener_failed' });
+      throw err;
+    }
+    for (const tell of tells) await tell();
+  }
+
+  /** Publishes that a throttle refused an attempt; `who` is what is known of it. */
+  public publishThrottled(ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, who: Pick<AuthnEventBody, 'identity' | 'strategy' | 'session'>): Promise<void> {
+    return this.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...who });
   }
 
   /** Fire-and-forget: listener errors and timeouts are logged as by `publishIn`; returns at once. */

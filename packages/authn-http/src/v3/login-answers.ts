@@ -1,15 +1,14 @@
-import { Config, Configuration } from '@spinajs/configuration';
+import { Configuration, resolveNamedService } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, Container, LazyInject, PerChildInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { Ok } from '@spinajs/http';
 import type { ICookie, Unauthorized } from '@spinajs/http';
 import { mfaEnrolmentRefusal } from '@spinajs/authn';
-import { AuthnResponseExtension, AuthnService, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnResponseExtension, AuthnService, MfaPolicy, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef, MfaStep, Principal, Session, SessionHandle } from '@spinajs/authn/contracts';
 
 import { unauthenticated } from '../policies/v3/errors.js';
-import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
@@ -64,9 +63,6 @@ export class LoginAnswers {
   @LazyInject(Array.ofType(AuthnResponseExtension))
   protected Extensions!: Promise<AuthnResponseExtension[]>;
 
-  @Config('authn.mfa.policy.service')
-  protected MfaPolicyService: string;
-
   /**
    * A login route's answer: ends a session the caller already holds, then authenticates `credentials` (null: missing or
    * malformed, a failed login). Success: the session cookie and the principal summary with the login extensions; MFA
@@ -115,6 +111,11 @@ export class LoginAnswers {
     return body;
   }
 
+  /** The policy `authn.mfa.policy.service` names, looked up per call. */
+  public mfaPolicy(): Promise<MfaPolicy> {
+    return resolveNamedService(this.Container, 'authn.mfa.policy.service', MfaPolicy);
+  }
+
   /**
    * The steps a pending session waits for, its own login factor left out; for one issued with no steps the MFA policy is
    * asked as completeMfa asks it. A policy refusal over the stored enrolments gives no step: MFA verify then answers its
@@ -123,7 +124,7 @@ export class LoginAnswers {
   public async pendingSteps(session: Session): Promise<string[]> {
     const stored = session.pendingSteps;
     if (stored) return secondSteps(session, stored);
-    const policy = await mfaPolicyOf(this.Container, this.MfaPolicyService);
+    const policy = await this.mfaPolicy();
     try {
       return secondSteps(session, await policy.required(session.identity, { method: session.facts.method, strategy: session.facts.strategy }));
     } catch (err) {
@@ -138,7 +139,7 @@ export class LoginAnswers {
    * step the MFA policy does not list counts as enrolled: no route could enrol it.
    */
   public async pendingAnswer(identity: IdentityRef, steps: readonly string[]): Promise<{ MfaRequired: string[]; MfaEnrol: string[] }> {
-    const listed: ReadonlyMap<string, MfaStep> = steps.length > 0 ? await (await mfaPolicyOf(this.Container, this.MfaPolicyService)).steps() : new Map();
+    const listed: ReadonlyMap<string, MfaStep> = steps.length > 0 ? await (await this.mfaPolicy()).steps() : new Map();
     const enrol: string[] = [];
     for (const name of steps) {
       const step = listed.get(name);

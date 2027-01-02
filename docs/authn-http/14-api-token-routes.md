@@ -6,10 +6,9 @@
 
 1. Without a `TokenService` the controller is not mounted, and its routes answer as a path no route serves (see [Route groups](07-route-groups.md#how-it-works)).
 2. Every route has `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` and needs an active session: a token or key caller gets 403 `session_required` (no credential mints or manages credentials), an impersonator 403 `impersonating`, an anonymous caller or a pending session 401.
-3. `POST /user/tokens` and `POST /user/tokens/:uuid/rotate` validate their body DTO first (see [Input validation](24-input-validation.md)), which takes `reauthPassword` off the request, then ask for [fresh authentication](05-policies.md#fresh-authentication). A stale session without the password: 403 `fresh_auth_required`; a wrong or throttled password: 401 login failure body without `Retry-After`.
-4. The body is checked field by field (see the table below); the first bad field answers 400.
-5. `TokenService.create(identity, options, ctx)` checks the expiry against the caps, the roles against the owner's, the profile against the profile policy and the scope against the kind. A refused expiry: 400 `invalid_expiry`; anything else refused: 400 `invalid_scope`.
-6. The answer is `{ Token, Plaintext }`. The plaintext is shown here once and never again.
+3. `POST /user/tokens` and `POST /user/tokens/:uuid/rotate` validate their body DTO first (see the table below and [Input validation](24-input-validation.md)): the first bad field answers 400. They take `reauthPassword` off the request, then ask for [fresh authentication](05-policies.md#fresh-authentication). A stale session without the password: 403 `fresh_auth_required`; a wrong or throttled password: 401 login failure body without `Retry-After`.
+4. `TokenService.create(identity, options, ctx)` checks the expiry against the caps, the roles against the owner's, the profile against the profile policy and the scope against the kind. A refused expiry: 400 `invalid_expiry`; anything else refused: 400 `invalid_scope`.
+5. The answer is `{ Token, Plaintext }`. The plaintext is shown here once and never again.
 
 ```mermaid
 sequenceDiagram
@@ -48,7 +47,7 @@ sequenceDiagram
 | Field | Rule |
 | --- | --- |
 | `name` | Non-blank string of at most 128 characters. |
-| `expiresAt` | **Mandatory.** ISO 8601 instant with a zone (`Z` or `+hh:mm`), every field in range (`parseIsoInstant()` of `@spinajs/util`); at most `authn.token.maxTtlDays` ahead (an agent token `authn.token.agentMaxTtlMinutes`), checked by the service. |
+| `expiresAt` | **Mandatory.** ISO 8601 instant with seconds and a zone (`2027-03-01T10:00:00Z` or `+hh:mm` instead of the `Z`), every field in range; at most `authn.token.maxTtlDays` ahead (an agent token `authn.token.agentMaxTtlMinutes`), checked by the service. |
 | `kind` | `pat` (default), `service` or `agent`. |
 | `roles` | At most 64 role names of at most 128 characters; each must be a role the owner holds. |
 | `profile` | Non-empty string of at most 128 characters that the profile policy offers. An empty string is refused, not read as "none". |

@@ -4,21 +4,21 @@ import { AuthnAudit } from '@spinajs/authn';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
-import { codeRequestThrottled, invalidLogin } from '../../password/fields.js';
+import { invalidLogin } from '../../password/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { AcceptedResponse, NO_STORE } from '../responses.js';
+import { accepted, throttled } from '../responses.js';
 import '../../hooks.js';
 
-const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
+const codeRequestThrottled = throttled('too many code requests, try again later');
 
 /**
  * Login with a code mailed to the account's address, over the optional `requestCode` of the PasswordService and the
@@ -59,7 +59,7 @@ export class AuthnCodeLoginController extends BaseController {
   public async request(@Body({ required: true }) body: AuthnCodeRequestBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const login = body.login;
     try {
-      const result = await runHookedAction(this.Hooks, 'authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
+      const result = await this.Hooks.run('authn.code.request', { login, ctx }, async () => (await this.Passwords).requestCode!(login, ctx), { mutable: [] });
       if (result.status === 'throttled') return codeRequestThrottled(result.retryAfterSeconds);
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.code.request');
@@ -68,7 +68,7 @@ export class AuthnCodeLoginController extends BaseController {
       // The answer must not tell a failed lookup or mail from a sent one; the name only, as an error can carry the login.
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A login code request failed: ${errorName}');
     }
-    return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+    return accepted();
   }
 
   private async refused(ctx: AuthnContext, reason: string) {
@@ -77,7 +77,7 @@ export class AuthnCodeLoginController extends BaseController {
     } catch (err) {
       this._log.warn({ errorName: (err as Error)?.name ?? typeof err }, 'A refused login code request could not be audited: ${errorName}');
     }
-    return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+    return accepted();
   }
 
   /**

@@ -8,8 +8,8 @@ import type { Request } from '@spinajs/http';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
-import { AuthnAudit, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AuthnAudit, AuthnRoleSwitchService, FreshAuthCheck } from '@spinajs/authn';
+import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
@@ -223,11 +223,16 @@ describe('action hooks on the 3.0 routes', function () {
   });
 
   describe('POST /auth/active-role', () => {
+    /** The role switch of `w` for a caller who holds the role `viewer`, which needs no password. */
+    function viewerSwitch(w: World, principalOf: (id: IdentityRef) => Promise<unknown>): void {
+      const roles = { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] };
+      w.services.set(AuthnRoleSwitchService, Object.assign(new AuthnRoleSwitchService(), { Sessions: w.sessions, Principals: { principalOf }, Roles: roles, Auditor: w.services.get(AuthnAudit), Hooks: w.hooks }));
+    }
+
     it('refused answers 403 and the role and the session id are unchanged', async () => {
       const w = await world();
       const controller = w.wire(new AuthnActiveRoleController());
-      w.services.set(PrincipalFactory, { principalOf: async (id: IdentityRef) => ({ authenticated: true, type: id.type, id: id.id }) });
-      w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
+      viewerSwitch(w, async (id) => ({ authenticated: true, type: id.type, id: id.id }));
       w.hook.refuse('authn.role.switch', CODE);
       expectRefused(await callRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
       const now = await w.sessions.restore(w.session.handle.id);
@@ -238,8 +243,7 @@ describe('action hooks on the 3.0 routes', function () {
     it('audits a refused switch as role.switch with hook:<code>', async () => {
       const w = await world();
       const controller = w.wire(new AuthnActiveRoleController());
-      w.services.set(PrincipalFactory, { principalOf: async (id: IdentityRef) => ({ authenticated: true, type: id.type, id: id.id }) });
-      w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
+      viewerSwitch(w, async (id) => ({ authenticated: true, type: id.type, id: id.id }));
       w.hook.refuse('authn.role.switch', CODE);
       expectRefused(await callRoute(controller, 'switch', w.request({ role: 'viewer' })), 403);
       expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.equal([['role.switch', 'failure', `hook:${CODE}`]]);
@@ -251,8 +255,7 @@ describe('action hooks on the 3.0 routes', function () {
       const controller = w.wire(new AuthnActiveRoleController());
       const principal = { authenticated: true, type: 'user', id: w.alice.id, ceiling: { roles: ['viewer'] }, attributes: { tier: 'basic' }, identity: new LiveModel() };
       Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
-      w.services.set(PrincipalFactory, { principalOf: async () => principal });
-      w.services.set(RoleSource, { rolesOf: async () => [{ role: 'viewer', requirePassword: false }] });
+      viewerSwitch(w, async () => principal);
       w.hook.tamper('authn.role.switch', (i) => {
         i.session.handle.id = 'forged';
       });

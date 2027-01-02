@@ -1,23 +1,21 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, MountWhen, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
-import { throttled, tooManyRequests, verifyThrottled } from '../../password/fields.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { AcceptedResponse, NO_STORE, badRequest } from '../responses.js';
-
-const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
+import { accepted, badRequest, done, throttled } from '../responses.js';
 
 // One answer for every refused secret, so it tells a used link from an expired or a forged one apart for nobody (A02).
 const invalidSecret = () => badRequest('invalid_secret', 'the verification link is invalid or has expired');
 
 const verifyRequestThrottled = throttled('too many verification requests, try again later');
+const verifyThrottled = throttled('too many verification attempts, try again later');
 
 /**
  * Address verification routes over the optional `requestVerification` and `redeemVerification` of the PasswordService
@@ -47,8 +45,8 @@ export class AuthnVerificationController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
-    if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
-    return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+    if (result.status === 'throttled') return verifyRequestThrottled(result.retryAfterSeconds);
+    return accepted();
   }
 
   /**
@@ -67,6 +65,6 @@ export class AuthnVerificationController extends BaseController {
   public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const result = await (await this.Passwords).redeemVerification!(body.secret, ctx);
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
-    return result.status === 'verified' ? new Ok({ ...ACK }, { Headers: [NO_STORE] }) : invalidSecret();
+    return result.status === 'verified' ? done() : invalidSecret();
   }
 }

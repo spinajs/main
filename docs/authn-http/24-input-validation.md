@@ -40,6 +40,8 @@ Route-specific caps:
 | `proof` (key register) | closed `{ challengeId, signature }`: at most 600 and 128 characters |
 | `name` (key register) | at most 128 characters, no control characters |
 | `challengeId`, `signature` (key login) | at most 600 and 128 characters; `keyId` is a `kidField` |
+| `expiresAt` (token, key) | an `isoInstantField` that is written with a capital `T`, with seconds (`00` to `59`, at most 9 decimals) and with `Z` or an offset of at most `23:59` |
+| `confirmPassword` (password, registration) | equal to `password` |
 | `purpose` (key challenge) | `login` or `register`; `login` needs `kid` |
 | `name` (token) | at most 128 characters, at least one non-space character |
 | `roles` (token) | at most 64 names of at most 128 characters; on `PATCH` at least one |
@@ -140,7 +142,11 @@ The account keys stay in the services, which need the validated login.
 
 - A body is checked **before** fresh authentication, the key, token and passkey checks and the credential admin
   guard. A malformed body costs no re-authentication attempt; a stale session sending one gets its 400, not
-  `fresh_auth_required`.
+  `fresh_auth_required`. What only the registry of keys or the token service can judge comes after it: an `expiresAt`
+  that is past or too far ahead still costs the attempt.
+- On `POST /auth/password/reset` a `confirmPassword` that differs answers 400 `password_mismatch` also next to an unknown
+  field or a malformed `login`. It compares two fields of the body, so the answer is the same for every login. There and on
+  `POST /auth/register` the body is a refused one, so it counts in the [IP throttle](#the-ip-throttle-gate).
 - `@spinajs/http` extracts route arguments from the last parameter to the first. The token and credential admin
   handlers order their parameters so that the same field is refused first as before (the body before the token id,
   the admin `:uuid` before the body). The check of a password runs after all of them (`Priority` -20).

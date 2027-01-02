@@ -8,7 +8,7 @@ import type { ActionName } from '@spinajs/hooks';
 import { MfaEnrolmentService, PasswordService, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEventType, CredentialAdminAction, Credentials, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
-import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/fields.js';
+import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/answers.js';
 import { AuthnPrincipal, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnAdminPasswordResetBody, USER_ID_PARAM } from '../../dto/credential-admin.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';

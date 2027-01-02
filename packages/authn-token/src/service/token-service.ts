@@ -7,12 +7,12 @@ import { errorClassOf, InvalidArgument, InvalidOperation, UnexpectedServerError 
 import { Log, Logger } from '@spinajs/log';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf, RunOptions } from '@spinajs/hooks';
 import { Orm, modelDriver } from '@spinajs/orm';
 import { _between, _check_arg, _contains, _custom, _finite, _gte, _integer, _is_array, _is_array_of, _is_number, _is_string, _max_length, _non_empty, _try_check_arg, isNonEmptyString, isPlainObject, toEpochMs } from '@spinajs/util';
 import { ALL_CREDENTIALS_TAG, IdentityStore, RoleSource, TokenService, credentialTag, identityTag } from '@spinajs/authn/contracts';
-import { isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
+import { TOKEN_GRACE_SECONDS_MAX, TOKEN_NAME_MAX, TOKEN_SCOPE_ENTRIES_MAX, isValidField, tokenIdField, tokenSecretField } from '@spinajs/authn/schemas';
 import type { AuthnContext, AuthnFailure, Ceiling, IdentityRef, Principal, PrincipalRef, ResourceRef, TokenCreateOptions, TokenCreateResult, TokenKind, TokenRecord, TokenRotateResult, TokenScope, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
 import { DateTime } from 'luxon';
 
@@ -27,17 +27,13 @@ import { TokenProfilePolicy } from './profile-policy.js';
 import { PROFILE_REFUSED } from './profile-hook.js';
 import { ambientTenant, isTokenTenant } from './tenant.js';
 
-const MAX_NAME_LENGTH = 128;
 /** Width of the comma-joined `Roles` column. */
 const MAX_ROLES_LENGTH = 512;
-const MAX_SCOPE_ENTRIES = 1000;
 /** Width of the `LastUsedIp` column. */
 const MAX_IP_LENGTH = 64;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
-/** The longest grace a rotation may leave the old secret: seven days. */
-const MAX_GRACE_SECONDS = 604_800;
 /** Ids per DELETE, well under the bound-parameter limits of the drivers. */
 const DELETE_BATCH = 500;
 
@@ -110,7 +106,7 @@ function parseScope(scope: unknown, agent: boolean): TokenScope | undefined | nu
   const out: { permissions?: string[]; resources?: ResourceRef[]; agent?: boolean } = {};
 
   if (scope.permissions !== undefined) {
-    const [ok, permissions] = _try_check_arg(_is_array(), _max_length(MAX_SCOPE_ENTRIES), _is_array_of(_is_string(_non_empty())))(scope.permissions, 'scope.permissions');
+    const [ok, permissions] = _try_check_arg(_is_array(), _max_length(TOKEN_SCOPE_ENTRIES_MAX), _is_array_of(_is_string(_non_empty())))(scope.permissions, 'scope.permissions');
     if (!ok) {
       return null;
     }
@@ -118,7 +114,7 @@ function parseScope(scope: unknown, agent: boolean): TokenScope | undefined | nu
   }
 
   if (scope.resources !== undefined) {
-    const [ok, entries] = _try_check_arg(_is_array(), _max_length(MAX_SCOPE_ENTRIES))(scope.resources, 'scope.resources');
+    const [ok, entries] = _try_check_arg(_is_array(), _max_length(TOKEN_SCOPE_ENTRIES_MAX))(scope.resources, 'scope.resources');
     if (!ok) {
       return null;
     }
@@ -142,7 +138,7 @@ function parseScope(scope: unknown, agent: boolean): TokenScope | undefined | nu
 /** The trimmed name; InvalidArgument for anything but 1 to 128 characters. */
 function checkedName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
-  _check_arg(_between(1, MAX_NAME_LENGTH, new InvalidArgument(`token name must be 1 to ${MAX_NAME_LENGTH} characters`)))(name, 'name');
+  _check_arg(_between(1, TOKEN_NAME_MAX, new InvalidArgument(`token name must be 1 to ${TOKEN_NAME_MAX} characters`)))(name, 'name');
   return name;
 }
 
@@ -324,7 +320,7 @@ export class DbTokenService extends TokenService {
     }
 
     const name = typeof raw.name === 'string' ? raw.name.trim() : '';
-    _check_arg(_between(1, MAX_NAME_LENGTH, new InvalidArgument(`token name must be 1 to ${MAX_NAME_LENGTH} characters`)))(name, 'name');
+    _check_arg(_between(1, TOKEN_NAME_MAX, new InvalidArgument(`token name must be 1 to ${TOKEN_NAME_MAX} characters`)))(name, 'name');
 
     const rowId = await this.Owners.rowIdOf(owner);
     if (rowId === null) {
@@ -427,7 +423,7 @@ export class DbTokenService extends TokenService {
   public async rotate(owner: IdentityRef, id: string, ctx: AuthnContext, opts?: { readonly graceSeconds?: number }): Promise<TokenRotateResult> {
     const now = this.nowOf(ctx);
     const graceSeconds = opts?.graceSeconds === undefined ? 0 : opts.graceSeconds;
-    _check_arg(_is_number(_integer(), _between(0, MAX_GRACE_SECONDS, new InvalidArgument(`graceSeconds must be a whole number of seconds from 0 to ${MAX_GRACE_SECONDS}`))))(graceSeconds, 'graceSeconds');
+    _check_arg(_is_number(_integer(), _between(0, TOKEN_GRACE_SECONDS_MAX, new InvalidArgument(`graceSeconds must be a whole number of seconds from 0 to ${TOKEN_GRACE_SECONDS_MAX}`))))(graceSeconds, 'graceSeconds');
     this.checkFormat();
 
     try {
@@ -861,9 +857,9 @@ export class DbTokenService extends TokenService {
   }
 
   /** Hooks get copies of `input` and of the result. */
-  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A> & { readonly output?: (result: R) => OutputOf<A> }): Promise<R> {
+  protected runHooked<A extends ActionName, R = OutputOf<A>>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<R>, opts: RunOptions<A, R>): Promise<R> {
     // Built with `new` (a test seam), nothing injects Hooks.
-    return this.Hooks ? runHookedAction(this.Hooks, action, input, impl, opts) : impl(input);
+    return this.Hooks ? this.Hooks.run(action, input, impl, opts) : impl(input);
   }
 
   /** Audits a refusal by `action`'s hooks; any other error is left to the caller. */

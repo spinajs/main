@@ -1,5 +1,6 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
 import { Hooks } from '@spinajs/hooks';
+import type { RunRefusal } from '@spinajs/hooks';
 import { principalKey, sameRef } from '@spinajs/principal';
 
 import { isNonEmptyString, isPlainObject, KeyedMutex } from '@spinajs/util';
@@ -15,7 +16,7 @@ import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import { FreshAuthCheck } from '../freshauth/fresh-auth-check.js';
-import { hookRefusalOf, hookView } from '../hooks.js';
+import { hookFailure } from '../hooks.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 
 type Refused = { readonly ok: false };
@@ -26,9 +27,7 @@ type Holder = { readonly identity: IdentityRef; readonly session?: string };
 
 type Guarded = { readonly holder?: Holder; readonly refused?: string };
 
-const ACTIONS = { 'identity.link': 'authn.link', 'identity.unlink': 'authn.unlink' } as const;
-
-type LinkEvent = keyof typeof ACTIONS;
+type LinkEvent = 'identity.link' | 'identity.unlink';
 
 const usable = (k: KeyRecord, owner: IdentityRef, now: Date): boolean => isPlainObject(k) && isPlainObject(k.owner) && sameRef(k.owner, owner) && k.revokedAt === undefined && (k.expiresAt === undefined || (k.expiresAt instanceof Date && now.getTime() < k.expiresAt.getTime()));
 
@@ -83,8 +82,7 @@ export class AccountLinkService extends AsyncService {
   public link(session: SessionHandle, external: ExternalSubject, ctx: AuthnContext, reauth?: Credentials): Promise<LinkResult> {
     return this.changeLinks('identity.link', session, ctx, reauth, async (holder) => {
       if (!isPlainObject(external) || !isNonEmptyString(external.provider) || !isNonEmptyString(external.subject)) return this.refuse(ctx, 'identity.link', 'invalid_subject', holder);
-      if (!this.Hooks.has('authn.link')) return this.linkTo(holder, external, ctx);
-      return this.Hooks.run('authn.link', { session: hookView(session), external: hookView(external), ctx: hookView(ctx) }, () => this.linkTo(holder, external, ctx), { mutable: [] });
+      return this.Hooks.run('authn.link', { session, external, ctx }, () => this.linkTo(holder, external, ctx), { mutable: [], onRefused: (refusal) => this.hookRefused(ctx, 'identity.link', refusal, holder) });
     });
   }
 
@@ -99,10 +97,9 @@ export class AccountLinkService extends AsyncService {
 
   /** `reauth` is verified only when the session is not fresh. */
   public unlink(session: SessionHandle, linkId: string, ctx: AuthnContext, reauth?: Credentials): Promise<{ ok: boolean }> {
-    return this.changeLinks('identity.unlink', session, ctx, reauth, async (holder) => {
-      if (!this.Hooks.has('authn.unlink')) return this.unlinkFrom(holder, linkId, ctx);
-      return this.Hooks.run('authn.unlink', { session: hookView(session), linkId, ctx: hookView(ctx) }, () => this.unlinkFrom(holder, linkId, ctx), { mutable: [] });
-    });
+    return this.changeLinks('identity.unlink', session, ctx, reauth, (holder) =>
+      this.Hooks.run('authn.unlink', { session, linkId, ctx }, () => this.unlinkFrom(holder, linkId, ctx), { mutable: [], onRefused: (refusal) => this.hookRefused(ctx, 'identity.unlink', refusal, holder) }),
+    );
   }
 
   private unlinkFrom(h: Holder, linkId: string, ctx: AuthnContext): Promise<{ ok: boolean }> {
@@ -127,8 +124,6 @@ export class AccountLinkService extends AsyncService {
       if (guard.refused !== undefined || !holder) return await this.refuse(ctx, type, guard.refused ?? 'not_active', holder);
       return await change(holder);
     } catch (err) {
-      const stopped = hookRefusalOf(err, ACTIONS[type]);
-      if (stopped) return this.refuse(ctx, type, stopped.reason, holder, stopped.data);
       return this.refuse(ctx, type, 'store_error', holder, { error: errorClass(err) });
     }
   }
@@ -137,7 +132,7 @@ export class AccountLinkService extends AsyncService {
   private async guard(session: SessionHandle, ctx: AuthnContext, reauth?: Credentials): Promise<Guarded> {
     const stored = await this.Sessions.restore(session.id);
     if (!stored || stored.handle.state !== 'active') return { refused: 'not_active' };
-    const holder: Holder = { identity: stored.identity, ...(isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {}) };
+    const holder: Holder = { identity: stored.identity, session: stored.facts.sessionHandle };
     if (ctx.purpose !== 'link') return { holder, refused: 'wrong_purpose' };
     // An impersonator acting as the target must not attach a login of their own to it.
     if (stored.facts.impersonator !== undefined) return { holder, refused: 'impersonating' };
@@ -155,8 +150,13 @@ export class AccountLinkService extends AsyncService {
     return Array.isArray(keys) && keys.some((k: KeyRecord) => usable(k, id, now));
   }
 
+  private hookRefused(ctx: AuthnContext, type: LinkEvent, refusal: RunRefusal, holder: Holder): Promise<Refused> {
+    const { reason, data } = hookFailure(refusal);
+    return this.refuse(ctx, type, reason, holder, data);
+  }
+
   private async refuse(ctx: AuthnContext, type: LinkEvent, reason: string, holder?: Holder, data?: Readonly<Record<string, unknown>>): Promise<Refused> {
-    await this.Auditor.publishIn(ctx, { type, outcome: 'failure', reason, ...(holder ?? {}), ...(data ? { data } : {}) });
+    await this.Auditor.publishIn(ctx, { type, outcome: 'failure', reason, ...holder, data });
     return { ok: false };
   }
 }

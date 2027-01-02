@@ -43,7 +43,8 @@ sequenceDiagram
 
 ### New password checks
 
-Applied by `POST /auth/password/reset` and `PATCH /user/password` before the service runs:
+Applied by `POST /auth/password/reset` and `PATCH /user/password` before the service runs. The first row that fits gives the
+answer, before any refusal of `login`, `secret` or `oldPassword`:
 
 | Body | Answer |
 | --- | --- |

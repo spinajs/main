@@ -4,7 +4,7 @@ import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contracts';
 import { isNonEmptyString } from '@spinajs/util';
 
-import { authnFailed, freshMfaRequired, refused } from '../policies/v3/errors.js';
+import { authnFailed, freshAuthRefusal, freshMfaRequired } from '../policies/v3/errors.js';
 import { ownSessionOf } from '../policies/v3/principal.js';
 import type { AuthnClientContext } from './client.js';
 
@@ -29,9 +29,7 @@ export class FreshAuthentication {
     const { session } = ownSessionOf(client);
     const answer = await (await this.Check).confirm(session, password, ctx, maxAgeSeconds);
     if (answer.ok) return answer.credentials;
-    if (answer.code === 'reauth_failed') throw authnFailed();
-    if (answer.code === 'fresh_mfa_required') throw freshMfaRequired();
-    throw refused(answer.code, 'this route needs a recent login or the password');
+    throw freshAuthRefusal(answer.code);
   }
 
   /**
