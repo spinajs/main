@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
-import { verifyChallengeSignature } from '../src/challenge/index.js';
 import { disposeTestApps } from '@spinajs/testing';
 import { KIT_AUDIENCE, keysParts, privateJwkOf } from './harness.js';
 
@@ -38,8 +37,9 @@ describe('@spinajs/authn-keys/signer', function () {
       assert.ok(registered.ok);
 
       const jwk = JSON.stringify(privateJwkOf(pair, registered.key.kid));
-      const nonce = 'n'.repeat(43);
-      const { packages, jws, challenge } = probe(jwk, owner.id, KIT_AUDIENCE, String(Math.floor(clock.now().getTime() / 1000)), alg, nonce);
+      const login = await registry.challenge({ purpose: 'login', kid: registered.key.kid }, clock.ctx());
+      assert.ok(login.ok);
+      const { packages, jws, challenge } = probe(jwk, owner.id, KIT_AUDIENCE, String(Math.floor(clock.now().getTime() / 1000)), alg, login.challenge.nonce);
 
       assert.ok(packages.includes('@spinajs/authn'), 'the probe sees what the entry imports');
       assert.deepStrictEqual(
@@ -47,7 +47,7 @@ describe('@spinajs/authn-keys/signer', function () {
         [],
       );
       assert.deepStrictEqual(await strategies[0].verify({ kind: 'jws-assertion', jws }, clock.ctx({ purpose: 'request' })), { ok: true, identity: owner, method: 'jws' });
-      assert.ok(verifyChallengeSignature(registered.key, nonce, 'login', KIT_AUDIENCE, challenge));
+      assert.deepStrictEqual(await strategies[2].verify({ kind: 'key-challenge', keyId: registered.key.kid, challengeId: login.challenge.id, signature: challenge }, clock.ctx()), { ok: true, identity: owner, method: 'key-challenge' });
     });
   }
 });

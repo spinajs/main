@@ -1,18 +1,17 @@
-import { createHash } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
-import { AuthnThrottle, KeyRegistry, SecretStore, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
-import { InvalidArgument, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import { challengeId, challengeSecretPurpose, isChallengeNonce, newChallengeRid, parseChallengeId, verifyChallengeSignature } from '../challenge/challenge.js';
+import { KeyChallengeService } from '../challenge/service.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
 import { keysOptionsOf } from '../options/options.js';
 import type { KeysConfig, KeysOptions } from '../options/options.js';
@@ -26,6 +25,10 @@ const MAX_NAME = 128;
 const TOUCH_INTERVAL_MS = 60_000;
 const MAX_CREATED_BY = 100;
 const CEILING_KEYS = ['roles', 'permissions', 'resources', 'expiresAt', 'reason'];
+
+type UserOwner = KeyOwner & { readonly type: 'user' };
+
+const isUser = (owner: KeyOwner): owner is UserOwner => owner.type === 'user';
 
 const nonEmpty = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 
@@ -64,14 +67,8 @@ function isCeiling(v: unknown): v is Ceiling {
 export const isUsableKey = (key: KeyRecord, now: Date): boolean => !key.revokedAt && !Number.isNaN(key.createdAt.getTime()) && (!key.expiresAt || now.getTime() < key.expiresAt.getTime());
 
 /**
- * A login challenge is stored for the key it names; a name that is not a kid still gets a challenge of the same shape
- * (A02), stored under a digest so anonymous input never becomes a long identity id.
- */
-export const loginChallengeIdentity = (kid: string): IdentityRef => ({ type: 'key', id: isValidKid(kid) ? kid : createHash('sha256').update(kid, 'utf8').digest('hex') });
-
-/**
- * KeyRegistry over a KeyStore, challenges in SecretStore (lane notes D7, D12). The store is wrapped in a
- * {@link CachedKeyStore} unless `authn.keys.cache.ttlSeconds` is 0.
+ * KeyRegistry over a KeyStore. The store is wrapped in a {@link CachedKeyStore} unless
+ * `authn.keys.cache.ttlSeconds` is 0.
  */
 @Injectable(KeyRegistry)
 export class DefaultKeyRegistry extends KeyRegistry {
@@ -90,8 +87,8 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Autoinject(KeyStore)
   protected Store: KeyStore;
 
-  @Autoinject(SecretStore)
-  protected Secrets: SecretStore;
+  @Autoinject(KeyChallengeService)
+  protected Challenges: KeyChallengeService;
 
   @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
@@ -130,16 +127,8 @@ export class DefaultKeyRegistry extends KeyRegistry {
   }
 
   /** The new key's signature over a 'register' challenge issued to this user; the challenge is redeemed only after the signature holds. */
-  protected async proofHolds(owner: KeyOwner, key: KeyMaterial, proof: unknown): Promise<boolean> {
-    if (!isPlainObject(proof)) {
-      return false;
-    }
-    const parsed = parseChallengeId(proof.challengeId);
-    const audience = this.options.challenge.audience;
-    if (!parsed || audience === null || !verifyChallengeSignature(key, parsed.nonce, 'register', audience, proof.signature)) {
-      return false;
-    }
-    return this.Secrets.redeem({ type: 'user', id: owner.id }, challengeSecretPurpose(parsed.rid), parsed.nonce);
+  protected async proofHolds(owner: UserOwner, key: KeyMaterial, proof: unknown): Promise<boolean> {
+    return isPlainObject(proof) && this.Challenges.redeem({ purpose: 'register', owner }, key, proof.challengeId, proof.signature);
   }
 
   async register(reg: KeyRegistration, ctx: AuthnContext): Promise<KeyRegisterResult> {
@@ -162,7 +151,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     }
 
     let createdBy: PrincipalRef | undefined;
-    if (owner.type === 'user') {
+    if (isUser(owner)) {
       if (!(await this.proofHolds(owner, material, r.proof))) {
         return fail('invalid_proof');
       }
@@ -271,34 +260,23 @@ export class DefaultKeyRegistry extends KeyRegistry {
 
   async challenge(req: KeyChallengeRequest, ctx: AuthnContext): Promise<KeyChallengeResult> {
     const r = req as unknown as Record<string, unknown>;
-    let identity: IdentityRef;
     if (r.purpose === 'register') {
       const owner = ownerOf(r.owner);
-      if (owner.type !== 'user') {
+      if (!isUser(owner)) {
         throw new InvalidArgument('register challenges are issued to users; services and agents register without a proof');
       }
-      identity = owner;
-    } else if (r.purpose === 'login' && typeof r.kid === 'string') {
-      const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
-      if (ip) {
-        const t = await this.Throttle.attempt([ip], 'login', ctx);
-        if (!t.allowed) {
-          return { ok: false, retryAfterSeconds: t.retryAfterSeconds };
-        }
-      }
-      identity = loginChallengeIdentity(r.kid);
-    } else {
+      return { ok: true, challenge: await this.Challenges.issue({ purpose: 'register', owner }, ctx.now) };
+    }
+    if (r.purpose !== 'login' || typeof r.kid !== 'string') {
       throw new InvalidArgument('a key challenge is { purpose: register, owner } or { purpose: login, kid }');
     }
-    const { ttlSeconds: ttl, audience } = this.options.challenge;
-    if (audience === null) {
-      throw new InvalidOption('authn.keys.challenge.audience (or authn.keys.assertion.audience) must be set to issue key challenges');
+    const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    if (ip) {
+      const t = await this.Throttle.attempt([ip], 'login', ctx);
+      if (!t.allowed) {
+        return { ok: false, retryAfterSeconds: t.retryAfterSeconds };
+      }
     }
-    const rid = newChallengeRid();
-    const nonce = await this.Secrets.issue(identity, challengeSecretPurpose(rid), ttl);
-    if (!isChallengeNonce(nonce)) {
-      throw new UnexpectedServerError('the SecretStore must issue base64url secrets of at least 128 bits for key challenges');
-    }
-    return { ok: true, challenge: Object.freeze({ id: challengeId(rid, nonce), nonce, expiresAt: new Date(ctx.now.getTime() + ttl * 1000) }) };
+    return { ok: true, challenge: await this.Challenges.issue({ purpose: 'login', kid: r.kid }, ctx.now) };
   }
 }

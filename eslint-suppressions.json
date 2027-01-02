@@ -193,11 +193,6 @@
       "count": 1
     }
   },
-  "packages/authn-keys/src/strategies/challenge.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/authn-keys/src/strategies/httpsig.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

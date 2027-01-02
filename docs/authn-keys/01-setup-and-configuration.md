@@ -85,7 +85,7 @@ The registry and the strategies also resolve services this package does not regi
 
 | Needed by | Contract | Shipped by |
 | --- | --- | --- |
-| `DefaultKeyRegistry`, `KeyChallengeStrategy` | `SecretStore` | `DbSecretStore` in [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) |
+| `KeyChallengeService` (used by `DefaultKeyRegistry` and `KeyChallengeStrategy`) | `SecretStore` | `DbSecretStore` in [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) |
 | `DefaultKeyRegistry` (login challenge throttle) | `AuthnThrottle` | `MemoryAuthnThrottle` in `@spinajs/authn`, `DbAuthnThrottle` in [`@spinajs/authn-orm`](../authn-orm/01-throttle.md) |
 | `DefaultKeyRegistry` (`key.register`, `key.revoke` events) | `AuthnAudit`, which delivers to every `AuthnEventListener` | `@spinajs/authn`, see [Audit and events](../authn/06-audit-events.md) |
 
