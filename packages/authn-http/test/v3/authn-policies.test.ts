@@ -1,131 +1,71 @@
 import 'mocha';
 import { expect } from 'chai';
-import type { SinonStub } from 'sinon';
 import { randomBytes, randomUUID } from 'node:crypto';
-import express from 'express';
-import cookieParser from 'cookie-parser';
-import * as cs from 'cookie-signature';
-import { DateTime } from 'luxon';
-import { Bootstrapper, Container, DI } from '@spinajs/di';
+import { Container } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
-import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
-import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, BasePolicy, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
-import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/http';
-import { fsService } from '@spinajs/fs';
-import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
+import { getOwnPath } from '@spinajs/util';
+import type { BasePolicy, IController, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
-import type { AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
-import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
+import type { AuthnFacts, IdentityRef, Principal } from '@spinajs/authn';
 import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
 
 import * as barrel from '../../src/index.js';
 import * as v3 from '../../src/v3/index.js';
-import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { AuthnIdentityArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
-import { registerAuthnHttpV3 } from '../../src/v3/register.js';
-import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
-import { buildAuthnMiddlewareIn } from './authn-in-child.js';
-import { COOKIE_SECRET, TestConfiguration, appOrigin, req as http, restoreHttpErrorMap, startHttpServer } from '../token-common.js';
+import { AuthnPolicyProbeController } from '../support/AuthnPolicyProbeController.js';
+import { bind, startHttpApp } from './app.js';
+import type { HttpApp, HttpCall } from './app.js';
 
 const { Authenticated, FreshAuth, FreshMfa, FreshMfaIfEnrolled, MfaSatisfied, NotLoggedPolicy, NoTokenAuthPolicy, NoImpersonationPolicy, PendingMfaEnrolment } = v3;
 
 const ALICE_PASSWORD = 'Alice-Pass-1234';
 const BOB_PASSWORD = 'Bob-Pass-2345x';
 
-class PolicySuiteConfiguration extends TestConfiguration {
-  protected onLoad(): unknown {
-    const base = super.onLoad() as { http: Record<string, unknown>; authn: Record<string, unknown> };
-    return {
-      ...base,
-      http: { ...base.http, middlewares: [express.json({ limit: '5mb' }), express.urlencoded({ extended: true }), cookieParser(COOKIE_SECRET)] },
-      authn: {
-        ...base.authn,
-        strategies: [
-          { name: 'local', service: 'PolicySuitePasswordStrategy' },
-          { name: 'token', service: 'PolicySuiteTokenStrategy' },
-        ],
-        mfa: { policy: { service: 'PolicySuiteMfaPolicy' }, steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
-        freshAuth: { maxAgeSeconds: 300 },
-      },
-    };
-  }
-}
-
-
-async function releaseHttpServer(): Promise<void> {
-  await DI.get(HttpServer)?.stop();
-  DI.uncache(HttpServer);
-  DI.uncache(Controllers);
-  for (const type of DI.getRegisteredTypes(BaseController) ?? []) DI.uncache(type as Class<BaseController>);
-  DI.uncache(BaseController);
-}
-
-function bind(child: IContainer, base: Class<unknown>, name: string, value: unknown): void {
-  const factory = { [name]: () => value }[name];
-  child.register(factory).as(base);
-}
-
-interface Suite {
-  child: IContainer;
-  identities: FakeIdentityStore;
-  passwords: MemoryPasswordCredentialStore;
-  issuer: DefaultSessionIssuer;
-  throttle: RecordingThrottle;
-  step: FakeMfaStep;
-  tokens: Map<string, StrategyOutcome>;
-  passwordStrategy: FakeStrategy;
-  events: RecordingEventListener;
-}
-
-async function buildSuite(): Promise<Suite> {
-  const child = DI.RootContainer.child();
+/** The fakes of the suite; one set for its one app. */
+function suiteFakes() {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
-  const store = new MemorySessionStore();
-  const sixty = () => DateTime.now().plus({ minutes: 60 });
-  Object.defineProperty(store, 'Expiration', { value: { initial: sixty, renew: sixty } });
-  const issuer = new DefaultSessionIssuer();
-  // Built by hand around this suite's own store (fixed 60-minute expiry), not the configured one.
-  Object.defineProperty(issuer, 'Store', { value: store });
-  Object.defineProperty(issuer, 'Expiration', { value: { initial: sixty, renew: sixty } });
-  Object.defineProperty(issuer, 'PendingTtlSeconds', { value: 300 });
-  Object.defineProperty(issuer, 'Container', { value: child });
-  const throttle = new RecordingThrottle();
-  const events = new RecordingEventListener();
   const step = new FakeMfaStep({ name: 'totp' });
-  const tokens = new Map<string, StrategyOutcome>();
-  const passwordStrategy = FakeStrategy.password({ identities, passwords, name: 'local' });
-  const tokenStrategy = new FakeStrategy({
-    name: 'token',
-    kinds: ['bearer'],
-    interactive: false,
-    keys: () => [{ kind: 'account', value: 'token' }],
-    verify: async (c) => (c.kind === 'bearer' ? (tokens.get(String(c.token)) ?? { ok: false, reason: 'invalid_credentials' }) : { ok: false, reason: 'unsupported_credentials' }),
-  });
-
-  bind(child, IdentityStore, 'PolicySuiteIdentityStore', identities);
-  bind(child, PasswordCredentialStore, 'PolicySuitePasswordStore', passwords);
-  bind(child, PrincipalFactory, 'PolicySuitePrincipalFactory', new RecordingPrincipalFactory());
-  bind(child, ImpersonationGuard, 'PolicySuiteImpersonationGuard', new FakeImpersonationGuard());
-  bind(child, SessionIssuer, 'PolicySuiteSessionIssuer', issuer);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
-  bind(child, AuthenticationStrategy, 'PolicySuitePasswordStrategy', passwordStrategy);
-  bind(child, AuthenticationStrategy, 'PolicySuiteTokenStrategy', tokenStrategy);
-  bind(child, MfaPolicy, 'PolicySuiteMfaPolicy', new EnrolledMfaPolicy([step]));
-  bind(child, MfaStep, 'PolicySuiteMfaStep', step);
-  // Before anything resolves the child's AuthnAudit, which reads its listeners once.
-  bind(child, AuthnEventListener, 'PolicySuiteEventSink', events);
-  // A scanned 3.0 controller caches a root instance, with the root's MfaPolicy; the suite needs its own.
-  child.register(MfaSatisfied).asSelf();
-  child.register(PendingMfaEnrolment).asSelf();
-  child.register(FreshMfaIfEnrolled).asSelf();
-  await registerAuthnHttpV3(child);
-  return { child, identities, passwords, issuer, throttle, step, tokens, passwordStrategy, events };
+  const tokens = new Map<string, IdentityRef>();
+  return {
+    identities,
+    passwords,
+    step,
+    tokens,
+    throttle: new RecordingThrottle(),
+    events: new RecordingEventListener(),
+    mfaPolicy: new EnrolledMfaPolicy([step]),
+    passwordStrategy: FakeStrategy.password({ identities, passwords, name: 'local' }),
+    tokenStrategy: FakeStrategy.bearer({ tokens, name: 'token' }),
+  };
 }
+
+const startPolicyApp = (s: ReturnType<typeof suiteFakes>): Promise<HttpApp> =>
+  startHttpApp({
+    controllers: [AuthnPolicyProbeController],
+    authn: {
+      strategies: [
+        { name: 'local', service: 'PolicySuitePasswordStrategy' },
+        { name: 'token', service: 'PolicySuiteTokenStrategy' },
+      ],
+      throttle: { service: 'PolicySuiteThrottle' },
+      mfa: { policy: { service: 'PolicySuiteMfaPolicy' }, steps: [{ name: 'totp', service: 'FakeMfaStep' }] },
+      freshAuth: { maxAgeSeconds: 300 },
+    },
+    register: (c: IContainer) => {
+      bind(c, IdentityStore, 'PolicySuiteIdentityStore', s.identities);
+      bind(c, PasswordCredentialStore, 'PolicySuitePasswordStore', s.passwords);
+      bind(c, PrincipalFactory, 'PolicySuitePrincipalFactory', new RecordingPrincipalFactory());
+      bind(c, ImpersonationGuard, 'PolicySuiteImpersonationGuard', new FakeImpersonationGuard());
+      bind(c, AuthnThrottle, 'PolicySuiteThrottle', s.throttle);
+      bind(c, AuthenticationStrategy, 'PolicySuitePasswordStrategy', s.passwordStrategy);
+      bind(c, AuthenticationStrategy, 'PolicySuiteTokenStrategy', s.tokenStrategy);
+      bind(c, MfaPolicy, 'PolicySuiteMfaPolicy', s.mfaPolicy);
+      bind(c, MfaStep, 'FakeMfaStep', s.step);
+      bind(c, AuthnEventListener, 'PolicySuiteEventSink', s.events);
+    },
+  });
 
 const FACTS = (over: Partial<AuthnFacts> = {}): AuthnFacts => ({ method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), ...over });
 const secondsAgo = (s: number) => new Date(Date.now() - s * 1000);
@@ -153,13 +93,11 @@ async function outcome(run: Promise<void>): Promise<string> {
 describe('3.0 authn policies and route args', function () {
   this.timeout(60000);
 
-  let s: Suite;
-  let authnInChild: SinonStub | undefined;
-  let cookieName: string;
+  const s = suiteFakes();
+  let app: HttpApp;
+  let issuer: SessionIssuer;
   let alice: IdentityRef;
   let bob: IdentityRef;
-
-  const cookieOf = (rawId: string) => `${cookieName}=${encodeURIComponent(cs.sign(rawId, COOKIE_SECRET))}`;
 
   /** A request as AuthnMiddleware leaves it, for each principal kind; session kinds hold a real issued session of alice. */
   async function requestOf(kind: Kind, o: { facts?: Partial<AuthnFacts>; body?: unknown } = {}): Promise<Request> {
@@ -167,9 +105,9 @@ describe('3.0 authn policies and route args', function () {
     const perRequest = (type: string, id: string, authn: Partial<AuthnFacts>, extra: Partial<Principal> = {}): Principal => ({ type, id, authenticated: true, source: 'token', attributes: {}, authn: { ...FACTS(), ...authn }, ...extra });
     if (kind === 'pending' || kind === 'session' || kind === 'impersonation') {
       const facts = FACTS({ ...(kind === 'impersonation' ? { impersonator: bob } : {}), ...o.facts });
-      const h = await s.issuer.issue(alice, facts, kind === 'pending' ? { pending: { steps: ['totp'] } } : undefined);
-      if (kind === 'impersonation') await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
-      const restored = (await s.issuer.restore(h.id))!;
+      const h = await issuer.issue(alice, facts, kind === 'pending' ? { pending: { steps: ['totp'] } } : undefined);
+      if (kind === 'impersonation') await issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      const restored = (await issuer.restore(h.id))!;
       storage.AuthnSession = restored;
       if (kind !== 'pending') storage.AuthnPrincipal = { type: alice.type, id: alice.id, authenticated: true, source: 'session', attributes: {}, authn: restored.facts } satisfies Principal;
     }
@@ -187,36 +125,11 @@ describe('3.0 authn policies and route args', function () {
     return outcome(policy.execute(req, route, controller));
   }
 
-  const resolve = <T>(type: Class<T>, options?: unknown[]): T => s.child.resolve(type, options) as T;
-
-  async function startServer(): Promise<void> {
-    DI.uncache(AuthnMiddleware);
-    DI.uncache(barrel.CsrfOriginGuard);
-    DI.uncache(barrel.ClientIp);
-    DI.uncache(ServerMiddleware);
-    await DI.resolve(Controllers);
-    await startHttpServer();
-  }
+  const resolve = <T>(type: Class<T>, options?: unknown[]): T => app.container.resolve(type, options) as T;
 
   before(async () => {
-    restoreHttpErrorMap();
-
-    DI.unregister(PolicySuiteConfiguration);
-    DI.register(PolicySuiteConfiguration).as(Configuration);
-    DI.register(SqliteOrmDriver).as('orm-driver-sqlite');
-
-    const bootstrappers = await DI.resolve(Array.ofType(Bootstrapper));
-    for (const b of bootstrappers) await b.bootstrap();
-
-    const config = await DI.resolve(Configuration);
-    await DI.resolve(fsService);
-    await migrateTestDatabase();
-
-    s = await buildSuite();
-    authnInChild = buildAuthnMiddlewareIn(s.child);
-    usePolicyContainer(s.child);
-    cookieName = sessionCookieName(config.get<ISessionCookieConfig>('authn.session.cookie', {}), appEnvOf(config));
-    await startServer();
+    app = await startPolicyApp(s);
+    issuer = await app.container.resolve(SessionIssuer);
   });
 
   beforeEach(async () => {
@@ -229,22 +142,7 @@ describe('3.0 authn policies and route args', function () {
     s.passwordStrategy.verifyCalls.length = 0;
   });
 
-  after(async () => {
-    await releaseHttpServer();
-    authnInChild?.restore();
-    usePolicyContainer(null);
-    DI.uncache(AuthnMiddleware);
-    DI.uncache(barrel.CsrfOriginGuard);
-    DI.uncache(barrel.ClientIp);
-    DI.uncache(ServerMiddleware);
-    await s?.child.dispose();
-    DI.unregister(PolicySuiteConfiguration);
-    DI.uncache(PolicySuiteConfiguration);
-    DI.uncache(Configuration);
-    DI.uncache(Orm);
-    DI.uncache(OrmMigrator);
-    DI.uncache(OrmMigrationGuard);
-  });
+  after(() => app?.dispose());
 
   describe('policies over each principal kind', () => {
     const MATRIX: Record<string, Record<Kind, string>> = {
@@ -294,7 +192,7 @@ describe('3.0 authn policies and route args', function () {
 
     it('asks the MfaPolicy named by authn.mfa.policy.service with the principal and its method and strategy', async () => {
       s.step.enrol(alice);
-      const policy = (await s.child.resolve(MfaPolicy)) as unknown as EnrolledMfaPolicy;
+      const policy = s.mfaPolicy;
       const calls: unknown[] = [];
       const original = policy.required.bind(policy);
       policy.required = async (id, facts) => {
@@ -312,7 +210,7 @@ describe('3.0 authn policies and route args', function () {
     });
 
     it('an aal1 session of an identity with an unlisted or mismatched enrolled step answers 403 mfa_required; another policy error still fails the request', async () => {
-      const policy = (await s.child.resolve(MfaPolicy)) as unknown as EnrolledMfaPolicy;
+      const policy = s.mfaPolicy;
       const original = policy.required.bind(policy);
       try {
         policy.required = async () => {
@@ -333,10 +231,10 @@ describe('3.0 authn policies and route args', function () {
     });
   });
 
-  describe('PendingMfaEnrolment (A09)', () => {
+  describe('PendingMfaEnrolment', () => {
     /** Runs the policy over a pending session of alice, with the MfaPolicy's totp step and its `required` answering. */
     async function enrolment(required: () => Promise<readonly string[]>, calls: unknown[] = []): Promise<string> {
-      const mfa = (await s.child.resolve(MfaPolicy)) as unknown as EnrolledMfaPolicy;
+      const mfa = s.mfaPolicy;
       const original = mfa.required.bind(mfa);
       mfa.required = async (id, facts) => {
         calls.push({ id, facts });
@@ -427,7 +325,7 @@ describe('3.0 authn policies and route args', function () {
 
     it('passes when no step is configured', async () => {
       s.step.enrol(alice);
-      const policy = (await s.child.resolve(MfaPolicy)) as unknown as EnrolledMfaPolicy;
+      const policy = s.mfaPolicy;
       const original = policy.steps.bind(policy);
       policy.steps = async () => new Map();
       try {
@@ -447,7 +345,7 @@ describe('3.0 authn policies and route args', function () {
     });
   });
 
-  describe('FreshAuth (A13, SR-20)', () => {
+  describe('FreshAuth', () => {
     const reauthAttempts = () => s.throttle.attempts.filter((a) => a.flow === 'reauth');
 
     it('a session within authn.freshAuth.maxAgeSeconds passes without re-authentication', async () => {
@@ -456,8 +354,8 @@ describe('3.0 authn policies and route args', function () {
     });
 
     it('assertFreshAuth, which a handler calls itself, answers null for a fresh session and 401 without a principal', async () => {
-      expect(await barrel.assertFreshAuth(s.child, await requestOf('session'))).to.eq(null);
-      expect(await outcome(barrel.assertFreshAuth(s.child, await requestOf('none')).then(() => undefined))).to.eq('401 unauthenticated');
+      expect(await barrel.assertFreshAuth(app.container, await requestOf('session'))).to.eq(null);
+      expect(await outcome(barrel.assertFreshAuth(app.container, await requestOf('none')).then(() => undefined))).to.eq('401 unauthenticated');
     });
 
     it('a stale session without a password is refused 403 fresh_auth_required', async () => {
@@ -473,7 +371,7 @@ describe('3.0 authn policies and route args', function () {
       expect(reauthAttempts()[0].ctx).to.include({ purpose: 'reauth', ip: '203.0.113.7', userAgent: 'policy-suite' });
       expect(s.throttle.succeeds.map((x) => x.flow)).to.deep.eq(['reauth']);
       const id = (req.storage.AuthnSession as { handle: { id: string } }).handle.id;
-      expect((await s.issuer.restore(id))!.facts.authenticatedAt.getTime(), 'a re-authentication changes no session facts').to.eq(before);
+      expect((await issuer.restore(id))!.facts.authenticatedAt.getTime(), 'a re-authentication changes no session facts').to.eq(before);
     });
 
     it('a wrong reauthPassword answers like a failed login (401 E_AUTH_FAILED) and counts in the reauth throttle', async () => {
@@ -570,7 +468,7 @@ describe('3.0 authn policies and route args', function () {
     });
 
     describe('authn.freshAuth.requireMfa', () => {
-      const setRequireMfa = (on: boolean) => s.child.get(Configuration)!.set('authn.freshAuth.requireMfa', on);
+      const setRequireMfa = (on: boolean) => app.config.set('authn.freshAuth.requireMfa', on);
       beforeEach(() => {
         setRequireMfa(true);
         s.step.enrol(alice);
@@ -633,8 +531,8 @@ describe('3.0 authn policies and route args', function () {
     it('an identity without an email (the login IdentityStore gives) cannot re-authenticate inline', async () => {
       const carol = s.identities.add({ login: `carol-${randomUUID()}` });
       await s.passwords.set(carol, fakeHash('Carol-Pass-3456'));
-      const h = await s.issuer.issue(carol, FACTS({ authenticatedAt: secondsAgo(400) }));
-      const restored = (await s.issuer.restore(h.id))!;
+      const h = await issuer.issue(carol, FACTS({ authenticatedAt: secondsAgo(400) }));
+      const restored = (await issuer.restore(h.id))!;
       const req = { storage: { AuthnSession: restored, AuthnPrincipal: { type: 'user', id: carol.id, authenticated: true, source: 'session', attributes: {}, authn: restored.facts } }, body: { reauthPassword: 'Carol-Pass-3456' }, headers: {} } as unknown as Request;
       expect(await run(resolve(FreshAuth), req)).to.eq('401 E_AUTH_FAILED');
       const failed = s.events.ofType('reauth').filter((e) => e.identity?.id === carol.id);
@@ -700,8 +598,8 @@ describe('3.0 authn policies and route args', function () {
     it('@FromSession(key): the session data value, pending included; undefined without a session or key', async () => {
       const pending = await requestOf('pending');
       const handle = pending.storage.AuthnSession!.handle;
-      await s.issuer.set(handle, 'cart', { items: 2 });
-      pending.storage.AuthnSession = await s.issuer.restore(handle.id);
+      await issuer.set(handle, 'cart', { items: 2 });
+      pending.storage.AuthnSession = await issuer.restore(handle.id);
       expect(await extract(new AuthnSessionDataArg(), pending, { key: 'cart' })).to.deep.eq({ items: 2 });
       expect(await extract(new AuthnSessionDataArg(), pending, { key: 'other' })).to.eq(undefined);
       expect(await extract(new AuthnSessionDataArg(), await requestOf('none'), { key: 'cart' })).to.eq(undefined);
@@ -714,78 +612,69 @@ describe('3.0 authn policies and route args', function () {
   });
 
   describe('over HTTP (AuthnMiddleware, real cookies)', () => {
-    const get = async (path: string, headers: Record<string, string> = {}) => {
-      let call = http().get(`${POLICY_PROBE_PATH}/${path}`).set('Accept', 'application/json');
-      for (const [k, v] of Object.entries(headers)) call = call.set(k, v);
-      return call;
-    };
-    const post = async (path: string, headers: Record<string, string>, body: object = {}) => {
-      let call = http().post(`${POLICY_PROBE_PATH}/${path}`).set('Accept', 'application/json').set('Origin', appOrigin());
-      for (const [k, v] of Object.entries(headers)) call = call.set(k, v);
-      return call.send(body);
-    };
-    const session = async (facts: Partial<AuthnFacts> = {}, pending = false) => s.issuer.issue(alice, FACTS(facts), pending ? { pending: { steps: ['totp'] } } : undefined);
+    const PROBE = '/authn-policy-probe';
+    const get = (path: string, headers: HttpCall['headers'] = {}) => app.send(`${PROBE}/${path}`, { headers });
+    const post = (path: string, headers: HttpCall['headers'], body: object = {}) => app.send(`${PROBE}/${path}`, { method: 'POST', headers: { Origin: app.origin, ...headers }, body });
+    const session = async (facts: Partial<AuthnFacts> = {}, pending = false) => issuer.issue(alice, FACTS(facts), pending ? { pending: { steps: ['totp'] } } : undefined);
 
     it('Authenticated: 200 with a session, 401 { error: unauthenticated } without one or with a pending one', async () => {
-      expect((await get('authenticated', { Cookie: cookieOf((await session()).id) })).status).to.eq(200);
+      expect((await get('authenticated', { Cookie: app.cookie((await session()).id) })).status).to.eq(200);
       const none = await get('authenticated');
       expect(none.status).to.eq(401);
-      expect(none.body.error).to.eq('unauthenticated');
-      expect((await get('authenticated', { Cookie: cookieOf((await session({}, true)).id) })).status).to.eq(401);
+      expect(none.body).to.have.property('error', 'unauthenticated');
+      expect((await get('authenticated', { Cookie: app.cookie((await session({}, true)).id) })).status).to.eq(401);
     });
 
     it('an application route sets the session cookie with authnSessionCookie and clears it with authnClearedSessionCookie', async () => {
-      const config = await DI.resolve(Configuration);
       const h = await session();
-      const set = barrel.authnSessionCookie(config, h);
-      expect([set.Name, set.Value, set.Options?.maxAge]).to.deep.eq([cookieName, h.id, undefined]);
-      const cleared = barrel.authnClearedSessionCookie(config);
-      expect([cleared.Name, cleared.Value, cleared.Options?.maxAge]).to.deep.eq([cookieName, '', 0]);
+      const set = barrel.authnSessionCookie(app.config, h);
+      expect([set.Name, set.Value, set.Options?.maxAge]).to.deep.eq(['ssid', h.id, undefined]);
+      const cleared = barrel.authnClearedSessionCookie(app.config);
+      expect([cleared.Name, cleared.Value, cleared.Options?.maxAge]).to.deep.eq(['ssid', '', 0]);
     });
 
     it('FreshAuth: a stale session with the right reauthPassword passes; a wrong or throttled one is 401 A02 with no Retry-After', async () => {
       const h = await session({ authenticatedAt: secondsAgo(400) });
-      expect((await post('fresh', { Cookie: cookieOf(h.id) })).status).to.eq(403);
-      expect((await post('fresh', { Cookie: cookieOf(h.id) }, { reauthPassword: ALICE_PASSWORD })).status).to.eq(200);
-      const wrong = await post('fresh', { Cookie: cookieOf(h.id) }, { reauthPassword: 'wrong-password-1' });
+      expect((await post('fresh', { Cookie: app.cookie(h.id) })).status).to.eq(403);
+      expect((await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: ALICE_PASSWORD })).status).to.eq(200);
+      const wrong = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: 'wrong-password-1' });
       expect(wrong.status).to.eq(401);
-      expect(wrong.body.error).to.deep.eq({ code: 'E_AUTH_FAILED', message: 'login or password incorrect' });
+      expect(wrong.body).to.deep.include({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' } });
       expect(wrong.headers['retry-after']).to.eq(undefined);
       s.throttle.refuse(30);
-      const throttled = await post('fresh', { Cookie: cookieOf(h.id) }, { reauthPassword: ALICE_PASSWORD });
+      const throttled = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: ALICE_PASSWORD });
       expect(throttled.status).to.eq(401);
-      expect(throttled.body.error).to.deep.eq(wrong.body.error);
+      expect(throttled.body).to.deep.include({ error: { code: 'E_AUTH_FAILED', message: 'login or password incorrect' } });
       expect(throttled.headers['retry-after']).to.eq(undefined);
     });
 
     it('FreshAuth: the controller gets the body without reauthPassword', async () => {
       const h = await session({ authenticatedAt: secondsAgo(400) });
-      const res = await post('fresh', { Cookie: cookieOf(h.id) }, { reauthPassword: ALICE_PASSWORD, note: 'kept' });
+      const res = await post('fresh', { Cookie: app.cookie(h.id) }, { reauthPassword: ALICE_PASSWORD, note: 'kept' });
       expect(res.status).to.eq(200);
-      expect(res.body.bodyKeys).to.deep.eq(['note']);
-      expect(res.body.rawBody, 'nor the raw bytes').to.eq(null);
+      expect(res.body, 'nor the raw bytes').to.deep.include({ bodyKeys: ['note'], rawBody: null });
     });
 
     it('@Policy(FreshAuth, 600) reaches the policy: 400 s old passes there and not on the default route', async () => {
       const h = await session({ authenticatedAt: secondsAgo(400) });
-      expect((await post('fresh-600', { Cookie: cookieOf(h.id) })).status).to.eq(200);
-      const dflt = await post('fresh', { Cookie: cookieOf(h.id) });
+      expect((await post('fresh-600', { Cookie: app.cookie(h.id) })).status).to.eq(200);
+      const dflt = await post('fresh', { Cookie: app.cookie(h.id) });
       expect(dflt.status).to.eq(403);
-      expect(dflt.body.error).to.eq('fresh_auth_required');
+      expect(dflt.body).to.have.property('error', 'fresh_auth_required');
     });
 
     it('MfaSatisfied: aal1 with an enrolled step is 403 mfa_required, aal2 passes', async () => {
       s.step.enrol(alice);
-      const aal1 = await get('mfa', { Cookie: cookieOf((await session()).id) });
+      const aal1 = await get('mfa', { Cookie: app.cookie((await session()).id) });
       expect(aal1.status).to.eq(403);
-      expect(aal1.body.error).to.eq('mfa_required');
-      expect((await get('mfa', { Cookie: cookieOf((await session({ assurance: 'aal2', mfa: ['totp'] })).id) })).status).to.eq(200);
+      expect(aal1.body).to.have.property('error', 'mfa_required');
+      expect((await get('mfa', { Cookie: app.cookie((await session({ assurance: 'aal2', mfa: ['totp'] })).id) })).status).to.eq(200);
     });
 
     it('FreshMfaIfEnrolled beside PendingMfaEnrolment: a caller hears the refusal of the group it belongs to', async () => {
       const answer = async (h: { id: string }) => {
-        const res = await get('enrol', { Cookie: cookieOf(h.id) });
-        return res.status === 200 ? 200 : `${res.status} ${(res.body as { error: string }).error}`;
+        const res = await get('enrol', { Cookie: app.cookie(h.id) });
+        return res.status === 200 ? 200 : `${res.status} ${String(getOwnPath(res.body, 'error'))}`;
       };
       expect(await answer(await session()), 'active, enrolled in nothing').to.eq(200);
       s.step.enrol(alice);
@@ -796,43 +685,37 @@ describe('3.0 authn policies and route args', function () {
 
     it('NoTokenAuthPolicy refuses a token principal; NoImpersonationPolicy an impersonation; NoSession and NotLoggedPolicy a session', async () => {
       const token = `spt_${randomBytes(12).toString('base64url')}`;
-      s.tokens.set(token, { ok: true, identity: alice, method: 'token' });
+      s.tokens.set(token, alice);
       const byToken = await get('no-token', { Authorization: `Bearer ${token}` });
       expect(byToken.status).to.eq(403);
-      expect(byToken.body.error).to.eq('session_required');
-      expect((await get('no-token', { Cookie: cookieOf((await session()).id) })).status).to.eq(200);
+      expect(byToken.body).to.have.property('error', 'session_required');
+      expect((await get('no-token', { Cookie: app.cookie((await session()).id) })).status).to.eq(200);
 
-      const imp = await s.issuer.issue(alice, FACTS({ impersonator: bob }));
-      await s.issuer.set(imp, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
-      const impersonating = await get('no-impersonation', { Cookie: cookieOf(imp.id) });
+      const imp = await issuer.issue(alice, FACTS({ impersonator: bob }));
+      await issuer.set(imp, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      const impersonating = await get('no-impersonation', { Cookie: app.cookie(imp.id) });
       expect(impersonating.status).to.eq(403);
-      expect(impersonating.body.error).to.eq('impersonating');
+      expect(impersonating.body).to.have.property('error', 'impersonating');
 
-      const own = cookieOf((await session()).id);
+      const own = app.cookie((await session()).id);
       expect((await get('no-session', { Cookie: own })).status).to.eq(403);
       expect((await get('no-session')).status).to.eq(200);
       expect((await get('not-logged', { Cookie: own })).status).to.eq(403);
-      expect((await get('not-logged', { Cookie: cookieOf((await session({}, true)).id) })).status, 'a pending session may start over').to.eq(200);
+      expect((await get('not-logged', { Cookie: app.cookie((await session({}, true)).id) })).status, 'a pending session may start over').to.eq(200);
     });
 
     it('route args: a session, a pending session and no session', async () => {
       const h = await session();
-      await s.issuer.set(h, 'cart', ['book']);
-      const active = await get('args', { Cookie: cookieOf(h.id) });
+      await issuer.set(h, 'cart', ['book']);
+      const active = await get('args', { Cookie: app.cookie(h.id) });
       expect(active.status).to.eq(200);
-      expect(active.body.identity.identity).to.deep.eq({ type: 'user', id: alice.id });
-      expect(active.body.identity.facts).to.include({ method: 'password', strategy: 'local' });
-      expect(active.body.session).to.deep.eq({ id: h.id, state: 'active' });
-      expect(active.body.sessionId).to.eq(h.id);
-      expect(active.body.cart).to.deep.eq(['book']);
+      expect(active.body).to.deep.include({ session: { id: h.id, state: 'active' }, sessionId: h.id, cart: ['book'] });
+      expect(active.body).to.deep.nested.include({ 'identity.identity': { type: 'user', id: alice.id }, 'identity.facts.method': 'password', 'identity.facts.strategy': 'local' });
 
       const p = await session({}, true);
-      await s.issuer.set(p, 'cart', ['pen']);
-      const pending = await get('args', { Cookie: cookieOf(p.id) });
-      expect(pending.body.identity).to.eq(null);
-      expect(pending.body.session).to.deep.eq({ id: p.id, state: 'pending' });
-      expect(pending.body.sessionId).to.eq(p.id);
-      expect(pending.body.cart).to.deep.eq(['pen']);
+      await issuer.set(p, 'cart', ['pen']);
+      const pending = await get('args', { Cookie: app.cookie(p.id) });
+      expect(pending.body).to.deep.eq({ identity: null, session: { id: p.id, state: 'pending' }, sessionId: p.id, cart: ['pen'] });
 
       const none = await get('args');
       expect(none.body).to.deep.eq({ identity: null, session: null, sessionId: null, cart: '<undefined>' });
