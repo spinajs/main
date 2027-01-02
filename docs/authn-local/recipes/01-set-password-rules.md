@@ -57,7 +57,7 @@ export class AcmePasswordBlocklist extends HibpPasswordBlocklist {
 }
 ```
 
-3. Import the module with the blocklist before the app boots. `LocalPasswordPolicy.resolve()` looks the name up at boot, so a typo fails the start, not the first password change.
+3. Import the module with the blocklist before the app boots. `LocalPasswordPolicy` is built with that blocklist at boot, so a typo fails the start, not the first password change.
 4. Check passwords before you create accounts. `PasswordService.check()` runs the same rules as every flow that sets a password. Pass the login and email, so the similarity rule can refuse `anna.kowalska2024` for the login `anna.kowalska`.
 
 ```ts sample

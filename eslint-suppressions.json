@@ -273,11 +273,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/src/policy.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-local/src/service.ts": {
     "complexity": {
       "count": 1

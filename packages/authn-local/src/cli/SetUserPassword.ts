@@ -57,7 +57,7 @@ export class SetUserPassword extends CliCommand {
     }
 
     const generated = options.generate === true;
-    const password = generated ? this.Container.resolve(LocalPasswordPolicy).generate() : await this.readPassword();
+    const password = generated ? (await this.Container.resolve(LocalPasswordPolicy)).generate() : await this.readPassword();
     const service = await this.Container.resolve(PasswordService);
     const result = await service.set(id, password, cliContext(), { actor: CLI_ACTOR });
     if (result.status === 'rejected') {
