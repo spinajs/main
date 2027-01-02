@@ -28,6 +28,7 @@ describe('relation terms in a row level security policy', () => {
       table: 'docs',
       idColumn: 'id',
       ancestorTable: 'authz_resource_ancestor',
+      parents: [],
       relations: (n) => (n === 'owner' ? { column: 'author_id' } : n === 'self' ? { column: 'user_id' } : n === 'editor' ? { column: 'editor_id', typeColumn: 'editor_type' } : undefined),
     });
     return driver

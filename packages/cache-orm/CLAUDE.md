@@ -44,7 +44,8 @@ wrote. `otherTransport()` gives the transport of a second process: never `new`, 
 - **A new or changed refusal of `.cache()`, `@Cacheable` options, the `@spinajs cache-query` tag**: the compiler reads
   them in `cache-queries.ts` and `cache-models.ts` (`packages/compiler/src/extractors`) and repeats the refusals as
   `CACHE005`, in the same order. Docs page 01 lists them.
-- **`DbMessageTransport`** also carries what `authn-cache`, `authz-cache` and `tenancy-cache` publish on the bus.
+- **`DbMessageTransport`** also carries what `authn-token`, `authn-keys`, `authz-cache` and `tenancy-cache` publish on
+  the bus.
 - **`OrmQueryResultCache`** has a subclass in `cache-http`. It also calls `SelectCachePlanner.describe()` and
   `CacheableModels.readTags()`, and checks `principalScopes` itself.
 - **The migration**: applications subclass it per connection, so a new column is a new migration they subclass as well.

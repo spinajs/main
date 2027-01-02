@@ -1,7 +1,7 @@
 import { AccessDenied, AuthzConfigError, FALSE, authz, authzStorage, currentPrincipal } from '@spinajs/authz';
 import type { AuthzService, Decision, DenyReason, Permission, Principal, ResourceType } from '@spinajs/authz';
 import { Injectable } from '@spinajs/di';
-import { DeleteQueryBuilder, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, queryOf, supportsRowLocks } from '@spinajs/orm';
+import { ColumnMethodStatement, DeleteQueryBuilder, GroupByStatement, QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder, WhereBuilder, captureReadScope, createQuery, extractModelDescriptor, forQueries, queryOf, supportsRowLocks } from '@spinajs/orm';
 import type { IQueryStatement, IWhereBuilder, QueryBuilder, RelationSyncOrigin } from '@spinajs/orm';
 
 import { auditUnscoped, ormDomain, ormLog } from '../host.js';
@@ -96,6 +96,14 @@ function statementOf(sub: SelectQueryBuilder): QueryBuilder {
   }
 }
 
+/**
+ * COUNT, SUM and the like over several resources: no row is one of them, and PostgreSQL refuses a per-row column next to
+ * the aggregate. Grouped by the resource id, each row is still one resource.
+ */
+function isAggregate(query: SelectQueryBuilder, idColumn: string): boolean {
+  return query.getColumns().some((column) => column instanceof ColumnMethodStatement) && !query.GroupStatements.some((group) => group instanceof GroupByStatement && group.Expression === idColumn);
+}
+
 /** On a sub-query only `.accessible()`, `.within()` and `.unscoped()` mean something: its rows reach nobody. */
 function refuseOnSubQuery(sub: SelectQueryBuilder, marks: AccessMarks): void {
   if (marks.withAccess !== undefined || marks.withFields !== undefined) {
@@ -177,7 +185,7 @@ export class AccessListMiddleware extends QueryMiddleware {
     const sync = syncOf(query);
     const { filters, byPlan } = await this.filters(run, row, sync !== undefined);
     // Every condition is compiled before the first change to the query.
-    const access = rows !== undefined && marks.withAccess !== undefined ? await this.accessConditions(rows, run, row) : undefined;
+    const access = rows !== undefined && marks.withAccess !== undefined && !isAggregate(rows, entry.idColumn) ? await this.accessConditions(rows, run, row) : undefined;
     const fields = rows !== undefined ? await this.fieldConditions(rows, run, row) : undefined;
     if (sync !== undefined && filters.length > 0) this.syncChecks.set(query, { ...sync, run, byPlan, conditions: sync.statement.Statements.map((s) => cloneInto(query, s)) });
     // One restrict: the caller's where becomes one group, ANDed with the plan and every .within().
@@ -237,10 +245,13 @@ export class AccessListMiddleware extends QueryMiddleware {
   protected async fieldConditions(query: SelectQueryBuilder, run: ListRun, row: PlanRow): Promise<{ conditions: Where[]; middleware: RowFieldsMiddleware } | undefined> {
     const permission = run.marks.withFields ?? (authzStorage().getStore()?.AuthzRowFields === true ? run.marks.accessible : undefined);
     if (permission === undefined) return undefined;
+    const target = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn };
+    // No row to decide on, so a hydrated one reads nothing.
+    if (isAggregate(query, run.entry.idColumn)) return { conditions: [], middleware: new RowFieldsMiddleware(0, { ...target, none: { code: 'no_access' } }) };
     const plan = await run.service.accessPlan(run.principal, permission, run.entry.type, run.marks.env);
     const applies = plan.kind === 'filter' ? fieldConditions(plan, row) : [];
     const conditions = applies.map((apply) => detached(query, apply));
-    const request = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn, ...(plan.kind === 'none' ? { none: plan.reason } : {}) };
+    const request = { service: run.service, principal: run.principal, permission, type: run.entry.type, idColumn: run.entry.idColumn, ...(plan.kind === 'none' ? { none: plan.reason } : {}), perRow: plan.kind === 'filter' && plan.permit === 'all' };
     return { conditions, middleware: new RowFieldsMiddleware(conditions.length, request) };
   }
 

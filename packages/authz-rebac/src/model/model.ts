@@ -1,4 +1,4 @@
-import { AuthorizationModel, AuthzConfigError, CORE_FILTER_OPS, DefaultConditionCompiler, FALSE, NativeFilter, TRUE, UnknownPermission } from '@spinajs/authz';
+import { AuthorizationModel, AuthzConfigError, CORE_FILTER_OPS, DefaultConditionCompiler, FALSE, NativeFilter, TRUE, UnknownPermission, registerModelConfiguration } from '@spinajs/authz';
 import type { DecisionRequest, EvaluationContext, FilterOp, IRCompileContext, ListPlanRequest, ListSupport, ModelCapabilities, ModelInitContext, ModelListPlan, PermissionDef, PermissionRegistry, Principal, PrincipalRef, ResourceFilter, ResourceRef, ResourceType, Vote, DenyReason } from '@spinajs/authz';
 import type { CaveatDef, IRFragment } from '@spinajs/authz-ir';
 import { Orm } from '@spinajs/orm';
@@ -8,7 +8,7 @@ import { TupleStore } from '../contracts.js';
 import { caveatKey, isSubjectSet, objectKey } from '../keys.js';
 import { NamespaceSchema, admitsTuple } from '../namespace/compile.js';
 import type { CompiledRewrite } from '../namespace/compile.js';
-import { REBAC_DEFAULT_LIMITS, registerRebacConfigurationSchema } from '../namespace/schema.js';
+import { AUTHZ_REBAC_CONFIGURATION_SCHEMA, REBAC_DEFAULT_LIMITS } from '../namespace/schema.js';
 import type { REBAC_STORE_NAMES } from '../namespace/schema.js';
 import { DbTupleStore } from '../stores/db.js';
 import { MemoryTupleStore } from '../stores/memory.js';
@@ -107,7 +107,7 @@ export class RebacModel extends AuthorizationModel {
   }
 
   async init(ctx: ModelInitContext): Promise<void> {
-    registerRebacConfigurationSchema(this.name, ctx.container);
+    registerModelConfiguration(AUTHZ_REBAC_CONFIGURATION_SCHEMA, this.name, ctx.container);
     this.limits = { ...ctx.config<Required<RebacLimits>>('limit'), ...checkedLimit(this.opts.limit) };
     this.compiled = this.compileFrom(ctx);
     this.registry = ctx.permissions;

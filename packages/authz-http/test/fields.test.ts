@@ -1,10 +1,14 @@
 import 'mocha';
 import { expect } from 'chai';
+import type { Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { DI } from '@spinajs/di';
 import { attachRowFields, authzStorage } from '@spinajs/authz';
 import type { DecisionRequest } from '@spinajs/authz';
-import { BaseController, BasePath, BasePolicy, Body, BodyField, FormField, Get, Ok, Patch, Policy, Req } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, Body, BodyField, ExportRequest, ExportResponse, FormField, Get, Ok, Patch, Policy, Req } from '@spinajs/http';
+import type { IExportRequest, Request } from '@spinajs/http';
+import { TabularRenderer } from '@spinajs/templates';
+import type { ITabularColumn } from '@spinajs/templates';
 import type { ScriptedVote } from '@spinajs/authz-testing';
 
 import { Access, AuthzFieldTransformer, UnfilteredInput, fromParam } from '../src/index.js';
@@ -28,6 +32,37 @@ const votes = (req: DecisionRequest): ScriptedVote => {
 };
 
 let rowsFlag: boolean | undefined;
+
+type Row = Readonly<Record<string, unknown>>;
+
+class CsvTestRenderer extends TabularRenderer {
+  public get MediaType() {
+    return 'text/csv';
+  }
+
+  public get Extension() {
+    return '.csv';
+  }
+
+  public renderRows(columns: readonly ITabularColumn[], rows: AsyncIterable<Row>, out: Writable): Promise<void> {
+    return pipeline(this.lines(columns, rows), out);
+  }
+
+  private async *lines(columns: readonly ITabularColumn[], rows: AsyncIterable<Row>) {
+    yield columns.map((c) => c.key).join(',') + '\n';
+    for await (const row of rows) yield columns.map((c) => this.cell(c, row) ?? '').map(String).join(',') + '\n';
+  }
+}
+
+// every column of the row, and a cell computed from two of them
+const COLUMNS: ITabularColumn[] = [{ key: 'id' }, { key: 'name' }, { key: 'salary' }, { key: 'Password' }, { key: 'label', value: (row) => [row.name, row.salary].map(String).join(':') }];
+const FLAT = { id: 'u1', name: 'N', salary: 9, Password: 'hash' };
+
+async function* stream(rows: readonly Row[]): AsyncGenerator<Row> {
+  yield* rows;
+}
+
+const listed = (rows: readonly Row[], exported?: IExportRequest) => (exported ? new ExportResponse(stream(rows), COLUMNS, exported, 'users') : new Ok(rows));
 
 class Passes extends BasePolicy {
   public isEnabled() {
@@ -61,6 +96,25 @@ class FieldRoutes extends BaseController {
   public rows() {
     rowsFlag = authzStorage().getStore()?.AuthzRowFields;
     return new Ok([attachRowFields(structuredClone(ROW), ['id', 'salary', 'Password']), structuredClone(ROW)]);
+  }
+
+  @Get('exported')
+  @Access('user:read', { domain: D, fields: 'filter' })
+  public exported(@ExportRequest() exported?: IExportRequest) {
+    return listed([FLAT, { ...FLAT, id: 'u2' }], exported);
+  }
+
+  @Get('exported-rows')
+  @Access('user:read', { domain: D, fields: 'filter-rows' })
+  public exportedRows(@ExportRequest() exported?: IExportRequest) {
+    return listed([attachRowFields({ ...FLAT }, ['id', 'salary', 'Password']), FLAT], exported);
+  }
+
+  @Get('alt-exported')
+  @Access('user:read', { domain: D, fields: 'filter' })
+  @Policy(Passes)
+  public alternativeExported(@ExportRequest() exported?: IExportRequest) {
+    return listed([FLAT], exported);
   }
 
   @Patch('users/:id')
@@ -124,6 +178,13 @@ class FieldRoutes extends BaseController {
     return new Ok(structuredClone(ROW));
   }
 
+  @Get('alt-raw/:id')
+  @Access('user:read', { domain: D, resource: USER })
+  @Policy(Passes)
+  public alternativeRaw() {
+    return new Ok(structuredClone(ROW));
+  }
+
   @Patch('alt/:id')
   @Access('user:update', { domain: D, resource: USER })
   @Policy(Passes)
@@ -156,6 +217,7 @@ describe('field filters (B17 http)', function () {
 
   before(async () => {
     unregisterSource = registerHeaderSource();
+    DI.register(CsvTestRenderer).as(TabularRenderer);
     app = await startApp({ controllers: [FieldRoutes] });
     await bootDomain();
   });
@@ -163,6 +225,7 @@ describe('field filters (B17 http)', function () {
   after(async () => {
     await domain?.dispose();
     await stopApp();
+    DI.unregister(CsvTestRenderer);
     unregisterSource();
   });
 
@@ -227,11 +290,58 @@ describe('field filters (B17 http)', function () {
       expect(res.body).to.not.have.property('Password');
     });
 
+    it('x-data-transform: authz-fields drops neverRead for a caller without a login that another policy group admitted', async () => {
+      const res = await app.request().get('/fld/alt-raw/u1').set('x-data-transform', 'authz-fields');
+
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.property('salary', 9);
+      expect(res.body).to.not.have.property('Password');
+    });
+
     it('AuthzFieldTransformer applies the same filter to data it is given', async () => {
       const res = await app.request().get('/fld/transform').set('x-user', 'alice');
 
       expect(res.body).to.not.have.property('salary');
       expect(res.body).to.have.property('name', 'N');
+    });
+  });
+
+  describe('output of an export', () => {
+    /** The filled cells of each line, which JSON has as the fields of each row. */
+    const exported = async (path: string, user = 'alice') => {
+      const res = await app.request().get(`/fld/${path}`).set('x-user', user).set('Accept', 'text/csv, application/json;q=0.5').buffer(true);
+      expect([res.status, res.type], res.text).to.deep.eq([200, 'text/csv']);
+      const [head, ...lines]: string[][] = res.text.trimEnd().split('\n').map((line) => line.split(','));
+      return lines.map((cells): Row => Object.fromEntries(head.map((key, i) => [key, cells[i]] as const).filter(([, cell]) => cell !== '')));
+    };
+    const json = async (path: string, user = 'alice'): Promise<Row[]> => {
+      const rows: Row[] = (await app.request().get(`/fld/${path}`).set('x-user', user)).body;
+      return rows;
+    };
+
+    it('writes the granted fields only, as JSON does, and computes a cell from them', async () => {
+      script.read = ['id', 'name'];
+
+      expect(await json('exported')).to.deep.eq([{ id: 'u1', name: 'N' }, { id: 'u2', name: 'N' }]);
+      expect(await exported('exported')).to.deep.eq([{ id: 'u1', name: 'N', label: 'N:undefined' }, { id: 'u2', name: 'N', label: 'N:undefined' }]);
+    });
+
+    it('drops authz.fields.neverRead even under *, also when another policy group admitted the request', async () => {
+      script.read = ['*'];
+      const row = { id: 'u1', name: 'N', salary: 9 };
+      const cells = { id: 'u1', name: 'N', salary: '9', label: 'N:9' };
+
+      expect((await json('exported'))[0]).to.deep.eq(row);
+      expect((await exported('exported'))[0]).to.deep.eq(cells);
+      expect(await json('alt-exported', 'carol')).to.deep.eq([row]);
+      expect(await exported('alt-exported', 'carol')).to.deep.eq([cells]);
+    });
+
+    it("fields: 'filter-rows' limits each line to the field set of its own row", async () => {
+      script.read = ['id', 'name'];
+
+      expect(await json('exported-rows')).to.deep.eq([{ id: 'u1', salary: 9 }, { id: 'u1', name: 'N' }]);
+      expect(await exported('exported-rows')).to.deep.eq([{ id: 'u1', salary: '9', label: 'undefined:9' }, { id: 'u1', name: 'N', label: 'N:undefined' }]);
     });
   });
 
@@ -336,6 +446,13 @@ describe('field filters (B17 http)', function () {
 
       expect(res.status).to.eq(200);
       expect(res.body.body).to.deep.eq({ name: 'M', salary: 1 });
+    });
+
+    it('strips neverRead from the body of a caller without a login that another policy group admitted', async () => {
+      const res = await app.request().patch('/fld/alt/u1').send({ name: 'M', Password: 'p' });
+
+      expect(res.status).to.eq(200);
+      expect(res.body).to.deep.eq({ body: { name: 'M' } });
     });
 
     it('checks a primitive-typed parameter by its name even when the value is an object', async () => {

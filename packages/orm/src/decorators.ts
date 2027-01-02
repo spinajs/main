@@ -770,7 +770,8 @@ export function HasManyToMany(junctionModel: Constructor<ModelBase>, targetModel
  * saves datetime as TEXT and ISO8601 strings
  *
  * @param options - `unit`: what a numeric column counts since the epoch, `'seconds'` by default; `nullable`: allows a
- *                  property typed `DateTime | null`, whose design type is `Object`
+ *                  property typed `DateTime | null`, whose design type is `Object`; `unreadable: 'invalid'`: reads a
+ *                  stored value that is no valid datetime as an invalid DateTime, not as `null`
  */
 export function DateTime(options?: IDateTimeConverterOptions & { nullable?: boolean }) {
   return extractDecoratorPropertyDescriptor((model: IModelDescriptor, target: any, propertyKey: string) => {
@@ -786,7 +787,7 @@ export function DateTime(options?: IDateTimeConverterOptions & { nullable?: bool
 
     attachConverter(model, propertyKey, {
       Class: DatetimeValueConverter,
-      Options: { unit: options?.unit ?? 'seconds' },
+      Options: { unit: options?.unit ?? 'seconds', unreadable: options?.unreadable ?? 'null' },
     });
   });
 }

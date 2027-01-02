@@ -298,7 +298,7 @@ The operator map is private to `builders.ts`. You cannot add an operator name; g
 
 ## Limits
 
-- Case sensitivity and accent folding are not operators: text comparison follows the column's collation. A case-insensitive or accent-insensitive search needs a column or collation that compares that way.
+- Case sensitivity and accent folding are not operators: text comparison follows the column's collation. For one text over several columns with case ignored, use [Search](13-search.md); an accent-insensitive search needs a column or collation that compares that way.
 
 ## Best practices
 

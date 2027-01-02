@@ -26,7 +26,7 @@ import type { Engine, Run } from '../types.js';
 export function planKey(engine: Engine, principal: Principal, def: PermissionDef, type: ResourceType, run: Run): string | undefined {
   if (run.versions === undefined) return undefined;
   const state = principalState(principal);
-  return state === undefined ? undefined : l1Key('plan', engine.domain, JSON.stringify([state, def.name, type, generationVersions(engine, run.versions)]));
+  return state === undefined ? undefined : l1Key('plan', engine.domain, JSON.stringify([state, def.name, type, run.versions]));
 }
 
 export function cachedPlan(engine: Engine, key: string, run: Run): AccessPlan | undefined {

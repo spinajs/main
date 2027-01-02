@@ -1,5 +1,5 @@
 import { ts } from '@spinajs/compiler-api';
-import type { PaginationParam, ParamEntry, RoutePagination } from '@spinajs/manifest';
+import type { MiddlewareRef, PaginationParam, ParamEntry, RoutePagination } from '@spinajs/manifest';
 import type { ExtractorContext } from '../context.js';
 import type { JsonSchema } from '../schema/derive.js';
 import { isDeclaredIn } from '../schema/framework-members.js';
@@ -24,8 +24,7 @@ interface FoundParam extends PaginationParam {
 
 const HTTP = '@spinajs/http';
 
-interface FoundPage {
-  kind: RoutePagination['kind'];
+interface FoundPage extends Pick<RoutePagination, 'kind' | 'wire'> {
   item: ts.Type;
 }
 
@@ -83,6 +82,13 @@ function definedPayload(checker: ts.TypeChecker, returnType: ts.Type): ts.Type {
   return defined.length === 1 && unwrapTransparent(checker, defined[0]) === defined[0] ? defined[0] : payload;
 }
 
+/** The rows of a `@Paged()` route, whose body is the array itself. */
+function headerPage(checker: ts.TypeChecker, payload: ts.Type, middlewares: readonly MiddlewareRef[]): FoundPage | undefined {
+  const paged = middlewares.find((m) => m.type === 'PagedMiddleware');
+  const item = paged && checker.isArrayType(payload) ? checker.getTypeArguments(payload as ts.TypeReference)[0] : undefined;
+  return item && { kind: asPlainObject(paged?.decoratorArgs?.[0])?.by === 'cursor' ? 'cursor' : 'offset', wire: 'headers', item };
+}
+
 // One reply schema cannot describe several answers, so a union is not unwrapped (`wrapperName`) and not marked either.
 const isUnionWithPage = (checker: ts.TypeChecker, payload: ts.Type, node: ts.Node): boolean =>
   payload.isUnion() && payload.types.some((member) => !!pageIn(checker, unwrapTransparent(checker, member), node));
@@ -137,12 +143,13 @@ export interface PagedRoute {
   handler: string;
   /** An abstract base is never mounted: each subclass that serves the route reports it instead. */
   abstract?: boolean;
+  middlewares: readonly MiddlewareRef[];
 }
 
-/** `RouteEntry.pagination` for a route returning the `@spinajs/http` `Page<T>` or `CursorPage<T>`. */
+/** `RouteEntry.pagination` for a `@Paged()` list, or a route returning the `@spinajs/http` `Page<T>` or `CursorPage<T>`. */
 export function paginationOf(returnType: ts.Type, params: readonly TypedParam[], node: ts.Node, route: PagedRoute, ctx: ExtractorContext): RoutePagination | undefined {
   const payload = definedPayload(ctx.checker, returnType);
-  const page = pageIn(ctx.checker, payload, node);
+  const page = headerPage(ctx.checker, payload, route.middlewares) ?? pageIn(ctx.checker, payload, node);
   if (!page) {
     if (!route.abstract && isUnionWithPage(ctx.checker, payload, node)) {
       const message = `${route.owner}.${route.handler} returns a page inside a union, which is not marked as paginated: the generated client gets no infinite query for it. Return the page type itself, and the other answers by throwing.`;
@@ -154,6 +161,7 @@ export function paginationOf(returnType: ts.Type, params: readonly TypedParam[],
   const size = firstFound(SIZE_NAMES, params, ctx.checker);
   return {
     kind: page.kind,
+    ...(page.wire ? { wire: page.wire } : {}),
     item: ctx.typeRef(page.item, node, `${route.owner}_${route.handler}_Item`),
     ...(param ? { param: located(param) } : {}),
     ...(size ? { size: located(size) } : {}),

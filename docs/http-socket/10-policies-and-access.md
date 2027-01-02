@@ -190,7 +190,7 @@ export class WorkspaceSocket extends BaseSocketController {
 - Redeclaring an inherited command with `@Command()` alone keeps the base handler's `@SocketAccess` and `@SocketPolicy`; the manifest records them on the redeclared command.
 - The same holds for an event redeclared with `@OnEvent()`. Handlers are matched by method: an `@OnEvent()` without a name on the method of a base `@OnEvent('x')` renames the event to the method name, keeps the base guards, and the base name `x` is no longer served.
 - A conditional allow uses the first `ResourceAdapter` of the domain that serves the ref's type and can `load`; with none, the row counts as missing. Use `conditional: 'action'` only when the handler applies the residual itself.
-- authn-http's `NoSession`, `FreshAuth` and `PendingMfaEnrolment` read `AuthnSession`, which socket calls do not carry: `NoSession` would always pass on a socket. Do not attach them with `@SocketPolicy`.
+- authn-http's `NoSession`, `FreshAuth`, `FreshMfa` and `PendingMfaEnrolment` read `AuthnSession`, which socket calls do not carry: `NoSession` would always pass on a socket. Do not attach them with `@SocketPolicy`.
 - Refusals of authn-http policies carry their stable code in `details.error` (`session_required`, `already_authenticated`, `impersonating` ...).
 
 ## Best practices

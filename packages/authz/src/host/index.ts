@@ -11,6 +11,7 @@ export * from './contributor.js';
 export * from './service.js';
 export * from './domains.js';
 export * from './listed-models.js';
+export * from './model-config.js';
 export * from './authz.js';
 export * from './push.js';
 export * from './decision-log-tap.js';

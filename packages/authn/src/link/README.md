@@ -19,8 +19,8 @@ link appears:
   `list(identity)`, `link(identity, external)` and `unlink(id)`. The pair
   `(provider, subject)` is unique. authn-orm's `DbIdentityLinkStore` keeps
   them in `authn_identity`.
-- `linkingSwitchesOf(strategy, external)` and the `ExternalLinkingStrategy`
-  interface: the per-provider login switches described below.
+- `linkingFor(external)`, an optional method of `AuthenticationStrategy`: the
+  per-provider login switches described below.
 
 Refusals answer `{ ok: false }` only, so the answer never tells whether a
 subject is linked to someone else. The reason goes to the audit event
@@ -46,8 +46,8 @@ container. Neighbours resolved at start:
 
 | Neighbour | How | If missing |
 | --- | --- | --- |
-| `IdentityLinkStore`, `SessionIssuer`, `IdentityStore` | `resolve(T, true)` | boot fails |
-| `FreshAuthCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself |
+| `IdentityLinkStore`, `SessionIssuer` | `resolve(T, true)` | boot fails |
+| `FreshAuthCheck`, `IdentityStatusCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself; `IdentityStatusCheck` needs an `IdentityStore` |
 | `PasswordCredentialStore` | `resolveOptional(T)` | a password is not counted as a credential |
 | `KeyRegistry` | `resolveOptional(T)` | keys are not counted as credentials |
 
@@ -71,8 +71,9 @@ refuses to remove the last usable credential. Another link counts, as does a
 password hash (when a `PasswordCredentialStore` is registered) and a key that
 is neither revoked nor expired (when a `KeyRegistry` is). "Usable" means
 present: a link whose provider is no longer configured still counts. Unlinks
-of one identity in a process run one at a time; across processes the link
-store must guard the check and the delete.
+of one identity run one at a time in one service; across processes, or
+containers that share a link store, that store must guard the check and the
+delete.
 
 ```ts
 import type { AccountLinkService, AuthnContext, Credentials, ExternalSubject, IdentityLink, SessionHandle } from '@spinajs/authn';
@@ -110,7 +111,6 @@ external login may do on its own:
 
 A login links only when this global switch and the strategy's own switch for
 that provider are both on (an OIDC provider's `linking`, a JWT issuer's
-`linking.jit`). A strategy exposes its switches with `linkingFor(external)`
-(`ExternalLinkingStrategy`); `linkingSwitchesOf` reads it and answers off for
-a strategy that has none, answers anything but booleans or throws. Turning
-JIT on for one provider never opens another.
+`linking.jit`). A strategy exposes its switches with `linkingFor(external)`.
+Both are off for a strategy that has none, answers anything but booleans or
+throws. Turning JIT on for one provider never opens another.

@@ -20,9 +20,10 @@ TOTP codes change every 30 seconds, so a test that reads `Date.now()` passes or 
 3. Move the clock and check codes of chosen time steps with `totp(secret, at, options)`.
 
 ```ts sample
-import { MemoryMfaSecretStore, TotpMfaStep, mfaKeyRingFrom } from '@spinajs/authn-totp';
+import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import type { TotpOptions } from '@spinajs/authn-totp';
 import { FakeClock, parseOtpauth, totp } from '@spinajs/authn-testing';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import assert from 'node:assert/strict';
 
 const OPTIONS: TotpOptions = { issuer: 'Acme Test', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 };
@@ -32,7 +33,7 @@ export async function totpAcceptsDriftAndRefusesReplay(): Promise<void> {
   const clock = new FakeClock(new Date('2026-03-02T09:00:00Z'));
   clock.install();
   try {
-    const step = new TotpMfaStep({ store: new MemoryMfaSecretStore(), keys: mfaKeyRingFrom({ secret: TEST_KEY }), options: OPTIONS, identities: null });
+    const step = new TotpMfaStep({ store: new MemoryMfaSecretStore(), keys: cipherKeyRingFrom({ secret: TEST_KEY }, 'authn.mfa.encryptionKey'), options: OPTIONS, identities: null });
     const jane = { type: 'user', id: '3b1f2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' };
 
     const { secret } = parseOtpauth((await step.beginEnrolment(jane)).provisioning);
@@ -70,14 +71,15 @@ Detail: [The TOTP step at login](../03-login-verification.md), [Wiring and testi
 - **A QA account with a fixed secret.** `beginEnrolment` always draws a random secret. For an account a test bot signs in to, write a confirmed enrolment with a secret you choose through the store, encrypted with the app's key ring. The bot computes codes with `totp(secret, new Date())`; a tester adds the same secret to a phone with `npx spinajs authn:mfa-qr <secret> --label qa-bot@acme.example`. Seed test data only: this skips the audit and the enrolment checks of `TotpService`.
 
 ```ts sample
+import { identityKey } from '@spinajs/authn-orm/identity';
 import { MfaSecretStore } from '@spinajs/authn-totp';
-import type { MfaKeyRing } from '@spinajs/authn-totp';
 import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { CipherKeyRing } from '@spinajs/util/crypto';
 
 /** Seeds a confirmed TOTP enrolment for a test account; `secret` is base32. */
-export async function seedKnownTotp(store: MfaSecretStore, keys: MfaKeyRing, account: IdentityRef, secret: string): Promise<void> {
-  const { secretEnc, keyId } = keys.encrypt(account, 'totp', secret);
-  if (!(await store.put(account, 'totp', secretEnc, keyId)) || !(await store.confirm(account, 'totp'))) {
+export async function seedKnownTotp(store: MfaSecretStore, keys: CipherKeyRing, account: IdentityRef, secret: string): Promise<void> {
+  const { enc, keyId } = keys.encrypt(`${identityKey(account)}|totp`, secret);
+  if (!(await store.put(account, 'totp', enc, keyId)) || !(await store.confirm(account, 'totp'))) {
     throw new Error('the account is already enrolled; reset it first');
   }
 }

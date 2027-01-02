@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { InProcessChangeBus } from '@spinajs/authz';
 import type { AuthzChange } from '@spinajs/authz';
 
-import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '../src/webhook/sign.js';
+import { WEBHOOK_SIGNATURE_HEADER, signWebhook } from '@spinajs/util/crypto';
 import { WebhookChangeSink } from '../src/webhook/change-sink.js';
 import type { AuthzHttpConfig } from '../src/http-config.js';
 
@@ -220,6 +220,15 @@ describe('WebhookChangeSink', function () {
 
       expect(good.hits).to.have.length(1);
       expect(warn.callCount).to.equal(2);
+    });
+
+    it('logs the origin and the error class when the connection fails, not the URL or the secret', async () => {
+      const rx = await listen((req) => void req.socket.destroy());
+      const { sink, warn } = sinkFor([target(`${rx.url}?token=url-token-value`)]);
+
+      await sink.deliver(change());
+
+      expect(warn.args.map(([data]) => data as unknown)).to.deep.equal([{ target: new URL(rx.url).origin, errorClass: 'TypeError' }]);
     });
 
     it('does not turn a failing delivery into a failing publish', async () => {

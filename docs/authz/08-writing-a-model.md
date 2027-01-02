@@ -212,6 +212,10 @@ Route it with `authz: { combine: { types: { payout: { algorithm: 'unanimous', mo
 ## Best practices
 
 - Read your own config section through `ctx.config(path, default)` in `init`: it reads `authz.<name>.<path>`.
+- Give the section a schema and call `registerModelConfiguration(SCHEMA, this.name, ctx.container)` first in `init`. The
+  section `authz.<name>` is then checked and defaulted under any model name, now and at a later `set()`, and the call
+  returns its path. `SCHEMA` needs an `$id`, and `$configurationModule` names the default section
+  (`AUTHZ_ABAC_CONFIGURATION_SCHEMA` is an example). Register `SCHEMA` with `registerConfigurationSchemaAtImport` too: that puts the default section into the generated config types. It throws `AuthzConfigError` when another schema covers the section.
 - Return `validUntil` for every grant that expires, so cached decisions die with it.
 - Test with `runModelConformance()` and the behaviour fixtures of [`@spinajs/authz-testing`](../authz-testing/README.md).
 

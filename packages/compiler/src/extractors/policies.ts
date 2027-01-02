@@ -167,6 +167,7 @@ export const FACTORY_MIDDLEWARES: Readonly<Record<string, FactoryMiddleware>> = 
   NoCompression: { package: '@spinajs/http', type: 'NoCompressionMiddleware' },
   RateLimit: { package: '@spinajs/http', type: 'RateLimitMiddleware' },
   Deadline: { package: '@spinajs/http', type: 'DeadlineMiddleware' },
+  Paged: { package: '@spinajs/http', type: 'PagedMiddleware' },
   SlowThreshold: { package: '@spinajs/http', type: 'SlowThresholdMiddleware' },
   Unscoped: { package: '@spinajs/authz-http', type: 'UnscopedMiddleware' },
   // `answer` (index 1) is a function, never a literal: skipping it keeps the flow and mode and spares a CMP001 note

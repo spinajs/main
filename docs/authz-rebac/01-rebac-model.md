@@ -25,7 +25,7 @@
 
 ### Configuration
 
-`AUTHZ_REBAC_CONFIGURATION_SCHEMA` checks `authz.rebac`. A model with another `name` reads `authz.<name>.*`, with the same keys and defaults: its `init` registers `rebacConfigurationSchema(name)` for that section, so a missing section gets the defaults and a bad value fails the domain's boot with an `AuthzConfigError` that names the key and has the `InvalidConfiguration` as its `cause`. A dot in the name does not nest: `new RebacModel({ name: 'shares.eu' })` reads the key `'shares.eu'` of `authz`. A name whose section another schema covers (`fields`, `admin`, `rbac`, `token`) is refused with `AuthzConfigError`.
+`AUTHZ_REBAC_CONFIGURATION_SCHEMA` checks `authz.rebac`. A model with another `name` reads `authz.<name>.*`, with the same keys and defaults: its `init` registers the same schema for that section ([`registerModelConfiguration`](../authz/08-writing-a-model.md#best-practices)), so a missing section gets the defaults and a bad value fails the domain's boot with an `AuthzConfigError` that names the key and has the `InvalidConfiguration` as its `cause`. A dot in the name does not nest: `new RebacModel({ name: 'shares.eu' })` reads the key `'shares.eu'` of `authz`. A name whose section another schema covers (`fields`, `admin`, `rbac`, `token`) is refused with `AuthzConfigError`.
 
 ### A check
 

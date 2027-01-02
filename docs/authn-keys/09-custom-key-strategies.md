@@ -12,7 +12,7 @@ A key strategy follows the steps the shipped ones do:
 4. `usableKey(registry, kid, ctx)` returns `{ key }` for a key that is neither revoked nor expired at `ctx.now` (`isUsableKey`), or `{ key: null, reason, alg? }` with `reason` `invalid_credentials`, `revoked` or `expired`.
 5. With no usable key, run `unknownKeyWork(alg, data, signature)` (on `KeyStrategy`; `dummyVerify` outside it) and return `failure(reason)`. The failure then costs what a real verification costs (A02), and `reason` reaches audit only.
 6. `verifySignature(key, data, signature)` checks the signature with the key's own algorithm.
-7. Claim any single-use value in `NonceStore` after the signature holds.
+7. Claim any single-use value in `NonceStore` after the signature holds. When `ctx.acceptedAt` is set, claim nothing: server code is checking again a credential this strategy accepted at that instant. Judge the credential's own times at `ctx.acceptedAt ?? ctx.now`, and the key at `ctx.now`.
 8. The protected `success(key, method, ctx)` of `KeyStrategy` calls `KeyRegistry.touch(kid, ctx.now)` when the registry implements it and returns `{ ok: true, identity: owner, method, ceiling: key.scope }`. A `touch` that throws is logged and the login still succeeds.
 
 `throttleKeys(credentials, ctx)` returns `keyThrottleKeys(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.

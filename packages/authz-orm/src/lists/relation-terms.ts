@@ -1,6 +1,5 @@
 import { AuthzConfigError } from '@spinajs/authz';
 import { Injectable, Singleton } from '@spinajs/di';
-import { Wrapper } from '@spinajs/orm';
 import type { IWhereBuilder } from '@spinajs/orm';
 
 import { PlanTermCompiler, RELATION_COLUMN_OP, RELATION_OWNER_OP, RELATION_SELF_OP } from '../plan/index.js';
@@ -34,17 +33,12 @@ function columnsOf(row: PlanRow, name: 'owner' | 'self'): Columns {
   return rel;
 }
 
-/** The column, as text, is one of `ids`; none matches no row. */
-function idIn(where: Where, column: string, ids: readonly string[]): void {
-  where.whereIn(Wrapper.Text(column), [...new Set(ids)]);
-}
-
 const userIds = (principals: readonly PrincipalArg[]): string[] => principals.filter((p) => p.type === 'user').map((p) => p.id);
 
 /** The columns hold one of the principals: a user id, or a type and id with `typeColumn`. */
-function principalsMatch(where: Where, { column, typeColumn }: Columns, principals: readonly PrincipalArg[]): void {
+function principalsMatch(row: PlanRow, where: Where, { column, typeColumn }: Columns, principals: readonly PrincipalArg[]): void {
   if (typeColumn === undefined) {
-    idIn(where, column, userIds(principals));
+    row.idIn(where, column, userIds(principals));
     return;
   }
   const byType = new Map<string, string[]>();
@@ -56,7 +50,7 @@ function principalsMatch(where: Where, { column, typeColumn }: Columns, principa
   for (const [type, ids] of byType) {
     where.orWhere(function () {
       this.where(typeColumn, type);
-      idIn(this, column, ids);
+      row.idIn(this, column, ids);
     });
   }
 }
@@ -74,7 +68,7 @@ export class RelationOwnerTerm extends PlanTermCompiler {
   readonly op = RELATION_OWNER_OP;
 
   apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
-    principalsMatch(where, columnsOf(row, 'owner'), principalsOf(args, this.op));
+    principalsMatch(row, where, columnsOf(row, 'owner'), principalsOf(args, this.op));
   }
 
   applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
@@ -89,7 +83,7 @@ export class RelationSelfTerm extends PlanTermCompiler {
   readonly op = RELATION_SELF_OP;
 
   apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void {
-    idIn(where, columnsOf(row, 'self').column, userIds(principalsOf(args, this.op)));
+    row.idIn(where, columnsOf(row, 'self').column, userIds(principalsOf(args, this.op)));
   }
 
   applyRls(_args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {
@@ -115,7 +109,7 @@ export class RelationColumnTerm extends PlanTermCompiler {
     const relation = columnRelationOf(args, this.op);
     const columns = row.relation(relation);
     if (columns === undefined) throw new AuthzConfigError(`authz-orm: ${this.op}: resource type '${row.type}' has no column relation '${relation}' (@Relation('${relation}'))`);
-    principalsMatch(where, columns, principalsOf(args, this.op));
+    principalsMatch(row, where, columns, principalsOf(args, this.op));
   }
 
   applyRls(args: unknown, where: IWhereBuilder<unknown>, row: RlsRow): void {

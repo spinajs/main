@@ -1,10 +1,9 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
-import type { Class, Factory, IContainer } from '@spinajs/di';
+import type { Class, ContainerSnapshot, Factory, IContainer } from '@spinajs/di';
 import { CONFIGURATION_SCHEMA, Configuration } from '@spinajs/configuration';
 import type { ConfigurationSource, IConfigLike, IConfigurationSchema } from '@spinajs/configuration';
 
-import { AuthorizationModel, AuthzDomains, DefaultAuthzDomains, DefaultAuthzService, InProcessChangeBus, LogDecisionAudit, SystemClock } from '@spinajs/authz';
+import { AuthorizationModel, AuthzDomains, DefaultAuthzDomains, DefaultAuthzService } from '@spinajs/authz';
 import { isPlainObject as isRecord } from '@spinajs/util';
 
 import { TestLog, installTestLog } from './log.js';
@@ -173,15 +172,12 @@ export class TestConfiguration extends Configuration {
   }
 }
 
-// Root types the host creates while tests run; only those not cached before setup are uncached.
-const ROOT_CREATED: readonly Class<unknown>[] = [DefaultAuthzService, DefaultAuthzDomains, TestConfiguration, InProcessChangeBus, LogDecisionAudit, SystemClock, AsyncLocalStorage];
-
 interface RootRegistration {
   readonly token: Class<unknown> | string;
   readonly factory: Factory<unknown> | Class<unknown>;
 }
 
-let installed: { cachedBefore: Set<Class<unknown>>; config: TestConfiguration; uninstallLog: () => void } | undefined;
+let installed: { snapshot: ContainerSnapshot; config: TestConfiguration } | undefined;
 const rootRegistrations: RootRegistration[] = [];
 
 /** The installed TestConfiguration; throws before `installHost()`. */
@@ -190,30 +186,50 @@ export function config(): TestConfiguration {
   return installed.config;
 }
 
+/** Sets a config key; the returned function puts back what was there and removes the parents this call created and left empty. */
+export function setConfig(path: Path, value: unknown): () => void {
+  const cfg = config();
+  const key = segments(path);
+  const created: string[][] = [];
+  for (let i = 1; i < key.length; i++) {
+    const parent = key.slice(0, i);
+    if (cfg.get(parent) === undefined) created.push(parent);
+  }
+  const before = cfg.get<unknown>(key);
+  cfg.set(key, value);
+  return () => {
+    if (before !== undefined) cfg.set(key, before);
+    else cfg.unset(key);
+    for (const parent of created.reverse()) {
+      const held = cfg.get<unknown>(parent);
+      if (isRecord(held) && Object.keys(held).length === 0) cfg.unset(parent);
+    }
+  };
+}
+
 /** Registers TestConfiguration in root (last, so it wins) and resolves it, and {@link TestLog} when no Log is registered. */
 export async function installHost(): Promise<TestConfiguration> {
   if (installed) return installed.config;
-  const root = DI.RootContainer;
-  const cachedBefore = new Set(ROOT_CREATED.filter((t) => root.Cache.has(t)));
-  const uninstallLog = installTestLog();
+  const snapshot = DI.snapshot();
+  installTestLog();
   DI.register(TestConfiguration).as(Configuration);
   const cfg = (await DI.resolve(Configuration)) as unknown;
   if (!(cfg instanceof TestConfiguration)) throw new Error('container.resolve(Configuration) did not return the TestConfiguration');
-  installed = { cachedBefore, config: cfg, uninstallLog };
+  installed = { snapshot, config: cfg };
   return cfg;
 }
 
-/** Disposes every live child domain, then the root service, and removes what installHost and the tests added to root. */
+/** Puts root back as it was before {@link installHost}: what was registered or resolved since is gone, its services and child containers disposed. */
 export async function uninstallHost(): Promise<void> {
   if (!installed) return;
-  await disposeDomains();
-  await resetRoot();
-  for (const r of rootRegistrations.splice(0)) DI.unregister(r.token, r.factory);
-  const root = DI.RootContainer;
-  for (const t of ROOT_CREATED) if (!installed.cachedBefore.has(t)) root.uncache(t);
-  DI.unregister(TestConfiguration);
-  installed.uninstallLog();
-  installed = undefined;
+  try {
+    await DI.restore(installed.snapshot);
+  } finally {
+    installed = undefined;
+    // One made before installHost() is part of the snapshot.
+    for (const r of rootRegistrations.splice(0)) DI.unregister(r.token, r.factory);
+    TestLog.clear();
+  }
 }
 
 /** Between tests: no child domains, no root service, no root registrations of the tests, an empty config. */

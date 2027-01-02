@@ -1,6 +1,6 @@
 # Endpoints
 
-Every route of `@spinajs/scheduler-http` calls one method of `SchedulerService` and answers its result unchanged. The types `ScheduleInfo`, `ScheduleDetail`, `RunInfo`, `RunDetail`, `ErrorGroupInfo` and `PruneResult` are exported from `@spinajs/scheduler`.
+Every route of `@spinajs/scheduler-http` calls one method of `SchedulerService` and answers its result unchanged, except that the [list of runs](#runs) carries its paging data in headers. The types `ScheduleInfo`, `ScheduleDetail`, `RunInfo`, `RunDetail`, `ErrorGroupInfo` and `PruneResult` are exported from `@spinajs/scheduler`.
 
 ## Schedules
 
@@ -24,13 +24,24 @@ Every route of `@spinajs/scheduler-http` calls one method of `SchedulerService` 
 
 | Method and path | Permission | Answer |
 | --- | --- | --- |
-| `GET /scheduler/runs` | `scheduler:read` | 200 `{ items, total, limit, offset }` |
+| `GET /scheduler/runs` | `scheduler:read` | 200 `RunInfo[]`, newest first, paged by [headers](../http/10-responses.md#list-replies) |
 | `GET /scheduler/runs/:id` | `scheduler:read` | 200 `RunDetail` |
 | `GET /scheduler/runs/:id/events` | `scheduler:read` | [Event stream](02-live-updates.md) |
 | `POST /scheduler/runs/:id/cancel` | `scheduler:run` | 202 `RunInfo` |
 | `POST /scheduler/runs/:id/retry` | `scheduler:run` | 202 `{ runId }` of the new run |
 
-The list takes the query parameters `schedule`, `status`, `trigger`, `from`, `to`, `limit` (50 by default, 500 at most) and `offset`. The body of `retry` is `{ fromStep?, params?, resume? }`.
+The list takes the query parameters `schedule`, `status`, `trigger`, `from`, `to`, `limit` (50 by default, 500 at most) and `offset`. The body is the runs of the page; `X-Total-Count` is the number of runs that match the filters, `Content-Range` says which of them the page holds, and `Link` has the addresses of the first, previous, next and last page with the same filters:
+
+```http
+GET /scheduler/runs?status=failed&limit=50&offset=50
+
+HTTP/1.1 200 OK
+X-Total-Count: 120
+Content-Range: items 50-99/120
+Link: </scheduler/runs?status=failed&limit=50&offset=0>; rel="first", </scheduler/runs?status=failed&limit=50&offset=0>; rel="prev", </scheduler/runs?status=failed&limit=50&offset=100>; rel="next", </scheduler/runs?status=failed&limit=50&offset=100>; rel="last"
+```
+
+The body of `retry` is `{ fromStep?, params?, resume? }`.
 
 ## Errors and maintenance
 

@@ -124,29 +124,18 @@ export function fieldSetup(where: string, neverRead: readonly string[]): Pick<En
 }
 
 export function readConfig(where: string, c: NonNullable<AuthorizerOptions['config']>): EngineConfig {
-  const number = (name: string, v: unknown, dflt: number, min: 'positive' | 'non-negative'): number => {
-    if (v === undefined) return dflt;
-    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || (min === 'positive' && v === 0)) throw new AuthzConfigError(`${where}: config.${name} must be a ${min} number, got ${quote(v)}`);
-    return v;
-  };
-  const flag = (name: string, v: unknown, dflt: boolean): boolean => {
-    if (v === undefined) return dflt;
-    if (typeof v !== 'boolean') throw new AuthzConfigError(`${where}: config.${name} must be a boolean`);
-    return v;
-  };
-  const neverRead = c.neverRead ?? ENGINE_DEFAULTS.neverRead;
-  if (!Array.isArray(neverRead) || neverRead.some((x) => typeof x !== 'string')) throw new AuthzConfigError(`${where}: config.neverRead must be a list of field globs`);
   const maxDelegation = c.maxDelegation ?? ENGINE_DEFAULTS.maxDelegation;
-  if (typeof maxDelegation !== 'number' || !Number.isInteger(maxDelegation) || maxDelegation < 0) throw new AuthzConfigError(`${where}: config.maxDelegation must be an integer >= 0`);
+  if (!Number.isInteger(maxDelegation) || maxDelegation < 0) throw new AuthzConfigError(`${where}: config.maxDelegation must be an integer >= 0`);
   const companions = c.companions ?? ENGINE_DEFAULTS.companions;
   if (companions !== 'allow' && companions !== 'refuse') throw new AuthzConfigError(`${where}: config.companions must be 'allow' or 'refuse', got ${quote(companions)}`);
   return Object.freeze({
-    modelTimeoutMs: number('modelTimeoutMs', c.modelTimeoutMs, ENGINE_DEFAULTS.modelTimeoutMs, 'positive'),
+    modelTimeoutMs: c.modelTimeoutMs ?? ENGINE_DEFAULTS.modelTimeoutMs,
     maxDelegation,
-    neverRead: Object.freeze([...neverRead]),
-    explain: flag('explain', c.explain, ENGINE_DEFAULTS.explain),
-    cacheTtlSeconds: number('cacheTtlSeconds', c.cacheTtlSeconds, ENGINE_DEFAULTS.cacheTtlSeconds, 'non-negative'),
-    auditDenials: flag('auditDenials', c.auditDenials, ENGINE_DEFAULTS.auditDenials),
+    // slice(), not a spread: a string stays a string, which FieldCombiner refuses, and is not split into letters.
+    neverRead: Object.freeze((c.neverRead ?? ENGINE_DEFAULTS.neverRead).slice()),
+    explain: c.explain ?? ENGINE_DEFAULTS.explain,
+    cacheTtlSeconds: c.cacheTtlSeconds ?? ENGINE_DEFAULTS.cacheTtlSeconds,
+    auditDenials: c.auditDenials ?? ENGINE_DEFAULTS.auditDenials,
     companions,
   });
 }

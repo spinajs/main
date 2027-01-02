@@ -2,7 +2,7 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI } from '@spinajs/di';
-import { ConstraintViolation, DataException, OrmException, QueryContext, UniqueViolation } from '@spinajs/orm';
+import { ConstraintViolation, DataException, LockTimeout, OrmException, QueryContext, UniqueViolation } from '@spinajs/orm';
 import { MySqlOrmDriver } from '../src/index.js';
 import { mapMySqlError } from '../src/errors.js';
 
@@ -38,6 +38,10 @@ describe('mapMySqlError', () => {
     expect(fk.constraint).to.eq('orders_customer_fk');
     expect(check.kind).to.eq('check');
     expect(check.constraint).to.eq('positive_qty');
+  });
+
+  it('maps a lock that was not granted in time to LockTimeout', () => {
+    expect(mapMySqlError(mysqlError(1205, 'ER_LOCK_WAIT_TIMEOUT', 'Lock wait timeout exceeded; try restarting transaction'), at, 'UPDATE', [])).to.be.instanceOf(LockTimeout).and.instanceOf(OrmException);
   });
 
   it('keeps every other error as OrmException', () => {

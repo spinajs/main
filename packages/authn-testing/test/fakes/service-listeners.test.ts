@@ -300,6 +300,19 @@ describe('FakeAuthnService: delivery to listeners as AuthnAudit does it', () => 
     ]);
   });
 
+  it('verifies a step-up at aal2 too, as the core does', async () => {
+    const w = build([], true);
+    const r = await login(w);
+    assert.ok(r.status === 'success' && r.session);
+    w.step.enrol(r.identity);
+    const up = await w.service.stepUp(r.session, w.step.name, w.step.nextCode(r.identity), ctx());
+    assert.ok(up.status === 'success' && up.session);
+
+    assert.strictEqual((await w.service.stepUp(up.session, w.step.name, 'wrong-code', ctx())).status, 'failure');
+    const again = await w.service.stepUp(up.session, w.step.name, w.step.nextCode(r.identity), ctx());
+    assert.ok(again.status === 'success' && again.session && again.session.id !== up.session.id);
+  });
+
   it('flushes the listeners only when settled() is called, as AuthnAudit does', async () => {
     const buffering = new BufferingListener();
     const w = build([buffering]);

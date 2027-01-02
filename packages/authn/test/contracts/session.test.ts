@@ -243,7 +243,7 @@ describe('session issuer contract', () => {
       same<Parameters<SessionIssuer['elevate']>, [SessionHandle, Partial<AuthnFacts>]>(true);
       same<ReturnType<SessionIssuer['elevate']>, Promise<SessionHandle>>(true);
       same<Parameters<SessionIssuer['reissue']>, [SessionHandle, SessionFactsChange]>(true);
-      same<SessionFactsChange, { readonly assurance?: 'aal2'; readonly mfa?: readonly string[]; readonly authenticatedAt?: Date }>(true);
+      same<SessionFactsChange, { readonly assurance?: 'aal2'; readonly mfa?: readonly string[]; readonly authenticatedAt?: Date; readonly mfaAt?: Date }>(true);
       same<ReturnType<SessionIssuer['reissue']>, Promise<SessionHandle>>(true);
       same<Parameters<SessionIssuer['set']>, [SessionHandle, string, unknown]>(true);
       same<ReturnType<SessionIssuer['set']>, Promise<void>>(true);

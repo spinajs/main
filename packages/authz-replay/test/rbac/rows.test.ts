@@ -1,12 +1,13 @@
 import 'mocha';
 import { expect } from 'chai';
 import { GLOBAL } from '@spinajs/authz';
-import { HistoricalTupleSource, MemoryChangeLog, StoreUnreadable, TupleSourceGap, changeLogReplay, storedPolicyName } from '@spinajs/authz-ir';
+import { HistoricalTupleSource, StoreUnreadable, TupleSourceGap, storedPolicyName } from '@spinajs/authz-ir';
 import type { CurrentItem, KeyState, ObjectRef, ReplayChange, TupleSubjectRef } from '@spinajs/authz-ir';
 import { rbacDenyRelation } from '@spinajs/authz-rbac';
 import { DI } from '@spinajs/di';
+import { MemoryChangeReader } from '@spinajs/replay/testing';
 
-import { RowContributors, RowSplicers } from '../../src/index.js';
+import { RowContributors, RowSplicers, trailReplay } from '../../src/index.js';
 import * as rbac from '../../src/rbac/index.js';
 import { AssignmentRowContributor, RuleRowSplicer } from '../../src/rbac/index.js';
 import { ASSIGNMENTS, rolesIR, rulesIR } from '../support/rbac.js';
@@ -98,18 +99,17 @@ describe('AssignmentRowContributor over row images', () => {
     expect(() => c.edges(put(13, onScope('p2'), grantRow({ expires_at: 'not an instant' })))).to.throw(StoreUnreadable, /assignment change seq 13 holds no grant/);
     expect(() => c.edges(put(14, grantRow({ expires_at: 'not an instant' }), onScope('p2')))).to.throw(StoreUnreadable, /assignment change seq 14 holds no grant/);
     // On p2 at T, then two in-place updates after T, as an application's AssignmentRecord.update({ scope_id }) records them.
-    const log = new MemoryChangeLog().cover('assignment', ms(-60 * MIN));
-    await log.append([
-      { kind: 'assignment', op: 'add', key: 'a1', payload: onScope('p2'), at: ms(-30 * MIN) },
-      { kind: 'assignment', op: 'put', key: 'a1', payload: onScope('p1'), before: onScope('p2'), at: ms(20 * MIN) },
-      { kind: 'assignment', op: 'put', key: 'a1', payload: onScope('p3'), before: onScope('p1'), at: ms(40 * MIN) },
+    const reader = new MemoryChangeReader().cover('authz_assignment', ms(-60 * MIN)).append([
+      { entity: 'authz_assignment', op: 'add', key: 'a1', image: onScope('p2'), at: ms(-30 * MIN) },
+      { entity: 'authz_assignment', op: 'put', key: 'a1', image: onScope('p1'), before: onScope('p2'), at: ms(20 * MIN) },
+      { entity: 'authz_assignment', op: 'put', key: 'a1', image: onScope('p3'), before: onScope('p1'), at: ms(40 * MIN) },
     ]);
     const rows = new (class extends AssignmentRowContributor {
       override current(object: ObjectRef): Promise<CurrentItem<TupleSubjectRef>[]> {
         return Promise.resolve(object.id === 'p3' ? [{ key: 'a1', image: onScope('p3'), subject: { type: 'user', id: 'u1' } }] : []);
       }
     })();
-    const ports = changeLogReplay(log);
+    const ports = trailReplay(reader, new Map([['assignment', rows.layout]]));
     const limits = { maxChanges: 1000, maxKeys: 1000, window: { beforeMs: 6_000, afterMs: 1_000 }, now: () => ms(60 * MIN).getTime() };
     const s = new HistoricalTupleSource(rolesIR(), T, [rows], await ports.history(T, ['assignment'], limits), ports.keyState);
     for (const id of ['p1', 'p3']) expect(await failure(subjectsOf(s.read({ type: 'project', id }, 'role__editor'))), id).to.be.instanceOf(TupleSourceGap);

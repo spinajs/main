@@ -101,7 +101,7 @@ sequenceDiagram
 
 - `rotate` writes the new hash and keeps the old one as the previous secret until `now + graceSeconds`, conditional on the hash it read: of two racing rotations one wins, the other answers `not_found`. `graceSeconds` is a whole number from `0` (the default: the old secret stops at once) to `604800` (seven days).
 - `revokeByPlaintext` hashes the secret and finds its token. A previous secret still in grace counts as proof too, and revokes the whole token, new secret included. An unknown, revoked or out-of-grace secret answers `false`, never throws, and publishes nothing.
-- Every revoke, rotate and update evicts the token from this process's validation cache at once. Other processes cache a successful validation for up to `authn.token.cache.ttlSeconds`, so they may accept a revoked token for that long; `0` turns the cache off.
+- Every revoke, rotate and update evicts the token from this process's validation cache at once. Other processes cache a successful validation for up to `authn.token.cache.ttlSeconds`, so they may accept a revoked token for that long; [a transport of the message bus](../../authn/16-credential-changes.md) tells them sooner, and `0` turns the cache off.
 - `token.rotate` and `token.revoke` (with `reason: 'self'` for a revoke by plaintext) go to every `AuthnEventListener`.
 
 Details: [Issuing and revoking tokens](../01-token-service.md#rotate-rotateowner-id-ctx--graceseconds-).
@@ -119,7 +119,7 @@ Details: [Issuing and revoking tokens](../01-token-service.md#rotate-rotateowner
 - **Losing the new plaintext.** When the write to the secret store fails, a second `rotate` drops the first rotation's previous secret: the client's old secret stops at once. Store the plaintext before anything else can fail, and keep a manual way to hand it over.
 - **A long grace after a leak.** The old secret works for the whole grace. After a leak, rotate with `graceSeconds: 0`, or revoke.
 - **Revoking for someone else with `revoke`.** `revoke(owner, id, ctx)` is owner-bound: an administrator passes the token's owner, and themselves as `actor`.
-- **Several instances.** A revocation reaches other processes only through their cache expiry. Keep `authn.token.cache.ttlSeconds` short when that window matters.
+- **Several instances.** Without [a transport of the message bus](../../authn/16-credential-changes.md) a revocation reaches other processes only through their cache expiry, and a lost message does so with one too. Keep `authn.token.cache.ttlSeconds` short when that window matters.
 
 ## See also
 

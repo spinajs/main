@@ -10,6 +10,7 @@ import { requireConnection } from '../records.js';
 import { entryOf, hasChildTypes, isResourceModel, nameOf, withTableParents } from '../registry.js';
 import type { ModelClass, ResourceEntry } from '../registry.js';
 import { cleanupDeleted } from './cleanup.js';
+import { parentRefs } from './group-ids.js';
 import { ensureLockRows, lockRows, locksRows } from './lock.js';
 import { movedRows, publishMoved, visibilityChangedRows, visibilityColumns } from './moved.js';
 import { AncestorRecord } from './record.js';
@@ -60,10 +61,7 @@ export function parentsOf(entry: Pick<ResourceEntry, 'type' | 'parents'>, rows: 
   const out = new Map<string, ResourceRef[]>();
   for (const { id, after } of rows) {
     if (after === undefined || !entry.parents.every((p) => p.column in after)) continue;
-    out.set(resourceKey({ type: entry.type, id }), entry.parents.flatMap((p) => {
-      const parentId = idText(after[p.column]);
-      return parentId === undefined ? [] : [{ type: p.type, id: parentId }];
-    }));
+    out.set(resourceKey({ type: entry.type, id }), parentRefs(entry.parents, after));
   }
   return out;
 }

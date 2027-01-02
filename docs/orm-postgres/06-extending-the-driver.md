@@ -72,7 +72,7 @@ Overridable members:
 | `isTransportError(err)` | protected | transport codes; PostgreSQL connection SQLSTATEs. `isRetryableError(err)` asks it outside a transaction only | retry more codes |
 | `ping()` | public | `SELECT 1` without retry | probe something else (a replica lag check) |
 | `supportedFeatures()` | public | `{ events: false, insertReturning: true, concurrentTransactions: true, nativeJson: true, streaming, upsertGuard: true, upsertConflict: 'target', sessionSettings: true, tableIndexes: true, tableForeignKeys: true, millisecondDateTimes: true }` | declare `events: true` after registering event compilers |
-| `PostgresTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `LOCK TABLE <table> IN SHARE MODE` inside the transaction | take another lock mode: extend `PostgresTransactions` and register it `.as(Transactions)` after `super.resolve()` |
+| `PostgresTransactions.lockTableShared(table)`, on `driver.Transactions` | public | `LOCK TABLE <table> IN SHARE ROW EXCLUSIVE MODE` inside the transaction | take another lock mode: extend `PostgresTransactions` and register it `.as(Transactions)` after `super.resolve()` |
 | `MaxBindings` | public readonly field | `65535` parameters per statement | lower it for a proxy with a smaller limit |
 | `poolMetrics()` | public | `pg.Pool` counters | report a different pool |
 | `_begin`, `_commit`, `_rollback`, `_savepoint`, `_releaseSavepoint`, `_rollbackToSavepoint`, `_dispose` | protected | see [Transactions](02-transactions.md) | add per-transaction settings |
@@ -94,7 +94,7 @@ Overridable members:
 | `CreatePolicyCompiler`, `DropPolicyCompiler`, `RowSecurityCompiler` | `PostgresCreatePolicyCompiler`, `PostgresDropPolicyCompiler`, `PostgresRowSecurityCompiler` | this package | [Row security](08-row-security-session-settings-and-locks.md#policies) |
 | `SessionSettingsQueryCompiler` | `PostgresSessionSettingsCompiler` | this package | [Session settings](08-row-security-session-settings-and-locks.md#session-settings) |
 | `SessionSettingStatement`, `RoleMembershipStatement`, `PolicyExistsStatement` | `PostgresSessionSettingStatement`, `PostgresRoleMembershipStatement`, `PostgresPolicyExistsStatement` | this package | [Conditions](08-row-security-session-settings-and-locks.md#conditions) |
-| `Transactions` | `PostgresTransactions` (`lockTableShared()`) | this package | [Locks](08-row-security-session-settings-and-locks.md#locks) |
+| `Transactions` | `PostgresTransactions` (`lockTableShared()`, `limitLockWait()`) | this package | [Locks](08-row-security-session-settings-and-locks.md#locks) |
 | `MigrationLock` | `PostgresMigrationLock`; PGlite removes it and keeps the lock table | this package | [Migration lock](01-connection-and-pooling.md#migration-lock) |
 | `CatalogReader` | `PostgresCatalogReader`: `schema().tableInfo()`, `tableIndexes()`, `tableForeignKeys()` | this package | [Schema DDL](04-schema-ddl-and-reflection.md#reflection-schematableinfoname-schema) |
 | `LimitQueryCompiler` | `PostgresLimitQueryCompiler` | this package | [Queries and inserts](03-queries-and-inserts.md) |

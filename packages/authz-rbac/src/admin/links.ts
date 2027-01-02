@@ -57,7 +57,7 @@ export class RbacLinkHandler extends AuthzWriteHandler {
         if (Object.values(u).every((v) => v === undefined)) return { id: link.id, affected: 0, tags: [], events: [] };
         let next = link;
         if (u.expiresAt !== undefined || u.attributes !== undefined) next = await links.update(link.id, { expiresAt: u.expiresAt, attributes: u.attributes }, actor, tx);
-        const grant = await this.regrant(c, link, u, ctx, tx);
+        const grant = await this.regrant(c, next, u, ctx, tx);
         const membership = await refreshMemberships(ctx, tx, [{ type: 'link', id: link.id }]);
         return { id: link.id, affected: 1, tags: [...linkTags(link.id), ...membership], events: [event(ctx, 'LinkUpdated', { id: link.id, scope: next.scope, role: grant.role, tags: grant.tags, expiresAt: next.expiresAt ?? null })] };
       }
@@ -91,7 +91,7 @@ export class RbacLinkHandler extends AuthzWriteHandler {
     const current = (await linkGrants(link.id, ctx, true))?.[0];
     if (u.role !== undefined && u.role !== current?.role) {
       for (const a of (await plannedRemovals(c, ctx)).revoke) await store.revoke(a.id, actor, tx);
-      const row = await store.assign({ subject, role: u.role, scope: link.scope, tags: u.tags ?? current?.tags ?? [], expiresAt: null }, actor, tx);
+      const row = await store.assign({ subject, role: u.role, scope: link.scope, tags: u.tags ?? current?.tags ?? [], expiresAt: link.expiresAt ?? null }, actor, tx);
       return { role: row.role, tags: row.tags ?? [] };
     }
     if (u.tags !== undefined) {

@@ -66,7 +66,7 @@ const keepsSetsWithin = (ir: PolicyIR, type: TypeName): boolean => Object.values
  * cannot tell those apart from a crossing set.
  */
 export function defaultAssertions(ir: PolicyIR, set: AssertionSet): Assertion[] {
-  if (!Object.prototype.hasOwnProperty.call(ir.types, TENANT_TYPE) || !keepsSetsWithin(ir, TENANT_TYPE)) return [];
+  if (!Object.hasOwn(ir.types, TENANT_TYPE) || !keepsSetsWithin(ir, TENANT_TYPE)) return [];
   if (set.assertions.some((a) => a.kind === 'isolated' && a.type === TENANT_TYPE)) return [];
   return [KIT.isolated(TENANT_TYPE, { except: ['public'] })];
 }
@@ -96,7 +96,7 @@ export function describeAssertion(a: Assertion): string {
 }
 
 /** Only a string names something: an own-key lookup would turn `['org']` into `'org'`, which no engine matches. */
-const own = (o: object, k: unknown): boolean => isText(k) && Object.prototype.hasOwnProperty.call(o, k);
+const own = (o: object, k: unknown): boolean => isText(k) && Object.hasOwn(o, k);
 
 /**
  * The names of `a` that select no permission of the IR. Every engine has no state for such a name and answers
@@ -203,7 +203,7 @@ function combine(verdicts: Verdict[], ir: PolicyIR): Verdict {
 }
 
 function permissionsMatching(ir: PolicyIR, glob: string): Permission[] {
-  if (!isPermissionGlob(glob)) return Object.prototype.hasOwnProperty.call(ir.permissions, glob) ? [glob] : [];
+  if (!isPermissionGlob(glob)) return Object.hasOwn(ir.permissions, glob) ? [glob] : [];
   const match = compilePermissionGlob(glob);
   return Object.keys(ir.permissions).filter((p) => match(p)).sort();
 }
@@ -384,7 +384,7 @@ const UNSEARCHED = 'nothing was searched';
  * A public grant names no principal, so it reaches every one wherever it sits and crosses unless `except` lists it.
  */
 async function isolated(ir: PolicyIR, type: TypeName, except: readonly string[], options: BoundedOptions): Promise<Verdict> {
-  if (!Object.prototype.hasOwnProperty.call(ir.types, type)) return { result: 'unknown', engine: 'bounded', opaque: opaqueOf(ir), message: `no type ${type}` };
+  if (!Object.hasOwn(ir.types, type)) return { result: 'unknown', engine: 'bounded', opaque: opaqueOf(ir), message: `no type ${type}` };
   const without = holderAdmits(ir, except, 'without');
   const verdicts: Verdict[] = [];
   // Resource type to the permissions on it that were never searched, named once per type in the verdict's message.

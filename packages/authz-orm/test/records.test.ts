@@ -132,6 +132,21 @@ describe('authz-orm records', function () {
       expect(e.cause).to.be.instanceOf(ConnectionMismatch);
     });
 
+    it('requireTransaction names db.Aliases.authz when no connection answers to the alias', async () => {
+      const authz = db.orm.Connections.get('authz')!;
+      const e = await db.driver('sqlite').transaction(async (driver) => {
+        db.orm.Connections.delete('authz');
+        try {
+          return thrown(() => requireTransaction(AncestorRecord, { driver }, 'w'));
+        } finally {
+          db.orm.Connections.set('authz', authz);
+        }
+      });
+      expect(e).to.be.instanceOf(AuthzConfigError);
+      expect(e.message).to.equal('AncestorRecord: no ORM connection answers to "authz"; set db.Aliases.authz');
+      expect(e.cause).to.be.instanceOf(OrmConnectionMissing);
+    });
+
     it('without the alias the wrappers fail with AuthzConfigError naming db.Aliases.authz, the ORM delete with OrmConnectionMissing', () => {
       const authz = db.orm.Connections.get('authz')!;
       db.orm.Connections.delete('authz');

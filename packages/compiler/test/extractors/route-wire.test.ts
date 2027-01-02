@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import type { ParamWire } from '@spinajs/manifest';
-import { ContentDigestArg, ParameterType, RequestStreamArg } from '@spinajs/http';
+import { ContentDigestArg, ExportRequestArg, ParameterType, RequestStreamArg } from '@spinajs/http';
 import { createContext } from '../../src/context.js';
 import { extractControllers } from '../../src/extractors/controllers.js';
 import { fixtureProgram } from '../helpers/fixture-programs.js';
@@ -45,6 +45,11 @@ describe('route argument wire format', () => {
       xml: { in: 'body', shape: 'whole' },
       form: { in: 'multipart', shape: 'whole' },
     });
+  });
+
+  it('records the options of @BodyField, as of @Body', () => {
+    const body = wire.routes.find((r) => r.handler === 'fields')!.params.find((p) => p.name === 'b');
+    expect(body?.options).to.deep.equal({ required: true });
   });
 
   it('url params follow the type rule; @PKey and @Uuid can move to another location', () => {
@@ -140,7 +145,7 @@ describe('route argument wire format', () => {
   });
 
   it('every default kind is an http ParameterType value, an http route-arg type or an orm-http route-arg type', () => {
-    const runtime = new Set<unknown>([...Object.values(ParameterType), RequestStreamArg.name, ContentDigestArg.name, 'AsDbModel', 'FromDbModel']);
+    const runtime = new Set<unknown>([...Object.values(ParameterType), RequestStreamArg.name, ContentDigestArg.name, ExportRequestArg.name, 'AsDbModel', 'FromDbModel']);
     expect(Object.entries(PARAM_KINDS).filter(([, kind]) => !runtime.has(kind))).to.deep.equal([]);
   });
 

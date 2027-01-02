@@ -10,7 +10,7 @@ Two optional pieces of `@spinajs/client` that work with the generated zod schema
 parseReply?: (route: { controller: string; name: string }, value: unknown) => unknown;
 ```
 
-It is not called for a 204, a `void` route, a text reply or an error status (an error becomes a `ProblemError` as before). A throw from the parser is not a problem reply: `onProblem` is not called, and the caller gets the parser's error (a `ZodError` with `zodReplies`). When models are on, decoding runs after `parseReply`.
+It is not called for a 204, a `void` route, a text reply or an error status (an error becomes a `ProblemError` as before). A throw from the parser is not a problem reply: `onProblem` is not called, and the caller gets the parser's error (a `ZodError` with `zodReplies`). When models are on, decoding runs after `parseReply`. Of a [list reply](calling-the-api.md#list-replies) it gets the array the server sent, and the page object is made from its result.
 
 ### Generated lenient schemas
 

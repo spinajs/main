@@ -245,6 +245,64 @@ describe('AuthnCredentialSource', function () {
         expect(await source.revalidate(repeated, BOB)).to.equal('invalid');
       });
 
+      describe('tells AuthnService when it accepted the credential', () => {
+        // as the guard calls it, with the reason of the check
+        const asked: SocketPrincipalSource = source;
+        const last = (): AuthnContext => AuthnTestService.contexts[AuthnTestService.contexts.length - 1];
+        const withToken = (h: ISocketHandshake, token: string): void => void ((h.auth as Record<string, unknown>).token = token);
+
+        it('every re-check names the moment the handshake was judged, the handshake itself names none', async () => {
+          const handshake = handshakeWith('authn-ok');
+          await source.authenticate(handshake);
+          const accepted = last();
+          expect(accepted).to.not.have.property('acceptedAt');
+
+          for (let i = 0; i < 2; i++) {
+            await asked.revalidate(handshake, BOB, { trigger: 'sweep', active: false });
+            expect(last().acceptedAt).to.equal(accepted.now);
+            expect(last().now).to.not.equal(accepted.now);
+          }
+        });
+
+        it('the handshake of a recovered connection is a first use, and later checks name the recovery', async () => {
+          const handshake = handshakeWith('authn-ok');
+          await asked.revalidate(handshake, BOB, { trigger: 'recovery', active: true });
+          const recovery = last();
+          expect(recovery).to.not.have.property('acceptedAt');
+
+          await asked.revalidate(handshake, BOB, { trigger: 'sweep', active: false });
+          expect(last().acceptedAt).to.equal(recovery.now);
+        });
+
+        it('a recovery that could not be judged leaves the credential unaccepted for the check after it', async () => {
+          const handshake = handshakeWith('authn-throttled');
+          expect(await asked.revalidate(handshake, BOB, { trigger: 'recovery', active: true })).to.equal('unavailable');
+
+          withToken(handshake, 'authn-ok');
+          await asked.revalidate(handshake, BOB, { trigger: 'sweep', active: false });
+          expect(last()).to.not.have.property('acceptedAt');
+        });
+
+        it('a refused handshake, or the same credential in another one, was not accepted', async () => {
+          const refused = handshakeWith('authn-revoked');
+          await source.authenticate(refused).catch(() => null);
+          withToken(refused, 'authn-ok');
+          await asked.revalidate(refused, BOB);
+          expect(last()).to.not.have.property('acceptedAt');
+
+          await source.authenticate(handshakeWith('authn-ok'));
+          await source.authenticate(handshakeWith('authn-ok'));
+          expect(last()).to.not.have.property('acceptedAt');
+        });
+
+        it('a client cannot set the moment: auth fields, headers and the query do not reach the context', async () => {
+          const sent = new Date(0).toISOString();
+          await principalOf({ auth: { token: 'authn-ok', acceptedAt: sent, now: sent, issuedAt: 0 }, headers: { acceptedat: sent } });
+          expect(Object.keys(last()).sort()).to.deep.equal(['ip', 'now', 'purpose', 'userAgent']);
+          expect(Math.abs(Date.now() - last().now.getTime())).to.be.lessThan(5000);
+        });
+      });
+
       it('answers unavailable when AuthnService fails or throttles', async () => {
         expect(await source.revalidate(handshakeWith('authn-down'), BOB)).to.equal('unavailable');
         expect(await source.revalidate(handshakeWith('authn-throttled'), BOB)).to.equal('unavailable');

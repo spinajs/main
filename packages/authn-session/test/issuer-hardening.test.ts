@@ -9,7 +9,6 @@ import type { AuthnFacts, IdentityRef, SessionHandle } from '@spinajs/authn/cont
 import { FakeClock } from '@spinajs/authn-testing';
 import { DefaultSessionIssuer, MemorySessionStore, SESSION_PENDING_STEPS_KEY, UserSession } from '../src/index.js';
 import type { ISession } from '../src/index.js';
-import shipped from '../src/config/session.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
 
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -186,10 +185,9 @@ describe('DefaultSessionIssuer hardening', () => {
   });
 
   describe('pending state (A09 store part)', () => {
-    it('pendingTtlSeconds comes from the schema default, 300 seconds, not from the shipped config', async () => {
+    it('pendingTtlSeconds comes from the schema default, 300 seconds', async () => {
       const session = (AUTHN_SESSION_CONFIGURATION_SCHEMA as unknown as { properties: Record<string, { default?: unknown }> }).properties;
       expect(session.pendingTtlSeconds.default).to.equal(300);
-      expect(shipped.authn.session).to.not.have.property('pendingTtlSeconds');
 
       await withSessionConfig({});
       expect(DI.get(Configuration)!.get('authn.session.pendingTtlSeconds')).to.equal(300);
@@ -395,6 +393,7 @@ describe('DefaultSessionIssuer hardening', () => {
         const { issuer } = await setup();
         const h = { id: bad, state: 'active' } as unknown as SessionHandle;
         await issuer.revoke(h);
+        expect(await issuer.restore(h.id)).to.equal(null);
         expect(await issuer.revokeAll(carol, { except: h })).to.equal(0);
         expect(await issuer.list(carol, { current: h })).to.deep.equal([]);
         for (const p of [issuer.rotate(h), issuer.set(h, 'k', 'v'), issuer.elevate(h, {})]) {
