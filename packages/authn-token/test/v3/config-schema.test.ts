@@ -101,7 +101,7 @@ describe('authn.token and authn.jwt through the schema', () => {
         ['a provider over 128 chars', { ...ISSUER, provider: 'p'.repeat(129) }, 'authn.jwt.issuers.0.provider'],
         ['a jwks uri that is no uri', { ...ISSUER, jwksUri: 'not a uri' }, 'authn.jwt.issuers.0.jwksUri'],
         ['an unknown key', { ...ISSUER, typo: 1 }, 'authn.jwt.issuers.0.typo'],
-        ['jit with email linking', { ...ISSUER, linking: { jit: true, byVerifiedEmail: true } }, 'authn.jwt.issuers.0.linking.byVerifiedEmail'],
+        ['linking by email', { ...ISSUER, linking: { byVerifiedEmail: true } }, 'authn.jwt.issuers.0.linking.byVerifiedEmail'],
         ['a linking that is no object', { ...ISSUER, linking: true }, 'authn.jwt.issuers.0.linking'],
         ['a jit that is no boolean', { ...ISSUER, linking: { jit: 'sometimes' } }, 'authn.jwt.issuers.0.linking.jit'],
         ['keys next to a jwks uri', { ...ISSUER, keys: [{ kty: 'OKP' }] }, 'authn.jwt.issuers.0'],
