@@ -34,7 +34,8 @@ const join = (u: PrincipalRef, g: string): AuthzCommand => ({ kind: 'set.addMemb
 const leave = (u: PrincipalRef, g: string): AuthzCommand => ({ kind: 'set.removeMember', set: { role: 'group.member', scope: group(g) }, member: u });
 const nest = (inner: string, outer: string): AuthzCommand => ({ kind: 'assignment.grant', subject: groupSet(inner), role: 'group.member', scope: group(outer) });
 
-describe('authz.admin.guard.keepHolders (teams design §5)', () => {
+describe('authz.admin.guard.keepHolders (teams design §5)', function () {
+  this.timeout(20000);
   const base = { preventSelfLockout: false, preventLastPrivilegedRemoval: false };
 
   it('guardSwitches reads keepHolders: absent is none', () => {
@@ -67,8 +68,7 @@ describe('authz.admin.guard.keepHolders (teams design §5)', () => {
     expect(model.grantIndex().granted('team:read')).to.equal(true);
   });
 
-  describe('in an admin batch', function () {
-    this.timeout(20000);
+  describe('in an admin batch', () => {
     let d: RbacDomain;
 
     before(async () => {
