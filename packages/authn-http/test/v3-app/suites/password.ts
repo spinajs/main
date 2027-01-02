@@ -132,21 +132,21 @@ export function passwordRoutesSuite(): void {
   });
 
   describe('GET /auth/password/policy', () => {
-    it('answers exactly what PasswordService.policy() describes, to anyone (LEDGER PasswordResetController 1)', async () => {
+    it('answers exactly what PasswordService.policy() describes, to anyone', async () => {
       fake.described = { minLength: 10, maxLength: 64, pattern: '^(?=.*\\d).+$', description: 'Ten characters and a digit' };
       const res = await new Client().get('/auth/password/policy');
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq(fake.described);
     });
 
-    it('a policy without a rule answers only its bounds (LEDGER PasswordResetController 2)', async () => {
+    it('a policy without a rule answers only its bounds', async () => {
       const res = await new Client().get('/auth/password/policy');
       expect(res.body).to.deep.eq({ minLength: 8, maxLength: 128 });
     });
   });
 
   describe('POST /auth/password/reset-request', () => {
-    it('hands the login and the trusted client ip to requestReset and answers the ack without caching (LEDGER PasswordResetController 3)', async () => {
+    it('hands the login and the trusted client ip to requestReset and answers the ack without caching', async () => {
       const res = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq(RESET_ACK);
@@ -157,7 +157,7 @@ export function passwordRoutesSuite(): void {
       expect(ctx.purpose).to.eq('login');
     });
 
-    it('answers the same status and body whatever the work does (LEDGER PasswordResetController 4, 5)', async () => {
+    it('answers the same status and body whatever the work does', async () => {
       const known = await new Client().post('/auth/password/reset-request', { login: 'me@example.test' });
       fake.answer.requestReset = () => Promise.reject(new Error('mail queue down for ghost@example.test'));
       const failed = await new Client().post('/auth/password/reset-request', { login: 'ghost@example.test' });
@@ -195,7 +195,7 @@ export function passwordRoutesSuite(): void {
   describe('POST /auth/password/reset', () => {
     const body = (over: Record<string, unknown> = {}) => ({ login: 'me@example.test', secret: 'kit-secret-123', password: 'Brand-New-Pass-1', ...over });
 
-    it('redeems the secret with the login, the new password and the trusted client ip (LEDGER PasswordResetController 6)', async () => {
+    it('redeems the secret with the login, the new password and the trusted client ip', async () => {
       const res = await new Client().post('/auth/password/reset', body({ confirmPassword: 'Brand-New-Pass-1' }));
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.eq(RESET_ACK);
@@ -205,19 +205,19 @@ export function passwordRoutesSuite(): void {
       expect(ctx.ip).to.eq(await clientIp());
     });
 
-    it('rejects a mismatched confirmation before the secret is touched (LEDGER PasswordResetController 7)', async () => {
+    it('rejects a mismatched confirmation before the secret is touched', async () => {
       const res = await new Client().post('/auth/password/reset', body({ confirmPassword: 'Other-Pass-1234' }));
       expect(res.status).to.eq(400);
       expect(res.body.error).to.eq('password_mismatch');
       expect(fake.of('redeemReset')).to.deep.eq([]);
     });
 
-    it('an invalid, used or expired secret answers the login failure body (LEDGER PasswordResetController 8)', async () => {
+    it('an invalid, used or expired secret answers the login failure body', async () => {
       fake.answer.redeemReset = async () => ({ status: 'invalid' });
       expectFailureBody(await new Client().post('/auth/password/reset', body()));
     });
 
-    it('a wrong secret and an unknown login answer alike (LEDGER PasswordResetController 9)', async () => {
+    it('a wrong secret and an unknown login answer alike', async () => {
       fake.answer.redeemReset = async () => ({ status: 'invalid' });
       const wrong = await new Client().post('/auth/password/reset', body({ secret: 'wrong' }));
       const unknown = await new Client().post('/auth/password/reset', body({ login: 'ghost@example.test' }));
@@ -237,7 +237,7 @@ export function passwordRoutesSuite(): void {
       expect(res.headers['cache-control']).to.eq('no-store');
     });
 
-    it('an unexpected failure is not masked as a bad secret (LEDGER PasswordResetController 10)', async () => {
+    it('an unexpected failure is not masked as a bad secret', async () => {
       fake.answer.redeemReset = () => Promise.reject(new Error('database is down'));
       const res = await new Client().post('/auth/password/reset', body());
       expect(res.status).to.eq(500);

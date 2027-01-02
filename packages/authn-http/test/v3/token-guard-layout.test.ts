@@ -7,8 +7,7 @@ import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensContr
 import { TokenServiceRegistered } from '../../src/token/gate.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../../src/v3/index.js';
 
-/** The 3.0 form of LEDGER token-controller 10: guards sit in one mandatory group, on every route. */
-describe('AuthnTokensController guard layout (token-controller 10, token-controller-roles 2, 3, 5, 6, 7)', () => {
+describe('AuthnTokensController: the guards sit in one mandatory group, on every route', () => {
   // Stored on the prototype: the Controller() decorator writes to target.prototype.
   const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokensController.prototype);
 
