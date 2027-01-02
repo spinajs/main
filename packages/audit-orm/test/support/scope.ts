@@ -2,10 +2,21 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { DI } from '@spinajs/di';
 import { QueryMiddleware, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
 import type { QueryBuilder } from '@spinajs/orm';
+import { TenantContext } from '@spinajs/principal';
 
-/** Runs `fn` in the store shape `@spinajs/tenancy` keeps, which AmbientAuditContext.tenant() reads by name. */
-export function inTenant<T>(id: string, fn: () => Promise<T>): Promise<T> {
-  return DI.resolve(AsyncLocalStorage).run({ Tenant: { kind: 'tenant', tenant: { id } } }, fn);
+const tenants = new AsyncLocalStorage<string>();
+
+class TestTenantContext extends TenantContext {
+  public current(): string | undefined {
+    return tenants.getStore();
+  }
+}
+
+DI.register(TestTenantContext).as(TenantContext);
+
+/** Runs `fn` in the scope of tenant `id`, '*' across all tenants. */
+export function inTenant<T>(id: string, fn: () => T): T {
+  return tenants.run(id, fn);
 }
 
 /** Stands in for tenancy-orm inside tenant acme: confines what is marked with `Context.scopedBy`. */
