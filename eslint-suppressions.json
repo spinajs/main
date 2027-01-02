@@ -746,6 +746,9 @@
     "@typescript-eslint/no-redundant-type-constituents": {
       "count": 1
     },
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 3
+    },
     "promise/param-names": {
       "count": 1
     }
