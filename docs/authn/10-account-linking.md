@@ -15,7 +15,7 @@ When a strategy answers an `external` subject, `DefaultAuthnService` resolves it
 
 A link by verified email is written only after the status check and the `authn.login.identified` [action hooks](14-action-hooks.md) pass. Each new link audits `identity.link`.
 
-The strategy's own switches come from `linkingFor(external)` (`ExternalLinkingStrategy`), read by `linkingSwitchesOf(strategy, external)`. A strategy without `linkingFor`, or one that throws or answers non-booleans, has both switches off. Turning JIT on for one provider never opens another.
+The strategy's own switches come from its optional `linkingFor(external)`. A strategy without `linkingFor`, or one that throws or answers non-booleans, has both switches off. Turning JIT on for one provider never opens another.
 
 ### Linking on purpose: `AccountLinkService`
 
@@ -67,7 +67,7 @@ These keys do not touch `AccountLinkService`. The core reads them when it decide
 | --- | --- | --- | --- | --- |
 | `IdentityLinkStore` | `IdentityLinkStore`; optional for login, required by `AccountLinkService` | None in the core | `DbIdentityLinkStore` ([`@spinajs/authn-orm`](../authn-orm/README.md)) | `@Injectable(IdentityLinkStore)`; keep `(provider, subject)` unique |
 | `AccountLinkService` | Class token, per child container | `AccountLinkService` | None | Not meant to be replaced |
-| `ExternalLinkingStrategy` | Interface on a strategy | None | `OidcStrategy`, `JwtBearerStrategy` | Implement `linkingFor(external)` on your strategy |
+| `linkingFor(external)` | Optional method of `AuthenticationStrategy` | None | `OidcStrategy`, `JwtBearerStrategy` | Implement it on your strategy |
 
 Across processes, the link store must guard the check and the delete of an unlink itself.
 
