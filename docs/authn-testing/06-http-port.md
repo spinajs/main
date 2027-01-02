@@ -52,7 +52,7 @@ Each builder returns an `HttpRequest`. The kit does not fix paths or body shapes
 | Helper | Effect |
 | --- | --- |
 | `send(h, req, jar?)` | Adds `Origin` like a browser, applies and stores cookies; a fresh jar when omitted |
-| `sendRaw(h, req, jar?)` | Like `send`, without adding `Origin`; the CSRF and CORS rules use it |
+| `sendRaw(h, req, jar?)` | Like `send`, without adding `Origin`; the CSRF rule uses it |
 | `withOrigin(http, req)` | The request with `Origin: http.origin` added when `send` would add it |
 | `routes(h)` | The route builders, typed as complete |
 | `probe(h, method)` | A request to `probePath` |

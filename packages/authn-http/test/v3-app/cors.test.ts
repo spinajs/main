@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { CorsMiddleware, ServerMiddleware } from '@spinajs/http';
 
-import { Client, bootApp, config, startServer, stopApp, useFakes } from './app.js';
+import { Client, appOrigin, bootApp, config, startServer, stopApp, useFakes } from './app.js';
 
 describe('http.cors on the authn routes of the started app', function () {
   this.timeout(60000);
@@ -36,5 +36,11 @@ describe('http.cors on the authn routes of the started app', function () {
   it('answers a listed origin with its CORS header, and another origin without one', async () => {
     expect(await allowed(LISTED)).to.eq(LISTED);
     expect(await allowed('https://evil.example.net')).to.eq(undefined);
+  });
+
+  it('answers the preflight of a login from a listed origin', async () => {
+    const res = await fetch(`${appOrigin()}/auth/login`, { method: 'OPTIONS', headers: { Origin: LISTED, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' } });
+    expect(res.status).to.eq(204);
+    expect(res.headers.get('access-control-allow-origin')).to.eq(LISTED);
   });
 });
