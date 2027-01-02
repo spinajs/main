@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import '@spinajs/log';
 import '@spinajs/orm-sqlite';
 import { CustomFieldDefinitions, CustomFields } from '@spinajs/custom-fields';
@@ -6,12 +8,26 @@ import { Connection, HasMany, Hidden, MetadataModel, MetadataRelation, Migration
 import type { OrmDriver } from '@spinajs/orm';
 import { Filterable, Searchable } from '@spinajs/orm-http';
 import type { TestApp } from '@spinajs/testing';
+import packageConfig from '../src/config/custom-fields-http.js';
 import '../src/index.js';
 
 export const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
   db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations' } }] },
 };
+
+/** An app with a list route and the routes of this package. Each server needs the same folders: a process scans them once. */
+export function serverConfig() {
+  const provider = (name: string, basePath: string) => ({ service: 'fsNative', name, basePath });
+  const temp = join(tmpdir(), 'spinajs-custom-fields-http');
+  return {
+    ...CONFIG,
+    system: { dirs: { controllers: [resolve('test/controllers'), resolve('src/controllers')] } },
+    authz: { permissions: packageConfig.authz.permissions, combine: { default: { algorithm: 'deny-overrides' } } },
+    http: { port: 0 },
+    fs: { defaultProvider: 'fs-temp', providers: [provider('fs-temp', temp), provider('__fs_controller_cache__', temp), provider('__fs_http_response_templates__', resolve('../http/src/views/responses'))] },
+  };
+}
 
 @Migration('default')
 export class CfhFixture_2027_01_05_02_00_00 extends OrmMigration {
