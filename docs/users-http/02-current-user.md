@@ -20,8 +20,17 @@ The argument never resolves to `null`: an action with `@CurrentUser()` never run
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
 | `@CurrentUser()` | action parameter | none | The signed-in user's `User` row with `Metadata` populated. `401` or `403` as above. |
+| `@UserActor()` | action parameter | none | The signed-in user's `Principal`. `401` or `403` as [below](#the-signed-in-user-as-an-actor). |
 
-It does **not** check permissions. Put `@Access(...)` on the action as well.
+They do **not** check permissions. Put `@Access(...)` on the action as well.
+
+### The signed-in user as an actor
+
+`@UserActor()` is for an action that acts in the name of a person: it runs an `AuthzAdmin` command, asks the account guard or writes an audit entry. It gives the principal without reading the row. The admin routes of this package take it.
+
+- `401 unauthenticated` for a caller that did not sign in through authn, a service principal of `@spinajs/authz-http` included. A user principal from a `PrincipalSource` of your application passes.
+- `403` for a signed-in principal that is no user, such as an agent acting for one.
+- It runs after the body and the path are checked and before `@FreshCredentials()` of `@spinajs/authn-http`, so a caller it refuses costs no password attempt.
 
 ## Services and extension points
 

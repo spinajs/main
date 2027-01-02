@@ -202,12 +202,6 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     expect(result).to.be.instanceOf(Ok);
   });
 
-  it('refuses a request without a caller', async () => {
-    await expect(world.security.deactivateUser(undefined as any, USER_UUID)).to.be.rejectedWith(Forbidden);
-
-    expect((await byUuid(USER_UUID)).IsActive).to.eq(true);
-  });
-
   // AccountGuard decides a demotion before AuthzAdmin sees the batch; LAST_HOLDER is its refusal, not AuthzAdmin's last_holder.
   describe('role replacement (PATCH)', () => {
     /** USER may manage assignments and update the first administrator's record, and does not hold `users:update` on every user. */

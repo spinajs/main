@@ -13,8 +13,7 @@ import { SortOrder } from '@spinajs/orm';
 import { FilterableLogicalOperators, IFilterRequest } from '@spinajs/orm-http';
 import type { Sort } from '@spinajs/orm-http';
 import { User, UserCreatedIncomplete } from '@spinajs/users';
-import { AuthzService, SYSTEM, UNATTENDED } from '@spinajs/authz';
-import type { Principal } from '@spinajs/authz';
+import { AuthzService, SYSTEM } from '@spinajs/authz';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { TestPasswordService, passwordCalls, resetPasswordCalls } from '../support/password-service.js';
@@ -128,28 +127,6 @@ describe('users-http v3: role changes through AuthzAdmin', function () {
       expect(await User.query().whereLogin('byuser').first()).to.not.exist;
     });
 
-    it('refuses a request without a caller instead of acting as SYSTEM', async () => {
-      await expect(world.users.addUser(undefined as any, { Login: 'nobody', Email: 'nobody@spinajs.pl', Role: 'user' } as any)).to.be.rejectedWith(Forbidden);
-
-      expect(await User.query().whereLogin('nobody').first()).to.not.exist;
-    });
-
-    it('refuses SYSTEM, UNATTENDED, a service, an agent and an unauthenticated user as the actor, and creates nothing', async () => {
-      const me = await admin();
-      const actors: Principal[] = [
-        SYSTEM,
-        UNATTENDED,
-        { type: 'service', id: 'svc', authenticated: true, source: 'service', attributes: {} },
-        { type: 'agent', id: 'agent-1', authenticated: true, source: 'token', attributes: {}, onBehalfOf: me, delegation: 'inherit' },
-        { ...me, authenticated: false },
-      ];
-
-      for (const actor of actors) {
-        await expect(world.users.addUser(actor, { Login: 'notauser', Email: 'notauser@spinajs.pl', Role: 'user' } as any), `${actor.type}`).to.be.rejectedWith(Forbidden);
-      }
-      expect(await User.query().whereLogin('notauser').first()).to.not.exist;
-    });
-
     it('hands the account over through an invite sent for the caller', async () => {
       await world.users.addUser(await admin(), { Login: 'handover', Email: 'handover@spinajs.pl', Role: 'user' } as any);
 
@@ -241,13 +218,6 @@ describe('users-http v3: role changes through AuthzAdmin', function () {
       expect(await globalRolesOf(USER_UUID)).to.deep.eq(['user']);
     });
 
-    it('refuses a request without a caller and writes nothing', async () => {
-      await expect(world.users.updateUser(undefined as any, USER_UUID, { Login: 'nocaller', Role: ['guest'] } as any, ...NO_CALLER)).to.be.rejectedWith(Forbidden);
-
-      expect((await byUuid(USER_UUID)).Login).to.eq('user');
-      expect(await globalRolesOf(USER_UUID)).to.deep.eq(['user']);
-    });
-
     it('leaves the roles alone when no Role is sent', async () => {
       await world.users.updateUser(await admin(), INACTIVE_UUID, { Login: 'stillinactive' } as any, ...NO_CALLER);
 
@@ -268,10 +238,6 @@ describe('users-http v3: role changes through AuthzAdmin', function () {
       const roles = await body<string[]>(await world.users.assignableRoles(await admin()));
 
       expect(roles).to.have.members(['guest', 'user', 'scoped-admin', 'self-editor', 'role-manager', 'admin-editor', 'clerk', 'admin', 'superadmin']);
-    });
-
-    it('refuses a request without a caller', async () => {
-      await expect(world.users.assignableRoles(undefined as any)).to.be.rejectedWith(Forbidden);
     });
 
     it('offers nothing to a caller who may not manage assignments', async () => {

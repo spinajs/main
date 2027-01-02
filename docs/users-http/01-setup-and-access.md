@@ -97,7 +97,7 @@ module.exports = {
 - A conditional grant never reaches another user's record. For a caller with only a conditional grant, a missing row answers `403` like a refused one, so it cannot probe which accounts exist.
 - An unconditional grant answers `404` for a missing row.
 - Every row lookup runs as `SYSTEM` (`AuthzService.runAs`): the application's user model may be an `@AccessResource`, and the decision is made by the handler, not by a model scope.
-- The routes that act through `AuthzAdmin` or the account guard (create, update, delete, deactivate, ban, `GET /users/roles`) need a signed-in **user** principal (`userActor()`); a service or an agent principal gets `403`. They never run as `SYSTEM`.
+- The routes that act through `AuthzAdmin` or the account guard (create, update, delete, invite, deactivate, ban, `GET /users/roles`), and the session routes, need a signed-in **user** principal ([`@UserActor()`](02-current-user.md#the-signed-in-user-as-an-actor)). A service principal gets `401 unauthenticated`, an agent `403`. They never run as `SYSTEM`.
 - `fields: true` on `users:read` and `users:update` lets a grant carry a field set. The read routes use `@Access(..., { fields: 'filter' })`, so the response holds only the fields the grant reads, and the list filters only by them and sorts only by them and by the default `CreatedAt`.
 
 ## Best practices
