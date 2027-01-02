@@ -36,8 +36,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 
 ## Where a change reaches further
 
-- **Case titles are an interface.** The mutation tests here find cases by title, and `authn-http` keeps lists of titles
-  and of the needs of its pending cases (`test/v3-app/behaviour/`). Search both before you rename a case or add a need.
+- **Case titles are an interface.** The mutation tests here find cases by title: search them before you rename a case.
+  A new need fails every package that claims the facet and does not have it.
 - **A new case on an existing facet runs at once in every package that claims the facet.** Run it against the real
   implementations first: `A07/store`, `A08/store`, `A09/store` and `A34/store` run over the memory, SQL, Redis and
   DynamoDB session stores, `A05/store` and `A06/store` over the memory and SQL throttles. `SessionProvider`, one level

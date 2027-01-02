@@ -12,7 +12,7 @@ import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionProvider } from '@spinajs/authn-session';
 import { ActionHook } from '@spinajs/hooks';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRoutes } from '@spinajs/authn-testing';
 import { configurationOf } from '@spinajs/testing';
 import { getOwnPath } from '@spinajs/util';
 
@@ -27,7 +27,7 @@ import type { AppFakes } from '../app.js';
  */
 
 /** Config keys a case may set; any other key makes the factory throw UnsupportedConfig. */
-export const SUPPORTED_CONFIG: readonly string[] = [
+const SUPPORTED_CONFIG: readonly string[] = [
   'env',
   'authn.throttle',
   'authn.session.expiration.ttl',
@@ -64,9 +64,6 @@ export const ROUTES: Partial<HttpRoutes> = {
   impersonateStop: () => ({ method: 'DELETE', path: '/auth/impersonate' }),
   activeRoleSet: (role, password) => ({ method: 'POST', path: '/auth/active-role', body: { role, ...(password !== undefined ? { password } : {}) } }),
 };
-
-/** The ports every case's harness has; behaviour.test.ts compares the cases' needs with these. */
-export const PORTS: readonly PortName[] = ['service', 'seed', 'sessions', 'throttle', 'events', 'spy', 'mfa', 'impersonation', 'guard', 'roles', 'attributed', 'principals', 'lifecycle', 'tokens', 'boot', 'http', 'hooks'];
 
 interface CaseFakes extends AppFakes {
   attributedLogin: FakeStrategy;
@@ -113,17 +110,6 @@ function checkSupported(config: ConfigOverrides, supported: readonly string[]): 
   const unsupported = leaves.filter((k) => !supported.some((s) => k === s || k.startsWith(`${s}.`)));
   if (unsupported.length > 0) throw new UnsupportedConfig(unsupported);
   return leaves;
-}
-
-/** False where the factory would answer UnsupportedConfig, which makes the case pending; `lane`: a lane's own keys. */
-export function supports(overrides: ConfigOverrides, lane: readonly string[] = []): boolean {
-  try {
-    checkSupported(overrides, [...SUPPORTED_CONFIG, ...lane]);
-    return true;
-  } catch (e) {
-    if (e instanceof UnsupportedConfig) return false;
-    throw e;
-  }
 }
 
 const ENV_PATH = 'process.env.APP_ENV';
@@ -387,8 +373,6 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane, over: Reado
       for (const [name, port] of Object.entries(over)) if (port === undefined) delete out[name];
       return out as Harness;
     }
-    const given = Object.keys(h).filter((k) => k !== 'dispose').sort();
-    if (given.join() !== [...PORTS].sort().join()) throw new Error(`PORTS lists ${[...PORTS].sort().join()}, the harness has ${given.join()}`);
     return h;
   } catch (e) {
     await release();
