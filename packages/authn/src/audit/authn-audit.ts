@@ -8,7 +8,6 @@ import type { ResiliencePipeline } from '@spinajs/util';
 import { AuthnEventListener, AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEvent } from '../contracts/audit.js';
 import type { AuthnContext } from '../contracts/credentials.js';
-import { errorClass } from '../support/guards.js';
 import type { AuditConfig } from './config.js';
 
 /** An AuthnEvent without the fields AuthnAudit.publishIn takes from the AuthnContext. A field that is undefined is left out of the event. */
@@ -75,7 +74,7 @@ class ListenerDelivery implements AuthnAuditor {
   public publishDetached(ctx: Pick<AuthnContext, 'now' | 'ip' | 'userAgent'>, body: AuthnEventBody): void {
     // The operation has returned, so nothing can stop it any more.
     const delivery: Promise<void> = this.deliverAll(frozenCopy(stamped(ctx, body)), false)
-      .catch((err: unknown) => this.log().warn({ eventType: body.type, errorClass: errorClass(err) }, 'AuthnAudit: a detached ${eventType} event was dropped (${errorClass})'))
+      .catch((err: unknown) => this.log().warn({ eventType: body.type, errorClass: errorClassOf(err) }, 'AuthnAudit: a detached ${eventType} event was dropped (${errorClass})'))
       .finally(() => this.detached.delete(delivery));
     this.detached.add(delivery);
   }
@@ -111,7 +110,7 @@ class ListenerDelivery implements AuthnAuditor {
       await this.pipeline.execute(() => Promise.resolve().then(take));
     } catch (err) {
       const name = listener.constructor.name;
-      this.log().warn({ listener: name, eventType: event.type, errorClass: errorClass(err) }, 'AuthnAudit: blocking listener ${listener} stopped a ${eventType} event (${errorClass})');
+      this.log().warn({ listener: name, eventType: event.type, errorClass: errorClassOf(err) }, 'AuthnAudit: blocking listener ${listener} stopped a ${eventType} event (${errorClass})');
       throw new AuthnListenerFailed(name, event.type, err);
     }
   }
@@ -123,7 +122,7 @@ class ListenerDelivery implements AuthnAuditor {
       await this.pipeline.execute(() => Promise.resolve().then(() => listener.on(event)));
     } catch (err) {
       if (err instanceof TimeoutRejectedException) this.log().warn({ listener: name, eventType: event.type, timeoutMs: this.timeoutMs }, 'AuthnAudit: listener ${listener} timed out on a ${eventType} event after ${timeoutMs} ms');
-      else this.log().warn({ listener: name, eventType: event.type, errorClass: errorClass(err) }, 'AuthnAudit: listener ${listener} failed on a ${eventType} event (${errorClass})');
+      else this.log().warn({ listener: name, eventType: event.type, errorClass: errorClassOf(err) }, 'AuthnAudit: listener ${listener} failed on a ${eventType} event (${errorClass})');
     }
   }
 
@@ -133,7 +132,7 @@ class ListenerDelivery implements AuthnAuditor {
     try {
       await this.pipeline.execute(() => Promise.resolve().then(() => listener.flush?.()));
     } catch (err) {
-      this.log().warn({ listener: listener.constructor.name, errorClass: errorClass(err) }, 'AuthnAudit: listener ${listener} could not flush (${errorClass})');
+      this.log().warn({ listener: listener.constructor.name, errorClass: errorClassOf(err) }, 'AuthnAudit: listener ${listener} could not flush (${errorClass})');
     }
   }
 }

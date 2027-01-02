@@ -288,7 +288,7 @@ describe('StrategyRegistry', function () {
         const r = await boot([entry('plain', 'KitPlain')]);
         expect(r.strategies()[0]).to.equal(shared);
         DI.uncache(StrategyRegistry);
-        await bootFails([entry('broken', 'KitBroken')], '"broken"', 'not an AuthenticationStrategy');
+        await bootFails([entry('broken', 'KitBroken')], '"broken"', 'interactive must be a boolean');
       } finally {
         // DI.unregister matches by type name, and every factory's type name is 'Function'.
         const list = DI.RootContainer.getRegisteredTypes(AuthenticationStrategy);

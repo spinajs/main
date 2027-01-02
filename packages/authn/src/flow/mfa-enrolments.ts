@@ -36,20 +36,9 @@ export class MfaEnrolmentMismatch extends InvalidOperation {
   }
 }
 
-// By name, so an error of another copy of this module (cjs and mjs) counts too.
-const named = (e: unknown, name: string): e is { steps: readonly string[] } => e instanceof Error && e.name === name && Array.isArray((e as Partial<MfaStepNotListed>).steps);
-
-export function isMfaStepNotListed(e: unknown): e is MfaStepNotListed {
-  return named(e, 'MfaStepNotListed');
-}
-
-export function isMfaEnrolmentMismatch(e: unknown): e is MfaEnrolmentMismatch {
-  return named(e, 'MfaEnrolmentMismatch');
-}
-
 /** The audit reason and steps when `e` is DefaultMfaPolicy refusing a login over the stored enrolments, else undefined. */
 export function mfaEnrolmentRefusal(e: unknown): { reason: 'mfa_step_not_listed' | 'mfa_enrolment_mismatch'; steps: readonly string[] } | undefined {
-  if (isMfaStepNotListed(e)) return { reason: 'mfa_step_not_listed', steps: e.steps };
-  if (isMfaEnrolmentMismatch(e)) return { reason: 'mfa_enrolment_mismatch', steps: e.steps };
+  if (e instanceof MfaStepNotListed) return { reason: 'mfa_step_not_listed', steps: e.steps };
+  if (e instanceof MfaEnrolmentMismatch) return { reason: 'mfa_enrolment_mismatch', steps: e.steps };
   return undefined;
 }
