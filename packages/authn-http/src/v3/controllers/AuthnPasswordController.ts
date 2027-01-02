@@ -15,7 +15,7 @@ import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { NO_STORE, authnFailureResponse, hookRefusedAnswer } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 
 /**
  * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off

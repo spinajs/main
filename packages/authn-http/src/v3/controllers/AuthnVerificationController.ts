@@ -12,7 +12,7 @@ import { OnInvalidInput, byField, unknownField } from '../../validation/answers.
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { AcceptedResponse, NO_STORE, badRequest } from '../responses.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 

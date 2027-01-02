@@ -10,7 +10,7 @@ import { registered } from '../../route-groups.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import type { AuthnClientContext } from '../client.js';
 import { NO_STORE } from '../responses.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 
 const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
 

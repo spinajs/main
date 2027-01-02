@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 import { SessionIssuer } from '../../src/contracts/session.js';
-import type { SessionFactsChange, SessionHandle } from '../../src/contracts/session.js';
+import type { SessionFactsChange, SessionHandle, SessionIssueOptions } from '../../src/contracts/session.js';
 import { Session } from '../../src/contracts/session-state.js';
-import type { IdentityRef } from '../../src/contracts/credentials.js';
+import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
 import type { AuthnFacts } from '../../src/contracts/principal.js';
 import * as index from '../../src/contracts/index.js';
 
@@ -241,7 +241,8 @@ describe('session issuer contract', () => {
     });
 
     it('members have the design types', () => {
-      same<Parameters<SessionIssuer['issue']>, [IdentityRef, AuthnFacts, { pending?: { steps: readonly string[] } }?]>(true);
+      same<SessionIssueOptions, { readonly pending?: { readonly steps: readonly string[] }; readonly client?: Pick<AuthnContext, 'ip' | 'userAgent'> }>(true);
+      same<Parameters<SessionIssuer['issue']>, [IdentityRef, AuthnFacts, SessionIssueOptions?]>(true);
       same<ReturnType<SessionIssuer['issue']>, Promise<SessionHandle>>(true);
       same<Parameters<SessionIssuer['restore']>, [string]>(true);
       same<ReturnType<SessionIssuer['restore']>, Promise<Session | null>>(true);

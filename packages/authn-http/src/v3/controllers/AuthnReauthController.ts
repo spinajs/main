@@ -12,7 +12,7 @@ import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnFailureResponse } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';

@@ -13,7 +13,7 @@ import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../pol
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
-import { contextOf } from '../context.js';
+import { contextOf } from '../client.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { AcceptedResponse, NO_STORE, authnFailureResponse } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';

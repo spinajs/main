@@ -18,7 +18,7 @@ import { AuthnPrincipalResolver } from '../api.js';
 import { publicOriginOf } from '../extractors/signature.js';
 import { SessionCookies } from '../session-cookie.js';
 import { clientOf } from '../v3/client.js';
-import { contextOf } from '../v3/context.js';
+import { contextOf } from '../v3/client.js';
 import '../hooks.js';
 
 const byOrder = (a: { order: number }, b: { order: number }): number => a.order - b.order;

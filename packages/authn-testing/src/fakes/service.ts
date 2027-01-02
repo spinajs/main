@@ -250,11 +250,11 @@ export class FakeAuthnService extends AuthnService {
     }
     const steps = await this.d.policy.required(id, facts);
     if (steps.length > 0) {
-      const pending = await this.d.sessions.issue(id, { ...facts, authenticatedAt: ctx.now }, { pending: { steps } });
+      const pending = await this.d.sessions.issue(id, { ...facts, authenticatedAt: ctx.now }, { pending: { steps }, client: ctx });
       await this.announce(ctx, pending, { type: 'mfa.challenge', outcome: 'success', strategy: s.name, identity: id, session: await this.handleOf(pending) });
       return { status: 'mfa_required', pending, steps };
     }
-    const session = await this.d.sessions.issue(id, { ...facts, authenticatedAt: ctx.now });
+    const session = await this.d.sessions.issue(id, { ...facts, authenticatedAt: ctx.now }, { client: ctx });
     const handle = await this.handleOf(session);
     await this.announce(ctx, session, { type: 'login', outcome: 'success', strategy: s.name, identity: id, session: handle }, { type: 'session.issue', outcome: 'success', strategy: s.name, identity: id, session: handle });
     return { status: 'success', identity: id, facts: { ...facts, sessionHandle: handle }, session, ...extra };

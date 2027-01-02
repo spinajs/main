@@ -152,7 +152,7 @@ export class AuthnImpersonationService extends AsyncService {
 
       const targetRef = refOf(target);
       const swap = async (): Promise<ImpersonationStart> => {
-        issued = await this.Sessions.issue(targetRef, { ...ownFacts(stored.facts), impersonator: actor });
+        issued = await this.Sessions.issue(targetRef, { ...ownFacts(stored.facts), impersonator: actor }, { client: ctx });
         await this.Sessions.set(issued, IMPERSONATION_BLOCK, { startedAt: ctx.now.toISOString(), ...(actorCeiling ? { actorRoles: [...(actorCeiling.roles ?? [])] } : {}) });
         const now = await this.Sessions.restore(issued.id);
         // A parallel start, or an endFor of the actor, ended the old session first.
@@ -193,7 +193,7 @@ export class AuthnImpersonationService extends AsyncService {
 
       // Not refusable: going back to one's own session ends a privilege, which a hook must not keep.
       const swap = async (): Promise<SessionHandle | null> => {
-        issued = await this.Sessions.issue(refOf(impersonator), ownFacts(stored.facts));
+        issued = await this.Sessions.issue(refOf(impersonator), ownFacts(stored.facts), { client: ctx });
         const { actorCeiling } = live.block;
         // No role is stored as '', which activeRoleCeiling narrows to no role as it did the actor's malformed value.
         if (actorCeiling) await this.Sessions.set(issued, ACTIVE_ROLE_KEY, actorCeiling.roles?.[0] ?? '');

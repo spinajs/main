@@ -2,8 +2,8 @@ import { randomToken, sha256 } from '@spinajs/util/crypto';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
-import { Session, SessionIssuer, sameRef } from '@spinajs/authn/contracts';
-import type { AuthnFacts, IdentityRef, PrincipalRef, SessionFactsChange, SessionHandle } from '@spinajs/authn/contracts';
+import { Session, SessionIssuer, SessionKeys, sameRef } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, ListedSession, PrincipalRef, SessionFactsChange, SessionHandle, SessionIssueOptions } from '@spinajs/authn/contracts';
 import type { SessionStoragePort } from '../harness/ports.js';
 
 export interface MemorySessionOptions {
@@ -86,15 +86,19 @@ export class MemorySessionIssuer extends SessionIssuer {
     return { id, state: row.state };
   }
 
-  async issue(identity: IdentityRef, facts: AuthnFacts, opts?: { pending?: { steps: readonly string[] } }): Promise<SessionHandle> {
+  async issue(identity: IdentityRef, facts: AuthnFacts, opts?: SessionIssueOptions): Promise<SessionHandle> {
     const now = Date.now();
     const pending = opts?.pending !== undefined;
+    const { ip, userAgent } = opts?.client ?? {};
+    const data = new Map<string, unknown>();
+    if (ip) data.set(SessionKeys.Ip.name, ip);
+    if (userAgent) data.set(SessionKeys.UserAgent.name, userAgent);
     return this.place({
       subject: identity,
       impersonator: facts.impersonator,
       state: pending ? 'pending' : 'active',
       facts,
-      data: new Map(),
+      data,
       creation: now,
       lastSeen: now,
       expiresAt: now + (pending ? this.pendingMs : this.idleMs),
@@ -221,13 +225,15 @@ export class MemorySessionIssuer extends SessionIssuer {
     throw new NotSupported('MemorySessionIssuer binds no session to a tenant');
   }
 
-  async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly { handle: string; createdAt: Date; lastSeenAt: Date; ip?: string; userAgent?: string; current?: boolean }[]> {
+  async list(subject: IdentityRef, opts?: { current?: SessionHandle }): Promise<readonly ListedSession[]> {
     const currentKey = opts?.current ? sha256(opts.current.id) : null;
     const now = Date.now();
-    const out: { handle: string; createdAt: Date; lastSeenAt: Date; current?: boolean }[] = [];
+    const out: ListedSession[] = [];
     for (const [key, row] of this.rows) {
       if (row.state === 'active' && sameRef(row.subject, subject) && this.alive(row, now)) {
-        out.push({ handle: handleOf(key), createdAt: new Date(row.creation), lastSeenAt: new Date(row.lastSeen), ...(key === currentKey ? { current: true } : {}) });
+        const ip = SessionKeys.Ip.decode(row.data.get(SessionKeys.Ip.name));
+        const userAgent = SessionKeys.UserAgent.decode(row.data.get(SessionKeys.UserAgent.name));
+        out.push({ handle: handleOf(key), createdAt: new Date(row.creation), lastSeenAt: new Date(row.lastSeen), ...(ip ? { ip } : {}), ...(userAgent ? { userAgent } : {}), ...(key === currentKey ? { current: true } : {}) });
       }
     }
     return out;
