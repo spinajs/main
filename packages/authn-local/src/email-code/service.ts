@@ -3,7 +3,6 @@ import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { IdentityStatusCheck } from '@spinajs/authn';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
 import { AuthnThrottle, EmailCodeService, IdentityStore, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef, MailRequestResult, ThrottleKey } from '@spinajs/authn/contracts';
@@ -50,7 +49,7 @@ export class LocalEmailCodeService extends EmailCodeService {
     const keys: ThrottleKey[] = [{ kind: 'account', value: `code:${normalizeLogin(login)}` }, resetIpKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix))];
     const gate = await this.Throttle.attempt(keys, 'reset', ctx);
     if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'code' } });
+      await this.Audit.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'code' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
 
@@ -65,7 +64,7 @@ export class LocalEmailCodeService extends EmailCodeService {
   public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
     const gate = await this.Throttle.attempt([{ kind: 'account', value: id.id }], 'mfa', ctx);
     if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
+      await this.Audit.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
     await this.sendCode(id, ctx, 'mfa');
@@ -75,7 +74,7 @@ export class LocalEmailCodeService extends EmailCodeService {
   protected async sendLoginCode(login: string, ctx: AuthnContext): Promise<void> {
     const id = await this.Identities.findByLogin(login);
     if (!id) {
-      await this.audit(ctx, { type: 'code.request', outcome: 'failure', reason: 'unknown_login', data: { via: 'login' } });
+      await this.Audit.publishIn(ctx, { type: 'code.request', outcome: 'failure', reason: 'unknown_login', data: { via: 'login' } });
       return;
     }
     await this.sendCode(id, ctx, 'login');
@@ -85,14 +84,10 @@ export class LocalEmailCodeService extends EmailCodeService {
   protected async sendCode(id: IdentityRef, ctx: AuthnContext, via: 'login' | 'mfa'): Promise<void> {
     const refused = await this.StatusCheck.refusal(id, { requireVerifiedAddress: true });
     if (refused) {
-      await this.audit(ctx, { type: 'code.request', outcome: 'failure', identity: id, reason: refused, data: { via } });
+      await this.Audit.publishIn(ctx, { type: 'code.request', outcome: 'failure', identity: id, reason: refused, data: { via } });
       return;
     }
     const sent = await this.Mails.request(id, 'code', this.EmailCodeTtlSeconds);
-    await this.audit(ctx, { type: 'code.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data: { via } });
-  }
-
-  protected async audit(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
-    await this.Audit.publishIn(ctx, e);
+    await this.Audit.publishIn(ctx, { type: 'code.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data: { via } });
   }
 }
