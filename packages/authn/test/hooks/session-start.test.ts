@@ -6,7 +6,6 @@ import { ActionHook, DefaultHooks } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 
-
 import { ACTIVE_ROLE_KEY } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, AuthnSessionStartInput, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { buildCore, useHarnessLog } from '../behaviour/harness.js';

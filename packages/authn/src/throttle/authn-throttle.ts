@@ -2,15 +2,13 @@ import { AutoinjectNamedService, Config } from '@spinajs/configuration';
 import { PerChildInstance, SyncService } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { THROTTLE_STORE, Throttle, ThrottleStore } from '@spinajs/throttle';
-import type { ThrottleFlowRules } from '@spinajs/throttle';
+import type { KeyedBackoffVerdict, ThrottleFlowRules } from '@spinajs/throttle';
 import { DEFAULT_IPV6_PREFIX, isNonEmptyString, throttleIp } from '@spinajs/util';
 
 import { THROTTLE_FLOWS } from '../contracts/throttle.js';
 import type { AuthnContext, IdentityRef } from '../contracts/credentials.js';
 import type { BackoffParams, PeekVerdict, ThrottleFlow, ThrottleKey, ThrottleParams } from '../contracts/throttle.js';
 import '../register-schema.js';
-
-type Verdict = { allowed: true } | { allowed: false; retryAfterSeconds: number };
 
 // The store is shared with every other Throttle of the application.
 const flowOf = (flow: ThrottleFlow): string => `authn.${flow}`;
@@ -46,7 +44,7 @@ export class AuthnThrottle extends SyncService {
    * per-request ones (K5); a refused attempt is not counted (A05, A06).
    * A refusal means: verify nothing, answer as A02 with Retry-After = retryAfterSeconds.
    */
-  public async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<Verdict> {
+  public async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext): Promise<KeyedBackoffVerdict> {
     return this.waits.attempt(keys, flowOf(flow), nowMs(ctx));
   }
 
