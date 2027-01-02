@@ -577,11 +577,6 @@
       "count": 1
     }
   },
-  "packages/authn-testing/test/mutation.test.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/authn-testing/test/reference/conformance-support.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

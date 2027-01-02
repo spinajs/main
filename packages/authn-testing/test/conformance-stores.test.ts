@@ -9,7 +9,12 @@ import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, Memo
 import { fakeStoreHarness, throttleHarness } from './reference/harness.js';
 
 /** The titles a wrapper registers for the facets. */
-const titlesOf = (ids: RuleId[], facets: Facet[]) => ids.flatMap((id) => AUTHN_RULES.get(id)!.cases.filter((c) => facets.includes(c.facet)).map((c) => c.name));
+const titlesOf = (ids: RuleId[], facets: Facet[]) =>
+  ids.flatMap((id) =>
+    AUTHN_RULES.get(id)!
+      .cases.filter((c) => facets.includes(c.facet))
+      .map((c) => c.name),
+  );
 
 const notGreen = (r: readonly CaseOutcome[]) => r.filter((c) => c.status !== 'passed').map((c) => `${c.title}: ${String(c.error)}`);
 
@@ -30,7 +35,7 @@ describe('store conformance wrappers', function () {
     assert.ok(r.length > 0 && r.every((c) => c.status === 'failed'));
   });
 
-  it('runThrottleConformance runs the claimed A05 and A06 store facets green on the reference throttle', async () => {
+  it('runThrottleConformance runs the claimed A05 and A06 store facets green on FakeBackoffThrottle', async () => {
     const r = await runSuite((bdd) => runThrottleConformance((ctx) => throttleHarness(ctx), { bdd }));
     assert.deepStrictEqual(notGreen(r), []);
     assert.deepStrictEqual(
