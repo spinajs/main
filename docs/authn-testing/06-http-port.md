@@ -44,7 +44,7 @@ A case that needs a route builder lists it as `http.routes.<name>`; without that
 | `impersonateStart(target, password?)`, `impersonateStop()` | Impersonation |
 | `activeRoleSet(role, password?)` | Role switch |
 
-Each builder returns an `HttpRequest`. The kit does not fix paths or body shapes; your builder decides them. The one exception is OIDC: the case of `A13/oidc` sends requests to `/auth/oidc/<provider>` and `/auth/oidc/<provider>/callback` directly, with `provider` from the `oidc` port.
+Each builder returns an `HttpRequest`. The kit does not fix paths or request bodies; your builder decides them. It reads two answers as [the routes of `authn-http`](../authn-http/README.md) give them: `tokenList()` answers a JSON array, `keyChallenge()` an object with `id`, `nonce` and `expiresAt` (ISO 8601). The one fixed path is OIDC: the case of `A13/oidc` sends requests to `/auth/oidc/<provider>` and `/auth/oidc/<provider>/callback` directly, with `provider` from the `oidc` port.
 
 ## Request helpers
 

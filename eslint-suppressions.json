@@ -513,11 +513,6 @@
       "count": 1
     }
   },
-  "packages/authn-testing/src/behaviour/A13-fresh-auth.spec.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-testing/src/behaviour/A17-keys-jws.spec.ts": {
     "@typescript-eslint/no-duplicate-type-constituents": {
       "count": 1
