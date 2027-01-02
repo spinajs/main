@@ -8,7 +8,6 @@ export default {
       steps: [{ name: 'totp', service: 'TotpMfaStep' }],
     },
     local: {
-      hasher: { service: 'Argon2PasswordHasher' },
       generator: {
         length: 16,
         characters: ['abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789'],

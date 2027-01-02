@@ -18,10 +18,10 @@ export const SCALAR_TO_ARRAY_KEYS: readonly string[] = Object.freeze(['authz.rba
 
 const SERVICES = {
   auth: { SimpleDbAuthProvider: 'LocalPasswordStrategy' } as Record<string, string>,
-  hasher: { BasicPasswordProvider: 'Argon2PasswordHasher' } as Record<string, string>,
   mfa: { Default2FaToken: 'TotpMfaStep' } as Record<string, string>,
   guard: { DefaultRoleGuard: 'DefaultAdminGuard' } as Record<string, string>,
 };
+const PASSWORD_SERVICE = 'BasicPasswordProvider';
 const VALIDATION_SERVICE = 'BasicPasswordValidationProvider';
 const DAY_SECONDS = 24 * 60 * 60;
 
@@ -397,9 +397,7 @@ function convertPassword(value: unknown, at: string, w: Writer, f: Findings, wit
 
   if (value.service !== undefined) {
     const service = asString(value.service, `${at}.service`, f);
-    const mapped = service === undefined ? undefined : SERVICES.hasher[service];
-    if (mapped) w.set('authn.local.hasher.service', mapped);
-    else if (service !== undefined) f.manual('custom-service', `Password provider '${service}' is not a SpinaJS one; port it to a PasswordHasher (argon2 keeps its library defaults, H30).`, `${at}.service`);
+    if (service !== undefined && service !== PASSWORD_SERVICE) f.manual('custom-service', `Password provider '${service}' is not a SpinaJS one; port it to a PasswordHasher (argon2 keeps its library defaults, H30).`, `${at}.service`);
   }
   if (value.generator !== undefined) {
     w.data(`${at}.generator`, value.generator, 'authn.local.generator');

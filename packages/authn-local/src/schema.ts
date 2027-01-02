@@ -1,5 +1,7 @@
 import { secretRefSchema } from '@spinajs/authn/schemas';
 
+import { LEGACY_HASH_KINDS } from './legacy/index.js';
+
 const stringList = { type: 'array', items: { type: 'string', minLength: 1 } };
 
 /** The authn.local fragment of the authn configuration. */
@@ -13,9 +15,8 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       description: 'No argon2 cost keys: the cost is the library default (H30).',
-      propertyNames: { enum: ['service', 'maxConcurrent', 'maxQueue'] },
+      propertyNames: { enum: ['maxConcurrent', 'maxQueue'] },
       properties: {
-        service: { type: 'string', minLength: 1 },
         maxConcurrent: { type: 'integer', minimum: 1, description: 'Argon2 operations at once; the rest queue. Unset: UV_THREADPOOL_SIZE - 1 (at least 1).' },
         maxQueue: { type: 'integer', minimum: 0, default: 64, description: 'Operations that may wait for a free slot; beyond it a hash or verify fails with RateLimiterRejectedException.' },
       },
@@ -49,7 +50,7 @@ export const AUTHN_LOCAL_CONFIGURATION_SCHEMA = {
       type: 'array',
       default: [],
       uniqueItems: true,
-      items: { enum: ['bcrypt', 'pbkdf2'] },
+      items: { enum: LEGACY_HASH_KINDS },
       description: 'Foreign hash formats that still verify; a successful login replaces them with argon2. Empty: only argon2 verifies.',
     },
     policy: {

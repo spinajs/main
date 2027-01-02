@@ -109,6 +109,7 @@ describe('authn.local through the schema', function () {
         [{ hasher: { maxQueue: -1 } }, 'authn.local.hasher.maxQueue'],
         [{ hasher: { maxQueue: 1.5 } }, 'authn.local.hasher.maxQueue'],
         [{ hasher: { cost: 4 } }, 'authn.local.hasher.cost'],
+        [{ hasher: { service: 'Argon2PasswordHasher' } }, 'authn.local.hasher.service'],
         [{ pepper: { secret: 'x', version: 0 } }, 'authn.local.pepper.version'],
         [{ pepper: { secret: 'x', version: 1_000_000_000 } }, 'authn.local.pepper.version'],
         [{ pepper: { secret: 'x', version: 1, previous: [{ secret: 'y', version: 1_000_000_000 }] } }, 'authn.local.pepper.previous.0.version'],
@@ -140,7 +141,7 @@ describe('authn.local through the schema', function () {
 
     it('refuses argon2 cost keys under hasher (H30), a maxConcurrent that is no number and short lengths', async () => {
       for (const key of ['memoryCost', 'timeCost', 'parallelism', 'hashLength', 'saltLength', 'type']) {
-        expect(await bad({ hasher: { service: 'Argon2PasswordHasher', [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
+        expect(await bad({ hasher: { [key]: 1 } }), key).to.include(`authn.local.hasher.${key}`);
       }
       for (const maxConcurrent of ['eight', { n: 8 }]) expect(await bad({ hasher: { maxConcurrent } }), JSON.stringify(maxConcurrent)).to.include('authn.local.hasher.maxConcurrent');
       expect(await bad({ policy: { minLength: 0 } })).to.include('authn.local.policy.minLength');

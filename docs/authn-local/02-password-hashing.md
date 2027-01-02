@@ -6,9 +6,9 @@
 
 **Hash** (`hash(password)`):
 
-1. With a current pepper, the argon2 input is `HMAC-SHA256(pepper.secret, password)`, the raw 32 bytes (`pepperInput()`). Without one, it is the password.
+1. With a current pepper, the argon2 input is `HMAC-SHA256(pepper.secret, password)`, the raw 32 bytes. Without one, it is the password.
 2. `argon2.hash()` runs through the hasher's limiter (`concurrencyLimiterStrategy` of `@spinajs/util`) with no options, so the cost is the library default.
-3. `formatStored()` prefixes the pepper version: `$sp<version>$` followed by the argon2 PHC string. Without a pepper the PHC string is stored as is.
+3. The pepper version goes in front: `$sp<version>$` followed by the argon2 PHC string. Without a pepper the PHC string is stored as is.
 
 **Verify** (`verify(stored, password)`):
 
@@ -35,7 +35,6 @@ $sp2$$argon2id$v=19$m=65536,t=3,p=4$<salt>$<hash>
 | --- | --- | --- | --- | --- |
 | `authn.local.hasher.maxConcurrent` | `integer` | `max(1, UV_THREADPOOL_SIZE - 1)`: 3 with the Node.js pool of 4 | `>= 1` | Argon2 operations at once (hash, verify and dummy verify); the rest wait in FIFO order. Each takes 64 MiB. |
 | `authn.local.hasher.maxQueue` | `integer` | `64` | `>= 0` | Operations that may wait for a free slot. Beyond it, `hash()` and `verify()` reject with `RateLimiterRejectedException` of `@spinajs/util` at once. |
-| `authn.local.hasher.service` | `string` | not set | | Accepted by the schema; no code reads it. The hasher is chosen by DI registration. |
 | `authn.local.pepper.secret` | `string \| null` | `null` | a non-empty secret reference, or `null` | The current pepper. `null`: no pepper. An empty string is refused. |
 | `authn.local.pepper.version` | `integer` | `1` | `1` to `999999999` | Written into every new hash as `$sp<version>$`. |
 | `authn.local.pepper.previous` | `{ secret, version }[]` | `[]` | each `version` unique and different from `pepper.version` | Older peppers. Hashes made under them still verify and are rehashed on the next login. |
@@ -95,7 +94,7 @@ Setting `pepper.secret` to `null` stops peppering new hashes. Keep the old peppe
 - `stats`: the live counters of its limiter, `active`, `queued`, `peak` and `runs` (`ConcurrencyLimiterStats` of `@spinajs/util`).
 - Settings from the configuration only. A script or a test that needs others gives its own configuration other `authn.local` values.
 
-The stored-format helpers are exported: `pepperInput()`, `formatStored()`, `parseStored()`, and `EXPIRED_PASSWORD_MARKER` (`'!expired'`).
+To read stored values, for example to [watch a pepper rotation](recipes/03-add-and-rotate-a-pepper.md), the package exports `parseStored()`, `legacyKind()` and `EXPIRED_PASSWORD_MARKER` (`'!expired'`).
 
 ### Hasher: custom implementation
 
