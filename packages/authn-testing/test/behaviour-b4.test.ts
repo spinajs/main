@@ -131,6 +131,12 @@ describe('A19 no-op account link port mutant', () => {
   }
 });
 
+describe('A19 jit mutant', () => {
+  const NAME = 'A19 an unknown external subject gets an identity and a link with jit on';
+
+  it('fails when authn.linking.jit is not applied', () => assertBites('A19', 'A19/core', NAME, coreFactory(), (ctx) => coreFactory()({ ...ctx, config: {} })));
+});
+
 describe('A20 SR-06 expiry mutant', () => {
   const NAME = 'A20 SR-06 impersonation expires after maxMinutes';
 
