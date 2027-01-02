@@ -13,7 +13,7 @@ Every authentication package reads the `authn.*` root. `@spinajs/authn` owns `AU
    2. calls the throttle's `checkConfiguration` (a throw fails the boot);
    3. calls the session issuer's `checkConfiguration`, which asks the session store: `MemorySessionStore` fails the boot outside development and test unless `authn.session.allowMemoryStore` is `true`;
    4. warns when the throttle has no `peek` and a per-request strategy is listed.
-6. `AuthnBootCheck.findings()` (from `@spinajs/authn/boot`) returns `AuthnConfigFinding[]` (`topic`, `level`, `message`). It validates against the authn schema and every `authn.*` schema registered in the container lineage. `@spinajs/authn-http` serves it as the CLI command `authn:check-config`.
+6. `AuthnBootCheck.findings()` (from `@spinajs/authn/boot`) returns `AuthnConfigFinding[]` (`topic`, `level`, `message`). It validates against the authn schema and every `authn.*` schema registered in the lineage of the container that holds the `Configuration`. `@spinajs/authn-http` serves it as the CLI command `authn:check-config`.
 
 ## Configuration
 
