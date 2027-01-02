@@ -1,11 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, Response } from '@spinajs/http';
+import { BotCheckMiddleware, CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, Response } from '@spinajs/http';
 import type { IControllerDescriptor, IMiddlewareContext } from '@spinajs/http';
-import type { IContainer } from '@spinajs/di';
 import { AuthnThrottle } from '@spinajs/authn/contracts';
-import { fakeContainer } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { RecordingThrottle } from '@spinajs/authn-testing';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { INVALID_INPUT } from '../../src/validation/answers.js';
@@ -57,15 +57,20 @@ function refusing(withPeek: boolean) {
   return { throttle, calls };
 }
 
-function gate(mode: 'gate' | 'count', throttle: AuthnThrottle): AuthnIpThrottleMiddleware {
-  const mw = bindConfigurationContainer(new AuthnIpThrottleMiddleware('login', (s) => new Answer(s), mode), fakeContainer({}));
-  Object.assign(mw, { Container: { resolve: async () => throttle } as unknown as IContainer });
-  return mw;
+async function gate(mode: 'gate' | 'count', throttle: AuthnThrottle, config: Record<string, unknown> = {}): Promise<AuthnIpThrottleMiddleware> {
+  const { container } = await createTestApp({
+    scope: 'child',
+    bootstrap: false,
+    schemas: [AUTHN_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA],
+    config,
+    register: (c) => c.register({ SuiteThrottle: () => throttle }.SuiteThrottle).as(AuthnThrottle),
+  });
+  return container.resolve(AuthnIpThrottleMiddleware, ['login', (s: number) => new Answer(s), mode]);
 }
 
 const ctxOf = (ip = '192.0.2.7') => ({ req: { headers: {}, storage: { ClientIp: ip } }, res: {}, storage: { ClientIp: ip } } as unknown as IMiddlewareContext);
 
-describe('the IP throttle gate of the anonymous routes (V8, D11(a))', () => {
+describe('the IP throttle gate of the anonymous routes', () => {
   for (const [controller, method, flow, mode] of GATED) {
     it(`${controller.name}.${method}: the ${flow} gate (${mode}) runs first, before the bot check`, () => {
       const types = middlewaresOf(controller, method).map((m) => m.Type);
@@ -78,11 +83,14 @@ describe('the IP throttle gate of the anonymous routes (V8, D11(a))', () => {
   }
 });
 
-describe('AuthnIpThrottleMiddleware answers a throttled client itself', () => {
+describe('AuthnIpThrottleMiddleware answers a throttled client itself', function () {
+  this.timeout(20000);
+  afterEach(disposeTestApps);
+
   for (const mode of ['gate', 'count'] as const) {
     it(`${mode}: onBefore returns the route's throttled answer with the retry delay, and throws nothing`, async () => {
       const { throttle, calls } = refusing(true);
-      const answer = await gate(mode, throttle).onBefore(ctxOf());
+      const answer = await (await gate(mode, throttle)).onBefore(ctxOf());
       expect(answer).to.be.instanceOf(Answer);
       expect((answer as Answer).retryAfterSeconds).to.eq(29);
       expect(calls).to.deep.eq([mode === 'gate' ? 'peek' : 'attempt']);
@@ -91,27 +99,19 @@ describe('AuthnIpThrottleMiddleware answers a throttled client itself', () => {
 
   it('gate: lets the request on without a peek, for its invalid input to be counted', async () => {
     const { throttle, calls } = refusing(false);
-    expect(await gate('gate', throttle).onBefore(ctxOf())).to.eq(undefined);
+    expect(await (await gate('gate', throttle)).onBefore(ctxOf())).to.eq(undefined);
     expect(calls).to.deep.eq([]);
   });
 
   it('keys an IPv6 client by authn.throttle.ipv6Prefix, else http.throttle.ipv6Prefix', async () => {
-    const keyOf = async (values: Record<string, unknown>) => {
-      const keys: string[] = [];
-      const throttle = Object.assign(Object.create(AuthnThrottle.prototype) as AuthnThrottle, {
-        attempt: async (k: { value: string }[]) => {
-          keys.push(k[0].value);
-          return { allowed: true as const };
-        },
-      });
-      const mw = bindConfigurationContainer(new AuthnIpThrottleMiddleware('login', (s) => new Answer(s), 'count'), fakeContainer(values));
-      Object.assign(mw, { Container: { resolve: async () => throttle } as unknown as IContainer });
-      await mw.onBefore(ctxOf('2001:db8:0:ff::1'));
-      return keys[0];
+    const keyOf = async (config: Record<string, unknown>) => {
+      const throttle = new RecordingThrottle();
+      await (await gate('count', throttle, config)).onBefore(ctxOf('2001:db8:0:ff::1'));
+      return throttle.attempts[0].keys[0].value;
     };
     expect(await keyOf({})).to.eq('2001:db8:0:ff::/64');
-    expect(await keyOf({ 'http.throttle.ipv6Prefix': 56 })).to.eq('2001:db8::/56');
-    expect(await keyOf({ 'http.throttle.ipv6Prefix': 56, 'authn.throttle.ipv6Prefix': 64 })).to.eq('2001:db8:0:ff::/64');
+    expect(await keyOf({ http: { throttle: { ipv6Prefix: 56 } } })).to.eq('2001:db8::/56');
+    expect(await keyOf({ http: { throttle: { ipv6Prefix: 56 } }, authn: { throttle: { ipv6Prefix: 64 } } })).to.eq('2001:db8:0:ff::/64');
   });
 
   it('@IpThrottle adds no middleware-stage error handler: nothing is thrown to answer', () => {

@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DI } from '@spinajs/di';
-import type { Class, IContainer } from '@spinajs/di';
-import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
+import type { Constructor, IContainer } from '@spinajs/di';
+import type { FrameworkConfiguration } from '@spinajs/configuration';
+import { configurationOf, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeStrategy, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
@@ -35,24 +35,6 @@ function sound(over: { http?: Values } = {}): Values {
   };
 }
 
-function configurationOf(values: Values, env: string | undefined): Class<Configuration> {
-  const json = JSON.stringify(values);
-  return class CheckConfigCliConfiguration extends FrameworkConfiguration {
-    constructor() {
-      super();
-      if (env !== undefined) this.Env = env;
-    }
-
-    protected loadSources(): void {
-      this.Sources = [];
-    }
-
-    protected onLoad(): unknown {
-      return JSON.parse(json) as unknown;
-    }
-  } as unknown as Class<Configuration>;
-}
-
 /** A store of an application that reads the options the boot passes to its constructor. */
 class OptionsStore extends MemorySessionStore {
   constructor(protected readonly Options: { service: string }) {
@@ -67,7 +49,6 @@ class OptionsStore extends MemorySessionStore {
 describe('authn:check-config (CLI)', function () {
   this.timeout(30000);
 
-  const children: IContainer[] = [];
   const originalExitCode = process.exitCode;
   const savedEnv: Record<string, string | undefined> = {};
   let lines: string[];
@@ -92,7 +73,7 @@ describe('authn:check-config (CLI)', function () {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    for (const c of children.splice(0)) await c.dispose();
+    await disposeTestApps();
   });
 
   after(() => {
@@ -100,10 +81,14 @@ describe('authn:check-config (CLI)', function () {
   });
 
   async function run(values: Values, env: string | undefined, register?: (child: IContainer) => void): Promise<{ lines: string[]; exitCode: typeof process.exitCode }> {
-    const child = DI.RootContainer.child();
-    children.push(child);
-    child.register(configurationOf(values, env)).as(Configuration);
-    await child.resolve(Configuration);
+    // configurationOf always sets an env.
+    class WithoutEnv extends (configurationOf(values) as Constructor<FrameworkConfiguration>) {
+      constructor() {
+        super();
+        this.Env = undefined;
+      }
+    }
+    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, ...(env === undefined ? { configuration: WithoutEnv } : { config: values, env }) });
     const strategy = FakeStrategy.password({ identities: new FakeIdentityStore(), passwords: new MemoryPasswordCredentialStore() });
     child.register({ CheckConfigKitPassword: () => strategy }.CheckConfigKitPassword).as(AuthenticationStrategy);
     register?.(child);
@@ -166,18 +151,14 @@ describe('authn:check-config (CLI)', function () {
 /** A process like `spinajs authn:check-config`: the configuration, the files of the scanned cli dirs, the command. No package root. */
 const cliScript = (values: Values, confirmedStep = '') => `
   const { DI } = await import('@spinajs/di');
-  const { Configuration, FrameworkConfiguration } = await import('@spinajs/configuration');
+  const { Configuration } = await import('@spinajs/configuration');
+  const { configurationOf } = await import('@spinajs/testing');
   const { readdirSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
   await import('@spinajs/orm-sqlite');
   const CONFIRMED_STEP = ${JSON.stringify(confirmedStep)};
-  class CliProcessConfiguration extends FrameworkConfiguration {
-    constructor() { super(); this.Env = 'production'; }
-    loadSources() { this.Sources = []; }
-    onLoad() { return ${JSON.stringify(values)}; }
-  }
-  DI.register(CliProcessConfiguration).as(Configuration);
+  DI.register(configurationOf(${JSON.stringify(values)}, 'production')).as(Configuration);
   await DI.resolve(Configuration);
   if (CONFIRMED_STEP) {
     const { DbMfaStore } = await import('@spinajs/authn-orm');
