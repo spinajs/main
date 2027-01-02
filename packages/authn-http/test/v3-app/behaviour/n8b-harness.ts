@@ -9,6 +9,7 @@ import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook } from '@spinajs/hooks';
 import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext, HttpRoutes } from '@spinajs/authn-testing';
+import { instantFromDb } from '@spinajs/orm';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbRecoveryCodeStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
@@ -95,7 +96,6 @@ async function strategyPackages() {
   const local = await import('@spinajs/authn-local');
   await ormFile('migrations/AuthnInitial_2026_10_02_00_00_00.js');
   await ormFile('secrets/db-secret-store.js');
-  const { readInstant } = await ormFile<{ readInstant(v: string | null | undefined): Date | undefined }>('models/time.js');
   const totp = await import('@spinajs/authn-totp/service');
   const { TotpMfaStep } = await totpFile<{ TotpMfaStep: Class<TotpStepLike> }>('step/totp-step.js');
   const { DbMfaStore: MfaRows } = await ormFile<{ DbMfaStore: new () => DbMfaStore }>('mfa/db-mfa-store.js');
@@ -110,7 +110,7 @@ async function strategyPackages() {
   const keys = await import('@spinajs/authn-keys');
   // JwsAssertionStrategy claims its jtis in the NonceStore, which only authn-orm registers; its root is not loaded here.
   await ormFile('nonces/nonce-store.js');
-  return { local, readInstant, TotpService: totp.TotpService as new (...args: never[]) => TotpService, TotpMfaStep, MfaRows, RecoveryCodeRows, TokenProfilePolicy, keys };
+  return { local, TotpService: totp.TotpService as new (...args: never[]) => TotpService, TotpMfaStep, MfaRows, RecoveryCodeRows, TokenProfilePolicy, keys };
 }
 
 type Packages = Awaited<ReturnType<typeof strategyPackages>>;
@@ -161,11 +161,11 @@ function laneRecoveryCodes(db: DbRecoveryCodeStore, isDown: () => boolean): unkn
 }
 
 /** authn_secret as the kit's secretStorage port reads it; its identity column is `<type>:<id>`, the id may hold more colons. */
-async function secretRows(p: Packages) {
+async function secretRows() {
   const rows = (await tokenDb().select().from('authn_secret').orderBy('id')) as Record<string, string | null>[];
   return rows.map((r) => {
     const at = r.identity!.indexOf(':');
-    return { identity: { type: r.identity!.slice(0, at), id: r.identity!.slice(at + 1) }, purpose: r.purpose!, hash: r.secret_hash!, expiresAt: p.readInstant(r.expires_at)!, usedAt: p.readInstant(r.used_at) ?? null };
+    return { identity: { type: r.identity!.slice(0, at), id: r.identity!.slice(at + 1) }, purpose: r.purpose!, hash: r.secret_hash!, expiresAt: instantFromDb(r.expires_at)!.toJSDate(), usedAt: instantFromDb(r.used_at)?.toJSDate() ?? null };
   });
 }
 
@@ -187,7 +187,7 @@ async function passwordPorts(p: Packages, fakes: AppFakes, mailer: LaneMailer, s
     password: service,
     passwordStore: fakes.passwords,
     secrets: await DI.resolve(SecretStore),
-    secretStorage: { rows: () => secretRows(p) },
+    secretStorage: { rows: secretRows },
     outbox: {
       async secretFor(id, purpose) {
         await service.drain();

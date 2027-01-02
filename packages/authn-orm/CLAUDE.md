@@ -53,7 +53,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - `DbMfaStore` is the `MfaSecretStore` of `TotpMfaStep` (authn-totp), `DbRecoveryCodeStore` the `RecoveryCodeStore` of
   `TotpMfaStep` and `WebAuthnMfaStep` (authn-webauthn), each unless the application registered its own
   (`mfa-store-registration.test.ts`).
-- `identityKey`: authn-totp and authn-webauthn import it. `readInstant` and `parseIdentityKey`: authn-webauthn.
+- `identityKey`: authn-totp and authn-webauthn import it. `parseIdentityKey`: authn-webauthn.
 - Throttle and nonce behaviour: the conformance suites in `authn-testing` run against the memory stores as well.
 - A new subpath: `exports` and `typesVersions` in `package.json`.
 

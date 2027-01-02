@@ -6,9 +6,9 @@ import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { OrmDriver, QueryContext } from '@spinajs/orm';
+import { OrmDriver, QueryContext, instantFromDb } from '@spinajs/orm';
 
-import { AuthnInitial_2026_10_02_00_00_00, readInstant } from '../src/index.js';
+import { AuthnInitial_2026_10_02_00_00_00 } from '../src/index.js';
 import { bootDb, createPgDatabase, DB_KINDS, DbKind, dropPgDatabase, rawQuery, requirePostgres, TestDb } from './support/db.js';
 
 chai.use(chaiAsPromised);
@@ -274,7 +274,7 @@ for (const kind of DB_KINDS) {
       for (const [i, at] of instants.entries()) {
         await insert(db.driver, 'authn_nonce', { k: `utc-${i}`, expires_at: at });
         const r = await row(db.driver, 'authn_nonce', { k: `utc-${i}` });
-        expect(readInstant(r.expires_at)?.toISOString(), `instant ${i}`).to.eq(at.toISOString());
+        expect(instantFromDb(r.expires_at)?.toMillis(), `instant ${i}`).to.eq(at.getTime());
       }
     });
 
@@ -292,7 +292,7 @@ for (const kind of DB_KINDS) {
           const k = `gap-${zone}`;
           await insert(db.driver, 'authn_nonce', { k, expires_at: at });
           const r = await row(db.driver, 'authn_nonce', { k });
-          expect(readInstant(r.expires_at)?.toISOString(), zone).to.eq(at.toISOString());
+          expect(instantFromDb(r.expires_at)?.toMillis(), zone).to.eq(at.getTime());
         }
       } finally {
         // Deleting TZ alone keeps Node in the last zone; setting it back first resets it.

@@ -128,13 +128,12 @@ Index `authn_recovery_code_owner`: `identity`.
 
 `@spinajs/authn-keys` ships no migration or model for `authn_nonce`: its strategies claim through `DbNonceStore` into the table this migration creates.
 
-## Identity keys and time helpers
+## Identity keys
 
 | Export | Meaning |
 | --- | --- |
 | `identityKey(ref, maxLength = 100)` | `<type>:<id>`, the value of every `identity` and `actor` column. A type that is empty or contains `:`, or a key longer than `maxLength`, throws `InvalidArgument`; it never truncates. |
 | `parseIdentityKey(key)` | Splits at the first `:` into an `IdentityRef`; the id may contain more `:`. A key without a type throws `InvalidArgument`. |
-| `readInstant(value)` | A `Date` from a `DateTime`, a `Date` or text (SQL format, else ISO-8601; text without an offset is UTC). `null` and `undefined` give `undefined`. |
 
 `identityKey` and `parseIdentityKey` are also at `@spinajs/authn-orm/identity`, which loads no store, model or migration; `@spinajs/authn-totp` imports `identityKey` from there.
 

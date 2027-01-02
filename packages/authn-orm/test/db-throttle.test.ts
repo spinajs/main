@@ -1,7 +1,7 @@
 import { FakeClock, pwKeys, throttleParams } from '@spinajs/authn-testing';
 import type { AuthnContext, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { QueryContext } from '@spinajs/orm';
+import { QueryContext, instantFromDb } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
@@ -9,7 +9,7 @@ import { createHmac } from 'node:crypto';
 
 import type { ClaimState, Claimed, StoreTimes } from '@spinajs/throttle/db';
 
-import { AuthnThrottleRows, DbAuthnThrottle, ThrottleParams, readInstant } from '../src/index.js';
+import { AuthnThrottleRows, DbAuthnThrottle, ThrottleParams } from '../src/index.js';
 import { DB_KINDS, TestDb, bootDb, rawQuery } from './support/db.js';
 import { throttleOn } from './support/throttle.js';
 
@@ -305,7 +305,7 @@ for (const kind of DB_KINDS) {
       const r = await row(db, ipK);
       expect(r?.attempts).to.eq(1);
       // attempt 1 after free 1 waits 4 s from the last attempt (T0 + 8 s)
-      expect(readInstant(r!.next_text)?.getTime()).to.eq(T0.getTime() + 12000);
+      expect(instantFromDb(r!.next_text)?.toMillis()).to.eq(T0.getTime() + 12000);
     });
 
     it('purges stale rows only', async () => {
