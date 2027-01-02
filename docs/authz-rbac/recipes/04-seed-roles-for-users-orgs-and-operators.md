@@ -119,7 +119,7 @@ await authz().admin().execute(authz().current(), [
 - **Roles chosen at sign-up.** `create(data, roles)` of `@spinajs/users` takes explicit roles instead of `defaultRoles` ([Create users and invite them](../../users/recipes/01-create-and-invite-users.md)).
 - **Teams.** `@spinajs/teams` creates a team with its creator as `team.owner` and ships the `keepHolders` rule for it ([Create a team and manage its members](../../teams/recipes/01-create-a-team-and-manage-members.md)).
 - **Temporary seed access.** `authz:assign user:42 operator -e 2030-01-31` or `expiresAt` on the command ends the grant on its own.
-- **Retried requests.** Pass `idempotencyKey` (the request id) in the options of `createOrg`'s admin calls, so a retry returns the first result instead of writing twice.
+- **Retried requests.** Pass `idempotencyKey` in the options of `createOrg`'s admin calls, one key per call and attempt of the user: `<action id>:assign`, `<action id>:undo`. With one key for both, the undo answers with the stored first result and removes nothing.
 
 ## Pitfalls
 

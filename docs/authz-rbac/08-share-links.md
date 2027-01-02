@@ -46,8 +46,8 @@ sequenceDiagram
 | Command | Fields | Needs at | Effect |
 | --- | --- | --- | --- |
 | `link.create` | `scope`, `role`, `tags?`, `expiresAt?`, `attributes?` | `scope` | Creates the link and its grant; returns `id` and `token`. |
-| `link.update` | `id`, `expiresAt?`, `attributes?`, `role?`, `tags?` | the link's scope | A new role replaces the grant; new tags update it. |
-| `link.revoke` | `id` | the link's scope | Removes the link and its assignments. |
+| `link.update` | `id`, `expiresAt?`, `attributes?`, `role?`, `tags?` | the link's scope | A new role replaces the grant; new tags update it. The new grant has no expiry of its own, also when the command sends `expiresAt`: the link still ends at its `expiresAt`, but assignment and holder lists keep showing the grant. Send a second `link.update` with only `expiresAt` to set it. |
+| `link.revoke` | `id` | the link's scope | Ends the link and deletes its assignments. `DbLinkStore` keeps the row and sets `revoked_at`. |
 
 All three need `authz:links.manage`. Sugar: `createLink(actor, l)`, `revokeLink(actor, id)`. Events: `LinkCreated`, `LinkUpdated`, `LinkRevoked`. Change tags: `link:<id>` and `subject:link:<id>`.
 
@@ -55,7 +55,7 @@ All three need `authz:links.manage`. Sugar: `createLink(actor, l)`, `revokeLink(
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authz.rbac.links.secret` | `string` | none | at least 32 characters | The HMAC key of `DbLinkStore` token hashes. Read at first use: a missing or short secret throws `AuthzConfigError` then, not at boot. |
+| `authz.rbac.links.secret` | `string` | none | at least 32 characters | The HMAC key of `DbLinkStore` token hashes. A shorter one fails the boot. A missing one throws `AuthzConfigError` at first use, not at boot. |
 | `authz.rbac.stores.links` | `string[]` | `['DbLinkStore']` | registered store class names, at most one | The link store. |
 | `authz.http.links` | object | see authz-http | | Where requests carry the token. See [`@spinajs/authz-http`](../authz-http/README.md). |
 

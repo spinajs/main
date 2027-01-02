@@ -22,7 +22,7 @@ The hash is the hash of the **config IR**: the policy declared in configuration 
 What it does not cover:
 
 - **Engine semantics.** The hash covers the IR and its `PolicyIR.version` only. A fix in an evaluator or a combinator that leaves the IR as it was does not change the hash.
-- **Order.** The canonical form sorts keys, set operands, `allowed` and `opaque`, so model and fragment order do not change the hash. Two `@AccessResource` classes that define the same relation differently are a merge conflict: the fragments are sorted by model name first and the first one wins, so the app and the CLI resolve it the same way. The conflict is logged.
+- **Order.** The canonical form sorts keys, set operands, `allowed` and `opaque`, so model and fragment order do not change the hash. Two models that share a permission are the exception: their order in `authz.models` counts. Two `@AccessResource` classes that define the same relation differently are a merge conflict: the fragments are sorted by model name first and the first one wins, so the app and the CLI resolve it the same way. The conflict is logged.
 
 ## At boot
 
@@ -54,6 +54,14 @@ export default {
 ```
 
 A domain without a decision log is never compiled, whatever the value.
+
+### Retention of the changelog
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `authz.changelog.retentionDays` | `integer` | `400` | The retention job deletes the changes older than this many days. At least 1. |
+
+The job is `ChangeLogRetentionTask`. Import `@spinajs/authz-orm/scheduler` in a process that runs `@spinajs/scheduler`: the schedule `authz.changelog.retention` then runs every 24 hours on the leader. Without that import nothing prunes `authz_change_log`. `pruneChangeLog(days?, now?)` of `@spinajs/authz-orm/changelog` does the same on demand and returns the number of deleted changes. A decision older than the retention cannot be replayed.
 
 ### An unreachable store degrades to `'hash'`
 

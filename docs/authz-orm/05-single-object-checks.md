@@ -1,6 +1,6 @@
 # Single-object checks
 
-`OrmResourceAdapter` lets the authz engine check one row of an `@AccessResource` model. It names the row's resource ref, reads its ancestors from `authz_resource_ancestor`, loads the row when a model needs it, and answers the `owner` and `self` relations from the row's columns.
+`OrmResourceAdapter` lets the authz engine check one row of an `@AccessResource` model. It names the row's resource ref, reads its ancestors from `authz_resource_ancestor`, loads the row when a model needs it, and answers the `owner`, `self` and `@Relation` relations from the row's columns.
 
 A single object is checked before the operation runs. No query is rewritten: load the row, check it, then act on it.
 
@@ -12,7 +12,7 @@ A check starts with `authz().assert(principal, 'task:update', task)`, or with `@
 2. `refOf(task)` returns `{ type, id }`: the type from `@AccessResource`, the id from the primary key column as text. A row without a primary key value throws `AuthzConfigError`. A model with a composite primary key is refused by every domain boot. One registered after the boot, for example by a module imported later, gets the same `AuthzConfigError` here: `refOf()` of its row throws, and so do the row lookups of steps 3 and 5 for every ref of its resource type, including the rows of the type's single-key models, until the model is given a single-column key or is no longer registered. The check throws to the caller (an `@Access` route answers 500, and `checkAll()` fails the whole batch) instead of answering on the first key column. `fromModel()` hands the engine an unloaded instance that holds only the URL parameter as its primary key, so a route check needs no row load.
 3. `ancestors(ref)` runs `findRows([ref])` to confirm the row exists, then `readAncestors([ref])` on `authz_resource_ancestor`. It answers `[self, parent, …, $global]`, nearest first. A row that does not exist answers `null`, and the engine denies with `unknown_resource`. A ref without an id answers `[{ type }, $global]`.
 4. The models vote ([the authz guide](../authz/01-check-flow.md#concepts)). RBAC matches assignments at the row, at any ancestor and at `$global`.
-5. A grant limited to a relation (`owner`, `self`) asks the `RelationResolver` from `relations()`. It reads the column from the row the check was given, or loads the row as `SYSTEM` when the check has only a ref.
+5. A grant limited to a relation (`owner`, `self` or a `@Relation` name) asks the `RelationResolver` from `relations()`. It reads the column from the row the check was given, or loads the row as `SYSTEM` when the check has only a ref.
 6. `assert()` throws `AccessDenied` on a deny; `can()` and `check()` return the answer.
 
 ```mermaid
@@ -48,7 +48,7 @@ sequenceDiagram
 | `ancestorsMany(refs)` | The same for many refs, keyed by `resourceKey`: one row query per class and one ancestor query per type. |
 | `load(ref)` | The row, loaded as `SYSTEM`, or `null`. |
 | `loadMany(refs)` | The rows by `resourceKey`; a missing key is a missing row. |
-| `relations()` | One `owner` resolver per type with an `@Owner` column, one `self` resolver per type with a `@Self` column. |
+| `relations()` | One `owner` resolver per type with an `@Owner` column, one `self` resolver per type with a `@Self` column, one resolver per `@Relation` name. |
 | `permissions()` | `<type>:read`, `<type>:create`, `<type>:update`, `<type>:delete` per registered type. |
 
 `checkAll()` (and `POST /user/access/checks` in authz-http) uses `loadMany` and `ancestorsMany`, so a page of checks reads each table once per type instead of once per row.
@@ -62,7 +62,7 @@ The adapter has no config keys. The tables it reads live on the connection `db.A
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `OrmResourceAdapter` | `ResourceAdapter`, `@Singleton()`, registered by `@Injectable(ResourceAdapter)` when `@spinajs/authz-orm` is imported | `OrmResourceAdapter` | Other packages' adapters (authz-fs, authz-queue) for other kinds of resources | Not meant to be replaced. Change what it answers through the declarations ([Declaring access resources](04-access-resources.md)) and the ancestor table ([The ancestor table](06-ancestor-table.md)). |
-| `AuthzOrmContributor` | `AuthzContributor`, `@Singleton()`, registered on import | `AuthzOrmContributor` | none | Not meant to be replaced. At every domain boot it runs `checkResourceConnections(orm)` and gives the registered types as `listTypes`. It does nothing while the `Orm` is not resolved. |
+| `AuthzOrmContributor` | `AuthzContributor`, `@Singleton()`, registered on import | `AuthzOrmContributor` | none | Not meant to be replaced. At every domain boot it checks the keys, tables and `@Parent` columns of the registered models, runs `checkResourceConnections(orm)` and gives the registered types as `listTypes`. While the `Orm` is not resolved it skips the connection check and the changelog coverage; the key, table and parent checks still run. |
 
 ## Important behaviour
 

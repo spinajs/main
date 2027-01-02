@@ -10,10 +10,10 @@ You use it whenever a `list: true` permission is granted through RBAC roles and 
 2. `RbacModel.listPlan` builds the RBAC part with `rbacListPlan(state)`:
    - a deny role held at `$global` or at the bare type gives `deny-all` (reason `role_denied`);
    - an unconditional grant held at `$global` or at the bare type gives `all`;
-   - grants held at scopes give one permit term `rbac.assignment` with `global: false`, plus `relation.owner` / `relation.self` terms for relation grants held everywhere;
+   - grants held at scopes give one permit term `rbac.assignment` with `global: false`, plus `relation.owner`, `relation.self` or `relation.column` terms for relation grants held everywhere;
    - deny roles held at scopes give one deny term `rbac.assignment` with `global: true`;
    - nothing that grants the permission gives `abstain`.
-3. `rbacListPlan` throws when the list cannot be planned exactly: a rule applies, a grant has a relation other than `owner`/`self`, a grant limits `on` by id, or a required tag sits on another assignment than the role. The engine turns the throw into a deny-all with `model_error`. Boot refuses most of these cases earlier through `rbacListSupport`.
+3. `rbacListPlan` throws when the list cannot be planned exactly: a rule applies, a grant has a relation that is neither `owner`, `self` nor a listable [column relation](../authz/12-column-relations.md), a grant limits `on` by id, or a required tag sits on another assignment than the role. The engine turns the throw into a deny-all with `model_error`. Boot refuses most of these cases earlier through `rbacListSupport`.
 4. authz-orm hands each term to the `PlanTermCompiler` whose `op` is `rbac.assignment`: `RbacAssignmentTerm.apply(args, where, row)`.
 5. `parseRbacPlanArgs(args)` checks the exact shape and throws `Error` (`rbac.assignment: ...`) on anything else, an unknown key included.
 6. `applyRbacAssignment(args, where, row)` adds the conditions (see [Conditions it adds](#conditions-it-adds)). A term with no roles or no subjects adds `where(false)`.
@@ -45,6 +45,7 @@ sequenceDiagram
 | `subjects` | `string[]` | Subject keys whose assignments count: the principal (`type:id`), the wildcard (`type:*`) and every set it reaches (`type:id#role`). A term carries every subject. |
 | `roles` | `RbacPlanRole[]` | Roles that grant (permit term) or deny (deny term) the permission. |
 | `global` | `boolean` | `true`: assignments at `$global` count too. Deny terms set it; permit terms do not. |
+| `deny` | `true` | The term subtracts. A row whose expiry the database cannot read then still counts. A deny term carries no `tag` and no `tagHolders`. |
 | `tagHolders` | `{ roles: string[]; scopeTypes?: string[] }[]` | Row level security only. Whose live assignments on the row's path carry a role's `tag` besides the granting assignment: the permit roles, grouped by the scope types they may be held at. `.accessible()` plans do not set it; without it only the granting assignment's own tag counts. |
 
 `RbacPlanRole`:
@@ -55,7 +56,7 @@ sequenceDiagram
 | `scopeTypes` | `string[]` | Only assignments made at these scope types count (`grantedAt`, the role's `scopeTypes`). |
 | `tag` | `string` | The counting assignment carries this tag (`requiresTag`). |
 | `descendantsOnly` | `true` | At the row's ancestors only, never at the row (`implies` with `at: 'descendants'`). |
-| `relation` | `'owner' \| 'self'` | And the row's owner (or self) column names one of the principals among `subjects`. |
+| `relation` | `string` | And the row's column of this relation (`owner`, `self` or a column relation) names one of the principals among `subjects`. |
 
 `rbacPlanArgs(args)` returns the canonical form: subjects and scope types sorted and deduplicated, roles deduplicated and sorted, tag holder groups sorted and deduplicated. Equal plans are equal JSON, which keeps cache keys stable.
 
@@ -165,23 +166,23 @@ A term that extends `PlanTermCompiler` directly, to combine the RBAC conditions 
 
 - **Database clock.** Expiry in a list is judged by the database's now; a check uses `AuthzClock`. Keep both hosts on one time source ([Access lists](../authz-orm/01-access-lists.md)).
 - **Every subject travels.** A principal in many sets gives a long `subject_key IN (...)` list. There is no cap.
-- **Strict args.** `parseRbacPlanArgs` accepts only `subjects`, `roles`, `global` and `deny`. Other keys, such as `membership` or `memberKeys`, are refused with an `Error`.
+- **Strict args.** `parseRbacPlanArgs` accepts only `subjects`, `roles`, `global`, `deny` and `tagHolders`. Other keys, such as `membership` or `memberKeys`, are refused with an `Error`.
 - **Rules block lists.** A `restrict`, `cap` or matching `threshold` rule makes the permission unlistable on that type: boot refuses it, and a plan that still meets one is a `model_error` deny-all.
 - **Plan expiry.** The plan's `validUntil` is the earliest expiry among the assignments and set memberships that contributed, the scoped assignments a permit term reads and the deny assignments a deny term reads included: the term's SQL drops such a row when it expires, and nothing announces that.
-- **Kept plans.** `RbacModel.listPlanCacheable()` answers `true`, so a list cache may keep an RBAC plan until its `validUntil`; `rbac.assignment` names the `subject:<principalKey>` tag of each holder key (`cacheTags`), the tag a change of that holder's assignments or memberships publishes. A deny term keeps `deny: true`, so a deny whose `expires_at` the database cannot read still hides its rows in a kept plan.
-- **Relations need the column.** A relation term on a model without an `owner`/`self` relation column adds nothing for that relation.
+- **Kept plans.** `RbacModel.listPlanCacheable()` answers `true`, so a list cache may keep an RBAC plan until its `validUntil`; `rbac.assignment` names the `subject:<principalKey>` tag of each holder key (`cacheTags`), the tag a change of that holder's assignments or memberships publishes. A deny term keeps `deny: true`, so a deny whose `expires_at` the database cannot read still hides its rows in a kept plan. A plan does not end with the tag of another assignment. If a `requiresTag` tag expires, a kept list can show the rows until the cache TTL ends.
+- **Relations need the column.** A relation term on a model without a column for that relation adds nothing for it.
 - **Row level security.** `RbacAssignmentTerm.applyRls` builds the term of an `authz:rls` policy with the same query builder as the list form, and both forms share one expiry test. The policy form reads the session's subject keys instead of `subjects`, and one `EXISTS` over `authz_assignment` covers the row, its ancestors and `$global`; a relation role gets its own `EXISTS`, ANDed with the match of the row's relation column against the session's principals. See [Row level security: `applyRls`](../authz-orm/02-plan-term-compilers.md#row-level-security-applyrls).
 
 ## Best practices
 
-- Declare `list: true` only on permissions whose grants are plain, `owner`/`self`, tagged or `grantedAt`-limited; `rbacListSupport` names the grant that blocks a list.
-- Give a team access by assigning a role on the resource to the team's set (`team:42#team.member`), not through a custom relation: lists support only `owner` and `self`.
+- Declare `list: true` only on permissions whose grants are plain, `owner`, `self` or a column relation, tagged or `grantedAt`-limited; `rbacListSupport` names the grant that blocks a list.
+- Give a team access by assigning a role on the resource to the team's set (`team:42#team.member`), not through a relation your own `RelationResolver` answers: lists support only `owner`, `self` and [column relations](../authz/12-column-relations.md).
 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: a custom relation works for single checks, but boot refuses the list permission (boot rule 12)
-roles: { editor: { grants: [{ permission: 'task:read', relation: 'assignee' }] } }
+// Don't: a relation only your own RelationResolver answers works for single checks, but boot refuses the list permission (boot rule 12)
+roles: { editor: { grants: [{ permission: 'task:read', relation: 'teammate' }] } }
 
 // Do: assign a role on the resource; the list term follows the assignment
 await authz().admin().assign(actor, { subject: { type: 'user', id: '42' }, role: 'task.editor', scope: { type: 'task', id: '7' } });

@@ -1,30 +1,31 @@
 # Declaring access resources
 
-`@AccessResource(type)` turns an ORM model into an authz resource type. `@Parent`, `@Owner` and `@Self` name the columns that place a row in the resource tree and tie it to a principal. `registerAccessResource()` does the same for a model class your package does not own.
+`@AccessResource(type)` turns an ORM model into an authz resource type. `@Parent`, `@Owner`, `@Self` and `@Relation` name the columns that place a row in the resource tree and tie it to a principal. `registerAccessResource()` does the same for a model class your package does not own.
 
 Declare every model whose rows a permission protects. The declaration drives single-object checks, `.accessible()` lists, the ancestor table and the runtime guard.
 
 ## How it works
 
-1. The decorators run when the class is defined. `@Parent`, `@Owner` and `@Self` run first and store property metadata for the class. `@AccessResource(type)` then calls `register(model, type)` in the package registry (`registry.ts`).
+1. The decorators run when the class is defined. `@Parent`, `@Owner`, `@Self` and `@Relation` run first and store property metadata for the class. `@AccessResource(type)` then calls `register(model, type)` in the package registry (`registry.ts`).
 2. `registerAccessResource(model, type, opts)` calls the same `register()` with the columns as options. A second call with the same arguments is a no-op; with other arguments it throws `AuthzConfigError`.
 3. `entryOf(model)` builds the model's `ResourceEntry` on first use and caches it until the registry changes. It walks the class chain base first, so a subclass inherits the entry of its nearest registered ancestor, adds its own `@Parent` columns and may override `@Owner` and `@Self`. The id column is the model's primary key (`@Primary()`).
 4. At the authz domain boot, the engine reads `OrmResourceAdapter.types` (every registered type) and `OrmResourceAdapter.permissions()`, which adds `<type>:read`, `<type>:create`, `<type>:update` and `<type>:delete` for each type ([Single-object checks](05-single-object-checks.md)).
 5. `AuthzOrmContributor` passes the registered types to the domain as `listTypes`, so boot rule 12 refuses a `list: true` permission on any other type ([the authz guide](../authz/01-check-flow.md#concepts)).
-6. `OrmResourceAdapter.relations()` gives the engine one `owner` resolver for each type with an owner column and one `self` resolver for each type with a self column.
+6. `OrmResourceAdapter.relations()` gives the engine one `owner` resolver for each type with an owner column, one `self` resolver for each type with a self column, and one resolver per `@Relation` name.
 
 ## Decorators
 
 | Decorator | Target | Options | Effect |
 | --- | --- | --- | --- |
-| `@AccessResource(type)` | class | `type`: a non-empty resource type, not `'$global'` | Registers the class as resource `type`. Several classes may share one type. |
+| `@AccessResource(type, opts?)` | class | `type`: a non-empty resource type, not `'$global'`. `opts.changelog?: boolean` (default `true`). `opts.rls?: boolean \| 'partial'` | Registers the class as resource `type`. Several classes may share one type. `changelog: false` keeps the relation columns out of the authz changelog, so [decision replay](10-decision-replay.md) cannot read them. `rls` includes the table in `authz:rls`. With it, do not give a role set and a ReBAC relation on the same type the same name: a generated policy cannot tell them apart. |
 | `@Parent(type, opts?)` | property | `type`: the parent's resource type. `opts.nullable?: boolean` | The column holds the id of the parent resource of `type`. A model may have several `@Parent` columns; a self-reference (`@Parent('folder')` on `Folder`) builds a tree of any depth. One `@Parent` per property. |
 | `@Owner(opts?)` | property | `opts.typeColumn?: string`: a column holding the owner's principal type | The `owner` relation: the column holds the owner's principal id. Without `typeColumn` the owner is a `user` principal. One `@Owner` per model. |
 | `@Self()` | property | none | The `self` relation: the row is the `user` principal whose id the column holds. One `@Self` per model. |
+| `@Relation(name, opts?)` | property | `name`: the relation's name, a letter, then letters, digits, `_`, `.` and `-`, not `'owner'` or `'self'`. `opts.typeColumn?: string` | A named relation, such as `assignee`: the column holds the principal's id, by the same rule as `@Owner` ([Column relations](../authz/12-column-relations.md)). |
 
 The column name is the property name. A symbol property throws `AuthzConfigError`.
 
-`@Owner`, `@Self` and `@Parent` without `@AccessResource` (or `registerAccessResource()`) on the class or an ancestor have no effect.
+`@Owner`, `@Self`, `@Relation` and `@Parent` without `@AccessResource` (or `registerAccessResource()`) on the class or an ancestor have no effect.
 
 ## `registerAccessResource(model, type, opts?)`
 
@@ -33,6 +34,8 @@ The column name is the property name. A symbol property throws `AuthzConfigError
 | `parents` | `readonly { column: string; type: ResourceType }[]` | The `@Parent` columns. |
 | `owner` | `string \| { column: string; typeColumn?: string }` | The `owner` column, alone or with a principal type column. `typeColumn` must differ from `column`. |
 | `self` | `string` | The `self` column. |
+| `relations` | `Record<string, string \| { column: string; typeColumn?: string }>` | The `@Relation` columns by relation name. |
+| `changelog`, `rls` | as the options of `@AccessResource` | The same options. |
 
 Any other option key throws `AuthzConfigError` (`unknown option '<key>'`).
 
@@ -45,7 +48,7 @@ When a class has both decorators and a registration, they merge. A column declar
 | `entryOf(model)` | The `ResourceEntry` of the model or its nearest registered ancestor, or `undefined`. |
 | `classesOf(type)` | The registered classes of `type`, in registration order. |
 | `registeredTypes()` | Every registered type, in first-registration order. |
-| `typesAbove(type)` | The parent types of `type`'s classes, transitively, nearest first. It never lists `type` itself, even for a self-referencing `@Parent`. |
+| `typesAbove(type, { required? })` | The parent types of `type`'s classes, transitively, nearest first; with `required: true`, only through parents that are not nullable ([The ancestor table](06-ancestor-table.md#commands)). It never lists `type` itself, even for a self-referencing `@Parent`. |
 
 `ResourceEntry`:
 
@@ -53,18 +56,24 @@ When a class has both decorators and a registration, they merge. A column declar
 | --- | --- | --- |
 | `registered` | class | The registered class; for a subclass, its nearest registered ancestor. |
 | `type` | `ResourceType` | The resource type. |
-| `parents` | `readonly ParentEntry[]` | `{ property, column, type, nullable }` per `@Parent` column. |
+| `parents` | `readonly ParentEntry[]` | `{ property, column, type, nullable, derived? }` per parent column; `derived: true` for one a `ParentSource` adds. |
 | `owner` | `{ property, column, typeColumn? }` or absent | The `owner` relation columns. |
 | `self` | `{ column }` or absent | The `self` relation column. |
+| `relations` | by name, `{ column, typeColumn? }`, or absent | The `@Relation` columns. |
 | `idColumn` | `string` | The primary key column. A model without one throws `AuthzConfigError` here. |
+| `idColumns` | `readonly string[]` | Every primary key column. More than one is refused at the domain boot. |
+| `rls` | `true \| 'partial'` or absent | The `rls` option. |
+| `changelog` | `boolean` | The `changelog` option. |
 
 ## Configuration
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `authz.orm.requireHistory` | `boolean` | `false` | Refuse a write of an `@AccessResource` model that no history observer records ([Writes that must reach the history](#writes-that-must-reach-the-history)). |
+| `authz.orm.rls.session` | `boolean` | `false` | Send the principal's row level security settings on PostgreSQL and PGlite connections ([Row level security](02-plan-term-compilers.md#row-level-security-applyrls)). |
+| `authz.orm.rls.bypassRole` | `string` | none | The database role `SYSTEM` connects as; `authz:rls` lets `spina.bypass` through for this role only. The command's `--bypass-role` wins over it. |
 
-Declaring resources has no other config keys. The section `authz.orm` keeps only the keys its schema declares: any other key under it (a misspelt `requireHistory`, or a key of the application's own) is removed when the configuration is validated. A misspelt `requireHistory` therefore leaves the check off, and nothing says so: the configuration does not yet log the keys it removes. The permissions resources add still need `list: true` before `.accessible()` or `.withAccess()` uses them ([Access lists](01-access-lists.md#configuration)).
+The keys `authz.orm.domain` and `authz.orm.accessField` belong to [Access lists](01-access-lists.md#configuration). The section `authz.orm` keeps only the keys its schema declares: any other key under it (a misspelt `requireHistory`, or a key of the application's own) is removed when the configuration is validated. A misspelt `requireHistory` therefore leaves the check off, and nothing says so: the configuration does not yet log the keys it removes. The permissions resources add still need `list: true` before `.accessible()` or `.withAccess()` uses them ([Access lists](01-access-lists.md#configuration)).
 
 ## Writes that must reach the history
 
@@ -121,7 +130,7 @@ A migration or seed of the application that writes a resource table through a bu
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Resource registry | module state, not in DI; one per process | `registry.ts` | none | Not replaceable. Declare models with the decorators or `registerAccessResource()`. |
-| `AuthzOrmContributor` | `AuthzContributor`, `@Singleton()`, registered when `@spinajs/authz-orm` is imported | `AuthzOrmContributor` | none | Not meant to be replaced. It runs `checkResourceConnections()` and returns `{ listTypes: registeredTypes() }` at every domain boot once the `Orm` is resolved. |
+| `AuthzOrmContributor` | `AuthzContributor`, `@Singleton()`, registered when `@spinajs/authz-orm` is imported | `AuthzOrmContributor` | none | Not meant to be replaced. At every domain boot it checks the keys, tables and `@Parent` columns of the registered models and returns `{ listTypes: registeredTypes() }`. `checkResourceConnections()` runs only once the `Orm` is resolved. |
 | `ResourceHistoryGuard` | `WriteObserver`, singleton, registered when `@spinajs/authz-orm` is imported | `ResourceHistoryGuard` | none | Not meant to be replaced. With `authz.orm.requireHistory` on it refuses a resource write that no history observer takes with every relation and type column recorded; with it off it takes no statement. |
 | `PastModelResourceWriteGuard` | `QueryMiddleware` (order 0), registered when `@spinajs/authz-orm` is imported for inserts, updates, deletes and truncates only, with or without a model (`forQueries({ methods: [INSERT, UPDATE, DELETE, TRUNCATE] })`): it exists for the writes that bypass the model, so it has no model or table filter | `PastModelResourceWriteGuard` | none | Not meant to be replaced. With `authz.orm.requireHistory` on it refuses a write of a resource table that does not go through the table's model; it returns at once for a model's write of its own table. |
 
@@ -131,10 +140,11 @@ A migration or seed of the application that writes a resource table through a bu
 - **Permission names keep the type's case.** `@AccessResource('task')` adds `task:read`, never `Task:read`. Permissions compare exactly.
 - **Several models, one type.** The adapter loads a ref by trying the classes of its type in registration order; the first class with a row of that id wins. The four permissions are added once per type.
 - **One type per table.** The domain boot refuses two types whose classes map to one table ([The ancestor table](06-ancestor-table.md#important-behaviour)).
+- **Use text or integer keys.** With a `@Uuid()` key, roles and denies held at a parent do not reach the row, and lists and owner columns do not match it.
 - **The owner is read from the row, never copied.** A check reads the `@Owner` column of the row it loads, so the answer follows the current value. Without `typeColumn` only a `user` principal can be the owner; with it, the principal's type must equal the row's type column too.
 - **`self` holds for `user` principals only.**
 - **Companions count.** A single-object check holds `owner`, `self` and every `@Relation` for the principal or any of its `companions`, as `.accessible()` and row level security match them, so a list and a check of the same row agree. `ormToIR` marks these relations `companionsHold`, so the policy IR reads them the same way.
-- **`nullable` is recorded, not enforced.** `ParentEntry.nullable` is `true` for `@Parent(type, { nullable: true })`. Every reader treats a `NULL` parent column as "no parent" (a root), with or without the flag. <!-- TODO(docs-hook): verify whether authz:ancestors-verify is meant to report NULL parent columns without nullable; the api.ts doc comment says so, the code does not read the flag -->
+- **`nullable` is recorded, not enforced.** `ParentEntry.nullable` is `true` for `@Parent(type, { nullable: true })`. The ancestor table, its commands and the checks treat a `NULL` parent column as "no parent" (a root), with or without the flag. Only `typesAbove(type, { required: true })` reads it.
 - **A subclass shares its parent's resource and its key.** A model that extends an `@AccessResource` model is that resource, and every reader (lists, the ancestor table, the changelog, row level security) identifies its rows by one key column. `@Primary()` adds to the inherited key, so a subclass that puts it on another column, such as `TenantDoc extends Doc` with `@Primary() tenant`, would make the `d1` rows of every tenant one resource `doc:d1`. The domain boot refuses such a subclass with `AuthzConfigError`: "model TenantDoc extends @AccessResource model Doc (resource 'doc') and adds tenant to its primary key (id, tenant)". A subclass loaded after the boot gets the same error at its first use, from any query, write or `entryOf()`. Do not add a key column, or make the model one of its own that does not extend the resource, with its own type and a single-column key. A subclass that adds no key column works as its parent does.
 - **Bad declarations fail early.** An empty type, `'$global'`, an options value that is not an object, an empty column name, a second `@Owner` or `@Self` on another property, or a second `@Parent` on one property throws `AuthzConfigError` when the class is defined. A conflict between decorators and a registration throws at `registerAccessResource()` or on the model's first use.
 - **One copy per process.** Loading `@spinajs/authz-orm` twice (two installs) throws `AuthzConfigError` on the second load: the second registry would leave the ORM's builders unwrapped.

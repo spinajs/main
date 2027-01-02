@@ -36,12 +36,16 @@ sequenceDiagram
 
 | Export | Kind | Meaning |
 | --- | --- | --- |
-| `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`; optional `cacheTags(args)` ([`cacheTags`](#cachetags-rows-a-cache-may-keep)). |
+| `PlanTermCompiler` | abstract class | `op: string` and `apply(args: unknown, where: IWhereBuilder<unknown>, row: PlanRow): void`; optional `atoms(args)`, `applyRls(args, where, row)` ([Row level security](#row-level-security-applyrls)) and `cacheTags(args)` ([`cacheTags`](#cachetags-rows-a-cache-may-keep)). `atoms()` splits a term into one args object per source of access (RBAC: one per role); `.withFields()` gives rows that match the same atoms one field set. |
 | `PlanRow` | interface | The row a term filters, seen from a where group of the resource query. |
 | `RlsRow` | interface | `PlanRow` of a row level security policy, plus `subjectKeyIn()` and `principalIn()` ([Row level security](#row-level-security-applyrls)). |
 | `RELATION_OWNER_OP` | `'relation.owner'` | The op of the `owner` relation. |
 | `RELATION_SELF_OP` | `'relation.self'` | The op of the `self` relation. |
-| `RelationPlanArgs` | interface | `{ principals: readonly { type: string; id: string }[] }`, the args of both relation ops. |
+| `RELATION_COLUMN_OP` | `'relation.column'` | The op of a named `@Relation` column. |
+| `RelationPlanArgs` | interface | `{ principals: readonly { type: string; id: string }[] }`, the args of `relation.owner` and `relation.self`. |
+| `RelationColumnPlanArgs` | interface | `RelationPlanArgs` plus `relation: string`, the args of `relation.column`. |
+| `RlsPlanSource` | abstract class | `model` and `plan(model, permission, type)`: a model's list plan for any principal, read by `authz:rls`. |
+| `RlsSubjectKeys` | abstract class | `model` and `keys(model, principal)`: the subject keys `spina.subject_keys` holds. |
 
 The same names are exported from `@spinajs/authz-orm`.
 
@@ -51,10 +55,10 @@ The same names are exported from `@spinajs/authz-orm`.
 | --- | --- | --- |
 | `type` | `ResourceType` | The resource type of the query's model. |
 | `id` | `Wrap` | The row's id column cast to text. `where.whereIn(row.id, ids)` on the group; `outer(row.id)` inside a sub-query. |
-| `relation(name)` | `(name: 'owner' \| 'self') => { column, typeColumn? } \| undefined` | The `@Owner()` / `@Self()` columns, when the model declares them. |
+| `relation(name)` | `(name: string) => { column, typeColumn? } \| undefined` | The columns of `'owner'`, `'self'` or a named `@Relation`, when the model declares it. |
 | `ancestorTable` | `string` | `authz_resource_ancestor`: `resource_type`, `resource_id`, `ancestor_type`, `ancestor_id`, `depth`. |
 | `now()` | `RawQuery` | The database's current instant: `where('expires_at', '>', row.now())`. |
-| `from(table, alias)` | `ISelectQueryBuilder<unknown>` | A query on the row's connection. `whereExist()` or `whereIn()` correlates it with the group it is called on. |
+| `from(table, alias)` | `ISelectQueryBuilder<unknown>` | A query on the row's connection. `whereExist()` or `whereIn()` correlates it with the group it is called on. On another connection of the authz connection's server, the table is named in the authz connection's database. |
 
 A column name on `where` is the row's column: the group belongs to the resource query.
 
@@ -64,15 +68,16 @@ A column name on `where` is the row's column: the group belongs to the resource 
 | --- | --- | --- | --- |
 | `relation.owner` | `RelationOwnerTerm` | `@spinajs/authz-orm` | The `@Owner()` column, as text, is one of the `user` principals in `args.principals`. With `typeColumn`, one `(typeColumn = type AND column IN ids)` group per principal type, OR-ed, and `where(false)` when `args.principals` is empty. |
 | `relation.self` | `RelationSelfTerm` | `@spinajs/authz-orm` | The `@Self()` column, as text, is one of the `user` principals in `args.principals`. |
+| `relation.column` | `RelationColumnTerm` | `@spinajs/authz-orm` | The `@Relation()` column `args.relation` names holds one of `args.principals`, by the same rule as `relation.owner`. |
 | `rbac.assignment` | `RbacAssignmentTerm` | `@spinajs/authz-rbac` | `EXISTS` over `authz_assignment` at the row, at an ancestor, or at `$global`, with live expiry ([`@spinajs/authz-rbac`](../authz-rbac/README.md)). |
 
-Both relation compilers throw `AuthzConfigError` when `args` is not `{ principals: { type, id }[] }`, or when the model has no matching `@Owner()` / `@Self()` column.
+The relation compilers throw `AuthzConfigError` when `args` is not `{ principals: { type, id }[] }`, or when the model does not declare the relation's column. `relation.column` also refuses a missing `relation`, `'owner'` and `'self'`.
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `PlanTermCompiler` | `PlanTermCompiler`; the shipped ones are `@Singleton()`. Resolved as a list (`Array.ofType(PlanTermCompiler)`) on the DI root, each time a list query runs. | `RelationOwnerTerm`, `RelationSelfTerm` | `RbacAssignmentTerm` (authz-rbac) | Add `@Injectable(PlanTermCompiler)` to a subclass, or `DI.register(MyTerm).as(PlanTermCompiler)` on the root container. One compiler per op: a second one for the same op fails every list query. To replace a shipped compiler, `DI.unregister(<its class>)` first ([example](../authz-rbac/01-list-filter-term.md#rbacassignmentterm-custom-implementation)). |
+| `PlanTermCompiler` | `PlanTermCompiler`; the shipped ones are `@Singleton()`. Resolved as a list (`Array.ofType(PlanTermCompiler)`) on the DI root, each time a list query runs. | `RelationOwnerTerm`, `RelationSelfTerm`, `RelationColumnTerm` | `RbacAssignmentTerm` (authz-rbac) | Add `@Injectable(PlanTermCompiler)` to a subclass, or `DI.register(MyTerm).as(PlanTermCompiler)` on the root container. One compiler per op: a second one for the same op fails every list query. To replace a shipped compiler, `DI.unregister(<its class>)` first ([example](../authz-rbac/01-list-filter-term.md#rbacassignmentterm-custom-implementation)). |
 
 ### PlanTermCompiler: custom implementation
 
@@ -163,7 +168,10 @@ class MyTerm extends PlanTermCompiler {
 - `relation.owner`, `relation.self` and `relation.column` name the `subject:` tag of each principal in `args.principals`,
   and throw `AuthzConfigError` for args `apply()` refuses whatever the row: malformed principals, and for
   `relation.column` a missing or empty `relation`, `owner` or `self`. A relation the row's model does not declare is
-  refused by `apply()` only, which has the row. No other shipped compiler implements it yet.
+  refused by `apply()` only, which has the row.
+- `RbacAssignmentTerm` of `@spinajs/authz-rbac` names the `subject:` tag of each subject key in its args.
+  `RebacTuplesTerm` of `@spinajs/authz-rebac` names no tag of its own (`[]`), and answers `undefined` for args with a
+  conditional group.
 
 ## Row level security: `applyRls`
 
@@ -177,6 +185,9 @@ The session is the transaction's settings. With `authz.orm.rls.session: true`, `
 principal, and wraps a statement outside a transaction in one; without it the policies show no row. It sets them only
 on a connection whose driver reports `supportedFeatures().sessionSettings` (PostgreSQL and PGlite). Statements on any
 other connection of the app, such as a SQLite or MySQL one, run without them and do not fail.
+
+Row level security knows the principal, not the limits of a token or a role switch. The check applies those: keep
+`@Access` or a list filter in front of it.
 
 - `args` come from an `RlsPlanSource`: the plan for any principal. The principal is not known when the policy is
   written; the term reads it from the session through `row`, never from `args`.

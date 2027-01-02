@@ -19,11 +19,13 @@ The commands read the stores and `RbacService` from the root container. With `au
 | `authz:revoke <subject> <role> [-s <scope>]` | `assignment.revokeWhere` for that subject, role and scope; prints the count. Fails when nothing matched. |
 | `authz:revoke --id <id>` | `AuthzAdmin.revoke` of one assignment. `--id` cannot be combined with a subject, role or `--scope`. |
 | `authz:explain <principal> <permission> [<resource>] [--json]` | `AuthzService.explain` for a principal built from `<type>:<id>`; prints the decision, reason, roles per ladder, fields and the trace, or the raw decision as JSON. |
-| `authz:check-config [--explain-role <role>] [--unattended]` | Boots the authz service, loads the role stores and prints `OK: <n> role(s), <m> ladder(s)`. `--explain-role` lists the role's effective grants through `RbacService.grantsOf`. `--unattended` counts `authz_audit` rows with the reason `unattended` per resource type. |
+| `authz:check-config [--explain-role <role>]` | Boots the authz service, loads the role stores and prints `OK: <n> role(s), <m> ladder(s)`. `--explain-role` lists the role's effective grants through `RbacService.grantsOf`. |
 | `authz:membership-verify` | Recomputes `authz_subject_membership` from the live assignments and prints `missing`, `extra` and `changed` rows; exit code 1 on any difference. |
 | `authz:membership-rebuild [-d <domain>]` | Rewrites `authz_subject_membership` from the assignments in one `DbAuthzAdminBackend` transaction and bumps `authz_version` of the domain (default `root`). |
 
 Subjects `system:*` and `unattended:*` are refused: those principals cannot hold roles.
+
+To count the queries that ran without a principal, use [`authz:audit-unattended`](../authz-orm/08-database-audit.md#find-the-queries-that-ran-without-a-principal) of `@spinajs/authz-orm`.
 
 ## Requirements
 
@@ -31,12 +33,12 @@ Subjects `system:*` and `unattended:*` are refused: those principals cannot hold
 | --- | --- |
 | `authz:assign`, `authz:revoke` | The RBAC write handlers (loaded by the command), a registered `AdminAssignmentStore` and an `AuthzAdmin` backend. |
 | `authz:check-config --explain-role` | `RbacService` registered in the root container (`'RbacModel'` in `authz.models`); otherwise "the RBAC model ... is not registered". |
-| `authz:check-config --unattended` | The `authz_audit` table of `DbDecisionAudit` (authz-orm), read on the `authz` connection. |
 | `authz:membership-*` | `AdminAssignmentStore` and `AdminMembershipStore`, from the root container or by the names `authz.rbac.stores.assignments` and `.membership` give; and `authz.rbac.maxSetDepth`. |
 
 ## Important behaviour
 
 - **No guard.** The CLI acts as `SYSTEM`, so escalation, last-holder and self-lockout checks do not run. Validation (unknown role, `scopeTypes`, past expiry) still does.
+- **Rebuild after a change of a set role.** `authz_subject_membership` is computed from the role definitions of the last write. After you change `subjectSet`, `extends`, `scopeTypes`, `assignable` or the ladder of a role that makes set members, run `authz:membership-rebuild`.
 - **Other processes' caches.** `authz:membership-rebuild` bumps the version, but running apps drop cached decisions only when their caches expire or they restart.
 - **`authz:explain`** builds a bare principal (`authenticated: true`, no attributes, no ceiling), so conditions on principal attributes see none.
 

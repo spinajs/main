@@ -122,7 +122,7 @@ with, for `subject_id` of `authz_assignment_uq`:
 | `subject_type` | str(32) | `user`, `team`, `link`, ... |
 | `subject_id` | str(64) | The subject's id. |
 | `subject_role` | str(128), default `''` | Empty for a principal; the set's role for a subject set. |
-| `subject_key` | str(200) | `type:id` or `type:id#role`. |
+| `subject_key` | str(200) | `type:id` or `type:id#role`, as the exported `subjectKeyOf(subject)` gives it. Required: SQL that writes rows past `AuthzAdmin` must fill it, then run `authz:membership-rebuild`. |
 | `role` | str(128) | The role assigned. |
 | `scope_type` | str(64), default `$global` | Scope type. |
 | `scope_id` | str(64), default `''` | Scope id. |
@@ -218,7 +218,7 @@ dropping it would widen access. Such a link denies `link_invalid`; a membership 
 `authz:membership-rebuild`, refuse until such an assignment is repaired (SQL) when its role makes a set member;
 revoking it by id still works, and setting a new expiry on it is checked as a grant. The impersonation and
 credential-admin guards of `@spinajs/users` count such an assignment's role as held, so a protected role stays
-protected. Only SQL `NULL` means no expiry.
+protected. Such a row counts as held in `holders()` and for `keepHolders`. Only SQL `NULL` means no expiry.
 
 The change log's JSON payloads, AuthzAdmin events (`RoleAssigned`, `AssignmentChanged`, `LinkUpdated`) and the admin
 HTTP listing serialise such an expiry as `null`
@@ -344,8 +344,10 @@ export class ExpiringAssignmentStore extends DbAssignmentStore {
   }
 }
 
-// config: authz.rbac.stores.assignments: ['ExpiringAssignmentStore']
+// config: authz.rbac.stores: { assignments: ['ExpiringAssignmentStore'], membership: ['DbMembershipStore'] }
 ```
+
+Without `membership` nested sets are off, because the default looks at the name `DbAssignmentStore`. A share link writes its grant through `DbAssignmentStore` itself, so an own store does not see it.
 
 ## Important behaviour
 
@@ -357,7 +359,7 @@ export class ExpiringAssignmentStore extends DbAssignmentStore {
 - **Bulk revokes in statements of at most 500 rows.** `revokeWhere`, `revokeSubjects` and `forgetScope` of `DbAssignmentStore`, and `forgetScope` of `DbRuleStore` (the rules of the scope and their `authz_rule_subject` rows), delete the rows they found in statements of at most 500 rows, one after another in the caller's transaction, never side by side. The store does not undo the statements before a failure itself: the transaction rolls back when the call throws, as `AuthzAdmin`'s does; a caller that catches the error and commits keeps the rows the earlier statements deleted, without the version bump and the changelog entries. With row history on `authz_assignment` or `authz_rule` (`registerHistory(AssignmentRecord)` or `registerHistory(RuleRecord)` of [`@spinajs/orm-history`](../orm-history/01-tracking-models.md)) each statement is one capture of its rows; with `db.WriteCapture.MaxRows` (default `0`, no limit) below 500 the stores cut their deletes to that size, so the capture never refuses a revoke or a forgotten scope for its size.
 - **Version bumps.** One admin batch bumps `authz_version` once per write, in one transaction. Do not rely on the count.
 - **Same grant twice.** Granting the same subject, role and scope again updates tags, expiry and grantor of the row and keeps its id, `created_at` and `source`.
-- **No length checks.** A role over 128 characters, a subject id over 64 or tags over 512 give a raw database error on PostgreSQL; SQLite stores them. A subject key longer than the `subject_key` column is refused (`invalid_command`).
+- **Length checks.** `DbAssignmentStore` refuses a role over 128 characters, a scope type or id over 64 and a subject key over 200 (`invalid_command`), and tags over 512 as stored (`invalid_tags`). It does not check a subject type over 32 or a subject id over 64: PostgreSQL answers with a raw database error, SQLite stores them.
 - **SQLite** runs one outermost transaction at a time, so batches of different domains wait there.
 
 ## Best practices
