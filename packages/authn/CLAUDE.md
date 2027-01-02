@@ -41,7 +41,8 @@ From `packages/authn`, one file or one test:
 - **Impersonation `start` and `stop` issue the new session, then revoke the old one, and keep the new one only when
   `revoke` answered `true`.** That is the only lock between processes. Test: "lets one of two parallel starts ... (M2)".
 - **They copy `authenticatedAt` from the actor's login**, or start/stop cycles renew a login for ever. Test: `I1`.
-- **Without a hook on `authn.impersonation.start` every start is refused**; the hook asks the guard. Test: `no_guard`.
+- **Without an `ImpersonationGuard` every impersonation start is refused**; the guard is asked before the hooks run, and
+  again on each request. Test: `no_guard`.
 - **`unlink` picks the link from the holder's own list**, inside the service's `unlinking` lock; a refusal answers a
   bare `{ ok: false }`.
 - **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.

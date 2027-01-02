@@ -21,7 +21,7 @@ import { ActionHook } from '@spinajs/hooks';
 import { getOwnPath, isPlainObject } from '@spinajs/util';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
+import { CookieJar, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, RecordingThrottle, fakeHash, send, sessionCookieOf } from '@spinajs/authn-testing';
 import type { HttpPort, HttpRequest, HttpResponse, SetCookie } from '@spinajs/authn-testing';
 
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from '../../src/rate-limit-config.js';
@@ -210,9 +210,6 @@ function registerApp(c: IContainer, f: AppFakes, roleRoutes: boolean): void {
   bind(c, MfaStep, 'V3AppMfaStep', () => f.step);
   c.register(V3AppResponseExtension).as(AuthnResponseExtension);
   c.register(V3AppSessionStartHook).as(ActionHook);
-  // The impersonation start check, as users registers it.
-  const startHook = new FakeImpersonationStartHook(() => f.guard);
-  bind(c, ActionHook, 'V3AppImpersonationStartHook', () => startHook);
   if (!roleRoutes) return;
   bind(c, RoleSource, 'V3AppRoleSource', () => f.roles);
   bind(c, ImpersonationGuard, 'V3AppImpersonationGuard', () => f.guard);

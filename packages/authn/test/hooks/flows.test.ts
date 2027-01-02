@@ -295,28 +295,15 @@ describe('action hooks: authn flows', function () {
   });
 
   describe('zero cost', () => {
-    it('with no hook registered, impersonation start is refused (no_guard) and never calls the runner', async () => {
-      const p = await boot([], { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } }, startHook: false });
-      const a = await seed(p);
-      const b = await seed(p, BOB);
-      const admin = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: new Date() });
-      const run = sinon.spy(DefaultHooks.prototype, 'run');
-      const impersonation = await p.child.resolve(AuthnImpersonationService);
-      assert.deepStrictEqual(await impersonation.start(admin, b, ctx()), { ok: false });
-      assert.deepStrictEqual(failuresOf(p.events.all(), 'impersonation.start'), ['no_guard']);
-      assert.strictEqual(run.callCount, 0);
-    });
-
-    it('with no hook on them, impersonation stop, link and unlink build no hook context', async () => {
+    it('with no hook on them, impersonation start and stop, link and unlink build no hook context', async () => {
       const p = await boot([], { raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
       const a = await seed(p);
       const b = await seed(p, BOB);
       const admin = await p.sessions.issue(a, { method: 'password', strategy: 'local', assurance: 'aal2', mfa: ['fake'], authenticatedAt: new Date() });
       const impersonation = await p.child.resolve(AuthnImpersonationService);
-      // The kit's start hook is the only hook: it watches authn.impersonation.start alone.
+      const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
       const started = await impersonation.start(admin, b, ctx());
       assert.ok(started.ok);
-      const createContext = sinon.spy(DefaultHooks.prototype as unknown as { createContext: () => unknown }, 'createContext');
       const own = await impersonation.stop(started.session, ctx());
       assert.ok(own);
       const links = await p.child.resolve(AccountLinkService);

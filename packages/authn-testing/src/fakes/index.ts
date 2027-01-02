@@ -12,7 +12,6 @@ export * from './events.js';
 export * from './throttle.js';
 export * from './principals.js';
 export * from './hooks.js';
-export * from './impersonation-start-hook.js';
 export * from './flow-hooks.js';
 export * from './seed.js';
 export * from './backoff.js';
