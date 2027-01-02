@@ -63,6 +63,7 @@ sequenceDiagram
 
 ## Important behaviour
 
+- **An override of `authenticate(handshake, check)` passes `check` on** to `super.authenticate(handshake, check)`. Without it every sweep restores the session, so an idle socket never ends at the idle timeout.
 - **An active session wins over bearer credentials**, as on HTTP; a pending one does not.
 - The handshake context uses `handshake.address` as `ip`; `ClientIp` does not run for sockets.
 
