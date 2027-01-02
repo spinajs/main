@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { isValidDate } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 import { TokenService, sameRef } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
-import { InvalidArgument } from '@spinajs/exceptions';
+import type { AuthnContext, IdentityRef, PrincipalRef, TokenCreateOptions, TokenCreateResult, TokenRecord, TokenRotateResult, TokenUpdate, TokenUpdateResult, TokenValidation } from '@spinajs/authn/contracts';
+import { InvalidArgument, NotSupported } from '@spinajs/exceptions';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -19,7 +19,7 @@ interface Row {
 
 /** A TokenService over memory, for suites that need one without a database; the conformance runner holds it to the contract. */
 export class MemoryTokenService extends TokenService {
-  private readonly rows: Row[] = [];
+  private rows: Row[] = [];
   private sequence = 0;
 
   constructor(private readonly caps: { readonly maxTtlDays: number; readonly agentMaxTtlMinutes: number } = { maxTtlDays: 90, agentMaxTtlMinutes: 1440 }) {
@@ -30,11 +30,11 @@ export class MemoryTokenService extends TokenService {
     const now = ctx.now.getTime();
     const agent = opts.kind === 'agent';
     if (agent !== (opts.scope?.agent === true) || (agent && (opts.roles !== undefined || opts.profile !== undefined))) {
-      return { ok: false, code: 'invalid_scope' };
+      return { ok: false, reason: 'invalid_scope' };
     }
     const cap = now + (agent ? this.caps.agentMaxTtlMinutes * MINUTE_MS : this.caps.maxTtlDays * DAY_MS);
     if (!isValidDate(opts.expiresAt) || opts.expiresAt.getTime() <= now || opts.expiresAt.getTime() > cap) {
-      return { ok: false, code: 'invalid_expiry' };
+      return { ok: false, reason: 'invalid_expiry' };
     }
 
     const plaintext = `spt_${randomBytes(32).toString('base64url')}`;
@@ -50,7 +50,7 @@ export class MemoryTokenService extends TokenService {
       expiresAt: opts.expiresAt,
     };
     this.rows.push({ record, hash: sha256(plaintext), revoked: false });
-    return { ok: true, plaintext, record };
+    return { ok: true, plaintext, token: record };
   }
 
   async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {
@@ -107,9 +107,7 @@ export class MemoryTokenService extends TokenService {
   }
 
   async revokeAllFor(owner: IdentityRef, _ctx: AuthnContext): Promise<number> {
-    const hit = this.rows.filter((r) => !r.revoked && sameRef(r.record.owner, owner));
-    hit.forEach((r) => (r.revoked = true));
-    return hit.length;
+    return this.revokeLive((r) => sameRef(r.record.owner, owner));
   }
 
   async revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean> {
@@ -146,6 +144,39 @@ export class MemoryTokenService extends TokenService {
     }
     const ceiling = { ...(record.roles !== undefined ? { roles: record.roles } : {}), ...limits };
     return { ok: true, identity: record.owner, method: 'token', ...(Object.keys(ceiling).length > 0 ? { ceiling } : {}), ...(record.profile !== undefined ? { profile: record.profile } : {}), token: record };
+  }
+
+  async touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean> {
+    const row = this.rows.find((r) => r.record.id === id);
+    const last = row?.record.lastUsedAt;
+    if (!row || (last && last.getTime() >= ctx.now.getTime() - intervalSeconds * 1000)) {
+      return false;
+    }
+    const { lastUsedIp: _previous, ...record } = row.record;
+    row.record = { ...record, lastUsedAt: ctx.now, ...(ctx.ip !== undefined ? { lastUsedIp: ctx.ip } : {}) };
+    return true;
+  }
+
+  async revokeById(id: string, _ctx: AuthnContext, _opts?: { readonly actor?: PrincipalRef }): Promise<boolean> {
+    return this.revokeLive((r) => r.record.id === id) > 0;
+  }
+
+  /** `create` binds no token to a tenant here. */
+  async revokeTenant(): Promise<number> {
+    throw new NotSupported('MemoryTokenService binds no token to a tenant');
+  }
+
+  async deleteExpired(now: Date): Promise<number> {
+    const kept = this.rows.filter((r) => !r.revoked && r.record.expiresAt.getTime() > now.getTime());
+    const count = this.rows.length - kept.length;
+    this.rows = kept;
+    return count;
+  }
+
+  private revokeLive(matches: (row: Row) => boolean): number {
+    const hit = this.rows.filter((r) => !r.revoked && matches(r));
+    hit.forEach((r) => (r.revoked = true));
+    return hit.length;
   }
 
   private liveRow(owner: IdentityRef, id: string): Row | undefined {

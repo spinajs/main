@@ -4,11 +4,10 @@
 
 ## How it works
 
-1. `DbTokenService` injects the provider into its `Generator` property with `@AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)`: the registered class whose name is `authn.token.generation.service`, resolved once, when `DbTokenService` is built. `create` and `validate` both use it. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
+1. `DbTokenService` and `TokenValidator` inject the provider into their `Generator` property with `@AutoinjectService('authn.token.generation', AccessTokenGenerationProvider)`: the registered class whose name is `authn.token.generation.service`, resolved once, when `DbTokenService` is built. `create`, `rotate` and `validate` use it. See [Config-selected services](../configuration/08-config-selected-services.md#autoinjectservice).
 2. On create, `generate()` returns `{ Plaintext, Hash }`:
-   1. `checkTokenSize(prefix, length)` throws `InvalidOption` unless `prefix.length + ceil(length × 4 / 3)` is at most `MAX_TOKEN_LENGTH` (1024). The schema has already refused a `length` under 32 or not whole.
-   2. `randomBytes(length)` from `node:crypto`, encoded base64url, after `authn.token.prefix`.
-   3. `Hash` is `hash(Plaintext)`.
+   1. `randomToken(length)` of `@spinajs/util/crypto`, which is that many random bytes as base64url, after `authn.token.prefix`.
+   2. `Hash` is `hash(Plaintext)`.
 3. `DbTokenService` then checks the plaintext: it must start with the prefix, the rest must be base64url of at least `ceil(length × 4 / 3)` characters, and the whole must fit in 1024 characters. Otherwise create throws `UnexpectedServerError` and stores nothing.
 4. The row stores `Hash`; the caller gets `Plaintext`.
 5. On validate, `hash(raw)` of the presented token is looked up in the `Token` column.
@@ -33,16 +32,17 @@ authn: {
 | --- | --- | --- | --- | --- |
 | Token algorithm | `AccessTokenGenerationProvider`; singleton; `@Injectable(AccessTokenGenerationProvider)`; resolved by class name when `DbTokenService` is built | `SecureRandomTokenProvider` | none | Register a subclass with `@Injectable(AccessTokenGenerationProvider)` and set `authn.token.generation.service` to its class name. |
 
-Exported helpers: `checkTokenSize(prefix, length)` and `MAX_TOKEN_LENGTH` (1024), the size rule every token must meet.
+Exported helpers: `MAX_TOKEN_LENGTH` (1024) and `checkTokenSize(prefix, length)`, which throws `InvalidOption` unless `prefix.length + ceil(length × 4 / 3)` is at most that.
 
 ### Token algorithm: custom implementation
 
 A keyed hash (HMAC with a server secret) means a stolen copy of the table cannot be checked against guessed tokens offline. Implement both methods: `generate()` must honour the configured prefix and length, and `hash()` must be deterministic and fit the 64-character `Token` column.
 
 ```ts sample
-import { createHmac, randomBytes } from 'node:crypto';
-import { AccessTokenGenerationProvider, checkTokenSize } from '@spinajs/authn-token';
+import { createHmac } from 'node:crypto';
+import { AccessTokenGenerationProvider } from '@spinajs/authn-token';
 import type { IGeneratedToken } from '@spinajs/authn-token';
+import { randomToken } from '@spinajs/util/crypto';
 import { Config } from '@spinajs/configuration';
 import { Injectable } from '@spinajs/di';
 
@@ -56,8 +56,7 @@ export class PepperedTokenProvider extends AccessTokenGenerationProvider {
   protected Length: number;
 
   public async generate(): Promise<IGeneratedToken> {
-    checkTokenSize(this.Prefix, this.Length);
-    const plaintext = `${this.Prefix}${randomBytes(this.Length).toString('base64url')}`;
+    const plaintext = `${this.Prefix}${randomToken(this.Length)}`;
     return { Plaintext: plaintext, Hash: this.hash(plaintext) };
   }
 
@@ -78,8 +77,8 @@ Import the file in the app's bootstrap after `@spinajs/authn-token`, and set the
 
 - **The hash is the lookup key.** Switching to a provider with another `hash()` makes every existing token unknown (`invalid_credentials`). Plan it as a token reset.
 - **Picked once.** `authn.token.generation.service` is read when `DbTokenService` is built; a later change of the key does not switch the provider of a running service. A name that matches no registered provider fails that resolve with `ServiceNotFound`.
-- **Prefix and length are checked twice.** Once in the provider (`checkTokenSize`) and again on its output in `DbTokenService`, so a custom provider that ignores the config fails loudly instead of minting weak or oversized tokens.
-- **Boot check.** `TokenStrategy.resolve()` runs `checkTokenSize` at boot, so a prefix and length over 1024 characters stop the app, not the first request.
+- **The output is checked.** `DbTokenService` checks every minted plaintext, so a custom provider that ignores the config fails loudly instead of minting weak or oversized tokens.
+- **Boot check.** `TokenStrategy.resolve()` runs `checkTokenSize` at boot, so a prefix and length over 1024 characters stop the app, not the first request. A process without the strategy, such as the CLI, fails at the create instead.
 - **`length` is a floor of entropy.** The schema refuses less than 32 bytes; per-request strategies need unguessable credentials because a parallel burst is verified in full before the throttle applies.
 
 ## Best practices

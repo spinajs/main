@@ -59,7 +59,7 @@ sequenceDiagram
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property of `DbTokenService`, set when a `RoleSource` is registered when the service is built | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved; `rolesOf()` must answer `{ role }[]`. |
+| Role check at create | `RoleSource` (`@spinajs/authn/contracts`); optional `@Autoinject` property of `TokenLimits`, set when a `RoleSource` is registered when the service is built | none in this package | `@spinajs/users`' `RbacRoleSource` | `DI.register(Mine).as(RoleSource)` before `TokenService` is first resolved; `rolesOf()` must answer `{ role }[]`. |
 | Profile policy | `TokenProfilePolicy` | `NoTokenProfilesPolicy` (no profiles) | none | See [Token profile policy](09-token-profile-policy.md). |
 | Check-time role rules | `TokenRolePolicy` (`@spinajs/authz-rbac`) | `OwnRolesTokenRolePolicy` | yours | Configure `authz.token.rolePolicy.service`; see [`@spinajs/authz-rbac`](../authz-rbac/README.md). |
 
@@ -115,7 +115,7 @@ export async function reportAssistantToken(userUuid: string, projectId: string):
     { now, purpose: 'request' },
   );
   if (!result.ok) {
-    throw new Error(`agent token refused: ${result.code}`);
+    throw new Error(`agent token refused: ${result.reason}`);
   }
   return result.plaintext;
 }
@@ -139,7 +139,7 @@ export async function ciToken(userUuid: string): Promise<string> {
     { now, purpose: 'request' },
   );
   if (!result.ok) {
-    throw new Error(`token refused: ${result.code}`);
+    throw new Error(`token refused: ${result.reason}`);
   }
   return result.plaintext;
 }

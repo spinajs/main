@@ -22,15 +22,16 @@ From this directory, no server needed (in-memory sqlite):
   A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
   The own evictions stay although the bus delivers the tag here too: it waits for its members first, and rejects once
   it is disposed ("refuses the token here ...").
-- **`cache.mark()` comes before the rows are read**, or a revocation that overtakes the read is lost ("keeps no result
-  of a validation that a revoke overtook").
+- **`cache.mark()` comes before the rows are read** in `TokenValidator`, or a revocation that overtakes the read is lost
+  ("keeps no result of a validation that a revoke overtook").
 - **The affected row count of a write decides its answer.** A rotation and a revocation repeat their condition in the
   `WHERE`, and a rotation also names the old hash, so of two at once one caller gets a secret that works ("of two
   rotations racing for one token").
 - **What a hook returns is checked like input.** Hooks work on copies, may only narrow, and get no plaintext
   (`test/hooks.test.ts`). `now` and the owner are never read from them.
 - **A stored row is not trusted.** An unknown key in `Scope`, an unknown `Kind` or `Tenant`, an empty `ExpiresAt`, or
-  roles on an agent token refuse the token. A new scope key goes into `SCOPE_KEYS` too, or its tokens are refused.
+  roles on an agent token refuse the token. A new scope key goes into `SCOPE_KEYS` (`src/scope.ts`) too, or its tokens
+  are refused.
 - **A role name holds no comma**: `Roles` is one comma-joined column, and a comma would add a second role.
 - **`list`, `rotate`, `update` and `revoke` filter by the tenant scope of the call**; `revokeAllFor`, `revokeById` and
   `revokeByPlaintext` never do, so a password reset ends the tokens of every tenant.
@@ -41,14 +42,14 @@ From this directory, no server needed (in-memory sqlite):
 - **`JWKS_MAX_AGE_MS` stays above `JWKS_REFRESH_MS`**: `jose` downloads the keys on every request once they are older.
 - **The `Orm` property of the service and the owner resolver looks unused**: injecting it binds `AccessToken`.
 - **`config/authn-token.ts` names no migrations directory**: an entry there replaces the application's own directories.
-- **`authn:token-create` prints only class and code of an error that is not ours**: a driver error can hold the hash.
+- **`authn:token-create` shows only class and code of an error that is not ours, and throws without it as the cause**: a
+  driver error can hold the hash, and the CLI logs the whole error it gets.
 
 ## Where a change reaches further
 
 - **`TokenService` is declared in `authn/src/contracts/token.ts`.** `authn-testing` has a fake, a conformance suite and
   the behaviour cases A14, A15 and A38 for it; `authn-http` has its routes.
-- **`tenancy/src/tokens.ts` finds `revokeTenant` by its name, `users-http` finds `TokenProfilePolicy` by its name.** A
-  rename compiles and breaks them.
+- **`users-http` finds `TokenProfilePolicy` by its name.** A rename compiles and breaks it.
 - **`authn.method` `'token'` is read by `authz-rbac`** to cut roles; a strategy that answers another method is not cut.
 - **`authn-http` reads `authn.token.prefix` and `headerName`** to pick the header, before any strategy runs.
 - **The tenant scope is read by name in five places**: `service/tenant.ts`, `authn-session/src/issuer.ts`,
@@ -57,9 +58,7 @@ From this directory, no server needed (in-memory sqlite):
 ## Old patterns
 
 They break the rules of `using-di`, `using-log`, `using-orm` and `shared-helpers`. Do not copy or extend them:
-`ambientTenant` in `tenant.ts`, `hasMethod`, the injected `Container` in `profile-hook.ts`, `fail` in `CreateToken`; in
-`token-service.ts` the `Auditor` argument and the parse functions; the counter and the eviction in
-`TokenValidationCache`, which `authn-keys` has too.
+`ambientTenant` in `tenant.ts`; the counter and the eviction in `TokenValidationCache`, which `authn-keys` has too.
 
 `affected()` in `token-service.ts` stays: it throws when the driver reports no number. `rowsAffected` answers 0 there,
 and a revocation that worked would read as "not found" and leave the token in the cache.

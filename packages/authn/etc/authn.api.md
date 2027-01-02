@@ -1252,7 +1252,10 @@ export declare abstract class SessionIssuer {
             steps: readonly string[];
         };
     }): Promise<SessionHandle>;
-    /** Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). */
+    /**
+     * Looks the session up by sha256(rawId) (A07), so a stored hash never works as an id (SR-18). Null, never a rejection,
+     * for an unknown or expired session and for an id that is not a non-empty string.
+     */
     abstract restore(rawId: string): Promise<Session | null>;
     /** New id, same data (fixation). */
     abstract rotate(h: SessionHandle): Promise<SessionHandle>;
@@ -1308,8 +1311,13 @@ export declare abstract class SessionIssuer {
 
 ```ts
 import { AsyncService } from "@spinajs/di";
-import type { AuthnContext, Credentials, StrategyOutcome } from "./credentials.js";
+import type { AuthnContext, Credentials, ExternalSubject, StrategyOutcome } from "./credentials.js";
 import type { ThrottleKey } from "./throttle.js";
+/** One provider's own linking switches: JIT provisioning, and linking an unlinked subject by its verified email. */
+export interface ExternalLinkingSwitches {
+    readonly jit: boolean;
+    readonly byVerifiedEmail: boolean;
+}
 /** A login method. Registered with @Injectable(AuthenticationStrategy); selected by authn.strategies. */
 export declare abstract class AuthenticationStrategy extends AsyncService {
     /** e.g. 'local', 'token', 'jwt', 'keys', 'oidc:google' */
@@ -1329,6 +1337,18 @@ export declare abstract class AuthenticationStrategy extends AsyncService {
     abstract throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[];
     /** Verify only; no session, no MFA, no events: AuthnService does those. Must take the same time for unknown accounts (A02). */
     abstract verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome>;
+    /**
+     * For strategies that share a credential kind, e.g. API tokens and JWTs, both `bearer`: anything but true leaves the
+     * strategy out of the candidates for `c`. Without it the strategy is asked for every credential of its kinds and answers
+     * `unsupported_credentials` to pass it on.
+     */
+    accepts?(c: Credentials): boolean;
+    /**
+     * For strategies that answer external subjects: the switches of the subject's own provider. The service provisions or
+     * links by verified email only when both the global `authn.linking` switch and the one answered here are on, so turning
+     * JIT on for one provider never opens another. Both are off without it, or when it throws.
+     */
+    linkingFor?(external: ExternalSubject): ExternalLinkingSwitches;
 }
 ```
 
@@ -1499,12 +1519,12 @@ export interface TokenRecord {
 }
 export type TokenCreateResult = {
     readonly ok: true;
-    /** Returned once; never stored or logged (A14, SR-08). */
+    /** Returned once; never stored or logged. */
     readonly plaintext: string;
-    readonly record: TokenRecord;
+    readonly token: TokenRecord;
 } | {
     readonly ok: false;
-    readonly code: "invalid_expiry" | "invalid_scope";
+    readonly reason: "invalid_expiry" | "invalid_scope";
 };
 export type TokenRotateResult = {
     readonly ok: true;
@@ -1606,6 +1626,25 @@ export declare abstract class TokenService {
     abstract revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean>;
     /** Hash lookup; checks revocation, expiry and the owner's status on every use (A14, A15). Bad tokens yield a failure; they are never thrown. */
     abstract validate(raw: string, ctx: AuthnContext): Promise<TokenValidation>;
+    /**
+     * Stamps the last use of token `id` with ctx.now and ctx.ip, unless the stored stamp is younger than `intervalSeconds`; true when it
+     * wrote. TokenStrategy calls it after a successful validate; a rejection costs the stamp, never the request.
+     */
+    abstract touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean>;
+    /** For an operator: revokes token `id` whoever owns it, also outside the tenant scope of the call. False when it revoked nothing. */
+    abstract revokeById(id: string, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+    }): Promise<boolean>;
+    /**
+     * For the deletion of a tenant: revokes every live token bound to it, also outside the tenant scope of the call, and returns the count.
+     * InvalidArgument for '*' or anything else that is no tenant id. A service that binds no token to a tenant rejects, which stops the
+     * deletion; an answer of 0 says that none is left.
+     */
+    abstract revokeTenant(tenant: string, ctx: AuthnContext, opts?: {
+        readonly actor?: PrincipalRef;
+    }): Promise<number>;
+    /** Housekeeping: deletes the tokens that can never validate again, expired at or before `now` or revoked. Returns the count. */
+    abstract deleteExpired(now: Date): Promise<number>;
 }
 ```
 

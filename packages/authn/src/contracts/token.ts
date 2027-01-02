@@ -59,11 +59,11 @@ export interface TokenRecord {
 export type TokenCreateResult =
   | {
       readonly ok: true;
-      /** Returned once; never stored or logged (A14, SR-08). */
+      /** Returned once; never stored or logged. */
       readonly plaintext: string;
-      readonly record: TokenRecord;
+      readonly token: TokenRecord;
     }
-  | { readonly ok: false; readonly code: 'invalid_expiry' | 'invalid_scope' };
+  | { readonly ok: false; readonly reason: 'invalid_expiry' | 'invalid_scope' };
 
 export type TokenRotateResult =
   | {
@@ -149,4 +149,19 @@ export abstract class TokenService {
   abstract revokeByPlaintext(raw: string, ctx: AuthnContext): Promise<boolean>;
   /** Hash lookup; checks revocation, expiry and the owner's status on every use (A14, A15). Bad tokens yield a failure; they are never thrown. */
   abstract validate(raw: string, ctx: AuthnContext): Promise<TokenValidation>;
+  /**
+   * Stamps the last use of token `id` with ctx.now and ctx.ip, unless the stored stamp is younger than `intervalSeconds`; true when it
+   * wrote. TokenStrategy calls it after a successful validate; a rejection costs the stamp, never the request.
+   */
+  abstract touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean>;
+  /** For an operator: revokes token `id` whoever owns it, also outside the tenant scope of the call. False when it revoked nothing. */
+  abstract revokeById(id: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<boolean>;
+  /**
+   * For the deletion of a tenant: revokes every live token bound to it, also outside the tenant scope of the call, and returns the count.
+   * InvalidArgument for '*' or anything else that is no tenant id. A service that binds no token to a tenant rejects, which stops the
+   * deletion; an answer of 0 says that none is left.
+   */
+  abstract revokeTenant(tenant: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number>;
+  /** Housekeeping: deletes the tokens that can never validate again, expired at or before `now` or revoked. Returns the count. */
+  abstract deleteExpired(now: Date): Promise<number>;
 }

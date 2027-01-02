@@ -1,12 +1,13 @@
-import { createHash, createPublicKey } from 'node:crypto';
+import { createPublicKey } from 'node:crypto';
 import type { JsonWebKey as NodeJwk } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
 import { InvalidOption, UnexpectedServerError, errorCode } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { _is_string, _max_length, _reg_match, _try_check_arg, isPlainObject, toEpochMs } from '@spinajs/util';
+import { sha256 } from '@spinajs/util/crypto';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, ExternalSubject, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { createLocalJWKSet, createRemoteJWKSet, customFetch, decodeJwt, decodeProtectedHeader, jwtVerify } from 'jose';
@@ -212,7 +213,7 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
     });
   }
 
-  /** N1's CredentialSelector hook: true only for a bearer value in the JWT format while issuers are configured. */
+  /** True only for a bearer value in the JWT format while issuers are configured. */
   public accepts(c: Credentials): boolean {
     return this.tokenOf(c) !== null;
   }
@@ -230,24 +231,20 @@ export class JwtBearerStrategy extends AuthenticationStrategy {
     }
   }
 
-  /** @spinajs/authn's ExternalLinkingStrategy: JIT only for an issuer whose `linking.jit` is on; never by email. */
+  /** JIT only for an issuer whose `linking.jit` is on; never by email. */
   public linkingFor(external: ExternalSubject): { jit: boolean; byVerifiedEmail: boolean } {
     const issuer = [...this.issuers.values()].find((i) => i.provider === external?.provider);
     return { jit: issuer?.jit === true, byVerifiedEmail: false };
   }
 
   /** From a hash of the token, never its claims: a forged `iss`/`sub` must not make a victim's key back off. */
-  public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  public throttleKeys(c: Credentials): readonly ThrottleKey[] {
     const token = this.tokenOf(c);
     if (token === null) {
       return [];
     }
 
-    const id = `jwt:${createHash('sha256').update(`authn-jwt-throttle:${token}`).digest('hex').slice(0, 32)}`;
-    return [
-      { kind: 'account', value: id },
-      { kind: 'account-ip', value: `${id}|${ctx?.ip ?? ''}` },
-    ];
+    return [{ kind: 'account', value: `jwt:${sha256(`authn-jwt-throttle:${token}`).slice(0, 32)}` }];
   }
 
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {

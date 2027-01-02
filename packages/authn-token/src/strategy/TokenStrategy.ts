@@ -1,21 +1,13 @@
-import { createHash } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '../register-schema.js';
-import { Log, Logger } from '@spinajs/log';
-import { _is_string, _max_length, _try_check_arg } from '@spinajs/util';
+import { Log, Logger } from '@spinajs/log-common';
 import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
+import { isValidField, tokenSecretField } from '@spinajs/authn/schemas';
+import { sha256 } from '@spinajs/util/crypto';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
-import { MAX_TOKEN_LENGTH, checkTokenSize } from '../generator.js';
-import { hasMethod } from '../service/has-method.js';
-
-/** Implemented by DbTokenService; a TokenService without it gets no last-used stamps. */
-export interface TokenUseRecorder {
-  touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean>;
-}
-
-const recordsUse = hasMethod<TokenUseRecorder>('touch');
+import { checkTokenSize } from '../generator.js';
 
 /**
  * API tokens (`spt_…`) sent as `bearer` credentials; authn-http turns the `x-api-key` header into one too.
@@ -49,7 +41,7 @@ export class TokenStrategy extends AuthenticationStrategy {
     await super.resolve();
   }
 
-  /** N1's CredentialSelector hook: true only for a bearer value in this strategy's format. */
+  /** True only for a bearer value in this strategy's format. */
   public accepts(c: Credentials): boolean {
     return this.tokenOf(c) !== null;
   }
@@ -69,30 +61,21 @@ export class TokenStrategy extends AuthenticationStrategy {
     } catch {
       return null;
     }
-    const [ok, bearer] = _try_check_arg(_is_string(_max_length(MAX_TOKEN_LENGTH)))(token, 'token');
-    if (!ok) {
+    if (!isValidField(tokenSecretField, token)) {
       return null;
     }
     // Outside the try and only for a bearer value: a refused authn.token section fails a token request instead of
     // reading as "not ours", and never touches other credential kinds.
-    const prefix = this.Prefix;
-    if (prefix.length === 0 || !(bearer as string).startsWith(prefix)) {
-      return null;
-    }
-    return bearer as string;
+    return token.startsWith(this.Prefix) ? token : null;
   }
 
-  public throttleKeys(c: Credentials, ctx: AuthnContext): readonly ThrottleKey[] {
+  public throttleKeys(c: Credentials): readonly ThrottleKey[] {
     const token = this.tokenOf(c);
     if (token === null) {
       return [];
     }
 
-    const id = `token:${createHash('sha256').update(`authn-token-throttle:${token}`).digest('hex').slice(0, 32)}`;
-    return [
-      { kind: 'account', value: id },
-      { kind: 'account-ip', value: `${id}|${ctx?.ip ?? ''}` },
-    ];
+    return [{ kind: 'account', value: `token:${sha256(`authn-token-throttle:${token}`).slice(0, 32)}` }];
   }
 
   public async verify(c: Credentials, ctx: AuthnContext): Promise<StrategyOutcome> {
@@ -121,7 +104,7 @@ export class TokenStrategy extends AuthenticationStrategy {
 
   /** Awaited, so tests and fake time see the write; a failure costs the stamp, never the request. */
   protected async stamp(token: TokenRecord | undefined, ctx: AuthnContext): Promise<void> {
-    if (!recordsUse(this.Tokens) || !token?.id) {
+    if (!token?.id) {
       return;
     }
 

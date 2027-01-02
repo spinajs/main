@@ -2,7 +2,10 @@ import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { createHash, randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
 import { DI } from '@spinajs/di';
+import { META_OPTION } from '@spinajs/cli';
+import type { IOption } from '@spinajs/cli';
 import { renderTemplate } from '@spinajs/log';
 import { Configuration } from '@spinajs/configuration';
 import { OrmException } from '@spinajs/orm';
@@ -20,6 +23,7 @@ import { CreateToken } from '../../src/cli/CreateToken.js';
 import { DeleteToken } from '../../src/cli/DeleteToken.js';
 import { DeleteExpiredTokens } from '../../src/cli/DeleteExpiredTokens.js';
 import { bootV3Db, insertUserRow, shutdownV3Db, v3Connection } from './db.js';
+import { uncacheTokenServices } from './services.js';
 
 const TABLE = 'rbac_access_tokens';
 const SECOND = 1000;
@@ -55,6 +59,8 @@ interface Output {
   readonly out: string[];
   /** Messages its logger received, at any level; the service logs to the same named logger. */
   readonly logs: string[];
+  /** The error the command failed with, whole, as the runner logs it. */
+  readonly error?: Error;
   readonly all: string[];
 }
 
@@ -71,7 +77,7 @@ function text(args: unknown[]): string {
   return args.map((a) => (a instanceof Error ? a.message : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
 }
 
-function capture(cmd: object): () => Output {
+function capture(cmd: object): (error?: Error) => Output {
   const log = (cmd as { Log: Record<(typeof LEVELS)[number], (...args: unknown[]) => void> }).Log;
   // The commands share one logger, so the previous command run of this test is unwrapped first.
   captureBox.restore();
@@ -80,25 +86,30 @@ function capture(cmd: object): () => Output {
   if (typeof (cmd as { write?: unknown }).write === 'function') {
     captureBox.stub(cmd as { write(line: string): void }, 'write').callsFake((line: string) => void out.push(line));
   }
-  return () => {
+  return (error) => {
     const logs = spies.flatMap((s) => s.getCalls().map((c) => text(c.args)));
-    return { out: [...out], logs, all: [...out, ...logs] };
+    return { out: [...out], logs, error, all: [...out, ...logs, ...(error ? [inspect(error, { depth: 10 })] : [])] };
   };
 }
 
 type Ok = Extract<TokenCreateResult, { ok: true }>;
+
+const failureOf = (run: Promise<unknown>): Promise<Error | undefined> =>
+  run.then(
+    () => undefined,
+    (e: unknown) => e as Error,
+  );
 
 describe('token cli commands', function () {
   this.timeout(15000);
 
   let sink: CliTestSink;
   let savedDefaultTtl: unknown;
-  let savedExitCode: typeof process.exitCode;
   const config = () => DI.get(Configuration)!;
 
   // The commands hold the service they were built with.
   function uncacheService(): void {
-    DI.uncache(TokenService);
+    uncacheTokenServices();
     DI.uncache(CliTestTokenService);
     DI.uncache(CreateToken);
     DI.uncache(DeleteToken);
@@ -119,10 +130,8 @@ describe('token cli commands', function () {
     DI.unregister(CliTestTokenService);
     DI.unregister(CliTestIdentityStore);
     DI.uncache(CliTestIdentityStore);
-    DI.uncache(IdentityStore);
     DI.unregister(CliTestProfiles);
     DI.uncache(CliTestProfiles);
-    DI.uncache(TokenProfilePolicy);
     DI.unregister(CliTestSink);
     DI.uncache(CliTestSink);
     DI.uncache(Array.ofType(AuthnEventListener));
@@ -138,12 +147,9 @@ describe('token cli commands', function () {
     await v3Connection().del().from(TABLE).where(true);
     sink = DI.resolve(Array.ofType(AuthnEventListener)).find((s) => s instanceof CliTestSink) as CliTestSink;
     sink.clear();
-    savedExitCode = process.exitCode;
-    process.exitCode = undefined;
   });
 
   afterEach(() => {
-    process.exitCode = savedExitCode;
     captureBox.restore();
     sinon.restore();
     config().set('authn.token.defaultTtlDays', savedDefaultTtl);
@@ -185,24 +191,19 @@ describe('token cli commands', function () {
     async function create(ownerUuid: string, options: Record<string, unknown>): Promise<Output> {
       const cmd = await DI.resolve(CreateToken);
       const output = capture(cmd);
-      await cmd.execute(ownerUuid, options as never);
-      return output();
+      // commander fills in the default kind.
+      return output(await failureOf(cmd.execute(ownerUuid, { kind: 'pat', ...options } as never)));
     }
 
     async function refusedWith(ownerUuid: string, options: Record<string, unknown>, code: string): Promise<void> {
       const output = await create(ownerUuid, options);
       const label = JSON.stringify(options);
-      expect(
-        output.all.some((m) => m.includes(code)),
-        `${label}: prints ${code} in ${JSON.stringify(output)}`,
-      ).to.equal(true);
+      expect(output.error?.message, label).to.include(`Token not created: ${code}`);
       expect(
         output.all.some((m) => PLAINTEXT.test(m)),
         `${label}: no plaintext`,
       ).to.equal(false);
       expect(await rows(), `${label}: nothing stored`).to.have.length(0);
-      expect(process.exitCode, `${label}: exit code`).to.equal(1);
-      process.exitCode = undefined;
     }
 
     it('writes the id, the expiry and the plaintext once to stdout, never to the logger, and never the hash', async () => {
@@ -240,22 +241,24 @@ describe('token cli commands', function () {
         all.some((m) => m.includes(token.Token)),
         'the hash is printed',
       ).to.equal(false);
-      expect(process.exitCode).to.equal(undefined);
     });
 
     it('prints neither the hash nor the plaintext when storing the token fails', async () => {
       const a = await owner();
       // As orm-sqlite and mysql word a failed insert: the query bindings, or the duplicate value, in the message.
-      const failures: Array<(t: AccessToken) => Error> = [(t) => new OrmException(`Failed to execute query: INSERT INTO rbac_access_tokens, bindings: ${t.Token},${t.Name}`), (t) => Object.assign(new Error(`Duplicate entry '${t.Token}' for key 'Token'`), { code: 'ER_DUP_ENTRY' })];
+      const failures: Array<[(t: AccessToken) => Error, string]> = [
+        [(t) => new OrmException(`Failed to execute query: INSERT INTO rbac_access_tokens, bindings: ${t.Token},${t.Name}`), 'OrmException'],
+        [(t) => Object.assign(new Error(`Duplicate entry '${t.Token}' for key 'Token'`), { code: 'ER_DUP_ENTRY' }), 'Error (ER_DUP_ENTRY)'],
+      ];
 
-      for (const failure of failures) {
+      for (const [failure, shown] of failures) {
         let hash = '';
         const insert = sinon.stub(AccessToken.prototype, 'insert').callsFake(function (this: AccessToken) {
           hash = this.Token;
           return Promise.reject(failure(this));
         });
 
-        const { all } = await create(a.ref.id, { name: 'unstored' });
+        const { all, error } = await create(a.ref.id, { name: 'unstored' });
         insert.restore();
 
         expect(hash, 'the insert ran').to.not.equal('');
@@ -267,34 +270,26 @@ describe('token cli commands', function () {
           all.some((m) => PLAINTEXT.test(m)),
           `the plaintext is printed: ${JSON.stringify(all)}`,
         ).to.equal(false);
-        expect(
-          all.some((m) => /Error while creating token/.test(m)),
-          JSON.stringify(all),
-        ).to.equal(true);
-        expect(process.exitCode).to.equal(1);
-        process.exitCode = undefined;
+        expect(error?.message).to.equal(`Token not created: ${shown}`);
       }
       expect(await rows()).to.have.length(0);
     });
 
-    it("prints the message of the service's own exceptions and only the class of any other error", async () => {
+    it("fails with the message of the service's own exceptions and only the class of any other error", async () => {
       const a = await owner();
       const own = [new InvalidArgument('own argument'), new InvalidOption('own option'), new InvalidOperation('own operation'), new UnexpectedServerError('own fault')];
       const foreign = [new Error('plain secret'), new OrmException('orm secret'), new ResourceDuplicated('duplicate secret')];
 
       for (const err of [...own, ...foreign]) {
         const stub = sinon.stub(DbTokenService.prototype, 'create').rejects(err);
-        const { all } = await create(a.ref.id, { name: 'thrown' });
+        const { all, error } = await create(a.ref.id, { name: 'thrown' });
         stub.restore();
 
-        const printed = all.some((m) => m.includes(err.message));
-        expect(printed, `${err.constructor.name}: ${JSON.stringify(all)}`).to.equal(own.includes(err));
+        expect(error?.message).to.equal(`Token not created: ${own.includes(err) ? err.message : err.constructor.name}`);
         expect(
-          all.some((m) => m.includes('Error while creating token') && m.includes(own.includes(err) ? err.message : err.constructor.name)),
+          all.some((m) => m.includes(err.message)),
           `${err.constructor.name}: ${JSON.stringify(all)}`,
-        ).to.equal(true);
-        expect(process.exitCode).to.equal(1);
-        process.exitCode = undefined;
+        ).to.equal(own.includes(err));
       }
     });
 
@@ -367,6 +362,8 @@ describe('token cli commands', function () {
     });
 
     it('never mints an agent token or an unknown kind', async () => {
+      const kind = (Reflect.getMetadata(META_OPTION, CreateToken) as IOption[]).find((o) => o.flags.includes('--kind'));
+      expect(kind?.choices, 'what commander lets through').to.deep.equal(['pat', 'service']);
       const a = await owner();
       await refusedWith(a.ref.id, { name: 'agent', kind: 'agent' }, 'invalid_scope');
       await refusedWith(a.ref.id, { name: 'root', kind: 'root' }, 'invalid_scope');
@@ -405,33 +402,24 @@ describe('token cli commands', function () {
       });
     });
 
-    it('prints an error for an unknown owner and creates nothing', async () => {
+    it('fails for an unknown owner and creates nothing', async () => {
       const output = await create(randomUUID(), { name: 'orphan' });
-      expect(
-        output.all.some((m) => /unknown/i.test(m)),
-        JSON.stringify(output),
-      ).to.equal(true);
+      expect(output.error?.message).to.match(/^Token not created: .*unknown/i);
       expect(await rows()).to.have.length(0);
-      expect(process.exitCode).to.equal(1);
     });
 
-    it('prints an error for an empty name and creates nothing', async () => {
+    it('fails for an empty name and creates nothing', async () => {
       const a = await owner();
       const output = await create(a.ref.id, { name: '   ' });
-      expect(
-        output.all.some((m) => /name/.test(m)),
-        JSON.stringify(output),
-      ).to.equal(true);
+      expect(output.error?.message).to.match(/^Token not created: .*name/);
       expect(await rows()).to.have.length(0);
-      expect(process.exitCode).to.equal(1);
     });
   });
 
   describe('authn:token-delete', () => {
-    async function remove(uuid: string, arrange?: () => void): Promise<string[]> {
+    async function remove(uuid: string): Promise<string[]> {
       const cmd = await DI.resolve(DeleteToken);
       const output = capture(cmd);
-      arrange?.();
       await cmd.execute(uuid);
       return output().all;
     }
@@ -442,16 +430,15 @@ describe('token cli commands', function () {
       const t = await mint(a.ref);
 
       const before = Date.now();
-      const output = await remove(t.record.id);
+      const output = await remove(t.token.id);
 
-      const revokedAt = (await row(t.record.id))!.RevokedAt!.toMillis();
+      const revokedAt = (await row(t.token.id))!.RevokedAt!.toMillis();
       expect(revokedAt).to.be.within(before, Date.now());
       expect(
-        output.some((m) => m.includes(t.record.id) && /revoked/.test(m) && !/not found/.test(m)),
+        output.some((m) => m.includes(t.token.id) && /revoked/.test(m) && !/not found/.test(m)),
         JSON.stringify(output),
       ).to.equal(true);
-      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data])).to.deep.equal([[a.ref, { type: 'system', id: 'cli' }, { token: t.record.id, kind: 'pat' }]]);
-      expect(process.exitCode).to.equal(undefined);
+      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data])).to.deep.equal([[a.ref, { type: 'system', id: 'cli' }, { token: t.token.id, kind: 'pat' }]]);
 
       const validation = await (await service()).validate(t.plaintext, ctx(new Date()));
       expect(validation).to.deep.equal({ ok: false, reason: 'revoked' });
@@ -461,10 +448,10 @@ describe('token cli commands', function () {
     it('reports an unknown or already revoked token instead of rejecting', async () => {
       const a = await owner();
       const t = await mint(a.ref);
-      await remove(t.record.id);
+      await remove(t.token.id);
       sink.clear();
 
-      for (const uuid of ['not-a-uuid', randomUUID(), t.record.id]) {
+      for (const uuid of ['not-a-uuid', randomUUID(), t.token.id]) {
         const output = await remove(uuid);
         expect(
           output.some((m) => /not found or already revoked/.test(m)),
@@ -472,20 +459,11 @@ describe('token cli commands', function () {
         ).to.equal(true);
       }
       expect(sink.all()).to.deep.equal([]);
-      expect(process.exitCode, 'nothing left to revoke is not a failure').to.equal(undefined);
     });
 
-    it('exits with 1 when the revocation fails', async () => {
-      const id = randomUUID();
-      const output = await remove(id, () => {
-        sinon.stub(DbTokenService.prototype, 'revokeById').rejects(new Error('connection lost'));
-      });
-
-      expect(
-        output.some((m) => m.includes(id) && /Error while revoking/.test(m)),
-        JSON.stringify(output),
-      ).to.equal(true);
-      expect(process.exitCode).to.equal(1);
+    it('leaves a failed revocation to the runner', async () => {
+      sinon.stub(DbTokenService.prototype, 'revokeById').rejects(new Error('connection lost'));
+      expect((await failureOf(remove(randomUUID())))?.message).to.equal('connection lost');
     });
   });
 
@@ -498,31 +476,22 @@ describe('token cli commands', function () {
       const noExpiry = await stored(a.rowId, 'no expiry', {});
       const dead = await stored(a.rowId, 'dead', { ExpiresAt: DateTime.now().minus({ minutes: 1 }) as DateTime<true> });
       const revoked = await mint(a.ref);
-      await (await service()).revoke(a.ref, revoked.record.id, ctx(new Date()));
+      await (await service()).revoke(a.ref, revoked.token.id, ctx(new Date()));
 
       const cmd = await DI.resolve(DeleteExpiredTokens);
       const output = capture(cmd);
       await cmd.execute();
 
-      expect((await rows()).map((t) => t.Uuid)).to.have.members([live.record.id, future.Uuid]);
+      expect((await rows()).map((t) => t.Uuid)).to.have.members([live.token.id, future.Uuid]);
       expect(await row(dead.Uuid)).to.equal(undefined);
       expect(await row(noExpiry.Uuid)).to.equal(undefined);
       expect(output().all).to.include('Deleted 3 expired or revoked token(s)');
-      expect(process.exitCode).to.equal(undefined);
     });
 
-    it('exits with 1 when the sweep fails', async () => {
+    it('leaves a failed sweep to the runner', async () => {
       const cmd = await DI.resolve(DeleteExpiredTokens);
-      const output = capture(cmd);
       sinon.stub(DbTokenService.prototype, 'deleteExpired').rejects(new Error('connection lost'));
-
-      await cmd.execute();
-
-      expect(
-        output().all.some((m) => /Error while deleting expired tokens/.test(m)),
-        JSON.stringify(output()),
-      ).to.equal(true);
-      expect(process.exitCode).to.equal(1);
+      expect((await failureOf(cmd.execute()))?.message).to.equal('connection lost');
     });
   });
 
@@ -535,11 +504,11 @@ describe('token cli commands', function () {
       const tokens = await service();
       sink.clear();
 
-      expect(await tokens.revokeById(t.record.id, ctx(now), { actor })).to.equal(true);
-      expect((await row(t.record.id))!.RevokedAt!.toMillis()).to.equal(now.getTime());
-      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data, e.at])).to.deep.equal([[a.ref, actor, { token: t.record.id, kind: 'pat' }, now]]);
+      expect(await tokens.revokeById(t.token.id, ctx(now), { actor })).to.equal(true);
+      expect((await row(t.token.id))!.RevokedAt!.toMillis()).to.equal(now.getTime());
+      expect(sink.ofType('token.revoke').map((e) => [e.identity, e.actor, e.data, e.at])).to.deep.equal([[a.ref, actor, { token: t.token.id, kind: 'pat' }, now]]);
 
-      expect(await tokens.revokeById(t.record.id, ctx(now))).to.equal(false);
+      expect(await tokens.revokeById(t.token.id, ctx(now))).to.equal(false);
       expect(sink.all()).to.have.length(1);
     });
 
@@ -557,15 +526,15 @@ describe('token cli commands', function () {
         const lookup = sinon.stub(UsersTableTokenOwnerResolver.prototype, 'refOf').callsFake(refOf);
         const now = new Date();
 
-        expect(await tokens.revokeById(t.record.id, ctx(now), { actor }), label).to.equal(true);
+        expect(await tokens.revokeById(t.token.id, ctx(now), { actor }), label).to.equal(true);
         lookup.restore();
 
-        expect((await row(t.record.id))!.RevokedAt!.toMillis(), label).to.equal(now.getTime());
+        expect((await row(t.token.id))!.RevokedAt!.toMillis(), label).to.equal(now.getTime());
         const events = sink.ofType('token.revoke');
         expect(
           events.map((e) => [e.actor, e.data]),
           label,
-        ).to.deep.equal([[actor, { token: t.record.id, kind: 'pat' }]]);
+        ).to.deep.equal([[actor, { token: t.token.id, kind: 'pat' }]]);
         expect(events[0], label).to.not.have.property('identity');
       }
     });

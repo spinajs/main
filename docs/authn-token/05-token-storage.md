@@ -73,8 +73,20 @@ Do not use `--applied`: the index is missing, and `AuthnTokenPreviousIndex_2026_
 - **Hash only.** `Token` and `PreviousToken` hold 64-character hex digests; the plaintext is never written. A custom generator's `hash()` must fit the column; see [Token generation](07-token-generation.md).
 - **Hidden columns.** `dehydrate()` leaves out `Id`, `Token`, `PreviousToken` and `user_id`, so a model serialised by mistake does not leak the hash or internal ids.
 - **Deleting a user deletes their tokens** through the foreign key cascade. The table needs the `users` table to exist first.
-- **`Kind` defaults to `pat`.** A model built without a valid kind gets `pat`; a row read from the database keeps its stored kind.
+- **`Kind` defaults to `pat`.** A model built without a kind gets `pat`, the default of the column. The model does not check the value; `DbTokenService` refuses a stored kind it does not know.
 - **Rows without an expiry count as expired.** They are refused on use, and `deleteExpired` removes them.
+
+## Query scopes
+
+`AccessToken` names the conditions of its queries (`AccessTokenScopes`), for a select, an update and a delete; see [Query scopes](../orm/16-scopes-and-builder-extensions.md#query-scopes).
+
+| Scope | Condition |
+| --- | --- |
+| `live()` | Not revoked; an expired token is included. |
+| `ofOwner(rowId)` | `user_id` is this `users.Id`. |
+| `inTenant(tenant)` | Created in this tenant scope; `undefined` adds no condition. |
+| `byHash(hash)` | The current or the previous secret has this hash. The caller checks `PreviousValidUntil`. |
+| `dueForDeletion(now)` | Expired at `now`, without an expiry, or revoked. |
 
 ## Best practices
 
@@ -91,7 +103,7 @@ import { DateTime } from 'luxon';
 
 /** Live tokens (not revoked, not expired) grouped by kind, read through the model. */
 export async function liveTokensByKind(now = DateTime.now()): Promise<Record<string, number>> {
-  const rows = await AccessToken.where('ExpiresAt', '>', now).whereNull('RevokedAt');
+  const rows = await AccessToken.where('ExpiresAt', '>', now).live();
   const counts: Record<string, number> = {};
   for (const row of rows) {
     counts[row.Kind] = (counts[row.Kind] ?? 0) + 1;

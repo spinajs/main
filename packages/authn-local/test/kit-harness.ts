@@ -204,10 +204,10 @@ class HarnessTokenService extends TokenService {
 
   public async create(owner: IdentityRef, opts: TokenCreateOptions, ctx: AuthnContext): Promise<TokenCreateResult> {
     if ((opts.kind === 'agent') !== (opts.scope?.agent === true)) {
-      return { ok: false, code: 'invalid_scope' };
+      return { ok: false, reason: 'invalid_scope' };
     }
     if (opts.expiresAt.getTime() <= ctx.now.getTime()) {
-      return { ok: false, code: 'invalid_expiry' };
+      return { ok: false, reason: 'invalid_expiry' };
     }
     const plaintext = `kit_${randomBytes(32).toString('base64url')}`;
     const record: TokenRecord = {
@@ -220,7 +220,7 @@ class HarnessTokenService extends TokenService {
       expiresAt: opts.expiresAt,
     };
     this.tokens.push({ hash: sha256hex(plaintext), record, revoked: false });
-    return { ok: true, plaintext, record };
+    return { ok: true, plaintext, token: record };
   }
 
   public async list(owner: IdentityRef): Promise<readonly TokenRecord[]> {
@@ -237,6 +237,22 @@ class HarnessTokenService extends TokenService {
 
   public async revokeByPlaintext(): Promise<boolean> {
     throw new Error('HarnessTokenService.revokeByPlaintext is not used');
+  }
+
+  public async touch(): Promise<never> {
+    throw new Error('HarnessTokenService.touch is not used');
+  }
+
+  public async revokeById(): Promise<never> {
+    throw new Error('HarnessTokenService.revokeById is not used');
+  }
+
+  public async revokeTenant(): Promise<never> {
+    throw new Error('HarnessTokenService.revokeTenant is not used');
+  }
+
+  public async deleteExpired(): Promise<never> {
+    throw new Error('HarnessTokenService.deleteExpired is not used');
   }
 
   public async revoke(owner: IdentityRef, id: string): Promise<boolean> {

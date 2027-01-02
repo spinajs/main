@@ -61,6 +61,22 @@ class StubTokenService extends TokenService {
   public async validate(): Promise<never> {
     throw new Error('not used');
   }
+
+  public async touch(): Promise<never> {
+    throw new Error('not used');
+  }
+
+  public async revokeById(): Promise<never> {
+    throw new Error('not used');
+  }
+
+  public async revokeTenant(): Promise<never> {
+    throw new Error('not used');
+  }
+
+  public async deleteExpired(): Promise<never> {
+    throw new Error('not used');
+  }
 }
 
 interface World {
