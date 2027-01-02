@@ -2,11 +2,10 @@ import 'mocha';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { InvalidOperation } from '@spinajs/exceptions';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { IdentityRef, MfaRecord } from '@spinajs/authn/contracts';
 import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 import { MemoryMfaSecretStore } from '../../src/store/index.js';
-import type { MfaRecord } from '../../src/store/index.js';
 import type { TotpMfaStep } from '../../src/step/index.js';
 import { totpStep } from './support/totp-app.js';
 

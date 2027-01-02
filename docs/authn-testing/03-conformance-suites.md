@@ -12,7 +12,7 @@ Mocha suites that check your own implementation of an authn contract: an `Authen
 | `runThrottleConformance` | `AuthnThrottle`: rules A05, A06 (store facets) | `Harness` with `throttle` |
 | `runNonceStoreConformance` | `NonceStore` | The store |
 | `runKeyStoreConformance` | The `KeyStore` of `@spinajs/authn-keys` | `KeyStorePort` |
-| `runMfaStoreConformance` | The `MfaSecretStore` of `@spinajs/authn-totp` | `MfaStorePort` |
+| `runMfaStoreConformance` | `MfaSecretStore` | `MfaStorePort` |
 | `runTokenServiceConformance` | `TokenService` | `TokenServiceUnderTest` |
 
 The last four rows are the [direct store runners](#direct-store-and-service-runners), which take a plain factory and need no harness.
@@ -107,7 +107,7 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 
 `name` titles the outer `describe`. `make` runs once per case and must return a store that holds no data, so clear shared tables at its start. If the subject has a `dispose()` it runs after the case. `ConformanceOptions` is `{ timeoutMs?: number; bdd?: BddApi }`; `timeoutMs` bounds one case (10 s by default).
 
-`KeyStorePort` and `MfaStorePort` describe the shape of `KeyStore` and `MfaSecretStore` structurally, because the kit does not depend on `@spinajs/authn-keys` or `@spinajs/authn-totp`. The stores of those packages are assignable to them as they are.
+`KeyStorePort` describes the shape of `KeyStore` structurally, because the kit does not depend on `@spinajs/authn-keys`; the stores of that package are assignable to it as they are. `MfaStorePort` is an `MfaSecretStore` with an optional `dump` and `dispose`.
 
 | Runner | Cases |
 | --- | --- |

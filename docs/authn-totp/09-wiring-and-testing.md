@@ -8,7 +8,7 @@
 
 | Dependency | From | When missing |
 | --- | --- | --- |
-| Secret store | the registered `MfaSecretStore` (optional injection) | each call throws `InvalidOperation` naming `@spinajs/authn-totp/db` |
+| Secret store | the registered `MfaSecretStore` (optional injection) | each call throws `InvalidOperation` naming `@spinajs/authn-orm` |
 | Key ring | `cipherKeyRingFrom` over `authn.mfa.encryptionKey`, built on the first call and kept | each call throws `InvalidOption` naming `authn.mfa.encryptionKey.secret` |
 | Options | `authn.mfa.totp` | the schema fills the defaults |
 | Identities | the registered `IdentityStore` (optional injection) | the `otpauth://` label is `id.id` instead of the email or name |
@@ -54,7 +54,8 @@ Each method uses only what it needs, so `adminReset` runs with the step and `Aut
 ### Unit-test enrolment and replay protection without a database
 
 ```ts sample
-import { MemoryMfaSecretStore, MfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
+import { MfaSecretStore } from '@spinajs/authn/contracts';
+import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import { parseOtpauth, totp } from '@spinajs/authn-testing';
 import { createTestApp } from '@spinajs/testing';
 import assert from 'node:assert/strict';

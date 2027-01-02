@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Configuration } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
-import { AuthnEventListener, AuthnService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnService, KeyRegistry, MfaEnrolmentMarks, MfaPolicy, MfaSecretStore, MfaStep, NonceStore, PasswordService, SecretStore } from '@spinajs/authn/contracts';
 import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -211,8 +211,8 @@ class N8bEventRecorder extends AuthnEventListener {
 
 let recorderBound = false;
 
-// TotpService comes through the subpath export; the step, the store base and authn-orm's DbMfaStore by file,
-// since authn-orm's root registers its throttle.
+// TotpService comes through the subpath export; the step and authn-orm's DbMfaStore by file, since authn-orm's root
+// registers its throttle.
 const TOTP_LIB = new URL('../../../../authn-totp/lib/', import.meta.url);
 const totpModule = async <T>(file: string): Promise<T> => (await import(new URL(file, TOTP_LIB).href)) as T;
 
@@ -230,7 +230,6 @@ export type TotpStepLike = MfaStep & { regenerateRecoveryCodes(id: IdentityRef):
 interface TotpModules {
   readonly TotpService: new (...args: never[]) => TotpService;
   readonly TotpMfaStep: new (...args: never[]) => TotpStepLike;
-  readonly MfaSecretStore: abstract new (...args: never[]) => unknown;
   readonly DbMfaStore: new (...args: ConstructorParameters<typeof DbMfaStore>) => DbMfaStore;
   readonly DbMfaEnrolments: new (...args: never[]) => unknown;
 }
@@ -252,20 +251,14 @@ let totpBound = false;
 const totpNow = (): TotpState => loaded(totpState, 'the TOTP part');
 const refKey = (id: IdentityRef): string => `${id.type}:${id.id}`;
 
-/** authn-totp's MfaSecretStore contract over authn-orm's DbMfaStore, as authn-totp's DbMfaSecretStore implements it. */
+/** The DbMfaStore of the case, whose code checks can be made to fail. */
 function laneMfaStore(): unknown {
   const db = (): DbMfaStore => totpNow().db;
   const guarded = <T>(work: () => Promise<T>): Promise<T> => (totpNow().failing ? Promise.reject(new Error('the lane MFA store is down')) : work());
   return {
-    get: async (id: IdentityRef, step: string) => {
-      const row = await db().get(id, step);
-      return row && Object.freeze({ ...row });
-    },
-    put: (id: IdentityRef, step: string, secretEnc: string, keyId: string) => db().putPending(id, step, secretEnc, keyId),
-    confirm: (id: IdentityRef, step: string, at: Date | undefined, expected: string | undefined) => {
-      if (expected === undefined) return Promise.reject(new Error('the lane MFA store confirms a known cipher text only'));
-      return db().confirm(id, step, at, expected);
-    },
+    get: (id: IdentityRef, step: string) => db().get(id, step),
+    put: (id: IdentityRef, step: string, secretEnc: string, keyId: string) => db().put(id, step, secretEnc, keyId),
+    confirm: (id: IdentityRef, step: string, expected: string) => db().confirm(id, step, expected),
     acceptStep: (id: IdentityRef, step: string, timeStep: number) => guarded(() => db().acceptStep(id, step, timeStep)),
     remove: (id: IdentityRef, step: string) => db().remove(id, step),
     replaceRecoveryCodes: (id: IdentityRef, raw: readonly string[]) => db().replaceRecoveryCodes(id, raw),
@@ -324,7 +317,6 @@ export const totpPart: LanePart = {
   async beforeDb() {
     const { TotpService } = await import('@spinajs/authn-totp/service');
     const { TotpMfaStep } = await totpModule<{ TotpMfaStep: TotpModules['TotpMfaStep'] }>('step/totp-step.js');
-    const { MfaSecretStore } = await totpModule<{ MfaSecretStore: TotpModules['MfaSecretStore'] }>('store/store.js');
     const { DbMfaStore } = await ormModule<{ DbMfaStore: TotpModules['DbMfaStore'] }>('mfa/db-mfa-store.js');
     // As the authn-orm root would: the policy's MfaEnrolments source over authn_mfa, through DI's DbMfaStore.
     const { DbMfaEnrolments } = await ormModule<{ DbMfaEnrolments: TotpModules['DbMfaEnrolments'] }>('mfa/db-mfa-enrolments.js');
@@ -332,7 +324,7 @@ export const totpPart: LanePart = {
     await ormModule('mfa/db-mfa-enrolment-marks.js');
     // A second copy of the module graph would register a second TotpMfaStep beside the subpath's.
     if (!(DI.getRegisteredTypes(MfaStep as unknown as Class<unknown>) ?? []).includes(TotpMfaStep as unknown as Class<unknown>)) throw new Error('authn-totp is loaded twice: the step loaded by file is not the one the subpath registered');
-    totp = { TotpService, TotpMfaStep, MfaSecretStore, DbMfaStore, DbMfaEnrolments };
+    totp = { TotpService, TotpMfaStep, DbMfaStore, DbMfaEnrolments };
     if (!totpBound) {
       totpBound = true;
       bind(MfaSecretStore, 'N8bMfaSecretStore', laneMfaStore);

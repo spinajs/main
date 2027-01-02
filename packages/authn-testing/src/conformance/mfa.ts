@@ -1,28 +1,11 @@
 import assert from 'node:assert/strict';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { IdentityRef, MfaSecretStore } from '@spinajs/authn/contracts';
 import { burst } from '../helpers/concurrency.js';
 import { conformanceSuite } from './run.js';
 import type { ConformanceOptions } from './run.js';
 
-export interface MfaRecordPort {
-  readonly secretEnc: string;
-  readonly keyId: string;
-  readonly confirmedAt: Date | null;
-  readonly lastStep: number | null;
-  readonly createdAt: Date;
-}
-
-/** The shape of `MfaSecretStore` in `@spinajs/authn-totp`, which this kit does not depend on. */
-export interface MfaStorePort {
-  get(id: IdentityRef, step: string): Promise<MfaRecordPort | null>;
-  put(id: IdentityRef, step: string, secretEnc: string, keyId: string): Promise<boolean>;
-  confirm(id: IdentityRef, step: string, at?: Date, expectedSecretEnc?: string): Promise<boolean>;
-  acceptStep(id: IdentityRef, step: string, timeStep: number): Promise<boolean>;
-  remove(id: IdentityRef, step: string): Promise<void>;
-  replaceRecoveryCodes(id: IdentityRef, rawCodes: readonly string[]): Promise<void>;
-  redeemRecoveryCode(id: IdentityRef, raw: string): Promise<boolean>;
-  countRecoveryCodes(id: IdentityRef): Promise<number>;
-  removeRecoveryCodes(id: IdentityRef): Promise<void>;
+/** An `MfaSecretStore` and what the cases need of it besides the contract. */
+export interface MfaStorePort extends MfaSecretStore {
   /** Everything the store holds for the identity as one text, for the checks that read storage. */
   dump?(id: IdentityRef): Promise<string>;
   dispose?(): Promise<void>;
@@ -46,7 +29,7 @@ async function rejects(p: Promise<unknown>): Promise<boolean> {
 
 async function enrolled(store: MfaStorePort, id: IdentityRef = ALICE, step: string = STEP): Promise<void> {
   assert.strictEqual(await store.put(id, step, SECRET_ENC, KEY_ID), true);
-  assert.strictEqual(await store.confirm(id, step), true);
+  assert.strictEqual(await store.confirm(id, step, SECRET_ENC), true);
 }
 
 /** Each case gets a store from `make` that holds no steps and no recovery codes. */
@@ -72,29 +55,29 @@ export function runMfaStoreConformance(name: string, make: () => Promise<MfaStor
       assert.strictEqual(replaced?.keyId, 'k-conf-2');
       assert.strictEqual(replaced?.lastStep, null);
 
-      assert.strictEqual(await store.confirm(ALICE, STEP), true);
+      assert.strictEqual(await store.confirm(ALICE, STEP, 'v1:b64:second'), true);
       assert.strictEqual(await store.put(ALICE, STEP, 'v1:b64:third', 'k-conf-3'), false);
       const kept = await store.get(ALICE, STEP);
       assert.strictEqual(kept?.secretEnc, 'v1:b64:second');
       assert.notStrictEqual(kept?.confirmedAt, null);
     });
 
-    kase('confirm is true once, honours expectedSecretEnc and is false without a step', async (store, clock) => {
-      assert.strictEqual(await store.confirm(ALICE, STEP), false, 'no step');
+    kase('confirm is true once, for the step that holds the expected cipher text, and false without a step', async (store, clock) => {
+      assert.strictEqual(await store.confirm(ALICE, STEP, SECRET_ENC), false, 'no step');
       await store.put(ALICE, STEP, SECRET_ENC, KEY_ID);
-      assert.strictEqual(await store.confirm(ALICE, STEP, undefined, 'v1:b64:other'), false, 'another cipher text');
+      assert.strictEqual(await store.confirm(ALICE, STEP, 'v1:b64:other'), false, 'another cipher text');
       assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt, null);
-      const at = new Date(clock.now().getTime() + 5000);
-      assert.strictEqual(await store.confirm(ALICE, STEP, at, SECRET_ENC), true);
-      assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt?.getTime(), at.getTime());
-      assert.strictEqual(await store.confirm(ALICE, STEP, new Date(at.getTime() + 5000), SECRET_ENC), false, 'already confirmed');
-      assert.strictEqual(await store.confirm(ALICE, STEP), false, 'already confirmed, no expectation');
-      assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt?.getTime(), at.getTime());
+      const at = clock.now().getTime();
+      assert.strictEqual(await store.confirm(ALICE, STEP, SECRET_ENC), true);
+      assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt?.getTime(), at);
+      clock.tick(5000);
+      assert.strictEqual(await store.confirm(ALICE, STEP, SECRET_ENC), false, 'already confirmed');
+      assert.strictEqual((await store.get(ALICE, STEP))?.confirmedAt?.getTime(), at);
     });
 
     kase('of 10 parallel confirms exactly one confirms', async (store) => {
       await store.put(ALICE, STEP, SECRET_ENC, KEY_ID);
-      const results = await burst(10, () => store.confirm(ALICE, STEP, undefined, SECRET_ENC));
+      const results = await burst(10, () => store.confirm(ALICE, STEP, SECRET_ENC));
       assert.strictEqual(results.rejected().length, 0);
       assert.strictEqual(results.count((won) => won), 1);
     });

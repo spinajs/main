@@ -38,6 +38,8 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
   unique, and several identities may hold the same short code.
 - **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
   them, and importing the root registers a migration, tables and default services.
+- **Register a store with `@Injectable(Contract)`.** `DbMfaStore` is the one exception: it asks `hasImplementation`
+  first, because this import is what registers `MfaSecretStore` for TOTP. Do not copy that into another store.
 - **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
 - `AuthnThrottle` is both a model here and the contract in authn. Import the contract from `@spinajs/authn/contracts`.
@@ -45,8 +47,9 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 ## Where a change reaches further
 
 - A column or table: a new migration, `TABLES` in `fake-orm.ts`, `migration.test.ts` and `docs/authn-orm/07-…`.
-- `DbMfaStore`: `DbMfaSecretStore` (authn-totp) and `DbWebAuthnRecoveryCodeStore` (authn-webauthn) wrap it. TOTP and
-  WebAuthn share one set of recovery codes per identity.
+- `DbMfaStore`: it is the `MfaSecretStore` of `TotpMfaStep` (authn-totp) unless the application registered its own
+  (`mfa-store-registration.test.ts`), and `DbWebAuthnRecoveryCodeStore`
+  (authn-webauthn) wraps it. TOTP and WebAuthn share one set of recovery codes per identity.
 - `identityKey`: authn-totp and authn-webauthn import it. `readInstant` and `parseIdentityKey`: authn-webauthn.
 - Throttle and nonce behaviour: the conformance suites in `authn-testing` run against the memory stores as well.
 - A new subpath: `exports` and `typesVersions` in `package.json`.

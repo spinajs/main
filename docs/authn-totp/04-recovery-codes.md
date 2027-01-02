@@ -38,13 +38,13 @@ Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it, f
 
 ## Schema
 
-`DbMfaSecretStore` keeps the hashes in `authn_recovery_code` of `@spinajs/authn-orm`: one row per code with `code_hash` (hex SHA-256, unsalted) and `used_at`. Columns: [MFA store](../authn-orm/05-mfa-store.md).
+`DbMfaStore` of `@spinajs/authn-orm` keeps the hashes in `authn_recovery_code`: one row per code with `code_hash` (hex SHA-256, unsalted) and `used_at`. Columns: [MFA store](../authn-orm/05-mfa-store.md).
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Code storage | `MfaSecretStore`; `DbMfaSecretStore` is `@PerChildInstance()` | `DbMfaSecretStore` | `MemoryMfaSecretStore` | Implement `replaceRecoveryCodes`, `redeemRecoveryCode`, `countRecoveryCodes`, `removeRecoveryCodes`; see [Secret store](06-secret-store.md). |
+| Code storage | `MfaSecretStore`; `DbMfaStore` is `@PerChildInstance()` | `DbMfaStore` | `MemoryMfaSecretStore` | Implement `replaceRecoveryCodes`, `redeemRecoveryCode`, `countRecoveryCodes`, `removeRecoveryCodes`; see [Secret store](06-secret-store.md). |
 
 ## Important behaviour
 
@@ -56,7 +56,7 @@ Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it, f
 - `TotpMfaStep.disable` removes every recovery code of the identity together with the enrolment.
 - `verify` refuses a recovery code, and `verifyRecovery` refuses a TOTP code.
 - `TotpService.disable` accepts a recovery code in place of a TOTP code; that use spends it.
-- `MemoryMfaSecretStore` and `DbMfaSecretStore` refuse a set with an empty or repeated code with `InvalidArgument`.
+- `MemoryMfaSecretStore` and `DbMfaStore` refuse a set with an empty or repeated code with `InvalidArgument`.
 - The step makes, shows and normalises codes with the functions of `@spinajs/authn-orm/recovery-codes`, the same ones the WebAuthn step uses; see [Recovery code format](../authn-orm/05-mfa-store.md#recovery-code-format).
 
 ## Best practices
@@ -69,8 +69,8 @@ Over HTTP, `POST user/mfa/recovery-codes` with `{ reauthPassword? }` calls it, f
 ### Warn a user with fewer than three recovery codes left
 
 ```ts sample
-import '@spinajs/authn-totp/db';
-import { MfaSecretStore } from '@spinajs/authn-totp';
+import { MfaSecretStore } from '@spinajs/authn/contracts';
+import '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
 
 export async function recoveryCodesRunningLow(userUuid: string): Promise<boolean> {

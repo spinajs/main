@@ -37,15 +37,14 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
   `{ ok: true }` and keeps the real result aside ("no hook sees the provisioning URI or a recovery code").
 - **The step name `totp` is stored data.** It is part of the row key and of the authenticated data of the cipher text: a
   new name makes every stored secret unreadable.
-- **The root entry loads only `/identity` and `/recovery-codes` of authn-orm**; from its main entry it may
-  import types only. The main entry registers a migration, tables and default services in every app that loads this
-  package. `src/db.ts` is the place for it.
+- **This package loads only `/identity` and `/recovery-codes` of authn-orm.** The main entry of authn-orm registers a
+  migration, tables and default services, so the app imports it, not this package.
 - **`adminReset` works with the step and `AuthnAudit` alone.** `authn:mfa-reset` runs without sessions, throttle and
   `AuthnService`, so those injections stay optional.
 
 ## Where a change reaches further
 
-- **`MfaSecretStore`:** `DbMfaStore` in authn-orm, `runMfaStoreConformance` in authn-testing, stores of applications.
+- **`MfaSecretStore`** (`authn/src/contracts/mfa.ts`): `DbMfaStore` in authn-orm, `runMfaStoreConformance` in authn-testing, stores of applications.
 - **A result code of `TotpService`:** the contract types in `authn/src/contracts/mfa.ts` and `totpRefusal` in
   `authn-http/src/mfa/fields.ts`, which turns it into a status.
 - **An action or its input:** `HookActions` in `src/hooks.ts` and the table in `docs/authn-totp/10-action-hooks.md`.

@@ -1,10 +1,9 @@
 import { sha256 } from '@spinajs/util/crypto';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import { MfaSecretStore } from '@spinajs/authn/contracts';
+import type { IdentityRef, MfaRecord } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { _between, _check_arg, _integer, _is_array, _is_number, _is_string, _max_length, _non_empty, _try_check_arg } from '@spinajs/util';
 import { identityKey } from '@spinajs/authn-orm/identity';
-import { MfaSecretStore } from './store.js';
-import type { MfaRecord } from './store.js';
 
 const MAX_STEP = 32;
 
@@ -37,16 +36,14 @@ export class MemoryMfaSecretStore extends MfaSecretStore {
     return true;
   }
 
-  async confirm(id: IdentityRef, step: string, at: Date = new Date(), expectedSecretEnc?: string): Promise<boolean> {
+  async confirm(id: IdentityRef, step: string, expectedSecretEnc: string): Promise<boolean> {
     const key = rowKey(id, step);
-    if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
-      throw new InvalidArgument('MemoryMfaSecretStore.confirm: at must be a valid date');
-    }
+    text(expectedSecretEnc, 'expectedSecretEnc');
     const row = this.rows.get(key);
-    if (!row || row.confirmedAt || (expectedSecretEnc !== undefined && row.secretEnc !== expectedSecretEnc)) {
+    if (!row || row.confirmedAt || row.secretEnc !== expectedSecretEnc) {
       return false;
     }
-    this.rows.set(key, Object.freeze({ ...row, confirmedAt: new Date(at.getTime()) }));
+    this.rows.set(key, Object.freeze({ ...row, confirmedAt: new Date() }));
     return true;
   }
 
