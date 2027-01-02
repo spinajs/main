@@ -8,14 +8,9 @@ export const OIDC_ROUTE_PREFIX = 'auth/oidc';
 export const OIDC_QUERY_VALUE_MAX = 4096;
 export const OIDC_RETURN_TO_MAX = 1024;
 export const OIDC_LOGOUT_TOKEN_MAX = 16384;
-/** Node's header limit is 16 KiB for all headers together, so no single header can pass this. */
-export const OIDC_HEADER_MAX = 16384;
 
 /** The `:provider` path segment; the names in `authn.oidc.providers` follow it. */
 export const oidcProviderParam = fieldSchema('authn.oidc.field.provider', { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' } as const);
-
-/** For the request headers the flow reads: only the cap that keeps a flooded header out. */
-export const oidcHeader = (maxLength = OIDC_HEADER_MAX): object => ({ type: 'string', maxLength });
 
 const queryValue = { type: 'string', maxLength: OIDC_QUERY_VALUE_MAX } as const;
 

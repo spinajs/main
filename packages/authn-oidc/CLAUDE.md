@@ -47,8 +47,7 @@ From `packages/authn-oidc`, one file or one test:
 
 ## Where a change reaches further
 
-- A request header a flow reads goes into `FLOW_HEADERS` of `src/args.ts` with its length limit: `@FlowRequest()` builds
-  the whole `OidcRequest`, an action reads nothing of the request itself.
+- `@FlowRequest()` in `src/args.ts` builds the whole `OidcRequest`; an action reads nothing of the request itself.
 - `oidc:<name>` and the mapped subject are stored in `authn_identity`: another form signs nobody in until the links are
   migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
@@ -60,5 +59,5 @@ From `packages/authn-oidc`, one file or one test:
 ## Old patterns
 
 They break the rules of `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them: functions that take
-`http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in
-`rate-limits.ts`, the re-exports in `support.ts`.
+`http` or `jwks`, the caches in `discovery.ts` and `jwks.ts` (util has `RefreshingCache`), `DI.get` in `rate-limits.ts`,
+the re-exports in `support.ts`.
