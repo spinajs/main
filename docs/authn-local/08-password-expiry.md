@@ -33,7 +33,7 @@ The `authn.password.expire` [action hooks](16-action-hooks.md) run around every 
 5. Otherwise `PasswordService.expire(id, { cause: 'aged' }, { now, purpose: 'request' })` and counts `expired`. An error counts `failed`, is logged by error name, and the job goes on.
 6. It answers `{ expired, skipped, failed }`.
 
-The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`). Constructor `deps` are not checked.
+The schema refuses a `maxAgeDays` of `0` or less at boot (`InvalidConfiguration`).
 
 ```mermaid
 sequenceDiagram
@@ -85,8 +85,6 @@ export default {
 | Expiry job | `PasswordExpirationJob`, singleton, `@Injectable()` on import | `PasswordExpirationJob` | | Subclass and `DI.register(MyJob).as(PasswordExpirationJob)`; the `authn:password-expire` command resolves it per run. |
 | Age source | `PasswordAgeSource`, `@Autoinject` with `optional: true` | `UserPasswordAgeSource` from `@spinajs/users` | your source | See [Password age source](09-password-age-source.md). |
 | Expiry | `PasswordService.expire()` | `LocalPasswordService` | | See [Password service](11-password-service.md). |
-
-A constructor seam reads no configuration: `new PasswordExpirationJob({ ages, passwords, service, enabled?, maxAgeDays?, log? })`. There `enabled` and `maxAgeDays` fall back to `AUTHN_LOCAL_DEFAULTS.expiration`, the schema defaults (`false` and `31`).
 
 ## Important behaviour
 

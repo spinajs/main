@@ -1,6 +1,6 @@
 # Password service
 
-`LocalPasswordService` is this package's `PasswordService`: the one object behind change, set, check, policy, reset, invite and expiry. This page covers how it finds its collaborators, how to test it without a container, and how to replace or extend it. Each flow has its own page.
+`LocalPasswordService` is this package's `PasswordService`: the one object behind change, set, check, policy, reset, invite and expiry. This page covers how it finds its collaborators, how to test it, and how to replace or extend it. Each flow has its own page.
 
 ## How it works
 

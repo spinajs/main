@@ -77,7 +77,7 @@ Keys of the other packages. Each is validated by the schema of the package in th
 
 `authn.oidc.*` has its own schema in [`@spinajs/authn-oidc`](../authn-oidc/README.md).
 
-A subtree is checked and gets its defaults only while its package is loaded, so an app without `authn-local` has no `authn.local` tree. With its package loaded, an object is created with its defaults when unset. `authn-local` classes built with `deps` or `options` instead of the configuration fall back to `AUTHN_LOCAL_DEFAULTS`, which reads the schema defaults.
+A subtree is checked and gets its defaults only while its package is loaded, so an app without `authn-local` has no `authn.local` tree. With its package loaded, an object is created with its defaults when unset. `authn-local` classes built with `options` instead of the configuration fall back to `AUTHN_LOCAL_DEFAULTS`, which reads the schema defaults.
 
 `@spinajs/authn-http` ships two `logger.filters` entries, `RateLimitFilter`s on the `authn-http` logger's `CsrfOriginGuard` refusal lines (`event: 'authn-http.csrf-refused'`): one line per (Origin, own origin) pair a minute, 20 a minute in all. The guard logs every refusal; the filters decide how many are written. Config arrays concatenate, so they join the app's own filters. See [log filters](../log/09-filters.md#ratelimitfilter).
 

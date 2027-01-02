@@ -9,6 +9,7 @@ import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn
 import { Argon2PasswordHasher, Argon2PasswordHasherOptions } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
+import { startLocal } from './support/local-app.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
@@ -206,6 +207,8 @@ describe('legacy password hashes', function () {
   });
 
   describe('login rehash (A03, A30)', () => {
+    afterEach(disposeTestApps);
+
     class RecordingStore extends MemoryPasswordCredentialStore {
       public readonly sets: { hash: string; expected: string | null | undefined }[] = [];
       public concurrent: string | null = null;
@@ -218,12 +221,11 @@ describe('legacy password hashes', function () {
       }
     }
 
-    async function setup(options: Argon2PasswordHasherOptions, stored: string) {
+    async function setup(local: Record<string, unknown>, stored: string) {
       const identities = new FakeIdentityStore();
       const passwords = new RecordingStore();
-      const h = await hasher(options);
-      const strategy = new LocalPasswordStrategy({ identities, passwords, hasher: h, log: { warn: () => undefined } });
-      await strategy.resolve();
+      const { app, hasher: h } = await startLocal({ identities, passwords, local });
+      const strategy = await app.resolve(LocalPasswordStrategy);
       const alice = identities.add({ login: LOGIN, email: LOGIN });
       await passwords.set(alice, stored);
       passwords.sets.length = 0;
@@ -290,7 +292,7 @@ describe('legacy password hashes', function () {
     });
 
     it('a full limiter answers the busy outcome and keeps the legacy hash', async () => {
-      const { strategy, passwords, hasher: h, alice } = await setup({ legacyHashes: ['bcrypt'], maxConcurrent: 1, maxQueue: 0 }, BCRYPT);
+      const { strategy, passwords, hasher: h, alice } = await setup({ legacyHashes: ['bcrypt'], hasher: { maxConcurrent: 1, maxQueue: 0 } }, BCRYPT);
       const held = h.hash(PASSWORD);
       try {
         const outcome = await strategy.verify(pw(LOGIN, PASSWORD), CTX);

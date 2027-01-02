@@ -4,9 +4,10 @@ import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import { Log } from '@spinajs/log-common';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import { createTestApp } from '@spinajs/testing';
 
+import { PasswordAgeSource } from '../../src/expiration.js';
 import { PasswordHasher } from '../../src/hasher.js';
 import type { Argon2PasswordHasher } from '../../src/hasher.js';
 import { PasswordMailer } from '../../src/mailer.js';
@@ -29,6 +30,8 @@ const CONTRACTS = {
   verifier: IdentityAddressVerifier,
   addressChange: IdentityAddressChange,
   hook: ActionHook,
+  marks: MfaEnrolmentMarks,
+  ages: PasswordAgeSource,
 } as const;
 
 /** What the app registers under each contract; null or missing: nothing. */

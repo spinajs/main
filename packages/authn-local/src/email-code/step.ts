@@ -8,14 +8,6 @@ import { EmailCodeAddressUnverified, EmailCodeAlreadyEnrolled, EmailCodeInvalid,
 
 export const EMAIL_CODE_STEP = 'email-code';
 
-/** Left out, a dependency comes from DI. */
-export interface EmailCodeMfaStepDeps {
-  readonly secrets: SecretStore;
-  readonly identities: IdentityStore;
-  readonly marks: MfaEnrolmentMarks;
-  readonly passwords: PasswordService;
-}
-
 /** `a***@example.com`: enough to recognise the mailbox, nothing to look up. */
 function masked(email: string): string {
   const at = email.lastIndexOf('@');
@@ -47,14 +39,9 @@ export class EmailCodeMfaStep extends MfaStep {
 
   private _codes?: EmailCodes;
 
-  constructor(protected readonly Deps?: EmailCodeMfaStepDeps) {
-    super();
-  }
-
   /** False, not a throw, without a `MfaEnrolmentMarks`: nothing can be enrolled then. */
   public async enrolled(id: IdentityRef): Promise<boolean> {
-    const marks = this.Deps ? this.Deps.marks : this.Marks;
-    return marks !== undefined && (await marks.has(id, this.name));
+    return this.Marks !== undefined && (await this.Marks.has(id, this.name));
   }
 
   /** Throws `EmailCodeAlreadyEnrolled`, `EmailCodeAddressUnverified` (the store must report the address verified) or `EmailCodeThrottled`. */
@@ -62,7 +49,7 @@ export class EmailCodeMfaStep extends MfaStep {
     if (await this.enrolled(id)) {
       throw new EmailCodeAlreadyEnrolled('The email code is already enrolled for this identity; disable it first');
     }
-    const identities = this.identities();
+    const identities = this.needed(this.Identities, 'IdentityStore');
     const email = (await identities.display(id)).email;
     if (!email || (await identities.status(id)).addressVerified !== true) {
       throw new EmailCodeAddressUnverified('The email code needs a verified email address');
@@ -104,23 +91,18 @@ export class EmailCodeMfaStep extends MfaStep {
   }
 
   private async request(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult> {
-    const passwords = this.Deps ? this.Deps.passwords : this.Passwords;
-    if (typeof passwords?.challengeCode !== 'function') {
+    if (typeof this.Passwords?.challengeCode !== 'function') {
       throw new InvalidOperation('The email code step needs a PasswordService that sends codes (@spinajs/authn-local)');
     }
-    return passwords.challengeCode(id, ctx);
+    return this.Passwords.challengeCode(id, ctx);
   }
 
   private codes(): EmailCodes {
-    return (this._codes ??= new EmailCodes(this.needed(this.Deps ? this.Deps.secrets : this.Secrets, 'SecretStore')));
-  }
-
-  private identities(): IdentityStore {
-    return this.needed(this.Deps ? this.Deps.identities : this.Identities, 'IdentityStore');
+    return (this._codes ??= new EmailCodes(this.needed(this.Secrets, 'SecretStore')));
   }
 
   private marks(): MfaEnrolmentMarks {
-    return this.needed(this.Deps ? this.Deps.marks : this.Marks, 'MfaEnrolmentMarks');
+    return this.needed(this.Marks, 'MfaEnrolmentMarks');
   }
 
   private needed<T>(dependency: T | undefined, name: string): T {

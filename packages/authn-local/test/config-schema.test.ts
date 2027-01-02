@@ -11,7 +11,6 @@ import authnLocal from '../src/config/authn-local.js';
 import { AUTHN_LOCAL_DEFAULTS } from '../src/defaults.js';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
-import { PasswordExpirationJob } from '../src/expiration.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/configuration';
 
@@ -77,7 +76,7 @@ describe('authn.local through the schema', function () {
       expect(configuration.get('authn.local.expiration')).to.deep.eq({ enabled: false, maxAgeDays: 31 });
     });
 
-    it('AUTHN_LOCAL_DEFAULTS, the fallback of the deps and options seams, is what the schema fills', async () => {
+    it('AUTHN_LOCAL_DEFAULTS, the fallback of the options seam, is what the schema fills', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
       const filled = configuration.get<Record<string, Record<string, unknown>>>('authn.local');
       expect(AUTHN_LOCAL_DEFAULTS).to.deep.eq({
@@ -265,15 +264,6 @@ describe('authn.local through the schema', function () {
       await hasher.resolve();
       expect(await hasher.verify(stored, 'correct horse battery')).to.eq(true);
       expect(hasher.needsRehash(stored)).to.eq(true);
-    });
-
-    it('PasswordExpirationJob reads enabled and maxAgeDays; the Deps seam keeps its own literals equal to the schema defaults', async () => {
-      const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { expiration: { enabled: true, maxAgeDays: 7 } } } } });
-      const job = bindConfigurationContainer(new PasswordExpirationJob(), child) as unknown as { Enabled: boolean; MaxAgeDays: number };
-      expect([job.Enabled, job.MaxAgeDays]).to.deep.eq([true, 7]);
-      expect(configuration.get('authn.local.expiration.maxAgeDays')).to.eq(7);
-      const defaults = (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL })).config;
-      expect([defaults.get('authn.local.expiration.enabled'), defaults.get('authn.local.expiration.maxAgeDays')]).to.deep.eq([false, 31]);
     });
   });
 });

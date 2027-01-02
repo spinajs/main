@@ -1,8 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
 import { createHash } from 'node:crypto';
-import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PasswordExpiry } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
@@ -11,8 +9,7 @@ import { disposeTestApps } from '@spinajs/testing';
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
-import { PasswordAgeSource, PasswordExpirationJob, PasswordExpirationJobDeps } from '../src/expiration.js';
-import { recordingLog } from './support/recording-log.js';
+import { PasswordAgeSource, PasswordExpirationJob } from '../src/expiration.js';
 import { RecordingTokenService } from './recording-token-service.js';
 import { startLocal } from './support/local-app.js';
 import type { LocalAppOptions } from './support/local-app.js';
@@ -43,6 +40,7 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
   const tokens = new RecordingTokenService();
   const secrets = new MemorySecretStore();
   const mailer = new ExpiryRecordingMailer();
+  const aged = new Map<IdentityRef, Date>();
   const started = await startLocal({
     identities,
     passwords,
@@ -52,15 +50,17 @@ async function setup({ local, ...over }: LocalAppOptions = {}) {
     secrets,
     mailer,
     events,
-    local: { reset: { url: 'https://app.example.com/password-reset' }, ...local },
+    ages: new MapAgeSource(aged),
+    local: { reset: { url: 'https://app.example.com/password-reset' }, expiration: { enabled: true }, ...local },
     ...over,
   });
   const strategy = await started.app.resolve(LocalPasswordStrategy);
+  const job = await started.app.resolve(PasswordExpirationJob);
 
   const alice = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
   await passwords.set(alice, await started.hasher.hash(OLD));
   const login = async (password: string) => strategy.verify({ kind: 'password', login: LOGIN, password }, ctx({ purpose: 'login' }));
-  return { ...started, identities, passwords, sessions, events, tokens, secrets, mailer, strategy, alice, login };
+  return { ...started, identities, passwords, sessions, events, tokens, secrets, mailer, aged, job, strategy, alice, login };
 }
 
 describe('LocalPasswordService expire (D15, A30)', function () {
@@ -255,7 +255,7 @@ describe('PasswordExpirationJob (D16)', function () {
   const marked: IdentityRef = { type: 'user', id: 'marked' };
   const fresh: IdentityRef = { type: 'user', id: 'fresh' };
 
-  async function jobSetup(over: Partial<PasswordExpirationJobDeps> = {}, failFor: IdentityRef | null = null) {
+  async function jobSetup(expiration: Record<string, unknown> | undefined = { enabled: true }, { ages: source = true, failFor = null }: { ages?: boolean; failFor?: IdentityRef | null } = {}) {
     const passwords = new MemoryPasswordCredentialStore();
     for (const id of [old1, old2, fresh]) {
       await passwords.set(id, '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaA');
@@ -270,9 +270,13 @@ describe('PasswordExpirationJob (D16)', function () {
       ]),
     );
     const service = new RecordingExpiryService(failFor);
-    const warnings: string[] = [];
-    const job = new PasswordExpirationJob({ ages, passwords, service, enabled: true, log: recordingLog(warnings), ...over });
-    return { passwords, ages, service, warnings, job };
+    const { app, warnings } = await startLocal({
+      passwords,
+      ages: source ? ages : null,
+      local: { expiration },
+      register: (c) => c.register(() => service).as(PasswordService),
+    });
+    return { passwords, ages, service, warnings, job: await app.resolve(PasswordExpirationJob) };
   }
 
   it('expires only identities older than now − maxAgeDays (default 31) and skips marked ones', async () => {
@@ -287,7 +291,7 @@ describe('PasswordExpirationJob (D16)', function () {
   });
 
   it('takes maxAgeDays from its settings', async () => {
-    const x = await jobSetup({ maxAgeDays: 35 });
+    const x = await jobSetup({ enabled: true, maxAgeDays: 35 });
     expect(await x.job.run(NOW)).to.deep.equal({ expired: 1, skipped: 1, failed: 0 });
     expect(x.ages.cutoffs).to.deep.equal([new Date(NOW.getTime() - 35 * DAY)]);
   });
@@ -301,21 +305,21 @@ describe('PasswordExpirationJob (D16)', function () {
   });
 
   it('does nothing when disabled (the default)', async () => {
-    const x = await jobSetup({ enabled: undefined });
+    const x = await jobSetup({});
     expect(await x.job.run(NOW)).to.deep.equal({ idle: 'disabled', expired: 0, skipped: 0, failed: 0 });
     expect(x.ages.cutoffs).to.deep.equal([]);
     expect(x.service.expired).to.deep.equal([]);
   });
 
   it('does nothing and logs without a PasswordAgeSource', async () => {
-    const x = await jobSetup({ ages: null });
+    const x = await jobSetup(undefined, { ages: false });
     expect(await x.job.run(NOW)).to.deep.equal({ idle: 'no_source', expired: 0, skipped: 0, failed: 0 });
     expect(x.service.expired).to.deep.equal([]);
     expect(x.warnings.some((w) => w.includes('PasswordAgeSource'))).to.equal(true);
   });
 
   it('one failing identity does not stop the rest and is logged by error name only', async () => {
-    const x = await jobSetup({}, old1);
+    const x = await jobSetup(undefined, { failFor: old1 });
     expect(await x.job.run(NOW)).to.deep.equal({ expired: 1, skipped: 1, failed: 1 });
     expect(x.service.expired.map((e) => e.id)).to.deep.equal([old2]);
     expect(x.warnings).to.have.length(1);
@@ -326,20 +330,18 @@ describe('PasswordExpirationJob (D16)', function () {
 
   it('expires through the real service: the old password no longer verifies and the owner gets a reset mail', async () => {
     const x = await setup();
-    const ages = new MapAgeSource(new Map([[x.alice, new Date(NOW.getTime() - 40 * DAY)]]));
-    const job = new PasswordExpirationJob({ ages, passwords: x.passwords, service: x.service, enabled: true });
-    expect(await job.run(NOW)).to.deep.equal({ expired: 1, skipped: 0, failed: 0 });
+    x.aged.set(x.alice, new Date(NOW.getTime() - 40 * DAY));
+    expect(await x.job.run(NOW)).to.deep.equal({ expired: 1, skipped: 0, failed: 0 });
     expect((await x.login(OLD)).ok).to.equal(false);
     await x.service.drain();
     expect(x.mailer.mails.map((m) => m.purpose)).to.deep.equal(['reset']);
-    expect(await job.run(NOW)).to.deep.equal({ expired: 0, skipped: 1, failed: 0 });
+    expect(await x.job.run(NOW)).to.deep.equal({ expired: 0, skipped: 1, failed: 0 });
   });
   it('skips an identity without a password: no marker and no mail', async () => {
     const x = await setup();
     const oidc = x.identities.add({ login: 'oidc@example.com', email: 'oidc@example.com' });
-    const ages = new MapAgeSource(new Map([[oidc, new Date(NOW.getTime() - 40 * DAY)]]));
-    const job = new PasswordExpirationJob({ ages, passwords: x.passwords, service: x.service, enabled: true });
-    expect(await job.run(NOW)).to.deep.equal({ expired: 0, skipped: 1, failed: 0 });
+    x.aged.set(oidc, new Date(NOW.getTime() - 40 * DAY));
+    expect(await x.job.run(NOW)).to.deep.equal({ expired: 0, skipped: 1, failed: 0 });
     expect(await x.passwords.get(oidc)).to.equal(null);
     await x.service.drain();
     expect(x.mailer.mails).to.have.length(0);
@@ -358,108 +360,14 @@ describe('PasswordExpirationJob (D16)', function () {
     const sessions = new FlakySessionIssuer();
     const x = await setup({ sessions });
     const session = await sessions.issue(x.alice, facts());
-    const ages = new MapAgeSource(new Map([[x.alice, new Date(NOW.getTime() - 40 * DAY)]]));
-    const job = new PasswordExpirationJob({ ages, passwords: x.passwords, service: x.service, enabled: true });
+    x.aged.set(x.alice, new Date(NOW.getTime() - 40 * DAY));
 
-    expect(await job.run(NOW)).to.deep.equal({ expired: 0, skipped: 0, failed: 1 });
+    expect(await x.job.run(NOW)).to.deep.equal({ expired: 0, skipped: 0, failed: 1 });
     expect(await x.passwords.get(x.alice)).to.not.equal(EXPIRED_PASSWORD_MARKER);
-    expect(await job.run(NOW)).to.deep.equal({ expired: 1, skipped: 0, failed: 0 });
+    expect(await x.job.run(NOW)).to.deep.equal({ expired: 1, skipped: 0, failed: 0 });
     expect(await x.passwords.get(x.alice)).to.equal(EXPIRED_PASSWORD_MARKER);
     expect(await sessions.restore(session.id)).to.equal(null);
     await x.service.drain();
     expect(x.mailer.mails.map((m) => m.purpose)).to.deep.equal(['reset']);
-  });
-});
-
-class DefaultsAgeSource extends PasswordAgeSource {
-  public calls = 0;
-  public async passwordsSetBefore(): Promise<readonly IdentityRef[]> {
-    this.calls++;
-    return [];
-  }
-}
-
-/**
- * Holds no value at all. A FrameworkConfiguration would not do: it merges every installed package's config, and
- * @spinajs/users ships `authn.local.expiration.enabled: true`, which hides the code default.
- */
-class ExpiryDefaultsConfiguration extends Configuration {
-  public get RootConfig() {
-    return { onConfigLoad: () => undefined };
-  }
-  protected onLoad(): unknown {
-    return {};
-  }
-  public get<T>(_path: string[] | string, defaultValue?: T): T {
-    return defaultValue as T;
-  }
-  public set(): void {}
-  public merge(): void {}
-  public async mergeSource(): Promise<void> {}
-  public async load(): Promise<void> {}
-}
-
-/** LocalPasswordService injects a hasher that needs authn.local, which ExpiryDefaultsConfiguration does not hold. */
-class IdlePasswordService extends PasswordService {
-  public change(): never {
-    throw new Error('not called');
-  }
-
-  public requestReset(): never {
-    throw new Error('not called');
-  }
-
-  public redeemReset(): never {
-    throw new Error('not called');
-  }
-
-  public invite(): never {
-    throw new Error('not called');
-  }
-
-  public policy(): never {
-    throw new Error('not called');
-  }
-
-  public check(): never {
-    throw new Error('not called');
-  }
-
-  public set(): never {
-    throw new Error('not called');
-  }
-
-  public expire(): never {
-    throw new Error('not called');
-  }
-}
-
-describe('PasswordExpirationJob from the container', function () {
-  this.timeout(60_000);
-
-  before(async () => {
-    DI.register(ExpiryDefaultsConfiguration).as(Configuration);
-    DI.register(DefaultsAgeSource).as(PasswordAgeSource);
-    DI.register(IdlePasswordService).as(PasswordService);
-    DI.uncache(PasswordService);
-    await DI.resolve(Configuration);
-  });
-
-  after(() => {
-    DI.unregister(ExpiryDefaultsConfiguration);
-    DI.unregister(DefaultsAgeSource);
-    DI.unregister(IdlePasswordService);
-    DI.uncache(IdlePasswordService);
-    DI.uncache(PasswordService);
-    DI.uncache(Configuration);
-    DI.uncache(PasswordAgeSource);
-    DI.uncache(DefaultsAgeSource);
-    DI.uncache(PasswordExpirationJob);
-  });
-
-  it('is disabled when the config has no authn.local.expiration', async () => {
-    const job = await DI.resolve(PasswordExpirationJob);
-    expect(await job.run(NOW)).to.deep.equal({ idle: 'disabled', expired: 0, skipped: 0, failed: 0 });
-    expect((DI.resolve(PasswordAgeSource) as DefaultsAgeSource).calls).to.equal(0);
   });
 });

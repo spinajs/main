@@ -9,6 +9,7 @@ import { defaultMaxConcurrent } from '../src/defaults.js';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
+import { startLocal } from './support/local-app.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const LOGIN = 'alice@example.com';
@@ -102,16 +103,16 @@ describe('Argon2PasswordHasher bounded queue', function () {
 
 describe('LocalPasswordStrategy with a saturated hasher', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   async function setup() {
     const identities = new FakeIdentityStore();
     const passwords = new MemoryPasswordCredentialStore();
-    const hasher = new Argon2PasswordHasher({ maxConcurrent: 1, maxQueue: 0 });
-    const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
-    await strategy.resolve();
+    const { app, hasher } = await startLocal({ identities, passwords, local: { hasher: { maxConcurrent: 1, maxQueue: 0 } } });
+    const strategy = await app.resolve(LocalPasswordStrategy);
     const alice = identities.add({ login: LOGIN, email: LOGIN });
     await passwords.set(alice, await hasher.hash(PASSWORD));
-    return { hasher, strategy };
+    return { identities, passwords, hasher, strategy };
   }
 
   it('answers throttled with retryAfterSeconds 1 for a known and an unknown login', async () => {
@@ -132,6 +133,19 @@ describe('LocalPasswordStrategy with a saturated hasher', function () {
 
     const outcome = await strategy.verify(pw(LOGIN, PASSWORD), CTX);
     expect(outcome.ok).to.equal(true);
+  });
+
+  it('a store that refuses work with the same error fails the login and is not taken for a busy hasher', async () => {
+    const { identities, passwords, strategy } = await setup();
+    const refused = new RateLimiterRejectedException();
+    const failing = async () => {
+      throw refused;
+    };
+
+    passwords.get = failing;
+    expect(await rejection(strategy.verify(pw(LOGIN, PASSWORD), CTX))).to.equal(refused);
+    identities.findByLogin = failing;
+    expect(await rejection(strategy.verify(pw(LOGIN, PASSWORD), CTX))).to.equal(refused);
   });
 });
 
