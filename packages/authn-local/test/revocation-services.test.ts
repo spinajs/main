@@ -4,6 +4,8 @@ import chaiAsPromised from 'chai-as-promised';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
+import { DI } from '@spinajs/di';
+import type { ContainerSnapshot } from '@spinajs/di';
 import { FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, throttleParams } from '@spinajs/authn-testing';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -61,6 +63,14 @@ async function boot({ sessions = true, tokens = false, authn = {} }: Process) {
 
 describe('LocalPasswordService in a process that cannot end sessions or tokens', function () {
   this.timeout(30000);
+
+  // Another test file of this process may have imported authn-session.
+  let root: ContainerSnapshot;
+  before(() => {
+    root = DI.snapshot();
+    for (const issuer of DI.getRegisteredTypes(SessionIssuer) ?? []) DI.unregister(SessionIssuer, issuer);
+  });
+  after(() => DI.restore(root));
   afterEach(disposeTestApps);
 
   for (const [label, given, missing] of [
