@@ -1,41 +1,24 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration, InvalidConfiguration, bindConfigurationContainer } from '@spinajs/configuration';
 import { AuthenticationStrategy, IdentityStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
-import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, TokenValidation } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import { DateTime } from 'luxon';
+import { sha256 } from '@spinajs/util/crypto';
+import type { DateTime } from 'luxon';
 
 import '../../src/generator.js';
-import { AccessToken } from '../../src/models/AccessToken.js';
-import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
+import { DbTokenService, NoTokenProfilesPolicy } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
 import { insertUserRow, useTokenApp } from './app.js';
+import { AllowedProfiles, DAY, MINUTE, NOW, SECOND, addOwner, at, bearer, ctx, mint, tokenRow as row } from './fixtures.js';
+import type { Minted } from './fixtures.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
-const NOW = new Date('2026-10-03T10:00:00.000Z');
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const DAY = 86_400 * SECOND;
-
-const at = (ms: number): Date => new Date(NOW.getTime() + ms);
-const ctx = (now: Date = NOW, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
-const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
-const bearer = (token: unknown): Credentials => ({ kind: 'bearer', token } as Credentials);
 const throttleId = (token: string): string => `token:${sha256(`authn-token-throttle:${token}`).slice(0, 32)}`;
-
-type Ok = Extract<TokenCreateResult, { ok: true }>;
-
-class StrategyTestProfilePolicy extends TokenProfilePolicy {
-  public allowed: string[] = [];
-
-  public async allowedProfiles(_owner: IdentityRef): Promise<readonly string[]> {
-    return [...this.allowed];
-  }
-}
 
 class SpyTokenService extends DbTokenService {
   public validated: string[] = [];
@@ -64,17 +47,13 @@ class SpyTokenService extends DbTokenService {
   }
 }
 
-class StrategyTestSink extends RecordingEventListener {}
-class StrategyTestSessions extends MemorySessionIssuer {}
-class StrategyTestIdentityStore extends FakeIdentityStore {}
-
 describe('TokenStrategy', function () {
   this.timeout(15000);
 
   let identities: FakeIdentityStore;
-  let profiles: StrategyTestProfilePolicy;
+  let profiles: AllowedProfiles;
   let tokens: SpyTokenService;
-  let events: StrategyTestSink;
+  let events: RecordingEventListener;
   let strategy: TokenStrategy;
 
   const app = useTokenApp();
@@ -82,30 +61,15 @@ describe('TokenStrategy', function () {
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
-    profiles = new StrategyTestProfilePolicy();
-    events = new StrategyTestSink();
+    profiles = new AllowedProfiles();
+    events = new RecordingEventListener();
     tokens = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([events]), type: SpyTokenService });
     strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
   });
 
-  async function owner(): Promise<IdentityRef> {
-    const ref = identities.add({ login: randomUUID() });
-    await insertUserRow(ref.id);
-    return ref;
-  }
-
-  async function mint(o: IdentityRef, over: Record<string, unknown> = {}): Promise<Ok> {
-    const r = await tokens.create(o, { name: 'pat', kind: 'pat', expiresAt: at(DAY), ...over } as unknown as TokenCreateOptions, ctx());
-    if (!r.ok) {
-      throw new Error(`not minted: ${JSON.stringify(r)}`);
-    }
-    return r;
-  }
-
-  async function row(uuid: string): Promise<AccessToken> {
-    return AccessToken.where('Uuid', uuid).firstOrFail();
-  }
+  const owner = (): Promise<IdentityRef> => addOwner(identities);
+  const pat = (o: IdentityRef, over?: Record<string, unknown>): Promise<Minted> => mint(tokens, o, over);
 
   const millis = (d: DateTime | undefined | null): number | null => (d ? d.toMillis() : null);
 
@@ -128,16 +92,16 @@ describe('TokenStrategy', function () {
       });
 
       it('resolves with the registered TokenService', async () => {
-        DI.register(StrategyTestIdentityStore).as(IdentityStore);
+        DI.register(FakeIdentityStore).as(IdentityStore);
         const resolved = await DI.resolve(TokenStrategy);
         expect(resolved).to.be.instanceOf(TokenStrategy);
 
-        const store = DI.resolve(IdentityStore) as StrategyTestIdentityStore;
+        const store = DI.resolve(IdentityStore) as FakeIdentityStore;
         const a = store.add({ login: 'wired-strategy' });
         await insertUserRow(a.id);
         const service = await DI.resolve(TokenService);
         const t = await service.create(a, { name: 'wired', kind: 'pat', expiresAt: at(DAY) }, ctx());
-        expect((await resolved.verify(bearer((t as Ok).plaintext), ctx())).ok).to.equal(true);
+        expect((await resolved.verify(bearer((t as Minted).plaintext), ctx())).ok).to.equal(true);
         expect(store.calls.status).to.deep.equal([a]);
       });
 
@@ -255,8 +219,8 @@ describe('TokenStrategy', function () {
 
     it('is stable across calls, differs per token and carries neither the plaintext nor its SHA-256', async () => {
       const a = await owner();
-      const t = await mint(a);
-      const other = await mint(a);
+      const t = await pat(a);
+      const other = await pat(a);
 
       const keys = strategy.throttleKeys(bearer(t.plaintext));
       expect(strategy.throttleKeys(bearer(t.plaintext))).to.deep.equal(keys);
@@ -275,7 +239,7 @@ describe('TokenStrategy', function () {
   describe('verify', () => {
     it('answers the owner, method token and the ceiling of a personal token', async () => {
       const a = await owner();
-      const t = await mint(a, { roles: ['user'], scope: { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }] } });
+      const t = await pat(a, { roles: ['user'], scope: { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }] } });
 
       const outcome = await strategy.verify(bearer(t.plaintext), ctx());
       expect(outcome).to.deep.equal({
@@ -289,14 +253,14 @@ describe('TokenStrategy', function () {
 
     it('omits the ceiling of an unrestricted token', async () => {
       const a = await owner();
-      const t = await mint(a, { kind: 'service' });
+      const t = await pat(a, { kind: 'service' });
       expect(await strategy.verify(bearer(t.plaintext), ctx())).to.deep.equal({ ok: true, identity: a, method: 'token' });
     });
 
     it('carries a pinned profile as attributes.profile', async () => {
       const a = await owner();
       profiles.allowed = ['editor'];
-      const t = await mint(a, { roles: ['editor'], profile: 'editor' });
+      const t = await pat(a, { roles: ['editor'], profile: 'editor' });
 
       expect(await strategy.verify(bearer(t.plaintext), ctx())).to.deep.equal({
         ok: true,
@@ -309,7 +273,7 @@ describe('TokenStrategy', function () {
 
     it('copies the delegation and ceiling of an agent token', async () => {
       const a = await owner();
-      const g = await mint(a, { name: 'agent', kind: 'agent', scope: { agent: true, permissions: ['file:read'] }, expiresAt: at(MINUTE * 60) });
+      const g = await pat(a, { name: 'agent', kind: 'agent', scope: { agent: true, permissions: ['file:read'] }, expiresAt: at(MINUTE * 60) });
 
       expect(await strategy.verify(bearer(g.plaintext), ctx())).to.deep.equal({
         ok: true,
@@ -323,7 +287,7 @@ describe('TokenStrategy', function () {
     it('never carries the token record, the plaintext or the hash', async () => {
       const a = await owner();
       profiles.allowed = ['editor'];
-      const t = await mint(a, { roles: ['editor'], profile: 'editor', scope: { permissions: ['file:read'] } });
+      const t = await pat(a, { roles: ['editor'], profile: 'editor', scope: { permissions: ['file:read'] } });
 
       const outcome = await strategy.verify(bearer(t.plaintext), ctx(NOW, { ip: '192.0.2.1' }));
       expect(Object.keys(outcome).sort()).to.deep.equal(['attributes', 'ceiling', 'identity', 'method', 'ok']);
@@ -343,14 +307,14 @@ describe('TokenStrategy', function () {
         const unknown = `spt_${'u'.repeat(43)}`;
         await failed(strategy.verify(bearer(unknown), ctx()), 'invalid_credentials', 'unknown');
 
-        const revoked = await mint(a);
+        const revoked = await pat(a);
         expect(await tokens.revoke(a, revoked.token.id, ctx())).to.equal(true);
         await failed(strategy.verify(bearer(revoked.plaintext), ctx()), 'revoked', 'revoked');
 
-        const expired = await mint(a, { expiresAt: at(MINUTE) });
+        const expired = await pat(a, { expiresAt: at(MINUTE) });
         await failed(strategy.verify(bearer(expired.plaintext), ctx(at(MINUTE))), 'expired', 'expired');
 
-        const banned = await mint(a);
+        const banned = await pat(a);
         identities.setStatus(a, { banned: true });
         await failed(strategy.verify(bearer(banned.plaintext), ctx()), 'invalid_credentials', 'banned owner');
 
@@ -375,7 +339,7 @@ describe('TokenStrategy', function () {
   describe('last-used stamp', () => {
     it('stamps the first use, skips a use inside the interval and stamps again after it', async () => {
       const a = await owner();
-      const t = await mint(a);
+      const t = await pat(a);
       const c = bearer(t.plaintext);
 
       expect((await strategy.verify(c, ctx(NOW, { ip: '192.0.2.1' }))).ok).to.equal(true);
@@ -398,7 +362,7 @@ describe('TokenStrategy', function () {
 
     it('reads lastUsedUpdateInterval at call time', async () => {
       const a = await owner();
-      const t = await mint(a);
+      const t = await pat(a);
       const c = bearer(t.plaintext);
       await strategy.verify(c, ctx());
 
@@ -409,7 +373,7 @@ describe('TokenStrategy', function () {
 
     it('stores a null ip when the context has none and cuts a long one to 64 characters', async () => {
       const a = await owner();
-      const t = await mint(a);
+      const t = await pat(a);
       await strategy.verify(bearer(t.plaintext), ctx());
       expect((await row(t.token.id)).LastUsedIp).to.equal(null);
 
@@ -420,7 +384,7 @@ describe('TokenStrategy', function () {
 
     it('writes at most once per interval when requests race past the same stale record', async () => {
       const a = await owner();
-      const t = await mint(a);
+      const t = await pat(a);
       tokens.staleRecords = true;
 
       await strategy.verify(bearer(t.plaintext), ctx(NOW, { ip: '192.0.2.1' }));
@@ -434,7 +398,7 @@ describe('TokenStrategy', function () {
 
     it('answers ok when the stamp throws', async () => {
       const a = await owner();
-      const t = await mint(a, { roles: ['user'] });
+      const t = await pat(a, { roles: ['user'] });
       tokens.touchError = new Error('stamp failed');
 
       expect(await strategy.verify(bearer(t.plaintext), ctx())).to.deep.equal({ ok: true, identity: a, method: 'token', ceiling: { roles: ['user'] } });
@@ -443,17 +407,17 @@ describe('TokenStrategy', function () {
   });
 
   describe('side effects', () => {
-    let sessions: StrategyTestSessions;
+    let sessions: MemorySessionIssuer;
 
     beforeEach(() => {
-      DI.register(StrategyTestSessions).as(SessionIssuer);
+      DI.register(MemorySessionIssuer).as(SessionIssuer);
     });
 
     it('verify publishes no event and issues no session', async () => {
       const sink = events;
-      sessions = DI.resolve(SessionIssuer) as StrategyTestSessions;
+      sessions = DI.resolve(SessionIssuer) as MemorySessionIssuer;
       const a = await owner();
-      const t = await mint(a);
+      const t = await pat(a);
       sink.clear();
 
       await strategy.verify(bearer(t.plaintext), ctx());
@@ -475,21 +439,19 @@ describe('DbTokenService.touch', function () {
 
   it('writes LastUsedAt and LastUsedIp only when the stored stamp is absent or older than the interval', async () => {
     const identities = new FakeIdentityStore();
-    tokens = await tokenServiceOver({ identities, profiles: new StrategyTestProfilePolicy(), auditor: AuthnAudit.over([]) });
-    const a = identities.add({ login: randomUUID() });
-    await insertUserRow(a.id);
-    const t = (await tokens.create(a, { name: 'touch', kind: 'pat', expiresAt: at(DAY) }, ctx())) as Ok;
+    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([]) });
+    const t = await mint(tokens, await addOwner(identities));
 
     expect(await tokens.touch(t.token.id, ctx(NOW, { ip: '192.0.2.1' }), 60)).to.equal(true);
     expect(await tokens.touch(t.token.id, ctx(at(SECOND), { ip: '192.0.2.2' }), 60)).to.equal(false);
     expect(await tokens.touch(t.token.id, ctx(at(60 * SECOND)), 60)).to.equal(false);
 
-    let stored = await AccessToken.where('Uuid', t.token.id).firstOrFail();
+    let stored = await row(t.token.id);
     expect(stored.LastUsedAt?.toMillis()).to.equal(NOW.getTime());
     expect(stored.LastUsedIp).to.equal('192.0.2.1');
 
     expect(await tokens.touch(t.token.id, ctx(at(61 * SECOND)), 60)).to.equal(true);
-    stored = await AccessToken.where('Uuid', t.token.id).firstOrFail();
+    stored = await row(t.token.id);
     expect(stored.LastUsedAt?.toMillis()).to.equal(at(61 * SECOND).getTime());
     expect(stored.LastUsedIp).to.equal(null);
 
@@ -498,7 +460,7 @@ describe('DbTokenService.touch', function () {
 
   it('refuses an invalid ctx.now or interval', async () => {
     const identities = new FakeIdentityStore();
-    tokens = await tokenServiceOver({ identities, profiles: new StrategyTestProfilePolicy() });
+    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy() });
     for (const [now, interval] of [
       [new Date(Number.NaN), 60],
       [NOW, -1],

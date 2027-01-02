@@ -1,12 +1,12 @@
 import 'mocha';
-import { randomUUID } from 'node:crypto';
 import { FakeIdentityStore, runTokenServiceConformance } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
 
 import '../../src/generator.js';
 import { NoTokenProfilesPolicy } from '../../src/service/index.js';
 import type { TokenCacheConfig } from '../../src/service/index.js';
-import { connection, insertUserRow, useTokenApp } from './app.js';
+import { connection, useTokenApp } from './app.js';
+import { addOwner } from './fixtures.js';
 import { tokenServiceOver } from './services.js';
 
 for (const [label, cache] of [
@@ -27,11 +27,7 @@ for (const [label, cache] of [
         return {
           service,
           owners: {
-            make: async () => {
-              const owner = identities.add({ login: randomUUID() });
-              await insertUserRow(owner.id);
-              return owner;
-            },
+            make: () => addOwner(identities),
           },
         };
       },

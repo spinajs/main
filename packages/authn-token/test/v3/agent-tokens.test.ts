@@ -1,43 +1,28 @@
 import 'mocha';
 import { expect } from 'chai';
-import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { identityTag } from '@spinajs/authn/contracts';
-import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult, TokenValidation } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenValidation } from '@spinajs/authn/contracts';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { MessageBus } from '@spinajs/message-bus';
 
 import '../../src/generator.js';
-import { DbTokenService, TokenProfilePolicy } from '../../src/service/index.js';
+import { DbTokenService } from '../../src/service/index.js';
 import { TokenStrategy } from '../../src/strategy/TokenStrategy.js';
-import { connection, insertUserRow, useTokenApp } from './app.js';
+import { connection, useTokenApp } from './app.js';
+import { AllowedProfiles, DAY, MINUTE, addOwner, at, bearer, ctx, mint } from './fixtures.js';
+import type { Minted } from './fixtures.js';
 import { tokenServiceOver, tokenStrategyOver } from './services.js';
 
 const TABLE = 'rbac_access_tokens';
-const NOW = new Date('2026-10-03T10:00:00.000Z');
-const MINUTE = 60_000;
-const DAY = 1440 * MINUTE;
-
-const at = (ms: number): Date => new Date(NOW.getTime() + ms);
-const ctx = (now: Date = NOW, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
-
-type Ok = Extract<TokenCreateResult, { ok: true }>;
 type Valid = Extract<TokenValidation, { ok: true }>;
-
-class AgentTestProfilePolicy extends TokenProfilePolicy {
-  public allowed: string[] = [];
-
-  public async allowedProfiles(_owner: IdentityRef): Promise<readonly string[]> {
-    return [...this.allowed];
-  }
-}
 
 describe('agent tokens (A15)', function () {
   this.timeout(15000);
 
   let identities: FakeIdentityStore;
-  let profiles: AgentTestProfilePolicy;
+  let profiles: AllowedProfiles;
   let tokens: DbTokenService;
   let strategy: TokenStrategy;
 
@@ -46,7 +31,7 @@ describe('agent tokens (A15)', function () {
 
   beforeEach(async () => {
     identities = new FakeIdentityStore();
-    profiles = new AgentTestProfilePolicy();
+    profiles = new AllowedProfiles();
     tokens = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([]) });
     strategy = tokenStrategyOver(tokens);
     await strategy.resolve();
@@ -57,27 +42,10 @@ describe('agent tokens (A15)', function () {
     await (await DI.resolve(MessageBus)).publish([identityTag(who)]);
   }
 
-  async function owner(): Promise<IdentityRef> {
-    const ref = identities.add({ login: randomUUID() });
-    await insertUserRow(ref.id);
-    return ref;
-  }
-
-  function create(o: IdentityRef, opts: Record<string, unknown>): Promise<TokenCreateResult> {
-    return tokens.create(o, opts as unknown as TokenCreateOptions, ctx());
-  }
-
-  async function mint(o: IdentityRef, opts: Record<string, unknown>): Promise<Ok> {
-    const r = await create(o, opts);
-    if (!r.ok) {
-      throw new Error(`not minted: ${JSON.stringify(r)}`);
-    }
-    return r;
-  }
-
-  const agent = (o: IdentityRef, scope: Record<string, unknown> = {}, expiresAt: Date = at(60 * MINUTE)): Promise<Ok> => mint(o, { name: 'agent', kind: 'agent', scope: { agent: true, ...scope }, expiresAt });
-
-  const pat = (o: IdentityRef, over: Record<string, unknown> = {}): Promise<Ok> => mint(o, { name: 'pat', kind: 'pat', expiresAt: at(DAY), ...over });
+  const owner = (): Promise<IdentityRef> => addOwner(identities);
+  const pat = (o: IdentityRef, over?: Record<string, unknown>): Promise<Minted> => mint(tokens, o, over);
+  const agentOptions = (expiresAt: Date, scope: Record<string, unknown> = {}) => ({ name: 'agent', kind: 'agent', scope: { agent: true, ...scope }, expiresAt }) as unknown as TokenCreateOptions;
+  const agent = (o: IdentityRef, scope?: Record<string, unknown>, expiresAt: Date = at(60 * MINUTE)): Promise<Minted> => mint(tokens, o, { ...agentOptions(expiresAt, scope) });
 
   async function valid(plaintext: string, c: AuthnContext = ctx()): Promise<Valid> {
     const v = await tokens.validate(plaintext, c);
@@ -94,7 +62,7 @@ describe('agent tokens (A15)', function () {
 
   async function failsClosed(plaintext: string, label: string): Promise<void> {
     expect(await tokens.validate(plaintext, ctx()), label).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-    expect(await strategy.verify({ kind: 'bearer', token: plaintext }, ctx()), label).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
+    expect(await strategy.verify(bearer(plaintext), ctx()), label).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
   }
 
   describe('a stored row must agree with its kind', () => {
@@ -250,7 +218,7 @@ describe('agent tokens (A15)', function () {
 
       expect(await tokens.revoke(a, g.token.id, ctx())).to.equal(true);
       expect(await tokens.validate(g.plaintext, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
-      expect(await strategy.verify({ kind: 'bearer', token: g.plaintext }, ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
+      expect(await strategy.verify(bearer(g.plaintext), ctx())).to.deep.equal({ ok: false, reason: 'revoked' });
     });
 
     it('revokeAllFor(owner) ends the agent tokens acting for that owner only', async () => {
@@ -273,7 +241,7 @@ describe('agent tokens (A15)', function () {
       const a = await owner();
       setToken('agentMaxTtlMinutes', 30);
       await agent(a, {}, at(30 * MINUTE));
-      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(30 * MINUTE + 1) })).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
+      expect(await tokens.create(a, agentOptions(at(30 * MINUTE + 1)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
     });
 
     it('never lets an agent token outlive the PAT cap', async () => {
@@ -281,8 +249,8 @@ describe('agent tokens (A15)', function () {
       setToken('maxTtlDays', 1);
       setToken('agentMaxTtlMinutes', 3 * 1440);
       await agent(a, {}, at(DAY));
-      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(DAY + 1) })).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
-      expect(await create(a, { name: 'x', kind: 'agent', scope: { agent: true }, expiresAt: at(3 * DAY) })).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
+      expect(await tokens.create(a, agentOptions(at(DAY + 1)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
+      expect(await tokens.create(a, agentOptions(at(3 * DAY)), ctx())).to.deep.equal({ ok: false, reason: 'invalid_expiry' });
     });
   });
 
@@ -291,7 +259,7 @@ describe('agent tokens (A15)', function () {
       const a = await owner();
       const g = await agent(a, { permissions: ['file:read'], resources: [{ type: 'file', id: '7' }] });
 
-      const outcome = await strategy.verify({ kind: 'bearer', token: g.plaintext }, ctx());
+      const outcome = await strategy.verify(bearer(g.plaintext), ctx());
       expect(outcome).to.deep.equal({
         ok: true,
         identity: { type: 'agent', id: g.token.id },
@@ -305,7 +273,7 @@ describe('agent tokens (A15)', function () {
     it('keeps an empty permission list in the outcome', async () => {
       const a = await owner();
       const g = await agent(a, { permissions: [] });
-      const outcome = await strategy.verify({ kind: 'bearer', token: g.plaintext }, ctx());
+      const outcome = await strategy.verify(bearer(g.plaintext), ctx());
       expect(outcome.ok && outcome.ceiling).to.deep.equal({ permissions: [], reason: 'out_of_scope' });
     });
   });
@@ -331,9 +299,9 @@ describe('agent tokens (A15)', function () {
         principals: new RecordingPrincipalFactory(),
       });
 
-      const outcome = await strategy.verify({ kind: 'bearer', token: t.plaintext }, ctx(at(MINUTE)));
+      const outcome = await strategy.verify(bearer(t.plaintext), ctx(at(MINUTE)));
       expect(outcome.ok).to.equal(true);
-      const r = await service.authenticate({ kind: 'bearer', token: t.plaintext }, ctx(at(2 * MINUTE)));
+      const r = await service.authenticate(bearer(t.plaintext), ctx(at(2 * MINUTE)));
       expect(r.status).to.equal('success');
       if (r.status !== 'success' || !outcome.ok) {
         return;

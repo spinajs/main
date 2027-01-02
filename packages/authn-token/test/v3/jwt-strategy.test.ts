@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash, generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
@@ -10,21 +10,18 @@ import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome } from '@spinajs/authn/contracts';
 import { FakeClock, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
 import { LogLevel } from '@spinajs/log-common';
-import { encodeB64url } from '@spinajs/util/crypto';
+import { encodeB64url, sha256 } from '@spinajs/util/crypto';
 import type { JwksServer, KitKeyPair } from '@spinajs/authn-testing';
 
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
 import { logged, useTokenApp } from './app.js';
+import { NOW, bearer, ctx } from './fixtures.js';
 
 const ISSUER = 'https://idp.unit.test';
 const AUDIENCE = 'unit-api';
 const SUBJECT = 'unit-sub-1';
-const NOW = new Date('2026-10-03T10:00:00.000Z');
 const NOW_S = NOW.getTime() / 1000;
 
-const ctx = (now: Date = NOW, over: Partial<AuthnContext> = {}): AuthnContext => ({ now, purpose: 'request', ...over });
-const bearer = (token: unknown): Credentials => ({ kind: 'bearer', token } as Credentials);
-const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 const throttleId = (token: string): string => `jwt:${sha256(`authn-jwt-throttle:${token}`).slice(0, 32)}`;
 const without = (o: Record<string, unknown>, ...keys: string[]): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
