@@ -55,6 +55,9 @@ class TestAuthnService extends AuthnService {
   async reauthenticate(_session: SessionHandle, _c: Credentials, _ctx: AuthnContext): Promise<boolean> {
     return false;
   }
+  async reauthenticateSession(_session: SessionHandle, _c: Credentials, _ctx: AuthnContext): Promise<AuthenticationResult> {
+    return { status: 'failure', reason: 'invalid_credentials' };
+  }
   async stepUp(_session: SessionHandle, _step: string, _response: string, _ctx: AuthnContext): Promise<AuthenticationResult> {
     return { status: 'failure', reason: 'invalid_credentials' };
   }
@@ -156,6 +159,7 @@ describe('strategy, service and principal factory contracts', () => {
             { name: 'authenticate', modifiers: ['abstract'], params: ['c', 'ctx'] },
             { name: 'completeMfa', modifiers: ['abstract'], params: ['pending', 'step', 'response', 'ctx'] },
             { name: 'reauthenticate', modifiers: ['abstract'], params: ['session', 'c', 'ctx'] },
+            { name: 'reauthenticateSession', modifiers: ['abstract'], params: ['session', 'c', 'ctx'] },
             { name: 'stepUp', modifiers: ['abstract'], params: ['session', 'step', 'response', 'ctx'] },
             { name: 'principalOf', modifiers: ['abstract'], params: ['result'] },
             { name: 'strategies', modifiers: ['abstract'], params: [] },
@@ -220,6 +224,8 @@ describe('strategy, service and principal factory contracts', () => {
       same<ReturnType<AuthnService['completeMfa']>, Promise<AuthenticationResult>>(true);
       same<Parameters<AuthnService['reauthenticate']>, [SessionHandle, Credentials, AuthnContext]>(true);
       same<ReturnType<AuthnService['reauthenticate']>, Promise<boolean>>(true);
+      same<Parameters<AuthnService['reauthenticateSession']>, [SessionHandle, Credentials, AuthnContext]>(true);
+      same<ReturnType<AuthnService['reauthenticateSession']>, Promise<AuthenticationResult>>(true);
       same<Parameters<AuthnService['stepUp']>, [SessionHandle, string, string, AuthnContext]>(true);
       same<ReturnType<AuthnService['stepUp']>, Promise<AuthenticationResult>>(true);
       same<Parameters<AuthnService['principalOf']>, [Success]>(true);
@@ -310,6 +316,9 @@ describe('strategy, service and principal factory contracts', () => {
         }
         async reauthenticate(): Promise<boolean> {
           return false;
+        }
+        async reauthenticateSession(): Promise<AuthenticationResult> {
+          return { status: 'failure', reason: 'invalid_credentials' };
         }
         async stepUp(): Promise<AuthenticationResult> {
           return { status: 'failure', reason: 'invalid_credentials' };

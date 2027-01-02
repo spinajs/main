@@ -333,6 +333,14 @@ export class FakeAuthnService extends AuthnService {
     return ok;
   }
 
+  async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
+    if (!(await this.reauthenticate(session, c, ctx))) return failure('invalid_credentials');
+    const next = await this.d.sessions.reissue(session, { authenticatedAt: ctx.now });
+    const stored = (await this.d.sessions.restore(next.id))!;
+    const { authenticatedAt: _at, ...facts } = stored.facts;
+    return { status: 'success', identity: stored.identity, facts, session: next };
+  }
+
   async stepUp(session: SessionHandle, step: string, response: string, ctx: AuthnContext): Promise<AuthenticationResult> {
     const restored = await this.d.sessions.restore(session.id);
     if (!restored || restored.handle.state !== 'active' || restored.facts.impersonator) {

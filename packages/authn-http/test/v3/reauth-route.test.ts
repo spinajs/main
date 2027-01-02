@@ -25,7 +25,7 @@ const ALICE_EMAIL = 'alice@example.test';
 const GOOD = 'Alice-Pass-1234';
 const STALE_MS = 3_600_000;
 
-/** Answers reauthenticate true for GOOD; records every call. */
+/** Re-authenticates with GOOD, as the core does; records every call. */
 class StubAuthnService extends AuthnService {
   public readonly calls: { session: SessionHandle; credentials: Credentials; ctx: AuthnContext }[] = [];
   public beforeAnswer: (() => Promise<void>) | null = null;
@@ -34,10 +34,17 @@ class StubAuthnService extends AuthnService {
     super();
   }
 
-  public async reauthenticate(session: SessionHandle, credentials: Credentials, ctx: AuthnContext): Promise<boolean> {
+  public async reauthenticateSession(session: SessionHandle, credentials: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
     this.calls.push({ session, credentials, ctx });
     await this.beforeAnswer?.();
-    return (credentials as { password?: unknown }).password === GOOD;
+    if ((credentials as { password?: unknown }).password !== GOOD) return { status: 'failure', reason: 'invalid_credentials' };
+    const next = await this.sessions.reissue(session, { authenticatedAt: ctx.now });
+    const { identity, facts } = (await this.sessions.restore(next.id))!;
+    return { status: 'success', identity, facts, session: next };
+  }
+
+  public async reauthenticate(): Promise<never> {
+    throw new Error('not used');
   }
 
   public async principalOf(result: Extract<AuthenticationResult, { status: 'success' }>): Promise<Principal> {
@@ -85,7 +92,7 @@ async function world(): Promise<World> {
   // AuthnResponseExtension lists (Array.ofType) resolve to none.
   const container = { resolve: async (type: unknown) => (type === AuthnService ? authn : type === FreshAuthCheck ? fresh : []) } as unknown as IContainer;
   const controller = new AuthnReauthController();
-  Object.assign(controller as unknown as { Container: IContainer; Sessions: MemorySessionIssuer }, { Container: container, Sessions: sessions });
+  Object.assign(controller as unknown as { Container: IContainer }, { Container: container });
   Object.defineProperty(controller, '_cfg', { value: configuration });
 
   const session = async (o: { pending?: boolean; impersonated?: boolean } = {}): Promise<SessionHandle> => {

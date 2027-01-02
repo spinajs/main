@@ -144,7 +144,7 @@ The session's own identity is the one asked; the body names no identity. The ans
 
 ### `POST /auth/reauth`
 
-Re-authenticates the active session with its password and refreshes its `authenticatedAt`, so routes behind `FreshAuth` pass without `reauthPassword` for `authn.freshAuth.maxAgeSeconds`. It calls `AuthnService.reauthenticate` (purpose `reauth`, counted in the `reauth` throttle), then `SessionIssuer.reissue(h, { authenticatedAt: now })`. The session keeps its identity, assurance, MFA steps and data under a new id. `AuthnReauthController` serves it.
+Re-authenticates the active session with its password and refreshes its `authenticatedAt`, so routes behind `FreshAuth` pass without `reauthPassword` for `authn.freshAuth.maxAgeSeconds`. It calls `AuthnService.reauthenticateSession` (purpose `reauth`, counted in the `reauth` throttle). The session keeps its identity, assurance, MFA steps and data under a new id. `AuthnReauthController` serves it.
 
 | | |
 | --- | --- |

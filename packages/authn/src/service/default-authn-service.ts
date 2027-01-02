@@ -300,6 +300,11 @@ export class DefaultAuthnService extends AuthnService {
     });
   }
 
+  public async reauthenticateSession(session: SessionHandle, c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
+    if (!(await this.reauthenticate(session, c, ctx))) return fail('invalid_credentials');
+    return this.Start.successOf(await this.Sessions.reissue(session, { authenticatedAt: ctx.now }));
+  }
+
   /** reauthenticate past its throttle: the strategy, then the session's own identity and its status. */
   private async reverify(candidates: readonly AuthenticationStrategy[], c: Credentials, id: IdentityRef, keys: readonly ThrottleKey[], about: { readonly identity: IdentityRef; readonly session?: string }, ctx: AuthnContext): Promise<boolean> {
     const v = await this.verifyWith(candidates, c, ctx);

@@ -3,7 +3,7 @@ import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
 import { FreshAuthCheck } from '@spinajs/authn';
-import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
@@ -28,9 +28,6 @@ export class AuthnReauthController extends BaseController {
   @Autoinject(Container)
   protected Container!: IContainer;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
-
   /**
    * Re-authenticate the session
    * Body `{ password }`. Success: the session cookie of the new id and the principal summary. 401 with the login failure body for a wrong or throttled password (no Retry-After); 403 for a pending session or an impersonation.
@@ -54,14 +51,9 @@ export class AuthnReauthController extends BaseController {
 
     // Per call: an eager AuthnService builds its checked neighbours, missing in apps without them.
     const authn = await this.Container.resolve(AuthnService);
-    if (!(await authn.reauthenticate(session.handle, credentials, ctx))) return authnFailureResponse();
-
-    const sessions = this.Sessions;
-    const next = await onLiveSession(() => sessions.reissue(session.handle, { authenticatedAt: ctx.now }));
-    const now = await sessions.restore(next.id);
-    if (!now) throw unauthenticated('the session has ended');
-    const { authenticatedAt: _at, ...facts } = now.facts;
-    const principal = await authn.principalOf({ status: 'success', identity: now.identity, facts, session: next });
-    return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, next)], Headers: [NO_STORE] });
+    const result = await onLiveSession(() => authn.reauthenticateSession(session.handle, credentials, ctx));
+    if (result.status !== 'success' || !result.session) return authnFailureResponse();
+    const principal = await authn.principalOf(result);
+    return new Ok(await answerFor(this.Container, 'whoami', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
   }
 }

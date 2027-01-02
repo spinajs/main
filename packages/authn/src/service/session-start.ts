@@ -71,6 +71,14 @@ export class AuthnSessionStart extends AsyncService {
     return this.Principals.principalOf(result.identity, facts, extra);
   }
 
+  /** The success of a live session that just moved to the id of `session`, with the facts as they are stored now. */
+  public async successOf(session: SessionHandle): Promise<Success> {
+    const stored = await this.Sessions.restore(session.id);
+    if (!stored) throw new InvalidOperation('the session has ended');
+    const { authenticatedAt: _at, ...facts } = stored.facts;
+    return { status: 'success', identity: stored.identity, facts, session };
+  }
+
   /**
    * `authn.session.start` on the active session `result` has just issued; null when it may live on. A ceiling the hooks
    * set is stored as its ActiveRole. A refusal, a failed hook or a ceiling an ActiveRole cannot hold ends the session and
