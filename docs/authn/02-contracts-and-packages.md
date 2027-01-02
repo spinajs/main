@@ -34,7 +34,6 @@ No `authn*` package imports `authz*` or `users*`. `@spinajs/authz` does not impo
 | `@spinajs/authn/store-throttle` | `StoreAuthnThrottle` | None |
 | `@spinajs/authn/nonces` | `MemoryNonceStore` | None |
 | `@spinajs/authn/audit` | `AuthnAudit`, `AuthnEventBody`, `AuthnAuditor` | None |
-| `@spinajs/authn/bus` | `InProcessCredentialChangeBus`, `credentialChangeTags`. Nothing in SpinaJS uses them any more | Registers `InProcessCredentialChangeBus` as the `CredentialChangeBus` |
 | `@spinajs/authn/hooks` | The authn action input types and their `HookActions` declaration, `runHookedAction`, `hookView`, `hookCopy`, `hookRefusalOf`, `HookRefusal`; see [Action hooks](14-action-hooks.md#running-an-action-from-another-package) | Loads `@spinajs/hooks`, which registers `DefaultHooks` as `Hooks` and the `hooks.*` schema |
 
 A store package imports a subpath, not the root, when it must not register the core services.
@@ -71,7 +70,6 @@ The satellite packages take these from `@spinajs/authn/contracts` instead of kee
 | `MfaEnrolmentService` | The owner's enrolment in one MFA step and its admin reset, behind the `/user/mfa` routes | `TotpService` (authn-totp) | [`@spinajs/authn-totp`](../authn-totp/README.md) |
 | `PasswordService` | Change, reset, invite, expire a password | `LocalPasswordService` (authn-local) | [`@spinajs/authn-local`](../authn-local/README.md) |
 | `TokenService` | API and agent tokens | `DbTokenService` (authn-token) | [`@spinajs/authn-token`](../authn-token/README.md) |
-| `CredentialChangeBus` | Nothing in SpinaJS publishes on it or listens to it any more: the credential caches use the message bus | `InProcessCredentialChangeBus` (core) | [Credential changes on every process](16-credential-changes.md) |
 | `KeyRegistry`, `JwsVerifier`, `JwsSigner` | Public keys, strict JWS | `DefaultKeyRegistry` and the verifier (authn-keys) | [`@spinajs/authn-keys`](../authn-keys/README.md) |
 | `ImpersonationGuard`, `RoleSource`, `AuthnResponseExtension` | Authorization questions authn asks | `AuthzImpersonationGuard`, `RbacRoleSource`, `AccessResponseExtension` (users) | [Integration hooks](12-integration-hooks.md) |
 | `CredentialAdminRule` (`@spinajs/authn/hooks`) | Who may administer whose credentials: the first before hook of `authn.admin.credentials` | `AuthzCredentialAdminRule` (users) | [Action hooks](14-action-hooks.md#authnadmincredentials-and-credentialadminrule) |

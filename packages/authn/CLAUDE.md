@@ -43,8 +43,8 @@ From `packages/authn`, one file or one test:
 - **`unlink` picks the link from the holder's own list**, inside `oneAtATime`; a refusal answers a bare `{ ok: false }`.
 - **A `ThrottleStore` checks and claims in one step; `keyId` holds the flow, never the plain value.** Test: `SR-05`.
 - **`MemoryNonceStore` stays out of DI; a missing named throttle fails the boot.** Another process sees no memory store.
-- **Contracts and subpath entries register nothing**, except `./bus`, `./hooks` and `./register-schema`. A module of
-  another package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
+- **Contracts and subpath entries register nothing**, except `./hooks` and `./register-schema`. A module of another
+  package that reads `authn.*` imports `@spinajs/authn/register-schema`. Tests:
   `test/contracts/boundary.test.ts` (contracts), `register-schema-reach.test.ts`.
 - **Schema:** a protection that is on by default is `enum: [true, false]`, since coercion reads `null` as `false`. A key
   has one schema only.
