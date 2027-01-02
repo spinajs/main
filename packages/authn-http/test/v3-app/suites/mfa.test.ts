@@ -3,12 +3,7 @@ import { expect } from 'chai';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, config, guard, loggedIn, loggedInAal2, loggedInPending, probe, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
-
-/** DefaultMfaPolicy reads authn.mfa.policy.force on every login. */
-function setForce(on: boolean): void {
-  config().set('authn.mfa.policy.force', on);
-}
+import { Client, V3AppResponseExtension, guard, loggedIn, loggedInAal2, loggedInPending, probe, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 
 describe('MFA completion of a pending session', function () {
   this.timeout(60000);
@@ -287,44 +282,5 @@ describe('MFA completion of a pending session', function () {
       const res = await active.post(path, { code: '123456' });
       expectRefused(res, 403, 'mfa_not_pending', path);
     }
-  });
-
-  describe('under authn.mfa.policy.force', () => {
-    before(() => setForce(true));
-    after(() => setForce(false));
-
-    it('a user enrolled in no step gets a pending session that must enrol (MfaEnrol), reaches the enrolment routes and nothing else', async () => {
-      const u = await seedUser();
-      const c = new Client();
-      const login = await c.post('/auth/login', { login: u.login, password: u.password });
-      expect(login.status).to.eq(200);
-      expect(login.body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: ['totp'] });
-      expect((await c.get('/auth')).body).to.deep.eq({ MfaRequired: ['totp'], MfaEnrol: ['totp'] });
-      const enrol = await c.post('/v3-app-enrol-stub');
-      expect(enrol.status, JSON.stringify(enrol.body)).to.eq(200);
-      expect(enrol.body).to.have.deep.property('identity', { type: 'user', id: u.ref.id });
-      expect((await c.get('/user/sessions')).status).to.eq(401);
-      expect(await probe(c)).to.have.property('principal', null);
-    });
-
-    it('a pending session of an enrolled user does not reach the enrolment routes: 403 enrolment_closed', async () => {
-      const u = await seedUser();
-      const c = await loggedInPending(u);
-      const res = await c.post('/v3-app-enrol-stub');
-      expectRefused(res, 403, 'enrolment_closed');
-    });
-
-    it('an active session reaches the enrolment stub through Authenticated; an anonymous caller does not', async () => {
-      expect((await new Client().post('/v3-app-enrol-stub')).status).to.eq(401);
-      const active = await loggedInAal2(await seedUser());
-      expect((await active.post('/v3-app-enrol-stub')).status).to.eq(200);
-    });
-  });
-
-  it('without force, a user enrolled in no step logs in with no MFA and the pending-only enrolment window stays shut', async () => {
-    const u = await seedUser();
-    const c = await loggedIn(u);
-    expect(await probe(c)).to.have.nested.property('principal.id', u.ref.id);
-    expect((await c.post('/v3-app-enrol-stub')).status, 'an active session passes through Authenticated').to.eq(200);
   });
 });

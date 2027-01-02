@@ -70,7 +70,7 @@ export function mfaEnrolmentRoutesSuite(): void {
   describe('an enrolled user', () => {
     beforeEach(() => open());
 
-    const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
+    const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/authn-policy-probe/fresh-mfa' });
 
     it('confirms with a second factor before another enrolment or new recovery codes; the password does not replace it', async () => {
       const u = await user();
@@ -404,6 +404,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       expectRefused(await c.disable('123456'), 401, 'unauthenticated');
       expectRefused(await c.recoveryCodes(), 401, 'unauthenticated');
       expect((await c.send(ROUTES.sessionsList!())).status).to.eq(401);
+      expect((await c.send(ROUTES.whoami!())).body).to.deep.eq(pending.body);
       const { code, recoveryCodes } = await enrolled(c);
       expect(recoveryCodes).to.have.length(10);
       expectRefused(await c.begin(), 403, 'enrolment_closed');
@@ -478,6 +479,10 @@ export function mfaEnrolmentRoutesSuite(): void {
       for (const res of [await c.begin(), await c.confirm(await h.mfa!.code(u.ref))]) expectRefused(res, 403, 'enrolment_closed');
       expectRefused(await c.status(), 401, 'unauthenticated');
       expect(h.recorded.filter((e) => e.type === 'mfa.enrol')).to.deep.eq([]);
+    });
+
+    it('an anonymous caller is refused 401 unauthenticated on every route', async () => {
+      for (const [method, path, payload] of everyRoute()) expectRefused(await new MfaClient().send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 401, 'unauthenticated');
     });
 
     it('a token principal is refused 403 session_required on every route', async () => {

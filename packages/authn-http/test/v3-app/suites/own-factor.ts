@@ -40,7 +40,7 @@ export function ownFactorSuite(): void {
   };
 
   const post = (c: MfaClient, path: string, body: Record<string, unknown>) => c.send({ method: 'POST', path, body });
-  const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/v3-app-mfa-gated/fresh' });
+  const gated = (c: MfaClient) => c.send({ method: 'GET', path: '/authn-policy-probe/fresh-mfa' });
   const mails = (id: IdentityRef) => h.outbox!.sent(id, 'code');
 
   /** The code a login request mails; anybody may ask for one, also while a session is open. */
