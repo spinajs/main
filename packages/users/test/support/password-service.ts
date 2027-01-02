@@ -6,7 +6,7 @@ import { testHasher } from './hasher.js';
 import { User } from '../../src/models/User.js';
 
 export interface PasswordCall {
-  readonly method: 'set' | 'invite' | 'inviteLink' | 'requestReset' | 'redeemReset' | 'expire' | 'requestAddressChange' | 'notifyAccountExists';
+  readonly method: 'set' | 'invite' | 'inviteLink' | 'requestReset' | 'redeemReset' | 'expire' | 'requestVerification' | 'requestAddressChange' | 'notifyAccountExists';
   readonly id?: IdentityRef;
   readonly login?: string;
   readonly secret?: string;
@@ -93,8 +93,9 @@ export class TestPasswordService extends PasswordService {
 
 /** Records the requests among the password calls, in order; tests stub their answers. */
 export class TestAddressVerificationService extends AddressVerificationService {
-  public async requestVerification(): Promise<MailRequestResult> {
-    throw new Error('TestAddressVerificationService.requestVerification is not used by users');
+  public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
+    passwordCalls.push({ method: 'requestVerification', id, ctx });
+    return { status: 'accepted' };
   }
 
   public async requestAddressChange(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {

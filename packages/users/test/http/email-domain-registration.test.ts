@@ -3,14 +3,14 @@ import 'mocha';
 import { DI } from '@spinajs/di';
 import type { Class } from '@spinajs/di';
 import { AuthnAudit } from '@spinajs/authn';
-import { AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnEvent, IdentityRef } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
+import type { AuthnEvent } from '@spinajs/authn/contracts';
 import { EmailVerification } from '@spinajs/email-verification';
 import type { EmailCheckResult } from '@spinajs/email-verification';
 import { DefaultHooks, Hooks } from '@spinajs/hooks';
 
 import { User } from '../../src/index.js';
-import { TestPasswordService } from '../support/password-service.js';
+import { passwordCalls, resetPasswordCalls, TestAddressVerificationService, TestPasswordService } from '../support/password-service.js';
 import { ConfigScope, registerRootRbac, removeAccounts, resetAuthnCaseServices, startUsersHttpApp, stopUsersHttpApp, usersHttpApp } from '../support/http-app.js';
 
 const PASSWORD = 'Registration-Pass-1';
@@ -25,15 +25,6 @@ class StubVerification extends EmailVerification {
   }
 }
 
-const verifications: IdentityRef[] = [];
-
-class RecordingPasswords extends TestPasswordService {
-  public async requestVerification(id: IdentityRef) {
-    verifications.push(id);
-    return { status: 'accepted' } as const;
-  }
-}
-
 const events: AuthnEvent[] = [];
 
 class CollectingSink extends AuthnEventListener {
@@ -41,6 +32,8 @@ class CollectingSink extends AuthnEventListener {
     events.push(e);
   }
 }
+
+const verifications = () => passwordCalls.filter((call) => call.method === 'requestVerification').map((call) => call.id!);
 
 const rowsWithEmail = async (email: string) => (await User.query().withDeleted().where('Email', email)).length;
 
@@ -51,7 +44,8 @@ describe('users.emailDomains over POST /auth/register', function () {
 
   before(async () => {
     DI.register(StubVerification).as(EmailVerification);
-    DI.register(RecordingPasswords).as(PasswordService);
+    DI.register(TestPasswordService).as(PasswordService);
+    DI.register(TestAddressVerificationService).as(AddressVerificationService);
     DI.register(CollectingSink).as(AuthnEventListener);
     await startUsersHttpApp({ register: registerRootRbac });
     scope.set(['users', 'registration'], { enabled: true, activate: true });
@@ -63,7 +57,8 @@ describe('users.emailDomains over POST /auth/register', function () {
     await stopUsersHttpApp();
     for (const [base, type] of [
       [EmailVerification, StubVerification],
-      [PasswordService, RecordingPasswords],
+      [PasswordService, TestPasswordService],
+      [AddressVerificationService, TestAddressVerificationService],
       [AuthnEventListener, CollectingSink],
     ] as [unknown, unknown][]) {
       DI.unregister(type as Class<unknown>);
@@ -74,7 +69,7 @@ describe('users.emailDomains over POST /auth/register', function () {
   beforeEach(() => {
     resetAuthnCaseServices();
     events.length = 0;
-    verifications.length = 0;
+    resetPasswordCalls();
     for (const base of [Hooks, DefaultHooks, AuthnAudit, EmailVerification] as unknown as Class<unknown>[]) DI.uncache(base);
   });
 
@@ -86,7 +81,7 @@ describe('users.emailDomains over POST /auth/register', function () {
     assert.equal(res.status, 400, JSON.stringify(res.body));
     assert.equal((res.body as { code?: string }).code, 'email_domain_refused');
     assert.equal(await rowsWithEmail(REFUSED), 0);
-    assert.deepEqual(verifications, []);
+    assert.deepEqual(verifications(), []);
     assert.ok(events.some((e) => e.type === 'identity.register' && e.outcome === 'failure' && e.reason === 'hook:email_domain_refused'), JSON.stringify(events));
   });
 
@@ -95,8 +90,8 @@ describe('users.emailDomains over POST /auth/register', function () {
 
     assert.equal(res.status, 202, JSON.stringify(res.body));
     assert.equal(await rowsWithEmail('regular@example.test'), 1);
-    assert.equal(verifications.length, 1);
-    await removeAccounts(verifications);
+    assert.equal(verifications().length, 1);
+    await removeAccounts(verifications());
   });
 
   it('with apply.registration off the route lets the domain through, and users.create refuses it inside the registrar as a taken address', async () => {
@@ -106,7 +101,7 @@ describe('users.emailDomains over POST /auth/register', function () {
 
       assert.equal(res.status, 202, JSON.stringify(res.body));
       assert.equal(await rowsWithEmail(REFUSED), 0);
-      assert.deepEqual(verifications, []);
+      assert.deepEqual(verifications(), []);
       assert.ok(events.some((e) => e.type === 'identity.register' && e.reason === 'hook:email_domain_refused'), JSON.stringify(events));
     } finally {
       scope.restore();

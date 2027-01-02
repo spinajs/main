@@ -57,7 +57,7 @@ To change a flow, extend `LocalAddressVerificationService` and register your cla
 
 ### An application without address verification
 
-With the service registered, [`@spinajs/authn-http`](../authn-http/21-verification-routes.md) serves its two routes, and a [registration](../authn-http/22-registration-route.md) asks for a verify mail. That also holds for an application with a `PasswordService` of its own that imports this package for its hasher or login strategy. To have neither, unregister the service before the application boots:
+With the service registered, [`@spinajs/authn-http`](../authn-http/21-verification-routes.md) serves its two routes, and a [registration](../authn-http/22-registration-route.md) asks for a verify mail. That also holds for an application with a `PasswordService` of its own that imports this package for its hasher or login strategy, or gets it through [`@spinajs/users`](../users/README.md). To have neither, unregister the service before the application boots:
 
 ```ts sample
 import { DI } from '@spinajs/di';

@@ -2,7 +2,6 @@ import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
-import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { isValidField, secretField } from '@spinajs/authn/schemas';
 import { Hooks } from '@spinajs/hooks';
@@ -63,7 +62,7 @@ export class LocalAddressVerificationService extends AddressVerificationService 
   public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
     const gate = await this.Throttle.attempt([verifyKey(id)], 'reset', ctx);
     if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'verify' } });
+      await this.Audit.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'verify' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
 
@@ -72,7 +71,7 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.address.verify.request');
       if (!refusal) throw err;
-      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refusal.reason });
+      await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refusal.reason });
       return { status: 'accepted' };
     }
   }
@@ -81,11 +80,11 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     const status = await this.Identities.status(id);
     const refused = !eligible(status) ? 'status' : status.addressVerified === true ? 'verified' : null;
     if (refused) {
-      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused });
+      await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused });
       return { status: 'accepted' };
     }
     const sent = await this.Mails.request(id, 'verify', this.VerifyTtlSeconds);
-    await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
+    await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
     return { status: 'accepted' };
   }
 
@@ -97,18 +96,18 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     const change = this.addressChange();
     const gate = await this.Throttle.attempt([emailChangeKey(id)], 'reset', ctx);
     if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'email-change' } });
+      await this.Audit.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'email-change' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
     const data = { via: 'email-change' };
     const status = await this.Identities.status(id);
     const refused = !eligible(status) ? 'status' : (await change.pending(id)) === null ? 'no_pending' : null;
     if (refused) {
-      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused, data });
+      await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused, data });
       return { status: 'accepted' };
     }
     const sent = await this.Mails.request(id, 'email-change', this.VerifyTtlSeconds);
-    await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data });
+    await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data });
     return { status: 'accepted' };
   }
 
@@ -117,7 +116,7 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     const verifier = this.AddressChange ? this.Verifier : this.verifier();
     const gate = await this.Throttle.attempt([resetIpKey(ctx, this.ipv6Prefix)], 'reset', ctx);
     if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'verify' } });
+      await this.Audit.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'verify' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
     if (!isValidField(secretField, secret)) return this.malformedVerification(ctx);
@@ -127,7 +126,7 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.address.verify');
       if (!refusal) throw err;
-      await this.audit(ctx, { type: 'address.verify', outcome: 'failure', reason: refusal.reason });
+      await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: 'failure', reason: refusal.reason });
       return INVALID;
     }
   }
@@ -137,7 +136,7 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     const secrets = this.secrets();
     await secrets.redeem(throwaway(), 'verify', '');
     await secrets.redeem(throwaway(), emailChangePurpose(''), '');
-    await this.audit(ctx, { type: 'address.verify', outcome: 'failure', reason: 'malformed' });
+    await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: 'failure', reason: 'malformed' });
     return INVALID;
   }
 
@@ -153,11 +152,11 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     if (target && redeemed && redeemed !== 'verify') return this.confirmAddressChange(target, redeemed.pending, ctx);
     if (!target || !verifier || !redeemed || !email) {
       const reason = !status.exists ? 'unknown_identity' : !target ? 'status' : !redeemed ? 'secret' : 'no_address';
-      await this.audit(ctx, { type: 'address.verify', outcome: 'failure', ...(status.exists ? { identity: parsed.id } : {}), reason });
+      await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: 'failure', ...(status.exists ? { identity: parsed.id } : {}), reason });
       return INVALID;
     }
     await verifier.markVerified(target, ctx.now, email);
-    await this.audit(ctx, { type: 'address.verify', outcome: 'success', identity: target });
+    await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: 'success', identity: target });
     return { status: 'verified' };
   }
 
@@ -177,7 +176,7 @@ export class LocalAddressVerificationService extends AddressVerificationService 
   /** A refusal of the store answers as a wrong secret does. */
   protected async confirmAddressChange(id: IdentityRef, address: string, ctx: AuthnContext): Promise<AddressVerificationResult> {
     const moved = await this.addressChange().confirm(id, address, ctx.now);
-    await this.audit(ctx, { type: 'address.verify', outcome: moved ? 'success' : 'failure', identity: id, ...(moved ? {} : { reason: 'change_refused' }), data: { via: 'email-change' } });
+    await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: moved ? 'success' : 'failure', identity: id, ...(moved ? {} : { reason: 'change_refused' }), data: { via: 'email-change' } });
     return moved ? { status: 'verified' } : INVALID;
   }
 
@@ -197,10 +196,6 @@ export class LocalAddressVerificationService extends AddressVerificationService 
       throw new InvalidOperation('Address verification needs an IdentityAddressVerifier, and none is registered');
     }
     return this.Verifier;
-  }
-
-  protected async audit(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
-    await this.Audit.publishIn(ctx, e);
   }
 
   protected secrets(): SecretStore {
