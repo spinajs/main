@@ -15,7 +15,8 @@ From `packages/cache`, one file or one test; none needs a live service:
 ## Invariants
 
 - **Read the tag versions before the value is computed, and store under that reading.** Versions read at the write make
-  a value from before an invalidation valid after it.
+  a value from before an invalidation valid after it. Tags given to `fill()` were not read before, so they count only
+  while `CacheStore.epoch` has not moved since the lookup.
 - **A version is never handed out twice, and a missing one never matches.** A fixed start value such as `0` would match
   an old entry again after a restart or an eviction.
 - **`cache.maxTtl` counts from that reading, a `ttl` from the write** (`save()`). The cap bounds what a lost bump leaves
