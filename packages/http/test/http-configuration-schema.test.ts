@@ -169,6 +169,7 @@ describe('http configuration schema', () => {
       for (const ipv6Prefix of [15, 129, 64.5]) expect(await bad({ throttle: { ipv6Prefix } }), String(ipv6Prefix)).to.include('http.throttle.ipv6Prefix');
       expect(await bad({ throttle: { rules: [{ limit: 5, windowSeconds: 60 }] } })).to.include('http.throttle.rules.0.path');
       expect(await bad({ throttle: { enabled: 'maybe' } })).to.include('http.throttle.enabled');
+      expect(await bad({ throttle: { ipv6prefix: 56 } })).to.include('http.throttle.ipv6prefix');
     });
   });
 

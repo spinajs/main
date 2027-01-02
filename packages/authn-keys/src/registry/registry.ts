@@ -67,9 +67,6 @@ export class DefaultKeyRegistry extends KeyRegistry {
   @Config('authn.keys.cache')
   protected CacheOptions: KeyCacheOptions;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: number | undefined;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: number | undefined;
 
@@ -239,7 +236,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
     if (r.purpose !== 'login' || typeof r.kid !== 'string') {
       throw new InvalidArgument('a key challenge is { purpose: register, owner } or { purpose: login, kid }');
     }
-    const ip = ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const ip = ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix));
     if (ip) {
       const t = await this.Throttle.attempt([ip], 'login', ctx);
       if (!t.allowed) {

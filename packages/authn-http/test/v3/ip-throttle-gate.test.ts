@@ -95,7 +95,7 @@ describe('AuthnIpThrottleMiddleware answers a throttled client itself', () => {
     expect(calls).to.deep.eq([]);
   });
 
-  it('keys an IPv6 client by authn.throttle.ipv6Prefix, else http.throttle.ipv6Prefix', async () => {
+  it('keys an IPv6 client by http.throttle.ipv6Prefix', async () => {
     const keyOf = async (values: Record<string, unknown>) => {
       const keys: string[] = [];
       const throttle = Object.assign(Object.create(AuthnThrottle.prototype) as AuthnThrottle, {
@@ -111,7 +111,6 @@ describe('AuthnIpThrottleMiddleware answers a throttled client itself', () => {
     };
     expect(await keyOf({})).to.eq('2001:db8:0:ff::/64');
     expect(await keyOf({ 'http.throttle.ipv6Prefix': 56 })).to.eq('2001:db8::/56');
-    expect(await keyOf({ 'http.throttle.ipv6Prefix': 56, 'authn.throttle.ipv6Prefix': 64 })).to.eq('2001:db8:0:ff::/64');
   });
 
   it('@IpThrottle adds no middleware-stage error handler: nothing is thrown to answer', () => {

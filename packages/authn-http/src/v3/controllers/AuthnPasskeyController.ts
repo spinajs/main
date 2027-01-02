@@ -58,9 +58,6 @@ export class AuthnPasskeyController extends BaseController {
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
 
@@ -92,7 +89,7 @@ export class AuthnPasskeyController extends BaseController {
     const session = mfa ? ownSession(client.session) : undefined;
     if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
     const ctx = contextOf(client, 'login', session?.handle);
-    const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const ip = session ? undefined : ipKey(ctx, ipv6PrefixOf(this.HttpIpv6Prefix));
     if (ip) {
       const gate = await (await this.Container.resolve(AuthnThrottle)).attempt([ip], 'login', ctx);
       if (!gate.allowed) return passkeyChallengeThrottled(gate.retryAfterSeconds);

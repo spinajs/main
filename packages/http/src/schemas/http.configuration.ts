@@ -293,6 +293,8 @@ export const HTTP_CONFIGURATION_SCHEMA = {
       type: 'object',
       default: {},
       description: 'Per-ip, per-route rate limiting (ThrottleMiddleware). Off by default: the authn throttle is the real login limiter.',
+      // The app validator removes additional properties instead of refusing them; a typo must fail the boot.
+      propertyNames: { enum: ['enabled', 'ipv6Prefix', 'rules'] },
       properties: {
         enabled: { type: 'boolean', default: false },
         ipv6Prefix: { type: 'integer', minimum: 16, maximum: 128, default: 64, description: 'An IPv6 client is counted per prefix of this many bits, so its addresses share one window; IPv4 is counted whole.' },

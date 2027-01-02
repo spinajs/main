@@ -11,7 +11,7 @@ import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.
 import { useTestLog } from '../audit/test-log.js';
 
 /** Config keys the harness applies; any other key makes the factory throw UnsupportedConfig. */
-export const CORE_SUPPORTED: readonly string[] = ['env', 'authn.throttle', 'authn.linking', 'authn.session', 'authn.mfa.policy.force', 'authn.mfa.policy.methods', 'authn.freshAuth', 'authn.impersonation', 'authn.login'];
+export const CORE_SUPPORTED: readonly string[] = ['env', 'http.throttle.ipv6Prefix', 'authn.throttle', 'authn.linking', 'authn.session', 'authn.mfa.policy.force', 'authn.mfa.policy.methods', 'authn.freshAuth', 'authn.impersonation', 'authn.login'];
 
 /** The service name of the kit MFA step, listed in authn.mfa.steps. */
 export const KIT_MFA_STEP = 'KitMfaStep';
@@ -212,7 +212,7 @@ export async function buildCore(config: ConfigOverrides = {}, opts: CoreOptions 
 
   const listed = strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service }));
   const values: Record<string, unknown> = { authn: { mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } } };
-  for (const over of [{ authn: { ...config.authn, strategies: listed } }, opts.raw]) mergeConfig(values, over, 'replace');
+  for (const over of [{ authn: { ...config.authn, strategies: listed }, ...(config.http ? { http: config.http } : {}) }, opts.raw]) mergeConfig(values, over, 'replace');
 
   const app = await createTestApp({
     scope: 'child',

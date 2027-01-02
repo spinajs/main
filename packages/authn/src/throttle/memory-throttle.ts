@@ -81,7 +81,7 @@ export class MemoryAuthnThrottle extends StoreAuthnThrottle {
   private get configured(): Loaded {
     if (!this.loaded) {
       if (!this.Throttle) throw new InvalidOperation('authn.throttle is unset: AUTHN_CONFIGURATION_SCHEMA is not registered');
-      const { service: _service, maxRows, ipv6Prefix: _ipv6Prefix, ...params } = structuredClone(this.Throttle);
+      const { service: _service, maxRows, ...params } = structuredClone(this.Throttle);
       this.loaded = { params: deepFreeze(params), maxRows };
     }
     return this.loaded;

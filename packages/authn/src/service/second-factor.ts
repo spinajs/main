@@ -55,9 +55,6 @@ export class AuthnSecondFactor extends AsyncService {
   @AutoinjectNamedService('authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE)
   protected Throttle: AuthnThrottle;
 
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
 
@@ -84,7 +81,7 @@ export class AuthnSecondFactor extends AsyncService {
     run: (raise: () => Promise<AuthenticationResult>, onRefused: (refusal: RunRefusal) => Promise<Failure>) => Promise<AuthenticationResult>,
   ): Promise<AuthenticationResult> {
     const about = aboutOf(stored.identity, stored.facts);
-    const keys = identityThrottleKeys(stored.identity, ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
+    const keys = identityThrottleKeys(stored.identity, ctx, ipv6PrefixOf(this.HttpIpv6Prefix));
     const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
       await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });

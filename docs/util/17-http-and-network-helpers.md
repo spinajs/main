@@ -43,7 +43,7 @@ One IPv6 client usually owns a whole /64, so a limit per full address gives it a
 | IPv4-mapped IPv6 (`::ffff:203.0.113.9`) | Unchanged: it is an IPv4 client on a dual-stack socket |
 | IPv4, or a string that is not an address | Unchanged |
 
-`v6Prefix` must be an integer from 16 to 128, otherwise it throws `InvalidArgument`. `DEFAULT_IPV6_PREFIX` is `64`. It only masks: pass the address your proxy setup trusts, not a client-set header. `@spinajs/authn` keys every `ip` throttle key this way with `authn.throttle.ipv6Prefix` (see [Throttling](../authn/05-throttling.md#keys-the-service-builds)), and `@spinajs/http` its limits with `http.throttle.ipv6Prefix` (see [Throttling](../http/18-throttling.md#how-it-works)).
+`v6Prefix` must be an integer from 16 to 128, otherwise it throws `InvalidArgument`. `DEFAULT_IPV6_PREFIX` is `64`. It only masks: pass the address your proxy setup trusts, not a client-set header. `@spinajs/authn` keys every `ip` throttle key this way (see [Throttling](../authn/05-throttling.md#keys-the-service-builds)), as `@spinajs/http` does its limits (see [Throttling](../http/18-throttling.md#how-it-works)), both with `http.throttle.ipv6Prefix`.
 
 ## Important behaviour
 

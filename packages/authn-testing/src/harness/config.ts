@@ -19,7 +19,7 @@ export interface JwtIssuerOverride {
 }
 
 /**
- * Semantic overrides of design §22.5 (authn.*) plus http.csrf; the factory applies them its own way.
+ * Semantic overrides of design §22.5 (authn.*) plus http.csrf and http.throttle.ipv6Prefix; the factory applies them its own way.
  * Secrets are the value itself, not a secret ref. `local.policy.blocklist` installs a blocklist hook that refuses exactly these strings.
  * `linking.jit` and `linking.byVerifiedEmail` apply globally and to the provider under test. `session.expiration` means
  * SlidingCappedExpiration with these minutes. `throttle` merges over DEFAULT_THROTTLE_PARAMS.
@@ -39,7 +39,7 @@ export interface ConfigOverrides {
     login: { requireVerifiedAddress: boolean };
     session: { expiration: { ttl: number; maxLifetime: number }; pendingTtlSeconds: number };
     mfa: { policy: { force: boolean; methods: readonly string[] }; totp: { recoveryCodes: number } };
-    throttle: Partial<ThrottleParams> & { ipv6Prefix: number };
+    throttle: Partial<ThrottleParams>;
     freshAuth: { maxAgeSeconds: number };
     token: { maxTtlDays: number; agentMaxTtlMinutes: number };
     jwt: { issuers: readonly JwtIssuerOverride[] };
@@ -48,7 +48,7 @@ export interface ConfigOverrides {
     impersonation: { requirePassword: boolean; requireMfa: boolean; maxMinutes: number; clockSkewSeconds: number };
     http: { trustProxy: number | readonly string[] | null };
   }>;
-  readonly http?: { readonly csrf?: { readonly enabled?: boolean; readonly allowedOrigins?: readonly string[] } };
+  readonly http?: { readonly csrf?: { readonly enabled?: boolean; readonly allowedOrigins?: readonly string[] }; readonly throttle?: { readonly ipv6Prefix?: number } };
 }
 
 export const UNTHROTTLED: BackoffParams = Object.freeze({ free: 1_000_000_000, baseDelayMs: 1, maxDelayMs: 1 });

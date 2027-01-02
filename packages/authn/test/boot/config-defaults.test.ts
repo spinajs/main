@@ -68,9 +68,9 @@ describe('authn configuration defaults', () => {
     expect(maxRows).to.eq(DEFAULT_THROTTLE_MAX_ROWS);
   });
 
-  // Unset, the core picks the throttle besides MemoryAuthnThrottle, and http.throttle.ipv6Prefix applies.
-  it('name no throttle service and no ipv6Prefix', () => {
-    expect(check({}).config.throttle).to.not.have.any.keys('service', 'ipv6Prefix');
+  // Unset, the core picks the throttle besides MemoryAuthnThrottle.
+  it('name no throttle service', () => {
+    expect(check({}).config.throttle).to.not.have.any.keys('service');
   });
 });
 

@@ -108,9 +108,6 @@ type IssuedSecret = Pick<PasswordMail, 'secret' | 'url' | 'link' | 'code'>;
 
 @Injectable(PasswordService)
 export class LocalPasswordService extends PasswordService {
-  @Config('authn.throttle.ipv6Prefix')
-  protected ThrottleIpv6Prefix: unknown;
-
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
 
@@ -914,7 +911,7 @@ export class LocalPasswordService extends PasswordService {
   }
 
   protected get ipv6Prefix(): number {
-    return ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
+    return ipv6PrefixOf(this.HttpIpv6Prefix);
   }
 
   /**

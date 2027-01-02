@@ -64,7 +64,7 @@ See [Throttling](../05-throttling.md) for every key, flow and default.
 
 ## Variations
 
-- **Group IPv6 clients.** Set the prefix once in `http.throttle.ipv6Prefix`; authn falls back to it (default 64), so `@RateLimit` and the login throttle count the same networks. `authn.throttle.ipv6Prefix` overrides it for authn alone, and the boot warns when the two differ.
+- **Group IPv6 clients.** `http.throttle.ipv6Prefix` (default 64) sets the network that counts as one client, for `@RateLimit` and the login throttle alike.
 - **A throttle over another store,** such as Redis: extend `StoreAuthnThrottle`, supply `params`, `store()` and `keyId()`, register it with `@Injectable(AuthnThrottle)` and name it in `authn.throttle.service`. See [StoreAuthnThrottle: custom implementation](../05-throttling.md#storeauthnthrottle-custom-implementation).
 - **One key for all logins.** `authn.throttle.global` caps the total login rate. It is off by default: one attacker could then slow every login.
 - **Check the setup.** `authn:check-config` of `@spinajs/authn-http` reports a throttle that cannot be selected or refuses its configuration, and a missing trusted-proxy setting. See [Configuration and boot checks](../13-configuration-and-boot-checks.md#checkauthnconfig-findings).

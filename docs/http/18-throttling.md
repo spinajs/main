@@ -10,7 +10,7 @@ It is off by default. For a limit on one route, declared next to the route, use 
 
 When it resolves (Order 3, after `RealIp`):
 
-1. Reads `http.throttle`, which the configuration schema checked at boot (a bad rule or `ipv6Prefix` fails the boot with `InvalidConfiguration`). Not enabled: `isEnabled()` is false and nothing is mounted.
+1. Reads `http.throttle`, which the configuration schema checked at boot (a bad rule or `ipv6Prefix`, or a name it does not know, fails the boot with `InvalidConfiguration`). Not enabled: `isEnabled()` is false and nothing is mounted.
 2. No rules: logs a warning and mounts nothing.
 
 Per request (`onBefore`):
@@ -29,7 +29,7 @@ A window starts at the first hit and ends after `windowSeconds`. The store keeps
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
 | `http.throttle.enabled` | `boolean` | `false` | | Turns the middleware on. |
-| `http.throttle.ipv6Prefix` | `integer` | `64` | 16 to 128 | IPv6 clients are counted per prefix of this many bits. `@RateLimit` counts the same; authn's ip keys take it unless `authn.throttle.ipv6Prefix` is set. |
+| `http.throttle.ipv6Prefix` | `integer` | `64` | 16 to 128 | IPv6 clients are counted per prefix of this many bits. `@RateLimit` and authn's ip keys count the same. |
 | `http.throttle.rules` | `IThrottleRule[]` | `[]` | | Checked in order; the first match wins. |
 | `http.throttle.rules[].path` | `string` | required | non-empty path prefix | Matched against the request path, including `http.controllers.route.prefix`. |
 | `http.throttle.rules[].methods` | `string[]` | all methods | HTTP methods | Methods the rule applies to. |

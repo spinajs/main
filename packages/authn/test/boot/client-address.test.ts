@@ -21,17 +21,13 @@ function source(values: Values): { get<T>(path: string | string[]): T } {
 }
 
 const trust = (authnTrust: unknown, httpTrust: unknown) => clientAddressFindings(source({ authn: { http: { trustProxy: authnTrust } }, http: { trustProxy: httpTrust } }));
-const prefixes = (authnPrefix: unknown, httpPrefix: unknown) => clientAddressFindings(source({ authn: { throttle: { ipv6Prefix: authnPrefix } }, http: { throttle: { ipv6Prefix: httpPrefix } } }));
 
-describe('one client address (authn.http.trustProxy, authn.throttle.ipv6Prefix)', () => {
+describe('one client address (authn.http.trustProxy, http.throttle.ipv6Prefix)', () => {
   describe('ipv6PrefixOf', () => {
-    it('takes authn.throttle.ipv6Prefix, else http.throttle.ipv6Prefix, else 64', () => {
-      expect(ipv6PrefixOf(56, 48)).to.eq(56);
-      expect(ipv6PrefixOf(undefined, 48)).to.eq(48);
-      expect(ipv6PrefixOf(null, 48)).to.eq(48);
-      expect(ipv6PrefixOf(undefined, undefined)).to.eq(64);
+    it('takes the configured number, else 64', () => {
+      expect(ipv6PrefixOf(48)).to.eq(48);
       expect(ipv6PrefixOf(undefined)).to.eq(64);
-      expect(ipv6PrefixOf('56', '48')).to.eq(64);
+      expect(ipv6PrefixOf('56')).to.eq(64);
     });
   });
 
@@ -63,25 +59,6 @@ describe('one client address (authn.http.trustProxy, authn.throttle.ipv6Prefix)'
         expect(findings[0].message).to.contain('authn.http.trustProxy').and.contain('http.trustProxy').and.contain('wins');
       }
     });
-
-    it('says nothing when the prefixes agree or only http.throttle.ipv6Prefix is set', () => {
-      expect(prefixes(undefined, undefined)).to.deep.eq([]);
-      expect(prefixes(undefined, 48)).to.deep.eq([]);
-      expect(prefixes(48, 48)).to.deep.eq([]);
-      expect(prefixes(64, undefined)).to.deep.eq([]);
-    });
-
-    it('warns when authn.throttle.ipv6Prefix differs from the prefix the http limiters count', () => {
-      for (const [a, h] of [
-        [56, 64],
-        [56, undefined],
-        [64, 48],
-      ] as const) {
-        const findings = prefixes(a, h);
-        expect(findings.map((f) => `${f.topic}:${f.level}`), JSON.stringify([a, h])).to.deep.eq(['throttle:warning']);
-        expect(findings[0].message).to.contain('authn.throttle.ipv6Prefix').and.contain('http.throttle.ipv6Prefix');
-      }
-    });
   });
 
   describe('at boot', function () {
@@ -89,17 +66,16 @@ describe('one client address (authn.http.trustProxy, authn.throttle.ipv6Prefix)'
     const logged = useRecordedLog();
     const warnings = (): string[] => logged('authn-boot').filter((e) => e.Level === LogLevel.Warn).map((e) => e.Variables.message);
 
-    it('DefaultAuthnService logs each conflict as a warning on authn-boot', async () => {
-      const p = await buildCore({}, { strategies: [], raw: { http: { trustProxy: 1, throttle: { ipv6Prefix: 64 } }, authn: { http: { trustProxy: 2 }, throttle: { ipv6Prefix: 56 } } } });
+    it('DefaultAuthnService logs the conflict as a warning on authn-boot', async () => {
+      const p = await buildCore({}, { strategies: [], raw: { http: { trustProxy: 1 }, authn: { http: { trustProxy: 2 } } } });
       await p.dispose();
       expect(warnings().filter((m) => m.includes('authn.http.trustProxy'))).to.have.length(1);
-      expect(warnings().filter((m) => m.includes('authn.throttle.ipv6Prefix'))).to.have.length(1);
     });
 
     it('logs nothing about the client address when the settings agree', async () => {
       const p = await buildCore({}, { strategies: [], raw: { http: { trustProxy: 1 }, authn: { http: { trustProxy: 1 } } } });
       await p.dispose();
-      expect(warnings().filter((m) => m.includes('trustProxy') || m.includes('ipv6Prefix'))).to.deep.eq([]);
+      expect(warnings().filter((m) => m.includes('trustProxy'))).to.deep.eq([]);
     });
   });
 });

@@ -19,7 +19,7 @@ export interface FakeAuthnServiceDeps {
   /** Read at publish time, so a listener may be added after the service is built. */
   readonly listeners: readonly AuthnEventListener[];
   readonly principals: PrincipalFactory;
-  /** `authn.throttle.ipv6Prefix`; 64 when unset. */
+  /** `http.throttle.ipv6Prefix`; 64 when unset. */
   readonly ipv6Prefix?: number;
   /** The runner of `authn.login.identified`, which an interactive login runs after its status check, before MFA and the session. */
   readonly hooks?: Hooks;
