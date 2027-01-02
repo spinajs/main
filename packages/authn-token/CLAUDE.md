@@ -20,8 +20,9 @@ From this directory, no server needed (in-memory sqlite):
 
 - **A match on the previous hash counts only until `PreviousValidUntil`**, in `validate()` and in `revokeByPlaintext()`.
   Both compare the stored hash again after the query, because a database may ignore case.
-- **Every revocation, rotation and update goes through `changed()`**: `Caches.apply()`, again after the commit, then
-  `Caches.invalidate()`, which publishes.
+- **Every revocation, rotation and update goes through `changed()`**: `Caches.apply()`, again after the commit together with
+  `Caches.invalidate()`, which publishes. The publish does not wait for `apply()`, which waits for the stores of all
+  caches ("is refused on both sides while the store of another cache hangs").
   A validation inside the caller's transaction caches the old row again ("is refused on both sides after the commit").
   The own evictions stay although the bus delivers the tag here too: it waits for its members first, and rejects once
   it is disposed ("refuses the token here ...").

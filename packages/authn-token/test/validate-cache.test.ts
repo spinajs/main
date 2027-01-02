@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import sinon from 'sinon';
-import { NamedCache } from '@spinajs/cache';
-import { DI } from '@spinajs/di';
+import { CacheStore, MemoryCacheStore, NamedCache } from '@spinajs/cache';
+import { DI, Injectable, NewInstance } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { ALL_CREDENTIALS_TAG, credentialTag, identityTag } from '@spinajs/authn/contracts';
@@ -507,6 +507,18 @@ function gate(): { readonly passed: Promise<void>; open(): void } {
   return { passed, open };
 }
 
+/** The store of another cache, which takes no bump before `gate` opens. */
+@NewInstance()
+@Injectable(CacheStore)
+class HeldBumpStore extends MemoryCacheStore {
+  public static gate = Promise.resolve();
+
+  public override async bump(tags: readonly string[]): Promise<void> {
+    await HeldBumpStore.gate;
+    await super.bump(tags);
+  }
+}
+
 describe('DbTokenService revocation inside an application transaction', function () {
   this.timeout(30000);
 
@@ -634,6 +646,26 @@ describe('DbTokenService revocation inside an application transaction', function
 
     assert.deepStrictEqual(await p.verdicts(), ['revoked', 'ok']);
     assert.deepStrictEqual(p.sent(), []);
+  });
+
+  it('is refused on both sides while the store of another cache hangs', async () => {
+    const configuration = DI.get(Configuration)!;
+    const caches = configuration.get<Record<string, object>>('cache.caches');
+    const slow = gate();
+    HeldBumpStore.gate = slow.passed;
+    configuration.set(['cache', 'caches'], { ...caches, slow: { ...caches['authn-token'], store: HeldBumpStore.name } });
+    try {
+      const p = await processes();
+
+      const revoking = p.revoke();
+      while (p.sent().length === 0) await new Promise(setImmediate);
+
+      assert.deepStrictEqual(await p.verdicts(), ['revoked', 'revoked']);
+      slow.open();
+      assert.strictEqual(await revoking, true);
+    } finally {
+      configuration.set(['cache', 'caches'], caches);
+    }
   });
 
   it('refuses the token here before the bus has delivered anything', async () => {

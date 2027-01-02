@@ -409,16 +409,17 @@ export class DbTokenService extends TokenService {
 
   /** Drops the remembered validations here, then in the other processes; a bus failure never undoes the revocation. */
   protected async changed(tag: string): Promise<void> {
-    await this.Caches.apply([tag]);
+    const here = this.Caches.apply([tag]);
     // In a caller's transaction a validation before the commit reads the old row and caches it again, here and
     // elsewhere: the eviction is repeated, and the tag published, once the row is committed.
     await modelDriver(AccessToken).Transactions.afterCommit(() => this.announce(tag));
+    await here;
   }
 
   private async announce(tag: string): Promise<void> {
-    // Not left to the bus: it waits for its members first, and rejects once it is disposed.
-    await this.Caches.apply([tag]);
-    await this.Caches.invalidate([tag]);
+    // Not left to the bus: it waits for its members first, and rejects once it is disposed. Side by side, because a
+    // slow store of another cache must not keep the message from the other processes.
+    await Promise.all([this.Caches.apply([tag]), this.Caches.invalidate([tag])]);
   }
 
   /** Audits an action that its hooks stopped and throws their error on. */
