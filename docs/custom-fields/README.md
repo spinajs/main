@@ -12,10 +12,11 @@ Import the package before the `Orm` resolves, so its model and its migration are
 
 ## Quick start
 
-Mark a model that has a metadata relation, then define its fields.
+Mark a model that has a metadata relation, define its fields, then read and write them on a row.
 
 ```ts sample
 import { CustomFieldDefinitions, CustomFields } from '@spinajs/custom-fields';
+import type { CustomFieldsRow } from '@spinajs/custom-fields';
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Connection, HasMany, Hidden, MetadataModel, MetadataRelation, Model, ModelBase, Primary } from '@spinajs/orm';
 
@@ -25,6 +26,9 @@ export class CustomerMetadata extends MetadataModel<CustomerMetadata> {
   @Hidden()
   public customer_id: number;
 }
+
+// Types customFields() on the rows; @CustomFields() does not compile without it.
+export interface Customer extends CustomFieldsRow {}
 
 @CustomFields()
 @Connection('default')
@@ -52,6 +56,13 @@ export class CustomerForm {
     const { fields } = await this.Definitions.of('customers');
     return fields.map((f) => f.Key);
   }
+
+  public async rate(id: number, rating: number): Promise<unknown> {
+    const customer = await Customer.getOrFail(id);
+    const values = await customer.customFields().load();
+    await values.set('rating', rating).save();
+    return customer.dehydrate(); // { Id: 1, meta: { rating: 5 } }
+  }
 }
 ```
 
@@ -62,9 +73,26 @@ export class CustomerForm {
 | `relation` | `Metadata` | The `MetadataRelation` that holds the values |
 | `entity` | The table name | Names the model in the definitions |
 
-- For a model of another package call `registerCustomFields(User)` before the application boots. After the boot both refuse.
+- For a model of another package call `registerCustomFields(User)` before the application boots. After the boot both refuse. Type its rows with a module augmentation:
+
+  ```ts sample
+  import { registerCustomFields } from '@spinajs/custom-fields';
+  import type { CustomFieldsRow } from '@spinajs/custom-fields';
+  import { User } from '@spinajs/users';
+
+  declare module '@spinajs/users' {
+    interface User extends CustomFieldsRow {}
+  }
+
+  registerCustomFields(User);
+
+  export const valuesOf = (user: User) => user.customFields();
+  ```
+
 - Custom fields are answered under the property `meta`, so a marked model has no column and no relation of that name.
 - The relation is a `@HasMany` of a `MetadataModel` whose table has the columns `Key`, `Type` and `Value`, and it is the only one to that metadata model.
+- The model has no member `customFields` of its own, or the mark is refused with `ExtensionMethodCollision`.
+- The line `declare customFields: CustomFieldsRow['customFields'];` in the class types the rows as well as the merged interface.
 - Two models cannot share an entity. A subclass of a marked model uses the fields of its base.
 - A mark that breaks a rule about the table or the relation is refused at the first use of `CustomFieldModels`, because the tables are not read before the boot.
 
@@ -90,6 +118,27 @@ export class CustomerForm {
 - `string` and `text` use the options `minLength` and `maxLength`, `integer` and `number` use `min` and `max`, `enum` and `multi-enum` use `choices`. A length or range option of another type has no effect.
 - `text` and `multi-enum` fields cannot be sorted. Only `string` and `text` fields can be searchable.
 - The metadata types are the ones a metadata table has already, so its `Type` column needs no migration.
+
+## Values of a row
+
+`row.customFields()` answers the same `CustomFieldValues` object on each call. It sends no statement until you await one of its methods.
+
+| Method | What it does |
+| --- | --- |
+| `load()` | Reads the definitions and the stored values. Unsaved changes stay |
+| `get(key)` | The unsaved change as you set it, else the stored value, else the default. A stored `date` or `datetime` is a Luxon `DateTime` in UTC. Throws `InvalidOperation` before `load()`; an unknown key answers `undefined` |
+| `toObject()` | The fields that have a value, in the form a client reads: a date as `2026-12-19`, a datetime as ISO 8601 in UTC. `undefined` before `load()` |
+| `set(key, value)`, `stage(values)` | Change values until `save()`. `null` removes the value, `undefined` changes nothing |
+| `validate(mode)` | Checks the changes. `'insert'` also demands each required field |
+| `save()` | Checks the changes and stores them in one transaction. Needs no `load()`; does nothing without changes |
+| `persist()` | The same without the check, for code that called `validate()` |
+
+- A change that breaks a definition throws `ValidationFailed` and nothing is written. `details` names each field as `/<key>`, and `(root)` for a key that is not defined. `null` is refused for a required field.
+- After `load()`, `dehydrate()`, `dehydrateWithRelations()` and `toJSON()` answer `toObject()` under `meta`. Without it they have no `meta`.
+- The request and the response schema of a marked model have the property `meta`, an object with any keys. `fill()` does not take it: pass the values to `stage()`.
+- `update()` and `save()` of the row do not store custom fields, and `new Model()` followed by `insert()` checks no required field. Call `customFields().save()` once the row has its key.
+- A row keeps the definitions it was first checked with until you call `load()`. When tenants share a model and have definitions of their own, read the row again in each tenant.
+- Mark the metadata relation `@Hidden()`, as in the quick start. Otherwise `dehydrateWithRelations()` answers its rows too.
 
 ## Changing definitions
 
@@ -139,6 +188,9 @@ The migration creates the table `custom_field_definitions` on the default connec
 
 - A change and its effect on the stored values are one transaction when both tables are on the default connection. Values on another connection are written outside it.
 - Values of deleted and archived rows follow a definition too, so a restored row has them. Values of rows that a query of the model does not reach for another reason stay as they are.
+- Removing the value of a field that has a default makes the row answer the default again.
+- `save()` writes through the metadata relation of the row, so other unsaved entries of that relation are written too.
+- A `save()` that fails in the database leaves the entries of the metadata relation changed in memory, as for any model. Load the row again before you retry.
 - New `options` are not checked against the values that exist: a value outside the new choices stays stored.
 - A value that is saved while its field is renamed or removed can stay under the old key. A later rename to that key fails with `UniqueViolation`, and a later field with that key reads the old value.
 - The field `color` is the metadata key `cf:color`. `storageKey('color')` returns it. Other metadata keys, such as `newsletter:opt-in`, are not custom fields.

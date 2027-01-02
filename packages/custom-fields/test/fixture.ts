@@ -7,10 +7,12 @@ import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 import { DateTime } from 'luxon';
 import { CustomFieldDefinition, CustomFields } from '../src/index.js';
+import type { CustomFieldsRow } from '../src/index.js';
 
 const CONFIG = {
   logger: { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'error', target: 'Empty' }] },
-  db: { DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations' } }] },
+  // One test needs a model whose table does not exist.
+  db: { StrictTableCheck: false, DefaultConnection: 'sqlite', Connections: [{ Driver: 'orm-driver-sqlite', Filename: ':memory:', Name: 'sqlite', Migration: { Table: 'orm_migrations' } }] },
 };
 
 /** One app per describe, so the definitions a `before` writes stay for its tests. */
@@ -74,6 +76,8 @@ export class CustomerMetadata extends MetadataModel<CustomerMetadata> {
 @Connection('default')
 @Model('cfx_customers')
 export class Customer extends ModelBase<Customer> {
+  declare customFields: CustomFieldsRow['customFields'];
+
   @Primary()
   public Id: number;
 
@@ -95,6 +99,8 @@ export class Customer extends ModelBase<Customer> {
 @Connection('default')
 @Model('cfx_suppliers')
 export class Supplier extends ModelBase<Supplier> {
+  declare customFields: CustomFieldsRow['customFields'];
+
   @Primary()
   public Id: number;
 

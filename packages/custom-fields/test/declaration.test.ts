@@ -5,8 +5,8 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { Connection, HasMany, MetadataModel, MetadataRelation, Migration, Model, ModelBase, OneToManyRelationList, OrmMigration, Primary, updateModelDescriptor } from '@spinajs/orm';
 import type { ModelBaseClass, OrmDriver } from '@spinajs/orm';
 import { CustomFieldModels } from '../src/custom-field-models.js';
-import { registerCustomFields } from '../src/declaration.js';
 import type { CustomFieldsDeclaration } from '../src/declaration.js';
+import { registerCustomFields } from '../src/row.js';
 import { Customer, CustomerMetadata, useCustomFieldsApp } from './fixture.js';
 
 class Unmarked extends ModelBase<Unmarked> {
