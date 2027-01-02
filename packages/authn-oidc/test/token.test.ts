@@ -204,21 +204,21 @@ describe('authn-oidc tokens', () => {
   });
 
   describe('userinfo', () => {
-    const userinfo = async (accessToken: string) => (await providerRequests(idp, { issuer: FAKE_ISSUER })).fetchUserinfo(idp.userinfoUrl, accessToken);
-
     it('sends the access token as Bearer and returns the claims', async () => {
       idp.accessTokens.set(ACCESS, { sub: 'user-1', email: 'a@example.test' });
-      expect(await userinfo(ACCESS)).to.deep.eq({ sub: 'user-1', email: 'a@example.test' });
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
+      expect(await provider.fetchUserinfo(idp.userinfoUrl, ACCESS)).to.deep.eq({ sub: 'user-1', email: 'a@example.test' });
       expect(idp.requests[0].headers.authorization).to.eq(`Bearer ${ACCESS}`);
       expect(idp.requests[0].headers['user-agent']).to.be.a('string');
     });
 
     it('refuses an error answer or a body that is not a JSON object', async () => {
-      await rejects(userinfo('unknown-token'));
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
+      await rejects(provider.fetchUserinfo(idp.userinfoUrl, 'unknown-token'));
       idp.on(idp.userinfoUrl, () => ({ status: 200, json: ['x'] }));
-      await rejects(userinfo(ACCESS));
+      await rejects(provider.fetchUserinfo(idp.userinfoUrl, ACCESS));
       idp.fail(idp.userinfoUrl);
-      await rejects(userinfo(ACCESS));
+      await rejects(provider.fetchUserinfo(idp.userinfoUrl, ACCESS));
     });
   });
 
