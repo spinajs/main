@@ -10,6 +10,7 @@ import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, AuthnMailDispatcher, InlineAuthnMailD
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '@spinajs/authn-local/queue';
 import { EmailPasswordMailer, EmailSend, EmailService } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
+import { QueueService } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
 import { disposeTestApps } from '@spinajs/testing';
 
@@ -148,15 +149,23 @@ describe('authn mail wiring (MAIL-1, D12)', function () {
         c.register(() => identities).as(IdentityStore);
         c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
         c.register(() => new EmailPasswordMailer({ email, options: { connection: 'test' } })).as(PasswordMailer);
-        c.register(() => new QueueAuthnMailDispatcher({ emit: async (m: IQueueMessage) => (emitted.push(m), undefined) })).as(AuthnMailDispatcher);
+        c.register(QueueAuthnMailDispatcher).as(AuthnMailDispatcher);
       },
     });
     // No 'user' ref, so users' event listener looks it up in no database.
     identities.add({ type: 'account', login: 'queued@spinajs.pl', email: 'queued@spinajs.pl' });
     const ctx: AuthnContext = { now: new Date(), purpose: 'request', ip: '198.51.100.4' };
 
-    await service.requestReset('queued@spinajs.pl', ctx);
-    await service.drain();
+    const queue = () => ({ emit: async (m: IQueueMessage) => (emitted.push(m), undefined) });
+    DI.register(queue).as(QueueService);
+    DI.uncache(QueueService);
+    try {
+      await service.requestReset('queued@spinajs.pl', ctx);
+      await service.drain();
+    } finally {
+      DI.unregister(QueueService, queue);
+      DI.uncache(QueueService);
+    }
     expect(emitted).to.have.length(1);
     expect(email.Sent).to.have.length(0);
 
