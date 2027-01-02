@@ -83,14 +83,14 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `BasePolicy` (abstract) | By class in `@Policy(Class)`: `container.resolve(Class, options)`, the class's own lifetime (singleton by default). By name for configuration keys: must be registered under `BasePolicy` with `@Injectable(BasePolicy)` | none | policies in `@spinajs/authn-http` and `@spinajs/authz-http` | Extend `BasePolicy`, implement `isEnabled()` and `execute()`. To swap a policy everywhere, `DI.register(Mine).as(TheirPolicy)` before `Controllers` resolves. To swap a configured one, change the configuration value. |
+| `BasePolicy` (abstract) | By class in `@Policy(Class)`: `container.resolve(Class, options)`, the class's own lifetime (singleton by default). By name for configuration keys: must be registered under `BasePolicy` with `@Injectable(BasePolicy)` | none | policies in `@spinajs/authn-http` and `@spinajs/authz-http` | Extend `BasePolicy` and implement `execute()`; override `isEnabled()` only for a policy that steps aside. To swap a policy everywhere, `DI.register(Mine).as(TheirPolicy)` before `Controllers` resolves. To swap a configured one, change the configuration value. |
 | Policy gate | `createPolicyGate(policies, route, controller, log)`, exported | built into `BaseController.resolve()` | | Not replaceable per route; express the logic as policies. |
 
 Members:
 
 | Member | Meaning |
 | --- | --- |
-| `isEnabled(route, controller): boolean` | Whether the policy takes part for this route. Called per request. Return `false` to step aside, not to deny. `route.Policies` holds the route's own groups: one `IPolicyGroup` per `@Policy()` call, each a list of `IPolicyDescriptor` (`Type`, `Options`). |
+| `isEnabled(route, controller): boolean` | Whether the policy takes part for this route; `true` unless overridden. Called per request. Return `false` to step aside, not to deny. `route.Policies` holds the route's own groups: one `IPolicyGroup` per `@Policy()` call, each a list of `IPolicyDescriptor` (`Type`, `Options`). |
 | `execute(req, route, controller): Promise<void>` | Resolve to allow; reject (throw) to deny. The rejection is the answer. |
 
 ### `BasePolicy`: custom implementation
@@ -116,10 +116,6 @@ export class ApiKeyPolicy extends BasePolicy {
     super();
   }
 
-  public isEnabled(_route: IRoute, _controller: IController): boolean {
-    return true;
-  }
-
   public async execute(req: express.Request, _route: IRoute, _controller: IController): Promise<void> {
     const key = req.headers['x-api-key'];
     if (typeof key !== 'string') {
@@ -133,10 +129,6 @@ export class ApiKeyPolicy extends BasePolicy {
 
 /** Allows requests from the internal network only. */
 export class InternalNetworkPolicy extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(req: express.Request): Promise<void> {
     const ip = (req as any).storage?.realIp as string | undefined;
     if (!ip || !(ip.startsWith('10.') || ip === '127.0.0.1')) {
@@ -209,10 +201,6 @@ import * as express from 'express';
 
 @Injectable(BasePolicy)
 export class ScrapeTokenPolicy extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(req: express.Request): Promise<void> {
     if (req.headers.authorization !== `Bearer ${process.env.SCRAPE_TOKEN}`) {
       throw new Forbidden('scrape token required');
@@ -222,10 +210,6 @@ export class ScrapeTokenPolicy extends BasePolicy {
 
 @Injectable(BasePolicy)
 export class AllowAllPolicy extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(): Promise<void> {}
 }
 

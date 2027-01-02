@@ -113,7 +113,7 @@ Details: [Policies](../05-policies.md#fresh-authentication), [`POST /auth/mfa/st
 - **The framework's own routes too.** `FreshMfa` goes on your routes only. With `authn.freshAuth.requireMfa: true`, everything behind `FreshAuth`, the package's token, key, passkey, role and impersonation routes included, also asks an enrolled user for a recent second factor, and answers 403 `fresh_mfa_required`. A user enrolled in no step keeps the password rule. Another second factor and new recovery codes ask an enrolled user for it without the key too.
 - **A mailed code or a security key.** Ask for the challenge first, with the same session cookie: `POST /auth/mfa/challenge` mails the code of the [email code step](../../authn-local/15-email-codes.md), and `POST /auth/passkeys/challenge` with `{ purpose: 'mfa' }` gives the options for `navigator.credentials.get()` ([Second factor](../../authn-webauthn/04-second-factor.md)). Then send the answer to `POST /auth/mfa/step-up`. With a short age, raise [`authn.http.rateLimit.mfaChallenge`](../26-session-route-rate-limits.md) (5 requests per 600 s and user). The factor must be another one than that of the login: a user who signed in with a passkey gets 403 `same_factor` for the second challenge and signs in with the passkey again, or uses another factor.
 - **Freshness only.** `@Policy(FreshAuth)` or `@Policy(FreshAuth, 60)` on a route that needs a recent login but no second factor.
-- **A route that also has a gate policy.** All policies of a route run at once, so a `FreshAuth` next to a policy that answers 404 would still verify the password. Check freshness in the handler with `assertFreshAuth(container, req, maxAgeSeconds?, password?)`, as the package's own routes do:
+- **A route with a policy that answers 404.** All policies of a route run at once, so a `FreshAuth` next to a policy that answers 404 would still verify the password. Check freshness in the handler with `assertFreshAuth(container, req, maxAgeSeconds?, password?)`, as the package's own routes do:
 
 ```ts sample
 import '@spinajs/authn-http';
@@ -125,10 +125,6 @@ import { BaseController, BasePath, BasePolicy, BodyField, Ok, Policy, Post, Req 
 import type { Request } from '@spinajs/http';
 
 export class ExportsEnabled extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(): Promise<void> {
     if (process.env.EXPORTS !== 'on') throw new ResourceNotFound('no such route');
   }

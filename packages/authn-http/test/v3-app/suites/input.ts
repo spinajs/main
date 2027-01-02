@@ -1,7 +1,8 @@
 import { expect } from 'chai';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { CSRF_REFUSED_BODY } from '@spinajs/http';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { Client, events, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle } from '../app.js';
 import type { Res } from '../app.js';
 import { FREE, backoffOn } from './ip-gate.js';
@@ -139,6 +140,14 @@ export function accountInputSuite(): void {
       });
     }
 
+    it('answers the uniform failure for a password over the cap, re-authenticates nothing and audits it', async () => {
+      const c = await loggedIn(await seedUser());
+      resetRecorders();
+      expectUniformFailure(await c.post('/auth/reauth', { password: OVER }), 'over the cap');
+      expect(throttle.attempts.filter((a) => a.flow === 'reauth')).to.have.length(0);
+      expect(events.ofType('reauth').map((e) => [e.outcome, e.reason])).to.deep.eq([['failure', 'password_too_long']]);
+    });
+
     it('answers 401 unauthenticated without a session and 403 mfa_pending for a pending one, whatever the body', async () => {
       const anonymous = await new Client().post('/auth/reauth', {});
       expect(anonymous.status).to.eq(401);
@@ -219,6 +228,7 @@ export function accountInputSuite(): void {
     it('step-up of an active session answers the uniform failure to a body the schema refuses', async () => {
       const c = await loggedIn(await seedUser());
       for (const body of [{}, { code: 42 }, { code: '1', step: '' }, { code: '1', extra: 1 }]) expectUniformFailure(await c.post('/auth/mfa/step-up', body), JSON.stringify(body));
+      expect(throttle.attempts.filter((a) => a.flow === 'mfa')).to.have.length(0);
     });
 
     it('a challenge answers its one 202 to a body the schema refuses, and sends nothing', async () => {

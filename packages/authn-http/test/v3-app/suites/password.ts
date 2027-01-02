@@ -1,8 +1,7 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { Container, DI } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
+import { DI } from '@spinajs/di';
+import { PASSWORD_HARD_CAP, PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
 import type {
   AuthnContext,
   IdentityRef,
@@ -15,8 +14,7 @@ import type {
   SessionHandle,
 } from '@spinajs/authn/contracts';
 
-import { PasswordServiceRegistered } from '../../../src/password/index.js';
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, rebuildServer, seedUser, sessionSetCookie, step, switchHooksOn, tokens } from '../app.js';
 import type { Res } from '../app.js';
@@ -96,27 +94,6 @@ function expectFailureBody(res: Res, retryAfter?: string): void {
   expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
   expect(res.headers['cache-control']).to.eq('no-store');
   expect(res.headers['retry-after']).to.eq(retryAfter);
-}
-
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-local. */
-export function passwordGateSuite(): void {
-  it('the gate asks the container it resolves from', async () => {
-    const empty = new Container();
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    const gate = new PasswordServiceRegistered();
-    (gate as unknown as { Container: unknown }).Container = empty;
-    expect(gate.isEnabled(route, ctrl)).to.eq(true);
-    await gate.execute(req, route, ctrl).then(
-      () => expect.fail('the gate passed without a PasswordService'),
-      (e: { constructor: { name: string } }) => expect(e.constructor.name).to.eq('ResourceNotFound'),
-    );
-    const child = empty.child();
-    child.register({ StubPasswordService: () => ({}) }.StubPasswordService).as(PasswordService);
-    (gate as unknown as { Container: unknown }).Container = child;
-    await gate.execute(req, route, ctrl);
-  });
 }
 
 /** The routes over a recording PasswordService (the real one runs in behaviour/n8b.test.ts). */

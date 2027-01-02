@@ -1,10 +1,10 @@
 # Registration route
 
-`AuthnRegistrationController` serves self-service registration: a stranger posts a login, an email address and a password, and gets an account. The route is on while an `IdentityRegistrar` resolves. [`@spinajs/users`](../users/18-self-service-registration.md) provides it when `users.registration.enabled` is true. Otherwise `POST /auth/register` answers `404 { "error": "not_found" }`.
+`AuthnRegistrationController` serves self-service registration: a stranger posts a login, an email address and a password, and gets an account. The route is on while an `IdentityRegistrar` resolves. [`@spinajs/users`](../users/18-self-service-registration.md) provides it when `users.registration.enabled` is true. Otherwise `POST /auth/register` answers the 404 of a path no route serves.
 
 ## How it works
 
-1. The gate `IdentityRegistrarRegistered` answers 404 while no `IdentityRegistrar` is registered, or the registered one is switched off.
+1. Without a registered `IdentityRegistrar` the controller is not mounted (see [Route groups](07-route-groups.md#how-it-works)). With one, its first policy resolves it on each request and answers 404 while it is switched off, so a change of `users.registration.enabled`, also for one tenant, works without a restart.
 2. The body is `{ login, email, password, confirmPassword? }`. `login` and `email` are non-empty strings of at most 254 characters, and `email` must be an email address: otherwise `400 invalid_login` or `400 invalid_email`. A missing password answers `400 invalid_password`, one over 1024 characters `400 password_rejected` with `violations: ["too_long"]`, a differing `confirmPassword` `400 password_mismatch`, and any other key `400 invalid_field`.
 3. The attempt counts in the `register` throttle flow, keyed on the client ip (an IPv6 client on its `authn.throttle.ipv6Prefix` prefix) and on the lower-cased address. The flow has its own counters: registrations never use up the `reset` budget of the same address, and the reverse. Defaults: 3 free attempts per address, then 60 s up to 1 h; 10 per IP, then 30 s up to 1 h. A throttled request answers 429 `throttled` with `Retry-After`.
 4. `PasswordService.check(password, { login, email })` applies the password policy, with the login and the email as the context of the similarity rule. A violation answers `400 password_rejected` with the `violations`. The violations depend on the input only, so they tell nothing about the account.

@@ -1,12 +1,8 @@
 import { expect } from 'chai';
-import { Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import type { IController, IRoute, Request } from '@spinajs/http';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
 
-import { CodeLoginRegistered } from '../../../src/password/index.js';
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, KIT_CODE, V3AppResponseExtension, bind, identities, rebuildServer, resetRecorders, seedUser } from '../app.js';
 import { mountedRoutes } from './route-table.js';
@@ -67,37 +63,6 @@ const fake = new CodingPasswordService();
 
 const ACK = { Ok: true };
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body as { principal: { id: string } };
-
-/** The gate on containers of its own: closed until a PasswordService that sends codes is registered. */
-export function codeGateSuite(): void {
-  it('the gate asks the container it resolves from and stays closed until the PasswordService offers requestCode', async () => {
-    const route = {} as IRoute;
-    const ctrl = {} as IController;
-    const req = { storage: {} } as unknown as Request;
-    const notFound = (e: { constructor: { name: string } }) => expect(e.constructor.name).to.eq('ResourceNotFound');
-    const gateOver = (container: IContainer) => {
-      const gate = new CodeLoginRegistered();
-      (gate as unknown as { Container: unknown }).Container = container;
-      return gate;
-    };
-
-    const none = new Container();
-    expect(gateOver(none).isEnabled(route, ctrl)).to.eq(true);
-    await gateOver(none)
-      .execute(req, route, ctrl)
-      .then(() => expect.fail('the gate passed without a PasswordService'), notFound);
-
-    const plain = none.child();
-    plain.register({ StubPlainPasswordService: () => ({}) }.StubPlainPasswordService).as(PasswordService);
-    await gateOver(plain)
-      .execute(req, route, ctrl)
-      .then(() => expect.fail('the gate passed for a PasswordService without requestCode'), notFound);
-
-    const coding = none.child();
-    coding.register({ StubCodingPasswordService: () => ({ requestCode: async () => ({ status: 'accepted' }) }) }.StubCodingPasswordService).as(PasswordService);
-    await gateOver(coding).execute(req, route, ctrl);
-  });
-}
 
 /** The routes over a recording PasswordService that offers code requests. */
 export function codeRoutesSuite(): void {

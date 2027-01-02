@@ -48,7 +48,7 @@ No key is mutable. The output is the route's answer body, or `{}` for a route th
 
 `CredentialAdminRule` decides who may administer whom. It is an abstract `ActionHook` with `actions = ['authn.admin.credentials']` and `order = CREDENTIAL_ADMIN_RULE_ORDER` (`-1000`), so it runs before the hooks of the default order. Implement `allowed(actor, target, action)`. It answers `{ ok: true }` or `{ ok: false, code }`, with `code` one of `forbidden`, `protected_role`, `escalation` and `not_found` (`CREDENTIAL_ADMIN_REFUSALS`). Its `before` refuses with that code. Any other answer refuses `forbidden`. `@spinajs/users` registers `AuthzCredentialAdminRule`.
 
-Register a rule as a class, with `@Injectable(ActionHook)`. `credentialAdminRuleRegistered(container)` finds a rule by its class, and authn-http's route gate asks it; a rule registered through a factory does not count.
+Register a rule as a class, with `@Injectable(ActionHook)`. `credentialAdminRuleRegistered(container)` finds a rule by its class, and authn-http asks it at start before it mounts its credential admin routes; a rule registered through a factory does not count.
 
 `runCredentialAdmin(hooks, input, effect, output?)` runs `effect` as the action and fails closed. An effect that no rule admitted in this run is refused with `ActionRefused('authn.admin.credentials', 'forbidden')` and never runs. That covers no rule registered, and a rule registered after the runner resolved. `output` maps the effect's result for the `after` hooks; by default a plain object passes as is and anything else becomes `{}`.
 

@@ -4,15 +4,14 @@
 
 ## How it works
 
-1. **Controller gate.** `CredentialAdminRuleRegistered`: the 404 of a path no route serves (see [Route groups](07-route-groups.md#how-it-works)) unless a `CredentialAdminRule` class is registered as an `ActionHook` (`credentialAdminRuleRegistered()` of `@spinajs/authn/hooks`). A rule registered by a factory does not count: the gate finds it by its class.
-2. **Route group.** Each route's group starts with its own gate, then `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]`:
+1. **Mounted or not.** Unless a `CredentialAdminRule` class is registered as an `ActionHook` at start (`credentialAdminRuleRegistered()` of `@spinajs/authn/hooks`), the controller is not mounted, and its routes answer as a path no route serves (see [Route groups](07-route-groups.md#how-it-works)). A rule registered by a factory does not count: the check finds it by its class.
+2. **Policies.** `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]`. Before them, three routes check on each request that the service they use is there, and answer 404 while it is not:
 
-   | Route | Gate | Needs |
-   | --- | --- | --- |
-   | `password-reset` | `PasswordServiceRegistered` | a `PasswordService` |
-   | `mfa-reset` | `AdminMfaResetOn` | `mfaEnrolmentOn()`, as for the [MFA enrolment](13-mfa-enrolment-routes.md) group: a registered `MfaEnrolmentService` whose `enabled(steps)` is true |
-   | `sessions` | `SessionIssuerRegistered` | a `SessionIssuer` |
-   | `tokens` | `TokenServiceRegistered` | a `TokenService` |
+   | Route | Needs |
+   | --- | --- |
+   | `password-reset` | a `PasswordService` |
+   | `mfa-reset` | as for the [MFA enrolment](13-mfa-enrolment-routes.md) group, a registered `MfaEnrolmentService` whose `enabled(steps)` is true |
+   | `tokens` | a `TokenService` |
 
 3. **Route arguments**, before the handler: `:uuid` must be a lower-case uuid, else 404 `not_found` (`No such user`); then the body DTO: `sendReset` not a boolean is 400 `invalid_send_reset`, a `reauthPassword` that is no string the 401 login failure body, any other key 400 `invalid_field`.
 4. **`admit()`**, in this order, so a refused call changes nothing:
@@ -33,7 +32,7 @@ sequenceDiagram
   participant G as CredentialAdminRule
   participant P as PasswordService
   A->>C: POST /authn/admin/users/:uuid/password-reset { sendReset, reauthPassword? }
-  C->>C: gates, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy
+  C->>C: PasswordService there?, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy
   C->>C: :uuid and body checks, then assertFreshAuth
   C->>H: runCredentialAdmin({ actor, target, action: "password-reset" })
   H->>G: before: allowed(admin, target, "password-reset")
@@ -52,7 +51,7 @@ sequenceDiagram
 | `DELETE /authn/admin/users/:uuid/sessions` | `{ "reauthPassword"?: string }` | `{ "revoked": number }` | Ends every session of the user, impersonations included; audited as `session.revoke`, reason `admin`. |
 | `DELETE /authn/admin/users/:uuid/tokens` | `{ "reauthPassword"?: string }` | `{ "revoked": number }` | Revokes every API and agent token of the user. |
 
-Errors common to all four: 400 `invalid_send_reset` (password reset, `sendReset` not a boolean), `invalid_field` (any other key); 401 `unauthenticated` or the login failure body; 403 `session_required`, `impersonating`, `fresh_auth_required`, `fresh_mfa_required`, `forbidden`, `protected_role`, `escalation`; 404 `not_found` (group or route off, malformed `:uuid`, unknown user). Every answer carries `Cache-Control: no-store`.
+Errors common to all four: 400 `invalid_send_reset` (password reset, `sendReset` not a boolean), `invalid_field` (any other key); 401 `unauthenticated` or the login failure body; 403 `session_required`, `impersonating`, `fresh_auth_required`, `fresh_mfa_required`, `forbidden`, `protected_role`, `escalation`; 404 `not_found` (malformed `:uuid`, unknown user), and the 404 of an unknown path from a route whose service is missing. Every answer carries `Cache-Control: no-store`.
 
 `resetMailRequested` echoes `sendReset` only: the password service decides whether a mail goes out (none without a `PasswordMailer`, or for a user it finds not eligible).
 
@@ -70,7 +69,8 @@ Errors common to all four: 400 `invalid_send_reset` (password reset, `sendReset`
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | `CredentialAdminRule` | an `ActionHook` class (`@Injectable(ActionHook)`); its registration switches the group on | `AuthzCredentialAdminRule` (`@spinajs/users`) | your own | Extend `CredentialAdminRule` from `@spinajs/authn/hooks`, implement `allowed(actor, target, action)` returning `{ ok: true }` or `{ ok: false, code }`, register the class as an `ActionHook`. See [`@spinajs/users`](../users/13-impersonation-and-credential-admin-guards.md). |
-| `PasswordService`, `SessionIssuer`, `TokenService`, `MfaEnrolmentService` | optional autoinject or resolved per call | from `@spinajs/authn-local`, `@spinajs/authn-session`, `@spinajs/authn-token`, `@spinajs/authn-totp` (`TotpService`) | | Each switches its route on. |
+| `SessionIssuer` | autoinject | from `@spinajs/authn-session` | | Every login needs one, so the sessions route has no switch. |
+| `PasswordService`, `TokenService`, `MfaEnrolmentService` | optional autoinject or resolved per call | from `@spinajs/authn-local`, `@spinajs/authn-token`, `@spinajs/authn-totp` (`TotpService`) | | Each switches its route on. |
 
 ## Important behaviour
 

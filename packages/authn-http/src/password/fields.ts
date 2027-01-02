@@ -1,7 +1,7 @@
 import { BadRequestResponse, HTTP_STATUS_CODE, Ok, documentedAnswer } from '@spinajs/http';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { PasswordViolation } from '@spinajs/authn/contracts';
 
-import { PASSWORD_HARD_CAP } from '../policies/v3/fresh-auth.js';
 import type { InputAnswer } from '../validation/answers.js';
 import { NO_STORE, badRequest } from '../v3/responses.js';
 

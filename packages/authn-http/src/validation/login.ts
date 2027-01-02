@@ -8,8 +8,8 @@ import { completeLogin } from '../v3/routes.js';
 import type { InputAnswer } from './answers.js';
 
 /**
- * A login route's answer to an input its DTO refuses: what malformed credentials always got (A02, D1). The session the
- * caller held ends, as on any failed login; over-long values reach no strategy and no log (N3). The route's IpThrottle
+ * A login route's answer to an input its DTO refuses: what malformed credentials always got. The session the
+ * caller held ends, as on any failed login; over-long values reach no strategy and no log. The route's IpThrottle
  * counts the attempt against the client's ip key.
  */
 export const failedLogin: InputAnswer = async (_input, _err, ctx) => {
@@ -17,11 +17,11 @@ export const failedLogin: InputAnswer = async (_input, _err, ctx) => {
   return completeLogin(ctx.container, sessions, config, clientOf(ctx.req), null);
 };
 
-/** A login route's answer to a throttled client: the login failure body with Retry-After (A06). */
+/** A login route's answer to a throttled client: the login failure body with Retry-After. */
 export const throttledLogin = (retryAfterSeconds: number): Unauthorized => authnFailureResponse(retryAfterSeconds);
 
-/** A throttled password check of a session (re-authentication, password change): the login failure body without Retry-After (N3). */
+/** A throttled password check of a session (re-authentication, password change): the login failure body without Retry-After. */
 export const throttledPassword = (): Unauthorized => authnFailureResponse();
 
-/** The login failure body (A02) and nothing else: a refused code or re-authentication input. */
+/** The login failure body and nothing else: a refused code or re-authentication input. */
 export const uniformFailure: InputAnswer = () => authnFailureResponse();

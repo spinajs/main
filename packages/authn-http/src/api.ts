@@ -3,11 +3,11 @@ import type { Request } from '@spinajs/http';
 
 declare module '@spinajs/http' {
   interface IActionLocalStoregeContext extends IAuthnPrincipalStorage {
-    /** Written by ClientIp: the client address from the trusted-proxy chain only (A05). Authn reads this, never realIp. */
+    /** Written by ClientIp: the client address from the trusted-proxy chain only. Authn reads this, never realIp. */
     ClientIp?: string;
     /**
      * Written by AuthnMiddleware: the restored session, pending included; null without one. The session route args read it.
-     * A session here is not authentication: check handle.state; only AuthnPrincipal means authenticated (SR-07).
+     * A session here is not authentication: check handle.state; only AuthnPrincipal means authenticated.
      */
     AuthnSession?: Session | null;
   }
@@ -24,12 +24,12 @@ export interface AuthnIdentity {
  * undefined: none of this resolver's credentials, ask the next. null: its credentials are present but yield no principal (rejected,
  * expired, revoked, or a pending session); resolution stops, so a bad credential never falls through to another one.
  * Never throws for bad credentials. Key and token resolvers verify through AuthnService.authenticate(credentials, ctx) with purpose
- * 'request', then AuthnService.principalOf (PrincipalFactory, authn facts, A23), so the throttle and audit apply (A05, A21); never
+ * 'request', then AuthnService.principalOf (PrincipalFactory, authn facts), so the throttle and audit apply; never
  * through TokenService or KeyRegistry directly.
  */
 export abstract class AuthnPrincipalResolver {
   /** Lower is asked first. */
   abstract readonly order: number;
-  /** `credentials` is passed, never stored on the request, because it holds secrets; `ctx.ip` comes from ClientIp (A05). */
+  /** `credentials` is passed, never stored on the request, because it holds secrets; `ctx.ip` comes from ClientIp. */
   abstract resolve(req: Request, credentials: Credentials | null, ctx: AuthnContext): Promise<Principal | null | undefined>;
 }
