@@ -25,8 +25,8 @@ const revokeCalls: { tenant: string; ctx: AuthnContext; actor?: PrincipalRef }[]
 const issue = (id: string, tenant?: string) => issued.set(id, { ...(tenant !== undefined ? { tenant } : {}), revoked: false });
 const live = (id: string) => issued.get(id)?.revoked === false;
 
-/** What a token service of another package has: the contract, and no revokeTenant. */
-class ContractOnlyTokens extends TokenService {
+/** DbTokenService's revokeTenant over the in-memory tokens above. */
+class TenantTokens extends TokenService {
   public create(): Promise<TokenCreateResult> {
     return Promise.reject(new NotSupported('not used'));
   }
@@ -58,10 +58,19 @@ class ContractOnlyTokens extends TokenService {
   public validate(): Promise<TokenValidation> {
     return Promise.reject(new NotSupported('not used'));
   }
-}
 
-/** DbTokenService's revokeTenant over the in-memory tokens above. */
-class TenantTokens extends ContractOnlyTokens {
+  public touch(): Promise<boolean> {
+    return Promise.reject(new NotSupported('not used'));
+  }
+
+  public revokeById(): Promise<boolean> {
+    return Promise.reject(new NotSupported('not used'));
+  }
+
+  public deleteExpired(): Promise<number> {
+    return Promise.reject(new NotSupported('not used'));
+  }
+
   public revokeTenant(tenant: string, ctx: AuthnContext, opts?: { readonly actor?: PrincipalRef }): Promise<number> {
     revokeCalls.push({ tenant, ctx, ...(opts?.actor ? { actor: opts.actor } : {}) });
     let count = 0;
@@ -75,7 +84,14 @@ class TenantTokens extends ContractOnlyTokens {
   }
 }
 
-function useTokens(service: typeof ContractOnlyTokens): void {
+/** A token service that binds no token to a tenant. */
+class UnboundTokens extends TenantTokens {
+  public override revokeTenant(): Promise<number> {
+    return Promise.reject(new NotSupported('no tenants here'));
+  }
+}
+
+function useTokens(service: typeof TenantTokens): void {
   DI.unregister(TokenService);
   DI.uncache(TokenService);
   DI.register(service).as(TokenService);
@@ -145,17 +161,11 @@ describe('the tokens part of a deletion', () => {
     expect(revokeCalls).to.have.length(0);
   });
 
-  it('refuses a tenant that is not deleting before it asks the token service', async () => {
-    useTokens(ContractOnlyTokens);
-    const refused = await failureOf(runInTenant('acme', () => new TenantTokensPart().purge(context('acme', 'active'))));
-    expect(refused).to.be.instanceOf(InvalidOperation);
-  });
-
   it('stops the deletion at this part when the token service cannot revoke the tokens of a tenant', async () => {
-    useTokens(ContractOnlyTokens);
+    useTokens(UnboundTokens);
     const deleting = context('acme', 'deleting');
     const refused = await failureOf(runInTenant('acme', () => new TenantTokensPart().purge(deleting)));
-    expect(refused).to.be.instanceOf(NotSupported).with.property('message').that.contains('ContractOnlyTokens');
+    expect(refused).to.be.instanceOf(NotSupported);
     expect(await failureOf(runInTenant('acme', () => sweepTenantPart(new TenantTokensPart(), deleting)))).to.be.instanceOf(NotSupported);
   });
 });

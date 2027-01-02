@@ -521,5 +521,61 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       assert.deepStrictEqual(valid.ceiling?.roles, ['viewer']);
       assert.strictEqual(valid.token.expiresAt.getTime(), expiresAt.getTime());
     });
+
+    kase('touch stamps the last use once per interval, and a use without an address clears the old one', async (t, clock) => {
+      const owner = await t.owners.make();
+      const { record } = await mint(t, clock, owner, 'laptop');
+      const touch = (ip?: string, id = record.id) => t.service.touch(id, clock.ctx({ purpose: 'request', ip }), 60);
+      const used = async () => (await t.service.list(owner)).map((r) => [r.lastUsedAt?.getTime(), r.lastUsedIp]);
+
+      const first = clock.now().getTime();
+      assert.strictEqual(await touch('192.0.2.10'), true);
+      clock.tick(59_000);
+      assert.strictEqual(await touch('192.0.2.20'), false, 'the stamp is younger than the interval');
+      assert.deepStrictEqual(await used(), [[first, '192.0.2.10']]);
+
+      clock.tick(2_000);
+      assert.strictEqual(await touch(), true);
+      assert.deepStrictEqual(await used(), [[clock.now().getTime(), undefined]]);
+      assert.strictEqual(await touch('192.0.2.10', 'conf-token-id-unknown'), false);
+    });
+
+    kase('revokeById ends a token whoever owns it, and only that one', async (t, clock) => {
+      const ctx = clock.ctx({ purpose: 'request' });
+      const revoked = await mint(t, clock, await t.owners.make(), 'revoked');
+      const kept = await mint(t, clock, await t.owners.make(), 'kept');
+      assert.strictEqual(await t.service.revokeById('conf-token-id-unknown', ctx), false);
+      assert.strictEqual(await t.service.revokeById(revoked.record.id, ctx), true);
+      assert.deepStrictEqual(await t.service.validate(revoked.plaintext, ctx), { ok: false, reason: 'revoked' });
+      assert.ok((await t.service.validate(kept.plaintext, ctx)).ok);
+      assert.strictEqual(await t.service.revokeById(revoked.record.id, ctx), false);
+    });
+
+    kase('revokeTenant refuses what is no tenant id and revokes nothing', async (t, clock) => {
+      const ctx = clock.ctx({ purpose: 'request' });
+      const { plaintext } = await mint(t, clock, await t.owners.make(), 'laptop');
+      for (const tenant of ['*', '']) {
+        await assert.rejects(t.service.revokeTenant(tenant, ctx), JSON.stringify(tenant));
+      }
+      assert.ok((await t.service.validate(plaintext, ctx)).ok);
+    });
+
+    kase('deleteExpired deletes the expired and the revoked tokens and returns their count', async (t, clock) => {
+      const owner = await t.owners.make();
+      const expired = await mint(t, clock, owner, 'expired', { expiresAt: new Date(clock.now().getTime() + MINUTE) });
+      const revoked = await mint(t, clock, owner, 'revoked');
+      const live = await mint(t, clock, owner, 'live');
+      assert.strictEqual(await t.service.revoke(owner, revoked.record.id, clock.ctx({ purpose: 'request' })), true);
+      clock.tick(MINUTE);
+
+      assert.strictEqual(await t.service.deleteExpired(clock.now()), 2);
+      const ctx = clock.ctx({ purpose: 'request' });
+      for (const gone of [expired, revoked]) {
+        assert.deepStrictEqual(await t.service.validate(gone.plaintext, ctx), { ok: false, reason: 'invalid_credentials' }, gone.record.name);
+      }
+      assert.deepStrictEqual((await t.service.list(owner)).map((r) => r.id), [live.record.id]);
+      assert.ok((await t.service.validate(live.plaintext, ctx)).ok);
+      assert.strictEqual(await t.service.deleteExpired(clock.now()), 0);
+    });
   });
 }

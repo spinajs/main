@@ -56,9 +56,9 @@ sequenceDiagram
 ### Last-use stamp
 
 1. `TokenStrategy.stamp` skips the write when the record's `lastUsedAt` is younger than `authn.token.lastUsedUpdateInterval` seconds.
-2. Otherwise it calls `DbTokenService.touch(id, ctx, interval)`. `touch` sets `LastUsedAt = ctx.now` and `LastUsedIp = ctx.ip` (cut to 64 characters, `NULL` when the context has no IP) with `WHERE LastUsedAt IS NULL OR LastUsedAt < now - interval`.
+2. Otherwise it calls `TokenService.touch(id, ctx, interval)`. `DbTokenService` sets `LastUsedAt = ctx.now` and `LastUsedIp = ctx.ip` (cut to 64 characters, `NULL` when the context has no IP) with `WHERE LastUsedAt IS NULL OR LastUsedAt < now - interval`.
 3. Of several requests that race past the same stale read, only one writes.
-4. A failing stamp is logged; the request still succeeds. A `TokenService` without `touch` gets no stamps.
+4. A failing stamp is logged; the request still succeeds.
 
 ### Throttling
 
@@ -92,7 +92,6 @@ authn: {
 | --- | --- | --- | --- | --- |
 | Token strategy | `AuthenticationStrategy`; singleton; `@Injectable(AuthenticationStrategy)` when the package loads | `TokenStrategy` | none | Selected by `authn.strategies` through its class name. Subclass it, register with `@Injectable(AuthenticationStrategy)` and list your class name as the `service` of the `token` entry. |
 | Token service | `TokenService`; `@Autoinject` property `Tokens`, checked | `DbTokenService` | none | See [Issuing and revoking tokens](01-token-service.md#services-and-extension-points). |
-| Last-use recorder | `TokenUseRecorder` interface, found by duck typing on the `TokenService` | `DbTokenService.touch` | none | Implement `touch(id, ctx, intervalSeconds)` on your `TokenService`. |
 
 ### Token strategy: custom implementation
 

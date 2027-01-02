@@ -8,14 +8,6 @@ import { AuthenticationStrategy, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey, TokenRecord } from '@spinajs/authn/contracts';
 
 import { MAX_TOKEN_LENGTH, checkTokenSize } from '../generator.js';
-import { hasMethod } from '../service/has-method.js';
-
-/** Implemented by DbTokenService; a TokenService without it gets no last-used stamps. */
-export interface TokenUseRecorder {
-  touch(id: string, ctx: AuthnContext, intervalSeconds: number): Promise<boolean>;
-}
-
-const recordsUse = hasMethod<TokenUseRecorder>('touch');
 
 /**
  * API tokens (`spt_…`) sent as `bearer` credentials; authn-http turns the `x-api-key` header into one too.
@@ -121,7 +113,7 @@ export class TokenStrategy extends AuthenticationStrategy {
 
   /** Awaited, so tests and fake time see the write; a failure costs the stamp, never the request. */
   protected async stamp(token: TokenRecord | undefined, ctx: AuthnContext): Promise<void> {
-    if (!recordsUse(this.Tokens) || !token?.id) {
+    if (!token?.id) {
       return;
     }
 
