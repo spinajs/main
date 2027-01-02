@@ -92,6 +92,7 @@ export class CustomerForm {
 - Custom fields are answered under the property `meta`, so a marked model has no column and no relation of that name.
 - The relation is a `@HasMany` of a `MetadataModel` whose table has the columns `Key`, `Type` and `Value`, and it is the only one to that metadata model.
 - Give that table a [unique index](../orm/15-metadata-models.md#best-practices) on the foreign key and `Key`. Without it two saves at the same time can store a value twice, and a sort by the field then repeats the row.
+- When the key of the marked model has `@Uuid()`, put `@Uuid()` on the foreign key of the metadata model too. Without it the values are saved, but no filter finds them on SQLite, and PostgreSQL refuses the write.
 - The model has no member `customFields` of its own, or the mark is refused with `ExtensionMethodCollision`.
 - The line `declare customFields: CustomFieldsRow['customFields'];` in the class types the rows as well as the merged interface.
 - Two models cannot share an entity. A subclass of a marked model uses the fields of its base.
@@ -278,4 +279,5 @@ The migration creates the table `custom_field_definitions` on the default connec
 
 ## Related packages
 
+- [`@spinajs/custom-fields-http`](../custom-fields-http/README.md): filter, sort and search HTTP lists by custom fields.
 - [`@spinajs/orm`](../orm/README.md): models, and the metadata relation that holds the values.
