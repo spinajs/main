@@ -4,11 +4,11 @@ import sinon from 'sinon';
 import type { IContainer } from '@spinajs/di';
 import { MemoryTarget } from '@spinajs/log';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { ActionHook } from '@spinajs/hooks';
+import { ActionHook, ActionRefused } from '@spinajs/hooks';
 import { RecordingActionHook, refusingHook } from '@spinajs/hooks/testing';
 import { AuthnEventListener, AuthnThrottle, IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
 import type { AddressVerificationRequestResult, AuthnContext, IdentityRef, PasswordPolicyContext, PasswordViolation } from '@spinajs/authn/contracts';
-import { FakeIdentityRegistrar, FakeIdentityStore, MemoryPasswordCredentialStore, RecordingEventListener, RecordingThrottle, fakeHash } from '@spinajs/authn-testing';
+import { FakeIdentityRegistrar, FakeIdentityStore, MemoryPasswordCredentialStore, RecordingEventListener, RecordingThrottle, ScriptedActionHook, fakeHash } from '@spinajs/authn-testing';
 
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
@@ -154,6 +154,48 @@ describe('POST /auth/register', function () {
       expect(JSON.stringify(logged)).to.not.contain('mail queue down').and.not.contain(TAKEN.email);
     });
   });
+
+  describe('an application hook', () => {
+    const hook = new ScriptedActionHook();
+
+    beforeEach(async () => {
+      hook.reset();
+      await app.dispose();
+      await start((c) => bind(c, ActionHook, 'ScriptedRegistrationHook', hook));
+    });
+
+    // The route refuses an address with spaces before any hook runs, so the hook normalises the case instead.
+    it('that normalises the email makes the password policy and the registrar see the normalised value', async () => {
+      hook.mutate('authn.registration', (input) => ({ email: String(input.email).toLowerCase() }));
+      expect((await post({ ...BODY, email: 'Newcomer@Example.TEST' })).status).to.eq(202);
+      expect(s.register.args.map(([data]) => data)).to.deep.eq([BODY]);
+      expect(s.passwords.check.lastCall.args).to.deep.eq([BODY.password, { login: BODY.login, email: BODY.email }]);
+    });
+
+    it('that writes the output id in place moves neither the mail nor the audit from the account the registrar made', async () => {
+      hook.tamper('authn.registration', (output) => Object.assign(output.id as IdentityRef, { id: 'someone-else' }), 'after');
+      expect((await post(BODY)).status).to.eq(202);
+
+      const id = (await s.identities.findByLogin(BODY.login))!;
+      expect(mailed()).to.deep.eq({ verifications: [id], notices: [] });
+      expect(s.events.all().map((e) => e.identity)).to.deep.eq([id]);
+      expect(hook.calls('authn.registration').at(-1)).to.deep.include({ phase: 'after', output: { status: 'created', id } });
+      expect(hook.landed()).to.deep.eq([]);
+    });
+  });
+
+  for (const [label, refusal] of [
+    ['a refused authn.password.set inside the registrar', () => new ActionRefused('authn.password.set', 'not-today')],
+    ['the InvalidArgument users makes of a refused set', () => new InvalidArgument('Password does not meet requirements', 'password')],
+  ] as const) {
+    it(`${label} answers the accepted 202 of a taken address, mails nobody, and the audit tells`, async () => {
+      s.register.restore();
+      sinon.stub(s.registrar, 'register').rejects(refusal());
+      expect(answerOf(await post(BODY))).to.deep.eq(ACCEPTED);
+      expect(mailed()).to.deep.eq({ verifications: [], notices: [] });
+      expect(s.events.all().map((e) => [e.type, e.outcome])).to.deep.eq([['identity.register', 'failure']]);
+    });
+  }
 
   describe('the password policy', () => {
     it('is checked with the login and the email as context', async () => {
