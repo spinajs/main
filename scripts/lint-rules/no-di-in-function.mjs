@@ -1,4 +1,6 @@
-const RESOLVE = "CallExpression[callee.object.name='DI'][callee.property.name=/^(get|resolve|resolveOptional|resolveNamed)$/]";
+import { ROOT_LOOKUP } from './no-di-in-class.mjs';
+
+const BARE_IMPORT = "ImportDeclaration[source.value='@spinajs/di'] > ImportSpecifier[imported.name=/^(get|resolve)$/]";
 
 /** A loose function that asks the root container for a service hides the dependency and misses child containers. */
 export const rule = {
@@ -8,7 +10,8 @@ export const rule = {
     messages: { resolve: 'A function that needs a service is a method of a service. Inject it there instead of calling DI.' },
   },
   create: (context) => ({
-    [RESOLVE](node) {
+    [BARE_IMPORT]: (node) => context.report({ node, messageId: 'resolve' }),
+    [ROOT_LOOKUP](node) {
       // A value of the running call is looked up each time (skill using-di).
       if (node.arguments[0]?.name === 'AsyncLocalStorage') return;
       const scopes = context.sourceCode.getAncestors(node).map(({ type }) => type);
@@ -17,7 +20,7 @@ export const rule = {
   }),
 };
 
-export const ignores = ['packages/di/src/**'];
+export { ignores } from './no-di-in-class.mjs';
 
 /** How often each file broke the rule before it existed: a warning there. Lower a number or take a file out, never raise or add one. */
 export const oldBreaks = {
@@ -30,12 +33,11 @@ export const oldBreaks = {
   'packages/audit-orm/src/retention.ts': 3,
   'packages/audit-orm/src/rows.ts': 1,
   'packages/audit-orm/src/seal/seal.ts': 2,
-  'packages/audit-orm/src/ship/services.ts': 1,
+  'packages/audit-orm/src/ship/services.ts': 2,
   'packages/audit-orm/src/ship/ship.ts': 2,
   'packages/authn-http/src/rate-limits.ts': 1,
   'packages/authn-http/src/v3/register.ts': 1,
   'packages/authn/src/service/boot/env.ts': 1,
-  'packages/authz-fs/src/config/db.ts': 1,
   'packages/authz-http/src/access/domain-resolver.ts': 2,
   'packages/authz-http/src/domains.ts': 1,
   'packages/authz-orm/src/guard/confinement.ts': 1,
@@ -50,23 +52,25 @@ export const oldBreaks = {
   'packages/authz-replay/src/migrations/AuthzStateCoverage_2026_11_25_01_00_01.ts': 1,
   'packages/authz-replay/src/resources/contributor.ts': 1,
   'packages/authz-replay/src/resources/streams.ts': 2,
+  'packages/authz/src/host/authz.ts': 1,
   'packages/authz/src/host/log.ts': 1,
   'packages/cache-orm/src/decorators.ts': 2,
   'packages/cli/src/bootstrappers.ts': 1,
   'packages/cli/src/cliLog.ts': 2,
   'packages/cli/src/run-cli.ts': 3,
   'packages/compliance/src/bundle.ts': 1,
-  'packages/configuration-common/src/variables-common.ts': 1,
   'packages/configuration-db-source/src/file.ts': 1,
   'packages/configuration-http/src/scope.ts': 1,
   'packages/configuration/src/decorators.ts': 1,
+  'packages/configuration/src/helpers.ts': 1,
   'packages/custom-fields-http/src/controllers/CustomFieldsController.ts': 1,
   'packages/custom-fields/src/row.ts': 1,
   'packages/durable/src/raw-sql.ts': 1,
   'packages/electron/src/ipc.ts': 1,
+  'packages/email/src/helpers.ts': 1,
   'packages/fs/src/actions.ts': 3,
+  'packages/fs/src/helpers.ts': 2,
   'packages/http-socket/src/metrics.ts': 2,
-  'packages/http-swagger/src/config/http-swagger.ts': 2,
   'packages/http/src/contract.ts': 1,
   'packages/http/src/cookie.ts': 1,
   'packages/http/src/error.ts': 6,
@@ -74,9 +78,7 @@ export const oldBreaks = {
   'packages/http/src/responses.ts': 10,
   'packages/http/src/route-builder.ts': 1,
   'packages/idempotency-scheduler/src/sweep.ts': 1,
-  'packages/internal-logger/src/index.ts': 1,
   'packages/intl/src/index.ts': 9,
-  'packages/log-common/src/index.ts': 1,
   'packages/log/src/bootstrap.ts': 2,
   'packages/log/src/log.ts': 1,
   'packages/log/src/targets/resolveTarget.ts': 1,
@@ -103,6 +105,7 @@ export const oldBreaks = {
   'packages/privacy/src/service.ts': 1,
   'packages/queue-templates-pdf/src/render.ts': 5,
   'packages/queue/src/bootstrap.ts': 2,
+  'packages/queue/src/helpers.ts': 1,
   'packages/queue/src/hook-runner.ts': 2,
   'packages/queue/src/outbox/forget.ts': 2,
   'packages/reflection/src/index.ts': 3,
@@ -144,6 +147,7 @@ export const oldBreaks = {
   'packages/tenancy-orm/src/teams/acceptance.ts': 1,
   'packages/tenancy-orm/src/teams/purge.ts': 1,
   'packages/tenancy-orm/src/transaction.ts': 1,
+  'packages/tenancy/src/each.ts': 1,
   'packages/tenancy/src/fs.ts': 1,
   'packages/threading/src/index.ts': 1,
   'packages/threading/src/mutex.ts': 1,
@@ -152,7 +156,7 @@ export const oldBreaks = {
   'packages/users-http/src/services/credential-admin.ts': 1,
   'packages/users-http/src/services/fresh-auth.ts': 3,
   'packages/users-http/src/services/metadata-scope.ts': 1,
-  'packages/users-http/src/services/token-offer.ts': 5,
+  'packages/users-http/src/services/token-offer.ts': 6,
   'packages/users-http/src/services/user-roles.ts': 1,
   'packages/users-http/src/services/users-access.ts': 1,
   'packages/users/src/actions.ts': 7,
