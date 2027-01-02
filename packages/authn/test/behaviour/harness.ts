@@ -4,10 +4,11 @@ import type { Class, IContainer } from '@spinajs/di';
 import { CONFIGURATION_CONTAINER_KEY, Configuration, FrameworkConfiguration, InvalidConfiguration } from '@spinajs/configuration';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeImpersonationStartHook, FakeMfaStep, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryLinkStore, MemoryPasswordCredentialStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, MemorySessionOptions } from '@spinajs/authn-testing';
+import { MemoryThrottleStore, ThrottleStore } from '@spinajs/throttle';
+import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, ThrottleParams as KitThrottleParams, MemorySessionOptions } from '@spinajs/authn-testing';
 
-import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MemoryAuthnThrottle, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '../../src/index.js';
-import type { Credentials, ExternalSubject, IdentityRef } from '../../src/index.js';
+import { AUTHN_CONFIGURATION_SCHEMA, AccountLinkService, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, IdentityLinkStore, IdentityStore, ImpersonationGuard, AuthnImpersonationService, MfaStep, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '../../src/index.js';
+import type { Credentials, ExternalSubject, IdentityRef, ThrottleParams } from '../../src/index.js';
 import { AUTHN_PUBLIC_COOKIE_SECRET, checkAuthnConfig } from '../../src/service/boot/index.js';
 import { useTestLog } from '../audit/test-log.js';
 
@@ -33,8 +34,8 @@ export type Neighbour = 'IdentityStore' | 'IdentityLinkStore' | 'SessionIssuer' 
 export interface CoreOptions {
   /** Replaces the kit strategies. */
   readonly strategies?: readonly StrategySpec[];
-  /** Builds the throttle registered as `MemoryAuthnThrottle` from the child's Configuration. */
-  readonly throttle?: (configuration: Configuration, child: IContainer) => AuthnThrottle;
+  /** Registered as the `AuthnThrottle`. */
+  readonly throttle?: Class<AuthnThrottle>;
   /** Merged into the app config after the semantic overrides (keys ConfigOverrides lacks). */
   readonly raw?: Readonly<Record<string, unknown>>;
   readonly omit?: readonly Neighbour[];
@@ -155,6 +156,18 @@ export function pinConfiguration<T extends object>(instance: T, container: ICont
   return instance;
 }
 
+/** A throttle with the limits of `params` and rows of its own. */
+export async function throttleIn({ resetAfterSeconds, ...limits }: KitThrottleParams, type: Class<AuthnThrottle> = AuthnThrottle): Promise<{ throttle: AuthnThrottle; child: IContainer }> {
+  const child = await configuredChild({ authn: { throttle: limits }, throttle: { resetAfterSeconds } });
+  useCaseThrottleStore(child);
+  return { child, throttle: await child.resolve(type) };
+}
+
+/** `MemoryThrottleStore` is one per process; a case must not meet the rows of another. */
+function useCaseThrottleStore(child: IContainer): void {
+  bind(child, ThrottleStore, 'CaseThrottleStore', pinConfiguration(new MemoryThrottleStore(), child));
+}
+
 export async function invalidOf(boot: Promise<unknown>): Promise<InvalidConfiguration> {
   try {
     await boot;
@@ -204,10 +217,9 @@ function kitStrategies(identities: FakeIdentityStore, passwords: MemoryPasswordC
 
 /**
  * The real DefaultAuthnService, StrategyRegistry, AuthnAudit, DefaultMfaPolicy and
- * MemoryAuthnThrottle, resolved in a fresh child container with its own Configuration (all of them are per container,
+ * AuthnThrottle, resolved in a fresh child container with its own Configuration (all of them are per container,
  * D11), over kit fakes for the neighbours N1 does not own. The kit MFA step (`fake`) is listed in `authn.mfa.steps`.
- * The throttle is built from the child's Configuration and registered there under the name `MemoryAuthnThrottle`, so
- * each case gets its own rows and parameters.
+ * The throttle counts in a memory store of the child, so each case gets its own rows.
  */
 export async function buildCore(config: ConfigOverrides = {}, opts: CoreOptions = {}): Promise<CoreParts> {
   checkConfig(config);
@@ -238,15 +250,17 @@ async function prepareCore(config: ConfigOverrides, opts: CoreOptions): Promise<
   const strategies = opts.strategies ?? kitStrategies(identities, passwords, tokens, externalSubjects);
 
   const authn = deepMerge({ mfa: { steps: [{ name: step.name, service: KIT_MFA_STEP }] } }, { ...(config.authn ?? {}), strategies: strategies.filter((s) => s.listed).map((s) => ({ name: s.name, service: s.service })) });
-  const values = deepMerge({ authn, ...(config.http ? { http: config.http } : {}) }, opts.raw ?? {});
+  const { resetAfterSeconds, ...limits } = config.authn?.throttle ?? {};
+  const values = deepMerge({ authn: { ...authn, throttle: limits }, ...(resetAfterSeconds ? { throttle: { resetAfterSeconds } } : {}), ...(config.http ? { http: config.http } : {}) }, opts.raw ?? {});
 
   const child = DI.RootContainer.child();
   try {
     useAuthnSchema(child);
     child.register(configurationOf(values, opts.unsetEnv ? undefined : (config.env ?? 'test'), true)).as(Configuration);
     const configuration = await child.resolve(Configuration);
-    const throttle = pinConfiguration(opts.throttle ? opts.throttle(configuration, child) : new MemoryAuthnThrottle(), child);
-    bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
+    useCaseThrottleStore(child);
+    if (opts.throttle) child.register(opts.throttle).as(AuthnThrottle);
+    const throttle = await child.resolve(AuthnThrottle);
     const omit = new Set(opts.omit ?? []);
     const neighbours: [Neighbour, Class<unknown>, unknown][] = [
       ['IdentityStore', IdentityStore, identities],
@@ -340,7 +354,7 @@ export function coreHarnessOf(parts: CoreParts, hooks?: KitActionHooks): Harness
     seed: fakeSeedPort(parts.identities, parts.passwords),
     sessions: parts.sessions,
     sessionStorage: parts.sessions.storage,
-    throttle: { throttle: parts.throttle, params: (parts.throttle as MemoryAuthnThrottle).params },
+    throttle: { throttle: parts.throttle, params: { ...parts.configuration.get<ThrottleParams>('authn.throttle'), resetAfterSeconds: parts.configuration.get('throttle.resetAfterSeconds') } },
     events: parts.events,
     listeners: [parts.events, parts.second],
     spy: spyOf(parts.strategies),

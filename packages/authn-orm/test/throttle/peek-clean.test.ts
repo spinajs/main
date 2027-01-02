@@ -1,10 +1,11 @@
 import { DEFAULT_THROTTLE, pwKeys } from '@spinajs/authn-testing';
+import type { ThrottleParams } from '@spinajs/authn-testing';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
-import type { DbAuthnThrottle, ThrottleParams } from '../../src/index.js';
+import type { DbAuthnThrottle } from '../../src/index.js';
 import { TestDb, bootDb, rawQuery } from '../support/db.js';
 import { throttleOn } from '../support/throttle.js';
 

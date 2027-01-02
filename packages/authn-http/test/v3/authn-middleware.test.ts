@@ -160,7 +160,7 @@ async function buildSuite(): Promise<Suite> {
   bind(child, PrincipalFactory, 'SuitePrincipalFactory', principals);
   bind(child, ImpersonationGuard, 'SuiteImpersonationGuard', guard);
   bind(child, SessionIssuer, 'SuiteSessionIssuer', issuer);
-  bind(child, AuthnThrottle, 'MemoryAuthnThrottle', throttle);
+  bind(child, AuthnThrottle, 'KitThrottle', throttle);
   bind(child, AuthenticationStrategy, 'SuiteTokenStrategy', tokenStrategy);
   bind(child, AuthenticationStrategy, 'SuiteKeyStrategy', keyStrategy);
   await registerAuthnHttpV3(child);

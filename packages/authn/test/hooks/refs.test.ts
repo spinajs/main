@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { fakeHash } from '@spinajs/authn-testing';
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 
-import { AccountLinkService, AuthnImpersonationService, MemoryAuthnThrottle, hookCopy, hookView } from '../../src/index.js';
+import { AccountLinkService, AuthnImpersonationService, AuthnThrottle, hookCopy, hookView } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -17,7 +15,7 @@ const T0 = new Date('2026-10-03T10:00:00Z');
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
 const BOB = { login: 'bob@example.test', password: 'Bob-Pass-2345x' };
 
-class KeyThrottle extends MemoryAuthnThrottle {
+class KeyThrottle extends AuthnThrottle {
   readonly keys: string[] = [];
 
   async attempt(keys: readonly ThrottleKey[], flow: ThrottleFlow, ctx: AuthnContext) {
@@ -68,7 +66,8 @@ describe('action hooks get copies: a write in place never reaches the action', f
   });
 
   async function boot(hooks: readonly ActionHook[], opts: CoreOptions = {}): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => (throttle = pinConfiguration(new KeyThrottle(), k)), hooks, ...opts, raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
+    parts = await buildCore({}, { throttle: KeyThrottle, hooks, ...opts, raw: { authn: { freshAuth: { maxAgeSeconds: 300 } } } });
+    throttle = parts.throttle as KeyThrottle;
     return parts;
   }
 

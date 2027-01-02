@@ -137,7 +137,6 @@ async function main() {
         authn: {
           session: { service: 'MemorySessionStore', allowMemoryStore: true, expiration: { service: 'SlidingCappedExpiration', ttl: 120, maxLifetime: 1440 }, pendingTtlSeconds: 300 },
           strategies: [{ name: 'local', service: 'RouteGroupsPasswordStrategy' }],
-          throttle: { service: 'RouteGroupsThrottle' },
           freshAuth: { maxAgeSeconds: 1 },
           ...(PACKAGES.includes('totp') ? { mfa: { steps: [{ name: 'totp', service: 'TotpMfaStep' }], encryptionKey: { secret: 'ab'.repeat(32) } } } : {}),
           // Without an audience the key routes stay off (KeyRoutesOn).

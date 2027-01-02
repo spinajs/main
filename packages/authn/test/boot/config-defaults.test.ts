@@ -5,7 +5,9 @@ import { createRequire } from 'node:module';
 import { DI } from '@spinajs/di';
 import { Configuration, InvalidConfiguration } from '@spinajs/configuration';
 
-import { AUTHN_CONFIGURATION_SCHEMA, DEFAULT_THROTTLE_MAX_ROWS, DEFAULT_THROTTLE_PARAMS } from '../../src/index.js';
+import { DEFAULT_THROTTLE } from '@spinajs/authn-testing';
+
+import { AUTHN_CONFIGURATION_SCHEMA } from '../../src/index.js';
 import { configuredChild, configurationOf, violationPaths } from '../behaviour/harness.js';
 
 const expect = chai.expect;
@@ -47,9 +49,7 @@ describe('authn configuration defaults', () => {
         reset: { account: { free: 1, baseDelayMs: 60000, maxDelayMs: 3600000 }, ip: { free: 5, baseDelayMs: 10000, maxDelayMs: 900000 } },
         reauth: { account: { free: 3, baseDelayMs: 1000, maxDelayMs: 300000 } },
         register: { account: { free: 3, baseDelayMs: 60000, maxDelayMs: 3600000 }, ip: { free: 10, baseDelayMs: 30000, maxDelayMs: 3600000 } },
-        resetAfterSeconds: 86400,
         global: null,
-        maxRows: 1000000,
       },
       freshAuth: { maxAgeSeconds: 300, requireMfa: false },
       linking: { jit: false, byVerifiedEmail: false },
@@ -62,15 +62,9 @@ describe('authn configuration defaults', () => {
     });
   });
 
-  it('are the values the throttle uses without a configuration', () => {
-    const { maxRows, ...limits } = check({}).config.throttle;
-    expect(limits).to.deep.eq(clone(DEFAULT_THROTTLE_PARAMS));
-    expect(maxRows).to.eq(DEFAULT_THROTTLE_MAX_ROWS);
-  });
-
-  // Unset, the core picks the throttle besides MemoryAuthnThrottle.
-  it('name no throttle service', () => {
-    expect(check({}).config.throttle).to.not.have.any.keys('service');
+  it('are the throttle limits that @spinajs/authn-testing builds its fakes with', () => {
+    const { resetAfterSeconds: _, ...limits } = DEFAULT_THROTTLE;
+    expect(check({}).config.throttle).to.deep.eq(clone(limits));
   });
 });
 
@@ -80,10 +74,8 @@ describe('authn schema (task 8 edits)', () => {
     expect(paths).to.include('authn.mfa.encryptionKey.secret');
   });
 
-  it('takes maxRows per throttle flow, 4 to 16,000,000, 1,000,000 by default', () => {
-    expect(check({ throttle: { maxRows: 5000 } }).ok).to.eq(true);
-    expect(check({}).config.throttle.maxRows).to.eq(1_000_000);
-    for (const bad of [3, 16_000_001, 1.5]) expect(check({ throttle: { maxRows: bad } }).paths, String(bad)).to.include('/throttle/maxRows');
+  it('refuses the throttle keys that moved to the throttle section', () => {
+    for (const moved of [{ service: 'DbThrottleStore' }, { maxRows: 5000 }, { resetAfterSeconds: 60 }]) expect(check({ throttle: moved }).paths, JSON.stringify(moved)).to.include('/throttle');
   });
 
   it('documents that the global key counts per flow', () => {
@@ -131,9 +123,9 @@ describe('authn schema (task 8 edits)', () => {
 });
 
 describe('authn schema registration', () => {
-  it('registers the authn schema when @spinajs/authn is imported alone', function () {
+  for (const entry of ['@spinajs/authn', '@spinajs/authn/throttle']) it(`registers the authn schema when ${entry} is imported alone`, function () {
     this.timeout(60000);
-    const code = "await import('@spinajs/authn'); const { DI } = await import('@spinajs/di'); console.log(JSON.stringify((DI.get(Array.ofType('__configurationSchema__')) ?? []).map((s) => s.$id)));";
+    const code = `await import('${entry}'); const { DI } = await import('@spinajs/di'); console.log(JSON.stringify((DI.get(Array.ofType('__configurationSchema__')) ?? []).map((s) => s.$id)));`;
     const run = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
     expect(run.status, run.stderr).to.eq(0);
     expect(run.stdout).to.contain(AUTHN_CONFIGURATION_SCHEMA.$id);

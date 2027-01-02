@@ -15,7 +15,7 @@
 | `PasswordHasher` | `Hasher` | change, set, reset | Registered by this package |
 | `LocalPasswordPolicy` | `Policy` | change, set, reset, check, policy | Registered by this package |
 | `SessionIssuer` | `Sessions`, optional | change, set, reset, expiry | They throw `InvalidOperation` before a password is stored |
-| `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
+| `AuthnThrottle` | `Throttle` | change, reset | Never missing: a concrete class of `@spinajs/authn`, one per container |
 | `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
 | `PasswordMailer` | `Mailer`, optional | reset, invite, expiry mail | No mail, no secret, a warning; `inviteLink()` still answers its link |
 | `IdentityAddressVerifier` | `Verifier`, optional | address verification | `redeemVerification()` throws `InvalidOperation`, unless an `IdentityAddressChange` is registered |

@@ -29,7 +29,7 @@ import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
+import { FakeBackoffThrottle, FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, KitActionHooks, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort, throttleParams } from '@spinajs/authn-testing';
 import type { BootPort, BootSpec, ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
@@ -254,14 +254,13 @@ async function uncacheCaseServices(): Promise<void> {
   for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.AuthnImpersonationService, authn.AccountLinkService]) DI.uncache(type as Class<unknown>);
 }
 
-function freshFakes(): CaseFakes {
+function freshFakes(config: ConfigOverrides): CaseFakes {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   return {
     identities,
     passwords,
-    // Built from the case's config; MemoryAuthnThrottle reads authn.throttle on first use.
-    throttle: undefined as unknown as AuthnThrottle,
+    throttle: new FakeBackoffThrottle(throttleParams(config), config.http?.throttle?.ipv6Prefix),
     step: new FakeMfaStep({ name: 'totp' }),
     guard: new FakeImpersonationGuard(),
     roles: new FakeRoleSource(),
@@ -509,7 +508,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
   if (!booted) throw new Error('bootBehaviourApp() has not run');
   const leaves = checkSupported(ctx.config, lane ? [...SUPPORTED_CONFIG, ...lane.supportedConfig] : SUPPORTED_CONFIG);
   const undoConfig = applyConfig(leaves, ctx.config, lane?.strategies);
-  const fakes = freshFakes();
+  const fakes = freshFakes(ctx.config);
   let started = false;
   let opened = false;
   const release = async () => {
@@ -526,8 +525,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
   };
   try {
     kitHooks.clear();
-    const { MemoryAuthnThrottle, AuthnImpersonationService } = await import('@spinajs/authn');
-    fakes.throttle = new MemoryAuthnThrottle();
+    const { AuthnImpersonationService } = await import('@spinajs/authn');
     kit = fakes;
     useFakes(fakes);
     await uncacheCaseServices();
@@ -562,7 +560,7 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
         setStatus: (id, status) => base.setStatus(id, status),
       },
       sessions,
-      throttle: { throttle: fakes.throttle, params: (fakes.throttle as InstanceType<typeof MemoryAuthnThrottle>).params },
+      throttle: { throttle: fakes.throttle, params: throttleParams(ctx.config) },
       events: fakes.events,
       spy: { verifyCalls: () => [fakes.passwordStrategy, fakes.attributedLogin, fakes.attributedRequest].reduce((n, s) => n + s.verifyCalls.length, 0) },
       mfa: { step: fakes.step, enrol: async (id) => fakes.step.enrol(id), code: async (id) => fakes.step.nextCode(id) },

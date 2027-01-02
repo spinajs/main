@@ -282,10 +282,8 @@ describe('DefaultKeyRegistry', () => {
   });
 
   it('resolves from DI with its dependencies registered, and the key strategies resolve over it', async () => {
-    class TestThrottle extends FakeBackoffThrottle {
-      constructor() {
-        super(throttleParams());
-      }
+    function KitThrottle() {
+      return new FakeBackoffThrottle(throttleParams());
     }
     class SpySink extends RecordingEventListener {
       static last: SpySink | undefined;
@@ -298,13 +296,13 @@ describe('DefaultKeyRegistry', () => {
     class UncheckedAssertion extends JwsAssertionStrategy {
       public async resolve(): Promise<void> {}
     }
-    const types = [MemoryKeyStore, MemorySecretStore, TestThrottle, SpySink, MemoryNonceStore, UncheckedAssertion];
+    const types = [MemoryKeyStore, MemorySecretStore, KitThrottle, SpySink, MemoryNonceStore, UncheckedAssertion];
     // AuthnAudit and the registry read @Config from the root Configuration; bootSqlite registers and resolves it.
     await bootSqlite();
     DI.register(MemoryKeyStore).as(KeyStore);
     DI.register(MemoryNonceStore).as(NonceStore);
     DI.register(MemorySecretStore).as(SecretStore);
-    DI.register(TestThrottle).as(AuthnThrottle);
+    DI.register(KitThrottle).as(AuthnThrottle);
     DI.register(SpySink).as(AuthnEventListener);
     DI.uncache(AuthnAudit);
     try {

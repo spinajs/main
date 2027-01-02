@@ -6,12 +6,9 @@ import { ActionHook, DefaultHooks } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook, refusingHook } from '@spinajs/hooks/testing';
 
-import type { Configuration } from '@spinajs/configuration';
-import type { IContainer } from '@spinajs/di';
-
-import { ACTIVE_ROLE_KEY, MemoryAuthnThrottle } from '../../src/index.js';
+import { ACTIVE_ROLE_KEY } from '../../src/index.js';
 import type { AuthnContext, AuthnEvent, AuthnSessionStartInput, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
-import { buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore, useHarnessLog } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.10';
@@ -57,7 +54,7 @@ describe('authn.session.start: the active session a login or an MFA completion i
   });
 
   async function boot(hooks: readonly ActionHook[]): Promise<CoreParts> {
-    parts = await buildCore({}, { throttle: (_c: Configuration, k: IContainer) => pinConfiguration(new MemoryAuthnThrottle(), k), hooks });
+    parts = await buildCore({}, { hooks });
     return parts;
   }
 

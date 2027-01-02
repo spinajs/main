@@ -2,9 +2,8 @@ import { expect } from 'chai';
 import 'mocha';
 import type { IContainer } from '@spinajs/di';
 
-import { MemoryAuthnThrottle } from '../../src/index.js';
-import type { AuthnThrottle } from '../../src/index.js';
-import { configuredChild, pinConfiguration } from '../behaviour/harness.js';
+import { AuthnThrottle } from '../../src/index.js';
+import { configuredChild } from '../behaviour/harness.js';
 
 const ctx = (ip?: string) => ({ now: new Date(0), purpose: 'reauth' as const, ...(ip === undefined ? {} : { ip }) });
 const ALICE = { type: 'user', id: 'u1' };
@@ -16,7 +15,7 @@ describe('keys of an AuthnThrottle', () => {
   async function withPrefix(ipv6Prefix?: number): Promise<AuthnThrottle> {
     const child = await configuredChild(ipv6Prefix === undefined ? {} : { http: { throttle: { ipv6Prefix } } });
     kids.push(child);
-    return pinConfiguration(new MemoryAuthnThrottle(), child);
+    return child.resolve(AuthnThrottle);
   }
 
   before(async () => {

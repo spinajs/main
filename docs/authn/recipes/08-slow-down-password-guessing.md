@@ -1,6 +1,6 @@
 # Slow down password guessing on several instances
 
-`AuthnThrottle` delays guessing per account, per client address and per account from one address. It never locks an account. The default `MemoryAuthnThrottle` counts in one process; behind a load balancer, switch to `DbAuthnThrottle` so every instance shares one count, then tune the backoff.
+`AuthnThrottle` delays guessing per account, per client address and per account from one address. It never locks an account. By default it counts in the memory of one process; behind a load balancer, switch to `DbThrottleStore` so every instance shares one count, then tune the backoff.
 
 ## When to use
 
@@ -10,20 +10,19 @@
 
 ## What you need
 
-- Packages: `@spinajs/authn`, and [`@spinajs/authn-orm`](../../authn-orm/01-throttle.md) for `DbAuthnThrottle` and its table.
-- `throttle.secret`: at least 32 characters, from a secret reference. `DbAuthnThrottle` keys its rows with it and refuses a random key outside development and test.
+- Packages: `@spinajs/authn`, and [`@spinajs/authn-orm`](../../authn-orm/01-throttle.md) for `DbThrottleStore` and its table.
+- `throttle.secret`: at least 32 characters, from a secret reference. `DbThrottleStore` keys its rows with it and refuses a random key outside development and test.
 - The client address from a trusted proxy: `http.trustProxy` or `authn.http.trustProxy`, not both. See [Client IP and trust proxy](../../http/17-client-ip-and-trust-proxy.md).
 
 ## Steps
 
-1. Import `@spinajs/authn-orm`. With `authn.throttle.service` unset, the core takes the only throttle registered besides `MemoryAuthnThrottle`, so the import alone selects `DbAuthnThrottle`. Name it anyway, so a second throttle package cannot make the choice ambiguous.
+1. Import `@spinajs/authn-orm`. With `throttle.service` unset, the throttle takes the only store registered besides `MemoryThrottleStore`, so the import alone selects `DbThrottleStore`. Name it anyway, so a second shared store cannot make the choice ambiguous. `@RateLimit` and `http.throttle` count in the same store.
 2. Set the secret and, when needed, the backoff of each flow.
 
 ```ts
 export default {
   authn: {
     throttle: {
-      service: 'DbAuthnThrottle',
       login: {
         account: { free: 5, baseDelayMs: 1000, maxDelayMs: 60000 },
         // An office NAT puts many users on one address: more free attempts per IP.
@@ -31,7 +30,7 @@ export default {
       },
     },
   },
-  throttle: { secret: '<32+ characters, from a secret reference>' },
+  throttle: { service: 'DbThrottleStore', secret: '<32+ characters, from a secret reference>' },
 };
 ```
 
@@ -65,16 +64,16 @@ See [Throttling](../05-throttling.md) for every key, flow and default.
 ## Variations
 
 - **Group IPv6 clients.** `http.throttle.ipv6Prefix` (default 64) sets the network that counts as one client, for `@RateLimit` and the login throttle alike.
-- **A throttle over another store,** such as Redis: extend `StoreAuthnThrottle`, supply `params`, `store()` and `keyId()`, register it with `@Injectable(AuthnThrottle)` and name it in `authn.throttle.service`. See [StoreAuthnThrottle: custom implementation](../05-throttling.md#storeauthnthrottle-custom-implementation).
+- **A throttle over another store,** such as Redis: extend `ThrottleStore`, register it with `@Injectable(ThrottleStore)` and name it in `throttle.service`. See [Write a shared store](../../throttle/03-throttle-stores.md#write-a-shared-store).
 - **One key for all logins.** `authn.throttle.global` caps the total login rate. It is off by default: one attacker could then slow every login.
-- **Check the setup.** `authn:check-config` of `@spinajs/authn-http` reports a throttle that cannot be selected or refuses its configuration, and a missing trusted-proxy setting. See [Configuration and boot checks](../13-configuration-and-boot-checks.md#checkauthnconfig-findings).
+- **Check the setup.** `authn:check-config` of `@spinajs/authn-http` reports a throttle whose store cannot be selected or refuses its configuration, and a missing trusted-proxy setting. See [Configuration and boot checks](../13-configuration-and-boot-checks.md#checkauthnconfig-findings).
 
 ## Pitfalls
 
-- **`MemoryAuthnThrottle` behind a load balancer.** Each instance counts apart, so an attacker gets `free` attempts per instance, and a restart forgets every row. The boot never falls back to memory when a named throttle is missing; it fails.
+- **`MemoryThrottleStore` behind a load balancer.** Each instance counts apart, so an attacker gets `free` attempts per instance, and a restart forgets every row. The boot never falls back to memory when a named store is missing; it fails.
 - **No trusted proxy.** Every client then has the proxy's address and shares one `ip` key: one attacker slows everyone behind it.
 - **A typo under `authn.throttle`.** Unknown keys fail the boot instead of being dropped.
-- **Registering a throttle as a factory.** A factory is called once per container and each container would count apart. Register a class.
+- **Registering a store as a factory.** A factory without a name cannot be chosen, and the start stops. Register a class.
 
 ## See also
 

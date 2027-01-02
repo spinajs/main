@@ -1,3 +1,5 @@
+// Before @spinajs/authn-testing, which registers the same schema from lib/: the first one is used.
+import '../../src/register-schema.js';
 import * as chai from 'chai';
 import 'mocha';
 import { DI } from '@spinajs/di';
@@ -290,10 +292,10 @@ describe('authn:check-config', () => {
       expect(f[0].message).to.contain('throttle.secret');
     });
 
-    it('reports a throttle that cannot be selected as an error, as boot fails on it', async () => {
-      const f = await check(merge(sound(), { authn: { throttle: { service: 'MissingThrottle' } } }));
+    it('reports a throttle whose store cannot be selected as an error, as boot fails on it', async () => {
+      const f = await check(merge(sound(), { throttle: { service: 'MissingStore' } }));
       expect(topics(f)).to.deep.eq(['throttle:error']);
-      expect(f[0].message).to.contain('"MissingThrottle"');
+      expect(f[0].message).to.contain('"MissingStore"');
     });
   });
 

@@ -152,7 +152,7 @@ An unexpected kind answers `unsupported_credentials`; a wrong secret answers `in
 
 ### Use the fakes inside a booted app
 
-`@spinajs/authn` looks strategies, the throttle and MFA steps up by the `service` name in `authn.*` config (`authn.strategies[].service`, `authn.throttle.service`, `authn.mfa.steps[].service`). The `@spinajs/authn-http` tests register a named factory that answers with a fake, then name it in config.
+`@spinajs/authn` looks strategies and MFA steps up by the `service` name in `authn.*` config (`authn.strategies[].service`, `authn.mfa.steps[].service`). The `@spinajs/authn-http` tests register a named factory that answers with a fake, then name it in config.
 
 ```ts
 import { DI } from '@spinajs/di';

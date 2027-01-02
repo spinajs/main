@@ -30,9 +30,9 @@ PGlite):
 
 ## Where a change reaches further
 
-- **`ThrottleStore`** has subclasses in applications, which follow `docs/throttle/03-throttle-stores.md`. `DbThrottleStore`
-  has the subclass `AuthnThrottleRows` in `authn-orm`, which also imports `/db`: with it loaded, `@RateLimit` counts there.
-- **`Throttle` and `KeyedBackoff`**: `authn` (`MemoryAuthnThrottle`, `StoreAuthnThrottle`) and its conformance kit in
+- **`ThrottleStore`** has subclasses in applications, which follow `docs/throttle/03-throttle-stores.md`. `authn-orm`
+  imports `/db`: with it loaded, logins and `@RateLimit` count there.
+- **`Throttle` and `KeyedBackoff`**: `authn` (`AuthnThrottle`) and its conformance kit in
   `authn-testing`. Run `test/throttle/*.test.ts` of `authn` and `throttle-conformance.test.ts` of `authn-orm`.
 - **`increment` and `THROTTLE_STORE`**: `ThrottleMiddleware` and `RateLimitMiddleware` of `http`.
 - **`backoffDelayMs` stays in `@spinajs/util`**: `queue-amqp-transport` uses it too, and `authn/contracts` may not import

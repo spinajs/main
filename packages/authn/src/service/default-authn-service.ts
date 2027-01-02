@@ -32,7 +32,6 @@ import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 import { linkingSwitchesOf } from '../link/switches.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
 import { AuthnThrottle } from '../throttle/authn-throttle.js';
-import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
 import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
 import { AUTHN_ENV_FALLBACK_WARNING, authnEnvFellBack } from './boot/env.js';
 import { checkAuthnSecrets } from './boot/secrets.js';
@@ -137,12 +136,7 @@ const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) 
  *
  * One per container (D11): its dependencies are property decorators resolved in the resolving container, which also
  * gives the configuration. A `SessionIssuer` and the MFA policy (`authn.mfa.policy.service`) are resolved at every boot,
- * also when only per-request strategies are listed. The throttle is `authn.throttle.service`; when that is unset, the
- * only registered throttle, or the only one besides `MemoryAuthnThrottle` (so an app that imports authn-orm gets
- * `DbAuthnThrottle`). Boot fails when the named throttle is not registered rather than falling back to memory, which
- * would throttle each instance of a multi-instance app apart.
- * A throttle class resolves through DI (`MemoryAuthnThrottle` is one root singleton); a throttle registered as a factory
- * is called once per container, so the factory must return a shared instance or the counts split per container.
+ * also when only per-request strategies are listed.
  *
  * Boot also fails on the secret checks (A24, `checkAuthnSecrets`) and on the `checkConfiguration` of the session issuer.
  */
@@ -176,7 +170,7 @@ export class DefaultAuthnService extends AuthnService {
   @AutoinjectNamedService('authn.mfa.policy.service', MfaPolicy, MFA_POLICY_SERVICE)
   protected Policy: MfaPolicy;
 
-  @AutoinjectNamedService('authn.throttle.service', AuthnThrottle, AUTHN_THROTTLE_SERVICE)
+  @Autoinject(AuthnThrottle)
   protected Throttle: AuthnThrottle;
 
   @Autoinject(Hooks)

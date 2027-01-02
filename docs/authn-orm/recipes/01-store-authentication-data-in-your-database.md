@@ -23,7 +23,7 @@ npm install @spinajs/authn-orm @spinajs/authn @spinajs/orm @spinajs/orm-postgres
 npm install -D @spinajs/orm-cli
 ```
 
-2. Point the `default` connection at your database and set the secret of the throttle. Naming `DbAuthnThrottle` is optional: with `authn.throttle.service` unset the core already picks it, because it is the only throttle registered besides `MemoryAuthnThrottle`.
+2. Point the `default` connection at your database and set the secret of the throttle. Naming `DbThrottleStore` is optional: with `throttle.service` unset the throttle already picks it, because it is the only store registered besides `MemoryThrottleStore`.
 
 ```ts
 export default {
@@ -31,10 +31,7 @@ export default {
     DefaultConnection: 'main',
     Connections: [{ Name: 'main', Driver: 'orm-driver-postgres', Host: 'db', Database: 'app', User: 'app', Password: '<from a secret reference>' }],
   },
-  authn: {
-    throttle: { service: 'DbAuthnThrottle' },
-  },
-  throttle: { secret: '<32+ characters, from a secret reference>' },
+  throttle: { service: 'DbThrottleStore', secret: '<32+ characters, from a secret reference>' },
 };
 ```
 
@@ -105,7 +102,7 @@ Each store fills a port of `@spinajs/authn` or a strategy package, so the authn 
 
 | Port | Store | Table |
 | --- | --- | --- |
-| `AuthnThrottle` | `DbAuthnThrottle` over `DbThrottleStore` | `throttle` |
+| `AuthnThrottle` | `DbThrottleStore` of `@spinajs/throttle/db` | `throttle` |
 | `SecretStore` | `DbSecretStore` | `authn_secret` |
 | `IdentityLinkStore` | `DbIdentityLinkStore` | `authn_identity` |
 | `NonceStore` | `DbNonceStore` | `authn_nonce` |

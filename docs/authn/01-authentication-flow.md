@@ -185,7 +185,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 | `IdentityStore`, `PrincipalFactory` | Required registration | [`@spinajs/users`](../users/README.md), or your own |
 | `SessionIssuer` | Required registration | [`@spinajs/authn-session`](../authn-session/README.md) |
 | `MfaPolicy` | Named by `authn.mfa.policy.service` | `DefaultMfaPolicy` |
-| `AuthnThrottle` | Named by `authn.throttle.service`, or picked | `MemoryAuthnThrottle`, `DbAuthnThrottle` |
+| `AuthnThrottle` | Built in; its store is picked by `throttle.service` | `@spinajs/authn` |
 | `IdentityLinkStore` | Optional | [`@spinajs/authn-orm`](../authn-orm/README.md) |
 | `StrategyRegistry`, `AuthnAudit` | Built in | `@spinajs/authn` |
 

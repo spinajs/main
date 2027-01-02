@@ -23,8 +23,8 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **One conditional statement decides.** Single use, expiry and backoff are won by an insert that hits `UniqueViolation`
   or an `UPDATE … WHERE <old state>` and the affected row count. A read before it may only refuse early. Pinned by the
   "exactly one of 20 parallel" tests.
-- **The throttle's rows are those of `DbThrottleStore`** (`packages/throttle/CLAUDE.md`). Here are only the flow rules, the
-  ids `authn.<flow>|kind|value` and the idle time of `authn.throttle`.
+- **The throttle's rows are those of `DbThrottleStore`** (`packages/throttle/CLAUDE.md`). The flow rules and the
+  ids `authn.<flow>|kind|value` are those of `AuthnThrottle` in `packages/authn`; this package only imports the store.
 - **Time comes from Node** (`ctx.now`, or `Date` at call time) through `checkedMs` and `instant`, never SQL `now()`.
   SQLite compares datetimes as text, which is why years outside 1000-9999 are refused.
 - **A read that decides who somebody is compares the found row again in Node** (`find`, `get`, `redeem`). MySQL and SQL
@@ -39,7 +39,7 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **`/identity` and `/recovery-codes` import no store, model or migration.** Packages with memory stores load
   them, and importing the root registers a migration, tables and default services.
 - **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
-  imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
+  imports it. `THROTTLE_STORE` finds `DbThrottleStore` by itself (`boot-defaults.test.ts`).
 
 ## Where a change reaches further
 

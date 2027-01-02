@@ -54,7 +54,7 @@ export interface LanePart {
   close?(c: PartCase): Promise<void>;
 }
 
-// authn-orm's root registers DbAuthnThrottle over N8a's throttle: files are loaded one by one.
+// authn-orm's root registers the SQL throttle store, which every throttle of the process would use: files are loaded one by one.
 const ORM_LIB = new URL('../../../../authn-orm/lib/', import.meta.url);
 const ormModule = async <T>(file: string): Promise<T> => (await import(new URL(file, ORM_LIB).href)) as T;
 
@@ -212,7 +212,7 @@ class N8bEventRecorder extends AuthnEventListener {
 let recorderBound = false;
 
 // TotpService comes through the subpath export; the step, the store base and authn-orm's DbMfaStore by file,
-// since authn-orm's root registers its throttle.
+// since authn-orm's root registers the SQL throttle store.
 const TOTP_LIB = new URL('../../../../authn-totp/lib/', import.meta.url);
 const totpModule = async <T>(file: string): Promise<T> => (await import(new URL(file, TOTP_LIB).href)) as T;
 

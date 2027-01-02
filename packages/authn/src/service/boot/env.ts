@@ -62,7 +62,7 @@ function checkBackoff(p: unknown, at: string): void {
 
 /**
  * The schema's throttle ranges, for limits that never go through it (constructor params): a zero or NaN delay, a zero
- * maxDelayMs or a zero resetAfterSeconds switches the backoff off. Throws InvalidOption naming the key.
+ * maxDelayMs switches the backoff off. Throws InvalidOption naming the key.
  */
 export function checkThrottleParams(params: ThrottleParams): void {
   const flows = params as unknown as Record<string, unknown> | null | undefined;
@@ -74,10 +74,4 @@ export function checkThrottleParams(params: ThrottleParams): void {
     if (ip !== undefined) checkBackoff(ip, `${flow}.ip`);
   }
   if (params.global !== undefined && params.global !== null) checkBackoff(params.global, 'global');
-  if (!atLeast(params.resetAfterSeconds, 1)) refuse('resetAfterSeconds', 'must be an integer of at least 1');
-}
-
-/** A NaN or infinite row cap of a constructor option never fills, so the memory throttle would grow without bound. */
-export function checkThrottleMaxRows(maxRows: unknown): void {
-  if (!atLeast(maxRows, 1)) refuse('maxRows', 'must be a positive integer');
 }

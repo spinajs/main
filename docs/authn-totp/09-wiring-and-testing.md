@@ -20,7 +20,7 @@
 
 ### `TotpService(deps?: TotpServiceDeps)`
 
-1. DI builds the service with no arguments (`@Injectable(MfaEnrolmentService)`). The container that builds it injects `AuthnAudit`, every registered `MfaStep`, `Hooks`, and, as optional injections, `SessionIssuer`, `AuthnService` and `AuthnThrottle`.
+1. DI builds the service with no arguments (`@Injectable(MfaEnrolmentService)`). The container that builds it injects `AuthnAudit`, `AuthnThrottle`, every registered `MfaStep`, `Hooks`, and, as optional injections, `SessionIssuer` and `AuthnService`.
 2. A dependency given in `deps` wins over the injected one. Each method uses only what it needs, so `adminReset` runs with the step and `AuthnAudit` alone; a call that needs a missing dependency throws.
 
 | Dependency | From `deps` | Injected when left out | When missing |
@@ -29,7 +29,7 @@
 | `steps` | `MfaStep[]` | every registered `MfaStep` | `[]` |
 | `sessions` | `SessionIssuer` | the registered `SessionIssuer` (optional) | `InvalidOperation` |
 | `authn` | `AuthnService` | the registered `AuthnService` (optional) | `InvalidOperation` |
-| `throttle` | `AuthnThrottle` | the registered `AuthnThrottle` (optional) | `InvalidOperation` |
+| `throttle` | `AuthnThrottle` | the `AuthnThrottle` of the container | `InvalidOperation` |
 | `listeners` | `AuthnEventListener[]`, delivered through `AuthnAudit.over(listeners)` | `AuthnAudit`, over every registered `AuthnEventListener` | |
 | `maxAgeSeconds` | `number` | `authn.freshAuth.maxAgeSeconds` | |
 | `hooks` | `Hooks` | the registered `Hooks` | no [action hook](10-action-hooks.md) runs |
