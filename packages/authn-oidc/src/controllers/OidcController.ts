@@ -1,20 +1,16 @@
 import { Autoinject } from '@spinajs/di';
 import '@spinajs/authn-http/register-schema';
-import { IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { ClientContext } from '@spinajs/authn-http';
 import type { AuthnClientContext } from '@spinajs/authn-http';
 import { BaseController, BasePath, Body, Consumes, CsrfExempt, Del, Get, OnError, Param, Post, RateLimit, UnsupportedMediaTypeException } from '@spinajs/http';
 import type { ErrorContext, Request, Response } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
-import { Hooks } from '@spinajs/hooks';
 import { ValidationFailed } from '@spinajs/validation';
 
 import { OidcLogin, isNavigation } from '../login.js';
 import { OidcRateLimit, OidcSessionRateLimit } from '../rate-limits.js';
-import { OidcBackchannelLogout, logoutInvalid } from '../token/logout-token.js';
+import { OidcBackchannelLogout, logoutInvalid } from '../backchannel-logout.js';
 import type { OidcRequest } from '../login.js';
-import { OidcProviders } from '../providers.js';
 import { BackchannelForm, OIDC_ROUTE_PREFIX, OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery, oidcProviderParam } from '../dto.js';
 import { FlowRequest, QueryObject } from '../args.js';
 // Registers the RP-initiated logout extension and the oidc:<name> strategies: the controller scan imports this file, and an app may never import the package entry.
@@ -37,28 +33,11 @@ const refuseInput = (_err: Error, ctx: ErrorContext) => (ctx.controller as OidcC
 @BasePath(OIDC_ROUTE_PREFIX)
 @OnError([ValidationFailed, InvalidArgument], refuseInput, { stages: ['arguments'] })
 export class OidcController extends BaseController {
-  @Logger('authn-oidc')
-  protected Log: Log;
-
-  protected logout: OidcBackchannelLogout | undefined;
-
   @Autoinject(OidcLogin)
   protected Login: OidcLogin;
 
-  @Autoinject(OidcProviders)
-  protected Providers: OidcProviders;
-
-  @Autoinject(SessionIssuer)
-  protected Sessions: SessionIssuer;
-
-  @Autoinject(IdentityLinkStore, { optional: true })
-  protected Links: IdentityLinkStore | undefined;
-
-  @Autoinject(NonceStore)
-  protected Nonces: NonceStore;
-
-  @Autoinject(Hooks)
-  protected Hooks: Hooks;
+  @Autoinject(OidcBackchannelLogout)
+  protected BackchannelLogout: OidcBackchannelLogout;
 
   @Get(':provider')
   @OidcRateLimit('begin')
@@ -92,16 +71,8 @@ export class OidcController extends BaseController {
   @OnError(UnsupportedMediaTypeException, logoutInvalid, { stages: ['middleware'] })
   @Post(':provider/backchannel-logout')
   public async backchannelLogout(@Param(PROVIDER) provider: string, @Body() form: BackchannelForm, @ClientContext() client: AuthnClientContext): Promise<Response> {
-    this.logout ??= new OidcBackchannelLogout({
-      strategies: this.Providers.strategies(),
-      sessions: this.Sessions,
-      links: this.Links ?? null,
-      nonces: this.Nonces,
-      log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)) },
-      hooks: this.Hooks,
-    });
     const now = new Date();
-    return this.logout.receive(provider, form, now, { now, purpose: 'request', ip: client.ip, userAgent: client.userAgent });
+    return this.BackchannelLogout.receive(provider, form, now, { now, purpose: 'request', ip: client.ip, userAgent: client.userAgent });
   }
 
   /** Re-authenticates the current session at the provider; the callback refreshes its authenticatedAt (FreshAuth). */

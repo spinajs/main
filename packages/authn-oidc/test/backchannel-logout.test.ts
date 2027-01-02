@@ -16,9 +16,11 @@ import { AUTHN_OIDC_CONFIGURATION_SCHEMA } from '../src/options/schema.js';
 import { OidcHttpClient } from '../src/http/client.js';
 import { OidcProviders, registerOidcStrategies } from '../src/providers.js';
 import { OidcController } from '../src/controllers/OidcController.js';
-import { BACKCHANNEL_LOGOUT_EVENT, OidcBackchannelLogout } from '../src/token/logout-token.js';
+import { OidcBackchannelLogout } from '../src/backchannel-logout.js';
+import { BACKCHANNEL_LOGOUT_EVENT } from '../src/token/logout-token.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
+import { recordingLog } from './support/recording-log.js';
 import { headerOf } from './support/responses.js';
 import type { Response } from '@spinajs/http';
 import { createTestApp } from '@spinajs/testing';
@@ -100,7 +102,7 @@ async function world(): Promise<World> {
   child.register(DefaultAuthnService).as(AuthnService);
   const service = await child.resolve(AuthnService);
   const providers = await child.resolve(OidcProviders);
-  const receiver = new OidcBackchannelLogout({ strategies: providers.strategies(), sessions, links, nonces });
+  const receiver = await child.resolve(OidcBackchannelLogout);
   const controller = await child.resolve(Probe);
 
   const login = async (sub: string, sid?: string): Promise<SessionHandle> => {
@@ -152,7 +154,11 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     for (const c of opened) await c.dispose();
   });
 
-  const receive = async (token: unknown, provider = 'corp'): Promise<Response> => w.receiver.receive(provider, { logout_token: token }, new Date());
+  const receiveForm = (form: unknown, provider = 'corp'): Promise<Response> => {
+    const now = new Date();
+    return w.receiver.receive(provider, form, now, { now, purpose: 'request' });
+  };
+  const receive = (token: unknown, provider?: string): Promise<Response> => receiveForm({ logout_token: token }, provider);
 
   it('maps the ID token sid onto the external subject', () => {
     const mapping = { subject: 'sub', email: null, emailVerified: null, name: null, groups: null } as const;
@@ -248,9 +254,22 @@ describe('authn-oidc back-channel logout (FLOW-2)', function () {
     expect(await alive(w, a1), 'the replay revokes nothing').to.eq(true);
   });
 
+  it('logs the check that refused a token, and of a failing store only the class of its error', async () => {
+    const lines: string[] = [];
+    Object.defineProperty(w.receiver, 'Log', { value: recordingLog(lines) });
+    expect((await receive(await logoutToken(w.idp, { sid: 'idp-1', aud: 'another-client' }))).statusCode).to.eq(400);
+    expect(lines).to.have.length(1);
+    expect(lines[0]).to.contain('back-channel logout for corp: refused').and.contain('aud');
+
+    w.sessions.revokeByExternal = () => Promise.reject(new TypeError('redis://user:pw@cache', { cause: new Error('the cause') }));
+    expect((await receive(await logoutToken(w.idp, { sid: 'idp-1' }))).statusCode).to.eq(400);
+    expect(lines).to.have.length(2);
+    expect(lines[1]).to.contain('back-channel logout for corp: failed: TypeError').and.not.contain('redis').and.not.contain('cause');
+  });
+
   it('refuses a missing or non-string logout_token, an unknown provider and a body that is no form', async () => {
-    expect((await w.receiver.receive('corp', {}, new Date())).statusCode).to.eq(400);
-    expect((await w.receiver.receive('corp', undefined, new Date())).statusCode).to.eq(400);
+    expect((await receiveForm({})).statusCode).to.eq(400);
+    expect((await receiveForm(undefined)).statusCode).to.eq(400);
     expect((await receive(['a', 'b'])).statusCode).to.eq(400);
     expect((await receive(await logoutToken(w.idp, { sid: 'idp-1' }), 'nope')).data).to.deep.eq(INVALID);
   });
