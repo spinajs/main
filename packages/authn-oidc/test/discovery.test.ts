@@ -10,7 +10,6 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-
 describe('authn-oidc discovery', () => {
   let idp: FakeIdp;
   let discovery: OidcDiscovery;
