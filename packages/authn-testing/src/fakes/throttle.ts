@@ -17,7 +17,7 @@ export abstract class FakeThrottle extends AuthnThrottle {
   }
 }
 
-/** Scripted refusals only; the backoff reference lives in the kit's tests. */
+/** Scripted refusals only. */
 export class RecordingThrottle extends FakeThrottle {
   readonly attempts: { keys: readonly ThrottleKey[]; flow: ThrottleFlow; ctx: AuthnContext }[] = [];
   readonly peeks: { keys: readonly ThrottleKey[]; flow: ThrottleFlow; ctx: AuthnContext }[] = [];

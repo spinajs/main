@@ -119,7 +119,7 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
     const p = await boot(true);
     await p.service.authenticate(bearer('x'), ctxAt(IP6_A));
     await p.service.authenticate(bearer('x'), ctxAt(IP6_B));
-    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|2001:db8::/64', 'ip=2001:db8::/64']);
+    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|2001:db8::/64', 'ip=2001:db8::/64', 'global=login']);
     assert.deepStrictEqual(sent(1), sent(0));
   });
 
@@ -127,7 +127,7 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
     const p = await boot(false);
     await p.service.authenticate(bearer('x'), ctxAt(IP6_A, 'request'));
     await p.service.authenticate(bearer('x'), ctxAt(IP6_B, 'request'));
-    assert.deepStrictEqual(sent(0), ['account=request:acct-1|2001:db8::/64', 'account-ip=request:acct-1|2001:db8::/64', 'ip=2001:db8::/64']);
+    assert.deepStrictEqual(sent(0), ['account=request:acct-1|2001:db8::/64', 'account-ip=request:acct-1|2001:db8::/64', 'ip=2001:db8::/64', 'global=login']);
     assert.deepStrictEqual(sent(1), sent(0));
   });
 
@@ -143,7 +143,7 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
     const p = await boot(true, {}, 'acct-1', { http: { throttle: { ipv6Prefix: 56 } } });
     await p.service.authenticate(bearer('x'), ctxAt(IP6_A));
     await p.service.authenticate(bearer('x'), ctxAt(IP6_OTHER_56));
-    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|2001:db8::/56', 'ip=2001:db8::/56']);
+    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|2001:db8::/56', 'ip=2001:db8::/56', 'global=login']);
     assert.deepStrictEqual(sent(1), sent(0));
   });
 
@@ -151,14 +151,14 @@ describe('DefaultAuthnService throttle keys on IPv6', function () {
     const p = await boot(true);
     await p.service.authenticate(bearer('x'), ctxAt('192.0.2.10'));
     await p.service.authenticate(bearer('x'), ctxAt('::ffff:192.0.2.10'));
-    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|192.0.2.10', 'ip=192.0.2.10']);
-    assert.deepStrictEqual(sent(1), ['account=login:acct-1', 'account-ip=login:acct-1|::ffff:192.0.2.10', 'ip=::ffff:192.0.2.10']);
+    assert.deepStrictEqual(sent(0), ['account=login:acct-1', 'account-ip=login:acct-1|192.0.2.10', 'ip=192.0.2.10', 'global=login']);
+    assert.deepStrictEqual(sent(1), ['account=login:acct-1', 'account-ip=login:acct-1|::ffff:192.0.2.10', 'ip=::ffff:192.0.2.10', 'global=login']);
   });
 
   it('keeps the request without an address as before', async () => {
     const p = await boot(false);
     await p.service.authenticate(bearer('x'), ctxAt(undefined, 'request'));
-    assert.deepStrictEqual(sent(0), ['account=request:acct-1|']);
+    assert.deepStrictEqual(sent(0), ['account=request:acct-1|', 'global=login']);
   });
 
   it('backs off a /64 as one client on the ip key', async () => {

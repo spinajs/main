@@ -23,7 +23,7 @@ import { SessionIssuer } from '../contracts/session.js';
 import type { SessionHandle } from '../contracts/session.js';
 import type { Session } from '../contracts/session-state.js';
 import type { AuthenticationStrategy } from '../contracts/strategy.js';
-import type { BackoffParams, ThrottleKey } from '../contracts/throttle.js';
+import type { ThrottleKey } from '../contracts/throttle.js';
 import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthnEventBody } from '../audit/authn-audit.js';
 import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
@@ -187,13 +187,6 @@ export class DefaultAuthnService extends AuthnService {
 
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
-
-  @Config('authn.throttle.global')
-  protected ThrottleGlobal: BackoffParams | null;
-
-  private get globalGate(): boolean {
-    return this.ThrottleGlobal !== null;
-  }
 
   public async resolve(): Promise<void> {
     if (authnEnvFellBack(this.Configuration)) this.warnOnce(AUTHN_ENV_FALLBACK_WARNING);
@@ -746,7 +739,7 @@ export class DefaultAuthnService extends AuthnService {
       }
       own.set(s, keys);
     }
-    const shared: ThrottleKey[] = [...(ip ? [ip] : []), ...(this.globalGate ? [{ kind: 'global', value: 'login' }] : [])];
+    const shared: ThrottleKey[] = [...(ip ? [ip] : []), { kind: 'global', value: 'login' }];
     return { all: dedupe([...[...own.values()].flat(), ...shared]), of: (s) => dedupe([...(own.get(s) ?? []), ...shared]) };
   }
 

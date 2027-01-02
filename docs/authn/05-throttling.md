@@ -33,7 +33,7 @@ For `login`, from each candidate strategy's `throttleKeys`:
 
 - An `account` key of an interactive strategy becomes `login:<value>`. A per-request strategy's becomes `request:<value>|<ip>`, so failures sent from another address never delay the credential's owner.
 - For each account key, when `ctx.ip` is set, the service adds `account-ip` = `<account key>|<ip>`. A strategy's own `account-ip` keys are dropped.
-- The shared keys: `ip` (when `ctx.ip` is set) and `global` with value `login` (when `authn.throttle.global` is set).
+- The shared keys: `ip` (when `ctx.ip` is set) and `global` with value `login`, which counts only when `authn.throttle.global` is set.
 - In all three keys that carry the address (`ip`, `account-ip` and a per-request `account`), an IPv6 address is replaced by its network, `<network>/<prefix>`, with the prefix from `http.throttle.ipv6Prefix` (the prefix `@RateLimit` and `http.throttle` count), 64 when it is unset: a client that owns a whole /64 cannot get a fresh row for each address. IPv4 and IPv4-mapped addresses are keyed whole. Audit events and `ClientIp` keep the full address. The `ip` key of every other call site is built the same way, through `AuthnThrottle.ipKey(ctx)` (null without an address): the `mfa` and `reauth` identity keys (`AuthnThrottle.identityKeys(id, ctx)`), the `reset` and `register` flows, token revocation, key login challenges, `POST /auth/verify` and `POST /auth/passkeys/challenge`.
 - The attempt counts the union of every candidate's keys, once. `succeed` gets only the answering strategy's keys and the shared ones.
 

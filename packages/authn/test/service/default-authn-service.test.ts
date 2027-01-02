@@ -200,7 +200,7 @@ describe('DefaultAuthnService', function () {
       failure(await p.service.authenticate(bearer('h.bad.s'), ctx({ purpose: 'request' })), 'invalid_credentials');
       assert.deepStrictEqual(throttle!.peeks.map((x) => x.keys), throttle!.attempts.map((x) => x.keys));
       assert.strictEqual(throttle!.attempts.length, 1);
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId).sort(), ['account-ip=request:jwt:1|' + IP, 'account=request:jwt:1|' + IP, 'ip=' + IP].sort());
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId).sort(), ['account-ip=request:jwt:1|' + IP, 'account=request:jwt:1|' + IP, 'ip=' + IP, 'global=login'].sort());
       assert.strictEqual(throttle!.attempts[0].flow, 'login');
     });
 
@@ -210,7 +210,7 @@ describe('DefaultAuthnService', function () {
       const b = strategy('b', { keys: () => [...shared(), { kind: 'account', value: 'other' }], verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
       const p = await boot([a, b]);
       await p.service.authenticate(bearer('x'), ctx({ ip: undefined }));
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=request:same|', 'account=request:other|']);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=request:same|', 'account=request:other|', 'global=login']);
     });
 
     it('does not pass an invalid_credentials answer on to the next candidate', async () => {
@@ -224,7 +224,7 @@ describe('DefaultAuthnService', function () {
       failure(await p.service.authenticate(bearer('opaque'), ctx()), 'unsupported_credentials');
       assert.strictEqual(token.verifyCalls.length + jwt.verifyCalls.length, 2);
       assert.strictEqual(throttle!.attempts.length, 1);
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['ip=' + IP]);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['ip=' + IP, 'global=login']);
       assert.strictEqual(throttle!.succeeds.length, 0);
       assert.ok(loginFailures(p).some((e) => e.reason === 'unsupported_credentials'));
     });
@@ -275,20 +275,9 @@ describe('DefaultAuthnService', function () {
       const s = strategy('acct', { interactive: true, keys: () => [{ kind: 'account', value: 'acct-1' }], verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
       const p = await boot([s]);
       await p.service.authenticate(bearer('x'), ctx());
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:acct-1', `account-ip=login:acct-1|${IP}`, `ip=${IP}`]);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:acct-1', `account-ip=login:acct-1|${IP}`, `ip=${IP}`, 'global=login']);
       await p.service.authenticate(bearer('x'), ctx({ ip: undefined }));
-      assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=login:acct-1']);
-    });
-
-    it('adds the global key only when authn.throttle.global is set', async () => {
-      const s = strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) });
-      let p = await boot([s]);
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.ok(!throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
-      await p.dispose();
-      p = await boot([strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) })], { raw: { authn: { throttle: { global: { free: 100, baseDelayMs: 1, maxDelayMs: 1 } } } } });
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.ok(throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
+      assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=login:acct-1', 'global=login']);
     });
   });
 
@@ -403,7 +392,7 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(throttle!.ipAttempts(IP), 3);
       success(await p.service.authenticate(bearer('own:good'), at(3)));
       assert.strictEqual(throttle!.ipAttempts(IP), 1);
-      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), [`account=request:key:own|${IP}`, `account-ip=request:key:own|${IP}`, `ip=${IP}`]);
+      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), [`account=request:key:own|${IP}`, `account-ip=request:key:own|${IP}`, `ip=${IP}`, 'global=login']);
     });
 
     describe('backoff per credential and ip (K6)', () => {
@@ -413,9 +402,9 @@ describe('DefaultAuthnService', function () {
       it("gives a per-request strategy's account key the ip, and keeps its account-ip bookkeeping", async () => {
         const { p } = await bootKeys();
         failure(await p.service.authenticate(bearer('a:bad'), at(0)), 'invalid_credentials');
-        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), [`account=request:key:a|${IP}`, `account-ip=request:key:a|${IP}`, `ip=${IP}`]);
+        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), [`account=request:key:a|${IP}`, `account-ip=request:key:a|${IP}`, `ip=${IP}`, 'global=login']);
         failure(await p.service.authenticate(bearer('a:bad'), at(1, { ip: undefined })), 'invalid_credentials');
-        assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=request:key:a|'], 'requests without an ip share one key');
+        assert.deepStrictEqual(throttle!.attempts[1].keys.map(keyId), ['account=request:key:a|', 'global=login'], 'requests without an ip share one key');
       });
 
       it("failures from another ip never delay the credential's owner, and still back the attacker off", async () => {
@@ -456,7 +445,7 @@ describe('DefaultAuthnService', function () {
       it('keeps a credential-wide account key for interactive strategies', async () => {
         const { p } = await bootKeys(ONE_FREE, keyLike(true));
         failure(await p.service.authenticate(bearer('a:bad'), at(0, { purpose: 'login', ip: OTHER_IP })), 'invalid_credentials');
-        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:key:a', `account-ip=login:key:a|${OTHER_IP}`, `ip=${OTHER_IP}`]);
+        assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:key:a', `account-ip=login:key:a|${OTHER_IP}`, `ip=${OTHER_IP}`, 'global=login']);
         failure(await p.service.authenticate(bearer('a:good'), at(1, { purpose: 'login' })), 'throttled');
       });
     });
@@ -584,8 +573,8 @@ describe('DefaultAuthnService', function () {
       const p = await boot([passwordLike('ldap', (l) => `ldap:${l}`, null, false), passwordLike('local', (l) => l, null, true)]);
       p.identities.add({ id: 'mallory', login: 'mallory' });
       success(await p.service.authenticate(pw('mallory', 'right'), ctx()));
-      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:ldap:mallory', `account-ip=login:ldap:mallory|${IP}`, 'account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`]);
-      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), ['account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`]);
+      assert.deepStrictEqual(throttle!.attempts[0].keys.map(keyId), ['account=login:ldap:mallory', `account-ip=login:ldap:mallory|${IP}`, 'account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`, 'global=login']);
+      assert.deepStrictEqual(throttle!.succeeds[0].keys.map(keyId), ['account=login:mallory', `account-ip=login:mallory|${IP}`, `ip=${IP}`, 'global=login']);
     });
   });
 
@@ -1732,13 +1721,6 @@ describe('DefaultAuthnService', function () {
         const paths = await violationPaths(boot([failing()], { raw: { authn } }));
         assert.ok(paths.includes(path), `${JSON.stringify(authn)}: ${paths.join(', ')}`);
       }
-    });
-
-    it('adds the global key as soon as authn.throttle.global is set', async () => {
-      const p = await boot([strategy('g', { verify: () => ({ ok: false, reason: 'invalid_credentials' }) })]);
-      p.configuration.set('authn.throttle.global', { free: 100, baseDelayMs: 1, maxDelayMs: 1 });
-      await p.service.authenticate(bearer('x'), ctx());
-      assert.ok(throttle!.attempts[0].keys.some((k) => k.kind === 'global'));
     });
 
     it('is one instance per container (D11)', async () => {
