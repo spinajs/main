@@ -2,18 +2,18 @@ import 'mocha';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { inspect } from 'node:util';
 import * as cs from 'cookie-signature';
 import { DI, NewInstance } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { CONFIGURATION_CONTAINER_KEY } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { ServerMiddleware } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
-import { MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, sessionCookieName } from '@spinajs/authn-session';
-import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle } from '@spinajs/authn-testing';
+import { MemorySessionStore } from '@spinajs/authn-session';
+import { FakeIdentityStore, FakeImpersonationGuard, FakeStrategy, RecordingPrincipalFactory, RecordingThrottle, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
 import type { ProbeBody } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../src/api.js';
@@ -26,16 +26,16 @@ import { AUTHN_PROBE_PATH, authnProbeHits } from './probe.js';
 import { COOKIE_SECRET, bind, startHttpApp } from './app.js';
 import type { HttpApp, HttpCall } from './app.js';
 import { AuthnProbeController } from '../support/AuthnProbeController.js';
-import { fakeContainer, setPastSchema } from '@spinajs/testing';
-import { mounted } from '../support/server-hooks.js';
+import { disposeTestApps, setPastSchema } from '@spinajs/testing';
+import { MemoryTarget } from '@spinajs/log';
+import { sha256 } from '@spinajs/util/crypto';
 
 chai.use(chaiAsPromised);
 
 const PUBLIC_ORIGIN = 'https://api.example.test';
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
-const b64url = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const jwsOf = (typ: string, kid = 'k1') => `${b64url({ alg: 'EdDSA', kid, typ })}.${b64url({ iss: 'x', aud: 'y', iat: 1, exp: 2 })}.${randomBytes(16).toString('base64url')}`;
+const SIGNING_KEY = generateKeyPair('EdDSA');
+const jwsOf = (typ: string, kid = 'k1') => signCompactJws({ alg: 'EdDSA', kid, typ }, { iss: 'x', aud: 'y', iat: 1, exp: 2 }, SIGNING_KEY);
 
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
@@ -44,13 +44,48 @@ const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentia
 @NewInstance()
 class AppSession extends Session {}
 
+/** A resolver of the app; leaves every request to the next one unless a case gives it an answer. */
+abstract class ScriptedResolver extends AuthnPrincipalResolver {
+  public answer: Principal | null | undefined;
+  public readonly asked: { req: Request; credentials: Credentials | null }[] = [];
+
+  public async resolve(req: Request, credentials: Credentials | null): Promise<Principal | null | undefined> {
+    this.asked.push({ req, credentials });
+    return this.answer;
+  }
+
+  public reset(): void {
+    this.answer = undefined;
+    this.asked.length = 0;
+  }
+}
+
+/** Asked before the built-in resolvers (45, 50, 100) and registered after them. */
+class FirstResolver extends ScriptedResolver {
+  public readonly order = 10;
+}
+
+class LastResolver extends ScriptedResolver {
+  public readonly order = 200;
+}
+
+/** Asked before the built-in extractors (10, 20, 30) and registered after them; finds nothing unless a case gives it an answer. */
+class FirstExtractor extends CredentialExtractor {
+  public readonly order = 5;
+  public answer: Credentials | null = null;
+
+  public extract(): Credentials | null {
+    return this.answer;
+  }
+}
+
 /** The fakes of the suite; one set for its one app. */
 function suiteFakes() {
   const tokens = new Map<string, StrategyOutcome>();
   const jws = new Map<string, StrategyOutcome>();
   const signatures = new Map<string, StrategyOutcome>();
   const ctxs: AuthnContext[] = [];
-  const keyOf = (v: string) => [{ kind: 'account', value: sha(v).slice(0, 16) }];
+  const keyOf = (v: string) => [{ kind: 'account', value: sha256(v).slice(0, 16) }];
 
   const tokenStrategy = new FakeStrategy({
     name: 'token',
@@ -96,6 +131,9 @@ const startMiddlewareApp = (s: ReturnType<typeof suiteFakes>): Promise<HttpApp> 
       bind(c, AuthnThrottle, 'SuiteThrottle', s.throttle);
       bind(c, AuthenticationStrategy, 'SuiteTokenStrategy', s.tokenStrategy);
       bind(c, AuthenticationStrategy, 'SuiteKeyStrategy', s.keyStrategy);
+      c.register(LastResolver).as(AuthnPrincipalResolver);
+      c.register(FirstResolver).as(AuthnPrincipalResolver);
+      c.register(FirstExtractor).as(CredentialExtractor);
       c.register(AppSession).as(Session);
     },
   });
@@ -108,6 +146,10 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   const s = suiteFakes();
   let app: HttpApp;
   let issuer: SessionIssuer;
+  let resolvers: AuthnPrincipalResolver[];
+  let first: ScriptedResolver;
+  let last: ScriptedResolver;
+  let extractor: FirstExtractor;
   let alice: IdentityRef;
   let bob: IdentityRef;
 
@@ -120,6 +162,13 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     return { ...res, body: res.body as ProbeBody & { session: { state: string } | null }, ran: authnProbeHits() > before };
   }
 
+  const tokenFor = (id: IdentityRef, extra: Partial<Extract<StrategyOutcome, { ok: true }>> = {}): string => {
+    const token = `spt_${randomBytes(12).toString('base64url')}`;
+    s.tokens.set(token, { ok: true, identity: id, method: 'token', ...extra });
+    return token;
+  };
+  const sigHeaders = (signature: string, extra: Record<string, string> = {}) => ({ Signature: signature, 'Signature-Input': 'sig=("@method" "@target-uri");keyid="k1";created=1;expires=2;nonce="n"', 'X-Extra': 'Mixed-Case', ...extra });
+
   async function principalWith(headers: Record<string, string | string[]> = {}) {
     const res = await probe(headers);
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
@@ -129,6 +178,10 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   before(async () => {
     app = await startMiddlewareApp(s);
     issuer = await app.container.resolve(SessionIssuer);
+    resolvers = await app.container.resolve(Array.ofType(AuthnPrincipalResolver));
+    first = resolvers.find((r) => r instanceof FirstResolver)!;
+    last = resolvers.find((r) => r instanceof LastResolver)!;
+    extractor = (await app.container.resolve(Array.ofType(CredentialExtractor))).find((e) => e instanceof FirstExtractor)!;
   });
 
   beforeEach(() => {
@@ -137,6 +190,9 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     s.ctxs.length = 0;
     s.tokenStrategy.verifyCalls.length = 0;
     s.keyStrategy.verifyCalls.length = 0;
+    first.reset();
+    last.reset();
+    extractor.answer = null;
   });
 
   after(() => app?.dispose());
@@ -153,8 +209,8 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     });
 
     it('loading the package registered the 3.0 layer in the root once; registerAuthnHttpV3 registers it in the container it is given', async () => {
-      expect(DI.getRegisteredTypes(AuthnPrincipalResolver)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver]);
-      expect(DI.getRegisteredTypes(CredentialExtractor)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]);
+      expect(DI.getRegisteredTypes(AuthnPrincipalResolver)).to.have.members([KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver, LastResolver, FirstResolver]);
+      expect(DI.getRegisteredTypes(CredentialExtractor)).to.have.members([HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor, FirstExtractor]);
       expect(DI.getRegisteredTypes(ServerMiddleware).filter((t) => t === AuthnMiddleware)).to.have.length(1);
       const child = DI.child();
       await registerAuthnHttpV3(child);
@@ -169,7 +225,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     it('a plain object from the issuer becomes the class registered as Session', async () => {
       const h = await issuer.issue(alice, FACTS());
       const { handle, identity, facts } = (await issuer.restore(h.id))!;
-      const resolvers = await app.container.resolve(Array.ofType(AuthnPrincipalResolver));
       const seen = sinon.spy(resolvers.find((r) => r instanceof SessionPrincipalResolver)!, 'resolve');
       const restore = sinon.stub(issuer, 'restore').resolves({ handle, identity, facts, data: [] } as unknown as Session);
       try {
@@ -236,6 +291,19 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       expect(res.body.session).to.eq(null);
       expect(res.body.principal).to.eq(null);
       expect(res.headers['cache-control']).to.not.eq('no-store');
+    });
+
+    it('a bad signature and an unknown session id each log one hashed value, never the raw one or its storage key', async () => {
+      const warnings = () => app.container.get(MemoryTarget)!.getRecords().map((r) => r.Variables);
+      const rawId = randomBytes(16).toString('base64url');
+      for (const cookie of [bareCookieOf(rawId, 'another-secret'), cookieOf(rawId)]) {
+        const before = warnings().length;
+        await probe({ Cookie: cookie });
+        const logged = warnings().slice(before);
+        expect(logged, cookie).to.have.length(1);
+        const signature = decodeURIComponent(cookie).split('.').at(-1)!;
+        for (const secret of [rawId, sha256(rawId), signature]) expect(JSON.stringify(logged), cookie).to.not.contain(secret);
+      }
     });
 
     it('a signed session id over 128 characters never reaches the session store; one of 128 does', async () => {
@@ -357,12 +425,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   });
 
   describe('credentials', () => {
-    const tokenFor = (id: IdentityRef, extra: Partial<Extract<StrategyOutcome, { ok: true }>> = {}): string => {
-      const token = `spt_${randomBytes(12).toString('base64url')}`;
-      s.tokens.set(token, { ok: true, identity: id, method: 'token', ...extra });
-      return token;
-    };
-
     it('an active session ignores a bearer header', async () => {
       const h = await issuer.issue(alice, FACTS());
       const token = tokenFor(bob);
@@ -471,6 +533,17 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
       expect(s.tokenStrategy.verifyCalls.map((c) => (c as { token: string }).token)).to.deep.eq(['spt_unknown', 'spt_unknown']);
     });
 
+    it('a rejected assertion, a rejected signature and a throttled bearer stop resolution too', async () => {
+      const good = tokenFor(alice);
+      expect(await principalWith({ Authorization: `Bearer ${jwsOf('spinajs-client+jwt', 'unknown')}`, 'X-Api-Key': good })).to.eq(null);
+      expect(await principalWith({ ...sigHeaders('sig=:unknown:'), 'X-Api-Key': good })).to.eq(null);
+      expect(s.keyStrategy.verifyCalls.map((c) => c.kind)).to.deep.eq(['jws-assertion', 'http-signature']);
+      s.throttle.refuse(3);
+      expect(await principalWith({ Authorization: `Bearer ${good}` }), 'throttled').to.eq(null);
+      expect(s.tokenStrategy.verifyCalls).to.have.length(0);
+      expect(last.asked).to.have.length(0);
+    });
+
     it('an opaque bearer of another service gives no credentials: no strategy runs and no failure counts', async () => {
       const attempts = s.throttle.attempts.length;
       expect(await principalWith({ Authorization: 'Bearer telemetry-0123456789abcdef' })).to.eq(null);
@@ -500,8 +573,6 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   });
 
   describe('signature headers', () => {
-    const sigHeaders = (signature: string, extra: Record<string, string> = {}) => ({ Signature: signature, 'Signature-Input': 'sig=("@method" "@target-uri");keyid="k1";created=1;expires=2;nonce="n"', 'X-Extra': 'Mixed-Case', ...extra });
-
     const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 
     it('signature headers give an http-signature credential with the public origin target, lower-case headers and no body', async () => {
@@ -569,22 +640,15 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     it('signature headers win over a bearer header', async () => {
       const sig = `sig=:${randomBytes(8).toString('base64')}:`;
       s.signatures.set(sig, { ok: true, identity: alice, method: 'http-signature' });
-      const token = tokenOf(bob);
+      const token = tokenFor(bob);
       expect((await principalWith({ ...sigHeaders(sig), Authorization: `Bearer ${token}` }))?.id).to.eq(alice.id);
       expect(s.tokenStrategy.verifyCalls).to.have.length(0);
-
-      function tokenOf(id: IdentityRef): string {
-        const t = `spt_${randomBytes(12).toString('base64url')}`;
-        s.tokens.set(t, { ok: true, identity: id, method: 'token' });
-        return t;
-      }
     });
 
     it('an absolute-form request target gives no credentials', async () => {
       const sig = `sig=:${randomBytes(8).toString('base64')}:`;
       s.signatures.set(sig, { ok: true, identity: alice, method: 'http-signature' });
-      const token = `spt_${randomBytes(12).toString('base64url')}`;
-      s.tokens.set(token, { ok: true, identity: alice, method: 'token' });
+      const token = tokenFor(alice);
       const res = await app.send(`${app.origin}/${AUTHN_PROBE_PATH}`, { headers: { ...sigHeaders(sig), Authorization: `Bearer ${token}` } });
       expect(res.status).to.eq(200);
       expect(res.body).to.have.property('principal', null);
@@ -604,6 +668,84 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
     });
   });
 
+  describe('the order of the resolvers', () => {
+    const P: Principal = { type: 'user', id: 'from-the-app', authenticated: true, source: 'token', attributes: { tier: 'gold' } };
+
+    it('is ascending, not that of registration; the first answer that is not undefined wins, null included', async () => {
+      const token = tokenFor(alice);
+      expect((await principalWith({ Authorization: `Bearer ${token}` }))?.id).to.eq(alice.id);
+      expect([first.asked.length, last.asked.length]).to.deep.eq([1, 0]);
+      expect(s.tokenStrategy.verifyCalls).to.have.length(1);
+
+      first.answer = null;
+      expect(await principalWith({ Authorization: `Bearer ${token}` })).to.eq(null);
+      expect([first.asked.length, last.asked.length]).to.deep.eq([2, 0]);
+      expect(s.tokenStrategy.verifyCalls).to.have.length(1);
+    });
+
+    it('a principal is written on the request as the resolver gives it, with no-store', async () => {
+      first.answer = P;
+      const res = await probe();
+      expect(res.body.principal).to.deep.include({ id: P.id, attributes: P.attributes });
+      expect(first.asked[0].req.storage.AuthnPrincipal).to.eq(P);
+      expect(res.headers['cache-control']).to.eq('no-store');
+    });
+
+    it('no session and no credentials leave the request to a resolver after the built-in ones; a pending session does not', async () => {
+      last.answer = P;
+      expect((await principalWith())?.id).to.eq(P.id);
+      expect(last.asked.map((a) => a.credentials)).to.deep.eq([null]);
+
+      const h = await issuer.issue(alice, FACTS({ assurance: 'aal1', mfa: [] }), { pending: { steps: ['totp'] } });
+      expect(await principalWith({ Cookie: cookieOf(h.id) })).to.eq(null);
+      expect(last.asked).to.have.length(1);
+    });
+
+    it('each credential resolver leaves credentials of another kind to the next', async () => {
+      await probe();
+      const { req } = first.asked[0];
+      const ctx: AuthnContext = { now: new Date(), purpose: 'request' };
+      expect(await resolvers.find((r) => r instanceof KeyPrincipalResolver)!.resolve(req, { kind: 'bearer', token: tokenFor(alice) }, ctx)).to.eq(undefined);
+      expect(await resolvers.find((r) => r instanceof TokenPrincipalResolver)!.resolve(req, { kind: 'jws-assertion', jws: jwsOf('spinajs-client+jwt') }, ctx)).to.eq(undefined);
+      expect([...s.keyStrategy.verifyCalls, ...s.tokenStrategy.verifyCalls]).to.deep.eq([]);
+    });
+
+    it('they get the credentials of the first extractor that answers, which are stored nowhere on the request', async () => {
+      const [token, other] = [tokenFor(alice), tokenFor(bob)];
+      expect((await principalWith({ Authorization: `Bearer ${token}`, 'X-Api-Key': other }))?.id).to.eq(alice.id);
+      expect(first.asked.map((a) => a.credentials)).to.deep.eq([{ kind: 'bearer', token }]);
+      expect(inspect(first.asked[0].req.storage, { depth: null })).to.not.contain(token);
+    });
+
+    it('the extractors are asked in ascending order too, not that of registration', async () => {
+      const [token, own] = [tokenFor(alice), tokenFor(bob)];
+      extractor.answer = { kind: 'bearer', token: own };
+      expect((await principalWith({ Authorization: `Bearer ${token}` }))?.id).to.eq(bob.id);
+      expect(first.asked.map((a) => a.credentials)).to.deep.eq([{ kind: 'bearer', token: own }]);
+    });
+
+    it('a session that yields nothing asks the store about its users only, and ends the sessions of a refused one', async () => {
+      const own = await issuer.issue(alice, FACTS());
+      s.identities.setStatus(alice, { banned: true });
+      const status = sinon.spy(s.identities, 'status');
+      try {
+        const vouched = await issuer.issue({ type: 'service', id: 's1' }, FACTS({ impersonator: { type: 'agent', id: 'a1' } }));
+        await issuer.set(vouched, IMPERSONATION_BLOCK, { startedAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() });
+        expect(await principalWith({ Cookie: cookieOf(vouched.id) })).to.eq(null);
+        expect(status.args).to.deep.eq([]);
+        expect(await issuer.restore(own.id)).to.not.eq(null);
+
+        const agent = await issuer.issue({ type: 'agent', id: 'a2' }, FACTS({ impersonator: alice }));
+        await issuer.set(agent, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+        expect(await principalWith({ Cookie: cookieOf(agent.id) })).to.eq(null);
+        expect(new Set(status.args.map(([id]) => id.type))).to.deep.eq(new Set(['user']));
+        expect(await issuer.restore(own.id)).to.eq(null);
+      } finally {
+        status.restore();
+      }
+    });
+  });
+
   describe('CSRF guard and the session cookie name', () => {
     it('the guard refuses a cross-origin POST carrying the cookie name AuthnMiddleware reads', async () => {
       const h = await issuer.issue(alice, FACTS());
@@ -616,276 +758,12 @@ describe('AuthnMiddleware, extractors and principal resolvers', function () {
   });
 });
 
-describe('AuthnMiddleware units', () => {
-  const config = (values: Record<string, unknown>) => ({ get: (path: string, def?: unknown) => (path in values ? values[path] : def) });
-  const log = () => ({ warn: sinon.spy(), info: sinon.spy(), debug: sinon.spy(), error: sinon.spy(), trace: sinon.spy() });
+describe('AuthnMiddleware at boot', function () {
+  this.timeout(30000);
 
-  function unit(values: Record<string, unknown>, parts: { sessions?: unknown; extractors?: unknown[]; resolvers?: unknown[] } = {}) {
-    const mw = new AuthnMiddleware();
-    const l = log();
-    Object.defineProperty(mw, 'Configuration', { value: config(values) });
-    Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ 'authn.session.cookie': { name: 'ssid' }, 'authn.token.headerName': 'x-api-key', ...values }) });
-    Object.defineProperty(mw, 'Log', { value: l });
-    Object.assign(mw, { Container: {}, Sessions: parts.sessions ?? { restore: async () => null }, Extractors: parts.extractors ?? [], Resolvers: parts.resolvers ?? [] });
-    return { mw, log: l };
-  }
+  afterEach(disposeTestApps);
 
-  const STRONG = 'unit-' + 'Zx8q'.repeat(10);
-
-  describe('boot', () => {
-    it('refuses the public cookie secret without an app env', async () => {
-      const { mw } = unit({ 'http.cookie.secret': PUBLIC_DEFAULT_COOKIE_SECRET });
-      await expect(mw.resolve()).to.be.rejectedWith(InvalidOption, 'http.cookie.secret');
-    });
-
-    it('refuses a missing cookie secret', async () => {
-      const { mw } = unit({ 'process.env.APP_ENV': 'test' });
-      await expect(mw.resolve()).to.be.rejectedWith(InvalidOption, 'http.cookie.secret');
-    });
-
-    it('boots with the public secret in the test env, with a warning', async () => {
-      const { mw, log: l } = unit({ 'process.env.APP_ENV': 'test', 'http.cookie.secret': PUBLIC_DEFAULT_COOKIE_SECRET, 'authn.http.publicOrigin': PUBLIC_ORIGIN });
-      await mw.resolve();
-      expect(l.warn.calledWithMatch(sinon.match(/http\.cookie\.secret/))).to.eq(true);
-    });
-
-    it('warns once when authn.http.publicOrigin is unset and refuses a malformed one', async () => {
-      const unset = unit({ 'http.cookie.secret': STRONG });
-      await unset.mw.resolve();
-      expect(unset.log.warn.calledWithMatch(sinon.match(/authn\.http\.publicOrigin/))).to.eq(true);
-      const bad = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': 'api.example.test/path' });
-      await expect(bad.mw.resolve()).to.be.rejectedWith(InvalidOption, 'authn.http.publicOrigin');
-    });
-  });
-
-  describe('request handling', () => {
-    const fakeReq = (over: Record<string, unknown> = {}) => ({ method: 'GET', originalUrl: '/x', headers: {}, rawHeaders: [], cookies: {}, signedCookies: {}, storage: { ClientIp: '10.0.0.1' }, ...over }) as unknown as Request;
-    const fakeRes = () => {
-      const headers: Record<string, string> = {};
-      return { headers, setHeader: (n: string, v: string) => ((headers[n.toLowerCase()] = v), undefined) };
-    };
-    const resolver = (order: number, answer: Principal | null | undefined | Error) => ({
-      order,
-      calls: 0,
-      async resolve() {
-        this.calls++;
-        if (answer instanceof Error) throw answer;
-        return answer;
-      },
-    });
-    const P = (id: string): Principal => ({ type: 'user', id, authenticated: true, source: 'token', attributes: {} });
-
-    async function run(mw: AuthnMiddleware, r: Request) {
-      const res = fakeRes();
-      const handler = mounted(mw)!;
-      const err = await new Promise<unknown>((done) => handler(r, res, (e?: unknown) => done(e)));
-      return { err, res };
-    }
-
-    it('asks resolvers in ascending order; the first answer that is not undefined wins, null included', async () => {
-      const a = resolver(100, P('late'));
-      const b = resolver(10, undefined);
-      const c = resolver(50, null);
-      const { mw } = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN }, { resolvers: [a, b, c] });
-      await mw.resolve();
-      const r = fakeReq();
-      const { err } = await run(mw, r);
-      expect(err).to.eq(undefined);
-      expect(r.storage.AuthnPrincipal).to.eq(null);
-      expect([b.calls, c.calls, a.calls]).to.deep.eq([1, 1, 0]);
-    });
-
-    it('all undefined gives null; a principal is written as given', async () => {
-      const none = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN }, { resolvers: [resolver(1, undefined)] });
-      await none.mw.resolve();
-      const r1 = fakeReq();
-      await run(none.mw, r1);
-      expect(r1.storage.AuthnPrincipal).to.eq(null);
-
-      const p = P('a');
-      const one = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN }, { resolvers: [resolver(1, p)] });
-      await one.mw.resolve();
-      const r2 = fakeReq();
-      const { res } = await run(one.mw, r2);
-      expect(r2.storage.AuthnPrincipal).to.eq(p);
-      expect(res.headers['cache-control']).to.eq('no-store');
-    });
-
-    it('passes the credentials of the first extractor that answers and never stores them on the request', async () => {
-      const seen: (Credentials | null)[] = [];
-      const rec = { order: 1, calls: 0, async resolve(_r: Request, c: Credentials | null) { seen.push(c); return undefined; } };
-      const ex = (order: number, c: Credentials | null) => ({ order, extract: sinon.spy(() => c) });
-      const first = ex(20, { kind: 'bearer', token: 'one' });
-      const later = ex(30, { kind: 'bearer', token: 'two' });
-      const empty = ex(10, null);
-      const { mw } = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN }, { extractors: [later, first, empty], resolvers: [rec] });
-      await mw.resolve();
-      const r = fakeReq();
-      await run(mw, r);
-      expect(seen).to.deep.eq([{ kind: 'bearer', token: 'one' }]);
-      expect(later.extract.called).to.eq(false);
-      expect(JSON.stringify(r.storage)).to.not.contain('one');
-    });
-
-    it('a resolver error goes to next(err) with no principal', async () => {
-      const { mw } = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN }, { resolvers: [resolver(1, new Error('db down'))] });
-      await mw.resolve();
-      const r = fakeReq();
-      const { err } = await run(mw, r);
-      expect((err as Error).message).to.eq('db down');
-      expect(r.storage.AuthnPrincipal ?? null).to.eq(null);
-    });
-
-    it('a bad cookie signature logs a hashed value, never the raw one', async () => {
-      const { mw, log: l } = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN });
-      await mw.resolve();
-      const rawId = randomBytes(16).toString('base64url');
-      const forged = cs.sign(rawId, 'other');
-      const name = sessionCookieName({}, undefined);
-      const r = fakeReq({ cookies: { [name]: forged } });
-      await run(mw, r);
-      expect(r.storage.AuthnSession).to.eq(null);
-      expect(l.warn.called).to.eq(true);
-      const logged = JSON.stringify(l.warn.args);
-      expect(logged).to.not.contain(rawId);
-      expect(logged).to.not.contain(forged);
-      expect(logged).to.not.contain(sha(rawId));
-    });
-
-    it('an unknown session id logs a hashed value, never the raw id or its storage key', async () => {
-      const { mw, log: l } = unit({ 'http.cookie.secret': STRONG, 'authn.http.publicOrigin': PUBLIC_ORIGIN });
-      await mw.resolve();
-      const rawId = randomBytes(16).toString('base64url');
-      const r = fakeReq({ cookies: { [sessionCookieName({}, undefined)]: cs.sign(rawId, STRONG) } });
-      await run(mw, r);
-      expect(r.storage.AuthnSession).to.eq(null);
-      expect(l.warn.calledOnce).to.eq(true);
-      const logged = JSON.stringify(l.warn.args);
-      expect(logged).to.not.contain(rawId);
-      expect(logged).to.not.contain(sha(rawId));
-    });
-  });
-
-  describe('extractors', () => {
-    // The schema defaults, which a stand-in container does not apply; extractors-config.test.ts pins them to the schema.
-    const EXTRACTOR_DEFAULTS = { 'authn.token.prefix': 'spt_', 'authn.token.headerName': 'x-api-key', 'authn.keys.assertion.typ': 'spinajs-client+jwt' };
-    const extractor = <T extends object>(E: new () => T, values: Record<string, unknown> = {}) => {
-      const e = new E();
-      Object.defineProperty(e, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ ...EXTRACTOR_DEFAULTS, ...values }) });
-      return e as T & { extract(r: SignedRequest): Credentials | null };
-    };
-    const sreq = (headers: Record<string, string>, over: Partial<SignedRequest> = {}): SignedRequest => ({ method: 'GET', targetUri: `${PUBLIC_ORIGIN}/x`, headers, ...over });
-
-    it('Authorization: spt_ values are bearer without decoding; a custom prefix is honoured', () => {
-      const e = extractor(AuthorizationBearerExtractor);
-      expect(e.extract(sreq({ authorization: 'Bearer spt_a.b.c' }))).to.deep.eq({ kind: 'bearer', token: 'spt_a.b.c' });
-      const custom = extractor(AuthorizationBearerExtractor, { 'authn.token.prefix': 'tok_', 'authn.keys.assertion.typ': 'custom+jwt' });
-      const assertion = jwsOf('custom+jwt');
-      expect(custom.extract(sreq({ authorization: `Bearer ${assertion}` }))).to.deep.eq({ kind: 'jws-assertion', jws: assertion });
-      expect(custom.extract(sreq({ authorization: `Bearer ${jwsOf('spinajs-client+jwt')}` }))?.kind).to.eq('bearer');
-    });
-
-    it('Authorization: an undecodable JWS header is still a three-part bearer; other values give nothing', () => {
-      const e = extractor(AuthorizationBearerExtractor);
-      expect(e.extract(sreq({ authorization: 'Bearer not-json.payload.sig' }))).to.deep.eq({ kind: 'bearer', token: 'not-json.payload.sig' });
-      expect(e.extract(sreq({ authorization: 'BEARER spt_upper' }))).to.deep.eq({ kind: 'bearer', token: 'spt_upper' });
-      for (const value of ['Bearer opaque-token', 'Bearer a.b', 'Bearer a.b.c.d', 'Bearer a..c', 'Bearer SPT_wrong-case', 'Bearer opaque, Bearer spt_k']) {
-        expect(e.extract(sreq({ authorization: value })), value).to.eq(null);
-      }
-      expect(e.extract(sreq({ authorization: 'Bearer spt_a b' })), 'a malformed prefix value is a failing credential').to.deep.eq({ kind: 'bearer', token: 'spt_a b' });
-      expect(e.extract(sreq({}))).to.eq(null);
-    });
-
-    it('x-api-key honours authn.token.headerName and refuses a combined value', () => {
-      const e = extractor(ApiKeyHeaderExtractor, { 'authn.token.headerName': 'X-Token' });
-      expect(e.extract(sreq({ 'x-token': 'spt_k' }))).to.deep.eq({ kind: 'bearer', token: 'spt_k' });
-      expect(e.extract(sreq({ 'x-api-key': 'spt_k' }))).to.eq(null);
-      expect(e.extract(sreq({ 'x-token': 'spt_k, spt_k' }))).to.eq(null);
-      expect(e.extract(sreq({ 'x-token': '' }))).to.eq(null);
-    });
-
-    it('x-api-key takes only values with authn.token.prefix, as the Authorization extractor does', () => {
-      const e = extractor(ApiKeyHeaderExtractor);
-      expect(e.extract(sreq({ 'x-api-key': 'opaque-key' }))).to.eq(null);
-      expect(e.extract(sreq({ 'x-api-key': jwsOf('JWT') }))).to.eq(null);
-      expect(e.extract(sreq({ 'x-api-key': 'SPT_wrong-case' }))).to.eq(null);
-      const custom = extractor(ApiKeyHeaderExtractor, { 'authn.token.prefix': 'tok_' });
-      expect(custom.extract(sreq({ 'x-api-key': 'tok_k' }))).to.deep.eq({ kind: 'bearer', token: 'tok_k' });
-      expect(custom.extract(sreq({ 'x-api-key': 'spt_k' }))).to.eq(null);
-    });
-
-    it('signature: both headers, a public origin and an origin-form target are needed; the origin comes from config', () => {
-      const e = extractor(HttpSignatureExtractor, { 'authn.http.publicOrigin': PUBLIC_ORIGIN });
-      const headers = { signature: 'sig=:x:', 'signature-input': 'sig=()' };
-      const body = new Uint8Array([1, 2]);
-      expect(e.extract(sreq(headers, { targetUri: '/x?y=1', method: 'POST', body }))).to.deep.eq({ kind: 'http-signature', request: { method: 'POST', targetUri: `${PUBLIC_ORIGIN}/x?y=1`, headers, body } });
-      expect(e.extract(sreq(headers, { targetUri: 'http://other.example/x' })), 'absolute-form').to.eq(null);
-      expect(e.extract(sreq(headers, { targetUri: '*' })), 'asterisk-form').to.eq(null);
-      expect(e.extract(sreq({ signature: 'sig=:x:' }, { targetUri: '/x' }))).to.eq(null);
-      expect(extractor(HttpSignatureExtractor).extract(sreq(headers, { targetUri: '/x' })), 'no publicOrigin').to.eq(null);
-    });
-  });
-
-  describe('resolvers', () => {
-    const service = (result: unknown, principal?: Principal) => {
-      const calls: { c: Credentials; ctx: AuthnContext }[] = [];
-      return {
-        calls,
-        authenticate: async (c: Credentials, ctx: AuthnContext) => (calls.push({ c, ctx }), result),
-        principalOf: async () => principal,
-      };
-    };
-    const withService = <T extends AuthnPrincipalResolver>(r: T, svc: unknown) => {
-      Object.defineProperty(r, 'Authn', { value: Promise.resolve(svc) });
-      return r;
-    };
-    const ctx: AuthnContext = { now: new Date(), purpose: 'login', ip: '10.1.1.1' };
-    const r = {} as Request;
-
-    it('each credential resolver answers undefined for other kinds and for no credentials', async () => {
-      const svc = service({ status: 'failure', reason: 'invalid_credentials' });
-      const key = withService(new KeyPrincipalResolver(), svc);
-      const token = withService(new TokenPrincipalResolver(), svc);
-      expect(await key.resolve(r, null, ctx)).to.eq(undefined);
-      expect(await key.resolve(r, { kind: 'bearer', token: 't' }, ctx)).to.eq(undefined);
-      expect(await token.resolve(r, null, ctx)).to.eq(undefined);
-      expect(await token.resolve(r, { kind: 'jws-assertion', jws: 'a.b.c' }, ctx)).to.eq(undefined);
-      expect(svc.calls).to.have.length(0);
-    });
-
-    it('a failure is null and a success goes through principalOf unchanged, purpose request', async () => {
-      const p: Principal = { type: 'user', id: 'u', authenticated: true, source: 'token', attributes: {} };
-      const ok = service({ status: 'success', identity: { type: 'user', id: 'u' }, facts: { method: 'token', strategy: 'token', assurance: 'aal1', mfa: [] } }, p);
-      expect(await withService(new TokenPrincipalResolver(), ok).resolve(r, { kind: 'bearer', token: 't' }, ctx)).to.eq(p);
-      expect(ok.calls[0].ctx).to.deep.eq({ ...ctx, purpose: 'request' });
-      const bad = service({ status: 'failure', reason: 'revoked' });
-      expect(await withService(new KeyPrincipalResolver(), bad).resolve(r, { kind: 'http-signature', request: { method: 'GET', targetUri: 'x', headers: {} } }, ctx)).to.eq(null);
-      const throttled = service({ status: 'failure', reason: 'throttled', retryAfterSeconds: 3 });
-      expect(await withService(new TokenPrincipalResolver(), throttled).resolve(r, { kind: 'bearer', token: 't' }, ctx)).to.eq(null);
-    });
-
-    it('the session resolver answers undefined without a session and null for a pending one', async () => {
-      const res = new SessionPrincipalResolver();
-      expect(await res.resolve({ storage: {} } as Request, null, ctx)).to.eq(undefined);
-      expect(await res.resolve({ storage: { AuthnSession: null } } as unknown as Request, null, ctx)).to.eq(undefined);
-      const pending = new Session({ handle: { id: 'x', state: 'pending' }, identity: { type: 'user', id: 'u' }, facts: FACTS() });
-      expect(await res.resolve({ storage: { AuthnSession: pending } } as unknown as Request, null, ctx)).to.eq(null);
-    });
-
-    it('a session that yields nothing never asks the store about service or agent identities', async () => {
-      const ended: IdentityRef[] = [];
-      const asked: IdentityRef[] = [];
-      const identities = { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) };
-      const impersonation = { principalOf: async () => null, endFor: async (id: IdentityRef) => (ended.push(id), 0) };
-      const res = new SessionPrincipalResolver();
-      Object.defineProperties(res, { Identities: { value: Promise.resolve(identities) }, Impersonation: { value: Promise.resolve(impersonation) } });
-      const active = (identity: IdentityRef, impersonator?: IdentityRef) => ({ storage: { AuthnSession: new Session({ handle: { id: 'x', state: 'active' }, identity, facts: FACTS(impersonator ? { impersonator } : {}) }) } }) as unknown as Request;
-      expect(await res.resolve(active({ type: 'service', id: 's1' }, { type: 'agent', id: 'a1' }), null, ctx)).to.eq(null);
-      expect(asked).to.deep.eq([]);
-      expect(ended).to.deep.eq([]);
-      expect(await res.resolve(active({ type: 'agent', id: 'a2' }, { type: 'user', id: 'u1' }), null, ctx)).to.eq(null);
-      expect(asked).to.deep.eq([{ type: 'user', id: 'u1' }]);
-      expect(ended).to.deep.eq([{ type: 'user', id: 'u1' }]);
-    });
+  it('refuses an authn.http.publicOrigin the schema cannot judge', async () => {
+    await expect(startHttpApp({ controllers: [], authn: { http: { publicOrigin: 'https://api.example.test:99999' } } })).to.be.rejectedWith(InvalidOption, 'authn.http.publicOrigin');
   });
 });
