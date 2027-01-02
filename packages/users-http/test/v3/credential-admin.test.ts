@@ -5,9 +5,9 @@ import chaiAsPromised from 'chai-as-promised';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
 import { ActionHook, ActionRefused } from '@spinajs/hooks';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
-import { CredentialAdminRule } from '@spinajs/authn/hooks';
-import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
-import type { CredentialAdminAction, IdentityRef, Principal } from '@spinajs/authn/contracts';
+import { AuthnCredentialAdminService } from '@spinajs/authn';
+import { CredentialAdminRule } from '@spinajs/authn/contracts';
+import type { CredentialAdminAction, CredentialAdminVerdict, IdentityRef, Principal } from '@spinajs/authn/contracts';
 import { kitHooks } from '@spinajs/authn-testing';
 
 import { withCredentialAdmin } from '../../src/services/credential-admin.js';
@@ -35,12 +35,18 @@ class Watching extends ActionHook {
   before(): void {}
 }
 
-/** An application hook on the action, after the rule. */
+/** An application hook on the action. */
 class Refusing extends ActionHook {
   readonly actions: readonly ActionPattern[] = ['authn.admin.credentials'];
   before(ctx: BeforeContext<ActionName>): void {
     ctx.refuse('not-today');
   }
+}
+
+async function serviceOf(rules: readonly CredentialAdminRule[], hooks: readonly ActionHook[] = []): Promise<AuthnCredentialAdminService> {
+  const service = Object.assign(new AuthnCredentialAdminService(), { Rules: rules, Hooks: await kitHooks([...hooks]) });
+  Object.defineProperty(service, 'Log', { value: { warn: () => undefined } });
+  return service;
 }
 
 const errorOf = async (p: Promise<unknown>): Promise<Error & { error?: unknown; code?: unknown }> => {
@@ -63,9 +69,9 @@ describe('users-http v3: withCredentialAdmin', () => {
     ran = 0;
   });
 
-  it('refuses with 403 forbidden and runs nothing when no CredentialAdminRule is in the runner', async () => {
-    for (const hooks of [await kitHooks([]), await kitHooks([new Watching()])]) {
-      const err = await errorOf(withCredentialAdmin(ACTOR, TARGET, 'sessions', effect, hooks));
+  it('refuses with 403 forbidden and runs nothing when no CredentialAdminRule is registered', async () => {
+    for (const hooks of [[], [new Watching()]]) {
+      const err = await errorOf(withCredentialAdmin(await serviceOf([], hooks), ACTOR, TARGET, 'sessions', effect));
       expect(err).to.be.instanceOf(Forbidden);
       expect(err.error).to.eq('forbidden');
     }
@@ -75,19 +81,19 @@ describe('users-http v3: withCredentialAdmin', () => {
   it('asks the rule about the user with the action, then runs the effect once and answers its result', async () => {
     const rule = new Answering(() => ({ ok: true }));
 
-    expect(await withCredentialAdmin(ACTOR, TARGET, 'password-reset', effect, await kitHooks([rule]))).to.eq('done');
+    expect(await withCredentialAdmin(await serviceOf([rule]), ACTOR, TARGET, 'password-reset', effect)).to.eq('done');
     expect(ran).to.eq(1);
     expect(rule.calls.map(([actor, target, action]) => [actor.id, target, action])).to.deep.eq([[ACTOR.id, { type: 'user', id: TARGET }, 'password-reset']]);
   });
 
   it("refuses with the rule's code and runs nothing", async () => {
     for (const code of ['forbidden', 'protected_role', 'escalation']) {
-      const err = await errorOf(withCredentialAdmin(ACTOR, TARGET, 'sessions', effect, await kitHooks([new Answering(() => ({ ok: false, code }))])));
+      const err = await errorOf(withCredentialAdmin(await serviceOf([new Answering(() => ({ ok: false, code }))]), ACTOR, TARGET, 'sessions', effect));
       expect(err, code).to.be.instanceOf(Forbidden);
       expect(err.error, code).to.eq(code);
     }
 
-    const missing = await errorOf(withCredentialAdmin(ACTOR, TARGET, 'sessions', effect, await kitHooks([new Answering(() => ({ ok: false, code: 'not_found' }))])));
+    const missing = await errorOf(withCredentialAdmin(await serviceOf([new Answering(() => ({ ok: false, code: 'not_found' }))]), ACTOR, TARGET, 'sessions', effect));
     expect(missing).to.be.instanceOf(ResourceNotFound);
     expect(missing.error).to.eq('not_found');
     expect(ran).to.eq(0);
@@ -95,7 +101,7 @@ describe('users-http v3: withCredentialAdmin', () => {
 
   it('refuses with 403 forbidden for any answer but ok: true', async () => {
     for (const verdict of [undefined, null, {}, { ok: 'true' }, { ok: 1 }, { ok: false }, { ok: false, code: 'something' }, { ok: false, code: 'toString' }, 'ok']) {
-      const err = await errorOf(withCredentialAdmin(ACTOR, TARGET, 'sessions', effect, await kitHooks([new Answering(() => verdict)])));
+      const err = await errorOf(withCredentialAdmin(await serviceOf([new Answering(() => verdict)]), ACTOR, TARGET, 'sessions', effect));
       expect(err, JSON.stringify(verdict)).to.be.instanceOf(Forbidden);
       expect(err.error, JSON.stringify(verdict)).to.eq('forbidden');
     }
@@ -106,14 +112,14 @@ describe('users-http v3: withCredentialAdmin', () => {
     const throwing = new Answering(() => {
       throw new Error('store down');
     });
-    const err = await errorOf(withCredentialAdmin(ACTOR, TARGET, 'sessions', effect, await kitHooks([throwing])));
+    const err = await errorOf(withCredentialAdmin(await serviceOf([throwing]), ACTOR, TARGET, 'sessions', effect));
     expect(err).to.be.instanceOf(Forbidden);
     expect(err).to.include({ error: 'action_refused', code: 'hook_error' });
     expect(ran).to.eq(0);
   });
 
   it("another hook's refusal answers 403 action_refused with its code, once the rule allowed", async () => {
-    const err = await errorOf(withCredentialAdmin(ACTOR, TARGET, 'sessions', effect, await kitHooks([new Refusing(), new Answering(() => ({ ok: true }))])));
+    const err = await errorOf(withCredentialAdmin(await serviceOf([new Answering(() => ({ ok: true }))], [new Refusing()]), ACTOR, TARGET, 'sessions', effect));
     expect(err).to.be.instanceOf(Forbidden);
     expect(err).to.include({ error: 'action_refused', code: 'not-today' });
     expect(ran).to.eq(0);
@@ -122,15 +128,9 @@ describe('users-http v3: withCredentialAdmin', () => {
   it("rethrows a refusal of an action the effect runs, for that action's route answer", async () => {
     const nested = new ActionRefused('users.delete', 'nope');
     const err = await errorOf(
-      withCredentialAdmin(
-        ACTOR,
-        TARGET,
-        'sessions',
-        async () => {
-          throw nested;
-        },
-        await kitHooks([new Answering(() => ({ ok: true }))]),
-      ),
+      withCredentialAdmin(await serviceOf([new Answering(() => ({ ok: true }))]), ACTOR, TARGET, 'sessions', async () => {
+        throw nested;
+      }),
     );
     expect(err).to.eq(nested);
   });

@@ -1,9 +1,8 @@
-import { DI } from '@spinajs/di';
 import { userRef } from '@spinajs/users';
 import { withProblemFields } from '@spinajs/http';
 import { Forbidden, ResourceNotFound } from '@spinajs/exceptions';
-import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
+import type { AuthnCredentialAdminService } from '@spinajs/authn';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { CredentialAdminAction, Principal } from '@spinajs/authn/contracts';
 
 type Refusal = 'forbidden' | 'protected_role' | 'escalation';
@@ -20,15 +19,14 @@ const coded = <E extends Error>(err: E, code: string): E => withProblemFields(er
 /**
  * Runs `effect` as authn's `authn.admin.credentials` action for `actor` acting on user `uuid` (A25, SR-10), the action
  * authn-http's credential admin routes run: a CredentialAdminRule must admit it (users registers
- * AuthzCredentialAdminRule), and every other before hook of the action must let it through. A rule's refusal answers
- * 403 with its code (`forbidden`, `protected_role`, `escalation`), or 404 `not_found`; another hook's 403
- * `{ error: 'action_refused', code }`, `hook_error` for a hook that failed. With no rule registered nobody can tell who
+ * AuthzCredentialAdminRule), and every before hook of the action must let it through. A rule's refusal answers
+ * 403 with its code (`forbidden`, `protected_role`, `escalation`), or 404 `not_found`; a hook's 403
+ * `{ error: 'action_refused', code }`, `hook_error` for a hook or a rule that failed. With no rule registered nobody can tell who
  * may administer whom, so every call is refused `forbidden`. A refusal of an action `effect` runs is rethrown.
  */
-export async function withCredentialAdmin<T>(actor: Principal, uuid: string, action: CredentialAdminAction, effect: () => Promise<T>, hooks?: Hooks): Promise<T> {
-  const runner = hooks ?? ((await DI.resolve(Hooks)) as Hooks);
+export async function withCredentialAdmin<T>(service: AuthnCredentialAdminService, actor: Principal, uuid: string, action: CredentialAdminAction, effect: () => Promise<T>): Promise<T> {
   try {
-    return await runCredentialAdmin(runner, { actor, target: userRef(uuid), action }, effect, () => ({}));
+    return await service.run({ actor, target: userRef(uuid), action }, effect, () => ({}));
   } catch (err) {
     const refusal = hookRefusalOf(err, 'authn.admin.credentials');
     if (!refusal) {
