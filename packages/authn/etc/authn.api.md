@@ -1391,7 +1391,7 @@ export interface ThrottleParams {
 export declare const THROTTLE_FLOWS: readonly ThrottleFlow[];
 /** Design §22.5 `authn.throttle`; the schema defaults equal it (test/boot/config-defaults.test.ts). */
 export declare const DEFAULT_THROTTLE_PARAMS: ThrottleParams;
-/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64 in an application without `@spinajs/http`. */
+/** The IPv6 prefix of the ip keys: `http.throttle.ipv6Prefix` as configured, or 64. Without `@spinajs/http` no schema checks it. */
 export declare const ipv6PrefixOf: (configured: unknown) => number;
 /**
  * The `ip` key of the client, or null without an address. An IPv6 client holds a whole prefix of `v6Prefix` bits
