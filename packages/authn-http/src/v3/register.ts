@@ -14,8 +14,8 @@ import { HttpSignatureExtractor } from '../extractors/signature.js';
 import { KeyPrincipalResolver, TokenPrincipalResolver } from '../resolvers/credential.js';
 import { SessionPrincipalResolver } from '../resolvers/session.js';
 import { AuthnClientContextArg, AuthnIdentityArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
-// Registers the SchemaProvider that names the request and answer schemas of the controllers' JSDoc for http-swagger.
-import './schemas.js';
+// Its @Schema classes are the types that the JSDoc of the controllers names; http-swagger finds them by name.
+import '../dto/answers.js';
 
 const LOADED_TOO_LATE = '@spinajs/authn-http loaded after HttpServer was resolved: AuthnMiddleware is not in its middleware pipeline, so no request is authenticated. Fix: import @spinajs/authn-http before resolving Controllers or HttpServer (the controller scan loads it too late).';
 

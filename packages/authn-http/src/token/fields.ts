@@ -3,6 +3,7 @@ import type { BadRequestResponse } from '@spinajs/http';
 import type { ResourceRef, TokenCreateOptions, TokenRecord, TokenScope, TokenUpdate } from '@spinajs/authn/contracts';
 import { parseIsoInstant } from '@spinajs/util';
 
+import type { AuthnTokenEntry } from '../dto/answers.js';
 import type { AuthnTokenCreateBody, AuthnTokenUpdateBody } from '../dto/tokens.js';
 import { NO_STORE, badRequest, instant } from '../v3/responses.js';
 
@@ -57,7 +58,7 @@ export function tokenUpdateOf(body: AuthnTokenUpdateBody | null): { change: Toke
   return { change };
 }
 
-function scopeEntry(s: TokenScope): Record<string, unknown> {
+function scopeEntry(s: TokenScope): TokenScope {
   return {
     ...(s.permissions !== undefined ? { permissions: [...s.permissions] } : {}),
     ...(s.resources !== undefined ? { resources: s.resources.map((r) => (r.id === undefined ? { type: r.type } : { type: r.type, id: r.id })) } : {}),
@@ -66,7 +67,7 @@ function scopeEntry(s: TokenScope): Record<string, unknown> {
 }
 
 /** The wire shape of one token: ISO instants, absent values null. Never the plaintext or its hash. */
-export function tokenEntry(r: TokenRecord, now: Date): Record<string, unknown> {
+export function tokenEntry(r: TokenRecord, now: Date): AuthnTokenEntry {
   return {
     Uuid: r.id,
     Name: r.name,

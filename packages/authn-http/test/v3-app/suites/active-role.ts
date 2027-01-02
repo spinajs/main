@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
+import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
@@ -20,15 +21,8 @@ async function withRoles(): Promise<{ u: KitUser; c: Client }> {
   return { u, c: await loggedIn(u) };
 }
 
-/** Runs `fn` with Date (only) `seconds` ahead, on both sides of the wire: one process. */
-async function later<T>(seconds: number, fn: () => Promise<T>): Promise<T> {
-  const clock = sinon.useFakeTimers({ now: Date.now() + seconds * 1000, toFake: ['Date'] });
-  try {
-    return await fn();
-  } finally {
-    clock.restore();
-  }
-}
+/** Just past authn.freshAuth.maxAgeSeconds. */
+const STALE_MS = 301_000;
 
 const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth');
 
@@ -121,6 +115,14 @@ export function activeRoleSuite(): void {
   });
 
   describe('A26 a requirePassword role needs fresh auth (A13, SR-20)', () => {
+    const clock = new FakeClock();
+
+    beforeEach(() => {
+      clock.set(new Date());
+      clock.install();
+    });
+    afterEach(() => clock.uninstall());
+
     it('a fresh session switches without a password and verifies nothing', async () => {
       const { c } = await withRoles();
       expect((await c.post('/auth/active-role', { role: 'root' })).status).to.eq(200);
@@ -129,7 +131,8 @@ export function activeRoleSuite(): void {
 
     it('a stale session without a password is refused 403 fresh_auth_required', async () => {
       const { c } = await withRoles();
-      const res = await later(301, () => c.post('/auth/active-role', { role: 'root' }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/active-role', { role: 'root' });
       expect(res.status).to.eq(403);
       expect(res.body.error).to.eq('fresh_auth_required');
       expect(reauthAttempts()).to.have.length(0);
@@ -138,7 +141,8 @@ export function activeRoleSuite(): void {
 
     it('a stale session switches with the right password, counted in the reauth flow', async () => {
       const { u, c } = await withRoles();
-      const res = await later(301, () => c.post('/auth/active-role', { role: 'root', password: u.password }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/active-role', { role: 'root', password: u.password });
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(reauthAttempts()).to.have.length(1);
       expect(reauthAttempts()[0].ctx.purpose).to.eq('reauth');
@@ -147,7 +151,8 @@ export function activeRoleSuite(): void {
     it('a wrong password answers the login failure body, no Retry-After, counted in the reauth flow', async () => {
       const { c } = await withRoles();
       const before = c.cookie;
-      const res = await later(301, () => c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
       expect(res.headers['retry-after']).to.eq(undefined);
@@ -160,7 +165,8 @@ export function activeRoleSuite(): void {
       const { u, c } = await withRoles();
       const before = c.cookie;
       throttle.refuse(30);
-      const res = await later(301, () => c.post('/auth/active-role', { role: 'root', password: u.password }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/active-role', { role: 'root', password: u.password });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
       expect(res.headers['retry-after']).to.eq(undefined);
@@ -171,7 +177,8 @@ export function activeRoleSuite(): void {
       const { c } = await withRoles();
       const before = c.cookie;
       const other = await seedUser();
-      const res = await later(301, () => c.post('/auth/active-role', { role: 'root', password: other.password }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/active-role', { role: 'root', password: other.password });
       expect(res.status).to.eq(401);
       expect(res.body).to.deep.eq(AUTHN_FAILURE_BODY);
       await unchanged(c, before);
@@ -185,7 +192,8 @@ export function activeRoleSuite(): void {
       const pending = new Client();
       await pending.post('/auth/login', { login: p.login, password: p.password });
       const mfa = await pending.post('/auth/mfa/verify', { code: 'nope' });
-      const reauth = await later(301, () => c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' }));
+      clock.tick(STALE_MS);
+      const reauth = await c.post('/auth/active-role', { role: 'root', password: 'Wrong-Pass-9876' });
       expect(login.text).to.eq(JSON.stringify(AUTHN_FAILURE_BODY));
       expect([mfa.text, reauth.text]).to.deep.eq([login.text, login.text]);
     });
@@ -194,14 +202,16 @@ export function activeRoleSuite(): void {
       const u = await seedUser();
       await roles.grant(u.ref, [{ role: 'vague', requirePassword: undefined as unknown as boolean }]);
       const c = await loggedIn(u);
-      const res = await later(301, () => c.post('/auth/active-role', { role: 'vague' }));
+      clock.tick(STALE_MS);
+      const res = await c.post('/auth/active-role', { role: 'vague' });
       expect(res.status).to.eq(403);
       expect(res.body.error).to.eq('fresh_auth_required');
     });
 
     it('a role without requirePassword switches on a stale session with no password', async () => {
       const { c } = await withRoles();
-      expect((await later(301, () => c.post('/auth/active-role', { role: 'editor' }))).status).to.eq(200);
+      clock.tick(STALE_MS);
+      expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(200);
     });
   });
 

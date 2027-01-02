@@ -4,6 +4,7 @@ import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
+import type { AuthnPasswordPolicy } from '../../dto/answers.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
 import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/index.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
@@ -45,7 +46,7 @@ export class AuthnPasswordController extends BaseController {
   @Get('auth/password/policy')
   @Public('a visitor who chooses a password needs its rules')
   public async policy() {
-    return new Ok({ ...this.Passwords.policy() });
+    return new Ok<AuthnPasswordPolicy>({ ...this.Passwords.policy() });
   }
 
   /**

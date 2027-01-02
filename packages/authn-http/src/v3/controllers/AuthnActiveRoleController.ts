@@ -8,6 +8,7 @@ import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
 
 import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnActiveRoleBody, ROLE_CAP } from '../../dto/active-role.js';
+import type { AuthnActiveRoleState } from '../../dto/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { onLiveSession } from '../client.js';
@@ -64,7 +65,7 @@ export class AuthnActiveRoleController extends BaseController {
   @Get('active-role')
   @Policy([Authenticated, NoTokenAuthPolicy])
   public async state(@ActiveSession() session: Session) {
-    return new Ok({ ActiveRole: session.activeRole ?? null, Roles: await this.held(session) }, { Headers: [NO_STORE] });
+    return new Ok<AuthnActiveRoleState>({ ActiveRole: session.activeRole ?? null, Roles: await this.held(session) }, { Headers: [NO_STORE] });
   }
 
   /**

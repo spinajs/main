@@ -5,6 +5,7 @@ import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, ipK
 import type { AuthnContext, PasskeyCeremony, PasskeyEntry, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
+import type { AuthnPasskeyCeremony, AuthnPasskeyEntry } from '../../dto/answers.js';
 import { AuthnPasskeyChallengeBody, AuthnPasskeyLoginBody, AuthnPasskeyRegisterBody, PASSKEY_ID_PARAM, PASSKEY_NAME_CAP } from '../../dto/passkeys.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
 import { refused } from '../../policies/v3/errors.js';
@@ -25,9 +26,9 @@ const invalidResponse = invalid('invalid_response', 'challengeId and response ar
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
 const invalidName = invalid('invalid_name', `name must be 1 to ${PASSKEY_NAME_CAP} characters without control characters`);
 
-const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options }, { Headers: [NO_STORE] });
+const ceremonyAnswer = (c: PasskeyCeremony): Ok<AuthnPasskeyCeremony> => new Ok({ challengeId: c.challengeId, options: c.options }, { Headers: [NO_STORE] });
 
-const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
+const passkeyEntry = (p: PasskeyEntry): AuthnPasskeyEntry => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
 
 /** The method of a passkey login and the name of its MFA step. */
 const PASSKEY_FACTOR = 'webauthn';

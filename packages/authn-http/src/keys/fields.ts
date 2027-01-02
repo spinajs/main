@@ -1,6 +1,7 @@
 import { BadRequestResponse, Conflict, ForbiddenResponse, NotFound, Ok } from '@spinajs/http';
 import type { KeyChallenge, KeyProof, KeyRecord, KeyRegisterResult, NewKey, PublicJwk } from '@spinajs/authn/contracts';
 
+import type { AuthnKeyChallenge, AuthnKeyEntry } from '../dto/answers.js';
 import { KEY_NAME_CAP } from '../dto/keys.js';
 import type { AuthnKeyRegisterBody } from '../dto/keys.js';
 import { throttled } from '../password/fields.js';
@@ -51,13 +52,13 @@ export function keyRequestOf(body: AuthnKeyRegisterBody, now: Date): { key: NewK
   return { key };
 }
 
-export const challengeAnswer = (c: KeyChallenge): Ok => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() }, { Headers: [NO_STORE] });
+export const challengeAnswer = (c: KeyChallenge): Ok<AuthnKeyChallenge> => new Ok({ id: c.id, nonce: c.nonce, expiresAt: c.expiresAt.toISOString() }, { Headers: [NO_STORE] });
 
 /** 429 for a throttled login challenge. Its key is the client ip alone, so a known and an unknown kid throttle alike. */
 export const challengeThrottled = throttled('too many key challenges, try again later');
 
 /** The wire shape of one key: public material only, revoked and expired keys marked, absent values null. */
-export function keyEntry(r: KeyRecord, now: Date): Record<string, unknown> {
+export function keyEntry(r: KeyRecord, now: Date): AuthnKeyEntry {
   const jwk = r.jwk.kty === 'OKP' ? { kty: r.jwk.kty, crv: r.jwk.crv, x: r.jwk.x } : { kty: r.jwk.kty, crv: r.jwk.crv, x: r.jwk.x, y: r.jwk.y };
   return {
     kid: r.kid,

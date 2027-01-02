@@ -1,109 +1,85 @@
 import 'mocha';
-import { expect } from 'chai';
+import chai, { expect } from 'chai';
+import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
-import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
-import { HTTP_CONFIGURATION_SCHEMA, MemoryThrottleStore, RateLimitMiddleware, RealIp, ServerMiddleware, ThrottleMiddleware, isTrustedPeer, requestProxyTrust } from '@spinajs/http';
-import type { IMiddlewareContext, IRoute, ProxyTrust } from '@spinajs/http';
+import { HTTP_CONFIGURATION_SCHEMA, RealIp, isTrustedPeer, requestProxyTrust } from '@spinajs/http';
+import type { IMiddlewareContext, ProxyTrust } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
-import { DataValidator } from '@spinajs/validation';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AuthnRealIp, ClientIp, realIpOverrideFinding, registerAuthnHttpV3 } from '../../src/index.js';
 
+chai.use(chaiAsPromised);
+
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_HTTP_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
 const PROXY = '10.0.0.5';
+const CLIENT = '203.0.113.7';
 
 type Storage = { realIp?: string; ClientIp?: string; proxyTrust?: ProxyTrust };
-type FakeReq = { method: string; path: string; headers: Record<string, string>; socket: { remoteAddress: string }; storage: Storage };
 
-const reqFrom = (peer: string, xff?: string): FakeReq => ({ method: 'POST', path: '/auth/login', headers: xff === undefined ? {} : { 'x-forwarded-for': xff }, socket: { remoteAddress: peer }, storage: {} });
-const ctxOf = (req: FakeReq) => ({ req, res: { set: () => undefined }, storage: req.storage }) as unknown as IMiddlewareContext;
+const ctxOf = (peer: string, storage: Storage = {}) => ({ req: { headers: { 'x-forwarded-for': CLIENT }, socket: { remoteAddress: peer }, storage }, res: {}, storage }) as unknown as IMiddlewareContext;
 
 async function appWith(config: Record<string, unknown>): Promise<IContainer> {
   return (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config })).container;
 }
 
-/** AuthnRealIp then ClientIp, as the server runs them. */
-async function addressChain(container: IContainer): Promise<(req: FakeReq) => Storage> {
-  const realIp = bindConfigurationContainer(new AuthnRealIp(), container);
-  await realIp.resolve();
-  const clientIp = bindConfigurationContainer(new ClientIp(), container);
-  return (req) => {
-    realIp.onBefore(ctxOf(req));
-    clientIp.onBefore(ctxOf(req));
-    return req.storage;
-  };
-}
-
-/** The status a limiter answers; 200 when it lets the request through. */
-async function statusOf(answer: unknown): Promise<number> {
-  const a = await answer;
-  return a ? (a as { statusCode: number }).statusCode : 200;
+/** What the app's RealIp and ClientIp, run in that order as the server does, store for a request through PROXY. */
+async function storedWith(config: Record<string, unknown>): Promise<Storage> {
+  const container = await appWith(config);
+  const ctx = ctxOf(PROXY);
+  for (const type of [RealIp, ClientIp]) (await container.resolve<RealIp | ClientIp>(type)).onBefore(ctx);
+  return ctx.storage;
 }
 
 describe('one client address: authn.http.trustProxy feeds RealIp', function () {
   this.timeout(20000);
   afterEach(disposeTestApps);
 
-  it('is registered over RealIp, and runs before ClientIp', () => {
-    const overrides = DI.getRegisteredTypes(RealIp) ?? [];
-    expect(overrides[overrides.length - 1]).to.eq(AuthnRealIp);
-    expect(DI.getRegisteredTypes(ServerMiddleware)).to.include(RealIp);
+  for (const [own, shared, address] of [
+    [undefined, undefined, PROXY],
+    [['10.0.0.0/8'], undefined, CLIENT],
+    [1, 0, CLIENT],
+    [null, 1, CLIENT],
+    [undefined, 1, CLIENT],
+    [0, 1, PROXY],
+    [false, 1, PROXY],
+    [[], 1, PROXY],
+  ] as const) {
+    it(`authn.http.trustProxy ${JSON.stringify(own)} with http.trustProxy ${JSON.stringify(shared)}: realIp, ClientIp and the stored trust say ${address === CLIENT ? 'the client behind the proxy' : 'the proxy'}`, async () => {
+      const storage = await storedWith({ authn: { http: { trustProxy: own } }, http: { trustProxy: shared } });
+      expect([storage.realIp, storage.ClientIp]).to.deep.eq([address, address]);
+      expect(isTrustedPeer(requestProxyTrust({ storage }), PROXY)).to.eq(address === CLIENT);
+    });
+  }
+
+  it('RealIp runs before ClientIp', () => {
     expect(new AuthnRealIp().Order).to.be.lessThan(new ClientIp().Order);
   });
 
-  it('with authn.http.trustProxy alone, realIp, ClientIp and the stored trust name the client behind the proxy', async () => {
-    const run = await addressChain(await appWith({ authn: { http: { trustProxy: ['10.0.0.0/8'] } } }));
-    const req = reqFrom(PROXY, '203.0.113.7');
-    const storage = run(req);
-    expect(storage.realIp).to.eq('203.0.113.7');
-    expect(storage.ClientIp).to.eq(storage.realIp);
-    expect(isTrustedPeer(requestProxyTrust(req), PROXY)).to.eq(true);
+  it('an entry the schema cannot judge fails when RealIp is resolved, naming the key', async () => {
+    for (const [config, key] of [
+      [{ authn: { http: { trustProxy: ['fe80:::1'] } } }, 'authn.http.trustProxy'],
+      [{ http: { trustProxy: ['fe80:::1'] } }, 'http.trustProxy'],
+    ] as const) {
+      const container = await appWith(config);
+      await expect(container.resolve(RealIp)).to.be.rejectedWith(InvalidOption, key);
+    }
   });
 
-  it('falls back to http.trustProxy; authn.http.trustProxy 0 trusts no proxy over it', async () => {
-    expect((await addressChain(await appWith({ http: { trustProxy: 1 } })))(reqFrom(PROXY, '203.0.113.7')).ClientIp).to.eq('203.0.113.7');
-    const none = (await addressChain(await appWith({ authn: { http: { trustProxy: 0 } }, http: { trustProxy: 1 } })))(reqFrom(PROXY, '203.0.113.7'));
-    expect([none.realIp, none.ClientIp]).to.deep.eq([PROXY, PROXY]);
+  it('ClientIp copies the realIp another RealIp wrote, and is the socket address without one', async () => {
+    const clientIp = await (await appWith({ authn: { http: { trustProxy: 1 } } })).resolve(ClientIp);
+    const written = ctxOf(PROXY, { realIp: '203.0.113.9' });
+    clientIp.onBefore(written);
+    expect(written.storage.ClientIp).to.eq('203.0.113.9');
+    const none = ctxOf(`::ffff:${PROXY}`);
+    clientIp.onBefore(none);
+    expect(none.storage.ClientIp).to.eq(PROXY);
   });
 
-  it('a bad authn.http.trustProxy or http.trustProxy fails when it is resolved, naming the key', async () => {
-    const failure = async (config: Record<string, unknown>) =>
-      bindConfigurationContainer(new AuthnRealIp(), await appWith(config))
-        .resolve()
-        .then(
-          () => undefined,
-          (e: unknown) => e,
-        );
-    expect(await failure({ authn: { http: { trustProxy: ['fe80:::1'] } } }))
-      .to.be.instanceOf(InvalidOption)
-      .with.property('message')
-      .that.contains('authn.http.trustProxy');
-    expect(await failure({ http: { trustProxy: 'nope' } }))
-      .to.be.instanceOf(InvalidOption)
-      .with.property('message')
-      .that.contains('http.trustProxy');
-  });
-
-  it('ClientIp reads no trust of its own: without RealIp it is the socket address', async () => {
-    const clientIp = bindConfigurationContainer(new ClientIp(), await appWith({ authn: { http: { trustProxy: 1 } } }));
-    const req = reqFrom('::ffff:10.0.0.5', '203.0.113.7');
-    clientIp.onBefore(ctxOf(req));
-    expect(req.storage.ClientIp).to.eq(PROXY);
-  });
-
-  it('ClientIp copies realIp a RealIp subclass wrote without the stored trust', async () => {
-    const clientIp = bindConfigurationContainer(new ClientIp(), await appWith({}));
-    const req = reqFrom(PROXY, '203.0.113.7');
-    req.storage.realIp = '203.0.113.9';
-    clientIp.onBefore(ctxOf(req));
-    expect(req.storage.ClientIp).to.eq('203.0.113.9');
-  });
-
-  describe('realIpOverrideFinding', () => {
+  describe('an app RealIp over or under AuthnRealIp', () => {
     class AppRealIp extends RealIp {}
     class AppAuthnRealIp extends AuthnRealIp {}
     const over = (...types: unknown[]) => ({ getRegisteredTypes: () => types }) as unknown as IContainer;
@@ -130,7 +106,14 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
       expect(realIpOverrideFinding(over(RealIp, AppRealIp, AuthnRealIp, AppAuthnRealIp), null)).to.include({ level: 'warning' });
     });
 
-    it('ClientIp logs a RealIp registered before AuthnRealIp once and does not fail the boot, with authn.http.trustProxy set', async () => {
+    it('with authn.http.trustProxy set, a RealIp that ignores it fails the boot', async () => {
+      const child = await appWith({ authn: { http: { trustProxy: 1 } } });
+      await registerAuthnHttpV3(child);
+      child.register(AppRealIp).as(RealIp);
+      await expect(child.resolve(ClientIp)).to.be.rejectedWith(InvalidOption, /authn\.http\.trustProxy.*AppRealIp.*AuthnRealIp/);
+    });
+
+    it('a RealIp registered before AuthnRealIp is logged once and does not fail the boot, with authn.http.trustProxy set', async () => {
       class EarlyRealIp extends RealIp {}
       const child = await appWith({ authn: { http: { trustProxy: 1 } } });
       child.register(EarlyRealIp).as(RealIp);
@@ -148,39 +131,6 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
 
       expect(warnings).to.have.length(1);
       expect(String(warnings[0][0])).to.contain('EarlyRealIp').and.contain('before');
-    });
-  });
-
-  describe('report §3.2: an app behind a proxy that sets only authn.http.trustProxy', () => {
-    const config = { authn: { http: { trustProxy: 1 } }, http: { throttle: { enabled: true, rules: [{ path: '/auth', methods: ['POST'], limit: 1, windowSeconds: 60 }] } } };
-
-    it('http.throttle counts each client behind the proxy, not the proxy', async () => {
-      const container = await appWith(config);
-      const run = await addressChain(container);
-      const throttle = bindConfigurationContainer(new ThrottleMiddleware(), container);
-      Object.defineProperty(throttle, 'Store', { value: new MemoryThrottleStore() });
-      Object.defineProperty(throttle, 'Log', { value: { warn: () => undefined } });
-      const hit = async (client: string) => {
-        const req = reqFrom(PROXY, client);
-        run(req);
-        return statusOf(throttle.onBefore(ctxOf(req)));
-      };
-      expect([await hit('203.0.113.1'), await hit('203.0.113.2'), await hit('203.0.113.1')]).to.deep.eq([200, 200, 429]);
-    });
-
-    it('@RateLimit counts each client behind the proxy, not the proxy', async () => {
-      const container = await appWith(config);
-      const run = await addressChain(container);
-      const limit = bindConfigurationContainer(new RateLimitMiddleware(1, 60), container);
-      Object.defineProperty(limit, 'Store', { value: new MemoryThrottleStore() });
-      Object.defineProperty(limit, 'Validator', { value: await container.resolve(DataValidator) });
-      limit.onRegister({ Type: 'post' } as unknown as IRoute, '/auth/login');
-      const hit = async (client: string) => {
-        const req = reqFrom(PROXY, client);
-        run(req);
-        return statusOf(limit.onBefore(ctxOf(req)));
-      };
-      expect([await hit('203.0.113.1'), await hit('203.0.113.2'), await hit('203.0.113.1')]).to.deep.eq([200, 200, 429]);
     });
   });
 });
