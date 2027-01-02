@@ -93,8 +93,8 @@ describe('JwtBearerStrategy', function () {
   const remote = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ issuer: ISSUER, audience: AUDIENCE, jwksUri: jwks.url, algorithms: ['EdDSA', 'ES256'], ...over });
 
   /** Boots the issuers through the schema, as an app does, then the strategy. */
-  async function make(issuers: unknown): Promise<JwtBearerStrategy> {
-    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA], config: { authn: { jwt: { issuers } } } });
+  async function make(issuers: unknown, authn: Record<string, unknown> = {}): Promise<JwtBearerStrategy> {
+    const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_JWT_CONFIGURATION_SCHEMA], config: { authn: { ...authn, jwt: { issuers } } } });
     const s = bindConfigurationContainer(new JwtBearerStrategy(), child);
     await s.resolve();
     return s;
@@ -535,6 +535,12 @@ describe('JwtBearerStrategy', function () {
         for (const typ of ['spinajs-client+jwt', 'SpinaJS-Client+JWT', 'application/spinajs-client+jwt']) {
           await refused(s, sign(kp1, {}, { typ }));
         }
+      });
+
+      it('the client assertion typ of authn.keys.assertion.typ', async () => {
+        const s = await make([remote()], { keys: { assertion: { typ: 'Acme-Client+jwt' } } });
+        await refused(s, sign(kp1, {}, { typ: 'acme-client+jwt' }));
+        expect((await s.verify(bearer(sign(kp1)), ctx())).ok).to.equal(true);
       });
 
       it('a missing, non-string, empty or 256-character subject; 255 characters pass', async () => {
