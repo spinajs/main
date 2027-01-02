@@ -31,13 +31,16 @@ export interface CacheHit<T> {
    * On a stale hit only: stores `value` under the tag versions read before this hit was answered, like the fill of a
    * miss. It claims nothing; the stale entry stays until a write replaces it.
    */
-  fill?(value: T): Promise<void>;
+  fill?(value: T, tags?: readonly string[]): Promise<void>;
 }
 
 export interface CacheMiss<T> {
   readonly hit: false;
-  /** Stores `value` under the tag versions read before this miss was answered, so a bump in between leaves it invalid. */
-  fill(value: T): Promise<void>;
+  /**
+   * Stores `value` under the tag versions read before this miss was answered, so a bump in between leaves it invalid.
+   * `tags` adds the ones only the value tells; then it is stored only if the store heard no bump at all since the lookup.
+   */
+  fill(value: T, tags?: readonly string[]): Promise<void>;
 }
 
 export type CacheLookup<T> = CacheHit<T> | CacheMiss<T>;
@@ -116,6 +119,11 @@ export interface CacheSettings {
  * tag then gets a new token, and an entry holding the lost one is invalid. A missing version never matches.
  */
 export abstract class CacheStore {
+  /** Moves with every bump this store hears; undefined when it cannot know all of them, then a fill with late tags stores nothing. */
+  public get epoch(): number | undefined {
+    return undefined;
+  }
+
   /** The entry, valid only while the store holds exactly the version the entry has for each tag; undefined when absent or expired. */
   abstract get(key: string, options?: CacheStoreReadOptions): Promise<CacheStoreRead | undefined>;
 

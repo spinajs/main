@@ -82,6 +82,13 @@ describe('MemoryCacheStore', () => {
     expect(await store.get('long')).to.eq(undefined);
   });
 
+  it('ends an entry written at a later time than now: the clock was set back', async () => {
+    const { store, entry, clock } = setup();
+    await store.set('k', entry([]));
+    clock.advance(-1);
+    expect(await store.get('k')).to.eq(undefined);
+  });
+
   it('evicts the least recently used entries beyond maxBytes or maxEntries', async () => {
     // A one-letter key and three bytes weigh 3 + 1 * 2 = 5.
     const bytes = setup({ maxEntries: 10, maxBytes: 10 });
