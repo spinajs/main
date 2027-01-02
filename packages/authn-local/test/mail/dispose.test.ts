@@ -1,18 +1,17 @@
 import 'mocha';
 import { expect } from 'chai';
 import { mock } from 'node:test';
-import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AuthnThrottle, EmailCodeService, IdentityStore, PasswordCredentialStore, PasswordResetService, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
-import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { LocalEmailCodeService } from '../../src/email-code/service.js';
 import { PasswordMailer } from '../../src/mailer.js';
 import type { PasswordMail } from '../../src/mailer.js';
 import { AuthnMailRequests } from '../../src/mail/requests.js';
-import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../../src/schema.js';
 import { LocalPasswordResetService } from '../../src/password-reset.js';
 import { RecordingBackoffThrottle, RecordingMailer } from '../support/fakes.js';
+import { localApp } from '../support/local-app.js';
 import { LOGIN, ctx, setup } from '../support/setup.js';
 
 type Started = Awaited<ReturnType<typeof setup>>;
@@ -29,19 +28,13 @@ describe('authn mails on their way at a shutdown', function () {
   afterEach(disposeTestApps);
 
   it('disposing the container waits until a requested reset mail is sent', async () => {
-    const app = await createTestApp({
-      scope: 'child',
-      bootstrap: false,
-      schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
-      config: { authn: { local: {} } },
-      register: (c) => {
-        c.register(FakeIdentityStore).as(IdentityStore);
-        c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
-        c.register(MemorySecretStore).as(SecretStore);
-        c.register(RecordingBackoffThrottle).as(AuthnThrottle);
-        c.register(MemorySessionIssuer).as(SessionIssuer);
-        c.register(SlowMailer).as(PasswordMailer);
-      },
+    const { app } = await localApp({}, (c) => {
+      c.register(FakeIdentityStore).as(IdentityStore);
+      c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
+      c.register(MemorySecretStore).as(SecretStore);
+      c.register(RecordingBackoffThrottle).as(AuthnThrottle);
+      c.register(MemorySessionIssuer).as(SessionIssuer);
+      c.register(SlowMailer).as(PasswordMailer);
     });
     ((await app.resolve(IdentityStore)) as FakeIdentityStore).add({ login: LOGIN, email: LOGIN });
     const mailer = (await app.resolve(PasswordMailer)) as SlowMailer;
