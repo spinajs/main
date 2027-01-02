@@ -483,11 +483,6 @@
       "count": 1
     }
   },
-  "packages/authn-session/src/session-codec.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 2
-    }
-  },
   "packages/authn-session/test/contracts.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 2

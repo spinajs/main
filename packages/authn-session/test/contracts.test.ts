@@ -447,7 +447,7 @@ describe('@spinajs/authn-session contracts', function () {
       const i = interfaceDocs('ISession');
       expect(i.SessionId).to.contain('sha256');
       expect(i.Subject).to.contain('impersonat');
-      expect(i.Impersonator).to.contain('SR-06');
+      expect(i.Impersonator).to.contain('revoking');
       expect(i.State).to.contain('pendingTtlSeconds');
       expect(docOf('SessionProvider', 'restore')).to.contain('absent');
       expect(docOf('SessionProvider', 'save')).to.contain('verbatim');
