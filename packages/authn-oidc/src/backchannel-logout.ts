@@ -11,10 +11,11 @@ import { isPlainObject } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 
 import { AUTHN_LOGOUT_BACKCHANNEL } from './hooks.js';
+import type { OidcTokenRules } from './jwks.js';
 import { OidcProviders } from './providers.js';
 import type { OidcProvider } from './provider.js';
 import { validateLogoutToken } from './token/logout-token.js';
-import type { LogoutTokenClaims, LogoutTokenRules } from './token/logout-token.js';
+import type { LogoutTokenClaims } from './token/logout-token.js';
 
 // Json, not Ok and BadRequestResponse: section 2.8 fixes the body, whatever the provider's Accept header says.
 const logoutDone = (): Response => new Json(undefined, { Headers: [NO_STORE] });
@@ -82,7 +83,7 @@ export class OidcBackchannelLogout {
   }
 
   /** Null for a provider without an issuer and its JWKS (plain OAuth2): it cannot sign a logout token. */
-  protected rulesOf(provider: OidcProvider, now: Date): LogoutTokenRules | null {
+  protected rulesOf(provider: OidcProvider, now: Date): OidcTokenRules | null {
     const o = provider.options;
     if (provider.jwks === null || o.issuer === null) return null;
     return { issuer: o.issuer, issuerAliases: o.issuerAliases, clientId: o.clientId, algorithms: o.algorithms, clockSkewSeconds: o.clockSkewSeconds, now };

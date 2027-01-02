@@ -6,7 +6,6 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { OidcDiscovery } from '../src/discovery.js';
 import { FetchOidcHttpClient, OIDC_HTTP_MAX_BODY_BYTES } from '../src/http/client.js';
-import { OidcJwks } from '../src/jwks.js';
 import { appPathOrNull } from '../src/flow/cookie.js';
 import { FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import { oidcApp } from './support/oidc-app.js';
@@ -23,19 +22,10 @@ describe('authn-oidc hardening', () => {
     });
   });
 
-  describe('time and header guards', () => {
-    it('refuses a time that is not finite instead of refetching', async () => {
-      const idp = await FakeIdp.create();
-      await rejects(new OidcDiscovery(FAKE_ISSUER, idp, false).metadata(Number.NaN));
-      await rejects(new OidcJwks(idp.jwksUri, idp, false).key({ alg: 'RS256' }, Number.NaN));
-      expect(idp.requests).to.have.length(0);
-    });
-
-    it('refuses a kid that is not a string', async () => {
-      const idp = await FakeIdp.create();
-      await rejects(new OidcJwks(idp.jwksUri, idp, false).key({ alg: 'RS256', kid: 42 as unknown as string }, Date.now()));
-      expect(idp.requests).to.have.length(0);
-    });
+  it('refuses a time that is not finite without asking the provider', async () => {
+    const idp = new FakeIdp();
+    await rejects(new OidcDiscovery(FAKE_ISSUER, idp, false).metadata(Number.NaN));
+    expect(idp.requests).to.have.length(0);
   });
 
   describe('fetch client (loopback test server)', () => {

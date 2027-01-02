@@ -22,7 +22,7 @@ describe('authn-oidc tokens', () => {
 
   beforeEach(async () => {
     idp = await FakeIdp.create();
-    jwks = new OidcJwks(idp.jwksUri, idp, false);
+    jwks = new OidcJwks('corp', () => Promise.resolve(idp.jwksUri), idp, false);
   });
   afterEach(disposeTestApps);
 
@@ -165,15 +165,16 @@ describe('authn-oidc tokens', () => {
     });
 
     it('refuses an algorithm outside the provider allow-list', async () => {
-      await rejects(valid(await mint(), { algorithms: ['EdDSA'] }), 'algorithm');
-      await rejects(valid(await mint({ key: idp.keys[1] }), { algorithms: ['RS256'] }), 'algorithm');
+      await rejects(valid(await mint(), { algorithms: ['EdDSA'] }), 'Algorithm');
+      await rejects(valid(await mint({ key: idp.keys[1] }), { algorithms: ['RS256'] }), 'Algorithm');
     });
 
-    it('refuses a crit header, an unknown kid and a bad signature', async () => {
+    it('refuses a crit header, a kid that is unknown or no string, and a bad signature', async () => {
       const key = idp.keys[0];
       const payload = JSON.stringify({ iss: FAKE_ISSUER, aud: FAKE_CLIENT_ID, sub: 'user-1', nonce: NONCE, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300 });
       await rejects(valid(await idp.sign(key, payload, { crit: ['b64'], b64: true })));
       await rejects(valid(await idp.sign(key, payload, { kid: 'unknown' })));
+      await rejects(valid(await idp.sign(key, payload, { kid: 42 })));
       const other = await FakeIdp.create();
       await rejects(valid(await other.sign(other.keys[0], payload, { kid: key.kid })));
       const token = await idp.sign(key, payload);

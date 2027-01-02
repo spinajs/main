@@ -74,7 +74,7 @@ export class OidcProvider extends AsyncService {
     if (this.options.issuer !== null) {
       const discovery = new OidcDiscovery(this.options.issuer, this.Http, this.relaxed);
       this.discovery = discovery;
-      this.jwks = new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), this.Http, this.relaxed);
+      this.jwks = new OidcJwks(this.name, (now) => discovery.metadata(now).then((d) => d.jwks_uri), this.Http, this.relaxed);
     }
     await super.resolve();
   }

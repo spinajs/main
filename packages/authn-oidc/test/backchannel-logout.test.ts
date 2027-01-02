@@ -128,6 +128,12 @@ describe('authn-oidc back-channel logout', function () {
     });
   }
 
+  it('accepts a logout token without exp for five minutes after its iat', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    expect((await receive(await w.idp.logoutToken({ sid: 'idp-1', iat: now - 200, exp: undefined }))).statusCode).to.eq(200);
+    expect((await receive(await w.idp.logoutToken({ sid: 'idp-1', iat: now - 400, exp: undefined }))).statusCode).to.eq(400);
+  });
+
   it('a replayed jti answers 400 the second time', async () => {
     const token = await w.idp.logoutToken({ sid: 'idp-1' });
     expect((await receive(token)).statusCode).to.eq(200);
@@ -141,6 +147,14 @@ describe('authn-oidc back-channel logout', function () {
   describe('the log', () => {
     const log = useRecordedLog();
     const ofLogout = () => log().filter((l) => l.includes('back-channel logout for corp'));
+
+    it('an unknown crit member is refused with a fixed message', async () => {
+      const [, payload, signature] = (await w.idp.logoutToken({ sid: 'idp-1' })).split('.');
+      const header = Buffer.from(JSON.stringify({ alg: 'RS256', crit: ['x\ny'], 'x\ny': true })).toString('base64url');
+      expect((await receive(`${header}.${payload}.${signature}`)).statusCode).to.eq(400);
+      expect(ofLogout()).to.have.length(1);
+      expect(ofLogout()[0]).to.contain('token refused: header not supported').and.not.contain('Extension').and.not.match(/x(\n|\\n)y/);
+    });
 
     it('names the check that refused a token, and of a failing store only the class of its error', async () => {
       expect((await receive(await w.idp.logoutToken({ sid: 'idp-1', aud: 'another-client' }))).statusCode).to.eq(400);
