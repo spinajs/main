@@ -1,9 +1,8 @@
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
-import { runSessionIssuerConformance } from '@spinajs/authn-testing';
+import { runSessionIssuerConformance, sessionKitHarness } from '@spinajs/authn-testing';
 import { DefaultSessionIssuer, MemorySessionStore } from '../src/index.js';
 import type { ISession } from '../src/index.js';
-import { sessionKitHarness } from './kit-harness.js';
 import { uncacheOwned, withSessionConfig } from './support.js';
 
 const rowsOf = (store: MemorySessionStore) => (store as unknown as { Sessions: Map<string, ISession> }).Sessions;

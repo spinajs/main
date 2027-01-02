@@ -234,7 +234,7 @@ The example scans every key in `listBySubject`, `deleteBySubject` and `deleteByE
 ## Best practices
 
 - Run both conformance suites against your store:
-  - `runSessionIssuerConformance()` of [`@spinajs/authn-testing`](../authn-testing/README.md) drives `DefaultSessionIssuer` over your store (the shipped stores run it).
+  - `runSessionIssuerConformance()` of [`@spinajs/authn-testing`](../authn-testing/README.md) drives `DefaultSessionIssuer` over your store (the shipped stores run it); `sessionKitHarness()` of the same package [builds its harness](../authn-testing/03-conformance-suites.md#check-a-session-store).
   - `runSessionProviderConformance()` of `@spinajs/authn-session/testing` checks the store contract directly, see [Test the store](#test-the-store).
 - Keep `Data` opaque: never read or rewrite entries starting with `authn:`.
 - Keep the expiration logic in the strategy. A store that computes its own deadlines breaks the guarantee that every store expires a session at the same instant.

@@ -237,6 +237,22 @@ async function kioskSubject(): Promise<StrategySubject> {
 runStrategyConformance(kioskSubject, { title: 'KioskPinStrategy conformance' });
 ```
 
+### Check a session store
+
+`sessionKitHarness(service, factory)` is the harness factory for a `SessionProvider` store. It calls `factory` once per case with the `authn.session` configuration of that case and expects `{ issuer, storage, dispose }`: the issuer over your store, its `storedKeys()` and the cleanup. A case that sets anything else ends with `UnsupportedConfig`. The stores of the framework run it:
+
+```ts
+runSessionIssuerConformance(
+  sessionKitHarness('RedisSessionStore', async (session) => {
+    // boot your app with { authn: { session } }, then
+    const store = await bootStore(session);
+    await store.truncate();
+    return { issuer: await DI.resolve(DefaultSessionIssuer), storage: { storedKeys }, dispose: disposeStore };
+  }),
+  { title: 'session issuer conformance (RedisSessionStore)' },
+);
+```
+
 ### Check a session issuer
 
 ```ts sample
