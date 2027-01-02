@@ -5,6 +5,7 @@ import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { disposeTestApps } from '@spinajs/testing';
 
+import { parseVerifySecret, verifySecretOf } from '../src/mail/verify-secret.js';
 import { LOGIN, RecordingDispatcher, ctx, setup } from './mail/support.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
@@ -156,6 +157,12 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const swapped = verify.secret.replace(/[^.]+$/, reset.secret);
     expect(await x.service.redeemVerification(swapped, ctx())).to.deep.equal({ status: 'invalid' });
     expect(x.verifier.calls).to.have.length(0);
+  });
+
+  it('keeps the form of the secret in links already mailed', () => {
+    const id = { type: 'user', id: 'zoë-1' };
+    expect(verifySecretOf(id, 'raw')).to.equal('WyJ1c2VyIiwiem_Dqy0xIl0.raw');
+    expect(parseVerifySecret('WyJ1c2VyIiwiem_Dqy0xIl0.raw')).to.deep.equal({ id, raw: 'raw' });
   });
 
   it('a malformed or unknown secret answers invalid', async () => {
