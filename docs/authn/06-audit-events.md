@@ -16,9 +16,10 @@ Every authentication fact (a login, a failed code, a throttle refusal, an impers
 
 | Call | Returns | Used for |
 | --- | --- | --- |
-| `publish(event)`, `publishIn(ctx, body)` | A promise that resolves when every listener has settled or timed out | Every failure event, and every event of a login, an MFA step, a session or an admin action |
+| `publish(event)`, `publishIn(ctx, body)` | A promise that resolves when every listener has settled or timed out | Every failure event, and every event of a login, an MFA step, a session or an admin action. `publishIn` leaves a field that is `undefined` out of the event |
 | `holdIn(ctx, body)` | A promise that resolves once the blocking listeners took the event, to a function that tells the other listeners | The events of an announcement, which the other listeners hear only when every one was taken |
 | `publishOrUndo(ctx, events, undo)` | A promise that resolves when every listener heard every event, or rejects after `undo` ran | The events of a change that hands something out, such as a session: see [Blocking listeners](#blocking-listeners) |
+| `publishThrottled(ctx, who)` | As `publishIn` | The `throttle.block` failure of an attempt the throttle refused; `who` holds what is known of `identity`, `strategy` and `session` |
 | `publishDetached(ctx, body)` | Nothing, at once | The success `token.use` and `key.use` events of `DefaultAuthnService` |
 
 A detached delivery runs the same way: every listener gets the same frozen copy, each bounded by `listenerTimeoutMs`, and a failure or timeout is logged the same way. Only the caller does not wait, so a slow listener never adds latency to a request authenticated by a token or a key. A failed token or key use is still awaited: the request that failed waits for its event.

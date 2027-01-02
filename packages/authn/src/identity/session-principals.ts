@@ -49,8 +49,7 @@ export class SessionPrincipals extends AsyncService {
     // The session that an impersonation stop hands back is a new row whose store lifetime starts again; the login bounds it.
     if (beyondLifetime(stored.facts, ctx.now, this.MaxLifetimeMinutes)) {
       await this.Sessions.revoke(stored.handle);
-      const { sessionHandle } = stored.facts;
-      await this.Auditor.publishIn(ctx, { type: 'session.expire', outcome: 'success', reason: 'session_lifetime', identity: { type: stored.identity.type, id: stored.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
+      await this.Auditor.publishIn(ctx, { type: 'session.expire', outcome: 'success', reason: 'session_lifetime', identity: { type: stored.identity.type, id: stored.identity.id }, session: stored.facts.sessionHandle });
       return null;
     }
     if (await this.Status.refusal(stored.identity)) return null;
