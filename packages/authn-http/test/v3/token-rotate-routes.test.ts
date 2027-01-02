@@ -241,11 +241,12 @@ describe('token rotate and update routes', () => {
       expect(ctx.purpose).to.eq('request');
     });
 
-    it('passes only the fields the body has, and an empty body as no change', async () => {
+    it('passes only the fields the body has, and an empty or absent body as no change', async () => {
       const w = world();
       await callRoute(w.controller, 'update', withParams(w.request({ name: 'only a name' }), { uuid: TOKEN_ID }));
       await callRoute(w.controller, 'update', withParams(w.request({}), { uuid: TOKEN_ID }));
-      expect(w.tokens.calls.map((c) => c.args[2])).to.deep.eq([{ name: 'only a name' }, {}]);
+      await callRoute(w.controller, 'update', withParams(w.request(undefined), { uuid: TOKEN_ID }));
+      expect(w.tokens.calls.map((c) => c.args[2])).to.deep.eq([{ name: 'only a name' }, {}, {}]);
     });
 
     it('needs no fresh auth, because it only narrows', async () => {

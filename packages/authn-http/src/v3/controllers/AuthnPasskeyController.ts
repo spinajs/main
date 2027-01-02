@@ -88,9 +88,9 @@ export class AuthnPasskeyController extends BaseController {
   @AuthnRateLimit('passkeysChallenge', passkeyChallengeThrottled, pendingSessionKey)
   @BotCheck('passkey_challenge')
   @OnInvalidInput(invalidPurpose)
-  public async challenge(@Body() body: AuthnPasskeyChallengeBody, @ClientContext() client: AuthnClientContext) {
+  public async challenge(@ClientContext() client: AuthnClientContext, @Body() body?: AuthnPasskeyChallengeBody) {
     const passkeys = await this.Passkeys;
-    const mfa = (body as AuthnPasskeyChallengeBody | null)?.purpose === 'mfa' || client.session?.handle.state === 'pending';
+    const mfa = body?.purpose === 'mfa' || client.session?.handle.state === 'pending';
     const session = mfa ? ownSession(client.session) : undefined;
     if (session && secondSteps(session, [PASSKEY_FACTOR]).length === 0) throw refused('same_factor', 'this session signed in with a passkey; confirm with another factor');
     const ctx = contextOf(client, 'login', session?.handle);

@@ -208,11 +208,11 @@ export function mfaSuite(): void {
       const c = await loggedIn(u);
       step.enrol(u.ref);
       step.challenges.length = 0;
-      for (const body of [{}, { step: 'totp' }, { step: 'no-such-step' }]) {
+      for (const body of [undefined, {}, { step: 'totp' }, { step: 'no-such-step' }]) {
         const res = await c.post('/auth/mfa/challenge', body);
         expect([res.status, res.body], JSON.stringify(body)).to.deep.eq([202, ACK]);
       }
-      expect(step.challenges.map((x) => [x.id, x.ctx.session?.state])).to.deep.eq(Array.from({ length: 3 }, () => [u.ref, 'active']));
+      expect(step.challenges.map((x) => [x.id, x.ctx.session?.state])).to.deep.eq(Array.from({ length: 4 }, () => [u.ref, 'active']));
 
       const before = Date.now();
       expect((await c.post('/auth/mfa/step-up', { code: step.nextCode(u.ref) })).status).to.eq(200);

@@ -107,9 +107,9 @@ export class AuthnMfaController extends BaseController {
   @AuthnSessionRateLimit('mfaChallenge', { answer: accepted, key: pendingSessionKey })
   @Policy(OwnSessionOnly)
   @OnInvalidInput(accepted)
-  public async challenge(@Body() body: AuthnMfaChallengeBody, @CurrentSession() session: Session, @RequestContext('login') ctx: AuthnContext) {
+  public async challenge(@CurrentSession() session: Session, @RequestContext('login') ctx: AuthnContext, @Body() body?: AuthnMfaChallengeBody) {
     const steps = session.handle.state === 'pending' ? await this.Answers.pendingSteps(session) : await this.enrolledSteps(session);
-    const asked = (body as AuthnMfaChallengeBody | null)?.step;
+    const asked = body?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
     const step = name === undefined ? undefined : (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).get(name);
     if (typeof step?.challenge === 'function') {
