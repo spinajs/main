@@ -48,7 +48,7 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 
 - **`MfaSecretStore`:** `DbMfaStore` in authn-orm, `runMfaStoreConformance` in authn-testing, stores of applications.
 - **A result code of `TotpService`:** the contract types in `authn/src/contracts/mfa.ts` and `totpRefusal` in
-  `authn-http/src/mfa/fields.ts`, which turns it into a status.
+  `authn-http/src/mfa/answers.ts`, which turns it into a status.
 - **An action or its input:** `HookActions` in `src/hooks.ts` and the table in `docs/authn-totp/10-action-hooks.md`.
 - **`enabled()` compares the exact class:** it decides whether the routes of authn-http answer or give 404.
 

@@ -540,10 +540,28 @@ export function tokenRoutesSuite(): void {
       expect(body<{ Token: Entry }>(res).Token).to.deep.eq({ ...Token, Name: 'only a name' });
     });
 
-    it('PATCH answers 400 with a stable code for a malformed field and for a key that could widen or retarget a token, and changes nothing', async () => {
+    it('PATCH reads an expiresAt with an offset or a fraction as the instant it names', async () => {
       const u = await user();
       const c = await login(u);
       const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      for (const [ms, offsetMs, written] of [
+        [30 * MINUTE, -210 * MINUTE, '-03:30'],
+        [20 * MINUTE, 120 * MINUTE, '.5+02:00'],
+        [10 * MINUTE, 0, '.123456789Z'],
+      ] as const) {
+        const to = isoIn(ms).slice(0, 19);
+        const expiresAt = `${new Date(Date.parse(`${to}Z`) + offsetMs).toISOString().slice(0, 19)}${written}`;
+        const res = await patch(c, Token.Uuid, { expiresAt });
+        expect(res.status, `${expiresAt} ${JSON.stringify(res.body)}`).to.eq(200);
+        expect(body<{ Token: Entry }>(res).Token.ExpiresAt, expiresAt).to.eq(`${to}.000Z`);
+      }
+    });
+
+    it('PATCH answers 400 with a stable code for a malformed field and for a key that could widen or retarget a token, and changes nothing', async () => {
+      const u = await user();
+      const c = await login(u);
+      // Expires after endOfTomorrow(), or the service would refuse that one as no narrowing.
+      const { Token } = body<{ Token: Entry }>(await create(c, valid({ expiresAt: isoIn(3 * DAY) })));
       const rows: [string, Record<string, unknown>][] = [
         ['invalid_name', { name: '' }],
         ['invalid_name', { name: '   ' }],
@@ -558,7 +576,7 @@ export function tokenRoutesSuite(): void {
         ['invalid_expiry', { expiresAt: 'next week' }],
         ['invalid_expiry', { expiresAt: Date.now() }],
         ['invalid_expiry', { expiresAt: '2026-02-30T00:00:00Z' }],
-        ...[...NOT_AN_INSTANT, '2999-02-29T00:00:00Z', '2999-06-30T23:60:00Z', '2999-06-30T10:00:00+05:60', '2999-06-30T10:00:00', '2999-06-30T10:00Z', '2999-06-30T10:00:00.1234567890Z'].map((expiresAt): [string, Record<string, unknown>] => ['invalid_expiry', { expiresAt }]),
+        ...[...NOT_AN_INSTANT, endOfTomorrow(), '2999-02-29T00:00:00Z', '2999-06-30T23:60:00Z', '2999-06-30T10:00:00+05:60', '2999-06-30T10:00:00', '2999-06-30T10:00Z', '2999-06-30T10:00:00.1234567890Z'].map((expiresAt): [string, Record<string, unknown>] => ['invalid_expiry', { expiresAt }]),
         ['invalid_field', { kind: 'agent' }],
         ['invalid_field', { profile: 'admin' }],
         ['invalid_field', { scope: { agent: true } }],
