@@ -28,6 +28,7 @@ import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegis
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
 import { SelfRegistration } from '../../src/v3/registration.js';
 import { SessionEnder } from '../../src/v3/session-ender.js';
@@ -116,7 +117,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   const audit = { publishIn: async (ctx: AuthnContext, e: AuthnEvent) => void events.push({ ip: ctx.ip, ...e }) };
   const services = new Map<unknown, unknown>([
     [AuthnAudit, audit],
-    [FreshAuthCheck, { maxAgeSeconds: 300, needsMfa: async () => false, lacksRecentMfa: async () => false }],
+    [FreshAuthCheck, { confirm: async () => ({ ok: true }), lacksRecentMfa: async () => false }],
   ]);
   const container = {
     resolve: async (type: unknown) => {
@@ -134,7 +135,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
     bindConfigurationContainer(controller, fakeContainer(values));
     const ender = Object.assign(bindContainer(new SessionEnder(), container), { Hooks: hooks, Sessions: sessions });
     const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Ender: ender, Sessions: sessions });
-    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Ender: ender, Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Ender: ender, Sessions: sessions, Fresh: bindContainer(new FreshAuthentication(), container) });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };

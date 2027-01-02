@@ -46,7 +46,7 @@ Callers in the monorepo:
 | --- | --- | --- |
 | `revokeUserSessions()` of `@spinajs/users` | `includeImpersonations: true` | Ban, deactivation, deletion |
 | `@spinajs/authn-local` password change and reset | see [`@spinajs/authn-local`](../authn-local/README.md) | The change keeps the current session; the reset ends all |
-| `AuthnImpersonationService.endFor()` of `@spinajs/authn` | `includeImpersonations: true` | A subject or impersonator found banned, inactive or deleted |
+| `SessionPrincipals` of `@spinajs/authn`, on a request | `includeImpersonations: true` | A subject or impersonator found banned, inactive or deleted |
 | `DELETE /user/sessions` of `@spinajs/authn-http` | `except: current` | "Sign out on all other devices" |
 
 ### List the devices: `list(subject, opts?)`

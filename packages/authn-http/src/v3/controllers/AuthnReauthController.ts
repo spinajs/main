@@ -1,13 +1,13 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
 import type { Unauthorized } from '@spinajs/http';
+import { FreshAuthCheck } from '@spinajs/authn';
 import { AuthnService, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
-import { reauthCredentials } from '../../policies/v3/fresh-auth.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
@@ -33,6 +33,9 @@ export class AuthnReauthController extends BaseController {
   @LazyInject(AuthnService)
   protected Authn!: Promise<AuthnService>;
 
+  @LazyInject(FreshAuthCheck)
+  protected Fresh!: Promise<FreshAuthCheck>;
+
   /**
    * Re-authenticate the session
    * Body `{ password }`. Success: the session cookie of the new id and the principal summary. 401 with the login failure body for a wrong or throttled password (no Retry-After); 403 for a pending session or an impersonation.
@@ -48,8 +51,7 @@ export class AuthnReauthController extends BaseController {
   public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext): Promise<Ok | Unauthorized> {
     if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
 
-    // Audits an over-long password itself; the core never sees it.
-    const credentials = await reauthCredentials(this._container, ctx, session, body.password);
+    const credentials = await (await this.Fresh).passwordCredentials(session, body.password, ctx);
     if (!credentials) return authnFailureResponse();
 
     const authn = await this.Authn;

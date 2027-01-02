@@ -297,6 +297,20 @@ export function credentialAdminRoutesSuite(): void {
       expect(laneAdminGuardCalls()).to.deep.eq([]);
     });
 
+    it('a malformed uuid, a refused body or the MFA reset while TOTP is off costs a stale admin with a wrong password no attempt', async () => {
+      const a = await admin();
+      const wrong = { reauthPassword: 'Not-The-Pass-1' };
+      await later(301, async () => {
+        for (const route of ROUTE_NAMES) {
+          expectRefused(await a.c.send({ ...request(route, { type: 'user', id: 'x' }, wrong), path: pathOf(route, 'not-a-uuid') }), 404, 'not_found');
+          expectRefused(await a.c.send(request(route, a.ref, { ...wrong, unknown: 1 })), 400, 'invalid_field');
+        }
+        await laneMfaConfig({ encryptionKey: undefined });
+        expectNoRoute(await a.c.send(request('adminMfaReset', a.ref, wrong)));
+      });
+      expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
+    });
+
     it('the four routes are mounted once', async () => {
       const routes = await mountedRoutes();
       for (const route of ADMIN_ROUTES_V3)

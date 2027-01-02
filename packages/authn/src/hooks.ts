@@ -54,13 +54,13 @@ export interface AuthnStepUpInput {
 }
 
 /**
- * `authn.impersonation.start`: the start check (users registers ImpersonationGuardStartHook). Without a hook on it every
- * start is refused (`no_guard`); the registered ImpersonationGuard is asked only per request.
+ * `authn.impersonation.start`: a start that every check passed, the one of the registered ImpersonationGuard included.
+ * A hook can only refuse it.
  */
 export interface AuthnImpersonationStartInput {
   readonly session: SessionHandle;
   readonly target: IdentityRef;
-  /** The actor as an ImpersonationGuard judges it: its own facts through this session, narrowed by its role switch. */
+  /** The actor as the ImpersonationGuard judged it: its own facts through this session, narrowed by its role switch. */
   readonly actor: Principal;
   readonly ctx: AuthnContext;
 }

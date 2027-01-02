@@ -113,16 +113,14 @@ Details: [Policies](../05-policies.md#fresh-authentication), [`POST /auth/mfa/st
 - **The framework's own routes too.** `FreshMfa` goes on your routes only. With `authn.freshAuth.requireMfa: true`, everything behind `FreshAuth`, the package's token, key, passkey, role and impersonation routes included, also asks an enrolled user for a recent second factor, and answers 403 `fresh_mfa_required`. A user enrolled in no step keeps the password rule. Another second factor and new recovery codes ask an enrolled user for it without the key too.
 - **A mailed code or a security key.** Ask for the challenge first, with the same session cookie: `POST /auth/mfa/challenge` mails the code of the [email code step](../../authn-local/15-email-codes.md), and `POST /auth/passkeys/challenge` with `{ purpose: 'mfa' }` gives the options for `navigator.credentials.get()` ([Second factor](../../authn-webauthn/04-second-factor.md)). Then send the answer to `POST /auth/mfa/step-up`. With a short age, raise [`authn.http.rateLimit.mfaChallenge`](../26-session-route-rate-limits.md) (5 requests per 600 s and user). The factor must be another one than that of the login: a user who signed in with a passkey gets 403 `same_factor` for the second challenge and signs in with the passkey again, or uses another factor.
 - **Freshness only.** `@Policy(FreshAuth)` or `@Policy(FreshAuth, 60)` on a route that needs a recent login but no second factor.
-- **A route with a policy that answers 404.** All policies of a route run at once, so a `FreshAuth` next to a policy that answers 404 would still verify the password. Check freshness in the handler with `assertFreshAuth(container, req, maxAgeSeconds?, password?)`, as the package's own routes do:
+- **A route with a policy that answers 404.** All policies of a route run at once, so a `FreshAuth` next to a policy that answers 404 would still verify the password. Take the argument `@FreshCredentials()` instead of the policy: it runs after every policy and every other argument, and refuses as `FreshAuth` does:
 
 ```ts sample
 import '@spinajs/authn-http';
-import { Authenticated, assertFreshAuth } from '@spinajs/authn-http';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Authenticated, FreshCredentials } from '@spinajs/authn-http';
+import type { Credentials } from '@spinajs/authn/contracts';
 import { ResourceNotFound } from '@spinajs/exceptions';
-import { BaseController, BasePath, BasePolicy, BodyField, Ok, Policy, Post, Req } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { BaseController, BasePath, BasePolicy, Ok, Policy, Post } from '@spinajs/http';
 
 export class ExportsEnabled extends BasePolicy {
   public async execute(): Promise<void> {
@@ -133,13 +131,8 @@ export class ExportsEnabled extends BasePolicy {
 @BasePath('exports')
 @Policy([Authenticated, ExportsEnabled])
 export class ExportsController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Post('/')
-  public async start(@Req() req: Request, @BodyField() body: { reauthPassword?: unknown }) {
-    // Throws 403 fresh_auth_required, or 401 for a wrong password, like the FreshAuth policy.
-    await assertFreshAuth(this.Container, req, 600, body.reauthPassword);
+  public async start(@FreshCredentials({ maxAgeSeconds: 600 }) _credentials: Credentials | undefined) {
     return new Ok({ started: true });
   }
 }
@@ -153,7 +146,7 @@ export class ExportsController extends BaseController {
 - **Sending `reauthPassword` on every request.** It counts for one request only and each wrong one counts in the `reauth` throttle. Send it only after a 403 `fresh_auth_required`, or call `POST /auth/reauth` once.
 - **Keeping the old cookie after a step-up.** The step-up moves the session to a new id; a client that copied the cookie by hand (a script, a mobile app) must take the new one from `Set-Cookie`. Browsers do it themselves.
 - **Expecting an API token to pass.** A per-request credential always looks fresh, so `FreshAuth` refuses it with 403 `session_required`. Sensitive routes are for browser sessions.
-- **Reading the password in the action.** With the `FreshAuth` policy, `reauthPassword` is gone from `req.body` before the action runs. With `assertFreshAuth` in the handler it is still there; do not copy the body into a model or a log.
+- **Reading the password in the action.** With `FreshAuth` and with `@FreshCredentials()`, `reauthPassword` is gone from the body before the action runs.
 
 ## See also
 

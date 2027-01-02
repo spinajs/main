@@ -1,9 +1,9 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Policy, Post, Public } from '@spinajs/http';
 import { KeyRegistry } from '@spinajs/authn/contracts';
-import type { AuthnContext, KeyChallengeResult, Session } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, KeyChallengeResult, Session } from '@spinajs/authn/contracts';
 
-import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
+import { ActiveSession, ClientContext, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnKeyChallengeBody, AuthnKeyLoginBody, AuthnKeyRegisterBody, KID_PARAM } from '../../dto/keys.js';
 import {
   challengeAnswer,
@@ -20,7 +20,6 @@ import {
   registerRefusal,
   unknownKeyField,
 } from '../../keys/fields.js';
-import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/principal.js';
 import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
@@ -103,9 +102,7 @@ export class AuthnKeysController extends BaseController {
   @AuthnSessionRateLimit('keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
-  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @ClientContext() client: AuthnClientContext) {
-    const fresh = await freshAuthOrAnswer(this._container, client, ctx, body.reauthPassword);
-    if ('answer' in fresh) return fresh.answer;
+  public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
     const parsed = keyRequestOf(body, new Date());
     if ('answer' in parsed) return parsed.answer;
     const result = await (await this.Keys).register({ ...parsed.key, owner: { type: 'user', id: session.identity.id } }, ctx);

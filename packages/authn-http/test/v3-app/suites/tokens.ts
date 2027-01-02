@@ -474,6 +474,17 @@ export function tokenRoutesSuite(): void {
       expect(logLines().join('\n')).to.not.include(u.password);
     });
 
+    it('a malformed uuid or a refused body costs a stale session with a wrong password no attempt', async () => {
+      const c = await login(await user());
+      const { Token } = body<{ Token: Entry }>(await create(c, valid()));
+      const wrong = { reauthPassword: 'Not-The-Pass-1' };
+      await later(301, async () => {
+        expectRefused(await rotate(c, 'x'.repeat(65), wrong), 404, 'token_not_found');
+        expectBadRequest(await rotate(c, Token.Uuid, { ...wrong, graceSeconds: -1 }), 'invalid_grace');
+      });
+      expect(h.events!.all().filter((e) => e.type === 'reauth')).to.deep.eq([]);
+    });
+
     it('a foreign, an unknown and a malformed uuid answer one 404 on both routes and change nothing', async () => {
       const alice = await user();
       const bob = await user();

@@ -10,6 +10,10 @@ session handle. The HTTP layer wraps it in a route policy.
 - `FreshAuthCheck.check(session, ctx, reauth?)`: resolves to `true` when the
   session is fresh, or when `reauth` re-authenticates its identity; `false`
   otherwise. It never throws for a bad session or bad credentials.
+- `FreshAuthCheck.confirm(session, password, ctx, maxAgeSeconds?)`: the same
+  for a caller that holds the restored session and the password its user sent.
+  It answers `{ ok: true }` or `{ ok: false, code }`, the code saying what is
+  missing. `passwordCredentials(session, password, ctx)` builds the credentials only.
 - `FreshAuthCheck.lacksRecentMfa(identity, facts, now, maxAgeSeconds?)`: whether
   an identity enrolled in an MFA step answered none within the window, whatever
   `requireMfa` says. Ask it before you give such an identity another factor or
@@ -34,11 +38,13 @@ session handle. The HTTP layer wraps it in a route policy.
 container, so a child container reads its own configuration. It registers
 itself when `@spinajs/authn` loads; there is nothing to list in config.
 
-It resolves two neighbours when it starts:
+It resolves these neighbours when it starts:
 
 - `SessionIssuer`, required (`resolve(SessionIssuer, true)`): boot fails when
   none is registered. `@spinajs/authn-session` provides one.
 - `AuthnService`, for the re-authentication.
+- `IdentityStore`, required, for the login of a password.
+- `AuthnAudit`, for a password that never reaches `reauthenticate`.
 
 It is not named `FreshAuth` because DI keys classes by name and the HTTP
 policy has that name.
@@ -79,16 +85,11 @@ passes without a password until `maxAgeSeconds` has passed again.
 
 ```ts
 import { FreshAuthCheck } from '@spinajs/authn';
-import type { AuthnContext, Session } from '@spinajs/authn';
+import type { AuthnContext, FreshAuthCode, Session } from '@spinajs/authn';
 
-async function guarded(check: FreshAuthCheck, session: Session, ctx: AuthnContext, password?: string): Promise<'done' | 'fresh_auth_required' | 'fresh_mfa_required'> {
-  if (await check.needsMfa(session.identity, session.facts, ctx.now)) return 'fresh_mfa_required';
-  const fresh = await check.check(
-    session.handle,
-    { ...ctx, purpose: 'reauth' },
-    password === undefined ? undefined : { kind: 'password', login: 'alice@example.test', password },
-  );
-  return fresh ? 'done' : 'fresh_auth_required';
+async function guarded(check: FreshAuthCheck, session: Session, ctx: AuthnContext, password?: string): Promise<'done' | FreshAuthCode> {
+  const fresh = await check.confirm(session, password, ctx);
+  return fresh.ok ? 'done' : fresh.code;
 }
 ```
 
@@ -107,7 +108,6 @@ never reaches a model copy or a request log. Answers:
   recent second factor;
 - 403 `fresh_auth_required` for a stale session with no password.
 
-The policy verifies the password through `reauthenticate`, not through `check`:
-`check` applies the configured window, not the one of the route. Routes that take the
-password in their own body (role switch, impersonation) call
-`assertFreshAuth(container, req, maxAgeSeconds, password)` directly.
+The policy asks `confirm` with the window of the route. A route whose other
+policies may refuse the caller takes the argument `@FreshCredentials()`
+instead, which runs after them.

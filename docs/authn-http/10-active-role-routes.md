@@ -8,7 +8,7 @@
 2. `POST /auth/active-role` reads `role`, a non-empty string of at most 256 characters. Otherwise 400 `invalid_role`; any other key than `role` and `password` 400 `invalid_field`.
 3. It asks `RoleSource.rolesOf()` for the roles of the session's identity **without** the current narrowing, so a narrowed session can switch back. A role not in the list: 403 `role_not_held`.
 4. Unless the role entry has `requirePassword: false`, the request needs [fresh authentication](05-policies.md#fresh-authentication): a login within `authn.freshAuth.maxAgeSeconds`, or `password` in the body, checked in the handler through `freshAuthOrAnswer()`. A wrong or throttled password: 401 login failure body without `Retry-After`.
-5. `SessionIssuer.rotate()` gives the session a new id, then `SessionIssuer.set(handle, ACTIVE_ROLE_KEY, role)` stores the role.
+5. `SessionIssuer.rotate()` gives the session a new id, then `SessionIssuer.set(handle, SessionKeys.ActiveRole.name, role)` stores the role.
 6. The answer is the principal built by `PrincipalFactory` with `ceiling: { roles: [role] }`, extended with kind `role-switch`, plus `ActiveRole`, and the new session cookie.
 7. On later requests `SessionPrincipalResolver` narrows the principal to `ceiling.roles = [ActiveRole]`.
 
@@ -25,8 +25,8 @@ sequenceDiagram
   C->>F: principalOf(identity, facts, {})
   C->>R: rolesOf(principal)
   R-->>C: [{ role: "editor", requirePassword: true }, ...]
-  C->>C: assertFreshAuth (recent login or password)
-  C->>S: rotate(handle), set(new handle, ACTIVE_ROLE_KEY, "editor")
+  C->>C: fresh authentication (recent login or password)
+  C->>S: rotate(handle), set(new handle, SessionKeys.ActiveRole.name, "editor")
   C->>F: principalOf(identity, facts, { ceiling: { roles: ["editor"] } })
   C-->>B: 200 { Identity, Authn, ActiveRole: "editor", ... } + Set-Cookie (new id)
 ```
@@ -70,7 +70,7 @@ sequenceDiagram
 - **The session id rotates** on every switch; the old cookie stops working.
 - **Any value but `requirePassword: false` asks for fresh authentication.**
 - **No switch while impersonating.** `GET` works for an impersonator, `POST` does not.
-- The `ACTIVE_ROLE_KEY` session value is read by `SessionPrincipalResolver` on every request.
+- The `ActiveRole` session value is read by `SessionPrincipalResolver` on every request.
 
 ## Related
 

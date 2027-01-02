@@ -90,7 +90,7 @@ The body schemas are `authn.LoginBody`, `authn.CodeRequestBody`, `authn.CodeLogi
 | `/authn/admin/users/:uuid/...` | `:uuid` (a lower-case uuid), `{ sendReset?, reauthPassword? }` | 404 `not_found` first, then 400 `invalid_send_reset` or `invalid_field` |
 
 A `reauthPassword` (and the `password` of a re-authentication, a role switch or an impersonation) has no length cap in
-its schema: `reauthCredentials` refuses a longer one as a failed re-authentication and audits it as
+its schema: `FreshAuthCheck` refuses a longer one as a failed re-authentication and audits it as
 `password_too_long`. One that is no string answers the login failure body.
 
 ## The caller: `@ClientContext()` and `@RequestContext()`
@@ -143,7 +143,7 @@ The account keys stay in the services, which need the validated login.
   `fresh_auth_required`.
 - `@spinajs/http` extracts route arguments from the last parameter to the first. The token and credential admin
   handlers order their parameters so that the same field is refused first as before (the body before the token id,
-  the admin `:uuid` before the body).
+  the admin `:uuid` before the body). The check of a password runs after all of them (`Priority` -20).
 - A route parameter typed `string | undefined` reaches the route arguments as `Object`, whose values are parsed as JSON;
   declare such parameters `string`.
 

@@ -15,23 +15,21 @@ and the role ceiling, so it is described here too.
   - `stop(session, ctx)` resolves to a new session for the impersonator, or
     `null` when this is no live impersonation or the impersonator may no
     longer log in.
-  - `principalOf(session, ctx)` resolves to the `Principal` a request with
-    this session acts as, or `null`. It also enforces the expiry rules below,
-    so call it on every request.
-  - `endFor(impersonator, { except? })` revokes every session of an identity,
-    the impersonations it runs included. Call it when you ban or deactivate an
-    identity or change or reset its password (SR-06). It audits nothing.
-- `IMPERSONATION_BLOCK`: the session data key of the block described below. `session.impersonation` reads it.
+  - `principalOf(session, ctx)` resolves to the target as a request of this
+    impersonation session acts, or `null`. It enforces the expiry rules below.
+    `SessionPrincipals` (`identity/session-principals.ts`) calls it; ask that
+    service for the principal of any session.
+- `SessionIssuer.revokeAll(identity, { includeImpersonations: true })` ends
+  every session of an identity, the impersonations it runs included. Call it
+  when you ban or deactivate an identity or change or reset its password.
 - `ImpersonationGuard` (`contracts/impersonation.ts`):
   `allowed(actor, target)` answers `{ ok: true }` or `{ ok: false, code }` with
   `forbidden`, `protected_role` or `escalation`. `AuthzImpersonationGuard` in
   `@spinajs/users` implements it over authz (`authn.*` never imports authz).
-  `principalOf` asks it on every request of an impersonation session. The start
-  is checked by the before hooks on `authn.impersonation.start`, whose input
-  carries the actor principal; `@spinajs/users` registers
-  `ImpersonationGuardStartHook`, which asks the guard there.
-- `ACTIVE_ROLE_KEY` and `activeRoleCeiling(session)`: the role chosen by a role
-  switch (`session.activeRole`), as a ceiling `{ roles: [role] }` that narrows the principal.
+  `start` asks it, and `principalOf` on every request of an impersonation
+  session.
+- `session.roleCeiling`: the role chosen by a role switch (`session.activeRole`),
+  as a ceiling `{ roles: [role] }` that narrows the principal.
 
 ## DI registration
 
@@ -41,11 +39,9 @@ container. It resolves these neighbours when it starts:
 | Neighbour | How | If missing |
 | --- | --- | --- |
 | `SessionIssuer` | `resolve(T, true)` | boot fails |
-| `IdentityStore` | `resolve(T, true)` | boot fails |
 | `PrincipalFactory` | `resolve(T, true)` | boot fails |
 | `ImpersonationGuard` | `resolveOptional(T)` | every `start` is refused (`no_guard`); the HTTP routes answer 404 |
-| a before hook on `authn.impersonation.start` | `Hooks.has` | every `start` is refused (`no_guard`) |
-| `FreshAuthCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself |
+| `FreshAuthCheck`, `IdentityStatusCheck`, `AuthnAudit` | `resolve(T)` | in `@spinajs/authn` itself; `IdentityStatusCheck` needs an `IdentityStore` |
 
 Register a guard in the app (or import `@spinajs/users`) to turn impersonation
 on.
@@ -85,7 +81,8 @@ never treats an impersonation as fresh.
 
 ### The session block
 
-The new session holds one data entry, `IMPERSONATION_BLOCK`:
+The new session holds one data entry, `SessionKeys.Impersonation`, read by
+`session.impersonation`:
 `{ startedAt, actorRoles? }`. `startedAt` is an ISO time. `actorRoles` holds
 the role of the actor's active-role switch at the start (at most one), because
 a role switch and an impersonation are separate narrowings: the block does not
@@ -157,12 +154,12 @@ Code that holds the session handle can drive the service directly, for
 example a support tool or a job that acts as a user:
 
 ```ts
-import type { AuthnContext, AuthnImpersonationService, IdentityRef, Principal, SessionHandle } from '@spinajs/authn';
+import type { AuthnContext, AuthnImpersonationService, IdentityRef, Principal, SessionHandle, SessionPrincipals } from '@spinajs/authn';
 
-async function actAs(svc: AuthnImpersonationService, session: SessionHandle, target: IdentityRef, ctx: AuthnContext): Promise<{ as: Principal; back: SessionHandle } | null> {
+async function actAs(svc: AuthnImpersonationService, principals: SessionPrincipals, session: SessionHandle, target: IdentityRef, ctx: AuthnContext): Promise<{ as: Principal; back: SessionHandle } | null> {
   const started = await svc.start(session, target, ctx);
   if (!started.ok) return null;
-  const as = await svc.principalOf(started.session, ctx);
+  const as = await principals.principalOf(started.session, ctx);
   const back = await svc.stop(started.session, ctx);
   return as && back ? { as, back } : null;
 }

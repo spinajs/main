@@ -12,11 +12,11 @@ import { Configuration } from '@spinajs/configuration';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, BasePolicy, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
+import { BaseController, BasePolicy, Controllers, HttpServer, ParameterType, ServerMiddleware } from '@spinajs/http';
 import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IMPERSONATION_BLOCK, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnEventListener, AuthnThrottle, IdentityStore, ImpersonationGuard, MfaEnrolmentMismatch, MfaPolicy, MfaStep, MfaStepNotListed, PasswordCredentialStore, PrincipalFactory, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, IdentityRef, Principal, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -25,7 +25,9 @@ import { EnrolledMfaPolicy, FakeIdentityStore, FakeImpersonationGuard, FakeMfaSt
 import * as barrel from '../../src/index.js';
 import * as v3 from '../../src/v3/index.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
-import { AuthnIdentityArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnIdentityArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
+import { AuthnReauthPasswordBody } from '../../src/dto/reauth.js';
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
@@ -168,7 +170,7 @@ describe('3.0 authn policies and route args', function () {
     if (kind === 'pending' || kind === 'session' || kind === 'impersonation') {
       const facts = FACTS({ ...(kind === 'impersonation' ? { impersonator: bob } : {}), ...o.facts });
       const h = await s.issuer.issue(alice, facts, kind === 'pending' ? { pending: { steps: ['totp'] } } : undefined);
-      if (kind === 'impersonation') await s.issuer.set(h, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      if (kind === 'impersonation') await s.issuer.set(h, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const restored = (await s.issuer.restore(h.id))!;
       storage.AuthnSession = restored;
       if (kind !== 'pending') storage.AuthnPrincipal = { type: alice.type, id: alice.id, authenticated: true, source: 'session', attributes: {}, authn: restored.facts } satisfies Principal;
@@ -766,13 +768,74 @@ describe('3.0 authn policies and route args', function () {
       expect(await extract(new AuthnRequestContextArg(), await requestOf('none'), { purpose: 'login' })).to.not.have.property('session');
     });
 
+    describe('@FreshCredentials() and @ReauthCredentials()', () => {
+      const STALE = { authenticatedAt: secondsAgo(400) };
+      const context = (): AuthnContext => ({ purpose: 'request', now: new Date(), ip: '192.0.2.77' });
+      const passwordOf = (reauthPassword?: string) => Object.assign(Object.create(AuthnReauthPasswordBody.prototype) as AuthnReauthPasswordBody, { reauthPassword });
+      const attempts = () => s.throttle.attempts.filter((a) => a.flow === 'reauth').length;
+
+      const credentials = (req: Request, body: unknown, verify: boolean, options: object = {}, ctx: AuthnContext | null = context()) => {
+        const arg = Object.assign(new AuthnReauthCredentialsArg(), { Fresh: s.child.resolve(FreshAuthentication) });
+        const param = { Options: { field: 'reauthPassword', verify, ...options } } as unknown as IRouteParameter;
+        const route = { Parameters: new Map<number, object>([[1, { Type: ParameterType.FromBody }], ...(ctx ? [[2, { Type: 'AuthnRequestContextArg' }] as [number, object]] : [])]) } as unknown as IRoute;
+        return arg.extract({ Payload: {} }, ['an id', body, ctx], param, req, {} as express.Response, route).then((result) => result.Args as unknown);
+      };
+      const refusal = (run: Promise<unknown>) => outcome(run as Promise<void>);
+
+      it('a recent login gives no credentials and verifies nothing', async () => {
+        const req = await requestOf('session');
+        expect(await credentials(req, passwordOf('wrong-password-1'), true)).to.eq(undefined);
+        expect(attempts()).to.eq(0);
+      });
+
+      it('a stale login needs the password of the body DTO, verified once', async () => {
+        const req = await requestOf('session', { facts: STALE });
+        expect(await refusal(credentials(req, null, true))).to.eq('403 fresh_auth_required');
+        expect(attempts()).to.eq(0);
+        expect(await refusal(credentials(req, passwordOf('wrong-password-1'), true))).to.eq('401 E_AUTH_FAILED');
+        expect(attempts()).to.eq(1);
+        expect(await credentials(req, passwordOf(ALICE_PASSWORD), true)).to.include({ kind: 'password', password: ALICE_PASSWORD });
+        expect(attempts()).to.eq(2);
+        expect(s.throttle.attempts.at(-1)?.ctx, 'the context of the action').to.include({ purpose: 'reauth', ip: '192.0.2.77' });
+      });
+
+      it('the password leaves the body argument, the request and its raw bytes, whichever held it', async () => {
+        const typed = { reauthPassword: ALICE_PASSWORD, note: 'kept' };
+        const req = Object.assign(await requestOf('session', { facts: STALE, body: { reauthPassword: ALICE_PASSWORD, note: 'kept' } }), { rawBody: Buffer.from('{}') });
+        expect(await credentials(req, typed, true)).to.include({ password: ALICE_PASSWORD });
+        expect([typed, req.body]).to.deep.eq([{ note: 'kept' }, { note: 'kept' }]);
+        expect(req).to.not.have.property('rawBody');
+        const noArgument = await requestOf('session', { facts: STALE, body: { reauthPassword: ALICE_PASSWORD } });
+        expect(await credentials(noArgument, undefined, true), 'a route without a body argument').to.include({ password: ALICE_PASSWORD });
+        expect(noArgument.body).to.deep.eq({});
+      });
+
+      it('takes another field and another age, and needs no @RequestContext()', async () => {
+        const req = await requestOf('session', { facts: STALE });
+        expect(await credentials(req, null, true, { maxAgeSeconds: 600 })).to.eq(undefined);
+        expect(await credentials(req, { password: ALICE_PASSWORD }, true, { field: 'password' }, null)).to.include({ password: ALICE_PASSWORD });
+        expect(s.throttle.attempts.at(-1)?.ctx).to.include({ purpose: 'reauth' });
+        expect(() => barrel.FreshCredentials({ maxAgeSeconds: 0 })).to.throw(/maxAgeSeconds/);
+      });
+
+      it('unverified: gives the credentials to the service, and refuses only a password that can never verify', async () => {
+        const req = await requestOf('session', { facts: STALE });
+        expect(await credentials(req, passwordOf('wrong-password-1'), false)).to.include({ kind: 'password', password: 'wrong-password-1' });
+        expect(await credentials(req, passwordOf(), false)).to.eq(undefined);
+        const pending = await requestOf('pending');
+        expect(await credentials(pending, passwordOf(ALICE_PASSWORD), false), 'a pending session').to.eq(undefined);
+        for (const r of [req, pending]) expect(await refusal(credentials(r, passwordOf('x'.repeat(1025)), false))).to.eq('401 E_AUTH_FAILED');
+        expect(attempts()).to.eq(0);
+      });
+    });
+
     it('FromSession needs a non-empty key', () => {
       expect(() => v3.FromSession('')).to.throw(/key/);
       expect(() => v3.FromSession(42 as unknown as string)).to.throw(/key/);
     });
 
     it('registerAuthnHttpV3 registers the route args in the root container, where @spinajs/http resolves them by name', () => {
-      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg]) {
+      for (const c of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnReauthCredentialsArg]) {
         expect(DI.RootContainer.hasRegistered(c.name), c.name).to.eq(true);
         expect(s.child.hasRegistered(c.name, false), c.name).to.eq(false);
       }
@@ -860,7 +923,7 @@ describe('3.0 authn policies and route args', function () {
       expect((await get('no-token', { Cookie: cookieOf((await session()).id) })).status).to.eq(200);
 
       const imp = await s.issuer.issue(alice, FACTS({ impersonator: bob }));
-      await s.issuer.set(imp, IMPERSONATION_BLOCK, { startedAt: new Date().toISOString() });
+      await s.issuer.set(imp, SessionKeys.Impersonation.name, { startedAt: new Date().toISOString() });
       const impersonating = await get('no-impersonation', { Cookie: cookieOf(imp.id) });
       expect(impersonating.status).to.eq(403);
       expect(impersonating.body.error).to.eq('impersonating');

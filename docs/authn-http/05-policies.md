@@ -27,18 +27,18 @@ They decide **who** may call, not **what** the caller may do. Permissions belong
 
 ### Fresh authentication
 
-`FreshAuth.execute()` and the exported function `assertFreshAuth(container, req, maxAgeSeconds?, password?)` run the same check:
+The policy `FreshAuth`, the route argument [`@FreshCredentials()`](06-route-arguments.md#a-recent-login-or-the-password) and the service `FreshAuthentication` run the same check:
 
 1. No authenticated principal: 401 `unauthenticated`.
 2. A principal that is not a session principal, or no active session: 403 `session_required`.
 3. An impersonation: 403 `impersonating`. Impersonation is never fresh.
 4. With `authn.freshAuth.requireMfa` on, an identity enrolled in an MFA step whose last [second factor](#a-recent-second-factor) is older than `maxAgeSeconds`: 403 `fresh_mfa_required`. No password is verified.
-5. `principal.authn.authenticatedAt` within `maxAgeSeconds`: passes; `assertFreshAuth` returns `null`.
+5. `principal.authn.authenticatedAt` within `maxAgeSeconds`: passes, without credentials.
 6. No password (missing or empty): 403 `fresh_auth_required`.
 7. The password re-authenticates the session's identity with purpose `'reauth'`, counted in the `reauth` throttle. The login is the email from `IdentityStore.display(identity)`. A password over 1024 characters, an identity without an email, a wrong password or a throttled attempt: 401 with the [login failure body](17-answers-and-response-extensions.md#the-shared-401-body), without `Retry-After`.
-8. Success: passes; `assertFreshAuth` returns the verified credentials.
+8. Success: passes; the argument and the service give the verified credentials.
 
-`FreshAuth` takes the password with `takeReauthPassword(req)`: it removes `reauthPassword` from a plain-object `req.body` and drops `req.rawBody` before the route runs, so the password never reaches the action, a model or a request log.
+`FreshAuth` and `@FreshCredentials()` remove the password from a plain-object `req.body` and drop `req.rawBody` before the action runs, and the argument also takes it off the `@Body()` value, so the password reaches no model and no request log. The action sees it only in the verified credentials of the argument.
 
 `maxAgeSeconds` decides for the login and for the second factor. The password is verified through `AuthnService.reauthenticate()` of `@spinajs/authn`.
 
@@ -65,8 +65,8 @@ Six routes ask an enrolled user for the recent second factor with the key off as
 
 | Key | Type | Default | Allowed values | Meaning |
 | --- | --- | --- | --- | --- |
-| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `assertFreshAuth`, and of the last second factor for `FreshMfa`. |
-| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `assertFreshAuth` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. Needs an entry in `authn.mfa.steps`. |
+| `authn.freshAuth.maxAgeSeconds` | `integer` | `300` | `>= 1` | Default age of a fresh login for `FreshAuth` and `@FreshCredentials()`, and of the last second factor for `FreshMfa`. |
+| `authn.freshAuth.requireMfa` | `boolean` | `false` | | `FreshAuth` and `@FreshCredentials()` also ask an identity enrolled in an MFA step for a recent second factor: 403 `fresh_mfa_required`. Needs an entry in `authn.mfa.steps`. |
 | `authn.mfa.policy.service` | `string` | `'DefaultMfaPolicy'` | name of a registered `MfaPolicy` | Policy `MfaSatisfied` asks, injected when the routes are built. An unregistered name, or a service without `required()` and `steps()`, stops the start with `InvalidOption`. So do an entry of `authn.mfa.steps` whose service is not registered and `authn.mfa.policy.forceForRoles` without its services. |
 
 The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.md).
@@ -78,11 +78,12 @@ The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.
 | `Authenticated`, `NoSession`, `MfaSatisfied`, `NotLoggedPolicy`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` | resolved by class from `@Policy`, default lifetime | the exported classes | | Subclass and `DI.register(Mine).as(Authenticated)` before `Controllers` resolves. |
 | `FreshAuth`, `FreshMfa` | `@NewInstance()`: one instance per route | the exported classes | | As above. |
 | `MfaPolicy` | named registration read from `authn.mfa.policy.service` | `DefaultMfaPolicy` from `@spinajs/authn` | your own | See [`@spinajs/authn`: MFA](../authn/04-mfa-policy-and-steps.md). |
-| `FreshAuthCheck`, `AuthnService`, `IdentityStore` | resolved per call by `assertFreshAuth` | from `@spinajs/authn` and `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
+| `FreshAuthentication` | `@PerChildInstance()`, injected | the exported class: the check above as `confirm(client, password, ctx, maxAgeSeconds?)` | | For an action that finds out by itself whether it needs the password, see [Route arguments](06-route-arguments.md#a-recent-login-or-the-password). |
+| `FreshAuthCheck` | resolved by `FreshAuthentication` on the first check | from `@spinajs/authn`; needs the `IdentityStore` of `@spinajs/users` | | See [`@spinajs/authn`](../authn/README.md). |
 
 ## Important behaviour
 
-- **All policies of a route run at once.** A route that combines `FreshAuth` with a policy that answers 404 would verify a password even while that policy refuses. The package's own routes therefore run the check inside the handler (`freshAuthOrAnswer()`, over `assertFreshAuth()`, answering a failed re-authentication with the login failure body); do the same on such a route.
+- **All policies of a route run at once.** A route that combines `FreshAuth` with a policy that answers 404 would verify a password even while that policy refuses. The package's own routes therefore take `@FreshCredentials()`, which runs after the policies and after every other route argument (the role switch checks in its action, since only the role says whether it needs a password). Do the same on such a route of your own.
 - **`FreshAuth` passes only session principals.** A per-request credential always looks fresh, so it is refused.
 - **`MfaSatisfied` treats an MFA policy refusal as `mfa_required`.** An enrolment the step list does not cover gives 403; any other policy error fails the request.
 - **No policy, no check.** A route without `Authenticated` is open to anonymous callers.
@@ -92,7 +93,7 @@ The keys belong to [`@spinajs/authn`](../authn/13-configuration-and-boot-checks.
 ## Best practices
 
 - Put `@Policy(Authenticated)` on the controller and narrow single routes with `FreshAuth` or `MfaSatisfied`.
-- Use `FreshAuth` for routes that hand out lasting credentials or change security settings; clients send `reauthPassword` when the answer is 403 `fresh_auth_required`.
+- Use `FreshAuth`, or `@FreshCredentials()` next to other policies, for routes that hand out lasting credentials or change security settings; clients send `reauthPassword` when the answer is 403 `fresh_auth_required`.
 - Use `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` for routes that manage credentials: an API token must not mint tokens, and an impersonator must not leave credentials behind.
 
 ## Patterns and antipatterns

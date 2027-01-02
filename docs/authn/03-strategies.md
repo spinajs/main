@@ -46,12 +46,10 @@ A strategy answers `throttled` only when it is short of capacity (the local stra
 
 ### Optional members
 
-| Member | Interface | Effect |
-| --- | --- | --- |
-| `accepts(credentials)` | `CredentialSelector` | Leaves the strategy out of the candidates unless it returns `true`. Use it when strategies share a kind, such as `token` and `jwt` (both `bearer`). A throwing `accepts` is a decline, except an `InvalidConfiguration`, which fails the request |
-| `linkingFor(external)` | `ExternalLinkingStrategy` | The provider's own linking switches. See [Account linking](10-account-linking.md#linking-at-login) |
-
-`isCredentialSelector(value)` tells whether an object has an `accepts` function.
+| Member | Effect |
+| --- | --- |
+| `accepts(credentials)` | Leaves the strategy out of the candidates unless it returns `true`. Use it when strategies share a kind, such as `token` and `jwt` (both `bearer`). A throwing `accepts` is a decline, except an `InvalidConfiguration`, which fails the request |
+| `linkingFor(external)` | The provider's own linking switches. See [Account linking](10-account-linking.md#linking-at-login) |
 
 ### Credentials that work once
 
@@ -110,7 +108,7 @@ Write a strategy for a login method the shipped ones do not cover, such as a cor
 ```ts sample
 import { Autoinject, Injectable } from '@spinajs/di';
 import { AuthenticationStrategy, IdentityStore } from '@spinajs/authn';
-import type { AuthnContext, CredentialSelector, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn';
+import type { AuthnContext, Credentials, StrategyOutcome, ThrottleKey } from '@spinajs/authn';
 
 export abstract class CorporateDirectory {
   abstract bind(login: string, password: string): Promise<boolean>;
@@ -123,7 +121,7 @@ function passwordOf(c: Credentials): { login: string; password: string } | null 
 }
 
 @Injectable(AuthenticationStrategy)
-export class CorporateDirectoryStrategy extends AuthenticationStrategy implements CredentialSelector {
+export class CorporateDirectoryStrategy extends AuthenticationStrategy {
   readonly name = 'corp';
   readonly kinds = ['password'];
   readonly interactive = true;
