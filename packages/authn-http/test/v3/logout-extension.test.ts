@@ -1,239 +1,187 @@
-/** POST /auth/logout with logout extensions (FLOW-3): the answer a redirect turns into, and the order of revoke and extension. */
 import 'mocha';
 import { expect } from 'chai';
-import { TypedArray } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { Ok, Redirect } from '@spinajs/http';
+import sinon from 'sinon';
 import type { Request } from '@spinajs/http';
-import { AuthnAudit } from '@spinajs/authn';
-import { Session } from '@spinajs/authn/contracts';
-import type { AuthnEvent, SessionHandle } from '@spinajs/authn/contracts';
-import type { Hooks } from '@spinajs/hooks';
-import { kitHooks } from '@spinajs/authn-testing';
+import { MemoryTarget } from '@spinajs/log';
+import { AuthnEventListener, IdentityStore, PrincipalFactory, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnFacts, IdentityRef, Session, SessionHandle } from '@spinajs/authn/contracts';
+import { FakeIdentityStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory } from '@spinajs/authn-testing';
 
-import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
+import { AuthnLogoutExtension } from '../../src/index.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
-import { clientOf } from '../../src/v3/client.js';
-
-// The handler's arguments as the route extracts them from `req`.
-const logoutOf = (c: AuthnLoginController, req: Request) => c.logout(clientOf(req), req.get('sec-fetch-mode') as string, req.get('accept') as string, req);
-
-/** The Hooks DI injects into the controller, with no hook registered. */
-let hooks: Hooks;
+import { bind, startHttpApp } from './app.js';
+import type { HttpAnswer, HttpApp, HttpCall } from './app.js';
 
 const END_SESSION = 'https://idp.example.test/realms/corp/logout?client_id=canvas&post_logout_redirect_uri=https%3A%2F%2Fapp.example.test%2F';
-
-class Recording extends AuthnLogoutExtension {
-  public readonly calls: { session: Session; req: Request; revokedAtCall: readonly string[] }[] = [];
-
-  constructor(
-    private readonly answer: () => Promise<{ redirect?: string } | void>,
-    private readonly revoked: string[],
-  ) {
-    super();
-  }
-
-  public async afterLogout(session: Session, req: Request): Promise<{ redirect?: string } | void> {
-    this.calls.push({ session, req, revokedAtCall: [...this.revoked] });
-    return this.answer();
-  }
-}
-
-const sessionOf = (id = 'raw-session-id'): Session =>
-  new Session({
-    handle: { id, state: 'active' },
-    identity: { type: 'user', id: 'u1' },
-    facts: { method: 'oidc', strategy: 'oidc:corp', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), external: { provider: 'oidc:corp', sid: 'idp-1' }, sessionHandle: 'a'.repeat(64) },
-  });
-
-interface World {
-  readonly controller: AuthnLoginController;
-  readonly revoked: string[];
-  readonly warned: unknown[][];
-  readonly audited: string[];
-  extension(answer: () => Promise<{ redirect?: string } | void>): Recording;
-  request(headers?: Record<string, string>, session?: Session | null): Request;
-}
-
-function world(): World {
-  const revoked: string[] = [];
-  const audited: string[] = [];
-  const warned: unknown[][] = [];
-  const extensions: AuthnLogoutExtension[] = [];
-  const audit = { publish: async (e: AuthnEvent) => void audited.push(e.type) };
-  const container = {
-    resolve: async (type: unknown) => {
-      if (type === AuthnAudit) return audit;
-      if (type instanceof TypedArray && type.Type === AuthnLogoutExtension) return [...extensions];
-      throw new Error('unexpected resolve');
-    },
-  } as unknown as IContainer;
-  const sessions = {
-    revoke: async (h: SessionHandle) => {
-      revoked.push(h.id);
-      return true;
-    },
-  };
-  const controller = new AuthnLoginController();
-  Object.assign(controller, { Container: container, Sessions: sessions, Hooks: hooks, _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
-  Object.defineProperty(controller, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
-  Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
-
-  const extension = (answer: () => Promise<{ redirect?: string } | void>): Recording => {
-    const e = new Recording(answer, revoked);
-    extensions.push(e);
-    return e;
-  };
-  const request = (headers: Record<string, string> = {}, session: Session | null = sessionOf()): Request => {
-    const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
-    return { headers: { 'user-agent': 'mocha', ...lower }, get: (name: string) => lower[name.toLowerCase()], storage: { ClientIp: '192.0.2.7', AuthnSession: session } } as unknown as Request;
-  };
-  return { controller, revoked, warned, audited, extension, request };
-}
-
-interface Answer {
-  readonly kind: 'ok' | 'redirect';
-  readonly status: number;
-  readonly body: unknown;
-  readonly location: string | undefined;
-  readonly headers: Record<string, string>;
-  readonly cookies: { Name: string; Value: string }[];
-}
-
-/** What the response would send, read off the response object without an express round trip. */
-function answerOf(res: unknown): Answer {
-  if (res instanceof Redirect) {
-    const r = res as unknown as { url: string; status: number; responseOptions?: { Headers?: { Name: string; Value: string }[]; Coockies?: { Name: string; Value: string }[] } };
-    return { kind: 'redirect', status: r.status, body: undefined, location: r.url, headers: Object.fromEntries((r.responseOptions?.Headers ?? []).map((h) => [h.Name, h.Value])), cookies: r.responseOptions?.Coockies ?? [] };
-  }
-  expect(res).to.be.instanceOf(Ok);
-  const r = res as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[]; Coockies?: { Name: string; Value: string }[] } };
-  return { kind: 'ok', status: r._errorCode, body: r.responseData, location: undefined, headers: Object.fromEntries((r.options?.Headers ?? []).map((h) => [h.Name, h.Value])), cookies: r.options?.Coockies ?? [] };
-}
-
 const NAVIGATE = { 'Sec-Fetch-Mode': 'navigate' };
+const FACTS: AuthnFacts = { method: 'oidc', strategy: 'oidc:corp', assurance: 'aal1', mfa: [], authenticatedAt: new Date(), external: { provider: 'oidc:corp', sid: 'idp-1' } };
 
-describe('POST /auth/logout with logout extensions', () => {
-  before(async () => {
-    hooks = await kitHooks([]);
-  });
+type Answer = { redirect?: string } | undefined;
 
-  it('without an extension answers today\'s 200 with the cleared cookie, the site data header and no-store', async () => {
-    const w = world();
+describe('POST /auth/logout with logout extensions', function () {
+  this.timeout(30000);
+
+  let app: HttpApp;
+  let sessions: MemorySessionIssuer;
+  let events: RecordingEventListener;
+  let alice: IdentityRef;
+  let session: SessionHandle;
+
+  /** An extension class that answers what `answer` gives, and notes what it got and what had happened by then. The list of the container holds one class per name. */
+  function recording(answer: () => Answer, index: number) {
+    const calls: { session: Session; req: Request; live: boolean; audited: string[] }[] = [];
+    const name = `Extension${index}`;
+    const type = {
+      [name]: class extends AuthnLogoutExtension {
+        public async afterLogout(ended: Session, req: Request): Promise<Answer> {
+          calls.push({ session: ended, req, live: (await sessions.restore(ended.handle.id)) !== null, audited: events.all().map((e) => e.type) });
+          return answer();
+        }
+      },
+    }[name];
+    return { calls, type };
+  }
+
+  /** An app with one extension per answer, in this order. */
+  async function start(...answers: (() => Answer)[]) {
+    const extensions = answers.map(recording);
+    const identities = new FakeIdentityStore();
+    sessions = new MemorySessionIssuer();
+    events = new RecordingEventListener();
+    alice = identities.add({ login: 'alice' });
+    app = await startHttpApp({
+      controllers: [AuthnLoginController],
+      register: (c) => {
+        bind(c, IdentityStore, 'LogoutIdentities', identities);
+        bind(c, PrincipalFactory, 'LogoutPrincipals', new RecordingPrincipalFactory());
+        bind(c, SessionIssuer, 'LogoutSessions', sessions);
+        bind(c, AuthnEventListener, 'LogoutEvents', events);
+        for (const { type } of extensions) c.register(type).as(AuthnLogoutExtension);
+      },
+    });
+    session = await sessions.issue(alice, FACTS);
+    return extensions;
+  }
+
+  const logout = (headers: HttpCall['headers'] = {}): Promise<HttpAnswer> => app.send('/auth/logout', { method: 'POST', headers: { Cookie: app.cookie(session.id), Origin: app.origin, ...headers } });
+
+  const PLAIN = { status: 200, text: '', location: undefined };
+  const answerOf = ({ status, text, headers }: HttpAnswer) => ({ status, text, location: headers.location });
+
+  /** What every answer to a logout carries: the cleared cookie, Clear-Site-Data and no-store. */
+  function expectSignedOut({ headers }: HttpAnswer): void {
+    expect(headers).to.include({ 'clear-site-data': '"cache", "cookies", "storage"', 'cache-control': 'no-store' });
+    expect(headers['set-cookie']).to.have.length(1);
+    expect(headers['set-cookie']![0]).to.match(/^ssid=; Max-Age=0; Path=\/;/);
+  }
+
+  afterEach(() => app?.dispose());
+
+  it('without an extension answers 200 with the cleared cookie, the site data header and no-store', async () => {
+    await start();
     for (const headers of [{}, NAVIGATE]) {
-      const res = answerOf(await logoutOf(w.controller, w.request(headers)));
-      expect(res).to.deep.include({ kind: 'ok', status: 200, body: null });
-      expect(res.headers['Clear-Site-Data']).to.eq('"cache", "cookies", "storage"');
-      expect(res.headers['Cache-Control']).to.eq('no-store');
-      expect(res.cookies).to.have.length(1);
-      expect(res.cookies[0].Value).to.eq('');
+      session = await sessions.issue(alice, FACTS);
+      const res = await logout(headers);
+      expect(answerOf(res)).to.deep.eq(PLAIN);
+      expectSignedOut(res);
+      expect(await sessions.restore(session.id)).to.eq(null);
     }
-    expect(w.revoked).to.deep.eq(['raw-session-id', 'raw-session-id']);
   });
 
   it('a navigation request gets 303 to the redirect, with the cleared cookie, the site data header and no-store', async () => {
-    const w = world();
-    w.extension(async () => ({ redirect: END_SESSION }));
-    const res = answerOf(await logoutOf(w.controller, w.request(NAVIGATE)));
-    expect(res).to.deep.include({ kind: 'redirect', status: 303, location: END_SESSION });
-    expect(res.headers['Clear-Site-Data']).to.eq('"cache", "cookies", "storage"');
-    expect(res.headers['Cache-Control']).to.eq('no-store');
-    expect(res.cookies).to.have.length(1);
-    expect(res.cookies[0].Value).to.eq('');
+    await start(() => ({ redirect: END_SESSION }));
+    const res = await logout(NAVIGATE);
+    expect(answerOf(res)).to.deep.include({ status: 303, location: END_SESSION });
+    expectSignedOut(res);
   });
 
   it('a request that accepts text/html counts as a navigation', async () => {
-    const w = world();
-    w.extension(async () => ({ redirect: END_SESSION }));
-    expect(answerOf(await logoutOf(w.controller, w.request({ Accept: 'text/html,application/xhtml+xml;q=0.9' }))).status).to.eq(303);
+    await start(() => ({ redirect: END_SESSION }));
+    expect(answerOf(await logout({ accept: 'text/html,application/xhtml+xml;q=0.9' }))).to.deep.include({ status: 303, location: END_SESSION });
   });
 
   it('a script gets 200 { endSession } with the same cookie and headers', async () => {
-    const w = world();
-    w.extension(async () => ({ redirect: END_SESSION }));
-    for (const headers of [{}, { Accept: 'application/json' }, { 'Sec-Fetch-Mode': 'cors' }] as Record<string, string>[]) {
-      const res = answerOf(await logoutOf(w.controller, w.request(headers)));
-      expect(res).to.deep.include({ kind: 'ok', status: 200, body: { endSession: END_SESSION } });
-      expect(res.headers['Clear-Site-Data']).to.eq('"cache", "cookies", "storage"');
-      expect(res.headers['Cache-Control']).to.eq('no-store');
-      expect(res.cookies[0].Value).to.eq('');
+    await start(() => ({ redirect: END_SESSION }));
+    // An empty list sends no Accept line.
+    for (const headers of [{ accept: [] }, { accept: 'application/json' }, { 'Sec-Fetch-Mode': 'cors' }] as HttpCall['headers'][]) {
+      session = await sessions.issue(alice, FACTS);
+      const res = await logout(headers);
+      expect(answerOf(res), JSON.stringify(headers)).to.deep.eq({ status: 200, text: JSON.stringify({ endSession: END_SESSION }), location: undefined });
+      expectSignedOut(res);
     }
   });
 
   it('revokes the session and audits the logout before any extension runs', async () => {
-    const w = world();
-    const ext = w.extension(async () => ({ redirect: END_SESSION }));
-    const session = sessionOf();
-    await logoutOf(w.controller, w.request(NAVIGATE, session));
-    expect(ext.calls).to.have.length(1);
-    expect(ext.calls[0].revokedAtCall).to.deep.eq(['raw-session-id']);
-    expect(ext.calls[0].session).to.eq(session);
-    expect(w.audited).to.deep.eq(['logout']);
+    const [extension] = await start(() => ({ redirect: END_SESSION }));
+    await logout(NAVIGATE);
+    expect(extension.calls).to.have.length(1);
+    expect(extension.calls[0]).to.deep.include({ live: false, audited: ['logout'] });
+    expect(events.all()).to.have.length(1);
+    expect(events.all()[0]).to.deep.include({ type: 'logout', outcome: 'success', identity: alice });
   });
 
-  it('hands the extension the request it served', async () => {
-    const w = world();
-    const ext = w.extension(async () => undefined);
-    const req = w.request(NAVIGATE);
-    await logoutOf(w.controller, req);
-    expect(ext.calls[0].req).to.eq(req);
+  it('hands the extension the ended session and the request it served', async () => {
+    const [extension] = await start(() => undefined);
+    await logout({ 'X-Forwarded-Host': 'app.example.test' });
+    const [call] = extension.calls;
+    expect(call.session).to.deep.include({ handle: session, identity: alice });
+    expect(call.session.facts.external).to.deep.eq(FACTS.external);
+    expect(call.req.originalUrl).to.eq('/auth/logout');
+    expect(call.req.get('x-forwarded-host')).to.eq('app.example.test');
   });
 
-  it('an extension that answers nothing, an empty object or an empty redirect leaves the answer at 200', async () => {
-    for (const answer of [async () => undefined, async () => ({}), async () => ({ redirect: '' })]) {
-      const one = world();
-      one.extension(answer);
-      expect(answerOf(await logoutOf(one.controller, one.request(NAVIGATE)))).to.deep.include({ kind: 'ok', status: 200, body: null });
-    }
-  });
+  for (const [label, answer] of [
+    ['nothing', undefined],
+    ['an empty object', {}],
+    ['an empty redirect', { redirect: '' }],
+  ] as const) {
+    it(`an extension that answers ${label} leaves the answer at 200`, async () => {
+      const [extension] = await start(() => answer);
+      expect(answerOf(await logout(NAVIGATE))).to.deep.eq(PLAIN);
+      expect(extension.calls).to.have.length(1);
+    });
+  }
 
   it('the first redirect wins, and every extension still runs', async () => {
-    const w = world();
-    const first = w.extension(async () => undefined);
-    const second = w.extension(async () => ({ redirect: 'https://one.example.test/logout' }));
-    const third = w.extension(async () => ({ redirect: 'https://two.example.test/logout' }));
-    const res = answerOf(await logoutOf(w.controller, w.request(NAVIGATE)));
-    expect(res.location).to.eq('https://one.example.test/logout');
-    expect([first, second, third].map((e) => e.calls.length)).to.deep.eq([1, 1, 1]);
+    const extensions = await start(
+      () => undefined,
+      () => ({ redirect: 'https://one.example.test/logout' }),
+      () => ({ redirect: 'https://two.example.test/logout' }),
+    );
+    expect((await logout(NAVIGATE)).headers.location).to.eq('https://one.example.test/logout');
+    expect(extensions.map((e) => e.calls.length)).to.deep.eq([1, 1, 1]);
   });
 
-  it('a failing extension does not fail the logout: the session stays revoked, the others still answer, and it is logged', async () => {
-    const w = world();
-    w.extension(async () => {
+  describe('an extension that fails', () => {
+    const failing = () => {
       throw new Error('idp lookup failed with secret-value');
-    });
-    w.extension(async () => ({ redirect: END_SESSION }));
-    const res = answerOf(await logoutOf(w.controller, w.request(NAVIGATE)));
-    expect(res).to.deep.include({ kind: 'redirect', status: 303, location: END_SESSION });
-    expect(w.revoked).to.deep.eq(['raw-session-id']);
-    expect(w.warned).to.have.length(1);
-    expect(JSON.stringify(w.warned)).to.not.include('secret-value');
-  });
+    };
 
-  it('a failing extension alone leaves the plain 200', async () => {
-    const w = world();
-    w.extension(async () => {
-      throw new Error('boom');
+    it('does not fail the logout: the session stays revoked, the next extension still answers, and it is logged without its message', async () => {
+      await start(failing, () => ({ redirect: END_SESSION }));
+      const res = await logout(NAVIGATE);
+      expect(answerOf(res)).to.deep.include({ status: 303, location: END_SESSION });
+      expectSignedOut(res);
+      expect(await sessions.restore(session.id)).to.eq(null);
+      const logged = app.container.get(MemoryTarget)!.getRecords().map((r) => r.Variables);
+      expect(logged.filter((v) => v.extension === 'Extension0')).to.have.length(1);
+      expect(JSON.stringify(logged)).to.not.include('secret-value');
     });
-    expect(answerOf(await logoutOf(w.controller, w.request(NAVIGATE)))).to.deep.include({ kind: 'ok', status: 200, body: null });
+
+    it('alone leaves the plain 200', async () => {
+      await start(failing);
+      expect(answerOf(await logout(NAVIGATE))).to.deep.eq(PLAIN);
+    });
   });
 
   it('answers 401 without a session, revokes nothing and calls no extension', async () => {
-    const w = world();
-    const ext = w.extension(async () => ({ redirect: END_SESSION }));
-    let thrown: unknown;
-    try {
-      await logoutOf(w.controller, w.request(NAVIGATE, null));
-    } catch (e) {
-      thrown = e;
-    }
-    expect(thrown).to.be.instanceOf(Error);
-    expect(w.revoked).to.deep.eq([]);
-    expect(ext.calls).to.have.length(0);
-  });
-
-  it('exports AuthnLogoutExtension from the package root', async () => {
-    const root = await import('../../src/index.js');
-    expect(root.AuthnLogoutExtension).to.eq(AuthnLogoutExtension);
+    const [extension] = await start(() => ({ redirect: END_SESSION }));
+    const revoke = sinon.spy(sessions, 'revoke');
+    const res = await app.send('/auth/logout', { method: 'POST', headers: NAVIGATE });
+    expect(res.status).to.eq(401);
+    expect(res.body).to.deep.include({ error: 'unauthenticated' });
+    expect(revoke.callCount).to.eq(0);
+    expect(extension.calls).to.have.length(0);
+    expect(events.all()).to.deep.eq([]);
   });
 });
