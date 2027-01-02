@@ -1,16 +1,14 @@
 import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
 import { expect } from 'chai';
 import { DateTime, Settings } from 'luxon';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { AbsoluteExpiration, MemorySessionStore, SessionExpirationProvider, SlidingExpiration, SlidingCappedExpiration, UserSession } from '../src/index.js';
 import type { ISession } from '../src/index.js';
-import { UNREADABLE_INSTANTS, uncacheOwned, withSessionConfig } from './support.js';
+import { disposeTestApps, setPastSchema } from '@spinajs/testing';
+import { UNREADABLE_INSTANTS, bootSession } from './support.js';
 
-async function withConfig(expiration: unknown) {
-  await withSessionConfig({ authn: { session: { expiration } } });
-}
+const withConfig = (expiration: Record<string, unknown>) => bootSession({ expiration });
 
 // Assert two DateTimes are within `toleranceMs` of each other.
 function closeTo(actual: DateTime | undefined, expected: DateTime, toleranceMs = 2000) {
@@ -20,9 +18,7 @@ function closeTo(actual: DateTime | undefined, expected: DateTime, toleranceMs =
 }
 
 describe('Session expiration strategies', () => {
-  afterEach(() => {
-    uncacheOwned();
-  });
+  afterEach(disposeTestApps);
 
   describe('AbsoluteExpiration', () => {
     it('initial = Creation + ttl (minutes)', async () => {
@@ -137,9 +133,9 @@ const STRATEGIES: [string, () => Promise<SessionExpirationProvider>][] = [
 ];
 
 describe('Session expiration through the store helpers', () => {
-  afterEach(() => {
+  afterEach(async () => {
     Settings.now = () => Date.now();
-    uncacheOwned();
+    await disposeTestApps();
   });
 
   for (const [name, resolve] of STRATEGIES) {
@@ -174,9 +170,7 @@ describe('Session expiration through the store helpers', () => {
 });
 
 describe('Session expiration strategy defaults', () => {
-  afterEach(() => {
-    uncacheOwned();
-  });
+  afterEach(disposeTestApps);
 
   it('the schema defaults to SlidingCappedExpiration with a ttl of 30 and a maxLifetime of 480 minutes', async () => {
     type Expiration = { properties: { expiration: { properties: Record<string, { default?: unknown }> } } };
@@ -185,16 +179,12 @@ describe('Session expiration strategy defaults', () => {
     const core = (AUTHN_CONFIGURATION_SCHEMA as unknown as { properties: { session: Expiration } }).properties.session.properties.expiration.properties;
     expect({ ttl: expiration.ttl.default, maxLifetime: core.maxLifetime.default }).to.deep.equal({ ttl: 30, maxLifetime: 480 });
 
-    await withSessionConfig({});
-    expect(DI.get(Configuration)!.get('authn.session.expiration')).to.deep.equal({ service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 });
+    expect((await bootSession()).config.get('authn.session.expiration')).to.deep.equal({ service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 480 });
   });
 
   it('without a ttl and maxLifetime the schema filled, a session expires at once instead of living on', async () => {
-    await withConfig({ service: 'SlidingCappedExpiration' });
-    // Taken out of the checked tree: the schema fills the defaults at boot and on set().
-    const expiration = DI.get(Configuration)!.get<{ ttl?: number; maxLifetime?: number }>('authn.session.expiration');
-    delete expiration.ttl;
-    delete expiration.maxLifetime;
+    const { config } = await withConfig({ service: 'SlidingCappedExpiration' });
+    for (const key of ['ttl', 'maxLifetime']) setPastSchema(config, `authn.session.expiration.${key}`, undefined);
     const capped = await DI.resolve(SlidingCappedExpiration);
     const absolute = await DI.resolve(AbsoluteExpiration);
 

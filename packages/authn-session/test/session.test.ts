@@ -4,9 +4,8 @@ import { DateTime, Settings } from 'luxon';
 import { SessionExpirationProvider, SessionProvider } from '../src/contracts.js';
 import type { ISession } from '../src/contracts.js';
 import { MemorySessionStore, UserSession } from '../src/index.js';
-import { uncacheOwned, withSessionConfig } from './support.js';
-
-const alice = { type: 'user', id: 'alice' } as const;
+import { disposeTestApps } from '@spinajs/testing';
+import { alice, bootSession, rowsOf } from './support.js';
 
 /** A strategy under which a session never expires: both methods give no instant. */
 @Injectable(SessionExpirationProvider)
@@ -33,13 +32,10 @@ async function later<T>(minutes: number, check: () => Promise<T>): Promise<T> {
 
 describe('Session provider tests', () => {
   beforeEach(async () => {
-    // The SessionProvider base autoinjects its expiration strategy (authn.session.expiration).
-    await withSessionConfig({ authn: { session: { service: 'MemorySessionStore' } } });
+    await bootSession();
   });
 
-  afterEach(() => {
-    uncacheOwned();
-  });
+  afterEach(disposeTestApps);
 
   it('should update & restore session', async () => {
     const session = new UserSession({ SessionId: 'k-restore', Subject: alice, State: 'active' });
@@ -67,7 +63,6 @@ describe('Session provider tests', () => {
   it('drops expired rows that are never restored again once enough sessions are saved', async () => {
     const store = await DI.resolve(MemorySessionStore);
     await store.truncate();
-    const rows = () => (store as unknown as { Sessions: Map<string, ISession> }).Sessions;
 
     await store.save(new UserSession({ SessionId: 'k-abandoned', Subject: alice, State: 'active', Expiration: DateTime.now().minus({ minutes: 1 }) }));
     await store.save(new UserSession({ SessionId: 'k-live', Subject: alice, State: 'active' }));
@@ -75,8 +70,8 @@ describe('Session provider tests', () => {
       await store.save(new UserSession({ SessionId: `k-fill-${i}`, Subject: alice, State: 'active' }));
     }
 
-    expect(rows().has('k-abandoned')).to.equal(false);
-    expect(rows().has('k-live')).to.equal(true);
+    expect(rowsOf(store).has('k-abandoned')).to.equal(false);
+    expect(rowsOf(store).has('k-live')).to.equal(true);
     expect(await store.listBySubject(alice)).to.have.length(257);
   });
 
@@ -330,7 +325,7 @@ describe('Session provider tests', () => {
     });
 
     it('an active touch still renews through SlidingExpiration', async () => {
-      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingExpiration', ttl: 30 } } } });
+      await bootSession({ expiration: { service: 'SlidingExpiration', ttl: 30 } });
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();
       const soon = DateTime.now().plus({ minutes: 1 });
@@ -346,7 +341,7 @@ describe('Session provider tests', () => {
     });
 
     it('an active touch still renews through SlidingCappedExpiration, up to the cap', async () => {
-      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 40 } } } });
+      await bootSession({ expiration: { service: 'SlidingCappedExpiration', ttl: 30, maxLifetime: 40 } });
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();
       const creation = DateTime.now().minus({ minutes: 20 });
@@ -376,7 +371,7 @@ describe('Session provider tests', () => {
     });
 
     async function storeWith(expiration: Record<string, unknown>): Promise<MemorySessionStore> {
-      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration } } });
+      await bootSession({ expiration });
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();
       return store;
@@ -464,7 +459,7 @@ describe('Session provider tests', () => {
       const store = await storeWith({ service: 'AbsoluteExpiration', ttl: 60 });
       const row = await savedRow(store, 'k-abs-none');
       // save gives a row without one its initial expiration, so only the stored row itself can lack it.
-      (store as unknown as { Sessions: Map<string, ISession> }).Sessions.get('k-abs-none')!.Expiration = undefined;
+      rowsOf(store).get('k-abs-none')!.Expiration = undefined;
 
       expect(await store.touch(viewOf(row, {}))).to.equal(true);
 
@@ -474,7 +469,7 @@ describe('Session provider tests', () => {
 
   describe('touch of a view without Expiration', () => {
     it('an active touch without Expiration under AbsoluteExpiration keeps a finite end (Creation + ttl)', async () => {
-      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration: { service: 'AbsoluteExpiration', ttl: 60 } } } });
+      await bootSession({ expiration: { service: 'AbsoluteExpiration', ttl: 60 } });
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();
 
@@ -491,7 +486,7 @@ describe('Session provider tests', () => {
     });
 
     it('a never-expiring strategy still renews to no expiration', async () => {
-      await withSessionConfig({ authn: { session: { service: 'MemorySessionStore', expiration: { service: NeverExpiration.name, ttl: 60 } } } }, [NeverExpiration]);
+      await bootSession({ expiration: { service: NeverExpiration.name, ttl: 60 } });
       const store = await DI.resolve(MemorySessionStore);
       await store.truncate();
 
