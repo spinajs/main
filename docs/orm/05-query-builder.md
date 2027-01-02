@@ -63,7 +63,7 @@ sequenceDiagram
 | `driver.update<T>()` | `UpdateQueryBuilder<T>` | no | driver result |
 | `driver.del<T>()` | `DeleteQueryBuilder<T>` | no | driver result |
 
-After `Model.where()` or `Model.select()`, any `select(column | RawQuery)`, `selectCondition()`, `min()` / `max()` / `sum()` / `avg()` or a join callback's `select()` yields only those columns, and the awaited models lack every other column. To add a column to the full row, select `*` first: `AccessToken.where(byHash(hash)).select('*').select(ownerUuid)`. On SQLite, a narrowed query with a join and an `order()` on a column both tables have (`select('Id').order('Id').leftJoin('Client')`) can fail with `ambiguous column name: Id`; `select('*')` first avoids it. `Model.all()` starts with `*`, so `Model.all().select('Id')` compiles to ``SELECT *,`Id` ``.
+After `Model.where()` or `Model.select()`, any `select(column | RawQuery)`, `selectCondition()`, `min()` / `max()` / `sum()` / `avg()` or a join callback's `select()` yields only those columns, and the awaited models lack every other column. To add a column to the full row, select `*` first: `AccessToken.where(byHash(hash)).select('*').select(ownerUuid)`. `Model.all()` starts with `*`, so `Model.all().select('Id')` compiles to ``SELECT *,`Id` ``.
 
 Update and delete builders resolve with `{ RowsAffected }`. An insert builder adds `LastInsertId`, and `Returning` where the dialect echoes the inserted rows. The declared type of all three is `IUpdateResult`, so do not read `LastInsertId` from an update or a delete: it is `undefined`.
 
@@ -96,11 +96,12 @@ Available on `SelectQueryBuilder`. `InsertQueryBuilder` shares `columns()` and `
 
 | Method | Effect |
 | --- | --- |
-| `order(column, direction?)` | Appends `ORDER BY column direction`. `direction` defaults to `ASC`. |
+| `order(column, direction?)` | Appends `ORDER BY column direction`. `direction` defaults to `ASC`. In a model query with a join, a column of the model is qualified with its own table, so a joined table may have a column of that name; a select alias is not. |
 | `order(sort \| sorts[])` | Appends `ISort` entries. An entry with no `column` is dropped; a column already sorted on is not repeated. |
+| `order({ column, order, wrapper })` | Sorts by the wrapped column: `wrapper` is the token behind a [`Wrapper`](28-filtering.md) helper, eg. `NumberWrapper`, `TextWrapper` or `DateWrapper`. `order({ column: 'Value', wrapper: NumberWrapper })` sorts numbers stored as text by their value; text that is no number counts as `NULL` or as `0`, depending on the database (see [Filtering](28-filtering.md)), so it can come before the largest number. The column is validated as usual, and may be a relation column. |
 | `order('Customer.Name', SortOrder.ASC)` | Sorts by a column of a to-one relation, which is populated as a join. A to-many relation throws `InvalidArgument`. |
 | `orderBy(column)` / `orderByDescending(column)` | `order(column, ASC)` / `order(column, DESC)`. |
-| `orderable(...aliases)` | Declares aliases of raw selects as sortable. |
+| `orderable(...aliases)` | Declares aliases of raw selects as sortable. In a query with a join, once you call it, declare every raw alias that has the name of a model column: a sort by an undeclared one takes the column. |
 | `getSort()` / `getSorts()` | First sort entry or `null` / every sort entry. |
 | `sortOrderOf(order)` | Normalizes a direction: `undefined` / `null` → `ASC`, `''` → `NONE`, `'asc'` / `'DESC'` → enum value. Anything else throws `InvalidArgument`. |
 | `groupBy(column \| RawQuery)` / `clearGroupBy()` | `GROUP BY`. |

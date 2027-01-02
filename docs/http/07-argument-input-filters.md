@@ -19,7 +19,7 @@ Arguments that pass through the filters:
 | `@BodyField`, `@FromXml`, `@JsonFile` | yes, through `filterInput()` |
 | `@Form`, `@FormField`, `@CsvFile` (each row) | yes, through `tryHydrateParam()` |
 | `@QueryField`, `@ParamField`, `@HeadersField` | no |
-| `@Req`, `@Res`, `@Ip`, `@RequestId`, `@UserAgent`, `@Referer`, `@AcceptType`, `@RawBody`, `@RequestStream`, `@ContentDigest`, `@FromDI`, `@File`, `@Files` | no |
+| `@Req`, `@Res`, `@Ip`, `@RequestId`, `@UserAgent`, `@Referer`, `@AcceptType`, `@RawBody`, `@RequestStream`, `@ContentDigest`, `@ExportRequest`, `@FromDI`, `@File`, `@Files` | no |
 
 A rule that must hold for every query or URL value therefore needs `@Query()` and `@Param()` arguments: an action that reads `@QueryField()`, or `req` itself, gets the values as sent.
 

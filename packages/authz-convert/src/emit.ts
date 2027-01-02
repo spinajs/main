@@ -1,5 +1,6 @@
+import { isStrictPlainObject } from '@spinajs/util';
+
 import type { Finding, Severity } from './findings.js';
-import { isPlain } from './values.js';
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 const INLINE_WIDTH = 100;
@@ -14,7 +15,7 @@ const key = (k: string): string => (IDENT.test(k) ? k : quote(k));
 
 function inline(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(inline).join(', ')}]`;
-  if (isPlain(v)) {
+  if (isStrictPlainObject(v)) {
     const entries = Object.entries(v).filter(([, x]) => x !== undefined);
     return entries.length === 0 ? '{}' : `{ ${entries.map(([k, x]) => `${key(k)}: ${inline(x)}`).join(', ')} }`;
   }
@@ -26,8 +27,8 @@ function inline(v: unknown): string {
 /** A TypeScript literal of plain data; a container goes on one line when it fits and holds no nested object. */
 export function literal(v: unknown, indent = ''): string {
   const flat = inline(v);
-  const nested = Array.isArray(v) ? v.some((x) => isPlain(x) && Object.keys(x).length > 2) : isPlain(v) && Object.values(v).some((x) => isPlain(x) || (Array.isArray(x) && x.some(isPlain)));
-  if ((!Array.isArray(v) && !isPlain(v)) || (flat.length + indent.length <= INLINE_WIDTH && !nested)) return flat;
+  const nested = Array.isArray(v) ? v.some((x) => isStrictPlainObject(x) && Object.keys(x).length > 2) : isStrictPlainObject(v) && Object.values(v).some((x) => isStrictPlainObject(x) || (Array.isArray(x) && x.some(isStrictPlainObject)));
+  if ((!Array.isArray(v) && !isStrictPlainObject(v)) || (flat.length + indent.length <= INLINE_WIDTH && !nested)) return flat;
   const inner = `${indent}  `;
   if (Array.isArray(v)) return v.length === 0 ? '[]' : `[\n${v.map((x) => `${inner}${literal(x, inner)},`).join('\n')}\n${indent}]`;
   const entries = Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined);

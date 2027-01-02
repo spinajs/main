@@ -31,7 +31,14 @@ export class ExpirePasswords extends CliCommand {
     } else if (result.idle === 'no_source') {
       this.Log.warn('No PasswordAgeSource is registered; nothing was expired');
     } else {
-      this.Log.success({ expired: result.expired, skipped: result.skipped, failed: result.failed }, 'Passwords expired: ${expired}, already expired: ${skipped}, failed: ${failed}');
+      const counts = { expired: result.expired, skipped: result.skipped, failed: result.failed };
+      const summary = 'Passwords expired: ${expired}, already expired: ${skipped}, failed: ${failed}';
+      if (result.failed > 0) {
+        this.Log.error(counts, summary);
+        process.exitCode = 1;
+      } else {
+        this.Log.success(counts, summary);
+      }
     }
   }
 }

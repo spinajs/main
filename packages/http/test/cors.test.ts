@@ -127,9 +127,26 @@ describe('CorsMiddleware (A31)', () => {
 
   it('A31 exposedHeaders and allowedHeaders apply to allowed origins only', async () => {
     const cors = { origins: [PARTNER], exposedHeaders: ['x-request-id', 'x-total'], allowedHeaders: ['content-type', 'x-csrf'] };
-    expect((await simple(cors, PARTNER)).get('access-control-expose-headers')).to.eq('x-request-id,x-total');
+    expect((await simple(cors, PARTNER)).get('access-control-expose-headers')).to.eq('x-request-id,x-total,X-Total-Count,Content-Range,Link,Content-Disposition');
     expect((await preflight(cors, PARTNER)).get('access-control-allow-headers')).to.eq('content-type,x-csrf');
     expect(acHeaders(await simple(cors, EVIL))).to.deep.eq([]);
+  });
+
+  describe('list headers', () => {
+    it('exposes the list paging headers to an allowed origin without configuration', async () => {
+      expect((await simple({ origins: [PARTNER] }, PARTNER)).get('access-control-expose-headers')).to.eq('X-Total-Count,Content-Range,Link,Content-Disposition');
+    });
+
+    it('adds them after the configured headers, once', async () => {
+      const expected = 'x-request-id,link,X-Total-Count,Content-Range,Content-Disposition';
+      for (const exposedHeaders of [['x-request-id', 'link'], 'x-request-id, link']) {
+        expect((await simple({ origins: [PARTNER], exposedHeaders }, PARTNER)).get('access-control-expose-headers')).to.eq(expected);
+      }
+    });
+
+    it('exposes nothing to an origin that is not allowed', async () => {
+      expect((await simple({ origins: [PARTNER] }, EVIL)).get('access-control-expose-headers')).to.eq(undefined);
+    });
   });
 
   it('A31 a listed origin is never allowed to send Forwarded or X-Forwarded-* headers', async () => {
@@ -364,7 +381,7 @@ describe('@Cors per route', () => {
     const shop = await ask(GLOBAL, 'post', '/api/orders', SHOP);
     expect(shop.get('access-control-allow-origin')).to.eq(SHOP);
     expect(shop.get('access-control-allow-credentials')).to.eq('true');
-    expect(shop.get('access-control-expose-headers')).to.eq('x-request-id');
+    expect(shop.get('access-control-expose-headers')).to.eq('x-request-id,X-Total-Count,Content-Range,Link,Content-Disposition');
     expect(shop.get('vary')).to.match(/origin/i);
     expect(acHeaders(await ask(GLOBAL, 'post', '/api/orders', PARTNER))).to.deep.eq([]);
   });

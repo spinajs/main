@@ -70,6 +70,8 @@ export abstract class AuthzDomains {
   abstract container(name: string): IContainer;
   // Async: a domain's models are registered after create(), and AuthzService is an AsyncService.
   abstract service(name: string): Promise<AuthzService>;
+  /** The AuthzService of a domain once it has booted, else undefined. Never boots one; `service()` does. */
+  abstract resolved(name: string): AuthzService | undefined;
   abstract names(): readonly string[];
   /** The domain a container belongs to; undefined for a container that is not a domain. */
   abstract describe(container: IContainer): DomainIdentity | undefined;

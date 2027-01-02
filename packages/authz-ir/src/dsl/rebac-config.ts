@@ -38,6 +38,7 @@ export function irToRebacConfig(ir: PolicyIR): RebacConfig {
         problems.push(`${type}#${rel}: ReBAC reads the principal alone, not its companions (companionsHold)`);
         narrowed.add(`${type}#${rel}`);
       }
+      if (r.setsWithin !== undefined) problems.push(`${type}#${rel}: ReBAC does not limit the objects that hold a subject set (setsWithin)`);
       if (!Object.hasOwn(def.permissions, rel)) (ns.relations ??= {})[rel] = allowedOf(`${type}#${rel}`, r.allowed, ir, out, narrowed);
     }
     out.namespaces[name(type)] = ns;

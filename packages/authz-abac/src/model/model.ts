@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUTHZ_CONNECTION, AuthorizationModel, AuthzConfigError, AuthzContributor, BUILTIN_CONDITION_FUNCTIONS, ConditionFunction, DefaultConditionCompiler, compareDenyReasons, engineLog, FALSE, GLOBAL, TRUE, and, or, registeredFunctions, subtractFieldGlobs, unionFieldGlobs } from '@spinajs/authz';
+import { AuthorizationModel, AuthzConfigError, AuthzContributor, BUILTIN_CONDITION_FUNCTIONS, ConditionFunction, DefaultConditionCompiler, compareDenyReasons, engineLog, FALSE, GLOBAL, TRUE, and, or, registerModelConfiguration, registeredFunctions, subtractFieldGlobs, unionFieldGlobs } from '@spinajs/authz';
 import type { AuthzContribution, CompiledCondition, ConditionPath, DecisionRequest, DenyReason, EvaluationContext, FieldSet, IRCompileContext, ListPlanRequest, ListSupport, ModelCapabilities, ModelListPlan, ModelInitContext, ModelSummary, ParsedCondition, PermissionDef, PermissionRegistry, Principal, ResourceFilter, ResourceRef, ResourceType, Vote } from '@spinajs/authz';
 import type { IRFragment } from '@spinajs/authz-ir';
 import { Injectable, PerChildInstance } from '@spinajs/di';
@@ -10,7 +10,7 @@ import { PolicyStore } from '../contracts.js';
 import { notListFilterable, rowDependence } from './list.js';
 import { PolicyIndex, loadPolicy, scopeFilter, targets, targetsPrincipal } from './policies.js';
 import type { LoadedPolicy } from './policies.js';
-import { registerAbacConfigurationSchema } from './schema.js';
+import { AUTHZ_ABAC_CONFIGURATION_SCHEMA } from './schema.js';
 import type { AbacStoreName } from './schema.js';
 import { AbacContributor } from './contributor.js';
 import { ConfigPolicyStore } from './stores/config.js';
@@ -139,8 +139,7 @@ export class AbacModel extends AuthorizationModel {
     this.disposed = false;
     this.versionsUnreadable = false;
     this.failedChecks = 0;
-    registerAbacConfigurationSchema(this.name, ctx.container);
-    refuseConnectionKey(this.name, ctx);
+    registerModelConfiguration(AUTHZ_ABAC_CONFIGURATION_SCHEMA, this.name, ctx.container);
     ctx.container.register(() => new AbacContributor(this)).as(AuthzContributor);
     this.registry = ctx.permissions;
     if (!this.functions) this.parser = new DefaultConditionCompiler(await registeredFunctions(ctx.container));
@@ -739,10 +738,4 @@ function fieldsOf(permits: readonly Entry[], denies: readonly Entry[]): FieldSet
 export function storesFromConfig(ctx: Pick<ModelInitContext, 'config'>): PolicyStore[] {
   const policies = ctx.config<readonly unknown[] | undefined>('policies');
   return ctx.config<readonly AbacStoreName[]>('stores').map((name) => (name === 'DbPolicyStore' ? new DbPolicyStore() : new ConfigPolicyStore(policies)));
-}
-
-/** db.Aliases.authz replaced `authz.<model>.connection`; a key left set fails, so policies never move database unnoticed. */
-function refuseConnectionKey(model: string, ctx: Pick<ModelInitContext, 'config'>): void {
-  if (ctx.config<unknown>('connection') === undefined) return;
-  throw new AuthzConfigError(`authz.${model}.connection: removed; the authz tables use the ORM connection alias "${AUTHZ_CONNECTION}", so set db.Aliases.${AUTHZ_CONNECTION} to the connection name instead (default: "default")`);
 }

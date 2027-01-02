@@ -1,4 +1,4 @@
-import { AuthzAdminFailure, AuthzDomains } from '@spinajs/authz';
+import { ADMIN_DEFAULT_PAGE, AuthzAdminFailure, AuthzDomains } from '@spinajs/authz';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import type { AuthzAdmin, AuthzAdminQuery, AuthzCommand, Principal } from '@spinajs/authz';
@@ -14,6 +14,7 @@ import { AuthzAttributesBody, AuthzAttributesPatch } from '../dto/attributes.js'
 import type { AuthzAdminCommandBatch } from '../dto/batch.js';
 import { AuthzLinkCreate, AuthzLinkPatch } from '../dto/links.js';
 import { ID_PARAM, TYPE_PARAM } from '../dto/params.js';
+import type { AuthzAdminPageQuery } from '../dto/queries.js';
 import { AuthzAssignmentsQuery, AuthzHoldersQuery, AuthzListQuery, AuthzOffsetListQuery, AuthzWriteOptionsQuery } from '../dto/queries.js';
 import { AuthzPolicyBody, AuthzRuleBody } from '../dto/rules.js';
 import { adminInputAnswer, adminRefusalAnswer, resultsAnswer } from '../routes/answers.js';
@@ -65,9 +66,15 @@ export class AuthzAdminController extends BaseController {
     return resultsAnswer(await admin.execute(actor, build(), readWriteOptions(options)));
   }
 
-  protected async list(domain: string, actor: Principal, build: () => AuthzAdminQuery) {
+  /** The rows `build()` asks for, with the paging headers of `page`, the limit, offset and cursor the request gave. */
+  protected async list(domain: string, actor: Principal, build: () => AuthzAdminQuery, page: Pick<AuthzAdminPageQuery, 'limit' | 'offset' | 'after'>): Promise<Ok<readonly unknown[]>> {
     const admin = await this.adminOf(domain);
-    return respond(200, await admin.list(actor, build()));
+    const { items, total, next } = await admin.list(actor, build());
+    // Without an offset the first page starts a cursor read: no other answer hands a client its first cursor.
+    if (page.after !== undefined || (page.offset === undefined && next !== undefined)) return new CursorOk(items, { next: next ?? null, total });
+
+    const { offset = ADMIN_DEFAULT_PAGE.offset, limit = ADMIN_DEFAULT_PAGE.limit } = page;
+    return new PagedOk(items, { total, offset, limit, links: offsetLinks() });
   }
 
   /**
@@ -94,29 +101,31 @@ export class AuthzAdminController extends BaseController {
   /**
    * List assignments
    * Lists assignments, filtered by the query.
-   * Query: `scope` (`<type>` or `<type>:<id>`), `subject` (`<type>:<id>` or `set:<role>@<type>:<id>`), `role`, `includeExpired` (`true` or `false`), `limit`, `offset` or `after` (the `next` of the previous page).
-   * @response 200 {AuthzAdminPage} One page of rows
+   * Query: `scope` (`<type>` or `<type>:<id>`), `subject` (`<type>:<id>` or `set:<role>@<type>:<id>`), `role`, `includeExpired` (`true` or `false`), `limit`, `offset` or `after` (the cursor in the `Link` rel="next" of the previous page).
+   * @response 200 {object[]} One page of rows; the total is in X-Total-Count, the other pages are in Link
    * @response 400 {AuthzAdminError} invalid_query: a malformed query parameter
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 {AuthzAdminError} forbidden: the caller lacks the read permission at the scope
    */
   @Get('assignments')
+  @Paged()
   public async listAssignments(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @AdminQuery() query: AuthzAssignmentsQuery) {
-    return this.list(domain, actor, () => readAssignmentsQuery(query));
+    return this.list(domain, actor, () => readAssignmentsQuery(query), query);
   }
 
   /**
    * List holders
    * Who holds a permission on a resource through role assignments on it, its ancestors or $global; each principal is verified by a fresh check.
-   * Query: `scope` (`<type>:<id>`), `permission`, `expandSets` (`true` or `false`), `limit`, `offset` or `after` (the `next` of the previous page).
-   * @response 200 {AuthzAdminPage} One page of holders
+   * Query: `scope` (`<type>:<id>`), `permission`, `expandSets` (`true` or `false`), `limit`, `offset` or `after` (the cursor in the `Link` rel="next" of the previous page).
+   * @response 200 {object[]} One page of holders; the total is in X-Total-Count, the other pages are in Link
    * @response 400 {AuthzAdminError} invalid_query: a malformed or missing query parameter
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 {AuthzAdminError} forbidden: the caller lacks authz:holders.read at the resource, or the resource is unknown
    */
   @Get('holders')
+  @Paged()
   public async listHolders(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @AdminQuery() query: AuthzHoldersQuery) {
-    return this.list(domain, actor, () => readHoldersQuery(query));
+    return this.list(domain, actor, () => readHoldersQuery(query), query);
   }
 
   /**
@@ -183,15 +192,16 @@ export class AuthzAdminController extends BaseController {
   /**
    * List share links
    * Lists the share links, filtered by the query. A listing never carries a token or its hash: the token is shown once, when the link is created.
-   * Query: `scope` (`<type>` or `<type>:<id>`), `limit`, `offset` or `after` (the `next` of the previous page).
-   * @response 200 {AuthzAdminPage} One page of rows
+   * Query: `scope` (`<type>` or `<type>:<id>`), `limit`, `offset` or `after` (the cursor in the `Link` rel="next" of the previous page).
+   * @response 200 {object[]} One page of rows; the total is in X-Total-Count, the other pages are in Link
    * @response 400 {AuthzAdminError} invalid_query: a malformed query parameter
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 {AuthzAdminError} forbidden: the caller lacks the read permission at the scope
    */
   @Get('links')
+  @Paged()
   public async listLinks(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @AdminQuery() query: AuthzListQuery) {
-    return this.list(domain, actor, () => readPageQuery('links', query));
+    return this.list(domain, actor, () => readPageQuery('links', query), query);
   }
 
   /**
@@ -254,15 +264,16 @@ export class AuthzAdminController extends BaseController {
   /**
    * List rules
    * Lists the RBAC rules held as rows.
-   * Query: `scope` (`<type>` or `<type>:<id>`), `limit`, `offset` or `after` (the `next` of the previous page).
-   * @response 200 {AuthzAdminPage} One page of rows
+   * Query: `scope` (`<type>` or `<type>:<id>`), `limit`, `offset` or `after` (the cursor in the `Link` rel="next" of the previous page).
+   * @response 200 {object[]} One page of rows; the total is in X-Total-Count, the other pages are in Link
    * @response 400 {AuthzAdminError} invalid_query: a malformed query parameter
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 {AuthzAdminError} forbidden: the caller lacks the read permission at the scope
    */
   @Get('rules')
+  @Paged()
   public async listRules(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @AdminQuery() query: AuthzListQuery) {
-    return this.list(domain, actor, () => readPageQuery('rules', query));
+    return this.list(domain, actor, () => readPageQuery('rules', query), query);
   }
 
   /**
@@ -306,14 +317,15 @@ export class AuthzAdminController extends BaseController {
    * List policies
    * Lists the ABAC policies held as rows.
    * Query: `scope` (`<type>` or `<type>:<id>`), `limit`, `offset`.
-   * @response 200 {AuthzAdminPage} One page of rows
+   * @response 200 {object[]} One page of rows; the total is in X-Total-Count, the other pages are in Link
    * @response 400 {AuthzAdminError} invalid_query: a malformed query parameter
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 {AuthzAdminError} forbidden: the caller lacks the read permission at the scope
    */
   @Get('policies')
+  @Paged()
   public async listPolicies(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @AdminQuery() query: AuthzOffsetListQuery) {
-    return this.list(domain, actor, () => readPageQuery('policies', query));
+    return this.list(domain, actor, () => readPageQuery('policies', query), query);
   }
 
   /**
@@ -356,14 +368,15 @@ export class AuthzAdminController extends BaseController {
   /**
    * Read scope attributes
    * Returns the attributes of the scope node `<type>:<id>`.
-   * @response 200 {AuthzAdminPage} items holds one entry, the attributes object of the scope; total is 1
+   * @response 200 {object[]} One entry, the attributes object of the scope
    * @response 400 {AuthzAdminError} invalid_query: a malformed query parameter
    * @response 401 Unauthorized: a valid session or token is required
    * @response 403 {AuthzAdminError} forbidden: the caller lacks the read permission at the scope
    */
   @Get('scopes/:type/:id/attributes')
+  @Paged()
   public async attributes(@AdminDomain() domain: string, @CurrentPrincipal() actor: Principal, @Param(TYPE_PARAM) type: string, @Param(ID_PARAM) id: string) {
-    return this.list(domain, actor, () => ({ kind: 'attributes', scope: { type, id } }));
+    return this.list(domain, actor, () => ({ kind: 'attributes', scope: { type, id } }), {});
   }
 
   /**

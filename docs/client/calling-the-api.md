@@ -83,6 +83,23 @@ await api.users.avatar(7, await openAsBlob('avatar.png', { type: 'image/png' }))
 - An empty body with a JSON `content-type` rejects with `SyntaxError`. Answer 204 from the server instead.
 - **Fields the caller may not see.** A route with `@Access(..., { fields })`, or a socket command with `fields`, returns only the properties the caller's permission covers. Its reply type is `Redacted<Dto>`, in which every property, nested ones included, is optional.
 
+### List replies
+
+A route marked [`@Paged()`](../http/10-responses.md#list-replies) sends the rows as an array and the paging data in headers. The call puts both back together:
+
+| Route | The call resolves to | Read from |
+| --- | --- | --- |
+| `@Paged()`, `PagedOk<Row[]>` | `{ items: Row[]; total: number }` | `X-Total-Count` |
+| `@Paged({ by: 'cursor' })`, `CursorOk<Row[]>` | `{ items: Row[]; next: string \| null }` | the `rel="next"` target of `Link`; `null` without one |
+
+The cursor is read from the link under the name of the route's `cursor` or `after` argument, and under `after` for a route with neither. When `param` of `CursorOk` is another name, `next` is always `null`.
+
+These are the shapes of `Page<Row>` and `CursorPage<Row>`, so [the infinite hooks](hooks.md#infinite-queries) work for both kinds of route.
+
+- **No total.** Without `X-Total-Count`, `total` is the number of rows in the reply, so an infinite list stops after one page. This happens when a browser may not read the header: SpinaJS [always exposes it](../http/16-cors.md), but a proxy or gateway that answers CORS itself has to name `X-Total-Count` and `Link` in `Access-Control-Expose-Headers`. A reply stored by `@ResponseCache` of `@spinajs/cache-http` lacks the header too.
+- **A route that pages both ways.** What the call resolves to follows `by` of `@Paged()`, and the client drops the other one: of an offset list whose `Link` names a cursor it gives `{ items, total }`.
+- **Adding `@Paged()` to a route** that answered a plain array keeps the body, but a client generated afterwards returns the page object instead of the array.
+
 ### Downloads and streams
 
 Every reply is read to its end, and one that is not JSON is read as text, which damages binary data. Fetch a file yourself, with the same base URL and headers:
@@ -237,6 +254,7 @@ export const historyUrl = `https://rates.example.com/history?${serializeQuery({ 
 | `path` | a template: `{name}` takes one segment, `{*name}` an array of segments joined with `/`, `[...]` is an optional group left out when a placeholder inside it has no value, and `\` escapes the next character |
 | `args` | one `ArgWire` per positional argument (below); leave it out for a route without arguments |
 | `void` | `true` when the reply has no body to read; the call resolves to `undefined` |
+| `headerPage` | for an array with its paging data in headers: `{ kind: 'offset' }`, or `{ kind: 'cursor', param }` with the query parameter that carries the cursor in `Link` ([List replies](#list-replies)) |
 
 `ArgWire` is `{ in, name?, shape, multiple? }`, the manifest's [`wire` binding](../manifest/01-manifest-format.md#controllers-and-routes) of the parameter. `in` is `path`, `query`, `header`, `cookie`, `body` or `multipart`. `shape` is one of:
 

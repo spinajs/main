@@ -1,6 +1,6 @@
 # Database configuration source
 
-`ConfiguratioDbSource` reads the `configuration` table and merges every row with `Exposed` set into the configuration, at the path stored in `Slug`: a shared row into the shared tree, a row of a branch into that branch ([Rows of a branch](#rows-of-a-branch)). It loads last, so a database value overrides the same key from config files.
+`ConfiguratioDbSource` reads the `configuration` table and merges every row with `Exposed` set into the configuration, at the path stored in `Slug`: a shared row into the shared tree, a row of a branch into that branch ([Rows of a branch](#rows-of-a-branch)). It loads last, so a database value overrides the same key from config files, except at the paths you list in [`fileWins`](#paths-a-config-file-keeps).
 
 ## How it works
 
@@ -11,7 +11,7 @@
 5. When `Orm` is already resolved (`DI.has(Orm)`), `Connect()` takes `Orm.Connections.get(name)` and pings it. A failed ping only logs a warning.
 6. Otherwise `Connect()` checks the driver is registered (`DI.check(Driver)`), resolves it with the connection options and calls `connect()`. On failure it calls `disconnect()` and throws. `Load()` closes this connection again once it has read the rows.
 7. `CheckTable()` looks for the table in the connection's `Database`, where `DbConfig` reads and writes: `schema().tableInfo(table, Database)` when `Database` is set (on SQLite, an attached database of that name), `schema().tableExists(table)` when it is not. A missing table logs a warning: run the migration first. On SQLite with `Database` naming an attached database, attach it on every handle or use `Pool.Max: 1`: read handles do not see an attachment made on the writer, so with a file database and the default pool the source finds no table and loads nothing.
-8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`.
+8. `Load()` selects every row of the table, qualified with the connection's `Database` when it is set, and keeps the rows whose `Exposed` value is truthy. The filter runs in memory, so it works for any boolean storage. It also drops, with a warning, a row whose `Scope` is not valid or whose `Slug` starts with `$branches`, and a row a config file [keeps out](#paths-a-config-file-keeps).
 9. `DbConfigValueConverter.fromDB()` converts each `Value` according to the row's `Type` column. See [Entry types](04-entry-types-and-converter.md). A row whose text cannot be converted, such as a `json` row that is not valid JSON, is logged and skipped.
 10. `Load()` checks the shared rows of each section together against the configuration schemas. When they refuse the section, it checks its rows one at a time, in `Id` order, and skips a row they refuse. See [Important behaviour](#important-behaviour).
 11. `Load()` returns an object built with `_.set(result, row.Slug, row.Value)` for each shared row it kept, and `_.set(result, ['$branches', row.Scope, ...path of row.Slug], row.Value)` for a row of a branch. `FrameworkConfiguration` merges it into the config.
@@ -46,10 +46,11 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `configuration_db_source.connection` | `string` | `'default'` | `'default'` or a `Name` from `db.Connections` | Connection the source reads from. `'default'` means the value of `db.DefaultConnection`. |
 | `configuration_db_source.table` | `string` | `'configuration'` | any table name | Table the source reads from. |
+| `configuration_db_source.fileWins` | `string[]` | `[]` | configuration paths | Paths at which a value of a config file beats the row. See [Paths a config file keeps](#paths-a-config-file-keeps). |
 | `db.Connections` | `IDriverOptions[]` | none | ORM connection options | Must come from a source with `Order` lower than `999`. |
 | `db.DefaultConnection` | `string` | none | a `Name` from `db.Connections` | Used when `configuration_db_source.connection` is `'default'`. |
 
-The two `configuration_db_source` keys affect the load path only. Exposing and watching always use the `DbConfig` model, bound to the `configuration` table on the `default` connection, so the boot refuses another table or connection while an option is exposed (step 2). With nothing exposed, the source reads the other table as a read-only store.
+`connection` and `table` affect the load path only. Exposing and watching always use the `DbConfig` model, bound to the `configuration` table on the `default` connection, so the boot refuses another table or connection while an option is exposed (step 2). With nothing exposed, the source reads the other table as a read-only store.
 
 ```js
 // config/db.js, loaded by the file source before the db source runs
@@ -100,6 +101,55 @@ The migration's `down()` drops the `configuration` table.
 
 `DbConfig<T = unknown>` maps the table with `@Connection('default')` and `@Model('configuration')`. `Value` and `Default` carry `@DbConfigValue('Type')`, `Meta` carries `@Json()`. Use it to read or write rows from code; [`@spinajs/configuration-http`](../configuration-http/README.md) uses it for its endpoints.
 
+## Paths a config file keeps
+
+By default a row beats the config files. List a path in `configuration_db_source.fileWins` to turn that round for it: when a config file of the application sets the value, its row is ignored; when none does, the row applies as usual.
+
+```js
+// config/panel.js
+export default {
+  configuration_db_source: { fileWins: ['mail.smtp', 'exports.perHour'] },
+  mail: { smtp: { host: 'smtp.internal' } },
+};
+```
+
+Here `mail.smtp.host` stays `smtp.internal` whatever its row holds. A row of `mail.smtp.port` or `exports.perHour` applies, because no file sets them.
+
+- **What counts as set by a file** is [`Configuration.isSetByFile(path)`](../configuration/01-configuration-service.md#values-a-config-file-sets): a config file of the application, also when its value equals the one in the row, and also after code replaced the value with `set()`. A default of a package or a schema does not count; one in the application's own config file does.
+- **A listed section covers the keys below it**, each on its own: with `mail.smtp` listed, only the keys a file sets are kept.
+- **A section the file gives as a reference** (`smtp: 'aws-parameters://...'`) is one value, so every row below it is ignored.
+- **A row is taken or ignored as a whole.** A `json` row of `mail.smtp` is ignored when `mail.smtp` or a key below it is listed and a file sets that path, also when the row holds other keys.
+- **Every scope follows the rule.** A [row of a branch](#rows-of-a-branch) is ignored too when a file sets the shared value. A value set only in the [branch files](../configuration/03-config-files.md) does not keep a row out.
+- **The poll and late registrations follow it too.** At every load the source logs one warning per ignored row whose `Value` differs from its `Default`, so not for the rows the [sweep](02-exposing-options.md) inserted and nobody edited. The [poll](03-watching-options.md) logs nothing.
+
+## Show where a setting comes from
+
+A settings page that says where a value comes from asks for the lock first, then for the row, then for the file:
+
+```ts sample
+import { Configuration } from '@spinajs/configuration';
+import { DbConfig, isConfigValueEqual } from '@spinajs/configuration-db-source';
+
+export function labelOf(configuration: Configuration, path: string, row?: DbConfig): 'locked' | 'panel' | 'file' | 'default' {
+  const inFile = configuration.isSetByFile(path);
+  const listed = configuration.get<string[]>('configuration_db_source.fileWins', []);
+  if (inFile && listed.some((l) => path === l || path.startsWith(`${l}.`))) return 'locked';
+  if (row) return isConfigValueEqual(row.Value, row.Default) ? 'default' : 'panel';
+  return inFile ? 'file' : 'default';
+}
+```
+
+| Label | Situation |
+| --- | --- |
+| `locked` | [`fileWins`](#paths-a-config-file-keeps) covers the path and a config file sets it: an edit has no effect |
+| `panel` | the row was edited |
+| `file` | there is no row and a config file sets the value: the first edit replaces it |
+| `default` | nobody set the value, or the row still holds the default the [sweep](02-exposing-options.md) wrote, which beats a file too |
+
+- **An edit the application has not read yet** is labelled `panel` too. A row that is not watched waits for a restart or `Configuration.load()`.
+- **An edit back to the default value** is labelled `default`.
+- **A `json` row above a listed path** is ignored as a whole when a file sets that path, and `labelOf()` does not see it: it looks for the path itself and for sections above it. With `fileWins: ['mail.smtp.host']`, a page that edits a row `mail.smtp` also has to treat it as `locked` when a file sets `mail.smtp.host`.
+
 ## Rows of a branch
 
 The `Scope` column (migration `configuration_db_source_2026_11_26_00_00_00`) is `shared` for the shared configuration, or a [configuration branch](../configuration/11-configuration-branches.md) name such as `region:eu`. A slug is unique per scope. The source gives the rows of a branch under `$branches`, so they are checked and served like branch values of any source. A row whose `Scope` is neither `shared` nor a lower-case branch name, or whose `Slug` starts with the reserved key `$branches`, is ignored with a warning; the watch poll warns once per scope and slug.
@@ -123,7 +173,7 @@ Upgrading: run the migration with the deploy; with `db.MigrationCheck` `fail` th
 - **The source may open its own connection.** When `Orm` is not resolved yet, `Connect()` creates a driver connection of its own, which `Load()` closes after reading. With SQLite `Filename: ':memory:'` that connection is a different, empty database.
 - **`onLoad()` is too late.** `FrameworkConfiguration` merges `onLoad()` after all sources ran. Put `db.Connections` in a config file or a `StaticConfigurationSource` with a lower `Order`.
 - **Partial options are completed.** Schema defaults are applied only after all sources ran, so `Load()` fills them in itself: `{ table: 'app_settings' }` reads from the `default` connection.
-- **Database wins.** The source loads last, and a later source overrides earlier ones for the same key.
+- **Database wins, unless you list the path.** The source loads last, and a later source overrides earlier ones for the same key. [`fileWins`](#paths-a-config-file-keeps) lists the exceptions.
 - **A refused row is skipped, not fatal.** A row whose value the registered configuration schemas refuse does not reach the configuration, so the boot goes on with the value from the config files, or the schema default. The source logs `configuration row <Slug> refused: <violation>`, for example `configuration row heatpump.limit refused: heatpump.limit must be <= 25`, on the `configuration-db-source` channel. Correct the row in the database and restart, or call `Configuration.load()`.
 - **The rows of one section are checked together first.** The shared rows under one root key are checked as a whole against the configuration the earlier sources loaded. With `min: 10, max: 20` in a file and a schema that wants `max >= min`, the rows `min = 30` and `max = 40` both load, in any order. Only when the whole adds a violation are the rows of that root checked one at a time, in `Id` order, each over the rows already kept. A wrong row is then dropped alone, but two rows that are valid only together can lose one or both: with a third row that is wrong, `min = 30` is refused because `max` is still `20`. Put such values in one `json` row when they must not be split. A row is refused only for a violation it adds: a module that is incomplete until `onLoad()` fills it does not get its rows refused. A row no schema covers is merged unchecked.
 - **An unreadable row is skipped too.** When the text of a row cannot be read as its `Type`, the source logs `configuration row <Slug> (<Scope>) cannot be read as <Type>, skipped` with the error, and the other rows load. A shared row leaves the value of the config files or the schema default, a row of a branch leaves the shared value. When code exposes that option, each start also logs `Failed to persist exposed config options to db` until the row is corrected.

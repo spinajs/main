@@ -134,7 +134,7 @@ All in the driver's own `this.Container`, after `OrmDriver.resolve()` registered
 | `ExactlyStatement`, `ReadableDatetimeStatement` | `SqlExactlyStatement`, `SqlReadableDatetimeStatement` |
 | `ColumnStatement`, `ColumnRawStatement`, `ColumnMethodStatement`, `ColumnConditionStatement` | `SqlColumnStatement`, `SqlColumnRawStatement`, `SqlColumnMethodStatement`, `SqlColumnConditionStatement` |
 | `JoinStatement`, `GroupByStatement`, `WithRecursiveStatement` | `SqlJoinStatement`, `SqlGroupByStatement`, `SqlWithRecursiveStatement` |
-| `DateWrapper`, `DateTimeWrapper`, `TextWrapper` | `SqlDateWrapper`, `SqlDateTimeWrapper`, `SqlTextWrapper` |
+| `DateWrapper`, `DateTimeWrapper`, `TextWrapper`, `NumberWrapper`, `LowerWrapper` | `SqlDateWrapper`, `SqlDateTimeWrapper`, `SqlTextWrapper`, `SqlNumberWrapper`, `SqlLowerWrapper` |
 | `SelectQueryCompiler`, `InsertQueryCompiler`, `UpdateQueryCompiler`, `DeleteQueryCompiler` | `SqlSelectQueryCompiler`, `SqlInsertQueryCompiler`, `SqlUpdateQueryCompiler`, `SqlDeleteQueryCompiler` |
 | `OrderByQueryCompiler`, `TableAliasCompiler` | `SqlOrderByQueryCompiler`, `SqlTableAliasCompiler` |
 | `TableQueryCompiler`, `IndexQueryCompiler`, `ForeignKeyQueryCompiler` | `SqlTableQueryCompiler`, `SqlIndexQueryCompiler`, `SqlForeignKeyQueryCompiler` |

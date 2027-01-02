@@ -46,11 +46,32 @@ A parameter without `wire` throws: the manifest was built by a compiler that doe
 | Status of each entry in the controller's `__http_error_map__` | That status, unless a row above gave it |
 | A route with an `@Access` rule, its own or its controller's, that is not anonymous | `401` and `403` unless a row above gave them, also when the build could not read the rule's permissions |
 | `RouteEntry.idempotency` (`@Idempotent`) | `400`, `409` with a `Retry-After` header and `422`, each only when no row above gave that status; `Idempotent-Replayed` on the `2xx` responses |
+| An `@ExportRequest()` argument | The export types on the `200`, a `406` and a `400`, as [Paged lists and exports](#paged-lists-and-exports) says |
+| `RouteEntry.pagination` with `wire: 'headers'` (`@Paged()`) | The paging headers on the `2xx` responses |
 | A route with request parameters | `400`, unless a row above gave it |
 | `CacheControl` or `NoStore` on the route or its controller | `Cache-Control`, `Pragma`, `Vary` and `ETag` headers on the `2xx` responses and a `304`, as [Caching headers](#caching-headers) says |
 | `AuthzFieldsMiddleware` on the route or its controller (`@Access(…, { fields })`) | The `200` schema is an inline copy: every property optional and marked `x-spina-fields: '<permission>'`, the first permission of the route's `@Access`, else of its controller's. `''` when the build could not read the permission (a call or an unread spread); the response is still marked, because the server filters it |
 
-Every problem response uses `application/problem+json` and a `$ref` to `ProblemDetails`, the RFC 9457 body that `@spinajs/http` emits ([Error handling](../http/11-error-handling.md)). When the manifest holds a schema with `$id` `spinajs/http/ProblemDetails` it is used, else the `errorSchema` option, else the built-in RFC 9457 shape. Response codes are sorted. The default descriptions are `Bad request` (400), `Unauthorized` (401), `Forbidden` (403), `Not found` (404), `Conflict` (409), `Payload too large` (413), `Validation error` (422) and `Internal server error` (500).
+Every problem response, which is every error above but the `406` of an export, uses `application/problem+json` and a `$ref` to `ProblemDetails`, the RFC 9457 body that `@spinajs/http` emits ([Error handling](../http/11-error-handling.md)). When the manifest holds a schema with `$id` `spinajs/http/ProblemDetails` it is used, else the `errorSchema` option, else the built-in RFC 9457 shape. Response codes are sorted. The default descriptions are `Bad request` (400), `Unauthorized` (401), `Forbidden` (403), `Not found` (404), `Conflict` (409), `Payload too large` (413), `Validation error` (422) and `Internal server error` (500).
+
+## Paged lists and exports
+
+A list marked [`@Paged()`](../http/33-built-in-route-middlewares.md#paged) documents `X-Total-Count`, `Content-Range` and `Link`, or only `Link` with `{ by: 'cursor' }`. The build marks only a route that answers an array of rows; a `@Paged()` route with another reply gets no headers here.
+
+A route with [`@ExportRequest()`](../http/10-responses.md#exports-through-accept) documents:
+
+- On its `200`, one entry per export type next to the JSON body: `{ type: 'string' }` for a `text/...` type, `{ type: 'string', format: 'binary' }` for any other. A route whose return type is only `ExportResponse` has no JSON body.
+- A `406` for a client whose `Accept` names no type on offer. It has no body schema, because the route does not answer a problem document.
+- A `400` for an export over the row cap.
+
+A `400` or `406` the route documents itself stays. The types are:
+
+| `exportTypes` option | `@ExportRequest()` | `@ExportRequest({ types })` |
+| --- | --- | --- |
+| given | every type of the option | the types of the option that the route names |
+| left out, as by `generate:openapi` | none | the types the route names |
+
+With no type left nothing is added, neither the `406` nor the `400`. The build reads `types` written as literals or through a `const`. Options it cannot read, such as the result of a call, count as a bare `@ExportRequest()`, and so does a `types` list with one such member; the build reports `CMP001`.
 
 ## Caching headers
 
@@ -83,7 +104,7 @@ The extensions are the ones `@spinajs/authz-http` writes into the runtime docume
 
 - Only HTTP routes are described. Socket commands and queue messages belong to the [AsyncAPI document](../asyncapi/README.md); policies are left out.
 - The document is as precise as the derived types. [JSDoc constraint tags](../validation/09-dto-constraints-jsdoc.md) on DTO properties carry `format`, `minLength` and the like into the schemas.
-- The document has no middleware answers other than the caching headers above: the manifest holds route middlewares by name and literal arguments only, so there is no `429` of `@RateLimit`, no `X-RateLimit-*` header and no `x-rate-limit`. Document such an answer with `@response` when a generated client needs it ([middleware answers](../http-swagger/07-openapi-builder.md#important-behaviour)).
+- The document has no middleware answers other than the caching headers, the paging headers and the `@Idempotent` answers above: the manifest holds route middlewares by name and literal arguments only, so there is no `429` of `@RateLimit`, no `X-RateLimit-*` header and no `x-rate-limit`. Document such an answer with `@response` when a generated client needs it ([middleware answers](../http-swagger/07-openapi-builder.md#important-behaviour)).
 
 ## Related
 

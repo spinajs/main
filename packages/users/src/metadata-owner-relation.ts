@@ -55,7 +55,7 @@ export class UserMetadataOwnerRelation extends RelationResolver {
    * behind that savepoint.
    */
   protected async userIdOf(uuid: string): Promise<unknown> {
-    const cache = requestScope().cache ?? new Map<string, unknown>();
+    const { cache } = requestScope();
     const key = `users:metadata-owner:${uuid}`;
     const known = cache.get(key);
     if (known instanceof KnownUserId) return known.id;

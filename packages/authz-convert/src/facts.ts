@@ -1,9 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isStringArray } from '@spinajs/util';
+import { isStrictPlainObject, isStringArray } from '@spinajs/util';
 
 import { ConversionError } from './findings.js';
-import { isPlain } from './values.js';
 
 /** Rows an operator exports from the 2.x database before the migrations drop `users.Role` (see the migration guide). */
 export interface DbFacts {
@@ -49,7 +48,7 @@ export function readDbFacts(file: string): DbFacts {
   } catch (err) {
     throw new ConversionError([`cannot read --db file ${file}: ${(err as Error).message}`]);
   }
-  if (!isPlain(raw)) throw new ConversionError([`--db file ${file} must hold { "users": [...], "tokens": [...] }`]);
+  if (!isStrictPlainObject(raw)) throw new ConversionError([`--db file ${file} must hold { "users": [...], "tokens": [...] }`]);
   const rows = (key: string): unknown[] => {
     const v = raw[key];
     if (v === undefined) return [];
@@ -59,11 +58,11 @@ export function readDbFacts(file: string): DbFacts {
   const id = (row: Record<string, unknown>, i: number): string => String(row.Login ?? row.Id ?? row.Uuid ?? `#${i}`);
   return {
     users: rows('users').map((row, i) => {
-      if (!isPlain(row)) throw new ConversionError([`--db file ${file}: users[${i}] must be an object`]);
+      if (!isStrictPlainObject(row)) throw new ConversionError([`--db file ${file}: users[${i}] must be an object`]);
       return { id: id(row, i), roles: roleList(row.Role, `users[${i}].Role`) };
     }),
     tokens: rows('tokens').map((row, i) => {
-      if (!isPlain(row)) throw new ConversionError([`--db file ${file}: tokens[${i}] must be an object`]);
+      if (!isStrictPlainObject(row)) throw new ConversionError([`--db file ${file}: tokens[${i}] must be an object`]);
       return { id: id(row, i), roles: roleList(row.Roles, `tokens[${i}].Roles`), expiresAt: row.ExpiresAt };
     }),
   };

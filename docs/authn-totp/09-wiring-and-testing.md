@@ -12,7 +12,7 @@
 | Dependency | From `deps` | From DI when left out |
 | --- | --- | --- |
 | `store` | `MfaSecretStore` | the registered `MfaSecretStore` (optional; none throws `InvalidOperation` on use) |
-| `keys` | `MfaKeyRing` | `mfaKeyRingFrom(authn.mfa.encryptionKey)` |
+| `keys` | `CipherKeyRing` | `cipherKeyRingFrom` over `authn.mfa.encryptionKey` |
 | `options` | `TotpOptions` | `authn.mfa.totp` |
 | `identities` | `IdentityStore \| null`; `null` means none | the registered `IdentityStore`, else none |
 
@@ -62,15 +62,16 @@
 ### Unit-test enrolment and replay protection without a database
 
 ```ts sample
-import { MemoryMfaSecretStore, TotpMfaStep, mfaKeyRingFrom } from '@spinajs/authn-totp';
+import { MemoryMfaSecretStore, TotpMfaStep } from '@spinajs/authn-totp';
 import { parseOtpauth, totp } from '@spinajs/authn-testing';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
 export async function totpCodeWorksOnce(): Promise<void> {
   const step = new TotpMfaStep({
     store: new MemoryMfaSecretStore(),
-    keys: mfaKeyRingFrom({ secret: randomBytes(32).toString('hex') }),
+    keys: cipherKeyRingFrom({ secret: randomBytes(32).toString('hex') }, 'authn.mfa.encryptionKey'),
     options: { issuer: 'Acme Test', algorithm: 'SHA1', digits: 6, period: 30, window: 1, recoveryCodes: 10 },
     identities: null,
   });
@@ -91,5 +92,5 @@ export async function totpCodeWorksOnce(): Promise<void> {
 ## Related
 
 - [Secret store](06-secret-store.md): `MemoryMfaSecretStore` and custom stores.
-- [Encryption keys](07-encryption-keys.md): `mfaKeyRingFrom` and `MfaKeyRing`.
+- [Encryption keys](07-encryption-keys.md): the key ring and key rotation.
 - [`@spinajs/authn-testing`](../authn-testing/README.md): the behaviour suites and helpers for authn packages.

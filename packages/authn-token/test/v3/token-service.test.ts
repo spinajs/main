@@ -6,11 +6,12 @@ import type { IContainer } from '@spinajs/di';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import { Configuration } from '@spinajs/configuration';
 import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { AuthnEventListener, AuthnListenerFailed, CredentialChangeBus, IdentityStore, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AuthnEventListener, AuthnListenerFailed, IdentityStore, RoleSource, TokenService, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import type { AuthnContext, AuthnEvent, IdentityRef, IdentityStatus, Principal, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, RecordingEventListener, kitHooks } from '@spinajs/authn-testing';
 import { ActionHook, ActionHookFailed } from '@spinajs/hooks';
+import { MessageBus } from '@spinajs/message-bus';
 import type { ActionName, ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { DateTime } from 'luxon';
 
@@ -157,7 +158,7 @@ describe('DbTokenService', function () {
 
   /** What the code that changes an identity does, so cached validations see the change. */
   async function identityChanged(who: IdentityRef): Promise<void> {
-    await (await DI.resolve(CredentialChangeBus)).publish({ kind: 'identity', identity: who });
+    await (await DI.resolve(MessageBus)).publish([identityTag(who)]);
   }
 
   function build(over: { profiles?: TokenProfilePolicy; auditor?: AuthnAuditor } = {}): Promise<DbTokenService> {

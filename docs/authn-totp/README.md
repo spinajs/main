@@ -18,7 +18,7 @@ npm install @spinajs/authn-totp @spinajs/authn @spinajs/authn-orm
 
 | Import | What it loads |
 | --- | --- |
-| `@spinajs/authn-totp` | Everything below except `DbMfaSecretStore`. Takes from `@spinajs/authn-orm` only the cipher (`@spinajs/authn-orm/cipher`) and `identityKey` (`@spinajs/authn-orm/identity`), two side-effect-free subpaths, so it registers no migration, DB store or DB default. |
+| `@spinajs/authn-totp` | Everything below except `DbMfaSecretStore`. Takes from `@spinajs/authn-orm` only `identityKey` (`@spinajs/authn-orm/identity`) and the recovery code functions (`@spinajs/authn-orm/recovery-codes`), two side-effect-free subpaths, so it registers no migration, DB store or DB default. |
 | `@spinajs/authn-totp/db` | `DbMfaSecretStore`, registered as the `MfaSecretStore`. Loads `@spinajs/authn-orm` with its migration and DB stores. |
 | `@spinajs/authn-totp/service` | `TotpService`, its result types and `TotpMfaStep`. |
 
@@ -32,7 +32,7 @@ npm install @spinajs/authn-totp @spinajs/authn @spinajs/authn-orm
 | [Recovery codes](04-recovery-codes.md) | Ten single-use 80-bit codes at confirmation, login with a recovery code, regeneration |
 | [Disable and admin reset](05-disable-and-reset.md) | `TotpService.disable` with fresh auth and a code; `adminReset` that never returns a secret |
 | [Secret store](06-secret-store.md) | The `MfaSecretStore` extension point: `DbMfaSecretStore`, `MemoryMfaSecretStore` and custom stores |
-| [Encryption keys](07-encryption-keys.md) | `MfaKeyRing` and `mfaKeyRingFrom`: AES-256-GCM secrets, key ids, key rotation |
+| [Encryption keys](07-encryption-keys.md) | `authn.mfa.encryptionKey`: AES-256-GCM secrets, key ids, key rotation |
 | [CLI and QR codes](08-cli-and-qr.md) | `authn:mfa-reset`, `authn:mfa-qr` and `buildOtpAuthUrl` |
 | [Wiring and testing](09-wiring-and-testing.md) | How `TotpMfaStep` and `TotpService` find their dependencies, and how to pass them yourself |
 | [Action hooks](10-action-hooks.md) | The `authn.mfa.enrol.*`, `authn.mfa.disable`, `authn.mfa.recovery.regenerate` and `authn.mfa.adminReset` actions: refuse or observe an enrolment change or an admin reset with an `ActionHook` |
@@ -82,7 +82,7 @@ With `@spinajs/authn-http` loaded, the same flow runs over `POST user/mfa` and `
 ## Related packages
 
 - [`@spinajs/authn`](../authn/README.md): the `MfaStep` and `MfaPolicy` contracts, `AuthnService.completeMfa`, fresh auth, the `mfa` throttle and the audit listeners this package publishes to.
-- [`@spinajs/authn-orm`](../authn-orm/README.md): `DbMfaStore` and the `authn_mfa` and `authn_recovery_code` tables behind `DbMfaSecretStore`, and the MFA cipher; see its [MFA store](../authn-orm/05-mfa-store.md).
+- [`@spinajs/authn-orm`](../authn-orm/README.md): `DbMfaStore` and the `authn_mfa` and `authn_recovery_code` tables behind `DbMfaSecretStore`; see its [MFA store](../authn-orm/05-mfa-store.md).
 - [`@spinajs/authn-http`](../authn-http/README.md): the `user/mfa*` enrolment routes and the `auth/mfa/verify` and `auth/mfa/recovery` login routes.
 - [`@spinajs/authn-local`](../authn-local/README.md): the password login that leaves a pending session when TOTP is required.
 - [`@spinajs/authn-session`](../authn-session/README.md): issues the pending session and elevates it to `aal2`.

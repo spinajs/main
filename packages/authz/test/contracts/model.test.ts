@@ -176,6 +176,9 @@ class FakeDomains extends AuthzDomains {
   public async service(_name: string): Promise<AuthzService> {
     return new FakeService();
   }
+  public resolved(_name: string): AuthzService | undefined {
+    return undefined;
+  }
   public names(): readonly string[] {
     return ['root'];
   }

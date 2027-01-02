@@ -4,6 +4,8 @@ export const AUTHN_TOTP_CONFIGURATION_SCHEMA = {
   $configurationModule: 'authn.mfa.totp',
   description: 'TOTP step configuration (authn.mfa.totp)',
   type: 'object',
+  // An unknown key would only be ignored; a typo must fail the boot.
+  propertyNames: { enum: ['issuer', 'algorithm', 'digits', 'period', 'window', 'recoveryCodes'] },
   properties: {
     issuer: { type: 'string', minLength: 1, default: 'SpinaJS', description: 'Shown by authenticator apps; set your app name.' },
     algorithm: { type: 'string', enum: ['SHA1', 'SHA256', 'SHA512'], default: 'SHA1', description: 'SHA1 is what authenticator apps support.' },

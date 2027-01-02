@@ -33,6 +33,9 @@
       "path": "../log/tsconfig.json"
     },
     {
+      "path": "../message-bus/tsconfig.json"
+    },
+    {
       "path": "../orm/tsconfig.json"
     },
     {

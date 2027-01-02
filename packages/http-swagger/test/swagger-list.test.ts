@@ -106,11 +106,9 @@ describe('Swagger: orm-http list parameters and response', function () {
     expect(JSON.stringify(include.schema)).to.contain('customer');
   });
 
-  it('describes the response as rows, total and aggregates', () => {
+  it('describes the response as an array of rows', () => {
     const schema = resolve(operation().responses['200'].content['application/json'].schema);
-    expect(schema.required).to.include.members(['rows', 'total']);
-    expect(schema.properties!.rows.type).to.equal('array');
-    expect(resolve(schema.properties!.rows.items!).properties).to.have.property('status');
-    expect(schema.properties).to.have.property('aggregates');
+    expect(schema.type).to.equal('array');
+    expect(resolve(schema.items!).properties).to.have.property('status');
   });
 });
