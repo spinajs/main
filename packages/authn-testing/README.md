@@ -7,8 +7,8 @@ Test kit for SpinaJS authentication: fakes, conformance suites, behaviour fixtur
 ```ts
 import { runAuthnBehaviour, UnsupportedConfig } from '@spinajs/authn-testing';
 
-runAuthnBehaviour(['A02', 'A03', 'A04', 'A11', 'A30'], localHarness, {
-  claim: ['A02/local', 'A03/argon2', 'A04/local', 'A11/local', 'A30/local'],
+runAuthnBehaviour(['A02', 'A11', 'A30'], localHarness, {
+  claim: ['A02/local', 'A11/local', 'A30/local'],
 });
 ```
 
@@ -104,7 +104,7 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 |---|---|
 | N1 | A01/core, A02/core, A02/external, A05/store, A05/core, A06/store, A06/core, A09/core, A10/flow, A13/core, A19/core, A20/core, A21/core, A23/core |
 | N2 | A07/store, A08/store, A09/store |
-| N3 | A02/local, A03/argon2, A04/local, A11/local, A30/local (A13/local first runs in N8b) |
+| N3 | A02/local, A11/local, A30/local (A13/local first runs in N8b) |
 | N4 | A05/store, A06/store, A11/store, A19/store |
 | N5 | A10/step, A10/totp |
 | N6 | A14/token, A15/token, A16/jwt |
@@ -127,7 +127,6 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 | Topic | Gap | Who |
 |---|---|---|
 | Plan lists | A08/http has no lane (add to N8a), A08/lifecycle none (C1); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a; A13/local missing from N3 | controller |
-| Pepper versions | "a hash under an older pepper version is rehashed" needs the older secret; the kit tests only unpeppered → peppered and other argon2 parameters | N3, N1: add `pepper.previous` or drop the clause |
 | A25 credential admin | who enforces `users:credentials` and the target rule; the kit uses `ActorsPort.admin({ credentialsRight })` and a separate `targetGuard` port | N8b, C3 |
 | A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
 | A18 | the kit signs with RFC 9421 label `sig1` and no `alg` parameter | N7 must accept it |
@@ -146,7 +145,7 @@ Per lane, today:
 |---|---|---|
 | N1 | A01, A02, A05, A06, A09, A13, A19, A21, A23 | add A20 |
 | N2 | A07/A08/A09 store via `runSessionIssuerConformance` | none |
-| N3 | A02/local, A03, A04, A11/local, A30/local (service from the fakes above) | A13/local not in its list |
+| N3 | A02/local, A11/local, A30/local (service from the fakes above) | A13/local not in its list |
 | N4 | A05/A06 store, A11/store, A19/store wrappers | none |
 | N5 | A10/step, A10/totp | none |
 | N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |

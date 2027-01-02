@@ -134,7 +134,7 @@ For a test without a container, pass the collaborators to the constructor and ca
 
 - Pass the client IP from the trusted proxy chain in `ctx.ip`. Without it there is no `ip` or `account-ip` key, and the account key alone gates the login.
 - Keep the login lookup case-insensitive in your `IdentityStore` when logins are emails: the throttle already treats them that way.
-- Run the `@spinajs/authn-testing` behaviour suites against a custom strategy or store; this package runs A02, A03, A04, A11, A13 and A30 against itself.
+- Run the `@spinajs/authn-testing` behaviour suites against a custom strategy or store; this package runs A02, A11, A13 and A30 against itself.
 
 ## Patterns and antipatterns
 

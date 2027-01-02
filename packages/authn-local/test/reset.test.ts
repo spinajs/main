@@ -328,6 +328,7 @@ describe('LocalPasswordService reset and invite', function () {
       const x = await setup();
       const secret = await requestAndTake(x);
       expect(await x.service.redeemReset(LOGIN, secret, 'Short-7', later(1))).to.deep.equal({ status: 'rejected', violations: ['too_short'] });
+      expect(await x.service.redeemReset(LOGIN, secret, LOGIN, later(1))).to.deep.equal({ status: 'rejected', violations: ['similar_to_identifier'] });
       expect(x.secrets.redeems).to.have.length(0);
       expect(await x.service.redeemReset(LOGIN, secret, NEW, later(2))).to.deep.equal({ status: 'reset', purpose: 'reset' });
     });

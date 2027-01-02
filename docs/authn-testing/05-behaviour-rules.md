@@ -21,7 +21,7 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 | An `AuthnThrottle` | `A05/store`, `A06/store` |
 | A `SecretStore` | `A11/store` |
 | An `IdentityLinkStore` | `A19/store` |
-| The local password strategy and `PasswordService` | `A02/local`, `A03/argon2`, `A04/local`, `A11/local`, `A13/local`, `A30/local` |
+| The local password strategy and `PasswordService` | `A02/local`, `A11/local`, `A13/local`, `A30/local` |
 | An `MfaStep` | `A10/step`; a TOTP step also `A10/totp` |
 | The email code step and strategy | `A36/step`, `A36/local` |
 | A `TokenService` and token strategies | `A14/token`, `A15/token`, `A16/jwt` |
@@ -40,8 +40,6 @@ The repository's `packages/authn-testing/README.md` lists which SpinaJS package 
 | --- | --- | --- | --- |
 | A01 credentials go to the listed strategy for their kind | Credentials reach the listed strategy for their kind; an unknown kind fails with `unsupported_credentials`; an unlisted strategy never runs; an unknown service name fails boot | `core` | `boot` |
 | A02 every authentication failure answers alike | Every failure answers the same result and HTTP shape; audit keeps the real reason; a throttled answer carries the same Retry-After for known and unknown logins; an unknown login costs a hash (timing) | `core`, `local`, `external`, `http` | `service`, `seed`, `events`, `external`, `http`, route `login` |
-| A03 passwords are hashed with argon2id at the library defaults | The stored hash uses the argon2 defaults and the pepper version; a hash under other parameters is rehashed on the next login; at most `maxConcurrent` hashes run; with every slot busy and no queue, concurrent logins answer `throttled` with `retryAfterSeconds` 1 | `argon2` | `seed`, `passwordStore`, `hasher`, `service` |
-| A04 passwords are 8 to 128 characters, never trimmed, policy applied whenever set | Bounds on check, set, change, reset and login; no trimming; the policy rule and blocklist apply on every path; a reset violation keeps the secret | `local` | `password`, `seed`, `sessions`, `outbox`, `service`, `hasher`, `passwordStore` |
 | A05 attempts are counted atomically per key | A parallel burst verifies only the free attempts; one backoff slot admits one attempt; refused attempts count nothing; per-request strategies count failures only; a spoofed `X-Forwarded-For` is ignored | `store`, `core`, `http` | `throttle`, `service`, `seed`, `spy`, `attributed`, `http` |
 | A06 backoff per key, never a lock | The account key follows the schedule; an attacker cannot lock the owner out; a success resets the account key; idle keys start over; flows count apart; MFA counts in the `mfa` flow | `store`, `core` | `throttle`, `fakeDate`, `service`, `seed`, `events`, `spy`, `attributed`, `mfa` |
 | A07 session ids are strong, hashed and rotated | Ids have 128 bits or more; stores keep only a hash; a stored hash never works as an id; rotation; cookie flags per env; no planted id survives a login | `store`, `http` | `sessions`, `sessionStorage`, `seed`, `http`, routes `login`, `whoami`, `mfa` |

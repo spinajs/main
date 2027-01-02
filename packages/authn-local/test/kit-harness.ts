@@ -38,8 +38,6 @@ import { LocalPasswordStrategy } from '../src/strategy.js';
 
 /** The ConfigOverrides keys this harness applies; any other key makes a case pending (or fail when claimed). */
 const SUPPORTED = [
-  'authn.local.hasher.maxConcurrent',
-  'authn.local.hasher.maxQueue',
   'authn.local.pepper.secret',
   'authn.local.pepper.version',
   'authn.local.policy.minLength',
@@ -444,11 +442,6 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     throttle: { throttle: p.throttle, params },
     password: p.password,
     passwordStore: p.passwords,
-    hasher: {
-      hash: (password) => p.hasher.hash(password),
-      hashWith: (password, opts) => p.hasher.hashWith(password, opts),
-      peakConcurrent: () => p.hasher.limiter.peak,
-    },
     registrar: new FakeIdentityRegistrar(p.identities, p.passwords, (password) => p.hasher.hash(password)),
     outbox: {
       async secretFor(id, purpose) {

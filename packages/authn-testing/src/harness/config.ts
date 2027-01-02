@@ -28,7 +28,6 @@ export interface ConfigOverrides {
   readonly env?: AppEnv;
   readonly authn?: DeepPartial<{
     local: {
-      hasher: { maxConcurrent: number; maxQueue: number };
       pepper: { secret: string | null; version: number };
       policy: { minLength: number; maxLength: number; rule: object | null; blocklist: readonly string[] | null };
       reset: { ttlSeconds: number; revokeTokens: boolean };

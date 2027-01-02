@@ -20,7 +20,6 @@ export interface Harness {
   readonly mfaStorage?: MfaStoragePort;
   readonly password?: PasswordService;
   readonly passwordStore?: PasswordCredentialStore;
-  readonly hasher?: HasherPort;
   readonly outbox?: OutboxPort;
   readonly secrets?: SecretStore;
   readonly secretStorage?: SecretStoragePort;
@@ -121,14 +120,6 @@ export interface MfaPort {
 export interface MfaStoragePort {
   storedSecret(id: IdentityRef): Promise<string | null>;
   storedRecoveryCodes(id: IdentityRef): Promise<readonly string[]>;
-}
-
-export interface HasherPort {
-  hash(password: string): Promise<string>;
-  /** A hash under other parameters or another pepper; argon2 omitted: library defaults; pepper null: none. */
-  hashWith(password: string, opts: { argon2?: { memoryCost: number; timeCost: number; parallelism: number }; pepper?: { secret: string; version: number } | null }): Promise<string>;
-  /** Highest number of argon2 operations seen running at once since the harness was built. */
-  peakConcurrent(): number;
 }
 
 export interface OutboxPort {

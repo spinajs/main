@@ -14,7 +14,7 @@ Building blocks the behaviour rules use, exported for your own tests: kit users 
 | `ORIGIN_EVIL`, `ORIGIN_PARTNER` | `https://evil.example.net`, `https://partner.example.org` |
 | `KIT_ATTRIBUTES` | `{ profile: 'kit-p' }`, the attributes the `attributed` port's strategies return |
 
-Every kit password is 14 or 15 characters long, inside the 8 to 128 bounds of rule A04.
+Every kit password is 14 or 15 characters long, inside the 8 to 128 characters a login accepts.
 
 ## Building blocks
 
