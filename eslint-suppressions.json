@@ -7378,7 +7378,7 @@
   },
   "packages/users-http/src/admin/controllers/Users/Security.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/users-http/src/services/AccountGuard.ts": {
@@ -7387,11 +7387,6 @@
     }
   },
   "packages/users-http/src/services/credential-admin.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/users-http/src/services/fresh-auth.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }

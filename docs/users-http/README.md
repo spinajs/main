@@ -69,7 +69,7 @@ authz: {
 - [`@spinajs/users`](../users/README.md): the `User` model, its metadata, account actions, the shipped `user` and `admin.users` roles, `UserProfileProvider`, `AuthzCredentialAdminRule` and `UserAccountStatusSource`.
 - [`@spinajs/authz`](../authz/README.md): `AuthzService`, `AuthzAdmin` and the decisions every route here asks for.
 - [`@spinajs/authn`](../authn/README.md): the `authn.admin.credentials` action these routes run, and the `SessionIssuer`, `TokenService` and `RoleSource` contracts they resolve.
-- `@spinajs/authn-http`: the `FreshAuth` policy, the session-only caller policies, and the credential routes this package does not serve.
+- `@spinajs/authn-http`: fresh authentication (`@FreshCredentials()`, `FreshAuthentication`), the session-only caller policies, and the credential routes this package does not serve.
 - `@spinajs/authz-http`: `@Access`, `@CurrentPrincipal` and the principal middleware.
 - `@spinajs/authz-rbac`: `AccountStatusSource`, `AssignmentStore`, `RoleStore`, `guardSwitches` and the token role rules.
 - [`@spinajs/http`](../http/README.md): controllers, route arguments and the controller scan that mounts this package.

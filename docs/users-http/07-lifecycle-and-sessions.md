@@ -37,20 +37,20 @@ A session list entry (`IAdminSessionEntry`):
 
 ### Deactivate and ban
 
-1. `userActor(caller)`: a signed-in user principal, else `403`.
-2. `freshAuthRefusal(req, this)` runs authn-http's `FreshAuth` policy in the handler: a login within `authn.freshAuth.maxAgeSeconds`, or `reauthPassword`. A wrong password answers authn's login failure `401`; `403 fresh_auth_required`, `fresh_mfa_required` (under `authn.freshAuth.requireMfa`), `session_required` (token, key or signature caller) or `impersonating` are thrown.
+1. `@FreshCredentials()` of `@spinajs/authn-http` asks for [fresh authentication](../authn-http/06-route-arguments.md#a-recent-login-or-the-password): a login within `authn.freshAuth.maxAgeSeconds`, or `reauthPassword`. A wrong password answers authn's login failure `401`; `403 fresh_auth_required`, `fresh_mfa_required` (under `authn.freshAuth.requireMfa`), `session_required` (token, key or signature caller) or `impersonating`. A service principal of `@spinajs/authz-http` has no login: `401 unauthenticated`.
+2. `userActor(caller)`: a signed-in user principal, else `403`.
 3. `everyUserRow(users:delete)`: an unconditional grant, then the row with its metadata as `SYSTEM`; `404` when absent.
 4. `withCredentialAdmin(caller, uuid, 'sessions', effect)` runs the effect as authn's `authn.admin.credentials` action. Its `CredentialAdminRule` decides first; users' `AuthzCredentialAdminRule` checks `users:credentials`, the target covered, no protected role, never the caller's own account. A rule refusal answers `403` with `error` `forbidden`, `protected_role` or `escalation`, or `404 not_found`. With no rule in the hooks runner the answer is `403 forbidden`. Another hook's refusal answers `403 action_refused` with its `code`. A rule that throws answers `403 action_refused` with `hook_error`.
 5. The effect is `deactivate(target, caller)` or `ban(target, reason, duration, caller)` of `@spinajs/users`. Its first before hook is the account guard, `AccountDisableHook`: self lockout and last privileged account. That refusal answers `403 Forbidden` with the reason as the message, as before.
 6. A refusal by another `users.deactivate` or `users.ban` [action hook](../users/04-action-hooks.md) answers `403 action_refused` with the hook's `code` (`hook_error` for a hook that failed), and nothing changes.
 
-Fresh authentication runs inside the handler, not as a route policy: `@spinajs/http` runs a route's policies together, so as a policy it would verify and count a password even when `@Access` refuses.
+Fresh authentication is a route argument, not a policy: `@spinajs/http` runs a route's policies together, so as a policy it would verify and count a password even when `@Access` refuses.
 
 ### List and end sessions
 
 1. `@Access(..., { also: SESSION_CALLER })`: `Authenticated`, `NoTokenAuthPolicy`, `NoImpersonationPolicy` of `@spinajs/authn-http`, AND-ed with the permission.
-2. `sessionIssuer()`: no `SessionIssuer` registered answers `404` (`error: 'not_found'`).
-3. For a revoke, fresh authentication as above.
+2. For a revoke, fresh authentication as above.
+3. `sessionIssuer()`: no `SessionIssuer` registered answers `404` (`error: 'not_found'`).
 4. `userRowFor(users:read | users:update)`, then the list or the revoke runs inside `withCredentialAdmin(..., 'sessions')`, as above.
 5. List: `SessionIssuer.list({ type: 'user', id })`, sorted by `createdAt` descending, mapped to `IAdminSessionEntry`.
 6. Revoke: `SessionIssuer.revokeHandle(subject, handle)`. It is owner-bound: a handle of another user's session ends nothing and answers `404 session_not_found`.
@@ -61,7 +61,7 @@ Fresh authentication runs inside the handler, not as a route policy: `@spinajs/h
 sequenceDiagram
   participant C as Admin client
   participant S as Security
-  participant F as FreshAuth
+  participant F as FreshAuthentication
   participant G as authn.admin.credentials
   participant I as SessionIssuer
   participant A as AuthnAudit

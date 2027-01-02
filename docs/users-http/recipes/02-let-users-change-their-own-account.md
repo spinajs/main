@@ -108,7 +108,7 @@ sequenceDiagram
   participant B as Browser
   participant A as @Access
   participant U as Users controller
-  participant F as FreshAuth
+  participant F as FreshAuthentication
   participant H as users' action hooks
   participant M as New mailbox
   B->>A: PATCH /users/:uuid { Email, reauthPassword }
@@ -129,7 +129,7 @@ sequenceDiagram
 ## How it works
 
 - `@Access('users:update')` admits the conditional grant at the type with the residual `self`. The handler loads the addressed row as `SYSTEM` and decides `users:update` on it as the caller: another user's uuid answers `403`. See [Setup and access](../01-setup-and-access.md#how-it-works).
-- A changed `Email` or `Login` asks authn-http's `FreshAuth` inside the handler, and a new `Email` of a user enrolled in an MFA step a recent second factor before it. On the caller's own account the credential admin rule is not asked; it is asked only when an administrator changes another account.
+- A changed `Email` or `Login` asks for authn-http's fresh authentication inside the handler, and a new `Email` of a user enrolled in an MFA step a recent second factor before it. On the caller's own account the credential admin rule is not asked; it is asked only when an administrator changes another account.
 - `requestEmailChange()` of `@spinajs/users` keeps the new address pending and runs the `users.email.change` hooks; [User administration](../06-user-administration.md#own-email-change-waits-for-confirmation) has the details. `updateUser()` writes the login, so the `users.update` [action hooks](../../users/04-action-hooks.md) run and `UserChanged` is emitted. A hook refusal answers `403 { error: 'action_refused', code }` and nothing is written.
 - The metadata routes limit every query to the caller's rows and decide `user.metadata:<action>` per entry; reserved keys answer `400` on write. See [User metadata routes](../04-user-metadata-routes.md).
 
@@ -147,7 +147,7 @@ sequenceDiagram
 - **The address changes only after confirmation.** Until the link is opened, the login mails and password resets go to the current address. A password change or reset cancels the pending change. A taken address looks the same to the caller, so write "we mailed a link if the address can be used", not "your email was changed".
 - **The grant also reaches `Role`.** `PATCH /users/:uuid` accepts `Role` from the same caller. `AuthzAdmin` decides it as the caller, so a user without `authz:assignments.manage` gets `403` and nothing changes. Do not give the `user` role assignment rights.
 - **No self-service account closure here.** Even a `self` grant on `users:delete` does not let a user delete their own account: the credential admin rule refuses the caller's own account on `DELETE /users/:uuid`.
-- **API tokens cannot change the identity.** `FreshAuth` answers `403 session_required` to a token, key or signature caller; the change needs a browser session.
+- **API tokens cannot change the identity.** Fresh authentication answers `403 session_required` to a token, key or signature caller; the change needs a browser session.
 - **`GET /user` hides the uuid.** The `user` role reads `Email` and `Login` only. Take the uuid from `GET /user/access`, not from the record.
 
 ## See also

@@ -16,7 +16,7 @@ import { globalRolesOf, seedRoles, unseedRoles } from '../support/authz-host.js'
 import { ADMIN2_UUID, ADMIN_UUID, AdminWorld, USER_UUID, bootAdminWorld, byUuid, principalOf, registerAdminWorld } from '../support/admin-world.js';
 import { ownedCache } from '../support/owned-cache.js';
 import { setPastSchema } from '../support/set-past-schema.js';
-import { NO_REQUEST, passLifecycleGates } from '../support/lifecycle-gates.js';
+import { NO_CALLER, passLifecycleGates } from '../support/lifecycle-gates.js';
 import { AccountStanding } from '../../src/index.js';
 
 /**
@@ -66,9 +66,9 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
 
   /** Every route the guard covers, run by `actor` against `target`. */
   const routes: Array<[string, (actor: Principal, target: string) => Promise<unknown>]> = [
-    ['deactivate', (actor, target) => world.security.deactivateUser(actor, target, NO_REQUEST)],
-    ['ban', (actor, target) => world.security.banUser(actor, target, {} as any, NO_REQUEST)],
-    ['delete', (actor, target) => world.users.removeUser(actor, target, NO_REQUEST)],
+    ['deactivate', (actor, target) => world.security.deactivateUser(actor, target)],
+    ['ban', (actor, target) => world.security.banUser(actor, target, {} as any)],
+    ['delete', (actor, target) => world.users.removeUser(actor, target)],
   ];
 
   /** Leaves `admin` as the only account holding `admin`; admin2 keeps an account with `user` that may still close accounts. */
@@ -113,7 +113,7 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
   it('fails closed when a check is on but no privilegedPermission is configured', async () => {
     setPastSchema(config(), 'authz.admin.guard', { service: 'DefaultAdminGuard' });
     // The guard is a before hook: its AuthzConfigError (asserted on AccountStanding in account-guard-config.test.ts) fails the action closed.
-    await expect(world.security.deactivateUser(await admin2(), ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(Forbidden).and.eventually.include({ error: 'action_refused', code: 'hook_error' });
+    await expect(world.security.deactivateUser(await admin2(), ADMIN_UUID)).to.be.rejectedWith(Forbidden).and.eventually.include({ error: 'action_refused', code: 'hook_error' });
   });
 
   it('answers ResourceNotFound when the target row to read again is gone', async () => {
@@ -124,26 +124,26 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
   it('does not count an inactive administrator as the remaining one', async () => {
     await User.update({ IsActive: false }).where({ Uuid: ADMIN2_UUID });
 
-    await expect(world.security.deactivateUser(await clerk(), ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
+    await expect(world.security.deactivateUser(await clerk(), ADMIN_UUID)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
   });
 
   it('does not count a banned administrator as the remaining one', async () => {
     await ban(await byUuid(ADMIN2_UUID), 'test', 3600);
 
-    await expect(world.security.banUser(await clerk(), ADMIN_UUID, {} as any, NO_REQUEST)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
+    await expect(world.security.banUser(await clerk(), ADMIN_UUID, {} as any)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
   });
 
   it('does not count a deleted administrator as the remaining one', async () => {
     await (await byUuid(ADMIN2_UUID)).destroy();
 
-    await expect(world.users.removeUser(await clerk(), ADMIN_UUID, NO_REQUEST)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
+    await expect(world.users.removeUser(await clerk(), ADMIN_UUID)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
   });
 
   it('counts an administrator privileged through a role the target does not hold', async () => {
     await unseedRoles(ADMIN2_UUID, ['admin']);
     await seedRoles(ADMIN2_UUID, ['superadmin']);
 
-    const result = await world.security.deactivateUser(await admin2(), ADMIN_UUID, NO_REQUEST);
+    const result = await world.security.deactivateUser(await admin2(), ADMIN_UUID);
 
     expect(result).to.be.instanceOf(Ok);
   });
@@ -152,7 +152,7 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     const authz = (await DI.resolve(AuthzService)) as AuthzService;
     const runAs = sinon.spy(authz, 'runAs');
 
-    await world.security.deactivateUser(await admin(), ADMIN2_UUID, NO_REQUEST);
+    await world.security.deactivateUser(await admin(), ADMIN2_UUID);
 
     expect(runAs.calledWith(SYSTEM, 'users-http-account-guard')).to.eq(true);
   });
@@ -182,13 +182,13 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     await seedRoles(ADMIN_UUID, ['clerk']);
 
     // Were self-editor's `users:update` on its own record privileged, nobody else holds it and this would be refused.
-    const result = await world.security.deactivateUser(await admin(), USER_UUID, NO_REQUEST);
+    const result = await world.security.deactivateUser(await admin(), USER_UUID);
 
     expect(result).to.be.instanceOf(Ok);
   });
 
   it('lets an account without the privilege go even when it is the last of its kind', async () => {
-    const result = await world.security.deactivateUser(await admin(), USER_UUID, NO_REQUEST);
+    const result = await world.security.deactivateUser(await admin(), USER_UUID);
 
     expect(result).to.be.instanceOf(Ok);
   });
@@ -197,13 +197,13 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
     await demoteSecondAdmin();
     config().set('authz.admin.guard.preventLastPrivilegedRemoval', false);
 
-    const result = await world.security.deactivateUser(await admin2(), ADMIN_UUID, NO_REQUEST);
+    const result = await world.security.deactivateUser(await admin2(), ADMIN_UUID);
 
     expect(result).to.be.instanceOf(Ok);
   });
 
   it('refuses a request without a caller', async () => {
-    await expect(world.security.deactivateUser(undefined as any, USER_UUID, NO_REQUEST)).to.be.rejectedWith(Forbidden);
+    await expect(world.security.deactivateUser(undefined as any, USER_UUID)).to.be.rejectedWith(Forbidden);
 
     expect((await byUuid(USER_UUID)).IsActive).to.eq(true);
   });
@@ -226,14 +226,14 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
       it(`refuses to take admin from the last active administrator, the other one ${state}`, async () => {
         await takeOut();
 
-        await expect(world.users.updateUser(await manager(), ADMIN_UUID, { Role: ['user'] } as any, undefined as any)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
+        await expect(world.users.updateUser(await manager(), ADMIN_UUID, { Role: ['user'] } as any, ...NO_CALLER)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
 
         expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['admin']);
       });
     }
 
     it('takes admin while another active administrator remains', async () => {
-      const result = await world.users.updateUser(await admin2(), ADMIN_UUID, { Role: ['user'] } as any, undefined as any);
+      const result = await world.users.updateUser(await admin2(), ADMIN_UUID, { Role: ['user'] } as any, ...NO_CALLER);
 
       expect(result).to.be.instanceOf(Ok);
       expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['user']);
@@ -244,13 +244,13 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
       await seedRoles(ADMIN_UUID, ['superadmin']);
       await User.update({ IsActive: false }).where({ Uuid: ADMIN2_UUID });
 
-      await world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['superadmin'] } as any, undefined as any);
+      await world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['superadmin'] } as any, ...NO_CALLER);
 
       expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['superadmin']);
     });
 
     it('refuses an administrator removing its own privilege', async () => {
-      await expect(world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['user'] } as any, undefined as any)).to.be.rejectedWith(Forbidden, /your own account/);
+      await expect(world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['user'] } as any, ...NO_CALLER)).to.be.rejectedWith(Forbidden, /your own account/);
 
       expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['admin']);
     });
@@ -259,7 +259,7 @@ describe('users-http v3: account guard on the lifecycle routes', function () {
       config().set('authz.admin.guard.preventSelfLockout', false);
       await User.update({ IsActive: false }).where({ Uuid: ADMIN2_UUID });
 
-      await expect(world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['user'] } as any, undefined as any)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
+      await expect(world.users.updateUser(await admin(), ADMIN_UUID, { Role: ['user'] } as any, ...NO_CALLER)).to.be.rejectedWith(Forbidden, LAST_HOLDER);
 
       expect(await globalRolesOf(ADMIN_UUID)).to.deep.eq(['admin']);
     });
