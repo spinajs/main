@@ -76,9 +76,10 @@ describe('authn-oidc tokens', () => {
         [{ access_token: 'a', token_type: 'Bearer' }, 200],
         [{ access_token: 'a', token_type: 'Bearer', id_token: 42 }, 200],
       ];
+      const provider = await providerRequests(idp, { issuer: FAKE_ISSUER });
       for (const [json, status] of bad) {
         answering(json, status);
-        const err = await rejects(exchange());
+        const err = await rejects(provider.exchangeCode(idp.tokenUrl, GRANT));
         expect(err.message).to.not.contain(FAKE_CLIENT_SECRET).and.not.contain('the-code');
       }
     });
