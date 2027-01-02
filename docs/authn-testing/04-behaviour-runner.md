@@ -155,7 +155,7 @@ Pool idle timers that read `Date.now()` stop aging while the clock is frozen. `S
 
 ### Build the service port from the fakes
 
-A package that ships a strategy but no `AuthnService` builds the `service` port from the [fakes](01-fakes.md) and its own strategy. This harness serves the A02, A05, A06 and A09 core and store facets:
+A package that ships a strategy but no `AuthnService` builds the `service` port from the [fakes](01-fakes.md) and its own strategy. For a new harness, take the port from [`createTestAuthn`](09-test-login-service.md) instead: it is the real service. This harness serves the A02, A05, A06 and A09 core and store facets:
 
 ```ts sample
 import 'mocha';
