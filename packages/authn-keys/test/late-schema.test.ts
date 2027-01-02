@@ -9,7 +9,7 @@ const READ_OPTIONS = `
   const { JwsAssertionStrategy } = await import('./lib/strategies/index.js');
   const { KeyChallengeService } = await import('./lib/challenge/service.js');
   try {
-    result = { assertion: new JwsAssertionStrategy().Options, cache: new DefaultKeyRegistry().CacheOptions, challenge: new KeyChallengeService().Options };
+    result = { assertion: new JwsAssertionStrategy().Options, cacheTtlSeconds: new DefaultKeyRegistry().CacheTtlSeconds, challenge: new KeyChallengeService().Options };
   } catch (e) {
     result = { error: e.constructor.name, message: e.message, paths: (e.violations ?? []).map((v) => v.path) };
   }
@@ -17,7 +17,7 @@ const READ_OPTIONS = `
 
 interface ReadOptions {
   assertion?: unknown;
-  cache?: unknown;
+  cacheTtlSeconds?: unknown;
   error?: string;
   message?: string;
   paths?: string[];
@@ -31,7 +31,7 @@ describe('authn.keys in a CLI process that imports the command after the Configu
     expect(r.error, r.message).to.eq(undefined);
     // typ has its default in the authn schema, the rest in the schema of this package
     expect(r.assertion).to.deep.eq({ typ: 'spinajs-client+jwt', audience: null, maxLifetimeSeconds: 300, skewSeconds: 30 });
-    expect(r.cache).to.deep.eq({ ttlSeconds: 10, maxEntries: 10000 });
+    expect(r.cacheTtlSeconds).to.eq(10);
   });
 
   it('refuses a value the schema refuses: the import succeeds, the read throws InvalidConfiguration naming the path', () => {
