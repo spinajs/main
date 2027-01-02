@@ -40,8 +40,10 @@ npx mocha --no-config --extension ts -n loader=ts-node/esm --timeout 60000 test/
 - **`/identity` imports no store, model or migration.** Packages with memory stores load it, and importing the root
   registers a migration, tables and default services.
 - **Register a store with `@Injectable(Contract)`.** `DbMfaStore` and `DbRecoveryCodeStore` are the only exceptions:
-  they ask `hasImplementation` first, because an application may import this package for its other tables and keep
-  these two elsewhere. Do not copy that into another store.
+  they ask `hasImplementation` first. `DbMfaStore` needs it: released versions left that contract to the application, and
+  the last registration wins, so the import would replace its store without a message. An application with its own secret
+  and recovery code stores would then lose only the second one without the same question there. The import always filled
+  the other contracts, so do not copy this into another store.
 - **Ship no config value that names a service.** A config file loads for an app that has the package installed but never
   imports it. Core finds `DbAuthnThrottle` by itself (`boot-defaults.test.ts`).
 - `AuthnThrottle` is both a model here and the contract in authn. Import the contract from `@spinajs/authn/contracts`.
