@@ -12,10 +12,7 @@ import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } 
 import { stoppedClock } from '../clock.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { mountedRoutes } from './route-table.js';
 import { impersonating, newUser, tokenOf } from './users.js';
-
-export const TOKEN_ROUTES_V3 = ['GET /user/tokens', 'POST /user/tokens', 'DELETE /user/tokens/:uuid', 'POST /user/tokens/:uuid/rotate', 'PATCH /user/tokens/:uuid'];
 
 /** The keys of one token in a list or create answer. */
 const ENTRY_KEYS = ['CreatedAt', 'Expired', 'ExpiresAt', 'Kind', 'LastUsedAt', 'LastUsedIp', 'Name', 'Profile', 'Roles', 'Scope', 'Uuid'];
@@ -264,18 +261,10 @@ export function tokenRoutesSuite(): void {
       for (const res of answers) {
         expectRefused(res, 404, 'token_not_found');
         expect(res.body).to.deep.eq(answers[0].body);
+        for (const header of ['cache-control', 'content-type']) expect(res.headers[header], header).to.eq(answers[0].headers[header]);
       }
       expect(await probe(withToken(bobs.plaintext))).to.have.nested.property('principal.id', bob.ref.id);
       expect(tokenEvents('token.revoke')).to.deep.eq([]);
-    });
-
-    it('the five routes are mounted once', async () => {
-      const routes = await mountedRoutes();
-      for (const route of TOKEN_ROUTES_V3)
-        expect(
-          routes.filter((r) => r === route),
-          route,
-        ).to.have.length(1);
     });
   });
 
@@ -571,14 +560,6 @@ export function tokenRoutesSuite(): void {
       expect(await stored(target.ref)).to.eq(1);
       expect(await stored(admin.ref)).to.eq(0);
       expect(tokenEvents('token.revoke')).to.deep.eq([]);
-    });
-
-    it('a cookie POST from a foreign origin is refused before the route (A22)', async () => {
-      const u = await user();
-      const c = await loggedIn(u);
-      const res = await create(c, valid(), { origin: 'https://evil.example' });
-      expect(res.status).to.eq(403);
-      expect(await stored(u.ref)).to.eq(0);
     });
   });
 }

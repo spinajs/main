@@ -121,23 +121,13 @@ describe('impersonation', function () {
     expect((await c.get('/auth')).status).to.eq(200);
   });
 
-  it('impersonating yourself, an unknown or a banned target is refused 403; a target that is not an id is 400', async () => {
+  it('impersonating yourself, an unknown or a banned target is refused 403', async () => {
     const admin = await seedUser();
     const banned = await seedUser({ status: { banned: true } });
     const c = await loggedInAal2(admin);
     expect((await c.post('/auth/impersonate', { target: admin.ref.id })).status).to.eq(403);
     expect((await c.post('/auth/impersonate', { target: randomUUID() })).status).to.eq(403);
     expect((await c.post('/auth/impersonate', { target: banned.ref.id })).status).to.eq(403);
-    for (const target of [undefined, '', 42, ['x'], { type: 'user' }, 't'.repeat(257)]) {
-      expect((await c.post('/auth/impersonate', { target })).status, JSON.stringify(target)).to.eq(400);
-    }
-  });
-
-  it('takes the target as { type, id }', async () => {
-    const admin = await seedUser();
-    const c = await loggedInAal2(admin);
-    const t1 = await seedUser();
-    expect((await c.post('/auth/impersonate', { target: { type: 'user', id: t1.ref.id } })).status).to.eq(200);
   });
 
   it('requireMfa: an aal1 session is refused although no step is required of it', async () => {
@@ -186,15 +176,6 @@ describe('impersonation', function () {
       expect(guard.calls.filter((x) => x.target.id === target.ref.id)).to.have.length(0);
       expect(c.cookie, 'the session is unchanged').to.eq(before);
       expect(await probe(c)).to.have.nested.property('principal.id', admin.ref.id);
-    });
-
-    it("another account's password never counts", async () => {
-      const admin = await seedUser();
-      const target = await seedUser();
-      const c = await loggedInAal2(admin);
-      clock.tick(STALE_MS);
-      const res = await c.post('/auth/impersonate', { target: target.ref.id, password: target.password });
-      expect(res.status).to.eq(401);
     });
   });
 

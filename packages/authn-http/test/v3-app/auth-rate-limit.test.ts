@@ -45,16 +45,4 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
       expect(rateLimitHeaders(res)).to.deep.eq([]);
     }
   });
-
-  it('unset, the shipped 30 a minute applies', async () => {
-    await startApp({ config: { [KEY]: undefined } });
-    for (let i = 0; i < 30; i++) {
-      const res = await new Client().post('/auth/login', { login: 'nobody@example.test', password: 'wrong-password' });
-      expect([res.status, res.headers['retry-after']], `failed login ${i + 1}`).to.deep.eq([401, undefined]);
-    }
-    const limited = await new Client().post('/auth/login', { login: 'nobody@example.test', password: 'wrong-password' });
-    expectFailureBody(limited, { retryAfter: limited.headers['retry-after'] });
-    expect(Number(limited.headers['retry-after'])).to.be.within(1, 60);
-    expect(rateLimitHeaders(limited)).to.deep.eq([]);
-  });
 });

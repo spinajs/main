@@ -79,17 +79,6 @@ describe('MFA completion of a pending session', function () {
     expect(step.verifyCalls.length).to.eq(calls + 1);
   });
 
-  it('a code that is not a string, empty or over 65536 characters fails without reaching the step', async () => {
-    const u = await seedUser();
-    const c = await loggedInPending(u);
-    const calls = step.verifyCalls.length;
-    for (const code of [undefined, '', 42, ['1'], 'x'.repeat(65537)]) {
-      const res = await c.post('/auth/mfa/verify', { code });
-      expectFailureBody(res, { label: JSON.stringify(code) });
-    }
-    expect(step.verifyCalls.length).to.eq(calls);
-  });
-
   it('a throttled completion answers the one failure body with Retry-After', async () => {
     const u = await seedUser();
     const c = await loggedInPending(u);

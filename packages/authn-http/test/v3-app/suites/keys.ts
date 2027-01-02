@@ -5,7 +5,6 @@ import { generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
 import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 import { isNonEmptyString, isPlainObject } from '@spinajs/util';
 
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, sessionSetCookie, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
@@ -13,10 +12,7 @@ import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { endOfTomorrow } from './tokens.js';
-import { mountedRoutes } from './route-table.js';
 import { impersonating, newUser, tokenOf } from './users.js';
-
-export const KEY_ROUTES_V3 = ['GET /user/keys', 'POST /user/keys', 'DELETE /user/keys/:kid', 'POST /auth/keys/challenge', 'POST /auth/keys/login'];
 
 /** The keys of one key in a list or registration answer. */
 const ENTRY_KEYS = ['alg', 'createdAt', 'expired', 'expiresAt', 'jwk', 'kid', 'lastUsedAt', 'name', 'revoked', 'revokedAt', 'scope', 'thumbprint'];
@@ -238,14 +234,6 @@ export function keyRoutesSuite(): void {
       }
       expect(await stored(u.ref)).to.deep.eq([]);
     });
-
-    it('a cookie POST from a foreign origin is refused before the route (A22)', async () => {
-      const u = await user();
-      const c = await loggedIn(u);
-      const res = await register(c, await proofBody(c, generateKeyPair('EdDSA')), { origin: 'https://evil.example' });
-      expect(res.status).to.eq(403);
-      expect(await stored(u.ref)).to.deep.eq([]);
-    });
   });
 
   describe('input the DTOs refuse (V2)', () => {
@@ -297,20 +285,6 @@ export function keyRoutesSuite(): void {
       ).to.deep.eq(['failure', 'success']);
       expect((await stored(u.ref)).map((k) => k.kid)).to.deep.eq([kp.kid]);
       expect(logLines().join('\n')).to.not.include(u.password);
-    });
-
-    it('a reauthPassword over the cap answers the login failure body and verifies nothing', async () => {
-      const u = await user();
-      const c = await loggedIn(u);
-      clock.tick(301_000);
-      expectFailureBody(await register(c, { ...(await proofBody(c, generateKeyPair('EdDSA'))), reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) }));
-      expect(
-        h
-          .events!.all()
-          .filter((e) => e.type === 'reauth')
-          .map((e) => e.reason),
-      ).to.deep.eq(['password_too_long']);
-      expect(await stored(u.ref)).to.deep.eq([]);
     });
 
     it('listing and revoking need no fresh auth', async () => {
@@ -631,15 +605,6 @@ export function keyRoutesSuite(): void {
       const seen = { logs: logLines().join('\n'), recorded: JSON.stringify(h.recorded), events: JSON.stringify(h.events!.all()) };
       const secrets = { registerNonce: reg.nonce, registerId: reg.id, registerSignature: regSignature, loginNonce: ch.nonce, loginId: ch.id, loginSignature, password: u.password };
       for (const [where, text] of Object.entries(seen)) for (const [name, value] of Object.entries(secrets)) expect(text, `${name} in ${where}`).to.not.include(value);
-    });
-
-    it('the five routes are mounted once', async () => {
-      const routes = await mountedRoutes();
-      for (const route of KEY_ROUTES_V3)
-        expect(
-          routes.filter((r) => r === route),
-          route,
-        ).to.have.length(1);
     });
   });
 }

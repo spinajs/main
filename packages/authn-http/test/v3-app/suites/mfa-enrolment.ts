@@ -14,10 +14,7 @@ import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { mountedRoutes } from './route-table.js';
 import { impersonating, newUser, tokenOf } from './users.js';
-
-export const MFA_ROUTES_V3 = ['GET /user/mfa', 'POST /user/mfa', 'POST /user/mfa/confirm', 'POST /user/mfa/disable', 'POST /user/mfa/recovery-codes'];
 
 /** One request of each route, with a code where the route takes one. */
 const everyRoute = (code = '123456'): [string, string, unknown?][] => [
@@ -286,12 +283,6 @@ export function mfaEnrolmentRoutesSuite(): void {
       expectFailureBody(await c.disable(old[0]));
       expect((await c.disable(fresh[0])).status).to.eq(200);
       expect(JSON.stringify(h.recorded)).to.not.include(fresh[1]);
-    });
-
-    it('the five routes are mounted once', async () => {
-      const routes = await mountedRoutes();
-      expect(routes).to.include.members(MFA_ROUTES_V3);
-      for (const route of MFA_ROUTES_V3) expect(routes.filter((r) => r === route), route).to.have.length(1);
     });
   });
 

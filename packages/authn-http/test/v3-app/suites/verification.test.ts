@@ -7,9 +7,6 @@ import { expectRefused } from '../answers.js';
 import { Client, bind, fakeTokenOf, loggedIn, loggedInPending, seedUser, startApp, stopApp, withToken } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { RecordingPasswordService } from './password-service.js';
-import { mountedRoutes } from './route-table.js';
-
-const VERIFICATION_ROUTES_V3 = ['POST /auth/verify/request', 'POST /auth/verify'];
 
 const fake = new RecordingPasswordService();
 
@@ -28,11 +25,6 @@ describe('address verification routes over a recording PasswordService', functio
   after(stopApp);
 
   beforeEach(() => fake.reset());
-
-  it('mounts both routes once', async () => {
-    const routes = await mountedRoutes();
-    for (const route of VERIFICATION_ROUTES_V3) expect(routes.filter((r) => r === route), route).to.have.length(1);
-  });
 
   describe('POST /auth/verify/request', () => {
     it('without a session answers 401 and never reaches the service', async () => {

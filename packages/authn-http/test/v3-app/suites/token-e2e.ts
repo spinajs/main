@@ -1,11 +1,10 @@
 import { expect } from 'chai';
-import { randomUUID } from 'node:crypto';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 import { sha256 } from '@spinajs/util/crypto';
 
 import { expectRefused } from '../answers.js';
-import { Client, clearLog, logLines, loggedIn, probe, read, rowsOf, withToken } from '../app.js';
+import { Client, clearLog, logLines, loggedIn, probe, read, withToken } from '../app.js';
 import { stoppedClock } from '../clock.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
@@ -169,35 +168,6 @@ export function tokenEndToEndSuite(): void {
           }
         }
       }
-    });
-  });
-
-  describe('IDOR on the token routes', () => {
-    it('a stranger token is neither listed nor revoked, and a foreign uuid answers exactly like an unknown one', async () => {
-      const alice = await user();
-      const bob = await user();
-      const bobs = await tokenOf(h, bob.ref);
-      const mine = await tokenOf(h, alice.ref);
-      const c = await loggedIn(alice);
-
-      const listed = rowsOf(await c.send({ method: 'GET', path: '/user/tokens' }));
-      expect(listed.map((t) => t.Uuid)).to.deep.eq([mine.record.id]);
-      expect(JSON.stringify(listed)).to.not.include(bobs.record.id);
-
-      const foreign = await c.send({ method: 'DELETE', path: `/user/tokens/${bobs.record.id}` });
-      const unknown = await c.send({ method: 'DELETE', path: `/user/tokens/${randomUUID()}` });
-      expectRefused(foreign, 404, 'token_not_found');
-      expect(foreign.status).to.eq(unknown.status);
-      expect(foreign.body).to.deep.eq(unknown.body);
-      expect(foreign.headers['cache-control']).to.eq(unknown.headers['cache-control']);
-      expect(foreign.headers['content-type']).to.eq(unknown.headers['content-type']);
-
-      expect((await h.tokens!.list(bob.ref)).map((t) => t.id), 'bob still has the token').to.deep.eq([bobs.record.id]);
-      expect(await probe(withToken(bobs.plaintext)), 'and it still authenticates').to.have.nested.property('principal.id', bob.ref.id);
-      expect(h.recorded.filter((e) => e.type === 'token.revoke')).to.deep.eq([]);
-
-      const own = await c.send({ method: 'DELETE', path: `/user/tokens/${mine.record.id}` });
-      expect(own.status, 'the owner twin: the same route revokes an own token').to.eq(200);
     });
   });
 }

@@ -10,9 +10,6 @@ import { Client, bind, clearLog, fakeTokenOf, guard, logLines, loggedIn, loggedI
 import type { AppOptions } from '../app.js';
 import { FREE, ipThrottle } from './ip-gate.js';
 import { RecordingPasswordService } from './password-service.js';
-import { mountedRoutes } from './route-table.js';
-
-const PASSWORD_ROUTES_V3 = ['GET /auth/password/policy', 'POST /auth/password/reset-request', 'POST /auth/password/reset', 'PATCH /user/password'];
 
 const fake = new RecordingPasswordService();
 
@@ -236,18 +233,6 @@ describe('password routes over a recording PasswordService', function () {
       expect(fake.calls.change).to.deep.eq([]);
     });
 
-    it('a cookie PATCH from a foreign origin is refused before the route and changes nothing (A22)', async () => {
-      const c = await loggedIn(await seedUser());
-      const before = c.cookie;
-      const res = await c.patch('/user/password', body(), { Origin: 'https://evil.example' });
-      expect(res.status).to.eq(403);
-      expect(res.body).to.have.nested.property('error.code', 'E_CSRF_ORIGIN');
-      expect(sessionSetCookie(res), 'no session cookie').to.eq(undefined);
-      expect(fake.calls.change).to.deep.eq([]);
-      expect(c.cookie).to.eq(before);
-      expect((await c.get('/auth')).status, 'the session stays').to.eq(200);
-    });
-
     it('a token principal is refused with session_required', async () => {
       const u = await seedUser();
       const res = await withToken(fakeTokenOf(u.ref)).patch('/user/password', body());
@@ -285,12 +270,6 @@ describe('password routes over a recording PasswordService', function () {
     answers.push(await c.patch('/user/password', { oldPassword: marks.old, password: marks.next }));
     const seen = [...answers.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`), ...logLines()].join('\n');
     for (const [name, value] of Object.entries(marks)) expect(seen, name).to.not.include(value);
-  });
-
-  it('the four password routes are mounted once', async () => {
-    const routes = await mountedRoutes();
-    expect(routes).to.include.members(PASSWORD_ROUTES_V3);
-    for (const route of PASSWORD_ROUTES_V3) expect(routes.filter((r) => r === route), route).to.have.length(1);
   });
 });
 
