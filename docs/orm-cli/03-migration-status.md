@@ -103,16 +103,19 @@ A checksum mismatch alone does not set exit code `1`.
 
 ```ts sample
 import { DI } from '@spinajs/di';
+import { Log, Logger } from '@spinajs/log';
 import { IMigrationStatusEntry } from '@spinajs/orm';
 import { MigrateStatusCommand } from '@spinajs/orm-cli';
 
 /** Adds the team's recovery runbook under the shipped guidance for failed migrations. */
 export class RunbookMigrateStatusCommand extends MigrateStatusCommand {
+  @Logger('migrations')
+  protected Log: Log;
+
   protected explainFailed(failed: IMigrationStatusEntry[]): void {
     super.explainFailed(failed);
-    console.log('');
-    console.log('Runbook: https://wiki.example.com/db/failed-migration');
-    console.log(`Page #db-oncall if ${failed.map((f) => f.connection).join(', ')} is a production connection.`);
+    this.Log.warn('Runbook: https://wiki.example.com/db/failed-migration');
+    this.Log.warn({ connections: failed.map((f) => f.connection) }, 'Page #db-oncall if one of ${connections} is a production connection.');
   }
 }
 
