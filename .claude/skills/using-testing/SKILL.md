@@ -44,4 +44,5 @@ Take the smallest boot that reaches the code:
 - Tests load the compiled `lib/` of other packages: rebuild a changed dependency first.
 - A suite on PostgreSQL, MySQL or another server skips itself when the server is down: read the skipped count before you
   say that it passed.
+- A test that fails only in the whole suite (`http` and `queue` do this) is run alone before you look for the cause.
 - Run one file. Where `.mocharc.json` has a `spec` glob, a file argument runs the whole suite: see the package's guide.
