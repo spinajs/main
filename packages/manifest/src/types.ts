@@ -382,7 +382,7 @@ export interface Diagnostic { code: string; severity: 'error' | 'warning' | 'inf
  * `{ allowAnonymous?: true; resource?: { type } | { model }; unfilteredInput?: string }` when anonymous callers reach the
  * check, a literal resource extractor names the type (or the model of `fromModel`), or the input skips the field filter
  * for the reason given. A route with no group is `[[{ type: 'Public', options: [reason] }]]` or
- * `[[{ type: 'AllowAnonymous' }]]` when it says so.
+ * `[[{ type: 'AllowAnonymous' }]]` when it says so; a job with `access: 'none'` is a `Public` with its reason too.
  */
 export interface AuthzSection {
   /**

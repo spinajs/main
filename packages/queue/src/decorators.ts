@@ -15,7 +15,10 @@ export interface IEventOption {
  * @param opts - `runAs` selects whose authority the handler runs with; a `QueueMessageHook` interprets it
  */
 export function Job(opts?: JobOptions) {
-  if (opts?.access !== undefined && accessOf(opts.access).length === 0) {
+  if (opts?.access === 'none' && !opts.reason?.trim()) {
+    throw new TypeError("@Job access 'none' needs a reason");
+  }
+  if (accessOf(opts?.access)?.length === 0) {
     throw new TypeError('@Job access needs a permission or a non-empty list of permissions');
   }
 
@@ -43,16 +46,19 @@ export function Job(opts?: JobOptions) {
  */
 export function jobOptions(message: object): JobOptions {
   const options: { runAs?: unknown; access?: unknown; resource?: unknown; tenancy?: unknown } | undefined = Reflect.getOwnMetadata('queue:options', message.constructor);
+  const access = accessOf(options?.access);
   return {
     ...(options?.runAs === 'initiator' || options?.runAs === 'system' ? { runAs: options.runAs } : {}),
     // a malformed list stays declared and empty, so the job is denied rather than left unchecked
-    ...(options?.access !== undefined ? { access: accessOf(options.access) } : {}),
+    ...(access ? { access } : {}),
     ...(typeof options?.resource === 'function' ? { resource: options.resource as JobOptions['resource'] } : {}),
     ...(options?.tenancy === 'carry' || options?.tenancy === 'required' || options?.tenancy === 'none' ? { tenancy: options.tenancy } : {}),
   };
 }
 
-function accessOf(access: unknown): string[] {
+/** 'none' reads like no access at all, so a system job with it still needs its `@SystemTask(reason)`. */
+function accessOf(access: unknown): string[] | undefined {
+  if (access === undefined || access === 'none') return undefined;
   const list = typeof access === 'string' ? [access] : Array.isArray(access) ? access : [];
   return list.every((p) => typeof p === 'string' && p !== '') ? (list as string[]) : [];
 }

@@ -3,7 +3,7 @@ import { fs, getFs } from '@spinajs/fs';
 import { Log, Logger } from '@spinajs/log-common';
 import { QueueJob, Job } from '@spinajs/queue';
 
-@Job({ runAs: 'initiator' })
+@Job({ runAs: 'initiator', access: 'none', reason: 'a guarded file system checks the user when the file is copied' })
 export class LazyUploadJob extends QueueJob {
   @Logger('LazyUploadJob')
   protected Log: Log;

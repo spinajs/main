@@ -1,6 +1,6 @@
 # The `require-handler-access` rule
 
-`@spinajs/authz/require-handler-access` reports a queue job that declares neither the permissions its principal must hold (`@Job({ access })`) nor why it needs none (`@SystemTask(reason)`). Rule type: `suggestion`. It reads the syntax tree only, so it needs no type information. `configs.recommended` sets it to `warn`. It is the edit-time twin of the job part of `spinajs doctor` AUTHZ004 ([AUTHZ004](../compiler/diagnostics/AUTHZ004.md)). Set it to `error` yourself when every job of the app declares its access:
+`@spinajs/authz/require-handler-access` reports a queue job that declares neither the permissions its principal must hold (`@Job({ access })`) nor why it needs none (`access: 'none'` with a `reason`, or `@SystemTask(reason)`). Rule type: `suggestion`. It reads the syntax tree only, so it needs no type information. `configs.recommended` sets it to `warn`. It is the edit-time twin of the job part of `spinajs doctor` AUTHZ004 ([AUTHZ004](../compiler/diagnostics/AUTHZ004.md)). Set it to `error` yourself when every job of the app declares its access:
 
 ```js
 rules: { '@spinajs/authz/require-handler-access': 'error' }
@@ -14,7 +14,7 @@ The rule visits every class (`ClassDeclaration`, `ClassExpression`).
 
 1. **Job.** The class has a decorator named `Job` or extends `QueueJob` directly (`extends QueueJob` or `extends ns.QueueJob`). An `abstract` class is skipped.
 2. **`@SystemTask(reason)`** on the class ends the check.
-3. **`@Job({ access })`.** When the first argument of `@Job` is an object literal with an `access` property, whatever its value, the check ends.
+3. **`@Job({ access })`.** When the first argument of `@Job` is an object literal with an `access` property, the check ends. Its value is not checked, with one exception: `access: 'none'` needs a `reason` next to it, and does not count on a `runAs: 'system'` job.
 4. **Report.** Otherwise the class is reported: `undeclaredSystemJob` when that literal has `runAs: 'system'`, else `undeclaredJob`.
 
 ## Configuration
@@ -25,7 +25,7 @@ The rule has no options.
 
 | Message id | Reported on | Text | Fix |
 | --- | --- | --- | --- |
-| `undeclaredJob` | The class name | `{{job}} is a queue job with no @Job({ access }) and no @SystemTask(reason).` | Add `access` (and `resource`) to `@Job`, or `@SystemTask(reason)` |
+| `undeclaredJob` | The class name | `{{job}} is a queue job with no @Job({ access }) and no @SystemTask(reason).` | Add `access` (and `resource`) to `@Job`; `access: 'none'` with a `reason` when the job needs no permission; or `@SystemTask(reason)` |
 | `undeclaredSystemJob` | The class name | `{{job}} runs as SYSTEM with no access: runAs: 'system' needs @SystemTask(reason).` | Add `@SystemTask(reason)` |
 
 ## Important behaviour
@@ -44,6 +44,8 @@ The rule has no options.
 | --- | --- |
 | `@Job({ runAs: 'initiator', access: 'invoice:send' }) class SendInvoice extends QueueJob {}` | Not reported. |
 | `@Job({ runAs: 'system' }) @SystemTask('nightly purge') class Purge extends QueueJob {}` | Not reported. |
+| `@Job({ runAs: 'initiator', access: 'none', reason: 'attachments are checked when read' }) class Mail extends QueueJob {}` | Not reported. |
+| `@Job({ access: 'none' }) class Mail extends QueueJob {}` | Reported: `undeclaredJob`, the reason is missing. |
 | `abstract class BaseJob extends QueueJob {}` | Not reported: abstract. |
 | `@Job() class Plain extends QueueJob {}` | Reported: `undeclaredJob`. |
 | `class Bare extends QueueJob {}` | Reported: `undeclaredJob`. |

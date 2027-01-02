@@ -41,7 +41,7 @@ sequenceDiagram
 | `QueueMessageHook` | abstract class | `beforeEmit(message): void \| Promise<void>`; `aroundHandle<T>(message, next: () => Promise<T>): Promise<T>`; `beforeRelay(message): Promise<boolean>` (default `true`), asked by the [outbox relay](10-outbox.md#the-relay); `order: number` (default `0`), its place in the chain |
 | `IQueueMessageTarget` | interface | `name`, `type`, `phase: 'emit' \| 'handle' \| 'relay'`: what the `when` of a hook registration is asked about |
 | `IQueueInitiator` | interface | `type`, `id`, optional `ceiling`: the shape a hook writes to `message.Initiator` |
-| `JobOptions` | interface | `runAs?: 'initiator' \| 'system'`, `access?`, `resource?`, `tenancy?: 'carry' \| 'required' \| 'none'`: the `@Job()` options a hook interprets |
+| `JobOptions` | interface | `runAs?: 'initiator' \| 'system'`, `access?`, `reason?`, `resource?`, `tenancy?: 'carry' \| 'required' \| 'none'`: the `@Job()` options a hook interprets |
 | `jobOptions(message)` | function | the options of the message's own class; an unknown `runAs` or `tenancy` is left out |
 
 ## Services and extension points

@@ -16,6 +16,7 @@ ruleTester.run('require-handler-access', requireHandlerAccess, {
     code("@Job({ access: ['report:run'] }) class Report extends QueueJob {}"),
     code("@Job({ runAs: 'system' }) @SystemTask('nightly purge') class Purge extends QueueJob {}"),
     code("@SystemTask('cleanup') class Cleanup extends QueueJob {}"),
+    code("@Job({ runAs: 'initiator', access: 'none', reason: 'attachments are checked when read' }) class Mail extends QueueJob {}"),
     code('abstract class BaseJob extends QueueJob {}'),
     code('class Seen extends QueueEvent {}'),
     code('class Plain {}'),
@@ -24,6 +25,8 @@ ruleTester.run('require-handler-access', requireHandlerAccess, {
     { code: code('@Job() class Plain extends QueueJob {}'), errors: [{ messageId: 'undeclaredJob', data: { job: 'Plain' } }] },
     { code: code("@Job({ runAs: 'initiator' }) class Mail extends queue.QueueJob {}"), errors: [{ messageId: 'undeclaredJob', data: { job: 'Mail' } }] },
     { code: code('class Bare extends QueueJob {}'), errors: [{ messageId: 'undeclaredJob', data: { job: 'Bare' } }] },
+    { code: code("@Job({ access: 'none' }) class Mail extends QueueJob {}"), errors: [{ messageId: 'undeclaredJob', data: { job: 'Mail' } }] },
+    { code: code("@Job({ runAs: 'system', access: 'none', reason: 'safe' }) class Sweep extends QueueJob {}"), errors: [{ messageId: 'undeclaredSystemJob', data: { job: 'Sweep' } }] },
     { code: code("@Job({ runAs: 'system' }) class Sweep extends QueueJob {}"), errors: [{ messageId: 'undeclaredSystemJob', data: { job: 'Sweep' } }] },
   ],
 });

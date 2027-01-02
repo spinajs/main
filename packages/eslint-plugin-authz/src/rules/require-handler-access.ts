@@ -17,6 +17,11 @@ function jobOptions(node: TSESTree.ClassDeclaration | TSESTree.ClassExpression):
   return arg?.type === AST_NODE_TYPES.ObjectExpression ? arg : undefined;
 }
 
+function isLiteral(options: TSESTree.ObjectExpression | undefined, name: string, value: string): boolean {
+  const node = options && propertyNamed(options, name)?.value;
+  return node?.type === AST_NODE_TYPES.Literal && node.value === value;
+}
+
 export const requireHandlerAccess = createRule<[], RequireHandlerAccessMessageIds>({
   name: 'require-handler-access',
   meta: {
@@ -38,9 +43,11 @@ export const requireHandlerAccess = createRule<[], RequireHandlerAccessMessageId
       const isJob = node.decorators.some((d) => decoratorName(d) === 'Job') || nameOf(node.superClass) === 'QueueJob';
       if (!isJob || node.abstract || hasAny(node.decorators, SYSTEM_TASK)) return;
       const options = jobOptions(node);
-      if (options && propertyNamed(options, 'access')) return;
-      const runAs = options && propertyNamed(options, 'runAs')?.value;
-      const system = runAs?.type === AST_NODE_TYPES.Literal && runAs.value === 'system';
+      const system = isLiteral(options, 'runAs', 'system');
+      const open = isLiteral(options, 'access', 'none');
+      // `access: 'none'` is a declaration only with its reason, and never enough for a system job.
+      const declared = options && propertyNamed(options, open ? 'reason' : 'access');
+      if (declared && !(open && system)) return;
       context.report({ node: node.id ?? node, messageId: system ? 'undeclaredSystemJob' : 'undeclaredJob', data: { job: className(node) } });
     };
     return { ClassDeclaration: check, ClassExpression: check };
