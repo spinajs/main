@@ -24,5 +24,5 @@ From `packages/authn-cache`, one file or one test; none needs a live service:
 - **The tags are a wire format.** Processes of an older version read them during a deployment, and applications tag
   cached values with `credentialBusTags()`.
 - **`readCredentialBusTag()` is the inverse of `credentialTag` and `identityTag` in
-  `packages/authn/src/bus/tags.ts`.** A new kind of `CredentialChange` needs both sides and a line in `tags.test.ts`:
+  `packages/authn/src/contracts/credential-tags.ts`.** A new kind of `CredentialChange` needs both sides and a line in `tags.test.ts`:
   an unknown tag is ignored without a log.

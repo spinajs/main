@@ -197,7 +197,7 @@ Who is calling, what they may do, and the accounts and teams behind both.
 | [`@spinajs/authn-totp`](authn-totp/README.md) | One-time codes from an authenticator app as the second factor, with recovery codes | Driver |
 | [`@spinajs/authn-webauthn`](authn-webauthn/README.md) | Passkey login, and WebAuthn as a second factor | Driver |
 | [`@spinajs/authn-keys`](authn-keys/README.md) | Public-key authentication for users, services and agents, with signed requests | Driver |
-| [`@spinajs/authn-cache`](authn-cache/README.md) | Sends token and key revocations to other processes over the message bus | Integration |
+| [`@spinajs/authn-cache`](authn-cache/README.md) | Not needed any more: token and key revocations use the message bus themselves | Integration |
 | [`@spinajs/principal`](principal/README.md) | The `Principal` type and the keys that authentication, authorization and audit share | Contracts |
 | [`@spinajs/authz-abac`](authz-abac/README.md) | Permit and deny policies with conditions on principal, resource and environment | Core |
 | [`@spinajs/authz-rebac`](authz-rebac/README.md) | Access that follows relations such as folder and viewer, in the style of Zanzibar | Core |

@@ -103,6 +103,24 @@ export declare abstract class CredentialChangeBus {
 }
 ```
 
+## src/contracts/credential-tags.ts
+
+```ts
+import type { IdentityRef } from "./credentials.js";
+/** Starts every tag of this file. */
+export declare const AUTHN_TAG_PREFIX = "authn:";
+/** Every token and key. A cached value that depends on a credential carries it next to the tags of that credential. */
+export declare const ALL_CREDENTIALS_TAG = "authn:all";
+/** The tag of one token or key. */
+export declare function credentialTag(kind: "token" | "key", id: string): string;
+/** The tag of every credential of `identity`. */
+export declare function identityTag(identity: IdentityRef): string;
+
+// values
+const AUTHN_TAG_PREFIX = "authn:";
+const ALL_CREDENTIALS_TAG = `${AUTHN_TAG_PREFIX}all`;
+```
+
 ## src/contracts/credentials.ts
 
 ```ts
@@ -452,6 +470,7 @@ export * from "./failure.js";
 export * from "./nonce.js";
 export * from "./passkeys.js";
 export * from "./credential-bus.js";
+export * from "./credential-tags.js";
 ```
 
 ## src/contracts/jws.ts

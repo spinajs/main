@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { credentialTag, identityTag } from '@spinajs/authn/bus';
+import { credentialTag, identityTag } from '@spinajs/authn/contracts';
 import type { CredentialChange } from '@spinajs/authn/contracts';
 import { credentialBusTags, readCredentialBusTag } from '../src/index.js';
 
@@ -17,9 +17,9 @@ const CHANGES: readonly CredentialChange[] = [
 
 describe('credential changes on the message bus', () => {
   it("puts authn's own cache tag of a change under authn:", () => {
-    expect(credentialBusTags({ kind: 'token', id: 't-1' })).to.deep.eq([`authn:${credentialTag('token', 't-1')}`]);
+    expect(credentialBusTags({ kind: 'token', id: 't-1' })).to.deep.eq([credentialTag('token', 't-1')]);
     expect(credentialBusTags({ kind: 'key', id: 'k-1' })).to.deep.eq(['authn:key:k-1']);
-    expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq([`authn:${identityTag(ALICE)}`]);
+    expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq([identityTag(ALICE)]);
     expect(credentialBusTags({ kind: 'identity', identity: ALICE })).to.deep.eq(['authn:identity:user:alice']);
     expect(credentialBusTags({ kind: 'all' })).to.deep.eq(['authn:all']);
   });

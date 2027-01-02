@@ -57,7 +57,8 @@ From `packages/authn`, one file or one test:
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
-- **`credentialTag`, `identityTag`**: cache tags of the token, key and principal caches, sent between processes.
+- **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older
+  version during a deployment, and applications tag their own cached values with it. Never change it.
 - **Contracts**: run `node scripts/api-snapshot.mjs`. A new entry point needs `exports` and `typesVersions`.
 
 ## Old patterns
