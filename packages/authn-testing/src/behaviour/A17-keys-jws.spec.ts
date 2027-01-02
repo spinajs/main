@@ -181,10 +181,10 @@ function assertionFor(h: AssertionHarness, k: CaseKit, kp: KitKeyPair, kid: stri
 }
 
 /** A seeded user with a key (Ed25519 by default) registered through the proof path. */
-async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date; alg?: KeyAlgorithm } = {}) {
+async function userKey(h: WithKeyProofs & Required<Pick<Harness, 'seed'>>, k: CaseKit, over: { expiresAt?: Date } = {}) {
   const a = await seedUser(h, ALICE);
   const owner = userOwner(a);
-  const kp = generateKeyPair(over.alg ?? 'EdDSA');
+  const kp = generateKeyPair('EdDSA');
   const key = registered(await registerUserKey(h, k, kp, owner, over.expiresAt ? { expiresAt: over.expiresAt } : {}));
   return { a, owner, kp, kid: key.kid };
 }

@@ -184,6 +184,21 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
     }),
   ),
   defineCase({
+    name: 'A19 an unknown external subject gets an identity and a link with jit on',
+    facet: 'A19/core',
+    needs: ['service', 'external', 'links'],
+    config: { authn: { linking: { jit: true } } },
+    async run(h, k) {
+      const subject: ExternalSubject = { provider: h.external.provider, subject: 'kit-jit' };
+      const first = await auth(h, k, await h.external.credentialsFor(subject));
+      expectSuccess(first);
+      assert.deepStrictEqual((await h.links.find(subject.provider, subject.subject))?.identity, first.identity);
+      const second = await auth(h, k, await h.external.credentialsFor(subject));
+      expectSuccess(second);
+      assert.deepStrictEqual(second.identity, first.identity, 'the next login finds the same identity');
+    },
+  }),
+  defineCase({
     name: 'A19 a linked OIDC subject logs in and an unlinked one does not',
     facet: 'A19/oidc',
     needs: ['oidc', 'http', 'links', 'seed'],
