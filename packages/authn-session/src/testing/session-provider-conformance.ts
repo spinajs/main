@@ -446,7 +446,8 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
         const session = makeSession({ Creation: creation, Expiration: DateTime.now().plus({ seconds: 30 }) });
         await provider.save(session);
 
-        const changed = await provider.touch(session);
+        // The view has the renewed instant already; the answer is about the stored one, which changes.
+        const changed = await provider.touch({ ...session, Expiration: creation.plus({ minutes: 120 }) });
 
         expect(changed).to.equal(true);
         const restored = await provider.restore(session.SessionId);
@@ -554,23 +555,43 @@ export function runSessionProviderConformance(makeProvider: SessionProviderFacto
     });
 
     describe('touch — the view supplies only Data', () => {
+      const VIEWS: [string, (row: ISession) => Partial<ISession>][] = [
+        ['a later Creation and Expiration', (row) => ({ Creation: row.Creation.plus({ hours: 2 }), Expiration: row.Expiration!.plus({ hours: 2 }) })],
+        ['an earlier Expiration', (row) => ({ Expiration: row.Expiration!.minus({ minutes: 2 }) })],
+        ['an Expiration that is no readable instant', () => ({ Expiration: DateTime.invalid('test') })],
+        ['no Expiration', () => ({ Expiration: undefined })],
+      ];
       for (const [State, expiration] of [['active', ABSOLUTE], ['pending', SLIDING]] as const) {
-        it(`${State}, ${expiration.service}: a view with a later Creation and Expiration does not move the end of the session`, async () => {
-          const { provider, read } = await saved({ State }, expiration);
-          const row = await read();
-          const passed = row.Expiration!.plus({ hours: 2 });
-          const view: ISession = { ...row, Creation: row.Creation.plus({ hours: 2 }), Expiration: passed, Data: new Map([['ip', '203.0.113.7']]) };
+        for (const [name, over] of VIEWS) {
+          it(`${State}, ${expiration.service}: a view with ${name} does not move the end of the session`, async () => {
+            const { provider, read } = await saved({ State }, expiration);
+            const row = await read();
+            const view: ISession = { ...row, ...over(row), Data: new Map([['ip', '203.0.113.7']]) };
+            const passed = view.Expiration;
 
-          expect(await provider.touch(view)).to.equal(false);
+            expect(await provider.touch(view)).to.equal(false);
 
-          const after = await read();
-          expect(after.Expiration!.toMillis()).to.equal(row.Expiration!.toMillis());
-          expect([...after.Data]).to.deep.equal([['ip', '203.0.113.7']]);
-          expect(await later(6, read)).to.equal(null);
-          const written = State === 'active' ? row.Expiration! : passed;
-          expect(view.Expiration!.toMillis(), 'an active view gets the stored end, a pending one stays as passed').to.equal(written.toMillis());
-        });
+            const after = await read();
+            expect(after.Expiration!.toMillis()).to.equal(row.Expiration!.toMillis());
+            expect([...after.Data]).to.deep.equal([['ip', '203.0.113.7']]);
+            expect(await later(6, read)).to.equal(null);
+            const written = State === 'active' ? row.Expiration : passed;
+            expect(view.Expiration?.toMillis(), 'an active view gets the stored end, a pending one stays as passed').to.deep.equal(written?.toMillis());
+          });
+        }
       }
+
+      it('a view with another owner does not change the owner, the Creation, the ExternalKey and the Tenant of the row', async () => {
+        const { provider, read } = await saved({ Impersonator: userRef('admin'), ExternalKey: 'ek-1', Tenant: 'acme' });
+        const row = await read();
+
+        await provider.touch({ ...row, Subject: userRef('mallory'), Impersonator: userRef('mallory'), Creation: row.Creation.minus({ minutes: 1 }), ExternalKey: 'ek-2', Tenant: 'globex' });
+
+        const after = await read();
+        expect([{ ...after.Subject }, { ...after.Impersonator }]).to.deep.equal([userRef('u-1'), userRef('admin')]);
+        expect([after.Creation.toMillis(), after.ExternalKey, after.Tenant]).to.deep.equal([row.Creation.toMillis(), 'ek-1', 'acme']);
+        expect(ids(await provider.listBySubject(userRef('mallory'), { includeImpersonations: true }))).to.deep.equal([]);
+      });
 
       it('capped: a view with a later Creation does not move the cap', async () => {
         const { provider, read } = await saved({ Expiration: undefined }, CAPPED);
