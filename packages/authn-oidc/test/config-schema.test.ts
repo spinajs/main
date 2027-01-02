@@ -9,7 +9,7 @@ import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { OidcBootstrapper } from '../src/bootstrap.js';
 import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { buildOidcOptions } from '../src/options/options.js';
-import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
+import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
 import { withSchemaDefaults } from './support/oidc-config.js';
 import { recordingLog } from './support/recording-log.js';
 import { configurationOf, configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
@@ -53,7 +53,7 @@ describe('authn.oidc through its own schema', function () {
   describe('defaults', () => {
     it('gives an unconfigured authn.oidc no providers and the default redirects', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(configuration.get('authn.oidc')).to.deep.eq({ providers: {}, redirects: { success: '/', failure: '/' }, rateLimit: { ...AUTHN_OIDC_RATE_LIMITS, ...AUTHN_OIDC_SESSION_RATE_LIMITS } });
+      expect(configuration.get('authn.oidc')).to.deep.eq({ providers: {}, redirects: { success: '/', failure: '/' }, rateLimit: AUTHN_OIDC_RATE_LIMITS });
     });
 
     it('fills every default of a provider, equal to the fixture the build tests use', async () => {

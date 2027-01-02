@@ -28,10 +28,10 @@ From `packages/authn-oidc`, one file or one test:
 - **`sessionHop()` runs before anything is verified or claimed**: the same callback URL comes back with the cookie.
 - **A browser success is a 200 page that moves on, never a 303**: a redirect chain that began at the provider does not
   carry the `SameSite=Strict` session cookie. For the same reason the flow cookie stays `Lax`.
-- **A failed sign-in, link or re-authentication answers through `failure()`, refused route input included.** A second
-  shape tells an attacker which check failed. Test: "fails alike for an unknown provider". Two answers differ: 400
-  `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an unknown provider or when no link
-  service is registered.
+- **A failed sign-in, link or re-authentication answers with `oidcFailure()`, refused route input and a request over the
+  rate limit included.** A second shape tells an attacker which check failed. Test: "fails alike for an unknown
+  provider". Two answers differ: 400 `BAD_ORIGIN` when the own origin cannot be read, and 404 on the link routes for an
+  unknown provider or when no link service is registered.
 - **An outage is thrown and audited as `strategy_error`, a failed check as `invalid_credentials`.**
 - **`gate()` repeats the linking decision of the core on purpose**: the core applies the global switches, `gate()` adds
   the provider's own. Test: "per-provider linking switches against the core (D5)".
@@ -60,4 +60,4 @@ From `packages/authn-oidc`, one file or one test:
 They break the rules of `using-log`, `using-di`, `using-http` and `shared-helpers`. Do not copy or extend them:
 objects that wrap `this.Log`, classes that take a deps object or a log (`OidcLogin`, `OidcBackchannelLogout`,
 `OidcRpLogout`), functions that take `http` or `jwks`, `origin.ts`, the caches in `discovery.ts` and `jwks.ts` (util has
-`RefreshingCache`), `DI.get` in `rate-limits.ts`, `OidcAnswer`, `OidcResponse`, the re-exports in `support.ts`.
+`RefreshingCache`), `OidcAnswer`, `OidcResponse`, the re-exports in `support.ts`.

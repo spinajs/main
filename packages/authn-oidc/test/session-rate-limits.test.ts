@@ -2,16 +2,18 @@ import 'mocha';
 import { expect } from 'chai';
 import { Configuration } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RateLimitMiddleware } from '@spinajs/http';
-import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
+import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute } from '@spinajs/http';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
-import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/index.js';
+import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS } from '../src/index.js';
 import { OidcController } from '../src/controllers/OidcController.js';
-import { OidcThrottledResponse } from '../src/rate-limits.js';
+import type { OidcAnswer } from '../src/login.js';
+import { OidcResponse } from '../src/oidc-response.js';
+import { controllerFailingTo } from './support/controller.js';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 
 const SCHEMAS = [AUTHN_OIDC_CONFIGURATION_SCHEMA, HTTP_CONFIGURATION_SCHEMA];
-const DEFAULTS = AUTHN_OIDC_SESSION_RATE_LIMITS;
+const DEFAULTS = { link: AUTHN_OIDC_RATE_LIMITS.link, reauth: AUTHN_OIDC_RATE_LIMITS.reauth };
 type Name = keyof typeof DEFAULTS;
 
 type Ctor = abstract new (...args: never[]) => unknown;
@@ -20,7 +22,6 @@ const CONTROLLER = {} as IController;
 const ALICE = { type: 'user', id: 'alice', authenticated: true, source: 'session', attributes: {} };
 const BOB = { type: 'user', id: 'bob', authenticated: true, source: 'session', attributes: {} };
 const signedIn = (principal: object) => ({ realIp: '192.0.2.10', Principal: principal });
-const request = (headers: Record<string, string>) => ({ get: (name: string) => headers[name.toLowerCase()] });
 
 const nest = (path: string, value: unknown): Record<string, unknown> => path.split('.').reduceRight<unknown>((inner, key) => ({ [key]: inner }), value) as Record<string, unknown>;
 
@@ -39,10 +40,8 @@ function limitsOf(controller: Ctor, method: string): IRateLimitOptions[] {
 
 interface Hit {
   readonly passed: boolean;
-  readonly status?: number;
-  readonly body?: unknown;
   readonly set: Record<string, string>;
-  readonly answer?: Response;
+  readonly answer?: OidcAnswer;
 }
 
 /** The route's RateLimitMiddleware as the server mounts it, against `config` checked by the shipped schema. */
@@ -53,7 +52,7 @@ async function mounted(controller: Ctor, method: string, config: Record<string, 
   const route = routeOf(controller, method);
   if (mw.isEnabled(route, CONTROLLER)) await mw.onRegister(route, `/${method}`);
 
-  const hit = async (storage: Record<string, unknown>): Promise<Hit> => {
+  const hit = async (storage: Record<string, unknown>, headers: Record<string, string> = { accept: 'application/json' }): Promise<Hit> => {
     const set: Record<string, string> = {};
     const res = {
       set(name: string, value: string) {
@@ -61,8 +60,9 @@ async function mounted(controller: Ctor, method: string, config: Record<string, 
         return this;
       },
     };
-    const answer = (await mw.onBefore({ req: { socket: {}, params: {} } as never, res: res as never, storage: storage as never })) as Response | undefined;
-    return answer ? { passed: false, status: answer.statusCode, body: answer.data, set, answer } : { passed: true, set };
+    const req = { socket: {}, params: {}, get: (name: string) => headers[name] };
+    const refused = (await mw.onBefore({ req: req as never, res: res as never, storage: storage as never, controller: controllerFailingTo('/') })) as OidcResponse | undefined;
+    return refused ? { passed: false, set, answer: refused.answer } : { passed: true, set };
   };
   return { mw, hit };
 }
@@ -133,12 +133,10 @@ describe('authn-oidc: the limits of link and reauth', function () {
       const m = await mounted(controller, method);
       const refused = await exhaust(m, DEFAULTS[name].limit, signedIn(ALICE));
 
-      expect(refused.answer).to.be.instanceOf(OidcThrottledResponse);
-      const throttled = refused.answer as OidcThrottledResponse;
-      expect(throttled.retryAfterSeconds).to.be.within(1, DEFAULTS[name].windowSeconds);
-      const fetched = throttled.answerFor(request({ accept: 'application/json' }), undefined, undefined);
-      expect([fetched.status, fetched.body, fetched.headers]).to.deep.eq([401, AUTHN_FAILURE_BODY, { 'retry-after': String(throttled.retryAfterSeconds) }]);
-      expect(throttled.answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined, undefined).status).to.eq(303);
+      const retryAfter = refused.answer!.headers!['retry-after'];
+      expect(Number(retryAfter)).to.be.within(1, DEFAULTS[name].windowSeconds);
+      expect([refused.answer!.status, refused.answer!.body, refused.answer!.headers]).to.deep.eq([401, AUTHN_FAILURE_BODY, { 'retry-after': retryAfter }]);
+      expect((await m.hit(signedIn(ALICE), { 'sec-fetch-mode': 'navigate' })).answer!.status).to.eq(303);
       expect(refused.set).to.deep.eq({});
       expect((await m.hit(signedIn(BOB))).passed).to.eq(true);
     });
@@ -148,7 +146,7 @@ describe('authn-oidc: the limits of link and reauth', function () {
     const [controller, method, name] = GROUPS[0];
     const m = await mounted(controller, method, nest(`authn.oidc.rateLimit.${name}`, { limit: 1 }));
     expect([m.mw.limit, m.mw.windowSeconds, m.mw.by]).to.deep.eq([1, DEFAULTS[name].windowSeconds, 'principal']);
-    expect((await exhaust(m, 1, signedIn(ALICE))).answer).to.be.instanceOf(OidcThrottledResponse);
+    expect((await exhaust(m, 1, signedIn(ALICE))).answer!.status).to.eq(401);
   });
 
   it('false takes the limit off the route', async () => {

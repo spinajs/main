@@ -2,9 +2,8 @@ import 'mocha';
 import { expect } from 'chai';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, RateLimitMiddleware, resolveRouteMiddlewares } from '@spinajs/http';
-import type { IController, IControllerDescriptor, IMiddlewareContext, IMiddlewareDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
+import type { IController, IControllerDescriptor, IMiddlewareContext, IMiddlewareDescriptor, IRateLimitOptions, IRoute } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
-import { authnAppEnv } from '@spinajs/authn/env';
 import { configurationViolations, createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing';
 import { MemoryThrottleStore } from '@spinajs/throttle';
 import { DataValidator } from '@spinajs/validation';
@@ -12,8 +11,9 @@ import { DataValidator } from '@spinajs/validation';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { OidcLogin } from '../src/login.js';
 import type { OidcLoginDeps } from '../src/login.js';
-import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/options/schema.js';
-import { OidcThrottledResponse, oidcThrottled } from '../src/rate-limits.js';
+import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS } from '../src/options/schema.js';
+import { OidcResponse } from '../src/oidc-response.js';
+import { controllerFailingTo } from './support/controller.js';
 
 const ROUTES = [
   ['begin', 'begin'],
@@ -39,11 +39,10 @@ function mounted(options: IRateLimitOptions, configured: unknown) {
   const set: string[] = [];
   const enabled = mw.isEnabled({} as IRoute, {} as IController);
   if (enabled) mw.onRegister({ Type: 'get' } as unknown as IRoute, '/auth/oidc/:provider');
-  const call = () => mw.onBefore({ req: { socket: { remoteAddress: '192.0.2.9' } }, res: { set: (name: string) => set.push(name) }, storage: { realIp: '192.0.2.9' } } as unknown as IMiddlewareContext);
+  const call = (controller = controllerFailingTo('/'), headers: Record<string, string> = { accept: 'application/json' }) =>
+    mw.onBefore({ req: { socket: { remoteAddress: '192.0.2.9' }, get: (name: string) => headers[name] }, res: { set: (name: string) => set.push(name) }, storage: { realIp: '192.0.2.9' }, controller } as unknown as IMiddlewareContext);
   return { mw, enabled, set, call };
 }
-
-const request = (headers: Record<string, string>) => ({ get: (name: string) => headers[name.toLowerCase()] });
 
 describe('the shipped rate limits of the OIDC routes', () => {
   before(async () => {
@@ -56,7 +55,7 @@ describe('the shipped rate limits of the OIDC routes', () => {
       const limits = rateLimitsOf(method);
       expect(limits).to.have.length(1);
       const options = limits[0].Options[0] as IRateLimitOptions;
-      expect(options).to.include({ config: `authn.oidc.rateLimit.${name}`, headers: false, answer: oidcThrottled });
+      expect(options).to.include({ config: `authn.oidc.rateLimit.${name}`, headers: false });
       expect(options.default).to.deep.eq({ limit: 60, windowSeconds: 60, by: 'ip' }).and.to.deep.eq(AUTHN_OIDC_RATE_LIMITS[name]);
     });
   }
@@ -77,7 +76,7 @@ describe('the shipped rate limits of the OIDC routes', () => {
     };
     expect(await enabledLimits(descriptor, 'backchannelLogout')).to.deep.eq([]);
     expect(await enabledLimits(withControllerLimit, 'backchannelLogout')).to.deep.eq([]);
-    expect(await enabledLimits(descriptor, 'beginLink'), 'a route with a limit of its own replaces the floor').to.deep.eq([AUTHN_OIDC_SESSION_RATE_LIMITS.link.limit]);
+    expect(await enabledLimits(descriptor, 'beginLink'), 'a route with a limit of its own replaces the floor').to.deep.eq([AUTHN_OIDC_RATE_LIMITS.link.limit]);
   });
 
   describe('the throttled answer', () => {
@@ -86,31 +85,18 @@ describe('the shipped rate limits of the OIDC routes', () => {
     it('is what a throttled callback answers: 401 with the login failure body and Retry-After, the flow cookie cleared', async () => {
       const { set, call } = mounted(rateLimitsOf('callback')[0].Options[0] as IRateLimitOptions, { limit: 1 });
       expect(await call()).to.eq(undefined);
-      const refused = (await call()) as Response;
-      expect(refused).to.be.instanceOf(OidcThrottledResponse);
-      const retryAfter = (refused as OidcThrottledResponse).retryAfterSeconds;
+      const { answer } = (await call()) as OidcResponse;
+      const retryAfter = Number(answer.headers?.['retry-after']);
       expect(retryAfter).to.be.within(1, 60);
-      const answer = (refused as OidcThrottledResponse).answerFor(request({ accept: 'application/json' }), undefined, undefined);
       expect(answer).to.deep.eq(login('/').failure({ navigation: false }, retryAfter));
-      expect([answer.status, answer.body, answer.headers]).to.deep.eq([401, AUTHN_FAILURE_BODY, { 'retry-after': String(retryAfter) }]);
+      expect([answer.status, answer.body]).to.deep.eq([401, AUTHN_FAILURE_BODY]);
       expect(set, 'nothing set by the limiter').to.deep.eq([]);
     });
 
-    it('takes the failure page and the env from the validated OidcProviders options', () => {
-      const providers = { options: { providers: new Map(), redirects: { success: '/', failure: '/validated-failure' } }, env: 'test' } as never;
-      const answer = new OidcThrottledResponse(7).answerFor(request({ 'sec-fetch-mode': 'navigate' }), providers, { get: () => '/not-this' } as never);
-      expect(answer).to.deep.eq(login('/validated-failure', 'test').failure({ navigation: true }, 7));
-    });
-
-    it('without OidcProviders, sends a browser navigation to the configured failure page, as any OIDC failure', async () => {
-      const { config } = await createTestApp({
-        scope: 'child',
-        bootstrap: false,
-        schemas: [AUTHN_OIDC_CONFIGURATION_SCHEMA],
-        config: { authn: { oidc: { redirects: { failure: '/signin-failed' } } } },
-      });
-      const answer = new OidcThrottledResponse(42).answerFor(request({ 'sec-fetch-mode': 'navigate' }), undefined, config);
-      expect(answer).to.deep.eq(login('/signin-failed', authnAppEnv(config)).failure({ navigation: true }, 42));
+    it("sends a browser navigation to the failure page of the route's controller, with the cookie of its env", async () => {
+      const { call } = mounted(rateLimitsOf('begin')[0].Options[0] as IRateLimitOptions, { limit: 0, windowSeconds: 42 });
+      const { answer } = (await call(controllerFailingTo('/signin-failed', 'test'), { 'sec-fetch-mode': 'navigate' })) as OidcResponse;
+      expect(answer).to.deep.eq(login('/signin-failed', 'test').failure({ navigation: true }, 42));
       expect([answer.status, answer.location, answer.headers]).to.deep.eq([303, '/signin-failed', { 'retry-after': '42' }]);
     });
   });
@@ -128,7 +114,7 @@ describe('the shipped rate limits of the OIDC routes', () => {
     it('the schema fills the defaults, takes false and refuses unknown names and settings, headers included', async function () {
       this.timeout(20000);
       const { config } = await createTestApp({ scope: 'child', bootstrap: false, schemas: [AUTHN_OIDC_CONFIGURATION_SCHEMA], config: {} });
-      expect(config.get('authn.oidc.rateLimit')).to.deep.eq({ ...AUTHN_OIDC_RATE_LIMITS, ...AUTHN_OIDC_SESSION_RATE_LIMITS });
+      expect(config.get('authn.oidc.rateLimit')).to.deep.eq(AUTHN_OIDC_RATE_LIMITS);
       const bad = (rateLimit: unknown) => configurationViolations({ schemas: [AUTHN_OIDC_CONFIGURATION_SCHEMA], config: { authn: { oidc: { rateLimit } } } });
       expect(await bad({ begin: false, callback: { limit: 300 } })).to.deep.eq([]);
       expect(await bad({ backchannelLogout: { limit: 10 } })).to.not.deep.eq([]);

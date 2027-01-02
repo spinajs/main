@@ -12,7 +12,7 @@ import { createTestApp, disposeTestApps, fakeContainer } from '@spinajs/testing'
 
 import { httpApp, req, TestConfiguration } from './common.js';
 import { BaseController, BasePath, CONTROLLED_DESCRIPTOR_SYMBOL, Controllers, Get, HttpServer, Ok, Post, RateLimit, RateLimitMiddleware, RawJsonResponse, ThrottleMiddleware, configuredRateLimit, documentedAnswer, rateLimitSchema, rateLimitsSchema, resolveRouteMiddlewares } from '../src/index.js';
-import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, IRouteMiddlewareDoc, IThrottleRule, RateLimitDefaults, RateLimitSchemaOptions, RouteMiddleware } from '../src/index.js';
+import type { IController, IControllerDescriptor, IMiddlewareContext, IRateLimitOptions, IRoute, IRouteMiddlewareDoc, IThrottleRule, RateLimitDefaults, RateLimitSchemaOptions, RouteMiddleware } from '../src/index.js';
 import { HTTP_CONFIGURATION_SCHEMA } from '../src/schemas/http.configuration.js';
 import httpConfig from '../src/config/http.js';
 import { globalRouteMiddlewareDescriptors } from '../src/global-route-middlewares.js';
@@ -689,7 +689,7 @@ describe('RateLimitMiddleware', () => {
     });
 
     it('answers with `answer` and, with headers: false, sets no X-RateLimit-* and no Retry-After of its own', async () => {
-      const answer = sinon.spy(uniformAnswer);
+      const answer = sinon.spy((retryAfterSeconds: number, _ctx: IMiddlewareContext) => uniformAnswer(retryAfterSeconds));
       const mw = await registered(await makeObjectMiddleware({ limit: 1, windowSeconds: 60, answer, headers: false }));
 
       expect(await run(mw)).to.deep.eq({ passed: true, headers: {} });
@@ -699,6 +699,7 @@ describe('RateLimitMiddleware', () => {
       expect(limited.body).to.deep.eq({ error: 'uniform' });
       expect(answer.calledOnce).to.eq(true);
       expect(answer.firstCall.args[0]).to.be.within(1, 60);
+      expect(answer.firstCall.args[1].storage, 'the refused request').to.deep.eq({ realIp: '1.2.3.4' });
       expect(answer.firstCall.returnValue.headers).to.deep.eq([{ Name: 'Retry-After', Value: String(answer.firstCall.args[0]) }]);
     });
 
@@ -732,9 +733,11 @@ describe('RateLimitMiddleware', () => {
     it('answers a closed route (limit 0) with `answer`, counting nothing', async () => {
       const store = memoryStore();
       const increment = sinon.spy(store, 'increment');
-      const mw = await registered(await makeObjectMiddleware({ limit: 0, windowSeconds: 60, answer: uniformAnswer, headers: false }, {}, store));
+      const answer = sinon.spy((retryAfterSeconds: number, _ctx: IMiddlewareContext) => uniformAnswer(retryAfterSeconds));
+      const mw = await registered(await makeObjectMiddleware({ limit: 0, windowSeconds: 60, answer, headers: false }, {}, store));
 
       const closed = await run(mw);
+      expect(answer.firstCall.args[1].storage, 'the refused request').to.deep.eq({ realIp: '1.2.3.4' });
       expect(closed.status).to.eq(401);
       expect(closed.headers).to.deep.eq({});
       expect(increment.called).to.eq(false);
