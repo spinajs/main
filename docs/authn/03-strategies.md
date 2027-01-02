@@ -167,6 +167,50 @@ authn: {
 
 The strategy answers `method: 'password'`, so `DefaultMfaPolicy` asks for the user's second factor as for a local login.
 
+### Keys of a token issuer
+
+A strategy that verifies tokens of another server needs the keys that server publishes as a JSON Web Key Set. `IssuerKeys` of `@spinajs/authn/issuer-keys` loads, keeps and refreshes them. It has no HTTP client and no JOSE library: you hand in both.
+
+```ts sample
+import { createLocalJWKSet, jwtVerify } from 'jose';
+import { IssuerKeys } from '@spinajs/authn/issuer-keys';
+
+const MINUTE = 60_000;
+
+const keys = new IssuerKeys({
+  load: async () => {
+    const response = await fetch('https://login.example.com/jwks.json', { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    if (response.status !== 200) throw new Error(`the issuer answered HTTP ${response.status}`);
+    return response.json();
+  },
+  select: createLocalJWKSet,
+  maxAgeMs: 10 * MINUTE,
+  serveForMs: 10 * MINUTE,
+});
+
+export async function subjectOf(token: string, now: Date): Promise<string | undefined> {
+  const { payload } = await jwtVerify(token, (header) => keys.key(header, now.getTime()), {
+    issuer: 'https://login.example.com/',
+    audience: 'api://orders',
+    algorithms: ['ES256'],
+    currentDate: now,
+  });
+  return payload.sub;
+}
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `load(now)` | required | Fetches the set and returns its parsed body. Check the URL and set a time limit here; throw when the issuer does not answer |
+| `select(jwks)` | required | Finds the key for a token header in a set: `createLocalJWKSet` of `jose` |
+| `maxAgeMs` | required | A set older than this is loaded again |
+| `serveForMs` | none | A set older than this is not used any more, also while the issuer is down. Without it the last good set stays in use |
+| `onFailure(err)` | none | Called once for each load that failed, for your log |
+
+- Requests that arrive together share one load. A token whose `kid` is unknown loads the set again. The issuer is asked at most once a minute, whatever the tokens say and also after a failure.
+- A key reaches `select` only when `usableJwk` accepts it: a readable public key without a private member, whose `use` is `sig` and whose `key_ops` are `['verify']`, if it has them, and RSA of at least 2048 bits. A refused key counts as unknown. Call `usableJwk` also for a key from configuration.
+- `key()` throws the error of `select` when no key fits, and an error of its own, or that of `load`, when there is no set to ask. Answer `invalid_credentials` to both.
+
 ## Important behaviour
 
 - A strategy that is registered but not listed never runs.
