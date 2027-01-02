@@ -23,9 +23,11 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **Anonymous route with a body: `@AuthnRateLimit`, `@BotCheck`, `@IpThrottle`, `@OnInvalidInput`, in this order.** The
   IP gate then runs before the paid check and counts refused bodies. Tests: `rate-limit-routes`, `ip-throttle-gate`.
   The passkey challenge counts in its handler instead, because only a login challenge counts there.
-- **Check a password in the handler (`freshAuthOrAnswer`), not with a `FreshAuth` policy next to another one.** http
-  runs all policies at once: a caller that `RouteOn` or `NoTokenAuthPolicy` refuses would still cost an attempt.
-- **A route that gives out or removes a second factor calls `assertRequiredMfa` before the password check**, whatever
+- **Check a password with the argument `@FreshCredentials()`, not with a `FreshAuth` policy next to another one.** http
+  runs all policies at once: a caller that `RouteOn` or `NoTokenAuthPolicy` refuses would still cost an attempt. A service
+  that checks the password itself gets it from `@ReauthCredentials()`. The role switch knows only in its action whether the
+  role asks for a password, so it calls `freshAuthOrAnswer`.
+- **A route that gives out or removes a second factor has `FreshMfaIfEnrolled` last in its policy group**, whatever
   `requireMfa` says. 403 `fresh_mfa_required` means step up and retry. `/user/mfa/disable` takes a code instead.
 - **`AuthnSession` and `client.session` may be pending (before MFA).** Only `principal.authenticated` means signed in.
 - **The client address is `clientOf(req).ip`, never `req.ip`.** Express does not know authn's proxy setting.
@@ -45,8 +47,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   root; the shipped config imports `csrf-log.ts`, not `csrf.ts`; the CLI command loads packages in `execute()`.
 - **Side-effect imports in controllers stay** (webhook sink, `registration-mail-hook`, `hooks.ts`): an app without the
   barrel gets them only through the controller scan. `controller-scan-hooks.test.ts` pins the sink.
-- **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** The handler refuses
-  a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
+- **An inline password field has no `maxLength` in its DTO and is named in `@Body({ sensitive })`.** `reauthCredentials`
+  refuses a long one and audits it. **`USER_ID_PARAM` is lower case only**, or a store revokes nothing for the upper-case form.
 - **An action takes a checked session or principal as an argument** (`@ActiveSession()`, `@PendingSession()`,
   `@CurrentSession()`, `@AuthnPrincipal()`), not with a call. The checks are in `policies/v3/session-state.ts`
   and `principal.ts`, next to the policies, which answer before the rate limit and the body. `ActiveSessionOnly` answers
@@ -58,7 +60,9 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   runs no hook and audits nothing. The refusal of a hook is audited there; the route only answers it. One
   exception: the impersonation route takes back a session it has just issued.
 - **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
-  last where 404 wins. Session and principal come after them (-10), so a refused body answers first.
+  last where 404 wins. Session and principal come after them (-10), so a refused body answers first, and the password
+  check last of all (-20), so none of them costs an attempt. It reads the password from the body DTO and the context from
+  `@RequestContext()`: a route needs both.
 
 ## Where a change reaches further
 

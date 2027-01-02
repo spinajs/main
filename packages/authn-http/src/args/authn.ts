@@ -1,15 +1,24 @@
+import type * as express from 'express';
 import { Config } from '@spinajs/configuration';
-import { Parameter, Route, RouteArgs, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
-import type { IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
+import { Autoinject, Container } from '@spinajs/di';
+import type { IContainer } from '@spinajs/di';
+import { AuthenticationFailed } from '@spinajs/exceptions';
+import { OnError, Parameter, Route, RouteArgs, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
+import type { IRoute, IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 
 import '../register-schema.js';
 import type { AuthnIdentity } from '../api.js';
+import { AuthnInput } from '../dto/base.js';
+import { reauthOf } from '../mfa/fields.js';
+import { isAuthnFailed } from '../policies/v3/errors.js';
+import { freshAuthOf } from '../policies/v3/fresh-auth.js';
 import { authenticatedPrincipal } from '../policies/v3/principal.js';
 import { activeSession, currentSession, pendingSession } from '../policies/v3/session-state.js';
 import { clientOf } from '../v3/client.js';
 import { contextOf } from '../v3/context.js';
+import { authnFailureResponse } from '../v3/responses.js';
 
 // DI keys classes by name (N8a-D2), so these are named apart from any other route arg. @spinajs/http resolves a route
 // arg by this name from the root container; registerAuthnHttpV3 registers them there.
@@ -108,6 +117,39 @@ export class AuthnAppOriginArg extends RouteArgs {
   }
 }
 
+interface InlinePassword {
+  readonly reauthPassword?: unknown;
+  readonly password?: unknown;
+}
+
+interface CredentialsOptions {
+  readonly field: keyof InlinePassword;
+  /** False: for a service that verifies the credentials itself, so one request costs one attempt. */
+  readonly verify: boolean;
+}
+
+/**
+ * Resolves to the Credentials of the inline password, or refuses the request: `@FreshCredentials()`, `@ReauthCredentials()`. The
+ * password comes from the body DTO and the context from `@RequestContext()` of the same action: one request has one time.
+ */
+export class AuthnReauthCredentialsArg extends RouteArgs {
+  // After every other argument: no session, and no body or id that its schema refuses, costs a password attempt.
+  public Priority = AFTER_INPUT - 10;
+
+  @Autoinject(Container)
+  protected Container!: IContainer;
+
+  public async extract(callData: IRouteCall, callArgs: unknown[], param: IRouteParameter, req: Request, _res: express.Response, route: IRoute): Promise<IRouteArgsResult> {
+    const { field, verify } = param.Options as CredentialsOptions;
+    // The body argument took the password off the request.
+    const body = callArgs.find((arg): arg is InlinePassword => arg instanceof AuthnInput);
+    const password = field === 'password' ? body?.password : body?.reauthPassword;
+    const ctx = callArgs.find((_, i) => route.Parameters.get(i)?.Type === AuthnRequestContextArg.name) as AuthnContext;
+    const credentials = verify ? await freshAuthOf(this.Container, clientOf(req), ctx, undefined, password) : await reauthOf(this.Container, ctx, currentSession(req.storage.AuthnSession), password);
+    return { CallData: callData, Args: credentials ?? undefined };
+  }
+}
+
 /** Resolves to the AuthnIdentity of req.storage.AuthnPrincipal, or null without a principal (a pending session gives null). */
 export function Identity(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnIdentityArg'));
@@ -187,4 +229,31 @@ export function AuthnPrincipal(): ReturnType<typeof Route> {
  */
 export function AppOrigin(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnAppOriginArg'));
+}
+
+// The body of a thrown authnFailed() carries a stack outside production.
+const reauthFailed = OnError(AuthenticationFailed, (err) => (isAuthnFailed(err) ? authnFailureResponse() : undefined), { stages: ['arguments'] });
+
+const reauthCredentials =
+  (options: CredentialsOptions): ReturnType<typeof Route> =>
+  (target, propertyKey, index) => {
+    Route(Parameter('AuthnReauthCredentialsArg', undefined, options))(target, propertyKey, index);
+    reauthFailed(target, propertyKey);
+  };
+
+/**
+ * Refuses the request as the FreshAuth policy does, unless the login is recent or the password in `field` of the body DTO
+ * re-authenticates the session; resolves to the verified credentials, or undefined for a recent login. An argument and not
+ * the policy, so the password is verified only after every policy and every other argument passed.
+ */
+export function FreshCredentials(field: CredentialsOptions['field'] = 'reauthPassword'): ReturnType<typeof Route> {
+  return reauthCredentials({ field, verify: true });
+}
+
+/**
+ * Resolves to the credentials of the body's `reauthPassword`, not verified, for a service that asks for a recent login itself;
+ * undefined without one or for a pending session. A password that can never verify gets the login failure answer.
+ */
+export function ReauthCredentials(): ReturnType<typeof Route> {
+  return reauthCredentials({ field: 'reauthPassword', verify: false });
 }

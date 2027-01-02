@@ -9,7 +9,7 @@
 1. `POST /auth/keys/challenge` with `{ "purpose": "register" }` from the user's own full session. The challenge is bound to the user.
 2. The client signs the challenge and sends `POST /user/keys` with the public JWK and `proof: { challengeId, signature }`.
 3. The body is checked against its DTO first, so a malformed one costs no re-authentication. `@Body({ sensitive })` takes `reauthPassword` out of the request.
-4. The handler runs [`assertFreshAuth()`](05-policies.md#fresh-authentication) through `freshAuthOrAnswer()`, then checks the JWK size and the expiry against now; then `KeyRegistry.register({ ...key, owner: { type: 'user', id } }, ctx)` verifies the key and the proof.
+4. [Fresh authentication](05-policies.md#fresh-authentication) is checked, then the JWK size and the expiry against now; then `KeyRegistry.register({ ...key, owner: { type: 'user', id } }, ctx)` verifies the key and the proof.
 5. The answer is the key entry.
 
 ### Log in with a key

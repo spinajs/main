@@ -26,7 +26,7 @@ Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentica
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnIdentityArg`, `AuthnSessionArg`, `AuthnSessionIdArg`, `AuthnSessionDataArg`, `AuthnClientContextArg`, `AuthnRequiredSessionArg`, `AuthnPrincipalArg`, `AuthnRequestContextArg`, `AuthnAppOriginArg` | registered `.asSelf()` on the root container at package load, looked up by class name | the classes in `src/args/authn.ts` (not exported) | | Not meant to be replaced. Write your own argument as in [Custom route arguments](../http/05-custom-route-arguments.md). |
+| `AuthnIdentityArg`, `AuthnSessionArg`, `AuthnSessionIdArg`, `AuthnSessionDataArg`, `AuthnClientContextArg`, `AuthnRequiredSessionArg`, `AuthnPrincipalArg`, `AuthnRequestContextArg`, `AuthnAppOriginArg`, `AuthnReauthCredentialsArg` | registered `.asSelf()` on the root container at package load, looked up by class name | the classes in `src/args/authn.ts` (not exported) | | Not meant to be replaced. Write your own argument as in [Custom route arguments](../http/05-custom-route-arguments.md). |
 
 ## Important behaviour
 

@@ -10,7 +10,7 @@
 2. Route policies `[Authenticated, MfaSatisfied]`: a principal whose second factor passed, or whom the MFA policy requires none from.
 3. The body is checked: `target` is a user id string or `{ type, id }` (`type` at most 64, the id at most 256 characters), otherwise 400 `invalid_target`; a `password` that is no string answers the 401 login failure body; any other key 400 `invalid_field`.
 4. The principal must come from an active session: otherwise 403 `session_required`.
-5. [Fresh authentication](05-policies.md#fresh-authentication) through `freshAuthOrAnswer()` (over `assertFreshAuth()`), with `password` from the body. A wrong or throttled password: 401 login failure body.
+5. [Fresh authentication](05-policies.md#fresh-authentication) with `password` from the body. A wrong or throttled password: 401 login failure body.
 6. `AuthnImpersonationService.start(handle, target, ctx, reauthCredentials)` checks its own rules (`authn.impersonation.*`), then runs the before hooks on `authn.impersonation.start`, which decide who may impersonate whom (`ImpersonationGuardStartHook` of `@spinajs/users` asks the guard there). Any refusal: 403 `impersonation_refused`; the service tells no reason.
 7. Success issues a **new session** for the impersonation. The answer is the target's principal (with `authn.impersonator`), extended with kind `impersonation`, and the new session cookie.
 
@@ -28,7 +28,7 @@ sequenceDiagram
   participant I as AuthnImpersonationService
   participant G as ImpersonationGuard (through a hook on authn.impersonation.start)
   B->>C: POST /auth/impersonate { target, password? }
-  C->>C: Authenticated, MfaSatisfied, assertFreshAuth
+  C->>C: Authenticated, MfaSatisfied, body, fresh authentication
   C->>I: start(handle, target, ctx, reauth)
   I->>G: may this admin impersonate target?
   G-->>I: yes
