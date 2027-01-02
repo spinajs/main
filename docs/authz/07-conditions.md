@@ -57,7 +57,7 @@ Any arg may be a `{ ref }`. Literal args are checked when the condition is parse
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `ConditionCompiler` | `ConditionCompiler`, a factory: built per domain from the functions, scope resolvers and adapters of its lineage | `DefaultConditionCompiler` | none shipped | Rarely replaced; add functions instead. Without any registration the engine falls back to a compiler that refuses every condition. |
+| `ConditionCompiler` | `ConditionCompiler`, a `@NewInstance()` class: a new one per resolve, from the functions, scope resolvers and adapters of the lineage | `DefaultConditionCompiler` | none shipped | Rarely replaced; add functions instead. Without any registration the engine falls back to a compiler that refuses every condition. |
 | `ConditionFunction` | `ConditionFunction`, every registration of the container chain | `TimeBetween`, `IpIn`, `GlobMatch`, `WildcardMatch` (`BUILTIN_CONDITION_FUNCTIONS`) | your own | Extend `KleeneConditionFunction` (or `ConditionFunction`) and `DI.register(MyFn).as(ConditionFunction)` before the domain boots. A name may not repeat a built-in's. |
 
 ### `ConditionFunction`: custom implementation
