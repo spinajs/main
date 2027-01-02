@@ -45,6 +45,8 @@ const rp = (w: World): OidcRpLogout => new OidcRpLogout(new Map([[w.name, w.stra
 const payloadOf = (jwt: string): Record<string, unknown> => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8')) as Record<string, unknown>;
 
 describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
+  afterEach(disposeTestApps);
+
   describe('discovery', () => {
     const metadata = async (endpoint: unknown, relaxed = false) => {
       const idp = await FakeIdp.create();
@@ -259,7 +261,6 @@ describe('authn-oidc RP-initiated logout (FLOW-3)', () => {
   });
 
   describe('configuration', () => {
-    afterEach(disposeTestApps);
     const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA];
     const provider = (logout: unknown) => ({ authn: { oidc: { providers: { corp: { issuer: FAKE_ISSUER, clientId: 'canvas', clientSecret: { secret: 'a-client-secret' }, logout } } } } });
 

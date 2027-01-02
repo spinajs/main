@@ -5,6 +5,7 @@ import { DI } from '@spinajs/di';
 import type { Class, IContainer } from '@spinajs/di';
 import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { AUTHN_CONFIGURATION_SCHEMA, AuthenticationStrategy, AuthnEventListener, AuthnService, AuthnThrottle, DefaultAuthnService, DEFAULT_THROTTLE_PARAMS, IdentityLinkStore, IdentityStore, MemoryAuthnThrottle, MemoryNonceStore, MfaStep, NonceStore, PrincipalFactory, SessionIssuer, StrategyRegistry } from '@spinajs/authn';
+import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 import type { AuthenticationResult, AuthnLoginIdentifiedInput, Credentials, ExternalSubject, IdentityRef } from '@spinajs/authn';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
@@ -66,7 +67,7 @@ async function core(linking: { jit: boolean; byVerifiedEmail: boolean }, provide
   const step = new FakeMfaStep();
   const child = DI.RootContainer.child();
   // The provider defaults come from the schema.
-  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
+  for (const schema of [AUTHN_CONFIGURATION_SCHEMA, AUTHN_SESSION_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA]) child.register(schema).asValue('__configurationSchema__');
   child.register(
     configurationOf({
       authn: {
@@ -191,16 +192,7 @@ describe('authn-oidc under the core service', function () {
     const c = await open({ jit: false, byVerifiedEmail: false }, {}, (sessions) => [new CoreHook(sessions)]);
     const alice = c.identities.add({ login: 'alice' });
     await c.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
-    const providers = await c.child.resolve(OidcProviders);
-    const login = new OidcLogin({
-      strategies: providers.strategies(),
-      service: c.service,
-      sessions: c.sessions,
-      redirects: { success: '/', failure: '/' },
-      env: 'test',
-      sessionCookie: (h) => ({ Name: 'ssid', Value: h.id, Options: {} }),
-      callbackPath: (p) => `/auth/oidc/${p}/callback`,
-    });
+    const login = await c.child.resolve(OidcLogin);
     const begun = await login.begin('corp', { origin: ORIGIN, cookies: {}, query: {}, navigation: false, ctx: ctx() });
     const query = c.idp.authorize(begun.location!, { claims: { sub: 'kc-1', groups: ['eng'] } });
     const done = await login.callback('corp', { origin: ORIGIN, cookies: { 'spinajs-oidc': begun.cookies[0].Value }, query, navigation: false, ctx: ctx() });
@@ -212,39 +204,21 @@ describe('authn-oidc under the core service', function () {
     expect(calls[0][2]).to.eq(0, 'no session exists while the hook runs');
   });
 
-  it('OidcController builds its OidcLogin once, with the AuthnService of the container that resolves it', async () => {
+  it('the controller does not boot where the AuthnService cannot be built', async () => {
     const c = await open({ jit: false, byVerifiedEmail: false });
-    class Probe extends OidcController {
-      public flow$(): Promise<OidcLogin> {
-        return this.login();
-      }
-    }
-    const controller = await c.child.resolve(Probe);
-    const [first, second] = await Promise.all([controller.flow$(), controller.flow$()]);
-    expect(first).to.eq(second);
-    expect(await controller.flow$()).to.eq(first);
-    expect((first as unknown as { d: { service: AuthnService } }).d.service).to.eq(c.service);
+    c.child.register((): AuthnService => {
+      throw new Error('no IdentityStore');
+    }).as(AuthnService);
+    const error = await (async () => c.child.resolve(OidcController))().catch((e: unknown) => e);
+    expect(String(error)).to.contain('no IdentityStore');
   });
 
   it("links and refuses to unlink the last credential through the core's AccountLinkService", async () => {
     const c = await open({ jit: false, byVerifiedEmail: false });
     c.child.register(CoreOidcAccountLinks).as(OidcAccountLinks);
-    const linker = await c.child.resolve(OidcAccountLinks);
-    expect(linker).to.be.instanceOf(CoreOidcAccountLinks);
     const alice = c.identities.add({ login: 'alice' });
     const session = await c.sessions.issue(alice, { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() });
-    const providers = await c.child.resolve(OidcProviders);
-    const login = new OidcLogin({
-      strategies: providers.strategies(),
-      service: c.service,
-      sessions: c.sessions,
-      redirects: { success: '/', failure: '/' },
-      env: 'test',
-      sessionCookie: (h) => ({ Name: 'ssid', Value: h.id, Options: {} }),
-      callbackPath: (p) => `/auth/oidc/${p}/callback`,
-      linker,
-      links: c.links,
-    });
+    const login = await c.child.resolve(OidcLogin);
     const req = (query: Record<string, unknown> = {}, cookies: Record<string, string> = {}) => ({ origin: ORIGIN, cookies, query, navigation: false, ctx: ctx(), session });
     const begun = await login.beginLink('corp', req());
     expect(begun.status).to.eq(302);

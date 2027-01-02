@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 
@@ -48,6 +49,8 @@ async function aliceWorld(o: WorldOptions = {}) {
 const sessionCookieOf = (cookies: readonly { Name: string; Value: string }[]) => cookies.find((c) => c.Name === 'ssid');
 
 describe('authn-oidc re-authentication (FLOW-4)', () => {
+  afterEach(disposeTestApps);
+
   describe('the authorization request', () => {
     it('asks the provider for a new login with prompt=login and max_age=0, over a configured prompt', async () => {
       const { w, alice } = await aliceWorld({ provider: { authorizationParams: { prompt: 'select_account' } } });

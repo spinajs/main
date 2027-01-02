@@ -1,13 +1,9 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn-http/register-schema';
-import '@spinajs/authn-session/register-schema';
-import { AuthnService, IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { IdentityLinkStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, SessionHandle } from '@spinajs/authn/contracts';
 import { AuthnSession, publicOriginOf } from '@spinajs/authn-http';
-import { sessionCookie } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { BaseController, BasePath, Body, CsrfExempt, Del, Get, Header, OnError, Param, Post, RateLimit, isTrustedPeer } from '@spinajs/http';
 import type { ErrorContext, Request } from '@spinajs/http';
 import { InvalidArgument } from '@spinajs/exceptions';
@@ -20,12 +16,11 @@ import { OidcRateLimit, OidcSessionRateLimit } from '../rate-limits.js';
 import { OidcResponse } from '../oidc-response.js';
 import { OIDC_LOGOUT_INVALID, OidcBackchannelLogout } from '../token/logout-token.js';
 import type { OidcRequest } from '../login.js';
-import { OidcAccountLinks } from '../links.js';
 import { OidcProviders } from '../providers.js';
 import { OIDC_ORIGIN_HEADER_MAX, checkedRequestOrigin } from '../origin.js';
 import { isDevOrTestEnv } from '@spinajs/configuration-common';
 import { flowCookieName } from '../flow/cookie.js';
-import { OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery, oidcHeader, oidcProviderParam } from '../dto.js';
+import { OIDC_ROUTE_PREFIX, OidcBeginQuery, OidcCallbackQueryDto, OidcUnlinkQuery, oidcHeader, oidcProviderParam } from '../dto.js';
 import type { BackchannelForm } from '../dto.js';
 import { Connection, QueryObject } from '../args.js';
 import type { OidcConnection } from '../args.js';
@@ -35,7 +30,6 @@ import '../bootstrap.js';
 
 export { OidcResponse };
 
-const ROUTE_PREFIX = 'auth/oidc';
 const FORM = 'application/x-www-form-urlencoded';
 
 /** The first value of `name` in a Cookie header, as cookie-parser takes it. */
@@ -51,7 +45,7 @@ const isForm = (contentType: string | undefined): boolean => (contentType ?? '')
 
 /** What the routes read from decorated arguments. */
 interface RequestFacts {
-  readonly query?: object;
+  readonly query?: OidcRequest['query'];
   readonly cookie?: string;
   readonly userAgent?: string;
   readonly host?: string;
@@ -76,38 +70,31 @@ const refuseInput = (_err: Error, ctx: ErrorContext) => (ctx.controller as OidcC
 
 /**
  * `GET /auth/oidc/:provider`, `GET /auth/oidc/:provider/callback`, the link routes `POST` / `DELETE
- * /auth/oidc/:provider/link` (design §22.15), and `POST /auth/oidc/:provider/backchannel-logout`, which the IdP calls
+ * /auth/oidc/:provider/link`, and `POST /auth/oidc/:provider/backchannel-logout`, which the IdP calls
  * server to server, so it is `@CsrfExempt()`. The logic lives in OidcLogin; this maps express to it. The restored
  * session comes from authn-http's middleware (`req.storage.AuthnSession`).
  */
-@BasePath(ROUTE_PREFIX)
+@BasePath(OIDC_ROUTE_PREFIX)
 @OnError([ValidationFailed, InvalidArgument], refuseInput, { stages: ['arguments'] })
 export class OidcController extends BaseController {
   @Logger('authn-oidc')
   protected Log: Log;
 
-  protected flow: Promise<OidcLogin> | undefined;
   protected logout: OidcBackchannelLogout | undefined;
   protected warnedHttpOrigin = false;
   protected warnedFlowCookieHost = false;
 
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
   @Config('authn.http.publicOrigin')
   protected PublicOrigin: string | null | undefined;
 
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  @Autoinject(OidcLogin)
+  protected Login: OidcLogin;
 
   @Autoinject(OidcProviders)
   protected Providers: OidcProviders;
 
   @Autoinject(SessionIssuer)
   protected Sessions: SessionIssuer;
-
-  @Autoinject(OidcAccountLinks, { optional: true })
-  protected Linker: OidcAccountLinks | undefined;
 
   @Autoinject(IdentityLinkStore, { optional: true })
   protected Links: IdentityLinkStore | undefined;
@@ -133,10 +120,9 @@ export class OidcController extends BaseController {
     @Header('sec-fetch-site', HEADER) fetchSite?: string,
     @Header('accept', HEADER) accept?: string,
   ) {
-    const login = await this.login();
     const facts = { session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query };
     this.warnFlowCookieHost(provider, facts);
-    return new OidcResponse(await login.begin(provider, this.requestOf(facts)));
+    return new OidcResponse(await this.Login.begin(provider, this.requestOf(facts)));
   }
 
   @Get(':provider/callback')
@@ -155,8 +141,7 @@ export class OidcController extends BaseController {
     @Header('sec-fetch-site', HEADER) fetchSite?: string,
     @Header('accept', HEADER) accept?: string,
   ) {
-    const login = await this.login();
-    return new OidcResponse(await login.callback(provider, this.requestOf({ session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query, cookie })));
+    return new OidcResponse(await this.Login.callback(provider, this.requestOf({ session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query, cookie })));
   }
 
   @Post(':provider/link')
@@ -173,10 +158,9 @@ export class OidcController extends BaseController {
     @Header('sec-fetch-site', HEADER) fetchSite?: string,
     @Header('accept', HEADER) accept?: string,
   ) {
-    const login = await this.login();
     const facts = { session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept };
     this.warnFlowCookieHost(provider, facts);
-    return new OidcResponse(await login.beginLink(provider, this.requestOf(facts)));
+    return new OidcResponse(await this.Login.beginLink(provider, this.requestOf(facts)));
   }
 
   @Del(':provider/link')
@@ -194,8 +178,7 @@ export class OidcController extends BaseController {
     @Header('sec-fetch-site', HEADER) fetchSite?: string,
     @Header('accept', HEADER) accept?: string,
   ) {
-    const login = await this.login();
-    return new OidcResponse(await login.unlink(provider, this.requestOf({ session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query })));
+    return new OidcResponse(await this.Login.unlink(provider, this.requestOf({ session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query })));
   }
 
   @CsrfExempt()
@@ -240,16 +223,14 @@ export class OidcController extends BaseController {
     @Header('sec-fetch-site', HEADER) fetchSite?: string,
     @Header('accept', HEADER) accept?: string,
   ) {
-    const login = await this.login();
     const facts = { session, connection, userAgent, host, forwardedProto, forwardedHost, fetchMode, fetchSite, accept, query };
     this.warnFlowCookieHost(provider, facts);
-    return new OidcResponse(await login.beginReauth(provider, this.requestOf(facts)));
+    return new OidcResponse(await this.Login.beginReauth(provider, this.requestOf(facts)));
   }
 
   /** The answer to input that failed validation; public for the class-level `@OnError`. */
-  public async refuseInput(req: Request): Promise<OidcResponse> {
-    const login = await this.login();
-    return new OidcResponse(login.failure({ navigation: isNavigation(req.get('sec-fetch-mode'), req.get('accept')) }));
+  public refuseInput(req: Request): OidcResponse {
+    return new OidcResponse(this.Login.failure({ navigation: isNavigation(req.get('sec-fetch-mode'), req.get('accept')) }));
   }
 
   protected contextOf(f: Pick<RequestFacts, 'connection' | 'userAgent'>, now: Date): AuthnContext {
@@ -263,7 +244,7 @@ export class OidcController extends BaseController {
     return {
       origin: this.originOf(f),
       cookies: flow === undefined ? {} : { [flowName]: flow },
-      query: { ...f.query },
+      query: f.query ?? {},
       navigation: isNavigation(f.fetchMode, f.accept),
       ctx,
       session: f.session,
@@ -315,32 +296,5 @@ export class OidcController extends BaseController {
 
   protected get env(): string | undefined {
     return this.Providers.env;
-  }
-
-  protected login(): Promise<OidcLogin> {
-    // A failed build is not kept, so the next request retries it.
-    this.flow ??= this.buildLogin().catch((e: unknown) => {
-      this.flow = undefined;
-      throw e;
-    });
-    return this.flow;
-  }
-
-  protected async buildLogin(): Promise<OidcLogin> {
-    const providers = this.Providers;
-    const cookieConfig = this.SessionCookie;
-    return new OidcLogin({
-      strategies: providers.strategies(),
-      // Not injected: an eager AuthnService builds its checked neighbours, missing in apps without them.
-      service: await this.Container.resolve(AuthnService),
-      sessions: this.Sessions,
-      redirects: providers.options.redirects,
-      env: providers.env,
-      sessionCookie: (h) => sessionCookie(h.id, cookieConfig, undefined, providers.env),
-      callbackPath: (p) => `/${ROUTE_PREFIX}/${encodeURIComponent(p)}/callback`,
-      linker: this.Linker ?? null,
-      links: this.Links ?? null,
-      log: { warn: (...args: unknown[]) => this.Log?.warn(...(args as Parameters<Log['warn']>)), error: (...args: unknown[]) => this.Log?.error(...(args as Parameters<Log['error']>)) },
-    });
   }
 }

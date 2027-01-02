@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { Credentials } from '@spinajs/authn/contracts';
 import { authnFailureResponse } from '@spinajs/authn-http';
@@ -23,6 +24,8 @@ async function rejects(p: Promise<unknown>, what?: string): Promise<Error> {
 }
 
 describe('authn-oidc login', () => {
+  afterEach(disposeTestApps);
+
   describe('claims mapping', () => {
     const raw = { sub: 's-1', email: 'a@example.test', email_verified: true, name: 'Alice', groups: ['eng', 42, 'ops'], 'https://corp/roles': 'admin', realm_access: { roles: ['r1'] } };
 
@@ -425,7 +428,7 @@ describe('authn-oidc login', () => {
       expect(done).to.not.have.property('body');
     });
 
-    it('fails alike for an unknown provider, a missing flow cookie, a repeated parameter and a tampered token', async () => {
+    it('fails alike for an unknown provider, a missing and a malformed flow cookie and a tampered token', async () => {
       const w = await world();
       const alice = w.identities.add({ login: 'alice@example.test' });
       await w.links.link(alice, { provider: 'oidc:corp', subject: 'kc-1' });
@@ -433,7 +436,7 @@ describe('authn-oidc login', () => {
         await w.login.begin('nope', w.request()),
         await w.login.callback('nope', w.request()),
         await w.login.callback('corp', w.request({ code: 'c', state: 's' })),
-        await w.login.callback('corp', w.request({ code: ['a', 'b'], state: 's' }, { [flowCookieName(ENV)]: 'x' })),
+        await w.login.callback('corp', w.request({ code: 'c', state: 's' }, { [flowCookieName(ENV)]: 'x' })),
         (await w.roundTrip({ claims: { sub: 'kc-1' }, tamper: 'wrong-nonce' })).done,
         (await w.roundTrip({ claims: { sub: 'kc-1' }, tamper: 'alg-none' })).done,
       ];

@@ -15,7 +15,7 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 - `NonceStore` and `IdentityLinkStore`, contracts of `@spinajs/authn`. The package does not depend on `@spinajs/authn-orm`: import it in the app, and it registers `DbNonceStore` and `DbIdentityLinkStore` (tables `authn_nonce`, `authn_identity`).
 - `AuthnService` (`@spinajs/authn`) and `SessionIssuer` (`@spinajs/authn-session`).
 - `@spinajs/authn-http`, which restores the session, writes `ClientIp` for the throttle and guards the link routes against CSRF.
-- An `IdentityStore`, usually from `@spinajs/users`, for email matching and the core's status checks.
+- An `IdentityStore`, usually from `@spinajs/users`, for email matching and the core's status checks. Without one `AuthnService` cannot be built, and an app that loads the OIDC routes does not start.
 
 ## Features
 

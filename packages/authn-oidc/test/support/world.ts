@@ -1,14 +1,15 @@
 import { MemoryNonceStore } from '@spinajs/authn';
-import type { AuthnContext, ExternalSubject, IdentityLinkStore, IdentityRef, SessionHandle, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnService, IdentityLinkStore, IdentityStore, NonceStore, SessionIssuer } from '@spinajs/authn/contracts';
+import type { AuthnContext, ExternalSubject, IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, FakeIdentityStore, MemoryLinkStore, MemorySessionIssuer, RecordingEventListener, RecordingPrincipalFactory, throttleParams } from '@spinajs/authn-testing';
 
-import { readOidcOptions } from './oidc-config.js';
-import { OidcProvider } from '../../src/provider.js';
-import { OidcStrategy } from '../../src/strategy.js';
+import { OidcHttpClient } from '../../src/http/client.js';
+import { OidcProviders } from '../../src/providers.js';
 import { OidcLogin } from '../../src/login.js';
+import { oidcApp, provide } from './oidc-app.js';
 import { recordingLog } from './recording-log.js';
 import { hooksOf } from './hooks.js';
 import type { OidcAnswer, OidcRequest } from '../../src/login.js';
@@ -78,20 +79,42 @@ export interface WorldOptions {
   readonly idp?: FakeIdp;
   readonly name?: string;
   readonly throttle?: Record<string, unknown>;
+  /** false: no link service is registered. */
+  readonly linker?: false;
 }
 
-/** One provider over a fake IdP, with the kit's fake AuthnService (which runs the recording hook through the hooks runner), stores. */
+/** One provider over a fake IdP, with the kit's fake AuthnService (which runs the recording hook through the hooks runner) and in-memory stores. */
 export async function world(o: WorldOptions = {}) {
   const idp = o.idp ?? (await FakeIdp.withSharedKeys());
   const name = o.name ?? 'corp';
-  const options = readOidcOptions({ providers: { [name]: { ...(o.provider?.preset ? {} : { issuer: idp.issuer }), clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...o.provider } } }, ENV).providers.get(name)!;
   const nonces = new MemoryNonceStore();
-  const provider = new OidcProvider(options, idp, nonces, false);
   const linking = o.linking ?? { jit: false, byVerifiedEmail: false };
   const identities = new FakeIdentityStore({ jit: linking.jit });
   const links = new MemoryLinkStore();
-  const strategy = new OidcStrategy({ provider, links, identities, linking });
   const sessions = new MemorySessionIssuer();
+  const linker = new FakeAccountLinks(sessions, links);
+  const app = await oidcApp(
+    ENV,
+    {
+      linking,
+      session: { cookie: { name: SESSION_COOKIE, hostPrefix: false } },
+      oidc: {
+        providers: { [name]: { ...(o.provider?.preset ? {} : { issuer: idp.issuer }), clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET }, ...o.provider } },
+        redirects: { success: '/home', failure: '/login' },
+      },
+    },
+    [
+      [OidcHttpClient, idp],
+      [NonceStore, nonces],
+      [IdentityStore, identities],
+      [IdentityLinkStore, links],
+      [SessionIssuer, sessions],
+      [OidcAccountLinks, o.linker === false ? undefined : linker],
+    ],
+  );
+  const strategy = (await app.resolve(OidcProviders)).strategy(name);
+  const provider = strategy.provider;
+  const options = provider.options;
   const events = new RecordingEventListener();
   const hook = new RecordingHook();
   const service = new FakeAuthnService({
@@ -107,22 +130,12 @@ export async function world(o: WorldOptions = {}) {
     principals: new RecordingPrincipalFactory(),
     hooks: await hooksOf(hook),
   });
-  const linker = new FakeAccountLinks(sessions, links);
+  provide(app.container, AuthnService, service);
+  const login = await app.resolve(OidcLogin);
   const logged: string[] = [];
-  const login = new OidcLogin({
-    linker,
-    links,
-    strategies: new Map([[name, strategy]]),
-    service,
-    sessions,
-    redirects: { success: '/home', failure: '/login' },
-    env: ENV,
-    sessionCookie: (h: SessionHandle) => ({ Name: SESSION_COOKIE, Value: h.id, Options: { httpOnly: true } }),
-    callbackPath: (p) => `/auth/oidc/${p}/callback`,
-    log: recordingLog(logged),
-  });
+  Object.defineProperty(login, 'Log', { value: recordingLog(logged) });
   const ctx = (): AuthnContext => ({ now: new Date(), purpose: 'login', ip: '192.0.2.10' });
-  const request = (query: Record<string, unknown> = {}, cookies: Record<string, string> = {}, navigation = false): OidcRequest => ({ origin: ORIGIN, cookies, query, navigation, ctx: ctx() });
+  const request = (query: OidcRequest['query'] = {}, cookies: Record<string, string> = {}, navigation = false): OidcRequest => ({ origin: ORIGIN, cookies, query, navigation, ctx: ctx() });
   const flowOf = (a: OidcAnswer): string => a.cookies.find((c) => c.Name === flowCookieName(ENV))!.Value;
 
   /** begin, play the IdP, callback; returns both answers. */
