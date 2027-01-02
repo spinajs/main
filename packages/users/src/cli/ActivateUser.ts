@@ -5,7 +5,7 @@ import { activate, deactivate } from '../actions.js';
 
 @Command('rbac:user-activate', 'Sets active or inactive user')
 @Argument('idOrUuid', true, 'numeric id or uuid')
-@Argument('active', true, ' true / false', false, (opt: string) => (opt.toLowerCase() === 'true' ? true : false))
+@Argument({ name: 'active', required: true, description: 'true activates, false deactivates', choices: ['true', 'false'], parser: (value) => value === 'true' })
 export class ActivateUser extends RbacCliCommand {
   @Logger('rbac')
   protected Log: Log;
