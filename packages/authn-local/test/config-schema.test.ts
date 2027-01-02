@@ -18,11 +18,11 @@ import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/confi
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA];
 
-/** `authn.local.policy.blocklist` of the built shipped config, loaded in a fresh process under `env`. */
-function shippedBlocklistUnder(env: Record<string, string>): unknown {
+/** `authn.local.policy.blocklist` of the built shipped config, loaded in a fresh process under `env` and `args`. */
+function shippedBlocklistUnder(env: Record<string, string>, args: readonly string[] = []): unknown {
   const file = pathToFileURL(join(process.cwd(), 'lib', 'config', 'authn-local.js')).href;
   const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'APP_ENV' && k !== 'NODE_ENV' && k !== 'NODE_OPTIONS'));
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(file)}); process.stdout.write(JSON.stringify(m.default.authn.local.policy.blocklist));`], {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(file)}); process.stdout.write(JSON.stringify(m.default.authn.local.policy.blocklist));`, '--', ...args], {
     env: { ...base, ...env },
     encoding: 'utf8',
     timeout: 30_000,
@@ -108,6 +108,12 @@ describe('authn.local through the schema', function () {
         expect(shippedBlocklistUnder(env)).to.eq(expected);
       });
     }
+
+    it('reads the env of the command line in both forms, before APP_ENV', () => {
+      expect(shippedBlocklistUnder({}, ['--env', 'prod'])).to.eq('HibpPasswordBlocklist');
+      expect(shippedBlocklistUnder({}, ['--env=prod'])).to.eq('HibpPasswordBlocklist');
+      expect(shippedBlocklistUnder({ APP_ENV: 'production' }, ['--env=dev'])).to.eq(null);
+    });
 
     it('ships AuthnMailJob on its own queue connection and lists the job directory', () => {
       expect(authnLocal.queue.routing.AuthnMailJob).to.deep.eq({ connection: 'authn-mail' });
