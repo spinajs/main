@@ -7,9 +7,10 @@ import { InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
 import { AuthnEventListener, AuthnListenerFailed, IdentityStore, RoleSource, TokenService, identityTag } from '@spinajs/authn/contracts';
 import type { AuthnAuditor } from '@spinajs/authn/audit';
 import type { AuthnContext, AuthnEvent, IdentityRef, IdentityStatus, Principal, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, RecordingEventListener, kitHooks } from '@spinajs/authn-testing';
+import { FakeIdentityStore, RecordingEventListener } from '@spinajs/authn-testing';
 import type { ActionHook } from '@spinajs/hooks';
 import { RecordingActionHook, mutatingHook } from '@spinajs/hooks/testing';
+import { LogLevel } from '@spinajs/log-common';
 import { MessageBus } from '@spinajs/message-bus';
 import { DateTime } from 'luxon';
 
@@ -19,7 +20,7 @@ import '../../src/generator.js';
 import { AccessToken } from '../../src/models/AccessToken.js';
 import { DbTokenService, NoTokenProfilesPolicy, TokenOwnerResolver, TokenProfilePolicy, UsersTableTokenOwnerResolver } from '../../src/service/index.js';
 import type { TokenWithOwner } from '../../src/service/index.js';
-import { connection, insertUserRow, useTokenApp } from './app.js';
+import { connection, insertUserRow, logged, useTokenApp } from './app.js';
 import { tokenServiceOver } from './services.js';
 import { setPastSchema } from '@spinajs/testing';
 
@@ -398,7 +399,7 @@ describe('DbTokenService', function () {
     });
 
     describe('the profile check and the hooks on authn.token.create', () => {
-      const withHooks = async (...hooks: ActionHook[]) => tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([sink]), hooks: await kitHooks(hooks) });
+      const withHooks = async (...hooks: ActionHook[]) => tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([sink]), hooks });
 
       it('answers a refused profile invalid_scope, audits nothing, and no hook sees it', async () => {
         const a = await owner();
@@ -1390,13 +1391,11 @@ describe('DbTokenService', function () {
 
       it('keeps the 503 and still publishes the failure when the revocation fails', async () => {
         const unrevokable = await tokenServiceOver({ identities, profiles, auditor: AuthnAudit.over([new StoppingTokenSink(), sink]), type: UnrevokableTokens });
-        const warned: unknown[] = [];
-        Object.defineProperty(unrevokable, 'Log', { value: { warn: (fields: unknown) => warned.push(fields) } });
         const a = await owner();
 
         expect(await stoppedCreate(unrevokable, a)).to.be.instanceOf(AuthnListenerFailed);
         const id = failureOf(a);
-        expect(warned).to.deep.equal([{ token: id, errorClass: 'Error' }]);
+        expect(logged(LogLevel.Warn).map(({ Variables }) => ({ token: Variables.token, errorClass: Variables.errorClass }))).to.deep.equal([{ token: id, errorClass: 'Error' }]);
       });
     });
   });

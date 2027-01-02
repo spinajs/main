@@ -5,11 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnContext, IdentityRef, TokenCreateOptions, TokenCreateResult } from '@spinajs/authn/contracts';
-import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import { FakeIdentityStore, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import { LogLevel } from '@spinajs/log-common';
 
 import '../src/generator.js';
 import { DbTokenService, NoTokenProfilesPolicy } from '../src/service/index.js';
-import { insertUserRow, useTokenApp } from './v3/app.js';
+import { insertUserRow, logged, useTokenApp } from './v3/app.js';
 import { tokenServiceOver } from './v3/services.js';
 
 const DAY = 86_400_000;
@@ -31,7 +32,6 @@ describe('DbTokenService action hooks', function () {
 
   let identities: FakeIdentityStore;
   let hook: ScriptedActionHook;
-  let warnings: unknown[][];
   let events: RecordingEventListener;
   let tokens: DbTokenService;
 
@@ -40,10 +40,8 @@ describe('DbTokenService action hooks', function () {
   beforeEach(async () => {
     identities = new FakeIdentityStore();
     hook = new ScriptedActionHook();
-    warnings = [];
     events = new RecordingEventListener();
-    const hooks = await kitHooks([hook], { log: { warn: (...args: unknown[]) => void warnings.push(args) } });
-    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks });
+    tokens = await tokenServiceOver({ identities, profiles: new NoTokenProfilesPolicy(), auditor: AuthnAudit.over([events]), hooks: [hook] });
   });
 
   async function owner(): Promise<IdentityRef> {
@@ -229,7 +227,7 @@ describe('DbTokenService action hooks', function () {
       hook.refuse('authn.token.selfRevoke', CODE);
       expect(await tokens.revokeByPlaintext(t.plaintext, ctx())).to.equal(true);
       expect((await tokens.validate(t.plaintext, ctx())).ok).to.equal(false);
-      expect(warnings.length, 'the refusal is logged').to.be.greaterThan(0);
+      expect(logged(LogLevel.Warn), 'the refusal is logged').to.not.be.empty;
       expect(hook.calls('authn.token.selfRevoke').map((c) => c.phase)).to.deep.equal(['before', 'after']);
       expect(JSON.stringify(hook.calls())).to.not.contain(t.plaintext);
     });

@@ -3,16 +3,18 @@ import { expect } from 'chai';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { inspect } from 'node:util';
 import { DI } from '@spinajs/di';
 import { InvalidConfiguration } from '@spinajs/configuration';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, StrategyOutcome } from '@spinajs/authn/contracts';
 import { FakeClock, compactJws, generateKeyPair, signCompactJws, startJwksServer } from '@spinajs/authn-testing';
+import { LogLevel } from '@spinajs/log-common';
 import { encodeB64url } from '@spinajs/util/crypto';
 import type { JwksServer, KitKeyPair } from '@spinajs/authn-testing';
 
 import { JwtBearerStrategy } from '../../src/jwt/JwtBearerStrategy.js';
-import { useTokenApp } from './app.js';
+import { logged, useTokenApp } from './app.js';
 
 const ISSUER = 'https://idp.unit.test';
 const AUDIENCE = 'unit-api';
@@ -580,16 +582,13 @@ describe('JwtBearerStrategy', function () {
         const down = await startFailingServer(200);
         await down.close();
         const s = await make([remote({ jwksUri: down.url })]);
-        const warnings: unknown[][] = [];
-        Object.defineProperty(s, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
 
         const token = sign(kp1);
         expect(await s.verify(bearer(token), ctx())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
-        expect(warnings.length).to.equal(1);
-        const logged = JSON.stringify(warnings[0], (_k, v: unknown) => (v instanceof Error ? v.message : v));
-        expect(logged).to.contain(ISSUER);
+        expect(logged(LogLevel.Warn).map((entry) => entry.Variables.issuer)).to.deep.equal([ISSUER]);
+        const text = inspect(logged(), { depth: null });
         for (const part of token.split('.')) {
-          expect(logged).to.not.contain(part);
+          expect(text).to.not.contain(part);
         }
       });
 
@@ -599,8 +598,6 @@ describe('JwtBearerStrategy', function () {
         clock.install();
         try {
           const s = await make([remote({ jwksUri: failing.url })]);
-          const warnings: unknown[][] = [];
-          Object.defineProperty(s, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
           const at = () => ctx(clock.now());
           const iatNow = () => Math.floor(clock.now().getTime() / 1000);
           const token = () => sign(kp1, { iat: iatNow(), exp: iatNow() + 300 });
@@ -611,7 +608,7 @@ describe('JwtBearerStrategy', function () {
             expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
           }
           expect(failing.hits(), 'fetches in 59 s').to.equal(1);
-          expect(warnings.length).to.equal(1);
+          expect(logged(LogLevel.Warn)).to.have.length(1);
 
           clock.tick(2000);
           expect(await s.verify(bearer(token()), at())).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
@@ -628,7 +625,6 @@ describe('JwtBearerStrategy', function () {
         const flaky = await startJwksServer([kp1]);
         try {
           const s = await make([remote({ jwksUri: flaky.url })]);
-          Object.defineProperty(s, 'Log', { value: { warn: () => undefined } });
           const at = () => ctx(clock.now());
           const iatNow = () => Math.floor(clock.now().getTime() / 1000);
           const token = (key: KitKeyPair) => sign(key, { iat: iatNow(), exp: iatNow() + 300 });
@@ -650,15 +646,13 @@ describe('JwtBearerStrategy', function () {
         const failing = await startFailingServer(500);
         try {
           const s = await make([remote({ jwksUri: failing.url })]);
-          const warnings: unknown[][] = [];
-          Object.defineProperty(s, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
 
           const outcomes = await Promise.all(Array.from({ length: 5 }, () => s.verify(bearer(sign(kp1)), ctx())));
           for (const outcome of outcomes) {
             expect(outcome).to.deep.equal({ ok: false, reason: 'invalid_credentials' });
           }
           expect(failing.hits()).to.equal(1);
-          expect(warnings.length).to.equal(1);
+          expect(logged(LogLevel.Warn)).to.have.length(1);
         } finally {
           await failing.close();
         }
@@ -673,7 +667,6 @@ describe('JwtBearerStrategy', function () {
         let imports = 0;
         try {
           const s = await make([remote({ jwksUri: flaky.url })]);
-          Object.defineProperty(s, 'Log', { value: { warn: () => undefined } });
           const at = () => ctx(clock.now());
           const iatNow = () => Math.floor(clock.now().getTime() / 1000);
           const token = (key: KitKeyPair) => sign(key, { iat: iatNow(), exp: iatNow() + 300 });
@@ -710,7 +703,6 @@ describe('JwtBearerStrategy', function () {
         try {
           server.answer(200, { keys: [jwkOf(kp1)] });
           const s = await make([remote({ jwksUri: server.url })]);
-          Object.defineProperty(s, 'Log', { value: { warn: () => undefined } });
           const at = () => ctx(clock.now());
           const iatNow = () => Math.floor(clock.now().getTime() / 1000);
           const token = (key: KitKeyPair) => sign(key, { iat: iatNow(), exp: iatNow() + 300 });
@@ -750,8 +742,6 @@ describe('JwtBearerStrategy', function () {
             const bad = member();
             server.answer(200, { keys: [jwkOf(kp1), bad] });
             const s = await make([remote({ jwksUri: server.url })]);
-            const warnings: unknown[][] = [];
-            Object.defineProperty(s, 'Log', { value: { warn: (...args: unknown[]) => warnings.push(args) } });
             const at = () => ctx(clock.now());
             const iatNow = () => Math.floor(clock.now().getTime() / 1000);
             const token = (key: KitKeyPair, header: Record<string, unknown> = {}) => sign(key, { iat: iatNow(), exp: iatNow() + 300 }, header);
@@ -764,7 +754,7 @@ describe('JwtBearerStrategy', function () {
             clock.tick(1_000);
             expect((await s.verify(bearer(token(kp2)), at())).ok, 'the rotated key').to.equal(true);
             expect(server.hits()).to.equal(2);
-            expect(warnings).to.deep.equal([]);
+            expect(logged(LogLevel.Warn)).to.deep.equal([]);
           } finally {
             clock.uninstall();
             await server.close();

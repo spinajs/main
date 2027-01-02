@@ -1,7 +1,7 @@
 import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import type { ContainerSnapshot, IContainer } from '@spinajs/di';
-import type { ILogEntry, MemoryTarget } from '@spinajs/log';
+import type { ILogEntry, LogLevel, MemoryTarget } from '@spinajs/log';
 import { Orm } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import '@spinajs/orm-sqlite';
@@ -53,6 +53,7 @@ export function useTokenApp(options: TokenAppOptions | (() => TokenAppOptions) =
 
   beforeEach(() => {
     container = app!.container.snapshot();
+    recorder().clear();
   });
 
   afterEach(async () => {
@@ -69,9 +70,13 @@ export function connection(): OrmDriver {
   return DI.get(Orm)!.Connections.get('default')!;
 }
 
-/** What the app logged, oldest first. */
-export function logged(): readonly ILogEntry[] {
-  return DI.resolve<MemoryTarget>('MemoryTarget').getRecords();
+const recorder = () => DI.resolve<MemoryTarget>('MemoryTarget');
+
+/** What the app logged in this test, at one level or at all of them, oldest first. */
+export function logged(level?: LogLevel): readonly ILogEntry[] {
+  return recorder()
+    .getRecords()
+    .filter((entry) => level === undefined || entry.Level === level);
 }
 
 /**
