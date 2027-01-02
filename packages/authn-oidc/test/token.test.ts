@@ -22,7 +22,7 @@ describe('authn-oidc tokens', () => {
 
   beforeEach(async () => {
     idp = await FakeIdp.create();
-    jwks = new OidcJwks(() => Promise.resolve(idp.jwksUri), idp, false);
+    jwks = new OidcJwks('corp', () => Promise.resolve(idp.jwksUri), idp, false);
   });
   afterEach(disposeTestApps);
 

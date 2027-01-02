@@ -1,7 +1,8 @@
 import { createLocalJWKSet, errors, jwtVerify } from 'jose';
 import type { CryptoKey, JWTHeaderParameters, JWTPayload } from 'jose';
 import { IssuerKeys } from '@spinajs/authn/issuer-keys';
-import { AuthenticationFailed, UnexpectedServerError } from '@spinajs/exceptions';
+import { AuthenticationFailed, UnexpectedServerError, errorClassOf } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 import { isFiniteNumber } from '@spinajs/util';
 
 import type { OidcSigningAlgorithm } from './contracts.js';
@@ -36,18 +37,25 @@ export function refuseToken(what: string): never {
 
 /** The published signing keys of one provider, and the checks that both of its tokens share. */
 export class OidcJwks {
+  @Logger('authn-oidc')
+  protected Log: Log;
+
   protected readonly keys = new IssuerKeys<CryptoKey>({
     load: (now) => this.load(now),
     select: createLocalJWKSet,
     maxAgeMs: JWKS_MAX_AGE_MS,
     staleForMs: JWKS_STALE_FOR_MS,
+    // Only the class: a client of the app may put the address into the message of its error.
+    onFailure: (err) => this.Log.warn({ provider: this.provider, errorName: errorClassOf(err) }, 'authn-oidc: the signing keys of provider ${provider} could not be loaded: ${errorName}'),
   });
 
   /**
+   * @param provider - its name in `authn.oidc.providers`
    * @param uri - the `jwks_uri` of the provider's discovery document
    * @param relaxed - an http JWKS URI allowed (development and test)
    */
   constructor(
+    protected readonly provider: string,
     protected readonly uri: (now: number) => Promise<string>,
     protected readonly http: OidcHttpClient,
     protected readonly relaxed: boolean,
@@ -66,6 +74,7 @@ export class OidcJwks {
       currentDate: r.now,
     }).catch((err: unknown) => {
       // Not as the cause: an error of `jose` can hold the claims.
+      if (err instanceof errors.JOSENotSupported) return refuseToken('header not supported');
       if (err instanceof errors.JOSEError) return refuseToken(err.message);
       throw err;
     });

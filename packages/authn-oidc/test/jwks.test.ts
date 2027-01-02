@@ -11,6 +11,7 @@ import { OidcJwks } from '../src/jwks.js';
 import type { OidcTokenRules, VerifiedToken } from '../src/jwks.js';
 import { FAKE_CLIENT_ID, FAKE_ISSUER, FakeIdp } from './support/fake-idp.js';
 import type { FakeIdpKey } from './support/fake-idp.js';
+import { useRecordedLog } from './support/recorded-log.js';
 import { rejects } from './support/rejects.js';
 
 const T0 = Date.parse('2026-10-04T10:00:00.000Z');
@@ -18,10 +19,11 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-const jwksOf = (idp: FakeIdp, relaxed = false) => new OidcJwks(() => Promise.resolve(idp.jwksUri), idp, relaxed);
+const jwksOf = (idp: FakeIdp, relaxed = false) => new OidcJwks('corp', () => Promise.resolve(idp.jwksUri), idp, relaxed);
 
 /** The rules of `IssuerKeys` are tested in `@spinajs/authn`; here they run with the selector of `jose`. */
 describe('authn-oidc JWKS', () => {
+  const log = useRecordedLog();
   let idp: FakeIdp;
   let rsa: FakeIdpKey;
   let ed: FakeIdpKey;
@@ -122,6 +124,20 @@ describe('authn-oidc JWKS', () => {
       await accepted(token, T0 + 25 * HOUR + MINUTE);
     });
 
+    it('writes one warning for each failed load, with the provider and without the address', async () => {
+      idp.discovery.jwks_uri = `${idp.jwksUri}?key=of-the-address`;
+      const token = await signed(rsa, { alg: 'RS256', kid: rsa.kid });
+      await accepted(token);
+      expect(log()).to.have.length(0);
+
+      idp.fail(idp.jwksUri, new TypeError(`GET ${idp.jwksUri} failed`));
+      for (const at of [HOUR, HOUR + SECOND, HOUR + MINUTE - 1]) await accepted(token, T0 + at);
+      expect(log()).to.have.length(1);
+      expect(log()[0]).to.contain("provider: 'corp'").and.contain('TypeError').and.not.contain('of-the-address').and.not.contain(token);
+      await accepted(token, T0 + HOUR + MINUTE);
+      expect(log()).to.have.length(2);
+    });
+
     it('loads the set again for a token that no key fits, at most once a minute', async () => {
       await accepted(await signed(rsa, { alg: 'RS256', kid: rsa.kid }));
       idp.jwks = { keys: [rsa.publicJwk, { ...rsa.publicJwk, kid: 'rotated' }] };
@@ -166,7 +182,7 @@ describe('authn-oidc JWKS', () => {
 
     it('takes the JWKS URI from discovery', async () => {
       const discovery = new OidcDiscovery(FAKE_ISSUER, idp, false);
-      jwks = new OidcJwks((now) => discovery.metadata(now).then((d) => d.jwks_uri), idp, false);
+      jwks = new OidcJwks('corp', (now) => discovery.metadata(now).then((d) => d.jwks_uri), idp, false);
       await accepted(await signed(rsa, { alg: 'RS256', kid: rsa.kid }));
       expect(idp.requests.map((r) => r.url)).to.deep.eq([idp.discoveryUrl, idp.jwksUri]);
     });

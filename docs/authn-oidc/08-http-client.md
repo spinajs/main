@@ -28,7 +28,7 @@ Every request to an IdP (discovery, JWKS, token, userinfo) goes through one port
 One `IssuerKeys` of `@spinajs/authn/issuer-keys` per provider loads and keeps the key set, and `createLocalJWKSet` of `jose` picks the key for a token.
 
 1. The key set is loaded from the discovery `jwks_uri` on first use, and again when it is older than one hour (`JWKS_MAX_AGE_MS`).
-2. While the provider does not answer, the last good key set stays in use until it is 24 hours old. After that, every token of the provider is refused until a load succeeds.
+2. While the provider does not answer, the last good key set stays in use until it is 24 hours old. After that, every token of the provider is refused until a load succeeds. Each failed load writes one warning of the logger `authn-oidc`, with the name of the provider and the class of the error.
 3. Only public keys for signatures are used: see [Keys of a token issuer](../authn/03-strategies.md#keys-of-a-token-issuer).
 4. With a `kid`, exactly one key with that `kid` must fit the algorithm (key type and curve, and the JWK's own `alg` when it names one). Without a `kid`, exactly one key of the whole set must fit.
 5. When no key fits, the set is loaded again and the lookup repeated. The provider is asked at most once a minute, also after a failure. A token that names an unusable key, or that two keys fit, fails without a load.
