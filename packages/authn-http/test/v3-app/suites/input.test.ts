@@ -1,9 +1,10 @@
+import 'mocha';
 import { expect } from 'chai';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { CSRF_REFUSED_BODY } from '@spinajs/http';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
-import { Client, events, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, step, throttle } from '../app.js';
+import { Client, events, loggedIn, loggedInAal2, passwordStrategy, resetRecorders, roles, seedUser, sessionSetCookie, startApp, step, stopApp, throttle } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { FREE, backoffOn } from './ip-gate.js';
 
@@ -25,7 +26,12 @@ export function expectCode(res: HttpResponse, code: string, label: string, noSto
 const OVER = 'x'.repeat(PASSWORD_HARD_CAP + 1);
 
 /** The account routes' answers to bodies their DTOs refuse (V2): the contract of each route, never the generic 400. */
-export function accountInputSuite(): void {
+describe('account routes: input the DTOs refuse', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   beforeEach(resetRecorders);
 
   describe('POST /auth/login', () => {
@@ -242,4 +248,4 @@ export function accountInputSuite(): void {
       expect(step.challenges).to.have.length(sent);
     });
   });
-}
+});

@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +20,12 @@ const STALE_MS = 301_000;
 
 const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth');
 
-export function impersonationSuite(): void {
+describe('impersonation', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   beforeEach(async () => {
     resetRecorders();
     await guard.allowAll();
@@ -274,7 +280,7 @@ export function impersonationSuite(): void {
       principalOf.restore();
     }
     expect(back, 'stop issued a session').to.not.eq(null);
-    expect(await ((await DI.resolve(SessionIssuer)) as SessionIssuer).restore(back!.id), 'no live orphan').to.eq(null);
+    expect(await (await DI.resolve<SessionIssuer>(SessionIssuer)).restore(back!.id), 'no live orphan').to.eq(null);
   });
 
   it('a nested start while impersonating is refused', async () => {
@@ -344,9 +350,11 @@ export function impersonationSuite(): void {
       expect(await probe(c)).to.have.deep.nested.property('principal.ceiling', { roles: ['editor'] });
     });
   });
-}
+});
 
-export function impersonationWithoutPasswordSuite(): void {
+describe('impersonation with authn.impersonation.requirePassword false', function () {
+  this.timeout(60000);
+
   const clock = new FakeClock();
 
   before(() => startApp({ config: { 'authn.impersonation.requirePassword': false } }));
@@ -373,4 +381,4 @@ export function impersonationWithoutPasswordSuite(): void {
     expect(res.status, JSON.stringify(res.body)).to.eq(200);
     expect(reauthAttempts(), 'verified once, by the route').to.have.length(1);
   });
-}
+});

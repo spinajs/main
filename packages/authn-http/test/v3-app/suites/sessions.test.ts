@@ -1,12 +1,18 @@
+import 'mocha';
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { isNonEmptyString } from '@spinajs/util';
 
-import { Client, events, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, step, tokens } from '../app.js';
+import { Client, events, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-export function sessionsSuite(): void {
+describe('sessions', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   beforeEach(resetRecorders);
 
   it('GET /user/sessions lists the caller own sessions, newest first, the current one flagged, never a raw id or storage key', async () => {
@@ -112,4 +118,4 @@ export function sessionsSuite(): void {
     expect(rows).to.have.length(2);
     expect(rows.find((r) => !r.Current)).to.include({ UserAgent: 'v3-app-admin' });
   });
-}
+});

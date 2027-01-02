@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import { request } from 'node:http';
 import { DI } from '@spinajs/di';
@@ -67,7 +68,9 @@ const OFF_PATHS = [
 ];
 
 // Has to run before behaviour/, whose packages register on import for the whole process and switch these groups on.
-export function groupsOffSuite(): void {
+describe('account route groups without their service', function () {
+  this.timeout(60000);
+
   before(() => startApp({ roleRoutes: false }));
   after(stopApp);
 
@@ -118,19 +121,26 @@ export function groupsOffSuite(): void {
       }
     }
   });
-}
+});
 
-export function groupsOnSuite(): void {
+describe('account route groups with their service', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   it('a route of a group that is on answers with its own policies', async () => {
     for (const path of ROLE_PATHS) {
       const get = await raw('GET', path, null);
       expect([get.status, (JSON.parse(get.body) as { error?: unknown }).error], `GET ${path}`).to.deep.eq([401, 'unauthenticated']);
     }
   });
-}
+});
 
 /** The factory of the registrar gives none, as that of users does while registration is off. */
-export function registrationOffSuite(): void {
+describe('registration switched off', function () {
+  this.timeout(60000);
+
   before(() => startApp({ register: (c) => bind(c, IdentityRegistrar, 'V3AppIdentityRegistrar', () => null) }));
   after(stopApp);
 
@@ -148,4 +158,4 @@ export function registrationOffSuite(): void {
       expect([wrongMethod.status, wrongMethod.headers.allow]).to.deep.eq([405, 'POST']);
     }
   });
-}
+});

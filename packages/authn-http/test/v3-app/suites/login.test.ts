@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
@@ -8,7 +9,7 @@ import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, isRows, logLines, loggedIn, loggedInAal2, passwordStrategy, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, step, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, isRows, logLines, loggedIn, loggedInAal2, passwordStrategy, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
@@ -20,7 +21,12 @@ function expectA02(res: HttpResponse, label: string): void {
   expect(res.headers['retry-after'], label).to.eq(undefined);
 }
 
-export function loginSuite(): void {
+describe('login, logout, whoami', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   beforeEach(resetRecorders);
 
   describe('POST /auth/login', () => {
@@ -449,4 +455,4 @@ export function loginSuite(): void {
       expectNowhere(res, ['Zq7curPwRt5', 'Zq7newPw']);
     });
   });
-}
+});

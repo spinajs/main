@@ -1,3 +1,4 @@
+import 'mocha';
 import { expect } from 'chai';
 import sinon from 'sinon';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +8,7 @@ import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { Client, V3AppResponseExtension, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, step, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, loggedIn, loggedInAal2, resetRecorders, roles, seedUser, startApp, step, stopApp, throttle, tokens } from '../app.js';
 import type { KitUser } from '../app.js';
 
 const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
@@ -32,7 +33,12 @@ async function unchanged(c: Client, cookie: string | null): Promise<void> {
   expect(await probe(c), 'no ceiling was set').to.have.property('principal').that.does.not.have.property('ceiling');
 }
 
-export function activeRoleSuite(): void {
+describe('active role', function () {
+  this.timeout(60000);
+
+  before(() => startApp());
+  after(stopApp);
+
   beforeEach(resetRecorders);
 
   it('GET /auth/active-role: the current role (none yet) and the roles RoleSource gives', async () => {
@@ -50,7 +56,7 @@ export function activeRoleSuite(): void {
 
   it("GET /auth/active-role: a stored value no role switch writes answers ''", async () => {
     const { c } = await withRoles();
-    const issuer = (await DI.resolve(SessionIssuer)) as SessionIssuer;
+    const issuer = await DI.resolve<SessionIssuer>(SessionIssuer);
     await issuer.set({ id: c.sessionId!, state: 'active' }, 'ActiveRole', 42);
     const res = await c.get('/auth/active-role');
     expect(res.status).to.eq(200);
@@ -61,7 +67,7 @@ export function activeRoleSuite(): void {
     const { u, c } = await withRoles();
     resetRecorders();
     const before = c.cookie!;
-    const issuer = (await DI.resolve(SessionIssuer)) as SessionIssuer;
+    const issuer = await DI.resolve<SessionIssuer>(SessionIssuer);
     const order: string[] = [];
     const rotate = sinon.stub(issuer, 'rotate').callsFake(async function (this: SessionIssuer, h) {
       order.push(`rotate ${h.id === new Client(before).sessionId}`);
@@ -236,4 +242,4 @@ export function activeRoleSuite(): void {
     expect(byToken.status).to.eq(403);
     expect(byToken.body).to.have.property('error', 'session_required');
   });
-}
+});
