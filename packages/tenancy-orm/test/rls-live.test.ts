@@ -4,10 +4,10 @@ import chaiAsPromised from 'chai-as-promised';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { executeSql, extractModelDescriptor, sql } from '@spinajs/orm';
+import { executeSql, extractModelDescriptor, sql, sqlMigrationSource } from '@spinajs/orm';
 import type { SqlFragment } from '@spinajs/orm';
 
-import { TenantSessionSettings, generateTenantRls, sendsTenantSettings, tenantRlsMigrationSource, tenantRlsTables } from '../src/index.js';
+import { TenantSessionSettings, generateTenantRls, sendsTenantSettings, tenantRlsTables } from '../src/index.js';
 import { Ledger } from './support/models.js';
 import { actingAs, bootPostgresRlsApp, bootRlsApp } from './support/rls-app.js';
 import type { RlsApp } from './support/rls-app.js';
@@ -249,7 +249,7 @@ function rlsSuite(title: string, boot: (declare: (models: TestTenantModels) => v
       const names = ['rls_down_plain', 'rls_down_shared'];
       for (const table of names) await app().sql(`CREATE TABLE "${table}" ("tenant_id" varchar(64) NOT NULL)`);
       const tables = names.map((table) => ({ table, column: 'tenant_id', connection: 'rls' }));
-      const source = tenantRlsMigrationSource(generateTenantRls(driver, tables, { bypassRole: appRole }), 'TenantRls_2026_11_26_00_00_00', 'rls');
+      const source = sqlMigrationSource({ header: 'test', className: 'TenantRls_2026_11_26_00_00_00', connection: 'rls', ...generateTenantRls(driver, tables, { bypassRole: appRole }) });
       const apply = async (list: 'UP' | 'DOWN'): Promise<void> => {
         for (const statement of statementsOf(source, list)) await driver.schema().raw(statement);
       };
