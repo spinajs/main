@@ -69,14 +69,13 @@ class StubPasswords {
 interface Answer {
   readonly status: number;
   readonly body: unknown;
-  readonly noStore: boolean;
   readonly retryAfter: string | undefined;
 }
 
 function answerOf(res: unknown): Answer {
   const r = res as { _errorCode: number; responseData: unknown; options?: { Headers?: { Name: string; Value: string }[] } };
   const headers = r.options?.Headers ?? [];
-  return { status: r._errorCode, body: r.responseData, noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'), retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value };
+  return { status: r._errorCode, body: r.responseData, retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value };
 }
 
 const request = (body: unknown, extra: object = {}, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip, ...extra } }) as unknown as Request;
@@ -107,7 +106,6 @@ describe('anonymous routes with an ip throttle', () => {
       const res = answerOf(await callRoute(w.controller, 'verify', request({ secret: 'some.secret' })));
       expect(res.status).to.eq(429);
       expect(res.retryAfter).to.eq(String(RETRY_AFTER));
-      expect(res.noStore).to.eq(true);
       expect(res.body).to.deep.include({ error: 'throttled' });
     });
 
@@ -222,7 +220,6 @@ describe('anonymous routes with an ip throttle', () => {
       for (let i = 0; i < 3; i++) {
         const res = answerOf(await callRoute(w.controller, 'challenge', request({})));
         expect(res.status, `call ${i + 1}`).to.eq(503);
-        expect(res.noStore).to.eq(true);
         expect(res.retryAfter).to.eq('30');
         expect(res.body).to.deep.include({ error: 'challenge_store_full' });
       }

@@ -6,7 +6,7 @@ import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contract
 
 import { authnFailed } from '../policies/v3/errors.js';
 import { PASSWORD_HARD_CAP } from '../policies/v3/fresh-auth.js';
-import { NO_STORE, authnFailureResponse } from '../v3/responses.js';
+import { authnFailureResponse } from '../v3/responses.js';
 
 // The re-authentication and the answers of the 3.0 MFA enrolment routes. No answer but the one that hands it out, no error message
 // and no event carries a provisioning URI, a recovery code or a password.
@@ -43,16 +43,16 @@ const CONFLICTS: Readonly<Record<string, [string, string]>> = {
 export function totpRefusal(code: TotpRefusal, o: { reauthTried: boolean; retryAfterSeconds?: number }): Response {
   switch (code) {
     case 'no_session':
-      return new Unauthorized({ error: 'unauthenticated', message: 'the session has ended' }, { Headers: [NO_STORE] });
+      return new Unauthorized({ error: 'unauthenticated', message: 'the session has ended' });
     case 'not_fresh':
-      return o.reauthTried ? authnFailureResponse() : new ForbiddenResponse({ error: 'fresh_auth_required', message: 'this route needs a recent login or the password' }, { Headers: [NO_STORE] });
+      return o.reauthTried ? authnFailureResponse() : new ForbiddenResponse({ error: 'fresh_auth_required', message: 'this route needs a recent login or the password' });
     case 'invalid_code':
       return authnFailureResponse();
     case 'throttled':
       return authnFailureResponse(o.retryAfterSeconds);
     default: {
       const [error, message] = CONFLICTS[code];
-      return new Conflict({ error, message }, { Headers: [NO_STORE] });
+      return new Conflict({ error, message });
     }
   }
 }

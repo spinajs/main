@@ -1,5 +1,5 @@
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, MountWhen, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Conflict, Del, Get, Middleware, MountWhen, NoStore, NotFound, Ok, Param, Policy, Post, Public, ServiceUnavailable } from '@spinajs/http';
 import { Config } from '@spinajs/configuration';
 import { AuthnService, AuthnThrottle, PasskeyChallengesFull, PasskeyService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, PasskeyCeremony, PasskeyEntry, Session } from '@spinajs/authn/contracts';
@@ -18,20 +18,20 @@ import { contextOf } from '../context.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
 import { passkeyChallengeThrottled } from '../../password/fields.js';
-import { NO_STORE, badRequest, instant, refusedByHook } from '../responses.js';
+import { badRequest, instant, refusedByHook } from '../responses.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
 const invalidName = invalid('invalid_name', `name must be 1 to ${PASSKEY_NAME_CAP} characters without control characters`);
 
-const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options }, { Headers: [NO_STORE] });
+const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options });
 
 const passkeyEntry = (p: PasskeyEntry): Record<string, unknown> => ({ id: p.id, name: p.name ?? null, transports: p.transports ? [...p.transports] : [], createdAt: instant(p.createdAt), lastUsedAt: instant(p.lastUsedAt) });
 
 /** The method of a passkey login and the name of its MFA step. */
 const PASSKEY_FACTOR = 'webauthn';
 
-const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found', message: 'No such passkey' }, { Headers: [NO_STORE] });
+const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found', message: 'No such passkey' });
 
 /**
  * Passkeys over the PasskeyService contract (authn-webauthn's WebAuthnPasskeyService; A02, A13, A33). Off (404) unless
@@ -47,6 +47,7 @@ const passkeyNotFound = (): NotFound => new NotFound({ error: 'passkey_not_found
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 // Without such a strategy a passkey registered here could never log in.
 @MountWhen(async (container) => container.hasRegistered(PasskeyService) && (await container.resolve(AuthnService)).strategies().some((s) => s.kinds.includes('webauthn')))
 export class AuthnPasskeyController extends BaseController {
@@ -108,7 +109,7 @@ export class AuthnPasskeyController extends BaseController {
         this.storeFullLogged = true;
         this._log.warn('passkey challenge store is full (authn.webauthn.challenges.maxRows); challenges are refused until rows expire');
       }
-      return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [NO_STORE, { Name: 'Retry-After', Value: '30' }] });
+      return new ServiceUnavailable({ error: 'challenge_store_full', message: 'try again later' }, { Headers: [{ Name: 'Retry-After', Value: '30' }] });
     }
   }
 
@@ -172,10 +173,10 @@ export class AuthnPasskeyController extends BaseController {
       return refusedByHook(err, 'authn.passkey.register');
     }
     if (!result.ok) {
-      if (result.code === 'duplicate') return new Conflict({ error: 'passkey_taken', message: 'this passkey is already registered' }, { Headers: [NO_STORE] });
+      if (result.code === 'duplicate') return new Conflict({ error: 'passkey_taken', message: 'this passkey is already registered' });
       return badRequest('invalid_response', 'the registration does not verify against a registration challenge of this user');
     }
-    return new Ok(passkeyEntry(result.passkey), { Headers: [NO_STORE] });
+    return new Ok(passkeyEntry(result.passkey));
   }
 
   /**
@@ -186,7 +187,7 @@ export class AuthnPasskeyController extends BaseController {
   @Get('user/passkeys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async list(@ActiveSession({ identity: 'user' }) session: Session) {
-    return new Ok((await (await this.Passkeys).list(session.identity)).map(passkeyEntry), { Headers: [NO_STORE] });
+    return new Ok((await (await this.Passkeys).list(session.identity)).map(passkeyEntry));
   }
 
   /**
@@ -209,6 +210,6 @@ export class AuthnPasskeyController extends BaseController {
       return refusedByHook(err, 'authn.passkey.revoke');
     }
     if (!removed) return passkeyNotFound();
-    return new Ok(null, { Headers: [NO_STORE] });
+    return new Ok(null);
   }
 }

@@ -155,7 +155,6 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
 interface Answer {
   readonly status: number;
   readonly body: unknown;
-  readonly noStore: boolean;
   readonly retryAfter: string | undefined;
 }
 
@@ -165,12 +164,11 @@ function answerOf(res: unknown): Answer {
   return {
     status: r._errorCode,
     body: r.responseData,
-    noStore: headers.some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store'),
     retryAfter: headers.find((h) => h.Name === 'Retry-After')?.Value,
   };
 }
 
-const ACCEPTED = { status: 202, body: { status: 'accepted' }, noStore: true };
+const ACCEPTED = { status: 202, body: { status: 'accepted' } };
 
 describe('POST /auth/register (FEAT-4)', () => {
   describe('route table', () => {
@@ -185,7 +183,7 @@ describe('POST /auth/register (FEAT-4)', () => {
   });
 
   describe('a new address', () => {
-    it('answers 202 { status: accepted } with no-store, and registers the login, email and password as given', async () => {
+    it('answers 202 { status: accepted } and registers the login, email and password as given', async () => {
       const w = await world();
       const res = answerOf(await callRoute(w.controller, 'register', w.request(BODY)));
 
@@ -417,7 +415,6 @@ describe('POST /auth/register (FEAT-4)', () => {
       for (const [i, body] of bad.entries()) {
         const res = answerOf(await callRoute(w.controller, 'register', w.request(body, `192.0.2.${100 + i}`)));
         expect(res.status, JSON.stringify(body)).to.eq(400);
-        expect(res.noStore).to.eq(true);
       }
       expect(w.registrar.calls).to.have.length(0);
       expect(w.passwords.checks).to.have.length(0);
@@ -480,7 +477,6 @@ describe('POST /auth/register (FEAT-4)', () => {
 
       expect(refused.status).to.eq(429);
       expect(refused.retryAfter).to.eq(String(RETRY_AFTER));
-      expect(refused.noStore).to.eq(true);
       expect(refused.body).to.deep.include({ error: 'throttled' });
       expect(w.registrar.calls).to.have.length(FREE);
 

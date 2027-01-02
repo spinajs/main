@@ -120,26 +120,24 @@ describe('POST /auth/logout with logout extensions', () => {
     hooks = await kitHooks([]);
   });
 
-  it('without an extension answers today\'s 200 with the cleared cookie, the site data header and no-store', async () => {
+  it('without an extension answers today\'s 200 with the cleared cookie and the site data header', async () => {
     const w = world();
     for (const headers of [{}, NAVIGATE]) {
       const res = answerOf(await logoutOf(w.controller, w.request(headers)));
       expect(res).to.deep.include({ kind: 'ok', status: 200, body: null });
       expect(res.headers['Clear-Site-Data']).to.eq('"cache", "cookies", "storage"');
-      expect(res.headers['Cache-Control']).to.eq('no-store');
       expect(res.cookies).to.have.length(1);
       expect(res.cookies[0].Value).to.eq('');
     }
     expect(w.revoked).to.deep.eq(['raw-session-id', 'raw-session-id']);
   });
 
-  it('a navigation request gets 303 to the redirect, with the cleared cookie, the site data header and no-store', async () => {
+  it('a navigation request gets 303 to the redirect, with the cleared cookie and the site data header', async () => {
     const w = world();
     w.extension(async () => ({ redirect: END_SESSION }));
     const res = answerOf(await logoutOf(w.controller, w.request(NAVIGATE)));
     expect(res).to.deep.include({ kind: 'redirect', status: 303, location: END_SESSION });
     expect(res.headers['Clear-Site-Data']).to.eq('"cache", "cookies", "storage"');
-    expect(res.headers['Cache-Control']).to.eq('no-store');
     expect(res.cookies).to.have.length(1);
     expect(res.cookies[0].Value).to.eq('');
   });
@@ -157,7 +155,6 @@ describe('POST /auth/logout with logout extensions', () => {
       const res = answerOf(await logoutOf(w.controller, w.request(headers)));
       expect(res).to.deep.include({ kind: 'ok', status: 200, body: { endSession: END_SESSION } });
       expect(res.headers['Clear-Site-Data']).to.eq('"cache", "cookies", "storage"');
-      expect(res.headers['Cache-Control']).to.eq('no-store');
       expect(res.cookies[0].Value).to.eq('');
     }
   });

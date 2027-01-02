@@ -109,13 +109,12 @@ function world(correctPassword = 'Correct-Pass-1'): World {
 interface Answer {
   readonly status: number;
   readonly body: Record<string, unknown>;
-  readonly noStore: boolean;
 }
 
 /** What the response would send, read off the response object without an express round trip. */
 function answerOf(res: unknown): Answer {
   const r = res as { _errorCode: number; responseData: Record<string, unknown>; options?: { Headers?: { Name: string; Value: string }[] } };
-  return { status: r._errorCode, body: r.responseData, noStore: (r.options?.Headers ?? []).some((h) => h.Name === 'Cache-Control' && h.Value === 'no-store') };
+  return { status: r._errorCode, body: r.responseData };
 }
 
 const rejection = async (promise: Promise<unknown>): Promise<{ error?: unknown; name: string }> => {
@@ -139,12 +138,11 @@ describe('token rotate and update routes', () => {
   });
 
   describe('POST /user/tokens/:uuid/rotate', () => {
-    it('rotates the caller\'s token and answers the entry and the new plaintext once, with no-store', async () => {
+    it('rotates the caller\'s token and answers the entry and the new plaintext once', async () => {
       const w = world();
       const res = answerOf(await callRoute(w.controller, 'rotate', withParams(w.request({ graceSeconds: 90 }), { uuid: TOKEN_ID })));
 
       expect(res.status).to.eq(200);
-      expect(res.noStore).to.eq(true);
       expect(Object.keys(res.body).sort()).to.deep.eq(['Plaintext', 'Token']);
       expect(res.body.Plaintext).to.eq('spt_new-secret');
       expect(res.body.Token).to.deep.include({ Uuid: TOKEN_ID, Name: 'laptop', Kind: 'pat', Roles: ['viewer'] });
@@ -172,7 +170,6 @@ describe('token rotate and update routes', () => {
         const res = answerOf(await callRoute(w.controller, 'rotate', withParams(w.request({ graceSeconds }), { uuid: TOKEN_ID })));
         expect(res.status, JSON.stringify(graceSeconds)).to.eq(400);
         expect(res.body.error).to.eq('invalid_grace');
-        expect(res.noStore).to.eq(true);
       }
       expect(w.tokens.calls).to.deep.eq([]);
       expect(answerOf(await callRoute(w.controller, 'rotate', withParams(w.request({ graceSeconds: 604_800 }), { uuid: TOKEN_ID }))).status).to.eq(200);
@@ -184,7 +181,6 @@ describe('token rotate and update routes', () => {
       const missing = answerOf(await callRoute(w.controller, 'rotate', withParams(w.request({}), { uuid: TOKEN_ID })));
       expect(missing.status).to.eq(404);
       expect(missing.body.error).to.eq('token_not_found');
-      expect(missing.noStore).to.eq(true);
 
       const calls = w.tokens.calls.length;
       for (const id of ['', 'x'.repeat(65)]) {
@@ -229,13 +225,12 @@ describe('token rotate and update routes', () => {
   });
 
   describe('PATCH /user/tokens/:uuid', () => {
-    it('narrows the caller\'s token and answers the entry with no-store', async () => {
+    it('narrows the caller\'s token and answers the entry', async () => {
       const w = world();
       const expiresAt = '2026-10-25T10:00:00.000Z';
       const res = answerOf(await callRoute(w.controller, 'update', withParams(w.request({ name: 'renamed', roles: ['viewer'], expiresAt }), { uuid: TOKEN_ID })));
 
       expect(res.status).to.eq(200);
-      expect(res.noStore).to.eq(true);
       expect(Object.keys(res.body)).to.deep.eq(['Token']);
       expect(res.body.Token).to.deep.include({ Uuid: TOKEN_ID, Name: 'renamed' });
 
@@ -279,7 +274,7 @@ describe('token rotate and update routes', () => {
       ];
       for (const [error, body] of rows) {
         const res = answerOf(await callRoute(w.controller, 'update', withParams(w.request(body), { uuid: TOKEN_ID })));
-        expect([res.status, res.body.error, res.noStore], JSON.stringify(body)).to.deep.eq([400, error, true]);
+        expect([res.status, res.body.error], JSON.stringify(body)).to.deep.eq([400, error]);
       }
       expect(w.tokens.calls).to.deep.eq([]);
     });
@@ -325,15 +320,15 @@ describe('token rotate and update routes', () => {
       const w = world();
       w.tokens.updated = { ok: false, reason: 'invalid_scope' };
       const scope = answerOf(await callRoute(w.controller, 'update', withParams(w.request({ roles: ['admin'] }), { uuid: TOKEN_ID })));
-      expect([scope.status, scope.body.error, scope.noStore]).to.deep.eq([400, 'invalid_scope', true]);
+      expect([scope.status, scope.body.error]).to.deep.eq([400, 'invalid_scope']);
 
       w.tokens.updated = { ok: false, reason: 'invalid_expiry' };
       const expiry = answerOf(await callRoute(w.controller, 'update', withParams(w.request({ expiresAt: '2030-01-01T00:00:00Z' }), { uuid: TOKEN_ID })));
-      expect([expiry.status, expiry.body.error, expiry.noStore]).to.deep.eq([400, 'invalid_expiry', true]);
+      expect([expiry.status, expiry.body.error]).to.deep.eq([400, 'invalid_expiry']);
 
       w.tokens.updated = { ok: false, reason: 'not_found' };
       const missing = answerOf(await callRoute(w.controller, 'update', withParams(w.request({ name: 'x' }), { uuid: TOKEN_ID })));
-      expect([missing.status, missing.body.error, missing.noStore]).to.deep.eq([404, 'token_not_found', true]);
+      expect([missing.status, missing.body.error]).to.deep.eq([404, 'token_not_found']);
       for (const id of ['', 'x'.repeat(65)]) {
         expect(answerOf(await callRoute(w.controller, 'update', withParams(w.request({ name: 'x' }), { uuid: id }))), JSON.stringify(id)).to.deep.eq(missing);
       }

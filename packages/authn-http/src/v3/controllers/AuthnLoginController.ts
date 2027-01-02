@@ -1,7 +1,7 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Ok, Post, Public, Redirect, Req } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Middleware, NoStore, Ok, Post, Public, Redirect, Req } from '@spinajs/http';
 import type { Request } from '@spinajs/http';
 import { Log, Logger } from '@spinajs/log';
 import { AuthnAudit } from '@spinajs/authn';
@@ -19,7 +19,7 @@ import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
 import { runLogoutExtensions } from '../logout-extension.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
@@ -38,6 +38,7 @@ const isNavigation = (fetchMode: string | undefined, accept: string | undefined)
  * @tags Authentication
  */
 @BasePath('auth')
+@Middleware(NoStore)
 export class AuthnLoginController extends BaseController {
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
@@ -122,7 +123,7 @@ export class AuthnLoginController extends BaseController {
     const directives = this.ClearSiteData;
     const options = {
       Coockies: [authnClearedSessionCookie(this._cfg)],
-      Headers: directives.length > 0 ? [{ Name: 'Clear-Site-Data', Value: directives.map((d) => `"${d}"`).join(', ') }, NO_STORE] : [NO_STORE],
+      Headers: directives.length > 0 ? [{ Name: 'Clear-Site-Data', Value: directives.map((d) => `"${d}"`).join(', ') }] : [],
     };
     if (redirect === undefined) return new Ok(null, options);
     return isNavigation(fetchMode, accept) ? new Redirect(redirect, HTTP_STATUS_CODE.SEE_OTHER, options) : new Ok({ endSession: redirect }, options);
@@ -139,10 +140,10 @@ export class AuthnLoginController extends BaseController {
   @Public('answers 401 itself when there is no principal and no pending session')
   public async whoami(@ClientContext() client: AuthnClientContext) {
     const principal = client.principal;
-    if (principal?.authenticated === true) return new Ok(await this.Answers.answerFor('whoami', principal), { Headers: [NO_STORE] });
+    if (principal?.authenticated === true) return new Ok(await this.Answers.answerFor('whoami', principal));
     const session = client.session;
     if (session?.handle.state === 'pending') {
-      return new Ok(await this.Answers.pendingAnswer(session.identity, await this.Answers.pendingSteps(session)), { Headers: [NO_STORE] });
+      return new Ok(await this.Answers.pendingAnswer(session.identity, await this.Answers.pendingSteps(session)));
     }
     throw unauthenticated('this route needs an authenticated caller');
   }

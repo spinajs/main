@@ -1,5 +1,5 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, MountWhen, NoStore, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -10,7 +10,7 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { AcceptedResponse, NO_STORE, badRequest } from '../responses.js';
+import { AcceptedResponse, badRequest } from '../responses.js';
 
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
@@ -25,6 +25,7 @@ const verifyRequestThrottled = throttled('too many verification requests, try ag
  * @tags Authentication
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(async (container) => {
   if (!container.hasRegistered(PasswordService)) return false;
   const passwords = await container.resolve(PasswordService);
@@ -48,7 +49,7 @@ export class AuthnVerificationController extends BaseController {
   public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
     if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
-    return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+    return new AcceptedResponse({ ...ACK });
   }
 
   /**
@@ -67,6 +68,6 @@ export class AuthnVerificationController extends BaseController {
   public async verify(@Body({ required: true }) body: AuthnVerifyBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     const result = await (await this.Passwords).redeemVerification!(body.secret, ctx);
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
-    return result.status === 'verified' ? new Ok({ ...ACK }, { Headers: [NO_STORE] }) : invalidSecret();
+    return result.status === 'verified' ? new Ok({ ...ACK }) : invalidSecret();
   }
 }

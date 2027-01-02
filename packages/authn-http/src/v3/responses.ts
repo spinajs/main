@@ -12,19 +12,17 @@ import type { ISessionCookieConfig } from '@spinajs/authn-session';
 // Also the body @spinajs/http makes of a thrown authnFailed() in production.
 export { AUTHN_FAILURE_BODY };
 
-export { NO_STORE };
-
 /** @spinajs/http has no 202 response. */
 export class AcceptedResponse<T = unknown> extends Ok<T> {
   protected _errorCode = HTTP_STATUS_CODE.ACCEPTED;
 }
 
-export const badRequest = (error: string, message: string): BadRequestResponse => new BadRequestResponse({ error, message }, { Headers: [NO_STORE] });
+export const badRequest = (error: string, message: string): BadRequestResponse => new BadRequestResponse({ error, message });
 
 /** 403 (400 for a refused password or registration) `{ error: 'action_refused', code }`. */
 export function hookRefusedAnswer(code: string, status: 400 | 403 = 403): ForbiddenResponse | BadRequestResponse {
   const body = { error: 'action_refused', code, message: 'the action was refused' };
-  return status === 400 ? new BadRequestResponse(body, { Headers: [NO_STORE] }) : new ForbiddenResponse(body, { Headers: [NO_STORE] });
+  return status === 400 ? new BadRequestResponse(body) : new ForbiddenResponse(body);
 }
 
 /**

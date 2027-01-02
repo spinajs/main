@@ -1,7 +1,7 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
 import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Ok, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnService } from '@spinajs/authn/contracts';
 import type { AuthenticationResult, AuthnContext, Session } from '@spinajs/authn/contracts';
 
@@ -12,7 +12,7 @@ import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../pol
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
-import { AcceptedResponse, NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { AcceptedResponse, authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
@@ -21,7 +21,7 @@ const RECOVERY_STEP = 'recovery';
 const ACK: Readonly<{ Ok: true }> = Object.freeze({ Ok: true });
 
 /** What a challenge answers whatever happened, a body the schema refuses included: it tells nothing about the account. */
-const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
+const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK });
 
 /**
  * Completes the login of a pending (pre-MFA) session (A09, A10). Only a pending session reaches those routes: none
@@ -33,6 +33,7 @@ const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Head
  * @tags Authentication
  */
 @BasePath('auth')
+@Middleware(NoStore)
 export class AuthnMfaController extends BaseController {
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
@@ -154,6 +155,6 @@ export class AuthnMfaController extends BaseController {
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
     if (result.status !== 'success' || !result.session) return authnFailureResponse();
     const principal = started ? await this.Answers.startedPrincipal(result.session, await authn.principalOf(result)) : await authn.principalOf(result);
-    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)] });
   }
 }

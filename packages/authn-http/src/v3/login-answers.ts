@@ -13,7 +13,7 @@ import { mfaPolicyOf } from '../policies/v3/mfa.js';
 import { stampClient } from './client.js';
 import type { AuthnClientContext } from './client.js';
 import { contextOf } from './context.js';
-import { NO_STORE, authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
+import { authnClearedSessionCookie, authnFailureResponse, authnSessionCookie } from './responses.js';
 
 export type AnswerKind = 'login' | 'mfa' | 'role-switch' | 'impersonation' | 'whoami';
 
@@ -89,13 +89,13 @@ export class LoginAnswers {
       const pending = await this.Sessions.restore(result.pending.id);
       if (!pending) return authnFailureResponse(undefined, cleared);
       const body = await this.pendingAnswer(pending.identity, secondSteps(pending, result.steps));
-      return new Ok(body, { Coockies: [authnSessionCookie(this.Configuration, result.pending)], Headers: [NO_STORE] });
+      return new Ok(body, { Coockies: [authnSessionCookie(this.Configuration, result.pending)] });
     }
     // A strategy that takes these credentials but issues no session cannot log anyone in here.
     if (!result.session) return authnFailureResponse(undefined, cleared);
     await stampClient(this.Sessions, result.session, client);
     const principal = await this.startedPrincipal(result.session, await authn.principalOf(result));
-    return new Ok(await this.answerFor('login', principal), { Coockies: [authnSessionCookie(this.Configuration, result.session)], Headers: [NO_STORE] });
+    return new Ok(await this.answerFor('login', principal), { Coockies: [authnSessionCookie(this.Configuration, result.session)] });
   }
 
   /**

@@ -1,5 +1,5 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, MountWhen, Ok, Post, Public } from '@spinajs/http';
+import { BaseController, BasePath, Body, Middleware, MountWhen, NoStore, Ok, Post, Public } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 
@@ -9,9 +9,8 @@ import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { tooManyRequests } from '../../password/fields.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput } from '../../validation/answers.js';
-import { NO_STORE } from '../responses.js';
 
-const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
+const revoked = (): Ok => new Ok({});
 
 /**
  * Self-revocation of a token by its plaintext (RFC 7009 style), for the holder of a leaked secret. Off (404) while no
@@ -20,6 +19,7 @@ const revoked = (): Ok => new Ok({}, { Headers: [NO_STORE] });
  * @tags AccessTokens
  */
 @BasePath('/')
+@Middleware(NoStore)
 @MountWhen(registered(TokenService))
 export class AuthnTokenRevocationController extends BaseController {
   @LazyInject(TokenService)

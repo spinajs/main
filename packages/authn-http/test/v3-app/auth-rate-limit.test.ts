@@ -51,6 +51,7 @@ describe('3.0 shipped rate limits over HTTP (RL-3)', function () {
     expect(limited.status, JSON.stringify(limited.body)).to.eq(held.status);
     expect(limited.body).to.deep.eq(held.body).and.to.deep.eq(AUTHN_FAILURE_BODY);
     expect(limited.headers['cache-control']).to.eq(held.headers['cache-control']).and.to.eq('no-store');
+    expect(limited.headers.pragma).to.eq(held.headers.pragma).and.to.eq('no-cache');
     expect(Number(limited.headers['retry-after'])).to.be.within(1, WINDOW);
     expect(passwordStrategy.verifyCalls, 'refused before the strategy').to.have.length(0);
     for (const res of [...seen, held, limited]) expect(rateLimitHeaders(res)).to.deep.eq([]);
