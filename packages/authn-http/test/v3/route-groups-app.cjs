@@ -180,8 +180,7 @@ async function main() {
     else if (p === 'totp') {
       await load('@spinajs/authn-totp/service');
       // TotpMfaStep needs a store for login's enrolment check; nobody is enrolled here.
-      const { MfaSecretStore } = await loadFile(lib('authn-totp', join('store', 'store.js')));
-      bind(MfaSecretStore, 'RouteGroupsMfaStore', { get: async () => null });
+      bind(contracts.MfaSecretStore, 'RouteGroupsMfaStore', { get: async () => null });
     } else throw new Error(`unknown package ${p}`);
   }
 
