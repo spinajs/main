@@ -226,8 +226,9 @@ export type StrategyOutcome = {
     /** Only with reason 'throttled' (a strategy short of capacity, not a backoff): seconds the client should wait; the service answers 1 when absent. */
     readonly retryAfterSeconds?: number;
     /**
-     * What the failure event of a login or request names when a stored credential was found: its owner and, in `data`, its public id.
-     * Never the credential or its hash. AuthenticationResult does not carry it.
+     * What the failure event names when the caller proved to hold a stored credential that is not accepted: its owner and, in `data`,
+     * its public id. Not for a credential found by an id or a login alone. Never the credential or its hash. AuthenticationResult
+     * does not carry it.
      */
     readonly audit?: Pick<AuthnEvent, "identity" | "data">;
 };

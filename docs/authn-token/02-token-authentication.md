@@ -70,6 +70,8 @@ The core publishes `token.use` with outcome `failure` for every refused token. W
 | `identity` | The owner, also for an agent token; absent when the owner is gone. The event of an accepted agent token has the agent, `{ type: 'agent', id: <token id> }` |
 | `data` | `{ token, kind }`: the token's `Uuid`, as in the token list, and its kind |
 
+While a token is in the [validation cache](01-token-service.md#validation-cache), the core itself refuses an owner who may no longer sign in: that event has the status as `reason`, the identity an accepted token has, and no `data`.
+
 An unknown secret, and one that a rotation replaced and whose grace has ended, belongs to no token: its event has neither field. The event never has the secret or its hash, and the client gets the same answer in every case.
 
 The default `security` trail of `@spinajs/audit-authn` writes the identity as a keyed hash and no `data`; record the events in [a table trail](../authn/06-audit-events.md#recording) to read both.

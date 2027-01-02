@@ -44,7 +44,7 @@ A `reason` must be one of `invalid_credentials`, `unsupported_credentials`, `exp
 
 A strategy answers `throttled` only when it is short of capacity (the local strategy does it when its hasher queue is full), not to back off a client: the core's `AuthnThrottle` does that. `retryAfterSeconds` is the wait the client should observe; a missing or invalid value counts as 1. The result is a `throttled` failure with that wait, audited as a failed login with reason `throttled`.
 
-`audit` is what the failure event names when the refused credential matched a stored one: `{ identity?, data? }`, its owner and its public id. `TokenStrategy` answers it for an [API token](../authn-token/02-token-authentication.md#the-event-of-a-refused-token). It goes to the event only: `authenticate` does not return it, and `reauthenticate` ignores it, since its event names the identity of the session. Never put the credential or its hash in it. An `audit` of another shape counts as a broken strategy.
+`audit`, `{ identity?, data? }`, is what the failure event names when the caller proved to hold a stored credential that is not accepted: its owner and, in `data`, its public id. Not for a credential found by an id or a login alone. `TokenStrategy` answers it for an [API token](../authn-token/02-token-authentication.md#the-event-of-a-refused-token). It goes to the event only: `authenticate` does not return it, and `reauthenticate` ignores it, since its event names the identity of the session. Never put the credential or its hash in it. An `audit` of another shape counts as a broken strategy.
 
 ### Optional members
 
