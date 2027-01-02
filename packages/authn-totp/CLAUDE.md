@@ -33,8 +33,9 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 - **A pending session may only begin and confirm, and only while the user has no second factor.** The login accepts any
   enrolled step, so a password thief could otherwise add their own factor.
 - **Every code check counts in the `mfa` throttle first**, after the action hooks: a refused action counts nothing.
-- **Hooks and events get outcomes only.** The provisioning URI holds the secret, so each hooked action hands back
-  `{ ok: true }` and keeps the real result aside ("no hook sees the provisioning URI or a recovery code").
+- **Hooks and events get outcomes only.** The provisioning URI holds the secret, so an action that returns it or
+  recovery codes gives `Hooks.run` an `output` of `{ ok: true }` ("no hook sees the provisioning URI or a recovery
+  code").
 - **The step name `totp` is stored data.** It is part of the row key and of the authenticated data of the cipher text: a
   new name makes every stored secret unreadable.
 - **This package loads only `/identity` of authn-orm.** The main entry of authn-orm registers a
@@ -54,4 +55,4 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 ## Old patterns
 
 They break the rules of `using-di` and "Use what the framework has". Do not copy or extend them:
-the `let result` around `refusable`, `fresh()`, `ipv6Prefix()`.
+`fresh()`, `ipv6Prefix()`.
