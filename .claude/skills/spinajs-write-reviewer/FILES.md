@@ -51,13 +51,15 @@ The front matter decides whether the reviewer runs. A program reads it, so use o
 | Key | Meaning |
 | --- | --- |
 | `area` | name of the area; the prefix of its rule ids in lower case |
-| `paths` | globs of the source the area owns |
-| `imports` | packages or modules whose use in other code is checked |
-| `symbols` | narrows `imports` to files that contain one of these names; empty for no limit |
+| `paths` | globs of the source the area owns, with `*` and `**` only |
+| `imports` | packages or modules whose use in other code is checked; a subpath of a listed package counts too |
+| `symbols` | narrows `imports` to files that contain one of these names as a whole word; empty for no limit |
 
 The reviewer runs when a changed file matches `paths`, or imports one of `imports` and, when `symbols` is not empty, contains
-one of `symbols`. An area that concerns every package, such as `architecture`, `di` or `util`, has
-`paths: ['packages/*/src/**']`.
+one of `symbols`. Both are looked up in the whole changed file, not only in its changed lines. An area that concerns every
+package, such as `architecture`, `di` or `util`, has `paths: ['packages/*/src/**']`.
+
+`paths` or `imports` may be an empty list, not both.
 
 **List the names that are present when somebody skips the feature.** A file about route arguments that lists only the names of
 the argument decorators never starts for an action that forgot them. List `BaseController` too.
@@ -83,7 +85,7 @@ the argument decorators never starts for an action that forgot them. List `BaseC
 
 `index.md` has:
 
-1. the front matter of the whole area;
+1. front matter with `area` only: the lead starts when the trigger of one subfile matches;
 2. a table of subfiles, with one sentence each on what it covers;
 3. the architecture rules of the area;
 4. **rules between subfiles**: faults that no single subagent can see. Example: the schema refuses a value, but an error handler
