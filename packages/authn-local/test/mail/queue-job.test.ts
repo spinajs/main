@@ -4,6 +4,7 @@ import { DI } from '@spinajs/di';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { jobOptions } from '@spinajs/queue';
 import type { IQueueMessage } from '@spinajs/queue';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { AuthnMailJob, QueueAuthnMailDispatcher } from '../../src/queue/index.js';
 import type { LocalPasswordService } from '../../src/service.js';
@@ -40,6 +41,7 @@ const serialized = (m: IQueueMessage): Record<string, unknown> => JSON.parse(JSO
 
 describe('authn mail, queue delivery (MAIL-1, D12, D13, SR-09)', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   let registered: (() => LocalPasswordService) | undefined;
   /** AuthnMailJob resolves the PasswordService of the container it runs in. */

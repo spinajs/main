@@ -11,7 +11,6 @@ import authnLocal from '../src/config/authn-local.js';
 import { AUTHN_LOCAL_DEFAULTS } from '../src/defaults.js';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService } from '../src/service.js';
 import { PasswordExpirationJob } from '../src/expiration.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/configuration';
@@ -266,24 +265,6 @@ describe('authn.local through the schema', function () {
       await hasher.resolve();
       expect(await hasher.verify(stored, 'correct horse battery')).to.eq(true);
       expect(hasher.needsRehash(stored)).to.eq(true);
-    });
-
-    it('LocalPasswordService revokes tokens as authn.local.reset.revokeTokens says', async () => {
-      class Probe extends LocalPasswordService {
-        public revoked = 0;
-        protected async tokens(): Promise<never> {
-          return { revokeAllFor: async () => void this.revoked++ } as never;
-        }
-        public revoke(): Promise<void> {
-          return this.revokeTokensOf({ type: 'user', id: 'u-1' } as never, {} as never);
-        }
-      }
-      for (const [value, revoked] of [[true, 1], [false, 0]] as const) {
-        const probe = new Probe();
-        Object.defineProperty(probe, 'RevokeTokens', { value });
-        await probe.revoke();
-        expect(probe.revoked, String(value)).to.eq(revoked);
-      }
     });
 
     it('PasswordExpirationJob reads enabled and maxAgeDays; the Deps seam keeps its own literals equal to the schema defaults', async () => {

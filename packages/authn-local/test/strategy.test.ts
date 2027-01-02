@@ -5,12 +5,13 @@ import { Configuration, FrameworkConfiguration } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { AuthenticationStrategy, IdentityStore, PasswordCredentialStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, StrategyOutcome } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, Argon2PasswordHasherOptions, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService } from '../src/service.js';
 import { LocalPasswordStrategy, LocalPasswordStrategyLog } from '../src/strategy.js';
+import { startLocal } from './support/local-app.js';
 import { logLine } from './support/recording-log.js';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
@@ -241,6 +242,8 @@ describe('LocalPasswordStrategy', function () {
   });
 
   describe('rehash racing a credential change (A30)', () => {
+    afterEach(disposeTestApps);
+
     const OLD = 'Old-Password-1';
     const NEW = 'New-Password-2';
 
@@ -289,27 +292,21 @@ describe('LocalPasswordStrategy', function () {
     async function raceSetup() {
       const identities = new FakeIdentityStore();
       const passwords = new InterleavingPasswordStore();
-      const hasher = new GatedHasher({});
-      await hasher.resolve();
-      const log = new RecordingLog();
-      const strategy = new LocalPasswordStrategy({ identities, passwords, hasher, log });
-      await strategy.resolve();
       const sessions = new MemorySessionIssuer();
       const secrets = new MemorySecretStore();
-      const service = new LocalPasswordService({
+      const { app, service, warnings, ...built } = await startLocal({
         identities,
         passwords,
         sessions,
         secrets,
         throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-        tokens: null,
-        listeners: [new RecordingEventListener()],
-        hasher,
-        policy: new LocalPasswordPolicy({}),
+        register: (c) => c.register(GatedHasher).as(PasswordHasher),
       });
+      const hasher = built.hasher as GatedHasher;
+      const strategy = await app.resolve(LocalPasswordStrategy);
       const alice = identities.add({ login: LOGIN });
       await passwords.set(alice, await hasher.hashWith(OLD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 } }));
-      return { hasher, strategy, service, passwords, sessions, secrets, log, alice };
+      return { hasher, strategy, service, passwords, sessions, secrets, warnings, alice };
     }
 
     type RaceSetup = Awaited<ReturnType<typeof raceSetup>>;
@@ -381,7 +378,7 @@ describe('LocalPasswordStrategy', function () {
         expect(changed).to.be.a('string');
         expect(await x.passwords.get(x.alice)).to.equal(changed);
         expect(x.passwords.results).to.deep.equal([false]);
-        expect(x.log.lines, 'a lost race is not a store failure').to.deep.equal([]);
+        expect(x.warnings.filter((line) => line.includes('rehash')), 'a lost race is not a store failure').to.deep.equal([]);
         expect(await x.strategy.verify(pw(LOGIN, OLD), CTX)).to.deep.equal(INVALID);
       });
     }

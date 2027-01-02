@@ -3,11 +3,12 @@ import { expect } from 'chai';
 import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySecretStore } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
 import type { AuthnMailDelivery } from '../src/mail/contracts.js';
 import { InlineAuthnMailDispatcher } from '../src/mail/inline.js';
-import type { LocalPasswordServiceDeps } from '../src/service.js';
 import { LOGIN, PendingAddress, RecordingDispatcher, ctx, setup } from './mail/support.js';
+import type { LocalAppOptions } from './support/local-app.js';
 
 const VERIFY_URL = 'https://app.example.com/verify';
 const NEW = 'new@example.com';
@@ -30,11 +31,11 @@ class CountingSecretStore extends MemorySecretStore {
 
 const recording = (deliver: AuthnMailDelivery) => new RecordingDispatcher(new InlineAuthnMailDispatcher(deliver, { warn: () => undefined }));
 
-async function changing(address: string | null = NEW, over: Partial<LocalPasswordServiceDeps> = {}) {
+async function changing(address: string | null = NEW, over: LocalAppOptions = {}) {
   const change = new PendingAddress(address);
   const verifier = new RecordingVerifier();
   const secrets = new CountingSecretStore();
-  const x = await setup({ addressChange: change, verifier, secrets, verifyUrl: VERIFY_URL, ...over }, recording);
+  const x = await setup({ addressChange: change, verifier, secrets, local: { verify: { url: VERIFY_URL } }, ...over }, recording);
   return { ...x, change, verifier, secrets };
 }
 
@@ -63,6 +64,7 @@ const audited = (x: Parts, type: string) => x.events.all().filter((e) => e.type 
 
 describe('LocalPasswordService email change', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('requestAddressChange', () => {
     it('dispatches one request of purpose email-change that holds no secret and no address, and audits it', async () => {
@@ -237,9 +239,9 @@ describe('LocalPasswordService email change', function () {
 
       const neither = await changing(NEW, { verifier: null, addressChange: null });
       const failed = await neither.service.redeemVerification(mail.secret, from()).catch((e: Error) => e);
-      expect(failed).to.be.instanceOf(Error).with.property('message', 'LocalPasswordService was built without an IdentityAddressVerifier');
+      expect(failed).to.be.instanceOf(Error).with.property('message', 'Address verification needs an IdentityAddressVerifier, and none is registered');
       const asked = await neither.service.requestAddressChange(neither.alice, from()).catch((e: Error) => e);
-      expect(asked).to.be.instanceOf(Error).with.property('message', 'LocalPasswordService was built without an IdentityAddressChange');
+      expect(asked).to.be.instanceOf(Error).with.property('message', 'An email change needs an IdentityAddressChange, and none is registered');
     });
   });
 });
