@@ -37,16 +37,16 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/mfa/verify` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
 | `POST` | `/auth/mfa/recovery` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
 | `POST` | `/auth/mfa/step-up` | `AuthnMfaController` | `ActiveSessionOnly` | active session |
-| `POST` | `/auth/mfa/challenge` | `AuthnMfaController` | `PendingSessionOnly` | pending session |
+| `POST` | `/auth/mfa/challenge` | `AuthnMfaController` | `OwnSessionOnly` | any session, pending included; no impersonation |
 | `POST` | `/auth/reauth` | `AuthnReauthController` | `ActiveSessionOnly` | active session |
 | `POST` | `/auth/code/request` | `AuthnCodeLoginController` | | none |
 | `POST` | `/auth/code/login` | `AuthnCodeLoginController` | | none |
-| `POST` | `/auth/passkeys/challenge` | `AuthnPasskeyController` | | none, or a pending session for the WebAuthn MFA step |
+| `POST` | `/auth/passkeys/challenge` | `AuthnPasskeyController` | | none; a session of the caller's own for the WebAuthn MFA step |
 | `POST` | `/auth/passkeys/login` | `AuthnPasskeyController` | | none |
-| `POST` | `/user/passkeys/options` | `AuthnPasskeyController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal, fresh |
-| `POST` | `/user/passkeys` | `AuthnPasskeyController` | same | session principal, fresh |
+| `POST` | `/user/passkeys/options` | `AuthnPasskeyController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal, fresh, second factor |
+| `POST` | `/user/passkeys` | `AuthnPasskeyController` | same | session principal, fresh, second factor |
 | `GET` | `/user/passkeys` | `AuthnPasskeyController` | same | session principal |
-| `DELETE` | `/user/passkeys/:id` | `AuthnPasskeyController` | same | session principal |
+| `DELETE` | `/user/passkeys/:id` | `AuthnPasskeyController` | same | session principal, second factor |
 | `GET` | `/user/sessions` | `AuthnSessionsController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` (controller) | session principal |
 | `DELETE` | `/user/sessions/:handle` | `AuthnSessionsController` | same | session principal |
 | `DELETE` | `/user/sessions` | `AuthnSessionsController` | same | session principal |
@@ -63,10 +63,10 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `POST` | `/auth/verify/request` | `AuthnVerificationController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal |
 | `POST` | `/auth/verify` | `AuthnVerificationController` | | none |
 | `GET` | `/user/mfa` | `AuthnMfaEnrolmentController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal |
-| `POST` | `/user/mfa` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | session principal or forced-enrolment pending session, fresh |
-| `POST` | `/user/mfa/confirm` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | same |
+| `POST` | `/user/mfa` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | session principal or forced-enrolment pending session, fresh, second factor |
+| `POST` | `/user/mfa/confirm` | `AuthnMfaEnrolmentController` | the group above, or `PendingMfaEnrolment` | session principal or forced-enrolment pending session, second factor |
 | `POST` | `/user/mfa/disable` | `AuthnMfaEnrolmentController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal, fresh |
-| `POST` | `/user/mfa/recovery-codes` | `AuthnMfaEnrolmentController` | same | session principal, fresh |
+| `POST` | `/user/mfa/recovery-codes` | `AuthnMfaEnrolmentController` | same | session principal, fresh, second factor |
 | `GET` | `/user/tokens` | `AuthnTokensController` | `[Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | session principal |
 | `POST` | `/user/tokens` | `AuthnTokensController` | same | session principal, fresh |
 | `DELETE` | `/user/tokens/:uuid` | `AuthnTokensController` | same | session principal |
@@ -84,7 +84,7 @@ The package mounts its routes from seventeen controllers in `lib/v3/controllers`
 | `DELETE` | `/authn/admin/users/:uuid/sessions` | `AuthnCredentialAdminController` | `[SessionIssuerRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | same |
 | `DELETE` | `/authn/admin/users/:uuid/tokens` | `AuthnCredentialAdminController` | `[TokenServiceRegistered, Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy]` | same |
 
-"Session principal" means a principal from a session cookie: an API token, JWT, key or signature caller gets 403 `session_required`. "Fresh" means a login within `authn.freshAuth.maxAgeSeconds` or the account password in the body; see [Fresh authentication](05-policies.md#fresh-authentication).
+"Session principal" means a principal from a session cookie: an API token, JWT, key or signature caller gets 403 `session_required`. "Fresh" means a login within `authn.freshAuth.maxAgeSeconds` or the account password in the body, and under `authn.freshAuth.requireMfa` a recent second factor as well; see [Fresh authentication](05-policies.md#fresh-authentication). "Second factor" means a second factor verified within the same age, from a caller who is enrolled in one; a caller who is not passes.
 
 The credential admin paths above mount under `authn.http.admin.basePath` (default `authn/admin/users`), and every route of the group moves with it; see [Credential admin routes](16-credential-admin-routes.md#configuration).
 
@@ -94,7 +94,7 @@ The credential admin paths above mount under `authn.http.admin.basePath` (defaul
 | --- | --- | --- |
 | 401 | `{ "error": { "code": "E_AUTH_FAILED", "message": "login or password incorrect" }, "message": "login or password incorrect" }` | Every failed authentication: login, MFA code, re-authentication password, reset secret, old password. `Retry-After` only for a throttled or [rate-limited](25-rate-limits.md) login (password, code, key or passkey), MFA code or reset redemption, never for a re-authentication. See [the shared 401 body](17-answers-and-response-extensions.md#the-shared-401-body). |
 | 401 | `{ "error": "unauthenticated", "message": "..." }` | No authenticated principal, or the session ended during the request. |
-| 403 | `{ "error": "<code>", "message": "..." }` | A policy or route refused an authenticated caller. Codes: `session_required`, `impersonating`, `fresh_auth_required`, `mfa_required`, `already_authenticated`, `session_exists`, `role_not_held`, `impersonation_refused`, `mfa_not_pending`, `forbidden`, `protected_role`, `escalation`. |
+| 403 | `{ "error": "<code>", "message": "..." }` | A policy or route refused an authenticated caller. Codes: `session_required`, `impersonating`, `fresh_auth_required`, `fresh_mfa_required`, `mfa_required`, `already_authenticated`, `session_exists`, `role_not_held`, `impersonation_refused`, `mfa_not_pending`, `forbidden`, `protected_role`, `escalation`. |
 | 403 | `{ "error": { "code": "E_CSRF_ORIGIN", ... } }` | [CSRF origin guard](04-csrf-origin-guard.md). |
 | 404 | the answer of a path no route serves, with `instance` naming the route pattern; 405 with `Allow` on a method the route does not take | A switched-off group or route. |
 | 429 | `{ "error": "throttled", "message": "..." }` | A throttled or [rate-limited](25-rate-limits.md) password reset request, code request, verification, registration, key challenge or passkey challenge, or a throttled token revocation (no rate limit ships there); with `Retry-After`. |

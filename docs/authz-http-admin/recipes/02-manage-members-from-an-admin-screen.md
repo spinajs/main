@@ -16,7 +16,7 @@ A members screen lists who holds which role on a project, offers only the roles 
 
 ## Steps
 
-1. List the members with keyset paging: send the `next` of each page back as `after`.
+1. List the members with keyset paging: follow the `Link` `rel="next"` of each page.
 2. Find the roles the admin may grant: one dry run per role. `200` means allowed, `403` means refused; nothing is written.
 3. Grant with a `reason` for the audit and an `idempotencyKey` made once per click.
 4. Change the expiry with `PATCH`, revoke with `DELETE`, both by the assignment id from the list.
@@ -52,35 +52,36 @@ export class AdminRefused extends Error {
   }
 }
 
-async function call<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${ADMIN}${path}`, {
+async function send(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown): Promise<Response> {
+  const res = await fetch(url, {
     method,
     credentials: 'same-origin',
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const answer = (await res.json().catch(() => ({}))) as { results?: CommandResult[]; error?: AdminError };
-  if (res.status === 200) return answer as T;
+  if (res.status === 200) return res;
 
+  const answer = (await res.json().catch(() => ({}))) as { results?: CommandResult[]; error?: AdminError };
   // A failed write names the failed command in results; a refused request has error.
   const failed = answer.results?.find((r) => !r.ok);
   const error = failed && !failed.ok ? failed.error : answer.error;
   throw new AdminRefused(res.status, error?.code ?? `http_${res.status}`, error?.field);
 }
 
+const call = async <T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> => (await send(method, `${ADMIN}${path}`, body)).json() as Promise<T>;
+
 const project = (id: string) => ({ type: 'project', id });
 const user = (id: string) => ({ type: 'user', id });
 
 export async function members(projectId: string): Promise<Member[]> {
   const rows: Member[] = [];
-  let after: string | undefined;
-  do {
-    const query = new URLSearchParams({ scope: `project:${projectId}`, limit: '200' });
-    if (after) query.set('after', after);
-    const page = await call<{ items: Member[]; next?: string }>('GET', `/assignments?${query}`);
-    rows.push(...page.items);
-    after = page.next;
-  } while (after);
+  let url: string | undefined = `${ADMIN}/assignments?${new URLSearchParams({ scope: `project:${projectId}`, limit: '200' })}`;
+  while (url) {
+    const res = await send('GET', url);
+    rows.push(...((await res.json()) as Member[]));
+    const next = /<([^>]+)>; rel="next"/.exec(res.headers.get('Link') ?? '')?.[1];
+    url = next && new URL(next, res.url).href;
+  }
   return rows;
 }
 
@@ -156,7 +157,7 @@ const id = await grant('42', 'editor', 'p1', actionId);
 - `dryRun=true` validates, checks and guards, applies, then rolls back. It ignores `idempotencyKey`.
 - A request whose `idempotencyKey` the backend already holds for this caller (24 hours) answers the stored results and writes nothing.
 - A grant identical to a live assignment answers `200` with the existing id and adds no row.
-- The list hides expired assignments; `includeExpired=true` shows them. A page with more rows after it carries `next`.
+- The list hides expired assignments; `includeExpired=true` shows them. A page with more rows after it links to them in its `Link` header, and `X-Total-Count` holds the number of members.
 - After a change commits, the clients it affects get an `authz.changed` event on [the access events stream](../../authz-http/08-access-events.md), so their UI can reload its permissions.
 
 Every status and code: [Admin routes](../01-admin-routes.md#answers-and-status-codes). The route details: [Role assignments](../03-role-assignments.md).

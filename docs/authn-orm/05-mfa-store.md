@@ -50,7 +50,7 @@ Every method first builds the identity key with `identityKey(id)` (`<type>:<id>`
 
 ### Recovery codes
 
-1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. It deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
+1. `replaceRecoveryCodes(id, rawCodes)` hashes each code with SHA-256. An empty code or a repeated one throws `InvalidArgument`. In one transaction it deletes every code of the identity, then inserts the new hashes in one statement; an empty list only deletes.
 2. `redeemRecoveryCode(id, raw)` resolves `false` for a `raw` that is not a non-empty string of at most 1024 characters. Otherwise one `UPDATE` sets `used_at` = now where the identity and hash match and `used_at IS NULL`; it resolves `true` for exactly one caller.
 3. `countRecoveryCodes(id)` resolves with the number of unused codes.
 4. `removeRecoveryCodes(id)` deletes every code of the identity.
@@ -137,18 +137,15 @@ export class MinimumCodesMfaStore extends DbMfaStore {
 DI.register(MinimumCodesMfaStore).as(DbMfaStore);
 ```
 
-## The MFA cipher
+## The stored secret
 
-The package also exports the AES-256-GCM cipher a step uses before it calls the store. The same exports are at `@spinajs/authn-orm/cipher`, which loads no store, model or migration; `@spinajs/authn-totp` imports them from there.
+The store keeps the cipher text and the key id it is given. A step makes both with the [`CipherKeyRing`](../util/14-crypto.md#encrypt-a-value) of `@spinajs/util/crypto`:
 
-| Export | Meaning |
-| --- | --- |
-| `mfaKeyFrom(secret)` | Reads `authn.mfa.encryptionKey.secret`: 32 bytes as 64 hex characters, base64 (44, or 43 unpadded) or base64url (43). Anything else throws `InvalidOption`, whose message never contains the value. |
-| `MfaKey` | `{ key, keyId }`, frozen. `key` is not enumerable, so it stays out of logs and JSON. `keyId` is the first 16 characters of base64url(SHA-256(key)); it goes to `authn_mfa.key_id`. |
-| `encryptMfaSecret(key, identity, step, plain)` | AES-256-GCM with a random 12-byte IV and the additional data `<identity>\|<step>`. Returns `v1.<iv>.<tag>.<ct>`, each part base64url. |
-| `decryptMfaSecret(key, identity, step, enc)` | The plain text. Throws `InvalidArgument` on a malformed text, another key, a changed text, or another identity or step. |
+- `secret_enc` is `v1.<iv>.<tag>.<ct>`, AES-256-GCM, and `key_id` is the first 16 characters of base64url(SHA-256(key)).
+- The context is `<identity>|<step>`, with the identity as `identityKey()` builds it. A cipher text copied to another identity or step does not decrypt.
+- A step name must not contain `|`. An identity may, and the last `|` then still splits the context into exactly one identity and step.
 
-`identity` is an `IdentityRef`, turned into `<type>:<id>` by `identityKey()`, or that key as a string. A step name containing `|` throws `InvalidArgument`.
+[Store a pending authenticator secret, encrypted](#store-a-pending-authenticator-secret-encrypted) shows the call.
 
 ## Recovery code format
 
@@ -178,7 +175,7 @@ export async function spendRecoveryCode(userUuid: string, entered: string): Prom
 
 - `acceptStep` stops code replay in SQL: of parallel calls with one time step, one resolves `true`.
 - `putPending` never overwrites a confirmed enrolment; a confirmation that lands first always wins.
-- `replaceRecoveryCodes` deletes and then inserts without a transaction. Two parallel calls for one identity can leave both sets.
+- `replaceRecoveryCodes` deletes and inserts in one transaction, so a failure keeps the old set. Two parallel calls for one identity can leave both sets, because neither sees the rows the other has not committed; the next call removes both. On MySQL two calls at the same moment can also end in a deadlock: one throws `TransactionAborted` and stores nothing, so call it again.
 - Recovery codes are unsalted SHA-256, so a step must generate codes of at least 80 bits. Callers normalise a code (case, dashes) before they pass it.
 - On MySQL and MSSQL the default collations ignore case. `get`, `confirmedSteps` and `countRecoveryCodes` check identity and step exactly in Node, but the writes match by the collation; give the identity columns a binary collation there.
 - `get` throws `UnexpectedServerError` when `last_step` does not read as a safe integer.
@@ -222,23 +219,24 @@ export async function recoveryCodesRunningLow(userUuid: string): Promise<boolean
 ### Store a pending authenticator secret, encrypted
 
 ```ts sample
-import { DbMfaStore, encryptMfaSecret, mfaKeyFrom } from '@spinajs/authn-orm';
+import { DbMfaStore, identityKey } from '@spinajs/authn-orm';
 import { DI } from '@spinajs/di';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 
 /** False when the user already has a confirmed authenticator; the plain secret never reaches the table. */
 export async function startAuthenticatorEnrolment(userUuid: string, plainSecret: string, encryptionKey: string): Promise<boolean> {
   const user = { type: 'user', id: userUuid };
-  const key = mfaKeyFrom(encryptionKey);
-  const secretEnc = encryptMfaSecret(key, user, 'totp', plainSecret);
+  const keys = cipherKeyRingFrom({ secret: encryptionKey }, 'authn.mfa.encryptionKey');
+  const { enc, keyId } = keys.encrypt(`${identityKey(user)}|totp`, plainSecret);
 
   const mfa = await DI.resolve(DbMfaStore);
-  return await mfa.putPending(user, 'totp', secretEnc, key.keyId);
+  return await mfa.putPending(user, 'totp', enc, keyId);
 }
 ```
 
 ## Related
 
 - [`@spinajs/authn` MFA](../authn/04-mfa-policy-and-steps.md): the policy, the TOTP step and its owner-side service.
-- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore`, `TotpMfaStep` and the key ring over the MFA cipher.
+- [`@spinajs/authn-totp`](../authn-totp/README.md): `DbMfaSecretStore`, `TotpMfaStep` and the encryption keys.
 - [Authentication internals: MFA step](../authn/04-mfa-policy-and-steps.md): where `acceptStep` and recovery codes run in a login.
 - [Models and schema](07-models-and-schema.md#authn_mfa): the `AuthnMfa` and `AuthnRecoveryCode` models.

@@ -106,7 +106,7 @@ Every statement extends `QueryStatement` (`IQueryStatement`): `TableAlias`, `Boo
 | `JoinStatement` | `innerJoin`, `leftJoin`, ... | `IJoinStatementOptions` |
 | `GroupByStatement` | `groupBy()` | `expression`, `tableAlias` |
 | `WithRecursiveStatement` | `withRecursive()` | container, CTE name, query, `rcKeyName`, `pkName` |
-| `WrapStatement`: `DateWrapper`, `DateTimeWrapper`, `TextWrapper` | `Wrapper.Date(column)`, `Wrapper.DateTime(column)`, `Wrapper.Text(column)` | `value`, `tableAlias`; implements `wrap(): string` |
+| `WrapStatement`: `DateWrapper`, `DateTimeWrapper`, `TextWrapper`, `NumberWrapper`, `LowerWrapper` | `Wrapper.Date(column)`, `Wrapper.DateTime(column)`, `Wrapper.Text(column)`, `Wrapper.Number(column)`, `Wrapper.Lower(column)` | `value`, `tableAlias`; implements `wrap(): string` |
 
 Statement implementations that qualify a column or resolve `outer()` use three exported helpers:
 

@@ -8,8 +8,7 @@ import { InvalidArgument, InvalidOperation, InvalidOption, UnexpectedServerError
 import { IdentityStore, MfaStep } from '@spinajs/authn/contracts';
 import type { IdentityRef, IdentityStatus } from '@spinajs/authn/contracts';
 import { base32Decode, FakeClock, parseOtpauth, totp, totpFromProvisioning } from '@spinajs/authn-testing';
-import { mfaKeyFrom } from '@spinajs/authn-orm';
-import { mfaKeyRingFrom } from '../../src/cipher/index.js';
+import { cipherKeyRingFrom } from '@spinajs/util/crypto';
 import { DbMfaSecretStore } from '../../src/db.js';
 import { MemoryMfaSecretStore, MfaSecretStore } from '../../src/store/index.js';
 import type { MfaRecord } from '../../src/store/index.js';
@@ -129,7 +128,7 @@ describe('v3 step: TotpMfaStep', () => {
   let clock: FakeClock;
   let store: MemoryMfaSecretStore;
 
-  const make = (over: { totp?: Partial<TotpOptions>; identities?: IdentityStore; store?: MemoryMfaSecretStore } = {}) => new TotpMfaStep({ store: over.store ?? store, keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(over.totp), identities: over.identities ?? null });
+  const make = (over: { totp?: Partial<TotpOptions>; identities?: IdentityStore; store?: MemoryMfaSecretStore } = {}) => new TotpMfaStep({ store: over.store ?? store, keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(over.totp), identities: over.identities ?? null });
 
   /** Begins and confirms, returning the provisioning URI; leaves the clock at START. */
   async function enrol(step: TotpMfaStep): Promise<string> {
@@ -157,7 +156,7 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('SR-09 TOTP secret encrypted at rest', async () => {
     const step = make();
-    const keyId = mfaKeyFrom(KEY).keyId;
+    const keyId = cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey').currentKeyId;
     const check = (row: MfaRecord | null, secret: string, when: string) => {
       assert.ok(row, when);
       const raw = base32Decode(secret);
@@ -482,7 +481,7 @@ describe('v3 step: TotpMfaStep', () => {
     DI.unregister(DbMfaSecretStore);
     DI.clearCache();
     try {
-      const step = new TotpMfaStep({ keys: mfaKeyRingFrom({ secret: KEY }), options: totpOpts(), identities: null });
+      const step = new TotpMfaStep({ keys: cipherKeyRingFrom({ secret: KEY }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
       await assert.rejects(step.beginEnrolment(ALICE), (e: Error) => e instanceof InvalidOperation && /MfaSecretStore/.test(e.message) && e.message.includes('@spinajs/authn-totp/db'));
       await assert.rejects(step.verify(ALICE, '123456'), /MfaSecretStore/);
     } finally {
@@ -504,10 +503,10 @@ describe('v3 step: TotpMfaStep', () => {
 
   it('decrypts a row written under a previous key after rotation', async () => {
     const OLD = 'ff'.repeat(32);
-    const before = new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: OLD }), options: totpOpts(), identities: null });
+    const before = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: OLD }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
     const { provisioning } = await before.beginEnrolment(ALICE);
     await before.confirmEnrolment(ALICE, totpFromProvisioning(provisioning, clock.now()));
-    const after = new TotpMfaStep({ store, keys: mfaKeyRingFrom({ secret: KEY, previous: [OLD] }), options: totpOpts(), identities: null });
+    const after = new TotpMfaStep({ store, keys: cipherKeyRingFrom({ secret: KEY, previous: [OLD] }, 'authn.mfa.encryptionKey'), options: totpOpts(), identities: null });
     clock.tick(30 * SECOND);
     assert.strictEqual(await after.verify(ALICE, totpFromProvisioning(provisioning, clock.now())), true);
   });
@@ -559,7 +558,7 @@ describe('v3 step: TotpMfaStep through DI', () => {
     assert.strictEqual(new URL(provisioning).searchParams.get('issuer'), 'Acme');
     const store = await DI.resolve(MfaSecretStore);
     assert.ok(store instanceof MemoryMfaSecretStore);
-    assert.strictEqual((await store.get(ALICE, 'totp'))?.keyId, mfaKeyFrom(DI_KEY).keyId);
+    assert.strictEqual((await store.get(ALICE, 'totp'))?.keyId, cipherKeyRingFrom({ secret: DI_KEY }, 'authn.mfa.encryptionKey').currentKeyId);
     await step.confirmEnrolment(ALICE, totp(p.secret, clock.now(), p));
     clock.tick(30 * SECOND);
     assert.strictEqual(await step.verify(ALICE, totp(p.secret, clock.now(), p)), true);

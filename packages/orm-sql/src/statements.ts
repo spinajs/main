@@ -1,4 +1,4 @@
-import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, NumberWrapper, TextWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, RelationType } from '@spinajs/orm';
+import { ORM_DB_VALUE_CONVERTERS, IQueryStatement, JoinMethod, LazyQueryStatement, SelectQueryBuilder, WhereBuilder, ModelBase, SqlOperator, BetweenStatement, JoinStatement, ColumnStatement, ColumnRawStatement, InStatement, InQueryStatement, InSetStatement, StartsWithStatement, ExactlyStatement, ReadableDatetimeStatement, IQueryStatementResult, RawQueryStatement, WhereStatement, ExistsQueryStatement, ColumnMethodStatement, WhereQueryStatement, WithRecursiveStatement, GroupByStatement, RawQuery, DateWrapper, DateTimeWrapper, NumberWrapper, TextWrapper, LowerWrapper, Wrap, ColumnCompareStatement, ColumnConditionStatement, IWhereBuilder, OuterColumn, outerBuilder, qualifierOf, queryOf, ValueConverter, extractModelDescriptor, escapeLikeValue, IdentifierQuoter, LIKE_ESCAPE_CHARACTER, SET_DELIMITER, OrmDriver, ConcatExpression, SqlExpressions, LikeLiteral, IJoinBuilder, confinesEveryLevel, SessionSettingStatement, RoleMembershipStatement, PolicyExistsStatement, RelationType } from '@spinajs/orm';
 /* eslint-disable prettier/prettier */
 import type { ISelectQueryBuilder, JoinMiddlewareLists } from '@spinajs/orm';
 import { _columnWrap, columnOrWrapSql } from './column-sql.js';
@@ -790,6 +790,17 @@ export class SqlNumberWrapper extends NumberWrapper {
   /** The numeric expression for the quoted `column`. */
   protected cast(column: string): string {
     return `CAST(${column} AS DECIMAL(38,10))`;
+  }
+}
+
+/** `LOWER(col)`; SQLite, MySQL, MSSQL and PostgreSQL spell it the same. */
+@NewInstance()
+export class SqlLowerWrapper extends LowerWrapper {
+  @Autoinject(IdentifierQuoter)
+  public Quoter: IdentifierQuoter;
+
+  public wrap(): string {
+    return `LOWER(${_columnWrap(this.Quoter, this._value as string, this._tableAlias)})`;
   }
 }
 

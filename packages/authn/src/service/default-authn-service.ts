@@ -6,7 +6,7 @@ import { Log, Logger, Perf } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
 import { withSpan } from '@spinajs/tracing';
 
-import { asciiLower, isNonEmptyString, isPlainObject, uniqueBy } from '@spinajs/util';
+import { asciiLower, isNonEmptyString, isPlainObject, isValidDate, uniqueBy } from '@spinajs/util';
 
 import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
@@ -115,6 +115,7 @@ function checkOutcome(o: unknown): StrategyOutcome | null {
   if (o.delegation !== undefined && !(isPlainObject(o.delegation) && isRef(o.delegation.onBehalfOf) && (o.delegation.mode === 'inherit' || o.delegation.mode === 'intersect'))) return null;
   if ((o.ceiling !== undefined && !isPlainObject(o.ceiling)) || (o.attributes !== undefined && !isPlainObject(o.attributes))) return null;
   if (o.assurance !== undefined && o.assurance !== 'aal1' && o.assurance !== 'aal2') return null;
+  if (o.mfaAt !== undefined && !isValidDate(o.mfaAt)) return null;
   if (o.tenant !== undefined && !isNonEmptyString(o.tenant)) return null;
   return o as StrategyOutcome;
 }
@@ -122,6 +123,8 @@ function checkOutcome(o: unknown): StrategyOutcome | null {
 /** AuthnFacts.external of an external login: the provider, and the IdP session id back-channel logout names. */
 const externalFactsOf = (e: ExternalSubject | undefined): { external?: { provider: string; sid?: string } } =>
   e ? { external: { provider: e.provider, ...(isNonEmptyString(e.sid) ? { sid: e.sid } : {}) } } : {};
+
+const mfaAtOf = (s: AuthenticationStrategy, r: Verified): { mfaAt?: Date } => (s.interactive && r.mfaAt ? { mfaAt: r.mfaAt } : {});
 
 const validKeys = (v: unknown): v is readonly ThrottleKey[] => Array.isArray(v) && v.every((k) => isPlainObject(k) && isNonEmptyString(k.kind) && typeof k.value === 'string');
 
@@ -364,7 +367,7 @@ export class DefaultAuthnService extends AuthnService {
     let session: SessionHandle;
     let facts: Success['facts'];
     try {
-      session = await this.Sessions.elevate({ id: pendingId, state: 'pending' }, { assurance: 'aal2', mfa: [step] });
+      session = await this.Sessions.elevate({ id: pendingId, state: 'pending' }, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
       const now = await this.Sessions.restore(session.id);
       if (!now) throw new InvalidOperation('the elevated session is gone');
       const { authenticatedAt: _at, ...rest } = now.facts;
@@ -453,10 +456,6 @@ export class DefaultAuthnService extends AuthnService {
       await this.Auditor.publishIn(ctx, { type: 'mfa.verify', outcome: 'failure', reason: 'impersonation', ...about });
       return fail('invalid_credentials');
     }
-    if (stored.facts.assurance === 'aal2') {
-      const { authenticatedAt: _at, ...current } = stored.facts;
-      return { status: 'success', identity: id, facts: current, session: stored.handle };
-    }
     const keys = identityThrottleKeys(id, ctx, this.ipv6Prefix);
     const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
@@ -491,7 +490,7 @@ export class DefaultAuthnService extends AuthnService {
     let next: SessionHandle;
     let facts: Success['facts'];
     try {
-      next = await this.Sessions.reissue(stored.handle, { assurance: 'aal2', mfa: [step] });
+      next = await this.Sessions.reissue(stored.handle, { assurance: 'aal2', mfa: [step], mfaAt: ctx.now });
       const now = await this.Sessions.restore(next.id);
       if (!now) throw new InvalidOperation('the reissued session is gone');
       const { authenticatedAt: _at, ...rest } = now.facts;
@@ -585,7 +584,7 @@ export class DefaultAuthnService extends AuthnService {
   private async admit(s: AuthenticationStrategy, r: Verified, id: IdentityRef, found: Found, keys: readonly ThrottleKey[], ctx: AuthnContext, clean: boolean, attributes: Readonly<Record<string, unknown>> | undefined): Promise<AuthenticationResult> {
     if (found.link && !found.provisioned) await this.link(ctx, s, id, found.link);
 
-    const facts = { method: r.method, strategy: s.name, assurance: r.assurance ?? ('aal1' as const), mfa: [] as string[], ...externalFactsOf(r.external) };
+    const facts = { method: r.method, strategy: s.name, assurance: r.assurance ?? ('aal1' as const), mfa: [] as string[], ...mfaAtOf(s, r), ...externalFactsOf(r.external) };
     const extra = { ...(r.ceiling !== undefined ? { ceiling: r.ceiling } : {}), ...(r.delegation ? { delegation: r.delegation } : {}), ...(attributes !== undefined ? { attributes } : {}) };
     // A token or key is used on every request: its success skips a succeed with nothing to do and waits for no listener.
     if (!s.interactive) {
@@ -664,7 +663,8 @@ export class DefaultAuthnService extends AuthnService {
 
   /**
    * True: passed; false: a wrong code; a string: why the step cannot be taken (audit reason). The steps the policy
-   * requires now are alternatives; `recovery` goes to the first enrolled step that takes recovery codes (D6).
+   * requires now are alternatives; `recovery` goes to the first enrolled step that takes recovery codes (D6). The step
+   * named as the login's method is the login's own factor, so it is never the second one.
    * `anyEnrolled` (step-up) takes every configured step the identity is enrolled in instead: the login that issued an
    * aal1 session needed no step, so the policy may require none for its method.
    */
@@ -678,6 +678,7 @@ export class DefaultAuthnService extends AuthnService {
       }
       return 'no_recovery_step';
     }
+    if (step === facts.method) return 'same_factor';
     const s = required.includes(step) ? steps.get(step) : undefined;
     if (!s) return 'unknown_step';
     // Under force the required step may be one the identity has not enrolled; the MfaStep contract does not oblige verify to refuse that.

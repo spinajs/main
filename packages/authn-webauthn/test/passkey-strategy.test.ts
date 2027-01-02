@@ -73,9 +73,11 @@ describe('PasskeyStrategy', function () {
 
   it('a fixture assertion with user verification yields the credential’s identity, method webauthn, assurance aal2', async () => {
     await seed(alice);
-    const out = await strategy.verify(await login(alice, { uv: true }), ctx());
+    const at = ctx();
+    const out = await strategy.verify(await login(alice, { uv: true }), at);
     assert.ok(out.ok, JSON.stringify(out));
     const ok = out;
+    assert.strictEqual(ok.mfaAt?.getTime(), at.now.getTime(), 'the verified user is the second factor');
     assert.deepStrictEqual(ok.identity, ALICE);
     assert.strictEqual(ok.method, 'webauthn');
     assert.strictEqual(ok.assurance, 'aal2');
@@ -86,6 +88,7 @@ describe('PasskeyStrategy', function () {
     const out = await strategy.verify(await login(alice, { uv: false }), ctx());
     assert.ok(out.ok, JSON.stringify(out));
     assert.strictEqual(out.assurance, 'aal1');
+    assert.strictEqual(out.mfaAt, undefined);
     assert.strictEqual(out.method, 'webauthn');
   });
 

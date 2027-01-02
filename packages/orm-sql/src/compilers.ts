@@ -7,8 +7,8 @@ import { NewInstance, Inject, Container, IContainer, Autoinject } from '@spinajs
 import _ from 'lodash';
 import { columnOrWrapSql } from './column-sql.js';
 import { escapeStringLiteral, inlineBindings } from './literals.js';
-import { generatedKeyColumn, JoinStatement, quoterOf } from '@spinajs/orm';
-import type { IColumnDescriptor, JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
+import { ColumnConditionStatement, ColumnRawStatement, generatedKeyColumn, JoinStatement, qualifierOf, quoterOf } from '@spinajs/orm';
+import type { IColumnDescriptor, ISort, JoinMiddlewareLists, ModelBase } from '@spinajs/orm';
 import type { Constructor } from '@spinajs/di';
 
 /**
@@ -117,13 +117,33 @@ export class SqlOrderByQueryCompiler extends OrderByQueryCompiler {
     const bindings: string[] = [];
 
     if (sorts.length > 0) {
-      stmt = ` ORDER BY ${sorts.map((s) => `${columnOrWrapSql(this._container, this.Quoter, s.wrapper ? new Wrap(s.column, s.wrapper) : s.column, s.tableAlias)} ${s.order}`).join(', ')}`;
+      stmt = ` ORDER BY ${sorts.map((s) => `${columnOrWrapSql(this._container, this.Quoter, s.wrapper ? new Wrap(s.column, s.wrapper) : s.column, this.qualifier(s))} ${s.order}`).join(', ')}`;
     }
 
     return {
       bindings,
       expression: stmt,
     };
+  }
+
+  /** With a join a bare column name can be one of several tables; the name of a select alias or of a raw select has no table. */
+  private qualifier(sort: ISort): string | undefined {
+    const query: unknown = this._builder;
+    if (sort.tableAlias || !(query instanceof SelectQueryBuilder) || !query.Model || query.JoinStatements.length === 0) {
+      return sort.tableAlias;
+    }
+
+    // the junction query of a many-to-many carries the target model, whose columns the junction table does not have
+    if (query.Table !== extractModelDescriptor(query.Model)?.TableName) {
+      return undefined;
+    }
+
+    const columns = query.getColumns();
+    const declared = query.getOrderable();
+    // as validateSorts(): the names a raw select answers are not visible unless declared
+    const named = (declared.length === 0 && columns.some((c) => c instanceof ColumnRawStatement)) || declared.includes(sort.column) || columns.some((c) => (c instanceof ColumnStatement || c instanceof ColumnConditionStatement) && c.Alias === sort.column);
+
+    return !named && columnNames(query.Model).includes(sort.column) ? qualifierOf(query) : undefined;
   }
 }
 @NewInstance()

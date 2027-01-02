@@ -19,7 +19,7 @@
 1. With `http.socket.recovery.maxDisconnectionMs` above 0, socket.io keeps a dropped connection's session (rooms, `socket.data`, missed packets) for that long.
 2. Before socket.io restores a session, the server checks it (`SocketPrincipalGuard.restorable()`): a revoked connection, a missing handshake state, an expired principal or one due for revalidation is not restored. The client then gets a full handshake and a new id, without the missed pushes.
 3. A restored socket skips the handshake middleware, so its new `Origin` is checked again, and `clientId`, protocol and principal come from the restored state only.
-4. `SocketDispatcher` re-checks the principal with its source (`trigger: 'recovery'`), whatever `revalidateMs` says. An `'invalid'` answer closes it with `sys.disconnect { reason: 'unauthenticated' }` and skips its hooks; `'unavailable'` keeps it for one grace window.
+4. `SocketDispatcher` re-checks the principal with its source (`trigger: 'recovery'`), whatever `revalidateMs` says. An `'invalid'` answer closes it with `sys.disconnect { reason: 'unauthenticated' }` and skips its hooks; `'unavailable'` keeps it for one grace window. The new handshake must carry a fresh credential when the [credential works once](09-revalidation.md#credentials-that-work-once).
 5. The connect hooks run again, with `conn.recovered === true`. Commands and events wait for them.
 
 ```mermaid
