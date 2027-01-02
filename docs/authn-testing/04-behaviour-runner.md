@@ -63,6 +63,7 @@ Each port is an optional member of `Harness`. The contract types come from `@spi
 | `mfa` | `MfaPort` | The `MfaStep`, enrol an identity, get a valid code, read recovery codes |
 | `mfaStorage` | `MfaStoragePort` | The stored MFA secret and recovery codes as kept at rest |
 | `password` | `PasswordService` | Check, set, change and reset passwords |
+| `addressVerification` | `AddressVerificationService` | Ask for and redeem a verify link and an email change |
 | `passwordStore` | `PasswordCredentialStore` | Read the stored hash |
 | `hasher` | `HasherPort` | Hash with the app's or other argon2 parameters and pepper; peak concurrent hashes |
 | `outbox` | `OutboxPort` | The raw secret of the newest reset or invite mail |

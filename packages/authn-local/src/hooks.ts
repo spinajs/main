@@ -1,6 +1,6 @@
 // The augmentation below resolves '@spinajs/hooks' only when this file imports it.
 import '@spinajs/hooks';
-import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordChangeResult, PasswordExpiry, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
+import type { AddressVerificationResult, AuthnContext, IdentityRef, MailRequestResult, PasswordChangeResult, PasswordExpiry, PasswordResetResult, PasswordSetResult, PrincipalRef, SessionHandle } from '@spinajs/authn/contracts';
 
 /** Passwords and secrets never reach a hook: no input carries one, and the change output leaves out the rotated session. */
 export interface PasswordChangeInput {
@@ -55,12 +55,12 @@ declare module '@spinajs/hooks' {
   interface HookActions {
     'authn.password.change': { input: PasswordChangeInput; output: PasswordChangeOutput };
     'authn.password.set': { input: PasswordSetInput; output: PasswordSetResult };
-    'authn.password.reset.request': { input: PasswordLoginInput; output: PasswordResetRequestResult };
+    'authn.password.reset.request': { input: PasswordLoginInput; output: MailRequestResult };
     'authn.password.reset.redeem': { input: PasswordLoginInput; output: PasswordResetOutput };
     'authn.password.invite': { input: PasswordInviteInput; output: void };
     /** Not refusable for `cause: 'aged'`. */
     'authn.password.expire': { input: PasswordExpireInput; output: void };
-    'authn.address.verify.request': { input: AddressVerifyRequestInput; output: AddressVerificationRequestResult };
+    'authn.address.verify.request': { input: AddressVerifyRequestInput; output: MailRequestResult };
     'authn.address.verify': { input: AddressVerifyInput; output: AddressVerificationResult };
   }
 }

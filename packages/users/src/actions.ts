@@ -16,7 +16,7 @@ import { UserMetadataChange } from './events/UserMetadataChange.js';
 import { userModel } from './model-token.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
-import { PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE, LocalPasswordService } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
@@ -274,10 +274,10 @@ export async function requestEmailChange(identifier: number | string | User, ema
     throw new InvalidArgument('The address is already the email of the account', 'email');
   }
   const passwords = await passwordService();
-  if (!passwords.requestAddressChange) {
-    throw new InvalidOption('users: requestEmailChange() needs a PasswordService with requestAddressChange (register @spinajs/authn-local)');
+  const verification = await DI.RootContainer.resolveOptional(AddressVerificationService);
+  if (!verification) {
+    throw new InvalidOption('users: requestEmailChange() needs an AddressVerificationService (register @spinajs/authn-local)');
   }
-  const request = passwords.requestAddressChange.bind(passwords);
 
   return runUserAction(
     'users.email.change',
@@ -290,7 +290,7 @@ export async function requestEmailChange(identifier: number | string | User, ema
 
       const stored = holder ? NOTHING_PENDING : address;
       await storePendingEmail(row, stored);
-      const result = await request(userRef(row.Uuid), actionContext());
+      const result = await verification.requestAddressChange(userRef(row.Uuid), actionContext());
       if (result.status === 'throttled') {
         await restorePendingEmail(row, stored, previous);
         return result;

@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AuthnService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnService, IdentityRegistrar, ImpersonationGuard, JwsSigner, KeyRegistry, MfaEnrolmentService, MfaPolicy, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { MfaStep } from '@spinajs/authn/contracts';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
@@ -69,6 +69,7 @@ describe('which route groups mount', function () {
     [AuthnActiveRoleController, [RoleSource, PrincipalFactory]],
     [AuthnImpersonationController, [ImpersonationGuard]],
     [AuthnPasswordController, [PasswordService]],
+    [AuthnVerificationController, [AddressVerificationService]],
     [AuthnRegistrationController, [IdentityRegistrar]],
     [AuthnTokensController, [TokenService]],
     [AuthnTokenRevocationController, [TokenService]],
@@ -86,20 +87,16 @@ describe('which route groups mount', function () {
     });
   }
 
-  it('the code routes mount for a PasswordService that sends codes, the verification routes for one with both of its methods', async () => {
-    const method = async () => ({ status: 'accepted' });
-    const cases: [object | null, boolean, boolean][] = [
-      [null, false, false],
-      [{}, false, false],
-      [{ requestCode: method }, true, false],
-      [{ requestVerification: method }, false, false],
-      [{ requestVerification: method, redeemVerification: method }, false, true],
+  it('the code routes mount for a PasswordService that sends codes', async () => {
+    const cases: [object | null, boolean][] = [
+      [null, false],
+      [{}, false],
+      [{ requestCode: async () => ({ status: 'accepted' }) }, true],
     ];
-    for (const [service, code, verification] of cases) {
+    for (const [service, code] of cases) {
       const container = await containerWith();
       if (service) provide(container, PasswordService, service);
-      const mounted = { code: await mounts(AuthnCodeLoginController, container), verification: await mounts(AuthnVerificationController, container) };
-      expect(mounted, service ? Object.keys(service).join() : 'no PasswordService').to.deep.eq({ code, verification });
+      expect(await mounts(AuthnCodeLoginController, container), service ? Object.keys(service).join() : 'no PasswordService').to.eq(code);
     }
   });
 

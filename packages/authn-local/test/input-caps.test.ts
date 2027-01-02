@@ -53,7 +53,7 @@ describe('authn-local input caps (VAL V9)', function () {
       const idPart = Buffer.from(JSON.stringify([x.alice.type, x.alice.id])).toString('base64url');
       const secret = `${idPart}.${'s'.repeat(PASSWORD_HARD_CAP)}`;
 
-      expect(await x.service.redeemVerification(secret, ctx())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(secret, ctx())).to.deep.equal({ status: 'invalid' });
       const verify = x.events.all().filter((e) => e.type === 'address.verify');
       expect(verify.map((e) => `${e.outcome}:${e.reason}`)).to.deep.equal(['failure:malformed']);
     });

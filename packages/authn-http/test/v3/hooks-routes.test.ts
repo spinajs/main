@@ -9,7 +9,7 @@ import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import type { ActionHook, Hooks } from '@spinajs/hooks';
 import { AuthnAudit, FreshAuthCheck } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnThrottle, IdentityRegistrar, KeyRegistry, MfaEnrolmentService, PasskeyService, PasswordService, PrincipalFactory, RoleSource, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, AuthnFacts, IdentityRef, Principal, Session } from '@spinajs/authn/contracts';
 import { MemorySessionIssuer, ScriptedActionHook, generateKeyPair, kitHooks } from '@spinajs/authn-testing';
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
@@ -124,6 +124,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
       if (!services.has(type)) throw new Error(`unexpected resolve of ${String((type as { name?: string })?.name ?? type)}`);
       return services.get(type);
     },
+    resolveOptional: async (type: unknown) => services.get(type),
   } as unknown as IContainer;
   const alice: IdentityRef = { type: 'user', id: 'alice-1' };
   const handle = await sessions.issue(alice, facts());
@@ -383,7 +384,8 @@ describe('action hooks on the 3.0 routes', function () {
       const verifications: IdentityRef[] = [];
       w.services.set(IdentityRegistrar, registrar);
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
-      w.services.set(PasswordService, { check: async () => [], requestVerification: async (id: IdentityRef) => void verifications.push(id) });
+      w.services.set(PasswordService, { check: async () => [] });
+      w.services.set(AddressVerificationService, { requestVerification: async (id: IdentityRef) => void verifications.push(id) });
       const controller = w.wire(new AuthnRegistrationController(), { 'authn.http.registration.notifyExisting': true });
       const register = (body: Record<string, unknown>) => callRoute(controller, 'register', w.request({ login: 'newcomer', email: 'newcomer@example.test', password: PASSWORD, ...body }, { session: null, principal: null }));
       return { w, registrar, verifications, register };

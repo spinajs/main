@@ -2,7 +2,7 @@ import 'mocha';
 import { expect } from 'chai';
 import type { IContainer } from '@spinajs/di';
 import type { Request } from '@spinajs/http';
-import { AuthnThrottle, PasskeyChallengesFull, PasskeyService, PasswordService } from '@spinajs/authn/contracts';
+import { AuthnThrottle, PasskeyChallengesFull, PasskeyService } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasskeyCeremony, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
 import { AuthnPasskeyController } from '../../src/v3/controllers/AuthnPasskeyController.js';
@@ -56,7 +56,7 @@ class StubPasskeys extends PasskeyService {
   }
 }
 
-class StubPasswords {
+class StubVerification {
   public result: unknown = { status: 'invalid' };
   public readonly secrets: string[] = [];
 
@@ -90,20 +90,14 @@ function wire<T extends object>(controller: T, services: Map<unknown, unknown>, 
 describe('anonymous routes with an ip throttle', () => {
   describe('POST /auth/verify', () => {
     function world() {
-      const passwords = new StubPasswords();
-      const controller = wire(
-        new AuthnVerificationController(),
-        new Map<unknown, unknown>([
-          [AuthnThrottle, new RefusingThrottle()],
-          [PasswordService, passwords],
-        ]),
-      );
-      return { controller, passwords };
+      const verification = new StubVerification();
+      const controller = wire(Object.assign(new AuthnVerificationController(), { Verification: verification }), new Map<unknown, unknown>([[AuthnThrottle, new RefusingThrottle()]]));
+      return { controller, verification };
     }
 
     it('answers 429 with Retry-After when the service reports a throttled ip, and not invalid_secret', async () => {
       const w = world();
-      w.passwords.result = { status: 'throttled', retryAfterSeconds: RETRY_AFTER };
+      w.verification.result = { status: 'throttled', retryAfterSeconds: RETRY_AFTER };
       const res = answerOf(await callRoute(w.controller, 'verify', request({ secret: 'some.secret' })));
       expect(res.status).to.eq(429);
       expect(res.retryAfter).to.eq(String(RETRY_AFTER));

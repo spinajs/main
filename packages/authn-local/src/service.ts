@@ -4,24 +4,21 @@ import './register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { errorClassOf, InvalidArgument, InvalidOperation } from '@spinajs/exceptions';
-import { isValidField, loginField, secretField } from '@spinajs/authn/schemas';
+import { isValidField, loginField } from '@spinajs/authn/schemas';
 import { Log, Logger } from '@spinajs/log-common';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
-import { AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, identityThrottleKeys, ipKey, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService, identityThrottleKeys, ipv6PrefixOf, sameRef } from '@spinajs/authn/contracts';
 import type {
-  AddressVerificationRequestResult,
-  AddressVerificationResult,
   AuthnContext,
-  CodeRequestResult,
   IdentityRef,
   IdentityStatus,
   InviteLink,
+  MailRequestResult,
   PasswordChangeResult,
   PasswordExpiry,
   PasswordPolicy,
   PasswordPolicyContext,
-  PasswordResetRequestResult,
   PasswordResetResult,
   PasswordSetResult,
   PasswordViolation,
@@ -32,23 +29,15 @@ import type {
 
 import type { PasswordChangeOutput, PasswordResetOutput } from './hooks.js';
 import { throwaway } from './throwaway.js';
+import { eligible } from './eligible.js';
 import { EXPIRED_PASSWORD_MARKER, PasswordHasher } from './hasher.js';
 import { AuthnMailDelivery } from './mail/delivery.js';
 import { AuthnMailRequests } from './mail/requests.js';
-import { emailChangePurpose, parseVerifySecret } from './mail/verify-secret.js';
 import { isLoginLength, LocalPasswordPolicy } from './policy.js';
 import { normalizeLogin } from './strategy.js';
+import { resetIpKey } from './throttle-keys.js';
 
 const INVALID = { status: 'invalid' } as const;
-
-/** D11, D12: exists, not deleted, not banned, and active or invite-pending. */
-const eligible = (s: IdentityStatus) => s.exists && !s.deleted && !s.banned && (s.active || s.invitePending === true);
-
-/** Its own account key: a verify request must not use up the reset request of the same account. */
-const verifyKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `verify:${id.type}:${id.id}` });
-
-/** Its own account key: an email change request must not use up the reset or verify request of the same account. */
-const emailChangeKey = (id: IdentityRef): ThrottleKey => ({ kind: 'account', value: `email-change:${id.type}:${id.id}` });
 
 /** A code goes to an active identity whose address the store does not report unverified: whoever owns the mailbox can use it. */
 const codeRefusal = (s: IdentityStatus): string | null => (!s.exists || s.deleted || s.banned || !s.active ? 'status' : s.addressVerified === false ? 'unverified_address' : null);
@@ -76,9 +65,6 @@ export class LocalPasswordService extends PasswordService {
 
   @Config('authn.local.invite.ttlSeconds')
   protected InviteTtlSeconds: number;
-
-  @Config('authn.local.verify.ttlSeconds')
-  protected VerifyTtlSeconds: number;
 
   @Config('authn.local.emailCode.ttlSeconds')
   protected EmailCodeTtlSeconds: number;
@@ -112,12 +98,6 @@ export class LocalPasswordService extends PasswordService {
 
   @Autoinject(TokenService, { optional: true })
   protected Tokens: TokenService | undefined;
-
-  @Autoinject(IdentityAddressVerifier, { optional: true })
-  protected Verifier: IdentityAddressVerifier | undefined;
-
-  @Autoinject(IdentityAddressChange, { optional: true })
-  protected AddressChange: IdentityAddressChange | undefined;
 
   @Autoinject(Hooks)
   protected Hooks: Hooks;
@@ -245,12 +225,12 @@ export class LocalPasswordService extends PasswordService {
    * D11. Counts first; then the lookup, issue, mail and audit run as deferred work, so the answer and its timing are the same for
    * known and unknown logins (A11, SR-04).
    */
-  public async requestReset(login: string, ctx: AuthnContext): Promise<PasswordResetRequestResult> {
+  public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
     // No account has such a login: the answer of an unknown one, without a throttle key or a lookup.
     if (!isValidField(loginField, login)) {
       return { status: 'accepted' };
     }
-    const keys: ThrottleKey[] = [{ kind: 'account', value: normalizeLogin(login) }, this.resetIpKey(ctx)];
+    const keys: ThrottleKey[] = [{ kind: 'account', value: normalizeLogin(login) }, resetIpKey(ctx, this.ipv6Prefix)];
     const gate = await this.Throttle.attempt(keys, 'reset', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'reset' } });
@@ -278,7 +258,7 @@ export class LocalPasswordService extends PasswordService {
 
   /** D12. Every refusal answers `invalid`; the reason goes to audit only (SR-17). */
   public async redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
-    const gate = await this.Throttle.attempt([this.resetIpKey(ctx)], 'reset', ctx);
+    const gate = await this.Throttle.attempt([resetIpKey(ctx, this.ipv6Prefix)], 'reset', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'reset' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
@@ -421,68 +401,15 @@ export class LocalPasswordService extends PasswordService {
     return { url: issued.link, expiresAt, mailed };
   }
 
-  /** Counts first; an identity that cannot verify or is verified already gets no mail and the same answer. */
-  public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
-    const gate = await this.Throttle.attempt([verifyKey(id)], 'reset', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'verify' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-
-    try {
-      return await this.Hooks.run('authn.address.verify.request', { id, ctx }, () => this.requestVerificationNow(id, ctx), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.address.verify.request');
-      if (!refusal) throw err;
-      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refusal.reason });
-      return { status: 'accepted' };
-    }
-  }
-
-  protected async requestVerificationNow(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
-    const status = await this.Identities.status(id);
-    const refused = !eligible(status) ? 'status' : status.addressVerified === true ? 'verified' : null;
-    if (refused) {
-      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused });
-      return { status: 'accepted' };
-    }
-    const sent = await this.Mails.request(id, 'verify', this.VerifyTtlSeconds);
-    await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }) });
-    return { status: 'accepted' };
-  }
-
-  /**
-   * Counts first; an identity that cannot verify or has nothing pending gets no mail and the same answer. No action hook runs:
-   * the action that keeps the address pending has its own (`users.email.change`).
-   */
-  public async requestAddressChange(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
-    const change = this.addressChange();
-    const gate = await this.Throttle.attempt([emailChangeKey(id)], 'reset', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'email-change' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-    const data = { via: 'email-change' };
-    const status = await this.Identities.status(id);
-    const refused = !eligible(status) ? 'status' : (await change.pending(id)) === null ? 'no_pending' : null;
-    if (refused) {
-      await this.audit(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refused, data });
-      return { status: 'accepted' };
-    }
-    const sent = await this.Mails.request(id, 'email-change', this.VerifyTtlSeconds);
-    await this.audit(ctx, { type: 'address.verify.request', outcome: sent ? 'success' : 'failure', identity: id, ...(sent ? {} : { reason: 'no_mailer' }), data });
-    return { status: 'accepted' };
-  }
-
   /**
    * Counts first; then the lookup, issue, mail and audit run as deferred work, so the answer and its timing are the same for
    * known and unknown logins (SR-04).
    */
-  public async requestCode(login: string, ctx: AuthnContext): Promise<CodeRequestResult> {
+  public async requestCode(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
     if (!isValidField(loginField, login)) {
       return { status: 'accepted' };
     }
-    const keys: ThrottleKey[] = [{ kind: 'account', value: `code:${normalizeLogin(login)}` }, this.resetIpKey(ctx)];
+    const keys: ThrottleKey[] = [{ kind: 'account', value: `code:${normalizeLogin(login)}` }, resetIpKey(ctx, this.ipv6Prefix)];
     const gate = await this.Throttle.attempt(keys, 'reset', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'code' } });
@@ -497,7 +424,7 @@ export class LocalPasswordService extends PasswordService {
    * Counts first, with the wrong codes, on the account alone: a request nobody answers must not slow down the others behind
    * its address. An identity that cannot get a code gets no mail and the same answer.
    */
-  public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult> {
+  public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
     const gate = await this.Throttle.attempt([{ kind: 'account', value: id.id }], 'mfa', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
@@ -505,75 +432,6 @@ export class LocalPasswordService extends PasswordService {
     }
     await this.sendCode(id, ctx, 'mfa');
     return { status: 'accepted' };
-  }
-
-  /** Every refusal answers `invalid`; the reason goes to audit only. */
-  public async redeemVerification(secret: string, ctx: AuthnContext): Promise<AddressVerificationResult> {
-    const verifier = this.AddressChange ? this.Verifier : this.verifier();
-    const gate = await this.Throttle.attempt([this.resetIpKey(ctx)], 'reset', ctx);
-    if (!gate.allowed) {
-      await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', data: { flow: 'verify' } });
-      return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
-    }
-    if (!isValidField(secretField, secret)) return this.malformedVerification(ctx);
-    // Before the secret is read: a refusal spends no secret.
-    try {
-      return await this.Hooks.run('authn.address.verify', { ctx }, () => this.redeemVerificationNow(secret, ctx, verifier), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.address.verify');
-      if (!refusal) throw err;
-      await this.audit(ctx, { type: 'address.verify', outcome: 'failure', reason: refusal.reason });
-      return INVALID;
-    }
-  }
-
-  /** Two throwaway redeems, as many as a well-formed secret costs, so the time does not tell a malformed one apart. */
-  protected async malformedVerification(ctx: AuthnContext): Promise<AddressVerificationResult> {
-    const secrets = this.secrets();
-    await secrets.redeem(throwaway(), 'verify', '');
-    await secrets.redeem(throwaway(), emailChangePurpose(''), '');
-    await this.audit(ctx, { type: 'address.verify', outcome: 'failure', reason: 'malformed' });
-    return INVALID;
-  }
-
-  protected async redeemVerificationNow(secret: string, ctx: AuthnContext, verifier: IdentityAddressVerifier | undefined): Promise<AddressVerificationResult> {
-    const parsed = parseVerifySecret(secret);
-    if (!parsed) return this.malformedVerification(ctx);
-    const status = await this.Identities.status(parsed.id);
-    const target = eligible(status) ? parsed.id : null;
-    // Read before the redeem and compared again when the mark is written: an address the identity moves to meanwhile stays unproven.
-    const { email } = await this.Identities.display(target ?? throwaway());
-    const redeemed = await this.redeemVerifyOrChange(target, verifier !== undefined, parsed.raw);
-
-    if (target && redeemed && redeemed !== 'verify') return this.confirmAddressChange(target, redeemed.pending, ctx);
-    if (!target || !verifier || !redeemed || !email) {
-      const reason = !status.exists ? 'unknown_identity' : !target ? 'status' : !redeemed ? 'secret' : 'no_address';
-      await this.audit(ctx, { type: 'address.verify', outcome: 'failure', ...(status.exists ? { identity: parsed.id } : {}), reason });
-      return INVALID;
-    }
-    await verifier.markVerified(target, ctx.now, email);
-    await this.audit(ctx, { type: 'address.verify', outcome: 'success', identity: target });
-    return { status: 'verified' };
-  }
-
-  /**
-   * What `raw` proves for `target`: its address, its pending address, or null. Always two redeems, on throwaway refs where no
-   * real one is due: otherwise the time tells a forged identity part, or the two kinds of secret, apart.
-   */
-  protected async redeemVerifyOrChange(target: IdentityRef | null, verifies: boolean, raw: string): Promise<'verify' | { readonly pending: string } | null> {
-    const secrets = this.secrets();
-    const pending = await this.pendingAddress(target ?? throwaway());
-    const asVerify = await secrets.redeem(target && verifies ? target : throwaway(), 'verify', raw);
-    const asChange = await secrets.redeem(target && pending !== null && !asVerify ? target : throwaway(), emailChangePurpose(pending ?? ''), raw);
-    if (asVerify) return 'verify';
-    return asChange && pending !== null ? { pending } : null;
-  }
-
-  /** A refusal of the store answers as a wrong secret does. */
-  protected async confirmAddressChange(id: IdentityRef, address: string, ctx: AuthnContext): Promise<AddressVerificationResult> {
-    const moved = await this.addressChange().confirm(id, address, ctx.now);
-    await this.audit(ctx, { type: 'address.verify', outcome: moved ? 'success' : 'failure', identity: id, ...(moved ? {} : { reason: 'change_refused' }), data: { via: 'email-change' } });
-    return moved ? { status: 'verified' } : INVALID;
   }
 
   /** Dispatched without a secret: the mail points at the reset page. An identity that cannot sign in gets none. */
@@ -707,24 +565,6 @@ export class LocalPasswordService extends PasswordService {
     await this.Audit.publishIn(ctx, e);
   }
 
-  protected addressChange(): IdentityAddressChange {
-    if (!this.AddressChange) {
-      throw new InvalidOperation('An email change needs an IdentityAddressChange, and none is registered');
-    }
-    return this.AddressChange;
-  }
-
-  protected async pendingAddress(id: IdentityRef): Promise<string | null> {
-    return (await this.AddressChange?.pending(id)) ?? null;
-  }
-
-  protected verifier(): IdentityAddressVerifier {
-    if (!this.Verifier) {
-      throw new InvalidOperation('Address verification needs an IdentityAddressVerifier, and none is registered');
-    }
-    return this.Verifier;
-  }
-
   protected secrets(): SecretStore {
     if (!this.Secrets) {
       throw new InvalidOperation('The reset and invite flows need a SecretStore, and none is registered');
@@ -741,14 +581,6 @@ export class LocalPasswordService extends PasswordService {
 
   protected get ipv6Prefix(): number {
     return ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix);
-  }
-
-  /**
-   * The reset flow's ip key. Callers without `ctx.ip` share one bucket rather than going unthrottled, so one caller's requests can
-   * throttle every other caller that also omits it: HTTP callers must pass the trusted-proxy ip.
-   */
-  protected resetIpKey(ctx: AuthnContext): ThrottleKey {
-    return ipKey(ctx, this.ipv6Prefix) ?? { kind: 'ip', value: 'unknown' };
   }
 
   protected tokens(): TokenService | undefined {

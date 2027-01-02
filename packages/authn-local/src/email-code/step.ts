@@ -1,7 +1,7 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { IdentityStore, MfaEnrolmentMarks, MfaStep, PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, CodeRequestResult, IdentityRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef, MailRequestResult } from '@spinajs/authn/contracts';
 
 import { EmailCodes } from './codes.js';
 import { EmailCodeAddressUnverified, EmailCodeAlreadyEnrolled, EmailCodeInvalid, EmailCodeThrottled } from './errors.js';
@@ -88,7 +88,7 @@ export class EmailCodeMfaStep extends MfaStep {
     await this.marks().unmark(id, this.name);
   }
 
-  private async request(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult> {
+  private async request(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
     if (typeof this.Passwords?.challengeCode !== 'function') {
       throw new InvalidOperation('The email code step needs a PasswordService that sends codes (@spinajs/authn-local)');
     }

@@ -44,7 +44,7 @@ const from = () => ctx({ ip: `203.0.113.${ip++ % 250}` });
 const changeMails = (x: Parts) => x.mailer.mails.filter((m) => m.purpose === 'email-change');
 
 async function mailed(x: Parts) {
-  expect(await x.service.requestAddressChange(x.alice, from())).to.deep.equal({ status: 'accepted' });
+  expect(await x.verification.requestAddressChange(x.alice, from())).to.deep.equal({ status: 'accepted' });
   await x.service.drain();
   return changeMails(x).at(-1)!;
 }
@@ -58,7 +58,7 @@ async function mailedAgain(x: Parts) {
 
 const audited = (x: Parts, type: string) => x.events.all().filter((e) => e.type === type);
 
-describe('LocalPasswordService email change', function () {
+describe('LocalAddressVerificationService email change', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
@@ -89,10 +89,10 @@ describe('LocalPasswordService email change', function () {
 
     it('mails nothing with nothing pending or for a banned identity, with the same answer', async () => {
       const none = await changing(null);
-      expect(await none.service.requestAddressChange(none.alice, from())).to.deep.equal({ status: 'accepted' });
+      expect(await none.verification.requestAddressChange(none.alice, from())).to.deep.equal({ status: 'accepted' });
       const banned = await changing();
       banned.identities.setStatus(banned.alice, { banned: true });
-      expect(await banned.service.requestAddressChange(banned.alice, from())).to.deep.equal({ status: 'accepted' });
+      expect(await banned.verification.requestAddressChange(banned.alice, from())).to.deep.equal({ status: 'accepted' });
 
       for (const [x, reason] of [
         [none, 'no_pending'],
@@ -133,10 +133,10 @@ describe('LocalPasswordService email change', function () {
       for (const address of [NEW, null]) {
         const x = await changing(address);
         x.identities.setStatus(x.alice, { addressVerified: false });
-        expect((await x.service.requestAddressChange(x.alice, from())).status).to.equal('accepted');
-        expect((await x.service.requestAddressChange(x.alice, from())).status, String(address)).to.equal('throttled');
+        expect((await x.verification.requestAddressChange(x.alice, from())).status).to.equal('accepted');
+        expect((await x.verification.requestAddressChange(x.alice, from())).status, String(address)).to.equal('throttled');
         expect(audited(x, 'throttle.block').map((e) => e.data)).to.deep.equal([{ flow: 'email-change' }]);
-        expect((await x.service.requestVerification(x.alice, from())).status).to.equal('accepted');
+        expect((await x.verification.requestVerification(x.alice, from())).status).to.equal('accepted');
       }
     });
   });
@@ -147,7 +147,7 @@ describe('LocalPasswordService email change', function () {
       const mail = await mailed(x);
       const now = new Date('2026-12-16T12:00:00Z');
 
-      expect(await x.service.redeemVerification(mail.secret, ctx({ now }))).to.deep.equal({ status: 'verified' });
+      expect(await x.verification.redeemVerification(mail.secret, ctx({ now }))).to.deep.equal({ status: 'verified' });
       expect(x.change.confirmed).to.deep.equal([{ id: x.alice, address: NEW, at: now }]);
       expect(x.verifier.marked).to.have.length(0);
       expect(audited(x, 'address.verify').map((e) => [e.outcome, e.identity, e.data])).to.deep.equal([['success', x.alice, { via: 'email-change' }]]);
@@ -157,7 +157,7 @@ describe('LocalPasswordService email change', function () {
       const x = await changing();
       const mail = await mailed(x);
       x.change.address = OTHER;
-      expect(await x.service.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'invalid' });
       expect(x.change.confirmed).to.have.length(0);
     });
 
@@ -165,26 +165,26 @@ describe('LocalPasswordService email change', function () {
       const x = await changing();
       const mail = await mailed(x);
       x.change.refuse = true;
-      expect(await x.service.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'invalid' });
       expect(audited(x, 'address.verify').map((e) => [e.outcome, e.reason, e.data])).to.deep.equal([['failure', 'change_refused', { via: 'email-change' }]]);
     });
 
     it('takes a secret once', async () => {
       const x = await changing();
       const mail = await mailed(x);
-      expect(await x.service.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'verified' });
-      expect(await x.service.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'verified' });
+      expect(await x.verification.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'invalid' });
       expect(x.change.confirmed).to.have.length(1);
     });
 
     it('keeps the kinds apart: a verify secret verifies the current address, a change secret resets no password', async () => {
       const x = await changing();
       x.identities.setStatus(x.alice, { addressVerified: false });
-      await x.service.requestVerification(x.alice, from());
+      await x.verification.requestVerification(x.alice, from());
       const change = await mailed(x);
       const verify = x.mailer.mails.find((m) => m.purpose === 'verify')!;
 
-      expect(await x.service.redeemVerification(verify.secret, from())).to.deep.equal({ status: 'verified' });
+      expect(await x.verification.redeemVerification(verify.secret, from())).to.deep.equal({ status: 'verified' });
       expect(x.verifier.marked).to.deep.equal([x.alice]);
       expect(x.change.confirmed).to.have.length(0);
       for (const secret of [change.secret, change.secret.split('.')[1]]) {
@@ -200,15 +200,15 @@ describe('LocalPasswordService email change', function () {
       x.change.address = NEW;
       const last = await mailedAgain(x);
 
-      expect(await x.service.redeemVerification(first.secret, from())).to.deep.equal({ status: 'invalid' });
-      expect(await x.service.redeemVerification(last.secret, from())).to.deep.equal({ status: 'verified' });
+      expect(await x.verification.redeemVerification(first.secret, from())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(last.secret, from())).to.deep.equal({ status: 'verified' });
     });
 
     it('redeems exactly twice for every kind of secret, so the time does not tell them apart', async () => {
       const x = await changing();
       x.identities.setStatus(x.alice, { addressVerified: false });
       const bob = x.identities.add({ login: 'bob', email: 'bob@example.com', status: { banned: true } });
-      await x.service.requestVerification(x.alice, from());
+      await x.verification.requestVerification(x.alice, from());
       const change = await mailed(x);
       const verify = x.mailer.mails.find((m) => m.purpose === 'verify')!;
       const of = (id: IdentityRef) => `${Buffer.from(JSON.stringify([id.type, id.id])).toString('base64url')}.${'b'.repeat(43)}`;
@@ -223,7 +223,7 @@ describe('LocalPasswordService email change', function () {
         ['email change', change.secret, 'verified'],
       ] as const) {
         x.secrets.redeems = 0;
-        expect((await x.service.redeemVerification(secret, from())).status, kind).to.equal(status);
+        expect((await x.verification.redeemVerification(secret, from())).status, kind).to.equal(status);
         expect(x.secrets.redeems, kind).to.equal(2);
       }
     });
@@ -231,12 +231,12 @@ describe('LocalPasswordService email change', function () {
     it('confirms a change without an IdentityAddressVerifier, and throws with neither', async () => {
       const x = await changing(NEW, { verifier: null });
       const mail = await mailed(x);
-      expect(await x.service.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'verified' });
+      expect(await x.verification.redeemVerification(mail.secret, from())).to.deep.equal({ status: 'verified' });
 
       const neither = await changing(NEW, { verifier: null, addressChange: null });
-      const failed = await neither.service.redeemVerification(mail.secret, from()).catch((e: Error) => e);
+      const failed = await neither.verification.redeemVerification(mail.secret, from()).catch((e: Error) => e);
       expect(failed).to.be.instanceOf(Error).with.property('message', 'Address verification needs an IdentityAddressVerifier, and none is registered');
-      const asked = await neither.service.requestAddressChange(neither.alice, from()).catch((e: Error) => e);
+      const asked = await neither.verification.requestAddressChange(neither.alice, from()).catch((e: Error) => e);
       expect(asked).to.be.instanceOf(Error).with.property('message', 'An email change needs an IdentityAddressChange, and none is registered');
     });
   });

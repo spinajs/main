@@ -4,9 +4,10 @@ import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import { Log } from '@spinajs/log-common';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
-import { AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, MfaEnrolmentMarks, PasswordCredentialStore, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import { createTestApp } from '@spinajs/testing';
 
+import '../../src/address-verification.js';
 import { PasswordAgeSource } from '../../src/expiration.js';
 import { PasswordHasher } from '../../src/hasher.js';
 import type { Argon2PasswordHasher } from '../../src/hasher.js';
@@ -74,6 +75,7 @@ export async function startLocal({ local, register, ...fakes }: LocalAppOptions)
     warnings,
     hasher: (await app.resolve<PasswordHasher>(PasswordHasher)) as Argon2PasswordHasher,
     service: (await app.resolve<PasswordService>(PasswordService)) as LocalPasswordService,
+    verification: await app.resolve(AddressVerificationService),
     delivery: await app.resolve(AuthnMailDelivery),
     mails: await app.resolve(AuthnMailRequests),
   };

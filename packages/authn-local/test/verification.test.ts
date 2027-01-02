@@ -25,20 +25,20 @@ async function verifying() {
 
 /** requestVerification for alice, drained: the one verify mail. */
 async function requested(x: Awaited<ReturnType<typeof verifying>>) {
-  expect(await x.service.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
+  expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
   await x.service.drain();
   const mails = x.mailer.mails.filter((m) => m.purpose === 'verify');
   expect(mails).to.have.length(1);
   return mails[0];
 }
 
-describe('LocalPasswordService address verification (FEAT-2)', function () {
+describe('LocalAddressVerificationService', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
   it('requestVerification dispatches one AuthnMailRequest of purpose verify that holds no secret', async () => {
     const x = await verifying();
-    expect(await x.service.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
+    expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
     expect(x.secrets.rows(), 'nothing is issued before the delivery').to.have.length(0);
     await x.service.drain();
 
@@ -63,7 +63,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
 
   it('authn.local.verify.ttlSeconds sets the lifetime of the request and of the secret', async () => {
     const x = await setup({ verifier: new RecordingVerifier(), local: { verify: { ttlSeconds: 600 } } }, RecordingDispatcher);
-    await x.service.requestVerification(x.alice, ctx());
+    await x.verification.requestVerification(x.alice, ctx());
     await x.service.drain();
     expect(x.dispatcher!.requests[0].ttlSeconds).to.equal(600);
     const row = x.secrets.rows()[0];
@@ -75,7 +75,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const mail = await requested(x);
     const now = new Date('2026-10-21T12:00:00Z');
 
-    expect(await x.service.redeemVerification(mail.secret, ctx({ now }))).to.deep.equal({ status: 'verified' });
+    expect(await x.verification.redeemVerification(mail.secret, ctx({ now }))).to.deep.equal({ status: 'verified' });
     expect(x.verifier.calls).to.have.length(1);
     expect(x.verifier.calls[0].id).to.deep.equal(x.alice);
     expect(x.verifier.calls[0].at.getTime()).to.equal(now.getTime());
@@ -94,7 +94,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
       return redeemed;
     };
 
-    expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'verified' });
+    expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'verified' });
     expect(x.verifier.calls.map((c) => c.address)).to.deep.equal([LOGIN]);
   });
 
@@ -103,7 +103,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const mail = await requested(x);
     x.identities.display = async () => ({});
 
-    expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
     expect(x.verifier.calls).to.have.length(0);
     expect(x.events.all().find((e) => e.type === 'address.verify')).to.include({ outcome: 'failure', reason: 'no_address' });
   });
@@ -112,10 +112,10 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const x = await verifying();
     const secrets = x.secrets.rows().length;
     for (let i = 0; i < 5; i++) {
-      expect(await x.service.redeemVerification('not-a-secret', ctx({ ip: `2001:db8::${i + 1}` })), `redeem ${i + 1}`).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification('not-a-secret', ctx({ ip: `2001:db8::${i + 1}` })), `redeem ${i + 1}`).to.deep.equal({ status: 'invalid' });
     }
-    expect(await x.service.redeemVerification('not-a-secret', ctx({ ip: '2001:db8::ffff' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
-    expect(await x.service.redeemVerification('not-a-secret', ctx({ ip: '2001:db8:0:1::1' }))).to.deep.equal({ status: 'invalid' });
+    expect(await x.verification.redeemVerification('not-a-secret', ctx({ ip: '2001:db8::ffff' }))).to.deep.equal({ status: 'throttled', retryAfterSeconds: 10 });
+    expect(await x.verification.redeemVerification('not-a-secret', ctx({ ip: '2001:db8:0:1::1' }))).to.deep.equal({ status: 'invalid' });
     expect(x.events.all().some((e) => e.type === 'throttle.block' && e.outcome === 'failure')).to.equal(true);
     expect(x.secrets.rows()).to.have.length(secrets);
   });
@@ -123,9 +123,9 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
   it('a second redeem of the same secret answers invalid and marks nothing', async () => {
     const x = await verifying();
     const mail = await requested(x);
-    await x.service.redeemVerification(mail.secret, ctx());
+    await x.verification.redeemVerification(mail.secret, ctx());
 
-    expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
     expect(x.verifier.calls).to.have.length(1);
     expect(x.events.all().some((e) => e.type === 'address.verify' && e.outcome === 'failure')).to.equal(true);
   });
@@ -137,7 +137,7 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
       const x = await verifying();
       const mail = await requested(x);
       clock.tick(86_400_000 + 1000);
-      expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
       expect(x.verifier.calls).to.have.length(0);
     } finally {
       clock.uninstall();
@@ -151,17 +151,17 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const reset = x.mailer.mails.find((m) => m.purpose === 'reset')!;
     const verify = await requested(x);
 
-    expect(await x.service.redeemVerification(reset.secret, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(await x.verification.redeemVerification(reset.secret, ctx())).to.deep.equal({ status: 'invalid' });
     // The same identity as a live verify secret, with the reset secret in its place.
     const swapped = verify.secret.replace(/[^.]+$/, reset.secret);
-    expect(await x.service.redeemVerification(swapped, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(await x.verification.redeemVerification(swapped, ctx())).to.deep.equal({ status: 'invalid' });
     expect(x.verifier.calls).to.have.length(0);
   });
 
   it('a malformed or unknown secret answers invalid', async () => {
     const x = await verifying();
     for (const secret of ['', 'x', '...', `${'a'.repeat(40)}.${'b'.repeat(43)}`]) {
-      expect(await x.service.redeemVerification(secret, ctx()), secret).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(secret, ctx()), secret).to.deep.equal({ status: 'invalid' });
     }
     expect(x.verifier.calls).to.have.length(0);
   });
@@ -170,22 +170,22 @@ describe('LocalPasswordService address verification (FEAT-2)', function () {
     const x = await verifying();
     const mail = await requested(x);
     x.identities.setStatus(x.alice, { banned: true });
-    expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+    expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
     expect(x.verifier.calls).to.have.length(0);
   });
 
   it('an address already verified dispatches nothing and answers accepted', async () => {
     const x = await verifying();
     x.identities.setStatus(x.alice, { addressVerified: true });
-    expect(await x.service.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
+    expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
     await x.service.drain();
     expect(x.dispatcher!.requests).to.have.length(0);
   });
 
   it('a second request inside the reset backoff is throttled, keyed on the account', async () => {
     const x = await verifying();
-    expect(await x.service.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
-    const second = await x.service.requestVerification(x.alice, ctx({ ip: '203.0.113.9' }));
+    expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
+    const second = await x.verification.requestVerification(x.alice, ctx({ ip: '203.0.113.9' }));
     expect(second.status).to.equal('throttled');
     await x.service.drain();
     expect(x.dispatcher!.requests).to.have.length(1);

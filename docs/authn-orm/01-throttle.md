@@ -13,7 +13,8 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 | `DefaultAuthnService.authenticate()` ([`@spinajs/authn`](../authn/01-authentication-flow.md)) | `login` | Step 2: `attempt` before verification, or `peek` when every candidate is a per-request strategy; `attempt` again after such a failure. `succeed` on a successful login. |
 | `DefaultAuthnService.completeMfa()` | `mfa` | `attempt` before the step verifies; `succeed` when it passes. |
 | `DefaultAuthnService.reauthenticate()` | `reauth` | `attempt` before the check; `succeed` when it passes. |
-| `LocalPasswordService` ([`@spinajs/authn-local`](../authn-local/README.md)) | `reset`, `reauth`, `mfa` | `requestReset`, `redeemReset`, `requestCode` and `redeemVerification` count `reset`; a password change counts `reauth`; `challengeCode` counts `mfa` on the account key. |
+| `LocalPasswordService` ([`@spinajs/authn-local`](../authn-local/README.md)) | `reset`, `reauth`, `mfa` | `requestReset`, `redeemReset` and `requestCode` count `reset`; a password change counts `reauth`; `challengeCode` counts `mfa` on the account key. |
+| `LocalAddressVerificationService` ([`@spinajs/authn-local`](../authn-local/14-address-verification.md)) | `reset` | `requestVerification` and `requestAddressChange` count an account key of their own; `redeemVerification` counts the client IP. |
 | `AuthnRegistrationController` ([`@spinajs/authn-http`](../authn-http/22-registration-route.md)) | `register` | `attempt` per address and per IP before the password policy runs; nothing is cleared. |
 | `TotpService` ([`@spinajs/authn-totp`](../authn-totp/README.md)) | `mfa` | Confirming and disabling an enrolment. |
 | `KeyRegistry` ([`@spinajs/authn-keys`](../authn-keys/README.md)) | `login` | Issuing a login challenge counts the client IP. |

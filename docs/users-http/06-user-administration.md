@@ -91,7 +91,7 @@ The audit entry (`password.reset.request`, `data: { purpose: 'invite', via: 'lin
 7. `assertUserUnique()` checks a changed login, and a changed email of another account (`409`). On the caller's own account a taken email is not reported and a new `Email` is not written: `requestEmailChange()` of `@spinajs/users` keeps it pending and mails it a confirmation link; see [Own email change](#own-email-change-waits-for-confirmation). A refusal by a `users.email.change` hook answers `403` `{ error: 'action_refused', code }`, too many requests answer `429` with `Retry-After`, and in both cases nothing is written, the `Login` and `Role` beside it included.
 8. `updateUser()` of `@spinajs/users` writes `Login`, and the `Email` of another account, so the `users.update` [action hooks](../users/04-action-hooks.md) run. A refusal answers `403` `{ error: 'action_refused', code }` and nothing is written, roles included; a login or email a hook changed is checked again (`409` when taken).
 9. The batch runs for real. When it fails, the row gets its previous `Login`, `Email` and verified mark (`EmailVerifiedAt`) back.
-10. When `Email` changed at once (another account) and the old address was verified, or `authn.login.requireVerifiedAddress` is on, `PasswordService.requestVerification()` mails the new address a verify link. A failure is logged; the change stays. The request is throttled per account: a second change within a minute, for example to correct a typo, mails no link. The answer is still `200`, and the `users-http` log has a warning with the uuid and the wait. Ask for the link again later, or let the user do it with `POST /auth/verify/request`.
+10. When `Email` changed at once (another account) and the old address was verified, or `authn.login.requireVerifiedAddress` is on, `AddressVerificationService.requestVerification()` mails the new address a verify link; without that service no link goes out. A failure is logged; the change stays. The request is throttled per account: a second change within a minute, for example to correct a typo, mails no link. The answer is still `200`, and the `users-http` log has a warning with the uuid and the wait. Ask for the link again later, or let the user do it with `POST /auth/verify/request`.
 
 ```mermaid
 sequenceDiagram
@@ -134,7 +134,7 @@ An address another account holds gets the same answer: nothing is pending, no li
 
 What this gives: the new mailbox is proven to exist and to be read by whoever asked, the current address is told before anything moves, and a password change or reset cancels the change as long as the link was not used. Who asks is proven before that: by a recent login or the password, and for a caller enrolled in an MFA step by a recent second factor too. An enrolled user who can no longer answer any step and has no recovery code left needs an administrator to change the address.
 
-This needs a `PasswordService` with `requestAddressChange()`, such as `@spinajs/authn-local`. Without one, the caller's own email change fails with `500`; an administrator's change of another account still works.
+This needs an `AddressVerificationService`, such as the one of `@spinajs/authn-local`. Without one, the caller's own email change fails with `500`; an administrator's change of another account still works.
 
 ### Delete and restore
 

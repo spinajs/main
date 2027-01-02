@@ -1,5 +1,5 @@
-import { AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
-import type { AddressVerificationRequestResult, AuthnContext, IdentityRef, InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnEventListener, PasswordService } from '@spinajs/authn/contracts';
+import type { AddressVerificationResult, AuthnContext, IdentityRef, InviteLink, MailRequestResult, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordResetResult, PasswordSetResult, PasswordViolation, PrincipalRef } from '@spinajs/authn/contracts';
 import { DI } from '@spinajs/di';
 
 import { testHasher } from './hasher.js';
@@ -29,8 +29,8 @@ export function resetPasswordCalls(): void {
 /**
  * The PasswordService users calls in the suites: the test config's rule (8+ characters with a digit); `set` hashes
  * with the test hasher into users.Password, where the login tests read it; `expire` writes
- * authn-local's marker and publishes its event to the registered sinks, as authn-local does. The reset, address change and
- * account-exists calls only record (tests stub their answers).
+ * authn-local's marker and publishes its event to the registered sinks, as authn-local does. The reset and account-exists
+ * calls only record (tests stub their answers).
  */
 export class TestPasswordService extends PasswordService {
   public async check(password: string): Promise<readonly PasswordViolation[]> {
@@ -66,7 +66,7 @@ export class TestPasswordService extends PasswordService {
     throw new Error('TestPasswordService.change is not used by users');
   }
 
-  public async requestReset(login: string, ctx: AuthnContext): Promise<PasswordResetRequestResult> {
+  public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
     passwordCalls.push({ method: 'requestReset', login, ctx });
     return { status: 'accepted' };
   }
@@ -74,11 +74,6 @@ export class TestPasswordService extends PasswordService {
   public async redeemReset(login: string, secret: string, newPassword: string, ctx: AuthnContext): Promise<PasswordResetResult> {
     passwordCalls.push({ method: 'redeemReset', login, secret, password: newPassword, ctx });
     return { status: 'invalid' };
-  }
-
-  public async requestAddressChange(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
-    passwordCalls.push({ method: 'requestAddressChange', id, ctx });
-    return { status: 'accepted' };
   }
 
   public async notifyAccountExists(id: IdentityRef, ctx: AuthnContext): Promise<void> {
@@ -93,5 +88,21 @@ export class TestPasswordService extends PasswordService {
     for (const sink of await DI.resolve(Array.ofType(AuthnEventListener))) {
       await sink.on({ type: 'password.change', outcome: 'success', at: ctx.now, identity: id, ...actor, data: { cause: expiry.cause, expired: true } });
     }
+  }
+}
+
+/** Records the requests among the password calls, in order; tests stub their answers. */
+export class TestAddressVerificationService extends AddressVerificationService {
+  public async requestVerification(): Promise<MailRequestResult> {
+    throw new Error('TestAddressVerificationService.requestVerification is not used by users');
+  }
+
+  public async requestAddressChange(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
+    passwordCalls.push({ method: 'requestAddressChange', id, ctx });
+    return { status: 'accepted' };
+  }
+
+  public async redeemVerification(): Promise<AddressVerificationResult> {
+    throw new Error('TestAddressVerificationService.redeemVerification is not used by users');
   }
 }

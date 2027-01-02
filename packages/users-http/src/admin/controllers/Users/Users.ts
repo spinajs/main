@@ -1,5 +1,5 @@
 import '@spinajs/authn/register-schema';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordService } from '@spinajs/authn/contracts';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
@@ -291,6 +291,9 @@ export class Users extends BaseController {
 
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
+
+  @Autoinject(AddressVerificationService, { optional: true })
+  protected Verification: AddressVerificationService | undefined;
 
   @Config('authn.login.requireVerifiedAddress')
   protected RequireVerifiedAddress: boolean;
@@ -656,7 +659,7 @@ export class Users extends BaseController {
     if (!wasVerified && this.RequireVerifiedAddress !== true) return;
 
     try {
-      const asked = await this.Passwords?.requestVerification?.(userRef(target.Uuid), { now: new Date(), purpose: 'request' });
+      const asked = await this.Verification?.requestVerification(userRef(target.Uuid), { now: new Date(), purpose: 'request' });
       if (asked?.status === 'throttled') {
         this.Log.warn({ userUuid: target.Uuid, retryAfterSeconds: asked.retryAfterSeconds }, 'The verify mail of user ${userUuid} was not sent: too many requests, try again in ${retryAfterSeconds} s');
       }

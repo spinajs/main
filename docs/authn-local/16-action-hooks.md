@@ -1,6 +1,6 @@
 # Action hooks
 
-`LocalPasswordService` runs its password and verification flows through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse a flow, or observe it before and after it runs, without a subclass of the service.
+`LocalPasswordService` and `LocalAddressVerificationService` run their flows through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse a flow, or observe it before and after it runs, without a subclass of the service.
 
 ## How it works
 
@@ -19,11 +19,11 @@ None of these actions has a mutable input key.
 | --- | --- | --- | --- | --- | --- | --- |
 | `authn.password.change` | `change` | `id`, `session`, `ctx` | `PasswordChangeOutput`: the result, `{ status: 'changed' }` without the rotated session | yes | `{ status: 'refused', code }`; HTTP 400 `{ error: 'action_refused', code }` | `password.change` failure, with `session` |
 | `authn.password.set` | `set` | `id`, `actor?`, `ctx` | `PasswordSetResult` | yes | `{ status: 'refused', code }` | `password.change` failure, `data: { cause: 'set' }` |
-| `authn.password.reset.request` | `requestReset` | `login`, `ctx` | `PasswordResetRequestResult` | yes | `{ status: 'accepted' }`, no mail | `password.reset.request` failure |
+| `authn.password.reset.request` | `requestReset` | `login`, `ctx` | `MailRequestResult` | yes | `{ status: 'accepted' }`, no mail | `password.reset.request` failure |
 | `authn.password.reset.redeem` | `redeemReset` | `login`, `ctx` | `PasswordResetOutput`: the result, with `id` and `address` when a password was set | yes | `{ status: 'refused', code }`; the secret is not spent; HTTP 400 `{ error: 'action_refused', code }` | `password.reset` failure |
 | `authn.password.invite` | `invite`, `inviteLink` | `id`, `actor?`, `ctx` | `void`: no hook sees the link | yes | rethrows the `ActionRefused` or `ActionHookFailed`; no mail, no link | `password.reset.request` failure, `data: { purpose: 'invite' }`, with `via: 'link'` from `inviteLink` |
 | `authn.password.expire` | `expire` | `id`, `opts`, `ctx` | `void` | yes, except `cause: 'aged'` | rethrows the `ActionRefused` or `ActionHookFailed`; nothing expires | `password.change` failure, `data: { cause, expired: false }` |
-| `authn.address.verify.request` | `requestVerification` | `id`, `ctx` | `AddressVerificationRequestResult` | yes | `{ status: 'accepted' }`, no mail | `address.verify.request` failure |
+| `authn.address.verify.request` | `requestVerification` | `id`, `ctx` | `MailRequestResult` | yes | `{ status: 'accepted' }`, no mail | `address.verify.request` failure |
 | `authn.address.verify` | `redeemVerification` | `ctx` | `AddressVerificationResult` | yes | `{ status: 'invalid' }`; the secret is not spent | `address.verify` failure |
 
 `code` is the hook's refusal code, or `hook_error` for a hook that failed. Every audit event carries the reason `hook:<code>` or `hook_error`.

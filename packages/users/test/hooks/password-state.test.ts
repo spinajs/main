@@ -209,10 +209,10 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     it('moves the account when the link mailed to the new address is redeemed', async () => {
       const x = await setup();
       const ref = await withPending(x, 'pending-moves');
-      await x.service.requestAddressChange(ref, ctx());
+      await x.verification.requestAddressChange(ref, ctx());
       await x.service.drain();
 
-      expect(await x.service.redeemVerification(x.secretOf(ref, 'email-change'), ctx({ now: AT }))).to.deep.eq({ status: 'verified' });
+      expect(await x.verification.redeemVerification(x.secretOf(ref, 'email-change'), ctx({ now: AT }))).to.deep.eq({ status: 'verified' });
 
       const u = await storedUser(ref.id);
       expect([u.Email, u.EmailVerifiedAt?.toMillis()]).to.deep.eq(['pending@spinajs.pl', AT.getTime()]);

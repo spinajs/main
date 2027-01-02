@@ -19,11 +19,9 @@
 | `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
 | `AuthnMailDelivery` | `Delivery` | `inviteLink()` | Registered by this package; it takes the optional `PasswordMailer`. Without one: no mail, no secret, a warning; `inviteLink()` still answers its link |
 | `AuthnMailRequests` | `Mails` | every other mail | Registered by this package; it takes the optional [`AuthnMailDispatcher`](13-mail-delivery.md) |
-| `IdentityAddressVerifier` | `Verifier`, optional | address verification | `redeemVerification()` throws `InvalidOperation`, unless an `IdentityAddressChange` is registered |
-| `IdentityAddressChange` | `AddressChange`, optional | email change | `requestAddressChange()` throws `InvalidOperation` |
 | `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke; with `@spinajs/authn-token` installed they [throw](#sessions-and-tokens-that-cannot-be-ended) |
 | `AuthnAudit` | `Audit` | every audited step | Never missing: a concrete class of `@spinajs/authn`, one per container; with no `AuthnEventListener` it logs a warning and publishes to nobody |
-| `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite, expiry and address verification | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
+| `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite and expiry | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
 
 | Method | Page |
 | --- | --- |
@@ -31,7 +29,6 @@
 | `check()`, `policy()` | [Password policy](03-password-policy.md) |
 | `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
-| `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
 | `drain()` | Waits for the deferred reset and code lookups scheduled so far, including those scheduled while it waits, and for the mails they request. The same as [`AuthnMailRequests.drain()`](13-mail-delivery.md), which a shutdown waits for. |
 
 ### Sessions and tokens that cannot be ended
@@ -64,7 +61,7 @@ Protected methods meant for a subclass:
 | --- | --- |
 | `mailResetAfterExpiry(id)` | Mails a reset to an eligible identity after an expiry; logs failures. |
 | `sendReset(login, ctx)` | The deferred part of `requestReset()`. |
-| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow`, `requestVerificationNow`, `redeemVerificationNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
+| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
 | `assertRevocable()` | Runs before a password is stored; throws when the sessions or tokens [cannot be ended](#sessions-and-tokens-that-cannot-be-ended). |

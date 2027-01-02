@@ -5,7 +5,7 @@ import * as sinon from 'sinon';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ActionRefused } from '@spinajs/hooks';
 import { DefaultQueueService } from '@spinajs/queue';
-import { IdentityAddressChange, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, IdentityAddressChange } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { ScriptedActionHook } from '@spinajs/authn-testing';
 
@@ -99,11 +99,11 @@ describe('users: a pending email change', function () {
 
     it('a throttled request keeps what was pending before, and tells no holder', async () => {
       await seedUser({ login: 'holder', email: 'taken@spinajs.test' });
-      const passwords = await DI.resolve<PasswordService>(PasswordService);
+      const verification = await DI.resolve<AddressVerificationService>(AddressVerificationService);
       const throttled = { status: 'throttled', retryAfterSeconds: 60 } as const;
       const none = await member('throttled-none');
       const some = await asking('throttled-some', 'earlier@spinajs.test');
-      sinon.stub(passwords, 'requestAddressChange').resolves(throttled);
+      sinon.stub(verification, 'requestAddressChange').resolves(throttled);
 
       for (const email of [NEW, 'taken@spinajs.test']) {
         expect(await requestEmailChange(none.user, email)).to.deep.eq(throttled);
@@ -120,9 +120,9 @@ describe('users: a pending email change', function () {
     ] as const) {
       it(`a throttled request for ${title} does not bring back a change that was ended meanwhile`, async () => {
         await seedUser({ login: 'holder', email: 'taken@spinajs.test' });
-        const passwords = await DI.resolve<PasswordService>(PasswordService);
+        const verification = await DI.resolve<AddressVerificationService>(AddressVerificationService);
         const { ref, user } = await asking('throttled-ended', 'earlier@spinajs.test');
-        sinon.stub(passwords, 'requestAddressChange').callsFake(async () => {
+        sinon.stub(verification, 'requestAddressChange').callsFake(async () => {
           await ban(await storedUser(ref.id), 'spam', 60);
           return { status: 'throttled', retryAfterSeconds: 60 };
         });

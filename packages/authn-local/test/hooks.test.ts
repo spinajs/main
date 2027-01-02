@@ -101,7 +101,7 @@ async function setup() {
     await service.drain();
     return mailer.mails.filter((m) => m.purpose === purpose);
   };
-  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, alice, session, audited, mailsOf, throttle, hasher };
+  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, verification: started.verification, alice, session, audited, mailsOf, throttle, hasher };
 }
 
 /** Requests a reset for alice and returns the secret its mail holds. */
@@ -219,14 +219,14 @@ describe('LocalPasswordService action hooks', function () {
       // Another identity: the refused request already counted in the throttle, which runs before the hooks.
       const bob = x.identities.add({ login: 'bob@example.com', email: 'bob@example.com', status: { addressVerified: false } });
       x.hook.refuse('authn.address.verify.request', CODE);
-      expect(await x.service.requestVerification(bob, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.verification.requestVerification(bob, ctx())).to.deep.equal({ status: 'accepted' });
       expect(await x.mailsOf('verify')).to.have.length(0);
 
       x.hook.reset();
-      expect(await x.service.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
       const [mail] = await x.mailsOf('verify');
       x.hook.refuse('authn.address.verify', CODE);
-      expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
       expect(x.verifier.marked).to.deep.equal([]);
       expect(x.audited('address.verify', `hook:${CODE}`)).to.equal(true);
     });
@@ -264,7 +264,7 @@ describe('LocalPasswordService action hooks', function () {
       expect((await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).status).to.equal('set');
       expect(await x.passwords.get(bob)).to.equal(null);
       await x.service.invite(x.alice, ctx(), { actor: ADMIN });
-      await x.service.requestVerification(x.alice, ctx());
+      await x.verification.requestVerification(x.alice, ctx());
       for (const purpose of ['invite', 'verify']) {
         expect((await x.mailsOf(purpose)).map((m) => m.identity.id)).to.deep.equal([x.alice.id], purpose);
       }
