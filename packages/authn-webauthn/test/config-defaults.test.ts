@@ -21,8 +21,8 @@ describe('authn-webauthn configuration defaults', () => {
     expect(challenges.properties.maxRows.default).to.eq(100000);
   });
 
-  it('refuses an unknown key of challenges instead of ignoring it', async () => {
-    const violations = await configurationViolations({ schemas: [AUTHN_WEBAUTHN_CONFIGURATION_SCHEMA], config: { authn: { webauthn: { challenges: { maxRow: 5 } } } } });
+  it('is registered by its own module, and refuses an unknown key of challenges instead of ignoring it', async () => {
+    const violations = await configurationViolations({ config: { authn: { webauthn: { challenges: { maxRow: 5 } } } } });
     expect(violations).to.include('authn.webauthn.challenges.maxRow');
   }).timeout(30000);
 
