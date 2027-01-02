@@ -17,7 +17,7 @@ A key strategy follows the steps the shipped ones do:
 
 `throttleKeys(credentials, ctx)` returns `keyThrottleKeys(kid, ctx)`: an `account` key `key:<kid>` and an `account-ip` key `key:<kid>|<ip>`. A kid that is not valid becomes `key:?`. Read the kid from the unverified credential: throttling runs before verification. The core drops the strategy's `account-ip` key and builds its own from each `account` key and `ctx.ip`.
 
-`KeyStrategy` extends `AuthenticationStrategy`. It reads `authn.keys` through `@Config` and has the `KeyRegistry` (`this.Registry`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Challenges` (`KeyChallengeStrategy`). No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
+`KeyStrategy` extends `AuthenticationStrategy`. It has the `KeyRegistry` (`this.Registry`) and a logger (`this.Log`) injected. The shipped strategies add `this.Verifier` and `this.Nonces` (`JwsAssertionStrategy`), `this.Nonces` (`HttpSignatureStrategy`) and `this.Challenges` (`KeyChallengeStrategy`). `JwsAssertionStrategy` and `HttpSignatureStrategy` have their part of `authn.keys` in `this.Options`. No strategy takes a constructor argument: a test registers its doubles in the container and resolves the class from it.
 
 | Helper | Signature | Purpose |
 | --- | --- | --- |
@@ -36,7 +36,6 @@ The protected members of the shipped strategies:
 | `unknownKeyWork(alg, data, signature)` | `KeyStrategy` | Change the equal-time work for an unusable key; keep its cost equal to a real verification |
 | `check(req, ctx)` | `HttpSignatureStrategy` | Add rules that need no key; return `null` to refuse |
 | `audience` | `JwsAssertionStrategy` | Read the audience from elsewhere; `resolve()` reads it at boot |
-| `options` | `KeyStrategy` | Read `KeysOptions` from elsewhere |
 
 ## Configuration
 

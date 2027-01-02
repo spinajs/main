@@ -1,4 +1,6 @@
 import { Autoinject, Injectable } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
+import '../register-schema.js';
 import { AuthenticationStrategy, JwsVerifier, NonceStore } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, Credentials, JwsClaims, KeyAlgorithm, KeyRecord, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { _is_string, _max_length, _try_check_arg, isPlainObject } from '@spinajs/util';
@@ -37,6 +39,12 @@ export class JwsAssertionStrategy extends KeyStrategy {
   readonly kinds = ['jws-assertion'];
   readonly interactive = false;
 
+  @Config('authn.keys.algorithms')
+  protected Algorithms: readonly KeyAlgorithm[];
+
+  @Config('authn.keys.assertion')
+  protected Options: { readonly typ: string; readonly audience: string | null; readonly maxLifetimeSeconds: number; readonly skewSeconds: number };
+
   @Autoinject(JwsVerifier)
   protected Verifier: JwsVerifier;
 
@@ -49,7 +57,7 @@ export class JwsAssertionStrategy extends KeyStrategy {
 
   /** The audience the assertions name; which strategies are listed decides that one is required, so this is a boot check, not a schema rule. */
   protected get audience(): string {
-    const audience = this.options.assertion.audience;
+    const audience = this.Options.audience;
     if (audience === null) {
       throw new InvalidOption('authn.keys.assertion.audience must be set to accept JWS assertions');
     }
@@ -74,11 +82,11 @@ export class JwsAssertionStrategy extends KeyStrategy {
     if (!ok) {
       return failure('invalid_credentials');
     }
-    const a = this.options.assertion;
+    const a = this.Options;
     let unusable: AuthnFailure = 'invalid_credentials';
     const r = await this.Verifier.verify<AssertionClaims, KeyRecord>(jws, {
       typ: a.typ,
-      algorithms: this.options.algorithms,
+      algorithms: this.Algorithms,
       keys: async (kid) => {
         const found = await usableKey(this.Registry, kid, ctx);
         if (!found.key) {

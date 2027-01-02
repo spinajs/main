@@ -6,8 +6,8 @@ import { FakeClock, generateKeyPair } from '@spinajs/authn-testing';
 import { FakeTransport, FakeWire, ProcessBus } from '@spinajs/message-bus/testing';
 import { disposeTestApps } from '@spinajs/testing';
 
-import type { KeyCacheOptions } from '../src/options/index.js';
 import { MemoryKeyStore } from '../src/registry/index.js';
+import type { KeyCacheOptions } from '../src/registry/index.js';
 import { keysApp } from './support/keys-app.js';
 
 const SECOND = 1000;

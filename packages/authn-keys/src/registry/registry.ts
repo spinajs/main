@@ -4,7 +4,7 @@ import '../register-schema.js';
 import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnEventBody } from '@spinajs/authn/audit';
 import { AuthnThrottle, KeyRegistry, credentialTag, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
-import type { AuthnContext, Ceiling, IdentityRef, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, Ceiling, IdentityRef, KeyAlgorithm, KeyChallengeRequest, KeyChallengeResult, KeyMaterial, KeyOwner, KeyRecord, KeyRegisterResult, KeyRegistration, PrincipalRef } from '@spinajs/authn/contracts';
 import { _between, _contains, _is_string, _try_check_arg, isPlainObject, isStringArray } from '@spinajs/util';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { Log, Logger } from '@spinajs/log-common';
@@ -13,10 +13,9 @@ import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
 import { KeyChallengeService } from '../challenge/service.js';
 import { checkPublicJwk, isValidKid, thumbprint } from '../jwk/keys.js';
-import { keysOptionsOf } from '../options/options.js';
-import type { KeysConfig, KeysOptions } from '../options/options.js';
 import '../hooks.js';
 import { CachedKeyStore } from './cache.js';
+import type { KeyCacheOptions } from './cache.js';
 import { decodeCeiling, encodeCeiling, encodePrincipalRef, KeyStore } from './store.js';
 
 const OWNER_TYPES: readonly string[] = ['user', 'service', 'agent'];
@@ -72,8 +71,11 @@ export const isUsableKey = (key: KeyRecord, now: Date): boolean => !key.revokedA
  */
 @Injectable(KeyRegistry)
 export class DefaultKeyRegistry extends KeyRegistry {
-  @Config('authn.keys')
-  protected KeysConfig: KeysConfig;
+  @Config('authn.keys.algorithms')
+  protected Algorithms: readonly KeyAlgorithm[];
+
+  @Config('authn.keys.cache')
+  protected CacheOptions: KeyCacheOptions;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: number | undefined;
@@ -111,15 +113,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
 
   /** The injected store, behind a {@link CachedKeyStore} unless the cache is off. */
   protected get store(): KeyStore {
-    if (!this.cached) {
-      const { cache } = this.options;
-      this.cached = cache.ttlSeconds > 0 ? new CachedKeyStore(this.Store, cache, this.Bus) : this.Store;
-    }
-    return this.cached;
-  }
-
-  protected get options(): KeysOptions {
-    return keysOptionsOf(this.KeysConfig);
+    return (this.cached ??= this.CacheOptions.ttlSeconds > 0 ? new CachedKeyStore(this.Store, this.CacheOptions, this.Bus) : this.Store);
   }
 
   protected publish(ctx: AuthnContext, e: AuthnEventBody): Promise<void> {
@@ -139,7 +133,7 @@ export class DefaultKeyRegistry extends KeyRegistry {
       return { ok: false, code };
     };
 
-    const material = checkPublicJwk(r.jwk, this.options.algorithms);
+    const material = checkPublicJwk(r.jwk, this.Algorithms);
     const kid = r.kid === undefined && material ? thumbprint(material.jwk) : r.kid;
     const expiresAt = r.expiresAt;
     const badExpiry = expiresAt !== undefined && (!(expiresAt instanceof Date) || !(expiresAt.getTime() > ctx.now.getTime()));

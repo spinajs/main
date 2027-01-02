@@ -1,14 +1,10 @@
 import { Autoinject } from '@spinajs/di';
-import { Config } from '@spinajs/configuration';
 import { Log, Logger } from '@spinajs/log-common';
-import '../register-schema.js';
 import { AuthenticationStrategy, KeyRegistry } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFailure, KeyAlgorithm, KeyRecord, NonceStore, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidOption } from '@spinajs/exceptions';
 import { isValidKid } from '../jwk/keys.js';
 import { dummyVerify } from '../jwk/signature.js';
-import { keysOptionsOf } from '../options/options.js';
-import type { KeysConfig, KeysOptions } from '../options/options.js';
 import { isUsableKey } from '../registry/registry.js';
 
 /** Credentials longer than this are refused before any parsing (a header is parsed before its signature is checked). */
@@ -48,20 +44,13 @@ export function requireNonceStore(nonces: NonceStore | undefined, strategy: stri
 
 export const failure = (reason: AuthnFailure): StrategyOutcome => ({ ok: false, reason });
 
-/** What the key strategies share: the registry, `authn.keys`, the cost of an unusable key and the success outcome. */
+/** What the key strategies share: the registry, the cost of an unusable key and the success outcome. */
 export abstract class KeyStrategy extends AuthenticationStrategy {
-  @Config('authn.keys')
-  protected KeysConfig: KeysConfig;
-
   @Autoinject(KeyRegistry)
   protected Registry: KeyRegistry;
 
   @Logger('authn-keys')
   protected Log: Log;
-
-  protected get options(): KeysOptions {
-    return keysOptionsOf(this.KeysConfig);
-  }
 
   /** The signature work an unknown, revoked or expired key costs, so it answers in the time a known key does (A02). */
   protected unknownKeyWork(alg: KeyAlgorithm, data: Uint8Array, signature: Uint8Array): void {

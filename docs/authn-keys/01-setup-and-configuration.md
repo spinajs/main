@@ -13,7 +13,7 @@ Importing `@spinajs/authn-keys` registers the key registry, the stores, the JWS 
 3. The package's config file adds its `lib/cli` folder to `system.dirs.cli`, so the `spinajs` bin finds `authn:key-add`, `authn:key-list` and `authn:key-revoke`. It adds nothing else: the `authn.keys` defaults come from the `@spinajs/authn` schema.
 4. At boot, the authn core's `StrategyRegistry` reads `authn.strategies` and picks each listed strategy by class name. A registered strategy that is not listed never runs. See [Strategies](../authn/03-strategies.md).
 5. `JwsAssertionStrategy.resolve()` throws when `authn.keys.assertion.audience` is `null`. `KeyChallengeStrategy.resolve()` throws when both `authn.keys.challenge.audience` and `authn.keys.assertion.audience` are `null`. `HttpSignatureStrategy` needs no audience. Both also throw when no `NonceStore` is registered; see [Replay protection](07-replay-protection.md#booting-without-a-noncestore).
-6. Every class reads `authn.keys` through `@Config('authn.keys')` and passes it to `keysOptionsOf()`. That function freezes the result and fills `challenge.audience` from `assertion.audience` when it is `null`. The schema checks the ranges: a value outside one fails the boot with `InvalidConfiguration` naming the key.
+6. Every class reads its own part of `authn.keys` through `@Config`, and `KeyChallengeService` uses `assertion.audience` when `challenge.audience` is `null`. The schema checks the ranges: a value outside one fails the boot with `InvalidConfiguration` naming the key.
 
 ## Configuration
 
@@ -95,7 +95,8 @@ The registry and the strategies also resolve services this package does not regi
 
 - The schema fills the whole `authn.keys` block with defaults, even when the app sets none of it.
 - Every module that reads `authn.keys` imports `@spinajs/authn/register-schema`, so the schema applies even in a CLI process that never loads the `@spinajs/authn` root. There a violation does not fail the import; the first read throws `InvalidConfiguration` naming the path, for example `authn.keys.challenge.ttlSeconds`.
-- `keysOptionsOf()` caches per config object. A reloaded configuration gives fresh options.
+- A value set on the configuration at run time counts from the next use, except `authn.keys.cache`, which the registry reads once.
+- In a child container that registers only its own registry or strategy, `KeyChallengeService` still comes from the root, with the configuration and the `SecretStore` of the root. Register it in the child too, or isolate the child, as `createTestApp({ scope: 'child' })` does.
 - `authn.keys.algorithms` is read by `register` and by the JWS assertion check only. Dropping `ES256` stops new P-256 keys and P-256 assertions, but HTTP signatures and challenge logins of P-256 keys registered before still verify. Revoke those keys.
 - A `requiredComponents` entry the signature base cannot hold (an unknown `@` name, `signature`, `signature-input`) makes every signed request fail. See [HTTP message signatures](06-http-signatures.md#how-it-works).
 - `authn-http` turns its key routes off (404) while no `KeyRegistry` is registered or neither audience is set. Importing this package registers one.
@@ -124,19 +125,25 @@ authn: {
 
 ## Examples
 
-### Read the effective options in a health check
+### Report the audiences in a health check
 
 ```ts sample
-import { DI } from '@spinajs/di';
-import { Configuration } from '@spinajs/configuration';
-import { keysOptionsOf } from '@spinajs/authn-keys';
-import type { KeysConfig } from '@spinajs/authn-keys';
+import { Autoinject, Injectable } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
+import { KeyChallengeService } from '@spinajs/authn-keys';
 
 /** Reports which audience clients must sign for, as the strategies read it. */
-export async function keyAudiences(): Promise<{ assertion: string | null; challenge: string | null }> {
-  const config = await DI.resolve(Configuration);
-  const options = keysOptionsOf(config.get<KeysConfig>('authn.keys'));
-  return { assertion: options.assertion.audience, challenge: options.challenge.audience };
+@Injectable()
+export class KeyAudiences {
+  @Config('authn.keys.assertion.audience')
+  protected Assertion: string | null;
+
+  @Autoinject(KeyChallengeService)
+  protected Challenges: KeyChallengeService;
+
+  public report(): { assertion: string | null; challenge: string | null } {
+    return { assertion: this.Assertion, challenge: this.Challenges.audience };
+  }
 }
 ```
 
