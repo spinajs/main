@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import 'mocha';
 import { DEFAULT_THROTTLE, FakeClock, FakeStrategy, fakeHash } from '@spinajs/authn-testing';
+import { errorClassOf } from '@spinajs/exceptions';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
 import type { MemoryThrottleStore } from '@spinajs/throttle';
@@ -1640,7 +1641,7 @@ describe('DefaultAuthnService', function () {
       );
     });
 
-    it('reads the facts from the session, and refuses a session that is gone', async () => {
+    it('reads the facts from the session, and throws SessionEnded for a session that is gone', async () => {
       const p = await boot(undefined);
       await seedAlice(p);
       const now = new Date('2026-10-03T10:00:00Z');
@@ -1649,7 +1650,7 @@ describe('DefaultAuthnService', function () {
       assert.strictEqual(principal.authn!.authenticatedAt.getTime(), now.getTime());
       assert.strictEqual(principal.authn!.sessionHandle, r.facts.sessionHandle);
       await p.sessions.revoke(r.session!);
-      await assert.rejects(p.service.principalOf(r));
+      await assert.rejects(p.service.principalOf(r), (err) => errorClassOf(err) === 'SessionEnded');
     });
   });
 
