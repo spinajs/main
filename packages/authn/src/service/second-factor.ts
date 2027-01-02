@@ -21,7 +21,7 @@ import { IdentityStatusCheck } from '../identity/identity-status-check.js';
 import { isValidField, mfaResponseField, mfaStepField } from '../schemas/fields.js';
 import { errorClass } from '../support/guards.js';
 import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
-import { aboutOf, fail, policyRefusal } from './answers.js';
+import { aboutOf, fail, policyRefusal, throttled } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
 import { AuthnSessionStart } from './session-start.js';
 
@@ -87,8 +87,8 @@ export class AuthnSecondFactor extends AsyncService {
     const keys = identityThrottleKeys(stored.identity, ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix));
     const gate = await this.Throttle.attempt(keys, 'mfa', ctx);
     if (!gate.allowed) {
-      await this.Auditor.publishIn(ctx, { type: 'throttle.block', outcome: 'failure', reason: 'throttled', ...about });
-      return { status: 'failure', reason: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
+      await this.Auditor.publishThrottled(ctx, about);
+      return throttled(gate.retryAfterSeconds);
     }
     // Past the throttle, so it counts, and before the action hooks, which never see malformed input.
     if (!isValidField(mfaStepField, step) || !isValidField(mfaResponseField, response)) return this.mfaFailed(ctx, { reason: 'malformed' }, about);

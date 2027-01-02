@@ -275,7 +275,7 @@ describe('blocking listeners', function () {
     const failure = await failureOf(p.service.authenticate(RIGHT, ctx()));
 
     assert.ok(failure instanceof AuthnListenerFailed);
-    assert.ok(TestLog.of('authn-audit').some((e) => e.message.includes('could not be revoked (RangeError)')));
+    assert.ok(TestLog.of('authn-audit').some((e) => e.message.includes('could not be undone (RangeError)')));
   });
 
   it('a login the blocking listener takes succeeds and keeps its session', async () => {

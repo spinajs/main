@@ -11,6 +11,8 @@ export type MfaAbout = { readonly identity: IdentityRef; readonly strategy: stri
 
 export const fail = (reason: AuthnFailure): Failure => ({ status: 'failure', reason });
 
+export const throttled = (retryAfterSeconds: number): Failure => ({ status: 'failure', reason: 'throttled', retryAfterSeconds });
+
 export const aboutOf = (identity: IdentityRef, facts: Pick<AuthnFacts, 'strategy' | 'sessionHandle'>): MfaAbout => ({ identity, strategy: facts.strategy, session: facts.sessionHandle });
 
 /** The audit reason and data of an MFA policy that threw: the step names of a refusal over stored enrolments, else the error class. */

@@ -32,8 +32,8 @@ From `packages/authn`, one file or one test:
 - **Read the status again after the second factor**, before `elevate` or `reissue`. Test: "banned between the two ...".
 - **The runner gives hooks copies, the action reads its own values.** A changed `pending.id` must not choose the session
   that is elevated. It passes a class instance as it is, so give it plain data. Test: `test/hooks/refs.test.ts`.
-- **A state change that hands out a session publishes last, and revokes it when a blocking listener stops the event.**
-  Let `AuthnListenerFailed` through a `catch`. Test: `test/audit/blocking-listener.test.ts`.
+- **A state change that hands out a session publishes last, and revokes it when a blocking listener stops the event**:
+  `AuthnAudit.publishOrUndo`. Let `AuthnListenerFailed` through a `catch`. Test: `test/audit/blocking-listener.test.ts`.
 - **Log and audit the class of a strategy, hook, store or audit listener error, never its message, a login, a code or a
   raw session id**: a message can echo a credential.
 - **An impersonation never proves the target**: `reauthenticate`, `stepUp`, linking and `FreshAuthCheck` refuse it (M6).
