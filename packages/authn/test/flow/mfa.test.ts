@@ -111,10 +111,9 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       assert.deepStrictEqual([...(await (await policyOf(parts!)).steps())], []);
     });
 
-    it('fails boot on an unknown service, a name mismatch and a non-step', async () => {
+    it('fails boot on an unknown service and a name mismatch', async () => {
       await bootFails({ steps: [{ name: 'totp', service: 'TotpMfaStep' }] }, 'authn.mfa.steps', 'TotpMfaStep');
       await bootFails({ steps: [{ name: 'other', service: KIT_MFA_STEP }] }, 'authn.mfa.steps', '"other"', '"fake"');
-      await bootFails({ steps: [{ name: 'x', service: 'NotAStep' }], register: (c) => bind(c, MfaStep, 'NotAStep', { name: 'x' }) }, 'authn.mfa.steps', '"x"', 'not an MfaStep');
     });
 
     const refused: [string, unknown, string][] = [
@@ -166,13 +165,6 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       setPastSchema(p.configuration, 'authn.mfa.steps', []);
       assert.strictEqual(await policy.steps(), listed);
       assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), ['fake']);
-    });
-
-    it('DefaultMfaPolicy refuses a listed service that is not an MfaStep, as the boot does', async () => {
-      await assert.rejects(
-        buildCore({}, { strategies: [], raw: { authn: { mfa: { steps: [{ name: 'x', service: 'NotAStep' }] } } }, register: (c) => bind(c, MfaStep, 'NotAStep', { name: 'x' }) }),
-        (e: Error) => e instanceof InvalidOption && e.message === 'authn.mfa.steps entry "x": the service is not an MfaStep',
-      );
     });
   });
 

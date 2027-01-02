@@ -1,4 +1,5 @@
 import { AsyncService, Autoinject, PerChildInstance } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
 import type { RunRefusal } from '@spinajs/hooks';
 import { principalKey, sameRef } from '@spinajs/principal';
@@ -6,7 +7,6 @@ import { principalKey, sameRef } from '@spinajs/principal';
 import { isNonEmptyString, isPlainObject, KeyedMutex } from '@spinajs/util';
 
 import type { AuthnContext, Credentials, ExternalSubject, IdentityRef } from '../contracts/credentials.js';
-import { errorClass } from '../support/guards.js';
 import { KeyRegistry } from '../contracts/keys.js';
 import type { KeyRecord } from '../contracts/keys.js';
 import { IdentityLinkStore } from '../contracts/link.js';
@@ -124,7 +124,7 @@ export class AccountLinkService extends AsyncService {
       if (guard.refused !== undefined || !holder) return await this.refuse(ctx, type, guard.refused ?? 'not_active', holder);
       return await change(holder);
     } catch (err) {
-      return this.refuse(ctx, type, 'store_error', holder, { error: errorClass(err) });
+      return this.refuse(ctx, type, 'store_error', holder, { error: errorClassOf(err) });
     }
   }
 

@@ -268,13 +268,10 @@ the reason goes to the audit event only.
   does not see the enrolment a store holds. Either refuses the password
   login, with or without `force`, so a 2.x migration cannot let an enrolled
   user in with the password alone. The client sees the wrong-password
-  answer. Test an error with `isMfaStepNotListed(e)` and
-  `isMfaEnrolmentMismatch(e)` (matched by name, so an error of another copy
-  of the module counts); both carry `e.steps`. A source that throws also
-  refuses the login.
+  answer. `mfaEnrolmentRefusal(e)` gives the audit reason and the steps of
+  either error. A source that throws also refuses the login.
 - **Boot.** A bad list fails boot: an unknown service (`ServiceNotFound`), an
-  entry whose name differs from the step's name, a service that is not an
-  `MfaStep`, a duplicate name, and `force` or `forceForRoles` with no step to
+  entry whose name differs from the step's name, a duplicate name, and `force` or `forceForRoles` with no step to
   require (`InvalidOption`). `forceForRoles` also needs a `RoleSource` and a
   `PrincipalFactory`. `authn:check-config` names each enrolled step the list
   lacks.

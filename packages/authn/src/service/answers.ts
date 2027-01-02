@@ -1,7 +1,8 @@
+import { errorClassOf } from '@spinajs/exceptions';
+
 import type { AuthenticationResult, AuthnFailure, IdentityRef } from '../contracts/credentials.js';
 import type { AuthnFacts } from '../contracts/principal.js';
 import { mfaEnrolmentRefusal } from '../flow/mfa-enrolments.js';
-import { errorClass } from '../support/guards.js';
 
 export type Success = Extract<AuthenticationResult, { status: 'success' }>;
 export type Failure = Extract<AuthenticationResult, { status: 'failure' }>;
@@ -18,5 +19,5 @@ export const aboutOf = (identity: IdentityRef, facts: Pick<AuthnFacts, 'strategy
 /** The audit reason and data of an MFA policy that threw: the step names of a refusal over stored enrolments, else the error class. */
 export const policyRefusal = (err: unknown, otherwise: string): { reason: string; data: Readonly<Record<string, unknown>> } => {
   const refusal = mfaEnrolmentRefusal(err);
-  return refusal ? { reason: refusal.reason, data: { steps: [...refusal.steps] } } : { reason: otherwise, data: { error: errorClass(err) } };
+  return refusal ? { reason: refusal.reason, data: { steps: [...refusal.steps] } } : { reason: otherwise, data: { error: errorClassOf(err) } };
 };
