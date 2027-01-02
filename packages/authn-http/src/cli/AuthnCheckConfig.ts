@@ -1,10 +1,9 @@
-/* eslint-disable no-console */
 import '@spinajs/authn/register-schema';
 import '@spinajs/authn-session/register-schema';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { CliCommand, Command } from '@spinajs/cli';
-import { Configuration } from '@spinajs/configuration';
+import { Config, Configuration } from '@spinajs/configuration';
 import { importIfInstalled } from '@spinajs/util';
 import type { AuthnConfigFinding } from '@spinajs/authn/boot';
 
@@ -19,6 +18,12 @@ const PROVIDER_PACKAGES = ['@spinajs/authn-local', '@spinajs/authn-token', '@spi
  */
 @Command('authn:check-config', 'Reports what the authn configuration gets wrong; prints key names, never secret values')
 export class AuthnCheckConfig extends CliCommand {
+  @Config('authn.session.service')
+  protected SessionService: string;
+
+  @Config('authn.http.trustProxy')
+  protected TrustProxy: unknown;
+
   @Autoinject(Container)
   protected Container!: IContainer;
 
@@ -51,9 +56,7 @@ export class AuthnCheckConfig extends CliCommand {
     const { SessionProvider } = await import('@spinajs/authn-session');
     const { SessionIssuer } = await import('@spinajs/authn/contracts');
     const { safeMessage } = await import('@spinajs/authn/boot');
-    const config = await this.Container.resolve<Configuration>(Configuration);
-    const service = config.get<string>('authn.session.service');
-    if (!this.Container.getRegisteredNames(SessionProvider).includes(service)) return undefined;
+    if (!this.Container.getRegisteredNames(SessionProvider).includes(this.SessionService)) return undefined;
     try {
       // As the boot does: the issuer builds its store with the options of `authn.session`, and the store refuses in its resolve().
       await this.Container.resolve(SessionIssuer);
@@ -69,7 +72,7 @@ export class AuthnCheckConfig extends CliCommand {
     if (!realIpOverrideFinding(this.Container, undefined)) return undefined;
     let authnTrust: unknown;
     try {
-      authnTrust = (await this.Container.resolve<Configuration>(Configuration)).get('authn.http.trustProxy');
+      authnTrust = this.TrustProxy;
     } catch {
       // A configuration the schema refuses is reported as schema findings; the override is then reported as a warning.
     }

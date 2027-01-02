@@ -19,7 +19,7 @@ Decide who may call a route with a policy, and run code around the route (loggin
 ```ts sample
 import { Injectable, NewInstance } from '@spinajs/di';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
-import { BasePolicy, IController, IRoute, Request } from '@spinajs/http';
+import { BasePolicy, Request } from '@spinajs/http';
 import { cidrMatcher } from '@spinajs/util';
 import * as express from 'express';
 
@@ -41,10 +41,6 @@ export class PartnerKeyPolicy extends BasePolicy {
     super();
   }
 
-  public isEnabled(_route: IRoute, _controller: IController): boolean {
-    return true;
-  }
-
   public async execute(req: express.Request): Promise<void> {
     const key = req.headers['x-api-key'];
     const partner = typeof key === 'string' ? PARTNER_KEYS[key] : undefined;
@@ -61,10 +57,6 @@ export class PartnerKeyPolicy extends BasePolicy {
 const office = cidrMatcher(['10.20.0.0/16']);
 
 export class OfficeNetworkPolicy extends BasePolicy {
-  public isEnabled(): boolean {
-    return true;
-  }
-
   public async execute(req: express.Request): Promise<void> {
     const ip = (req as Request).storage.realIp;
     if (!ip || !office?.(ip)) {

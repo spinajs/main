@@ -64,7 +64,7 @@ class ReferenceHttpApp {
 
   /** A22, X1: an unsafe request carrying the session cookie, Origin or Sec-Fetch-Site needs the app's own (or a listed) origin. */
   private csrfRefuses(req: HttpRequest, headers: Record<string, string>): boolean {
-    const csrf = this.config?.csrf;
+    const csrf = this.parts.ctx.config.http?.csrf;
     if (csrf?.enabled === false || SAFE.has(req.method)) {
       return false;
     }

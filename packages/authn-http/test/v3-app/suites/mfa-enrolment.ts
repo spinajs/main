@@ -1,21 +1,16 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
-import { Container, DI } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
-import { IdentityStore, MfaEnrolmentService } from '@spinajs/authn/contracts';
-import type { MfaStep } from '@spinajs/authn/contracts';
-import type { IController, IRoute, Request } from '@spinajs/http';
+import { DI } from '@spinajs/di';
+import { IdentityStore, MfaEnrolmentService, PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
-import { TotpEnrolmentOn } from '../../../src/mfa/index.js';
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
-import { clearLog, logLines } from '../app.js';
+import { clearLog, logLines, rebuildServer } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { failMfaStore, laneEvents, laneMfaConfig, laneTotpServiceClass, n8bHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 export const MFA_ROUTES_V3 = ['GET /user/mfa', 'POST /user/mfa', 'POST /user/mfa/confirm', 'POST /user/mfa/disable', 'POST /user/mfa/recovery-codes'];
 
@@ -27,58 +22,6 @@ const everyRoute = (code = '123456'): [string, string, unknown?][] => [
   ['POST', '/user/mfa/disable', { code }],
   ['POST', '/user/mfa/recovery-codes', {}],
 ];
-
-/** The gate on containers of its own; test/v3/route-groups-boot.test.ts boots apps with and without authn-totp. */
-export function mfaEnrolmentGateSuite(): void {
-  it('the gate is off while no MfaEnrolmentService is registered: a class named TotpService does not open it', async () => {
-    const loaded = DI.RootContainer.hasRegistered(MfaEnrolmentService);
-    const child = DI.RootContainer.child();
-    child.register({ TotpService: class {} }.TotpService).asSelf();
-    for (const container of [new Container(), child]) await expectGateClosed(container);
-    expect(DI.RootContainer.hasRegistered(MfaEnrolmentService), 'the gate loaded no authn-totp').to.eq(loaded);
-  });
-
-  it('a registered MfaEnrolmentService decides over the steps of the MFA policy, as resolved from the container of the gate', async () => {
-    const seen: string[][] = [];
-    let on = false;
-    class SpecEnrolment {
-      enabled(steps: Iterable<MfaStep>): boolean {
-        seen.push([...steps].map((s) => s.name));
-        return on;
-      }
-    }
-    const child = DI.RootContainer.child();
-    child.register(SpecEnrolment).as(MfaEnrolmentService);
-    expect(await gateOn(child)).to.eq('not_found');
-    on = true;
-    expect(await gateOn(child)).to.eq('open');
-    // The app lists the kit's fake step under the name totp.
-    expect(seen).to.deep.eq([['totp'], ['totp']]);
-  });
-}
-
-/** What the gate of the MFA enrolment routes answers when it resolves from `container`. */
-async function gateOn(container: IContainer): Promise<'open' | 'not_found'> {
-  const route = {} as IRoute;
-  const ctrl = {} as IController;
-  const req = { storage: {} } as unknown as Request;
-  const gate = new TotpEnrolmentOn();
-  (gate as unknown as { Container: unknown }).Container = container;
-  bindConfigurationContainer(gate, container);
-  expect(gate.isEnabled(route, ctrl)).to.eq(true);
-  try {
-    await gate.execute(req, route, ctrl);
-    return 'open';
-  } catch (e) {
-    expect((e as object).constructor.name).to.eq('ResourceNotFound');
-    expect((e as { error?: unknown }).error).to.eq('not_found');
-    return 'not_found';
-  }
-}
-
-async function expectGateClosed(container: IContainer): Promise<void> {
-  expect(await gateOn(container)).to.eq('not_found');
-}
 
 /** A browser on the lane harness: keeps the session cookie and sends the app's Origin. */
 export class LaneClient {
@@ -249,14 +192,8 @@ export function mfaEnrolmentRoutesSuite(): void {
   describe('on a fresh session', () => {
     beforeEach(() => open());
 
-    it('the TotpService of the subpath export is the registered MfaEnrolmentService and opens the gate; another one in a child container decides there', async () => {
+    it('the TotpService of the subpath export is the registered MfaEnrolmentService', async () => {
       expect(await DI.resolve(MfaEnrolmentService)).to.be.instanceOf(laneTotpServiceClass());
-      expect(await gateOn(DI.RootContainer)).to.eq('open');
-      const child = DI.RootContainer.child();
-      child.register(class SpecEnrolment {
-        enabled = () => false;
-      }).as(MfaEnrolmentService);
-      await expectGateClosed(child);
     });
 
     it('GET /user/mfa reports each configured step and whether the caller is enrolled, with no-store', async () => {
@@ -568,6 +505,7 @@ export function mfaEnrolmentRoutesSuite(): void {
 
     it('with authn.mfa.steps empty every route answers as no route, although TotpService is registered', async () => {
       await laneMfaConfig({ steps: [] });
+      await rebuildServer();
       expect(DI.RootContainer.hasRegistered(MfaEnrolmentService)).to.eq(true);
       const u = await user();
       await expectOff(await login(u));
@@ -577,12 +515,14 @@ export function mfaEnrolmentRoutesSuite(): void {
 
     it('a listed step named totp that is not the TotpMfaStep of authn-totp keeps every route answering as no route', async () => {
       await laneMfaConfig({ steps: [{ name: 'totp', service: 'V3AppMfaStep' }] });
+      await rebuildServer();
       await expectOff(await login(await user()));
     });
 
     it('without authn.mfa.encryptionKey every route answers as no route, not 500', async () => {
       const c = await login(await user());
       await laneMfaConfig({ encryptionKey: undefined });
+      await rebuildServer();
       await expectOff(c);
       await expectOff(new LaneClient(h));
     });

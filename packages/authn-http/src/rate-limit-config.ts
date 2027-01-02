@@ -1,7 +1,4 @@
-import { rateLimitSchema } from '@spinajs/http';
 import type { RateLimitDefault } from '@spinajs/http';
-
-export { rateLimitSchema };
 
 const ipLimit = (limit: number, windowSeconds: number): Readonly<RateLimitDefault> => Object.freeze({ limit, windowSeconds, by: 'ip' });
 

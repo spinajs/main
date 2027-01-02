@@ -209,7 +209,7 @@ function httpAndSecrets(merged: Plain, f: Findings): void {
   // Without http.cors 2.x installed no CORS middleware at all; only an empty list answered every origin.
   const origins = getOwnPath(merged, ['http', 'cors', 'origins']);
   if (Array.isArray(origins) && origins.length === 0) {
-    f.warn('cors-empty', 'http.cors.origins is empty: 2.x answered every origin, with credentials; 3.0 allows no cross-origin request (H33, A31). List every origin a browser client uses (and in authn.http.csrf.allowedOrigins for cookie sessions).', 'http.cors.origins');
+    f.warn('cors-empty', 'http.cors.origins is empty: 2.x answered every origin, with credentials; 3.0 allows no cross-origin request (H33, A31). List every origin a browser client uses (and in http.csrf.allowedOrigins for cookie sessions).', 'http.cors.origins');
   }
   const secret = getOwnPath(merged, ['http', 'cookie', 'secret']);
   if (secret === undefined || secret === HTTP_2X_COOKIE_SECRET) {

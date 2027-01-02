@@ -1,13 +1,13 @@
 import { PerChildInstance } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
+import { parseBearer } from '@spinajs/http';
 import { CredentialExtractor } from '@spinajs/authn/contracts';
 import type { Credentials, SignedRequest } from '@spinajs/authn/contracts';
 
 // RFC 6750 b64token. The transports refuse a repeated Authorization or API key header; a joined one (another caller's
 // SignedRequest) never matches.
 const TOKEN = /^[A-Za-z0-9\-._~+/]+=*$/;
-const BEARER = /^Bearer +([A-Za-z0-9\-._~+/]+=*)$/i;
 const MALFORMED_BEARER = /^Bearer +(.+)$/is;
 
 function jwsTyp(header: string): unknown {
@@ -36,13 +36,13 @@ export class AuthorizationBearerExtractor extends CredentialExtractor {
   protected AssertionTyp: string;
 
   public extract(req: SignedRequest): Credentials | null {
-    const header = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : undefined;
-    if (header === undefined) return null;
+    const header = req.headers.authorization;
+    if (typeof header !== 'string') return null;
     const ours = (value: string) => value.startsWith(this.Prefix);
 
-    const token = BEARER.exec(header)?.[1];
-    if (token === undefined) {
-      const value = MALFORMED_BEARER.exec(header)?.[1];
+    const token = parseBearer(header);
+    if (token === null) {
+      const value = MALFORMED_BEARER.exec(header.trim())?.[1];
       return value !== undefined && ours(value) ? { kind: 'bearer', token: value } : null;
     }
     if (ours(token)) return { kind: 'bearer', token };

@@ -26,6 +26,7 @@ The `spinajs` bin exits with the exit code the command set, so a CI step fails o
 - An expiration strategy of your own (`authn.session.expiration.service`) belongs in the same list. The store needs it, so without it a store that the command checks is reported as `error session`.
 - The output is a report on stdout, not log output.
 - Messages name configuration keys, never their values.
+- The checks of `CsrfOriginGuard` run only when the http server starts, so the command reports neither a leftover `authn.http.csrf` key nor a `SameSite=None` cookie without an origin list. Both stop that start ([CSRF origin guard](04-csrf-origin-guard.md)).
 - The command reads the same configuration files as the app; run it with the app's environment variables.
 
 ## Related

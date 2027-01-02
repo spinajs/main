@@ -96,7 +96,7 @@ Details: [Bot checks](../../http/23-bot-check.md#how-it-works).
 
 ## Variations
 
-- **The login route of `@spinajs/authn-http`.** Its `login` check ships with `verifier: 'recaptcha-v3'` and `action: 'login'`. Name your entries `recaptcha-v3` and `recaptcha-v2` and only switch it on:
+- **The login route of `@spinajs/authn-http`.** Its `login` check ships with `verifier: 'recaptcha-v3'`, and its action is its name, `login`. Name your entries `recaptcha-v3` and `recaptcha-v2` and only switch it on:
 
 ```js
 checks: {

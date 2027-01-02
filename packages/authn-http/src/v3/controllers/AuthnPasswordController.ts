@@ -1,14 +1,15 @@
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Get, Ok, Patch, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, BotCheck, Get, MountWhen, Ok, Patch, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 
 import { ClientContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
-import { PasswordServiceRegistered, invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/index.js';
+import { invalidLogin, mismatchOf, newPasswordRefused, passwordMismatch, passwordRejected, resetAck, resetRequestThrottled } from '../../password/fields.js';
 import { activeSessionOf } from '../../policies/v3/principal.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
+import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
@@ -30,7 +31,7 @@ import { contextOf } from '../routes.js';
  * @tags Authentication
  */
 @BasePath('/')
-@Policy(PasswordServiceRegistered)
+@MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
@@ -43,6 +44,7 @@ export class AuthnPasswordController extends BaseController {
    * @security []
    */
   @Get('auth/password/policy')
+  @Public('a visitor who chooses a password needs its rules')
   public async policy() {
     return new Ok({ ...this.Passwords!.policy() });
   }
@@ -57,6 +59,7 @@ export class AuthnPasswordController extends BaseController {
    * @security []
    */
   @Post('auth/password/reset-request')
+  @Public('for users who cannot sign in; the secret goes to their mailbox')
   @AuthnRateLimit('passwordResetRequest', resetRequestThrottled)
   @BotCheck('password_reset')
   @IpThrottle('reset', resetRequestThrottled)
@@ -86,6 +89,7 @@ export class AuthnPasswordController extends BaseController {
    * @security []
    */
   @Post('auth/password/reset')
+  @Public('the reset secret in the body is the guard')
   @AuthnRateLimit('passwordReset', throttledLogin)
   @IpThrottle('reset', throttledLogin)
   @OnInvalidInput(byField({ password: newPasswordRefused, confirmPassword: passwordMismatch, login: uniformFailure, secret: uniformFailure }, uniformFailure))

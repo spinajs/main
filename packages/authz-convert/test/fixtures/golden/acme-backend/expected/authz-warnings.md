@@ -39,7 +39,7 @@ Converted, but 3.0 behaves differently here, or the app must act.
 - [common] `rbac.password.expiration`: 2.x @spinajs/rbac expired passwords after 31 days unless the app turned it off; 3.0 never expires them unless authn.local.expiration.enabled is true. Set it (and maxAgeDays) if the app relied on the 2.x default. (password-expiry-default)
 - [common] `rbac.password.blockAfterAttempts`: 2.x locked an account for 15 minutes after 5 failed logins (3 with @spinajs/rbac-http-user); 3.0 never locks and backs off instead, by default to at most 60 s per attempt (H31, A06). Tune authn.throttle.login if that is too weak. (lockout-default)
 - [common] `rbac.defaultRole`: 2.x gave new users the role 'guest' by default. Nothing was written, and no 3.0 package lists authz.rbac.defaultRoles, so new users get no role; set it if the app relied on 'guest'. (default-role-default)
-- [prod] `http.cors.origins`: http.cors.origins is empty: 2.x answered every origin, with credentials; 3.0 allows no cross-origin request (H33, A31). List every origin a browser client uses (and in authn.http.csrf.allowedOrigins for cookie sessions). (cors-empty)
+- [prod] `http.cors.origins`: http.cors.origins is empty: 2.x answered every origin, with credentials; 3.0 allows no cross-origin request (H33, A31). List every origin a browser client uses (and in http.csrf.allowedOrigins for cookie sessions). (cors-empty)
 
 ## Notes (10)
 

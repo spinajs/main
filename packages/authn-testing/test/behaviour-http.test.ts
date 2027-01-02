@@ -44,6 +44,6 @@ describe('reference harness config', () => {
     );
     assert.throws(() => referenceHarness(ctx({ authn: { http: { trustProxy: 1 } } })), UnsupportedConfig);
     assert.throws(() => referenceHarness(ctx({ env: 'production' })), UnsupportedConfig);
-    assert.ok(referenceHttpHarness(ctx({ env: 'production', authn: { http: { trustProxy: 1, csrf: { enabled: false } } } })).http);
+    assert.ok(referenceHttpHarness(ctx({ env: 'production', authn: { http: { trustProxy: 1 } }, http: { csrf: { enabled: false } } })).http);
   });
 });

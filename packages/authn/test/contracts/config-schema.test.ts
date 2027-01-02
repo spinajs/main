@@ -112,7 +112,6 @@ function example(): Json {
     audit: { listenerTimeoutMs: 2000 },
     http: {
       trustProxy: null,
-      csrf: { enabled: true, allowedOrigins: [] },
     },
   };
 }
