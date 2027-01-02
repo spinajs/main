@@ -106,10 +106,10 @@ describe('authn-local password flows over the users stores', function () {
     const x = await setup();
     const { ref } = await seedUser({ login: 'flow-invite', email: 'flow-invite@spinajs.pl', active: false, invitePending: true });
 
-    await x.service.invite(ref, ctx(T0));
+    await x.resets.invite(ref, ctx(T0));
     await x.mails.drain();
     const [mail] = x.mailer.mails;
-    expect(await x.service.redeemReset('flow-invite@spinajs.pl', mail.secret, NEW, ctx(later(0.001)))).to.deep.eq({ status: 'reset', purpose: 'invite' });
+    expect(await x.resets.redeemReset('flow-invite@spinajs.pl', mail.secret, NEW, ctx(later(0.001)))).to.deep.eq({ status: 'reset', purpose: 'invite' });
 
     const u = await storedUser(ref.id);
     expect(Boolean(u.IsActive)).to.eq(true);
@@ -120,11 +120,11 @@ describe('authn-local password flows over the users stores', function () {
 
   it('the link create() answers sets the first password, activates the account and marks its address verified, without a mail', async () => {
     const x = await setup();
-    sinon.stub(TestPasswordService.prototype, 'inviteLink').callsFake((id, c, opts) => x.service.inviteLink(id, c, opts));
+    sinon.stub(TestPasswordService.prototype, 'inviteLink').callsFake((id, c, opts) => x.resets.inviteLink(id, c, opts));
 
     const { User: created, Invite } = await create({ Email: 'flow-link@spinajs.pl', Login: 'flow-link' }, [], SYSTEM, { inviteLink: true });
     const query = new URL(Invite!.url).searchParams;
-    expect(await x.service.redeemReset(query.get('email')!, query.get('token')!, NEW, ctx(new Date()))).to.deep.eq({ status: 'reset', purpose: 'invite' });
+    expect(await x.resets.redeemReset(query.get('email')!, query.get('token')!, NEW, ctx(new Date()))).to.deep.eq({ status: 'reset', purpose: 'invite' });
 
     expect(Boolean((await storedUser(created.Uuid)).IsActive)).to.eq(true);
     expect((await x.identities.status({ type: 'user', id: created.Uuid })).addressVerified).to.eq(true);
@@ -153,10 +153,10 @@ describe('authn-local password flows over the users stores', function () {
     const { ref } = await seedUser({ login: 'flow-reset', email: 'flow-reset@spinajs.pl' });
     await x.service.set(ref, OLD, ctx(T0));
 
-    await x.service.requestReset('flow-reset@spinajs.pl', ctx(later(1)));
+    await x.resets.requestReset('flow-reset@spinajs.pl', ctx(later(1)));
     await x.mails.drain();
     const [mail] = x.mailer.mails;
-    expect(await x.service.redeemReset('flow-reset@spinajs.pl', mail.secret, NEW, ctx(later(2)))).to.deep.eq({ status: 'reset', purpose: 'reset' });
+    expect(await x.resets.redeemReset('flow-reset@spinajs.pl', mail.secret, NEW, ctx(later(2)))).to.deep.eq({ status: 'reset', purpose: 'reset' });
 
     expect(await x.setAt(ref)).to.eq(later(2).getTime());
   });

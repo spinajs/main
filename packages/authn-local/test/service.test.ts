@@ -388,7 +388,7 @@ describe('LocalPasswordService', function () {
         'a reset',
         async (x) => {
           const secret = await x.secrets.issue(x.alice, 'reset', 600);
-          expect(await x.service.redeemReset('alice@example.com', secret, RESET, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+          expect(await x.resets.redeemReset('alice@example.com', secret, RESET, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
           return RESET;
         },
       ],

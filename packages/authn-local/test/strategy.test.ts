@@ -280,7 +280,7 @@ describe('LocalPasswordStrategy', function () {
       const passwords = new InterleavingPasswordStore();
       const sessions = new MemorySessionIssuer();
       const secrets = new MemorySecretStore();
-      const { app, service, warnings, ...built } = await startLocal({
+      const { app, service, resets, warnings, ...built } = await startLocal({
         identities,
         passwords,
         sessions,
@@ -292,7 +292,7 @@ describe('LocalPasswordStrategy', function () {
       const strategy = await app.resolve(LocalPasswordStrategy);
       const alice = identities.add({ login: LOGIN });
       await passwords.set(alice, await hasher.hashWith(OLD, { argon2: { memoryCost: 4096, timeCost: 2, parallelism: 1 } }));
-      return { hasher, strategy, service, passwords, sessions, secrets, warnings, alice };
+      return { hasher, strategy, service, resets, passwords, sessions, secrets, warnings, alice };
     }
 
     type RaceSetup = Awaited<ReturnType<typeof raceSetup>>;
@@ -327,7 +327,7 @@ describe('LocalPasswordStrategy', function () {
         'a reset',
         async (x) => {
           const secret = await x.secrets.issue(x.alice, 'reset', 600);
-          expect(await x.service.redeemReset(LOGIN, secret, NEW, CTX)).to.deep.equal({ status: 'reset', purpose: 'reset' });
+          expect(await x.resets.redeemReset(LOGIN, secret, NEW, CTX)).to.deep.equal({ status: 'reset', purpose: 'reset' });
         },
       ],
     ];

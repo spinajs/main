@@ -101,12 +101,12 @@ async function setup() {
     await started.mails.drain();
     return mailer.mails.filter((m) => m.purpose === purpose);
   };
-  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, verification: started.verification, alice, session, audited, mailsOf, throttle, hasher };
+  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, resets: started.resets, verification: started.verification, alice, session, audited, mailsOf, throttle, hasher };
 }
 
 /** Requests a reset for alice and returns the secret its mail holds. */
 async function resetSecret(x: Awaited<ReturnType<typeof setup>>): Promise<string> {
-  expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+  expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
   const [mail] = await x.mailsOf('reset');
   expect(mail, 'the reset mail').to.not.equal(undefined);
   return mail.secret;
@@ -115,7 +115,7 @@ async function resetSecret(x: Awaited<ReturnType<typeof setup>>): Promise<string
 const phases = (hook: ScriptedActionHook, action: string) => hook.calls(action).map((c) => c.phase);
 const afterOf = (hook: ScriptedActionHook, action: string) => hook.calls(action).find((c) => c.phase === 'after')?.output;
 
-describe('LocalPasswordService action hooks', function () {
+describe('the action hooks of the password services', function () {
   this.timeout(60_000);
   afterEach(disposeTestApps);
 
@@ -161,17 +161,17 @@ describe('LocalPasswordService action hooks', function () {
       const x = await setup();
       const secret = await resetSecret(x);
       x.hook.refuse('authn.password.reset.redeem', CODE);
-      expect(await x.service.redeemReset(LOGIN, secret, NEW, ctx())).to.deep.equal({ status: 'refused', code: CODE });
+      expect(await x.resets.redeemReset(LOGIN, secret, NEW, ctx())).to.deep.equal({ status: 'refused', code: CODE });
       expect(x.passwords.armedWrites).to.equal(0);
       expect(x.audited('password.reset', `hook:${CODE}`)).to.equal(true);
       x.hook.reset();
-      expect(await x.service.redeemReset(LOGIN, secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
+      expect(await x.resets.redeemReset(LOGIN, secret, NEW, ctx())).to.deep.equal({ status: 'reset', purpose: 'reset' });
     });
 
     it('requestReset answers { status: accepted } and dispatches no mail', async () => {
       const x = await setup();
       x.hook.refuse('authn.password.reset.request', CODE);
-      expect(await x.service.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset(LOGIN, ctx())).to.deep.equal({ status: 'accepted' });
       expect(await x.mailsOf('reset')).to.have.length(0);
       expect(x.audited('password.reset.request', `hook:${CODE}`)).to.equal(true);
     });
@@ -179,13 +179,13 @@ describe('LocalPasswordService action hooks', function () {
     it('requestReset answers the same for an unknown login when refused', async () => {
       const x = await setup();
       x.hook.refuse('authn.password.reset.request', CODE);
-      expect(await x.service.requestReset('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.resets.requestReset('nobody@example.com', ctx())).to.deep.equal({ status: 'accepted' });
     });
 
     it('invite throws ActionRefused and dispatches no mail', async () => {
       const x = await setup();
       x.hook.refuse('authn.password.invite', CODE);
-      const err = await x.service.invite(x.alice, ctx(), { actor: ADMIN }).then(
+      const err = await x.resets.invite(x.alice, ctx(), { actor: ADMIN }).then(
         () => null,
         (e: unknown) => e,
       );
@@ -263,7 +263,7 @@ describe('LocalPasswordService action hooks', function () {
       });
       expect((await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).status).to.equal('set');
       expect(await x.passwords.get(bob)).to.equal(null);
-      await x.service.invite(x.alice, ctx(), { actor: ADMIN });
+      await x.resets.invite(x.alice, ctx(), { actor: ADMIN });
       await x.verification.requestVerification(x.alice, ctx());
       for (const purpose of ['invite', 'verify']) {
         expect((await x.mailsOf(purpose)).map((m) => m.identity.id)).to.deep.equal([x.alice.id], purpose);
@@ -284,7 +284,7 @@ describe('LocalPasswordService action hooks', function () {
       await x.service.change(x.alice, OLD, NEW, x.session, ctx({ purpose: 'reauth' }));
       await x.service.set(x.alice, OLD, ctx(), { actor: ADMIN });
       const secret = await resetSecret(x);
-      await x.service.redeemReset(LOGIN, secret, NEW, ctx());
+      await x.resets.redeemReset(LOGIN, secret, NEW, ctx());
 
       const calls = x.hook.calls().filter((c) => c.action.startsWith('authn.password.'));
       expect(new Set(calls.map((c) => c.action))).to.deep.equal(new Set(['authn.password.change', 'authn.password.set', 'authn.password.reset.request', 'authn.password.reset.redeem']));
@@ -302,7 +302,7 @@ describe('LocalPasswordService action hooks', function () {
       expect((await x.service.change(x.alice, OLD, NEW, x.session, ctx({ purpose: 'reauth' }))).status).to.equal('changed');
       expect((await x.service.set(x.alice, OLD, ctx(), { actor: ADMIN })).status).to.equal('set');
       const secret = await resetSecret(x);
-      expect((await x.service.redeemReset(LOGIN, secret, NEW, ctx())).status).to.equal('reset');
+      expect((await x.resets.redeemReset(LOGIN, secret, NEW, ctx())).status).to.equal('reset');
 
       expect(afterOf(x.hook, 'authn.password.change')).to.deep.equal({ status: 'changed' });
       expect(afterOf(x.hook, 'authn.password.set')).to.deep.equal({ status: 'set' });

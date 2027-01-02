@@ -9,6 +9,7 @@ import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
 import { EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
+import { LocalPasswordResetService } from '../src/password-reset.js';
 import { LocalPasswordService } from '../src/service.js';
 import { RecordingTokenService } from './recording-token-service.js';
 
@@ -56,10 +57,10 @@ async function boot({ sessions = true, tokens = false, authn = {} }: Process) {
   const secrets = (await app.resolve(SecretStore)) as MemorySecretStore;
   const id: IdentityRef = ((await app.resolve(IdentityStore)) as FakeIdentityStore).add({ login: LOGIN });
   await passwords.set(id, STORED);
-  return { app, id, passwords, secrets, service: await app.resolve(LocalPasswordService) };
+  return { app, id, passwords, secrets, service: await app.resolve(LocalPasswordService), resets: await app.resolve(LocalPasswordResetService) };
 }
 
-describe('LocalPasswordService in a process that cannot end sessions or tokens', function () {
+describe('the password services in a process that cannot end sessions or tokens', function () {
   this.timeout(30000);
   afterEach(disposeTestApps);
 
@@ -83,8 +84,8 @@ describe('LocalPasswordService in a process that cannot end sessions or tokens',
       it('redeemReset() names the import, for an unknown login too, and spends no secret', async () => {
         const x = await boot(given);
         const secret = await x.secrets.issue(x.id, 'reset', 3600);
-        await expect(x.service.redeemReset(LOGIN, secret, NEW, ctx())).to.be.rejectedWith(missing);
-        await expect(x.service.redeemReset('nobody@example.com', secret, NEW, ctx())).to.be.rejectedWith(missing);
+        await expect(x.resets.redeemReset(LOGIN, secret, NEW, ctx())).to.be.rejectedWith(missing);
+        await expect(x.resets.redeemReset('nobody@example.com', secret, NEW, ctx())).to.be.rejectedWith(missing);
         expect(await x.passwords.get(x.id)).to.equal(STORED);
         expect(await x.secrets.redeem(x.id, 'reset', secret)).to.equal(true);
       });
