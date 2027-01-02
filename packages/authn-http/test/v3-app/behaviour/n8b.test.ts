@@ -22,7 +22,7 @@ const PLAN_LIST = ['A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
 const RULES = ['A09', ...PLAN_LIST] as const;
 
 /** The kit README's facets of N8b ("Lane → facets"). */
-const N8B_FACETS: readonly Facet[] = ['A10/core', 'A10/http', 'A11/local', 'A11/http', 'A13/local', 'A13/http', 'A14/http', 'A17/core', 'A17/http', 'A25/http', 'A30/local', 'A30/http'];
+const N8B_FACETS: readonly Facet[] = ['A10/core', 'A10/http', 'A11/http', 'A13/http', 'A14/http', 'A17/core', 'A17/http', 'A25/http', 'A30/http'];
 
 /** Every facet of N8b, and A09/http. */
 const CLAIM: readonly Facet[] = ['A09/http', ...N8B_FACETS];
