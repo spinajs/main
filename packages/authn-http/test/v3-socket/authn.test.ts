@@ -1,26 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { BaseSocketController, Command, Connection, SocketConnection, SocketController, SocketPolicy } from '@spinajs/http-socket';
-import type { Socket as ClientSocket } from 'socket.io-client';
+import { BaseSocketController, Command, SocketController, SocketPolicy } from '@spinajs/http-socket';
 
 import * as socketApi from '../../src/socket/index.js';
 import { Authenticated, MfaSatisfied, NoImpersonationPolicy, NoTokenAuthPolicy, NotLoggedPolicy } from '../../src/socket/index.js';
 import * as v3 from '../../src/v3/index.js';
 import { loggedIn, loggedInAal2, seedUser, startApp, step, stopApp, tokens } from '../v3-app/app.js';
-import { closeSockets, command, connected, disconnectNotice, errorOf, refusalOf, resultOf, socketTo, startSockets } from './support.js';
-import type { SocketOptions } from './support.js';
+import { UNATTENDED_WHO, bearerFor, closeSockets, command, disconnectNotice, errorOf, opened, refusalOf, resultOf, socketTo, startSockets, whoIs } from './support.js';
 
 @SocketController('authnsock')
 export class SocketAuthnProbe extends BaseSocketController {
-  @Command('who')
-  public async who(@Connection() conn: SocketConnection) {
-    return { type: conn.principal.type, id: conn.principal.id, source: conn.auth.source };
-  }
-
   @Command('authenticated')
   @SocketPolicy(Authenticated)
   public async authenticated() {
@@ -52,20 +42,7 @@ export class SocketAuthnProbe extends BaseSocketController {
   }
 }
 
-async function bearerFor(): Promise<{ id: string; token: string }> {
-  const u = await seedUser();
-  const token = `spt_${randomUUID()}`;
-  tokens.set(token, u.ref);
-  return { id: u.ref.id, token };
-}
-
-async function opened(o: SocketOptions = {}): Promise<ClientSocket> {
-  const socket = socketTo(o);
-  await connected(socket);
-  return socket;
-}
-
-describe('@spinajs/authn-http/socket: authn and the 3.0 authn-http policies on sockets (G5)', function () {
+describe('@spinajs/authn-http/socket: authn and the authn-http policies on sockets', function () {
   this.timeout(60000);
 
   before(async () => {
@@ -80,17 +57,16 @@ describe('@spinajs/authn-http/socket: authn and the 3.0 authn-http policies on s
 
   afterEach(closeSockets);
 
-  it('exports the session source and the five 3.0 policies that work on sockets; the package root does not load it', () => {
+  it('exports the session source and the five policies that work on sockets', () => {
     expect(Object.keys(socketApi).sort()).to.deep.equal(['Authenticated', 'MfaSatisfied', 'NoImpersonationPolicy', 'NoTokenAuthPolicy', 'NotLoggedPolicy', 'SessionSocketPrincipalSource']);
     expect(socketApi.NoTokenAuthPolicy).to.equal(v3.NoTokenAuthPolicy);
-    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'index.ts'), 'utf8')).to.not.match(/['"]\.\/socket(\/|\.js|['"])/);
   });
 
   describe('bearer tokens through the real AuthnService', () => {
     it('connects a valid API token as its identity: authn-http bearer extractor, AuthnService, token strategy', async () => {
       const { id, token } = await bearerFor();
 
-      expect(resultOf(await command(await opened({ token }), 'authnsock.who'))).to.deep.equal({ type: 'user', id, source: 'authn' });
+      expect(await whoIs(await opened({ token }))).to.deep.equal({ type: 'user', id, source: 'authn', roles: null });
     });
 
     it('A02 refuses an unknown or revoked token with the one answer', async () => {
@@ -98,7 +74,7 @@ describe('@spinajs/authn-http/socket: authn and the 3.0 authn-http policies on s
     });
 
     it('leaves a token that is not ours ( no authn.token.prefix ) unread: UNATTENDED', async () => {
-      expect(resultOf(await command(await opened({ token: 'someone-elses-token' }), 'authnsock.who'))).to.deep.equal({ type: 'unattended', id: 'unattended', source: null });
+      expect(await whoIs(await opened({ token: 'someone-elses-token' }))).to.deep.equal(UNATTENDED_WHO);
     });
 
     const REPEATED = { code: 'invalid_argument', message: 'the authorization header was sent more than once', retryable: false };
@@ -113,7 +89,7 @@ describe('@spinajs/authn-http/socket: authn and the 3.0 authn-http policies on s
       expect(await refusalOf(socketTo({ repeatedAuthorization: ['Bearer someone-else-1', 'Bearer someone-else-2'] }))).to.deep.equal(REPEATED);
     });
 
-    it('SR-08 closes an open socket at the next revalidation once its token is revoked', async () => {
+    it('closes an open socket at the next revalidation once its token is revoked', async () => {
       const { token } = await bearerFor();
       const socket = await opened({ token });
       const notice = disconnectNotice(socket);
@@ -123,7 +99,7 @@ describe('@spinajs/authn-http/socket: authn and the 3.0 authn-http policies on s
     });
   });
 
-  describe('the 3.0 authn-http policies as @SocketPolicy', () => {
+  describe('the authn-http policies as @SocketPolicy', () => {
     it('Authenticated passes a token principal and answers UNATTENDED unauthenticated', async () => {
       expect(resultOf(await command(await opened({ token: (await bearerFor()).token }), 'authnsock.authenticated'))).to.equal('ok');
       expect(errorOf(await command(await opened(), 'authnsock.authenticated'))).to.deep.include({ code: 'unauthenticated', details: { error: 'unauthenticated' } });

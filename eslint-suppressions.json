@@ -11,7 +11,7 @@
   },
   "packages/authn-http/test/v3-socket/session.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/unbound-method": {
       "count": 1
