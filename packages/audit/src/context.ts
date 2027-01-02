@@ -1,15 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { DI } from '@spinajs/di';
+import { Autoinject, DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { UNATTENDED, principalKey } from '@spinajs/principal';
+import { TenantContext, UNATTENDED, principalKey } from '@spinajs/principal';
 import { isPlainObject } from '@spinajs/util';
 
 import { AUDIT_WIDTHS } from './contracts.js';
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
-
-// @spinajs/tenancy's TENANT_ID_PATTERN: the scope is read from the store by name, and audit does not depend on tenancy.
-const TENANT_ID = /^[a-z0-9_-]{1,64}$/;
 
 const DECISION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,9 +47,12 @@ function effectivePrincipal(): Ref | undefined {
 
 /**
  * The request store http, authn and authz share: authz's `Principal` (runAs included), else authn's `AuthnPrincipal`; http's `traceId`;
- * the client address; the tenant scope; authz's `AuthzDecision`; the scoped `IdempotencyKey`.
+ * the client address; authz's `AuthzDecision`; the scoped `IdempotencyKey`. The tenant is that of the registered `TenantContext`.
  */
 export class AmbientAuditContext extends AuditContext {
+  @Autoinject(TenantContext, { optional: true })
+  protected Tenant: TenantContext | undefined;
+
   actor(): string {
     const principal = effectivePrincipal();
     return principal === undefined ? principalKey(UNATTENDED) : keyOf(principal);
@@ -81,14 +81,9 @@ export class AmbientAuditContext extends AuditContext {
     return typeof address === 'string' && address !== '' ? address.slice(0, AUDIT_WIDTHS.origin) : undefined;
   }
 
-  /** The tenant scope `@spinajs/tenancy` keeps in the store: the tenant id, '*' across all tenants, nothing without a scope. */
+  /** The tenant id, '*' across all tenants, nothing outside a scope. */
   override tenant(): string | undefined {
-    const scope: unknown = store()?.Tenant;
-    if (!isPlainObject(scope)) return undefined;
-    if (scope.kind === 'all') return typeof scope.reason === 'string' && scope.reason !== '' ? '*' : undefined;
-    const tenant: unknown = scope.kind === 'tenant' ? scope.tenant : undefined;
-    const id: unknown = isPlainObject(tenant) ? tenant.id : undefined;
-    return typeof id === 'string' && TENANT_ID.test(id) ? id : undefined;
+    return this.Tenant?.current();
   }
 
   /** The allowing decision of the entry point's `@Access` (authz-http, http-socket); none under runAs, which drops it. */
@@ -105,9 +100,7 @@ export class AmbientAuditContext extends AuditContext {
   }
 }
 
-const AMBIENT = new AmbientAuditContext();
-
 /** The `AuditContext` registered in the lineage of `container`, else the ambient one. */
 export function auditContext(container: IContainer = DI.RootContainer): AuditContext {
-  return container.hasRegistered(AuditContext) ? container.resolve(AuditContext) : AMBIENT;
+  return container.resolve(container.hasRegistered(AuditContext) ? AuditContext : AmbientAuditContext);
 }
