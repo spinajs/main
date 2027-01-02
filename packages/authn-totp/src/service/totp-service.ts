@@ -3,7 +3,7 @@ import '@spinajs/authn/register-schema';
 import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 import type { ActionName, InputOf, OutputOf } from '@spinajs/hooks';
 import { _is_string, _non_empty, _try_check_arg } from '@spinajs/util';
 import { AuthnAudit } from '@spinajs/authn/audit';
@@ -255,7 +255,7 @@ export class TotpService extends MfaEnrolmentService {
   /** True when an enrolment or a pending row existed. */
   async adminReset(actor: PrincipalRef, target: IdentityRef, ctx: AuthnContext): Promise<{ reset: boolean }> {
     try {
-      return await runHookedAction(this.Hooks, 'authn.mfa.adminReset', { actor, target, ctx }, () => this.adminResetNow(actor, target, ctx), { mutable: [] });
+      return await this.Hooks.run('authn.mfa.adminReset', { actor, target, ctx }, () => this.adminResetNow(actor, target, ctx), { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.mfa.adminReset');
       if (!refusal) throw err;
@@ -278,7 +278,7 @@ export class TotpService extends MfaEnrolmentService {
    */
   private async refusable<A extends ActionName>(action: A, input: InputOf<A>, impl: (input: InputOf<A>) => Promise<OutputOf<A>>, ctx: AuthnContext, c: Session, type: 'mfa.enrol' | 'mfa.disable', data?: Record<string, unknown>): Promise<OutputOf<A>> {
     try {
-      return await runHookedAction(this.Hooks, action, input, impl, { mutable: [] });
+      return await this.Hooks.run(action, input, impl, { mutable: [] });
     } catch (err) {
       const refusal = hookRefusalOf(err, action);
       if (refusal) await this.audit(ctx, c, { type, outcome: 'failure', reason: refusal.reason, ...(data ? { data } : {}) });
