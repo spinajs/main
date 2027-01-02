@@ -35,7 +35,7 @@ The protected members of the base classes and the shipped strategies:
 | `claimOnce(scope, key, value, expiresAt, ctx)` | `SingleUseKeyStrategy` | Accept a value once per key; `false` for a replay |
 | `success(key, method, ctx)` | `KeyStrategy` | Change the success outcome or the last-use stamp |
 | `unknownKeyWork(alg, data, signature)` | `KeyStrategy` | Change the equal-time work for an unusable key; keep its cost equal to a real verification |
-| `check(req, ctx)` | `HttpSignatureStrategy` | Add rules that need no key; return `null` to refuse |
+| `check(req, ctx)` | `HttpSignatureStrategy` | Add rules that need no key. Returns a `CheckedSignature` (the parsed `Signature-Input`, the signature, `kid`, `nonce`, `expires`, `alg?`), or `null` to refuse |
 | `audience` | `JwsAssertionStrategy` | Read the audience from elsewhere; `resolve()` reads it at boot |
 
 ## Configuration
@@ -65,19 +65,20 @@ import { Injectable } from '@spinajs/di';
 import { AuthenticationStrategy } from '@spinajs/authn/contracts';
 import type { AuthnContext, SignedRequest } from '@spinajs/authn/contracts';
 import { HttpSignatureStrategy } from '@spinajs/authn-keys';
+import type { CheckedSignature } from '@spinajs/authn-keys';
 
 const PAYMENT_MAX_AGE_SECONDS = 10;
 
 /** A signature on /payments must be created within the last 10 seconds. */
 @Injectable(AuthenticationStrategy)
 export class PaymentsSignatureStrategy extends HttpSignatureStrategy {
-  protected check(req: SignedRequest, ctx: AuthnContext) {
+  protected check(req: SignedRequest, ctx: AuthnContext): CheckedSignature | null {
     const checked = super.check(req, ctx);
     if (!checked || !new URL(req.targetUri).pathname.startsWith('/payments')) {
       return checked;
     }
     const created = checked.input.params.get('created') as number;
-    return Math.floor(ctx.now.getTime() / 1000) - created <= PAYMENT_MAX_AGE_SECONDS ? checked : null;
+    return Math.floor((ctx.acceptedAt ?? ctx.now).getTime() / 1000) - created <= PAYMENT_MAX_AGE_SECONDS ? checked : null;
   }
 }
 ```

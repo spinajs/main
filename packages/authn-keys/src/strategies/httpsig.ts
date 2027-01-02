@@ -15,7 +15,8 @@ const PARAMS = ['created', 'expires', 'nonce', 'keyid', 'alg'];
 const MAX_NONCE = 256;
 const EMPTY = Buffer.alloc(0);
 
-interface Checked {
+/** A signature whose form, coverage, digest and times hold; only the key is still to be checked. */
+export interface CheckedSignature {
   readonly input: SignatureInput;
   readonly signature: Buffer;
   readonly kid: string;
@@ -51,7 +52,7 @@ export class HttpSignatureStrategy extends SingleUseKeyStrategy {
   }
 
   /** Everything that needs no key: the headers' form, the parameters, coverage, the digest and the time window. */
-  protected check(req: SignedRequest, ctx: AuthnContext): Checked | null {
+  protected check(req: SignedRequest, ctx: AuthnContext): CheckedSignature | null {
     const headers = lowerCaseHeaders(req.headers);
     if ([headers['signature-input'], headers.signature].some((v) => typeof v !== 'string' || v.length > MAX_CREDENTIAL_LENGTH)) {
       return null;
