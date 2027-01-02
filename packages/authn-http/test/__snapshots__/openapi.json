@@ -3232,57 +3232,6 @@
         ]
       }
     },
-    "/auth/tokens/revoke": {
-      "post": {
-        "operationId": "AuthnTokenRevocationController_revoke",
-        "tags": [
-          "AccessTokens"
-        ],
-        "summary": "Revoke a token by its plaintext",
-        "description": "Body `{ token }`, as JSON or a form. Answers `200 {}` whether or not a token was revoked (unknown, malformed,\nalready revoked, or a previous secret whose grace has ended), so the answer tells nothing about any token. Every\nrequest counts in the `reset` throttle flow keyed on the client ip, shared with the password reset routes, before\nits body is read; a refused one answers 429 with Retry-After and revokes nothing.",
-        "responses": {
-          "200": {
-            "description": "Always {}",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthnEmpty"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          }
-        },
-        "security": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "token"
-                ],
-                "properties": {
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1024
-                  },
-                  "token_type_hint": {
-                    "type": "string",
-                    "maxLength": 64
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        }
-      }
-    },
     "/user/tokens": {
       "get": {
         "operationId": "AuthnTokensController_list",
@@ -3766,6 +3715,57 @@
           "NoTokenAuthPolicy",
           "NoImpersonationPolicy"
         ]
+      }
+    },
+    "/auth/tokens/revoke": {
+      "post": {
+        "operationId": "AuthnTokensController_revokeByPlaintext",
+        "tags": [
+          "AccessTokens"
+        ],
+        "summary": "Revoke a token by its plaintext",
+        "description": "Body `{ token }`, as JSON or a form. Answers `200 {}` whether or not a token was revoked (unknown, malformed,\nalready revoked, or a previous secret whose grace has ended), so the answer tells nothing about any token. Every\nrequest counts in the `reset` throttle flow keyed on the client ip, shared with the password reset routes, before\nits body is read; a refused one answers 429 with Retry-After and revokes nothing.",
+        "responses": {
+          "200": {
+            "description": "Always {}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthnEmpty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "token_type_hint": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/auth/verify/request": {
@@ -4577,11 +4577,6 @@
         }
       }
     },
-    "AuthnEmpty": {
-      "type": "object",
-      "description": "Always {}: the answer tells nothing",
-      "properties": {}
-    },
     "AuthnTokenEntry": {
       "type": "object",
       "required": [
@@ -4702,6 +4697,11 @@
           "$ref": "#/components/schemas/AuthnTokenEntry"
         }
       }
+    },
+    "AuthnEmpty": {
+      "type": "object",
+      "description": "Always {}: the answer tells nothing",
+      "properties": {}
     }
   }
 }

@@ -92,7 +92,7 @@ const CONTROLLERS_OF: Record<Group, string[]> = {
   // authn-local's PasswordService also sends codes and verifies addresses.
   password: ['AuthnPasswordController', 'AuthnCodeLoginController', 'AuthnVerificationController'],
   mfa: ['AuthnMfaEnrolmentController'],
-  tokens: ['AuthnTokensController', 'AuthnTokenRevocationController'],
+  tokens: ['AuthnTokensController'],
   keys: ['AuthnKeysController'],
   admin: ['AuthnCredentialAdminController'],
 };

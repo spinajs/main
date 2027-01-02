@@ -1,11 +1,13 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Param, Patch, Policy, Post, Public } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, ClientContext, RequestContext } from '../../args/authn.js';
-import type { AuthnTokenCreated, AuthnTokenUpdated } from '../../dto/answers.js';
-import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
+import type { AuthnEmpty, AuthnTokenCreated, AuthnTokenUpdated } from '../../dto/answers.js';
+import { AuthnTokenCreateBody, AuthnTokenRevokeBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
+import { IpThrottle } from '../../middleware/ip-throttle.js';
+import { tooManyRequests } from '../../password/fields.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
 import {
   invalidExpiry,
@@ -35,18 +37,23 @@ const TOKEN_ID = TOKEN_ID_PARAM.$id;
 // Before any other field: a body cannot reach the kind, profile or scope of a token.
 const updateRefused: InputAnswer = (input, err, ctx) => (input.unknown.length > 0 ? unknownField(input, err, ctx) : byField({ name: invalidTokenName, roles: invalidUpdateRoles, expiresAt: invalidExpiry }, unknownField)(input, err, ctx));
 
+const revokedOrNot = () => new Ok<AuthnEmpty>({}, { Headers: [NO_STORE] });
+
 /**
  * The owner's API tokens over the TokenService contract (design §22.9, §22.11; A13, A14, SR-08). Off (404) while no
- * TokenService is registered. Every route acts on the identity of the caller's own session: a token or key caller gets
- * 403 `session_required` (no credential mints or manages credentials), an impersonation 403 `impersonating` (a token
- * minted there would outlive it), an anonymous caller or a pending session 401. Every answer carries no-store.
+ * TokenService is registered. Every `/user/tokens` route acts on the identity of the caller's own session: a token or
+ * key caller gets 403 `session_required` (no credential mints or manages credentials), an impersonation 403
+ * `impersonating` (a token minted there would outlive it), an anonymous caller or a pending session 401. Every answer
+ * carries no-store.
+ * `/auth/tokens/revoke` is for the holder of a leaked secret (RFC 7009 style) and needs no session: a browser request
+ * is origin-checked like any other, a server or CLI sending no Origin is not.
  *
  * One token on the wire, in the list and as `Token` of the create, rotate and update answers:
  * `{ Uuid, Name, Kind, Roles, Profile, Scope, CreatedAt, ExpiresAt, LastUsedAt, LastUsedIp, Expired }`. Instants are
  * ISO 8601 to the second, absent values null, `Roles` always a list. Never the plaintext or its hash.
  * @tags AccessTokens
  */
-@BasePath('user')
+@BasePath('/')
 @MountWhen(registered(TokenService))
 export class AuthnTokensController extends BaseController {
   @LazyInject(TokenService)
@@ -58,7 +65,7 @@ export class AuthnTokensController extends BaseController {
    * @returns {AuthnTokenEntry[]} The own tokens
    * @security cookieAuth
    */
-  @Get('tokens')
+  @Get('user/tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async list(@ActiveSession() session: Session) {
     const records = await (await this.Tokens).list(session.identity);
@@ -86,7 +93,7 @@ export class AuthnTokensController extends BaseController {
    * @response 403 {AuthnError} fresh_auth_required, fresh_mfa_required, session_required, impersonating, or action_refused (with `code`) when an `authn.token.create` hook refuses
    * @security cookieAuth
    */
-  @Post('tokens')
+  @Post('user/tokens')
   @AuthnSessionRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
@@ -116,7 +123,7 @@ export class AuthnTokensController extends BaseController {
    * @response 404 {AuthnError} token_not_found
    * @security cookieAuth
    */
-  @Del('tokens/:uuid')
+  @Del('user/tokens/:uuid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(tokenNotFound)
   public async revoke(@Param(TOKEN_ID_PARAM) uuid: string, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
@@ -143,7 +150,7 @@ export class AuthnTokensController extends BaseController {
    * @response 404 {AuthnError} token_not_found
    * @security cookieAuth
    */
-  @Post('tokens/:uuid/rotate')
+  @Post('user/tokens/:uuid/rotate')
   @AuthnSessionRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))
@@ -176,7 +183,7 @@ export class AuthnTokensController extends BaseController {
    * @response 404 {AuthnError} token_not_found
    * @security cookieAuth
    */
-  @Patch('tokens/:uuid')
+  @Patch('user/tokens/:uuid')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, updateRefused))
   // The body last, so it is checked before the id, as before.
@@ -193,5 +200,23 @@ export class AuthnTokensController extends BaseController {
     if (result.ok) return new Ok<AuthnTokenUpdated>({ Token: tokenEntry(result.token, new Date()) }, { Headers: [NO_STORE] });
     if (result.reason === 'not_found') return tokenNotFound();
     return result.reason === 'invalid_expiry' ? invalidExpiry() : badRequest('invalid_scope', 'the roles are not allowed for this token');
+  }
+
+  /**
+   * Revoke a token by its plaintext
+   * Body `{ token }`, as JSON or a form. Answers `200 {}` whether or not a token was revoked (unknown, malformed,
+   * already revoked, or a previous secret whose grace has ended), so the answer tells nothing about any token. Every
+   * request counts in the `reset` throttle flow keyed on the client ip, shared with the password reset routes, before
+   * its body is read; a refused one answers 429 with Retry-After and revokes nothing.
+   * @returns {AuthnEmpty} Always {}
+   * @security []
+   */
+  @Post('auth/tokens/revoke')
+  @Public('the token in the body is the whole authorisation')
+  @IpThrottle('reset', (retryAfter) => tooManyRequests('too many revocation requests, try again later', retryAfter), 'count')
+  @OnInvalidInput(revokedOrNot)
+  public async revokeByPlaintext(@Body({ required: true }) body: AuthnTokenRevokeBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
+    await (await this.Tokens).revokeByPlaintext(body.token, ctx);
+    return revokedOrNot();
   }
 }

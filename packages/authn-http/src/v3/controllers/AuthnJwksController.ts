@@ -1,21 +1,14 @@
 import { LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, BufferResponse, Get, MountWhen, Public } from '@spinajs/http';
-import type { IResponseHeader } from '@spinajs/http';
+import { BaseController, BasePath, BufferResponse, CacheControl, Get, Middleware, MountWhen, Public } from '@spinajs/http';
 import { JwsSigner } from '@spinajs/authn/contracts';
-import type { JwsKey } from '@spinajs/authn/contracts';
 
+import { publicJwkOf } from '../../keys/fields.js';
 import { registered } from '../../route-groups.js';
 
 const JWK_SET = 'application/jwk-set+json';
 
 // A verifier caches the set, so it learns a rotated-in key within this time.
-const CACHE: IResponseHeader = Object.freeze({ Name: 'Cache-Control', Value: 'public, max-age=300' });
-
-// Built member by member: whatever a key object carries beyond these never reaches the wire.
-function publicJwkOf(key: JwsKey): Record<string, string> {
-  const { jwk } = key;
-  return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, ...('y' in jwk ? { y: jwk.y } : {}), kid: key.kid, alg: key.alg, use: 'sig' };
-}
+const MAX_AGE_SECONDS = 300;
 
 /**
  * The public keys of the JwsSigner as a JWK Set (RFC 7517), for the verifiers of the tokens it signs. Off (404) while
@@ -35,8 +28,9 @@ export class AuthnJwksController extends BaseController {
    */
   @Get('.well-known/jwks.json')
   @Public('serves public keys only')
+  @Middleware(CacheControl, MAX_AGE_SECONDS, { public: true })
   public async jwks() {
-    const keys = (await (await this.Signer).publicKeys()).map(publicJwkOf);
-    return new BufferResponse(Buffer.from(JSON.stringify({ keys }), 'utf8'), JWK_SET, { Headers: [CACHE] });
+    const keys = (await (await this.Signer).publicKeys()).map(({ jwk, kid, alg }) => ({ ...publicJwkOf(jwk), kid, alg, use: 'sig' }));
+    return new BufferResponse(Buffer.from(JSON.stringify({ keys }), 'utf8'), JWK_SET);
   }
 }

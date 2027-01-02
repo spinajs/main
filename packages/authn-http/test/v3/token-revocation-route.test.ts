@@ -1,13 +1,12 @@
 import 'mocha';
 import { expect } from 'chai';
 import { bindConfigurationContainer } from '@spinajs/configuration';
-import { CONTROLLED_DESCRIPTOR_SYMBOL, RouteType } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
-import type { IControllerDescriptor, Request } from '@spinajs/http';
+import type { Request } from '@spinajs/http';
 import { AuthnThrottle, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 
-import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
+import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -83,7 +82,7 @@ class CountingThrottle extends AuthnThrottle {
 }
 
 interface World {
-  readonly controller: AuthnTokenRevocationController;
+  readonly controller: AuthnTokensController;
   readonly tokens: StubTokenService;
   readonly throttle: CountingThrottle;
   request(body: unknown, ip?: string): Request;
@@ -97,7 +96,7 @@ function world(): World {
     [AuthnThrottle, throttle],
   ]);
   const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
-  const controller = bindContainer(bindConfigurationContainer(new AuthnTokenRevocationController(), fakeContainer({})), container);
+  const controller = bindContainer(bindConfigurationContainer(new AuthnTokensController(), fakeContainer({})), container);
 
   // No session, no principal and no cookie: the route is for a caller who holds nothing but the secret.
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;
@@ -124,21 +123,10 @@ function answerOf(res: unknown): Answer {
 }
 
 describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
-  describe('route table', () => {
-    const descriptor = (): IControllerDescriptor => Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthnTokenRevocationController.prototype) as IControllerDescriptor;
-
-    it('holds one public POST route', () => {
-      const d = descriptor();
-      expect([...d.Routes.keys()]).to.deep.eq(['revoke']);
-      expect(d.Routes.get('revoke')).to.include({ Type: RouteType.POST, Path: 'auth/tokens/revoke' });
-      expect([...d.Policies, ...(d.Routes.get('revoke')!.Policies ?? [])], 'the route needs no session, no principal and no fresh authentication').to.have.length(0);
-    });
-  });
-
   describe('answers', () => {
     it('revokes a live token by its plaintext and answers 200 {} with no-store, for a caller without a session', async () => {
       const w = world();
-      const res = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
+      const res = answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE })));
 
       expect(res).to.deep.include({ status: 200, body: {}, noStore: true });
       expect(w.tokens.raws).to.deep.eq([LIVE]);
@@ -148,9 +136,9 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
 
     it('answers the same 200 {} for an unknown token and for one that is already revoked, and nothing else tells them apart', async () => {
       const w = world();
-      const live = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
-      const again = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
-      const unknown = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: 'spt_never-issued' })));
+      const live = answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE })));
+      const again = answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE })));
+      const unknown = answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: 'spt_never-issued' })));
 
       expect(w.tokens.raws).to.deep.eq([LIVE, LIVE, 'spt_never-issued']);
       expect(again).to.deep.eq(live);
@@ -162,7 +150,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       const w = world();
       const bodies: unknown[] = [undefined, null, 'token=x', [], {}, { token: '' }, { token: 42 }, { token: null }, { token: [LIVE] }, { token: { toString: () => LIVE } }, { token: 'x'.repeat(1025) }];
       for (const body of bodies) {
-        expect(answerOf(await callRoute(w.controller, 'revoke', w.request(body))), JSON.stringify(body)).to.deep.include({ status: 200, body: {}, noStore: true });
+        expect(answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request(body))), JSON.stringify(body)).to.deep.include({ status: 200, body: {}, noStore: true });
       }
       expect(w.tokens.raws).to.deep.eq([]);
     });
@@ -170,14 +158,14 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
     it('accepts a token of 1024 characters', async () => {
       const w = world();
       const long = 'x'.repeat(1024);
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: long }))).status).to.eq(200);
+      expect(answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: long }))).status).to.eq(200);
       expect(w.tokens.raws).to.deep.eq([long]);
     });
 
     it("takes RFC 7009's token_type_hint and ignores it; any other field answers the same 200 {} and revokes nothing (D5)", async () => {
       const w = world();
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, token_type_hint: 'access_token' }))).status).to.eq(200);
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE, id: 'abc', owner: { type: 'user', id: 'x' } })))).to.deep.include({ status: 200, body: {}, noStore: true });
+      expect(answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE, token_type_hint: 'access_token' }))).status).to.eq(200);
+      expect(answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE, id: 'abc', owner: { type: 'user', id: 'x' } })))).to.deep.include({ status: 200, body: {}, noStore: true });
       expect(w.tokens.raws).to.deep.eq([LIVE]);
     });
   });
@@ -185,17 +173,17 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
   describe('throttle', () => {
     it('keys an IPv6 client on its /64', async () => {
       const w = world();
-      await callRoute(w.controller, 'revoke', w.request({}, '2001:db8::1'));
-      await callRoute(w.controller, 'revoke', w.request({}, '2001:db8::ffff'));
-      await callRoute(w.controller, 'revoke', w.request({}, '2001:db8:0:1::1'));
+      await callRoute(w.controller, 'revokeByPlaintext', w.request({}, '2001:db8::1'));
+      await callRoute(w.controller, 'revokeByPlaintext', w.request({}, '2001:db8::ffff'));
+      await callRoute(w.controller, 'revokeByPlaintext', w.request({}, '2001:db8:0:1::1'));
 
       expect(w.throttle.attempts.map((a) => a.keys)).to.deep.eq([[{ kind: 'ip', value: '2001:db8::/64' }], [{ kind: 'ip', value: '2001:db8::/64' }], [{ kind: 'ip', value: '2001:db8:0:1::/64' }]]);
     });
 
     it('counts each request in the reset flow, keyed on the client ip alone', async () => {
       const w = world();
-      await callRoute(w.controller, 'revoke', w.request({ token: LIVE }));
-      await callRoute(w.controller, 'revoke', w.request({}));
+      await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE }));
+      await callRoute(w.controller, 'revokeByPlaintext', w.request({}));
 
       expect(w.throttle.attempts).to.deep.eq([
         { keys: [{ kind: 'ip', value: IP }], flow: 'reset' },
@@ -206,11 +194,11 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
     it('answers 429 with Retry-After to the 21st request from one ip, without asking the service, and still serves another ip', async () => {
       const w = world();
       for (let i = 0; i < FREE; i++) {
-        expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: `spt_guess-${i}` }))).status, `request ${i + 1}`).to.eq(200);
+        expect(answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: `spt_guess-${i}` }))).status, `request ${i + 1}`).to.eq(200);
       }
       expect(w.tokens.raws).to.have.length(FREE);
 
-      const refused = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE })));
+      const refused = answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE })));
       expect(refused.status).to.eq(429);
       expect(refused.retryAfter).to.eq(String(RETRY_AFTER));
       expect(refused.noStore).to.eq(true);
@@ -218,7 +206,7 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
       expect(JSON.stringify(refused.body)).to.not.include(LIVE);
       expect(w.tokens.raws, 'a refused request revokes nothing').to.have.length(FREE);
 
-      const other = answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE }, '192.0.2.99')));
+      const other = answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE }, '192.0.2.99')));
       expect(other).to.deep.include({ status: 200, body: {} });
       expect(w.tokens.raws).to.have.length(FREE + 1);
     });
@@ -226,9 +214,9 @@ describe('POST /auth/tokens/revoke (self-revocation by plaintext)', () => {
     it('counts a request with no usable token too, so guessing cannot dodge the budget', async () => {
       const w = world();
       for (let i = 0; i < FREE; i++) {
-        await callRoute(w.controller, 'revoke', w.request({}));
+        await callRoute(w.controller, 'revokeByPlaintext', w.request({}));
       }
-      expect(answerOf(await callRoute(w.controller, 'revoke', w.request({ token: LIVE }))).status).to.eq(429);
+      expect(answerOf(await callRoute(w.controller, 'revokeByPlaintext', w.request({ token: LIVE }))).status).to.eq(429);
       expect(w.tokens.raws).to.deep.eq([]);
     });
   });

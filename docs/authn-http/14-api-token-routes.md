@@ -1,6 +1,6 @@
 # API token routes
 
-`AuthnTokensController` lets a signed-in user list, create, rotate, narrow and revoke their own API tokens, over the `TokenService` contract. `AuthnTokenRevocationController` adds one public route, [`POST /auth/tokens/revoke`](#post-authtokensrevoke), that revokes a token from its plaintext alone. The group is on while a `TokenService` is registered, which [`@spinajs/authn-token`](../authn-token/README.md) does when a token strategy is listed; otherwise every route answers 404. Tokens then authenticate requests through `Authorization: Bearer` or `x-api-key` (see [Credential extractors](02-credential-extractors.md)).
+`AuthnTokensController` lets a signed-in user list, create, rotate, narrow and revoke their own API tokens, over the `TokenService` contract. One public route, [`POST /auth/tokens/revoke`](#post-authtokensrevoke), revokes a token from its plaintext alone. The group is on while a `TokenService` is registered, which [`@spinajs/authn-token`](../authn-token/README.md) does when a token strategy is listed; otherwise every route answers 404. Tokens then authenticate requests through `Authorization: Bearer` or `x-api-key` (see [Credential extractors](02-credential-extractors.md)).
 
 ## How it works
 
@@ -98,7 +98,7 @@ Any other key, `kind`, `profile` and `scope` included, answers 400 `invalid_fiel
 
 ### `POST /auth/tokens/revoke`
 
-Self-revocation by plaintext, RFC 7009 style, from `AuthnTokenRevocationController`. It is for the holder of a leaked secret, so it needs **no session and no cookie**: none of the policies above apply. The secret in the body is the authorisation. The [CSRF origin guard](04-csrf-origin-guard.md) checks a browser request like any other; a server or CLI sending no `Origin` is not checked.
+Self-revocation by plaintext, RFC 7009 style. It is for the holder of a leaked secret, so it needs **no session and no cookie**: none of the policies above apply. The secret in the body is the authorisation. The [CSRF origin guard](04-csrf-origin-guard.md) checks a browser request like any other; a server or CLI sending no `Origin` is not checked.
 
 | | |
 | --- | --- |

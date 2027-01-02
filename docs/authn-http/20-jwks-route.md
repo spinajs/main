@@ -7,7 +7,7 @@
 1. While no `JwsSigner` is registered, the controller is not mounted, and its route answers as a path no route serves (see [Route groups](07-route-groups.md#how-it-works)).
 2. The handler resolves the `JwsSigner` per request and maps `publicKeys()` to `{ keys: [...] }`.
 3. Each key is written as `{ kty, crv, x, y?, kid, alg, use: "sig" }`. Members are copied one by one, so a private member can never reach the wire.
-4. The answer is `200` with `Content-Type: application/jwk-set+json` and `Cache-Control: public, max-age=300`. It needs no credentials and does not negotiate on `Accept`.
+4. The answer is `200` with `Content-Type: application/jwk-set+json` and `Cache-Control: public, max-age=300`. It needs no credentials and does not negotiate on `Accept`. A request with an `Authorization` header gets `private, max-age=300`, and an error answer `no-store`.
 
 ## Example
 

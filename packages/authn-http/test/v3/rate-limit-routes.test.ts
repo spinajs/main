@@ -23,7 +23,6 @@ import { AuthnPasswordController } from '../../src/v3/controllers/AuthnPasswordC
 import { AuthnReauthController } from '../../src/v3/controllers/AuthnReauthController.js';
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
-import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTokenRevocationController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
 import { AuthnVerificationController } from '../../src/v3/controllers/AuthnVerificationController.js';
 
@@ -92,10 +91,9 @@ const UNLIMITED: [Ctor, string[]][] = [
   [AuthnLoginController, ['logout', 'whoami']],
   [AuthnPasswordController, ['policy']],
   [AuthnJwksController, ['jwks']],
-  [AuthnTokenRevocationController, ['revoke']],
   [AuthnActiveRoleController, ['state']],
   [AuthnImpersonationController, ['state', 'stop']],
-  [AuthnTokensController, ['list', 'revoke', 'update']],
+  [AuthnTokensController, ['list', 'revoke', 'update', 'revokeByPlaintext']],
   [AuthnKeysController, ['list', 'revoke']],
   [AuthnPasskeyController, ['list', 'remove']],
   [AuthnMfaEnrolmentController, ['status']],
