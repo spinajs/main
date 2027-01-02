@@ -34,7 +34,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 2. The util `Throttle` turns the keys into gate ids and counted ids with `DbAuthnThrottle.rowKey(flow, key)`: base64url of HMAC-SHA256(hash key, `flow|kind|value`).
 3. Every 64th `DbThrottleStore.attempt()` of the store instance first runs `purge()`.
 4. It reads the gate rows that delay now. If any does, it refuses with the longest wait and counts nothing.
-5. It claims each gate in id order with a compare-and-set: an `UPDATE` that matches the attempt count it read, or an `INSERT` for a new key. A stale row (idle for `resetAfterMs` and delaying nobody) counts as zero and is taken over.
+5. It claims each gate in id order with a compare-and-set: an `UPDATE` that matches the attempt count it read, or an `INSERT` for a new key. The claim stores the later of `ctx.now` and the row's last attempt as `last_attempt_at`. A claim with a delay sets `next_allowed_at` that long after it; a claim inside the free budget sets `next_allowed_at` to 1970-01-01, which delays nobody. A stale row (idle for `resetAfterMs` and delaying nobody) counts as zero and is taken over.
 6. A lost claim re-reads the delay of this gate and the gates still to claim. A delay refuses; otherwise the claim re-reads the row and tries again, up to 64 times. After 64 lost claims the attempt is refused with a 1-second wait.
 7. When a later gate refuses, `undo()` restores the earlier claims in reverse order. Each restore matches the row exactly as this attempt wrote it; a row changed since keeps the count.
 8. It counts each counted id (`account-ip`) with the same compare-and-set, up to 64 tries.
@@ -50,7 +50,7 @@ The throttle is resolved as `AuthnThrottle`, so every caller below gets `DbAuthn
 
 1. `StoreAuthnThrottle.succeed()` takes "now" from `Date.now()`, not from a context.
 2. For each lower rule, `DbThrottleStore.succeed()` deletes every live `by` row (`account-ip`) with a compare-and-set and keeps the largest count it deleted.
-3. It subtracts that count from each target row (`ip`). At 0 it deletes the row; otherwise it sets the next allowed time from the row's last attempt with the new count.
+3. It subtracts that count from each target row (`ip`). At 0 it deletes the row; otherwise it sets the next allowed time from the row's last attempt with the new count, or to 1970-01-01 when that count has no delay.
 4. It deletes the `clear` rows (`account`), except the ones step 2 already consumed.
 
 ### Purge, `purge(now?)`
@@ -136,8 +136,8 @@ The rows live in `authn_throttle`, through the `AuthnThrottle` model. See [Model
 | --- | --- | --- |
 | `k` | `varchar(255)`, primary key | base64url(HMAC-SHA256(hash key, `flow\|kind\|value`)). No login or address is stored. |
 | `attempts` | `int` | Counted attempts in the current run. |
-| `last_attempt_at` | `datetime` | Time of the last counted attempt, from the caller's `ctx.now`. |
-| `next_allowed_at` | `datetime` | The key delays every attempt before this time. |
+| `last_attempt_at` | `datetime` | Time of the last counted attempt, from the caller's `ctx.now`. Never moves back while the key counts on. |
+| `next_allowed_at` | `datetime` | The key delays every attempt before this time. 1970-01-01 (UTC) when the key has no delay. |
 | `updated_at` | `datetime` | Time of the last write. |
 
 ## Services and extension points
@@ -199,14 +199,15 @@ export class ReportingDbThrottle extends DbAuthnThrottle {
 
 ## Important behaviour
 
-- Every time decision compares in SQL against a time computed in Node: `ctx.now` in `attempt` and `peek`, `Date.now()` in `succeed`. SQL `now()` is never used. Instances with skewed clocks therefore disagree by that skew.
+- Every time decision compares in SQL against a time computed in Node: `ctx.now` in `attempt` and `peek`, `Date.now()` in `succeed`. SQL `now()` is never used. Instances with skewed clocks therefore disagree by that skew about when a delay ends or a key goes stale.
 - Writes are compare-and-set statements without a transaction, because the SQLite driver shares one handle. A lost race only throttles more: a missed undo keeps the count, and a lost success subtracts less.
 - Of N parallel attempts on a fresh key, exactly `free` pass; each later delay slot lets one through.
 - A delaying row whose datetime does not read back still delays, for 1 second (fail closed).
 - `DbAuthnThrottle` injects the `Orm` (`@Autoinject(Orm)`), so resolving the throttle resolves the `Orm` and binds the models. A `DbThrottleStore` you build yourself needs a resolved `Orm` before its first statement. The rows live on the `default` connection of the `AuthnThrottle` model; there is no per-throttle connection.
 - The purge runs on every 64th `attempt` of a store instance and deletes at most 500 rows. `peek` and `succeed` never purge. Call `purge()` from a job when attempts are rare and the table must stay small.
 - `rowKey` hashes with the key of this process when `authn.audit.hashKey.secret` is unset. Such rows are not shared with other instances and are orphaned by a restart. The random key is shared by every `DbAuthnThrottle` in the process.
-- A row's `last_attempt_at` takes the caller's "now", not the later of the stored and the new value.
+- An attempt inside the free budget is never refused because of another one, also when its "now" is earlier: parallel requests and instances with skewed clocks do not delay each other.
+- A row's `last_attempt_at` is the later of the stored value and the caller's "now", and a delay runs from it. A caller whose clock is behind can neither make a key go stale early nor shorten a delay for the others.
 - Rows carry no run number. A success subtracts every `account-ip` count it consumes, also one older than the current `ip` run.
 - `datetime` keeps whole seconds on MySQL and about 3 ms on MSSQL. An undo may then miss, which keeps the extra count, and a `baseDelayMs` below one second is not supported there.
 

@@ -59,7 +59,7 @@ Created by `AuthnInitial_2026_10_02_00_00_00`. None of the tables has a foreign 
 | `k` | `varchar(255)`, primary key; `string` | HMAC row id of a throttle key. |
 | `attempts` | `int`; `number` | Counted attempts. |
 | `last_attempt_at` | `datetime`; `DateTime` | Last counted attempt. |
-| `next_allowed_at` | `datetime`; `DateTime` | The key delays every attempt before this time. |
+| `next_allowed_at` | `datetime`; `DateTime` | The key delays every attempt before this time. 1970-01-01 (UTC) when the key has no delay. |
 | `updated_at` | `datetime`; `DateTime` | Last write. |
 
 ### `authn_secret`

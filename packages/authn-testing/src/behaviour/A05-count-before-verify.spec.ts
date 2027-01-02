@@ -81,6 +81,24 @@ export const A05: AuthnRule = defineRule('A05', 'attempts are counted atomically
     },
   }),
   defineCase({
+    name: 'A05 a free attempt passes whose clock is slightly behind the last one',
+    facet: 'A05/store',
+    needs: ['throttle'],
+    async run(h, k) {
+      const { throttle, params: p } = h.throttle;
+      const keys = pwKeys('skew@example.test', IP_A);
+      const t0 = k.clock.now().getTime();
+      const free = p.login.account!.free;
+      for (let i = 0; i < free - 1; i++) {
+        const behindMs = i % 2 === 0 ? 0 : 2;
+        expectAllowed(await throttle.attempt(keys, 'login', k.ctx({ now: new Date(t0 - behindMs) })), `free attempt ${i + 1}, ${behindMs} ms behind`);
+      }
+      expectAllowed(await throttle.attempt(keys, 'login', k.ctx()), `free attempt ${free}`);
+      expectRefused(await throttle.attempt(keys, 'login', k.ctx()), 1, 'the budget is spent');
+      expectRefused(await throttle.attempt(keys, 'login', k.ctx({ now: new Date(t0 - 2) })), 2, 'the budget is spent for a caller behind');
+    },
+  }),
+  defineCase({
     name: 'A05 unknown and known logins count the same way',
     facet: 'A05/store',
     needs: ['throttle'],

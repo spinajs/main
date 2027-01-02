@@ -78,7 +78,7 @@ for (const d of DIALECTS) {
 
       const now = d.time('2026-06-01T10:00:00.000Z');
       expect(driver.executed.map(sql)).to.deep.eq([d.blocked, d.live, d.cas]);
-      expect(driver.executed[2].params).to.deep.eq([3, now, now, now, k, 2, now, d.time('2026-05-31T10:00:00.000Z')]);
+      expect(driver.executed[2].params).to.deep.eq([3, now, d.time('1970-01-01T00:00:00.000Z'), now, k, 2, now, d.time('2026-05-31T10:00:00.000Z')]);
     });
 
     it(`treats a duplicate key error as a lost insert and tries the stale takeover`, async () => {
