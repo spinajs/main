@@ -1,12 +1,11 @@
 import 'mocha';
 import { expect } from 'chai';
-import { randomUUID } from 'node:crypto';
 import { PasswordService } from '@spinajs/authn/contracts';
 import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectRefused } from '../answers.js';
-import { Client, bind, loggedIn, seedUser, startApp, step, stopApp, tokens } from '../app.js';
+import { Client, bind, fakeTokenOf, loggedIn, loggedInPending, seedUser, startApp, stopApp, withToken } from '../app.js';
 import type { HttpResponse } from '@spinajs/authn-testing';
 import { mountedRoutes } from './route-table.js';
 
@@ -125,15 +124,11 @@ describe('address verification routes over a recording PasswordService', functio
 
     it('a pending session gets 401 and a token gets 403 session_required', async () => {
       const u = await seedUser();
-      step.enrol(u.ref);
-      const pending = new Client();
-      expect((await pending.post('/auth/login', { login: u.login, password: u.password })).body).to.have.property('MfaRequired');
+      const pending = await loggedInPending(u);
       expect((await pending.post('/auth/verify/request', {})).status).to.eq(401);
 
       const v = await seedUser();
-      const token = `spt_${randomUUID()}`;
-      tokens.set(token, v.ref);
-      const byToken = await new Client().post('/auth/verify/request', {}, { Authorization: `Bearer ${token}` });
+      const byToken = await withToken(fakeTokenOf(v.ref)).post('/auth/verify/request', {});
       expectRefused(byToken, 403, 'session_required');
       expect(fake.of('requestVerification')).to.deep.eq([]);
     });

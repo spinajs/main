@@ -7,11 +7,8 @@ import { isCleared } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 import type { HttpResponse } from '@spinajs/authn-testing';
 
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, guard, isRows, logLines, loggedIn, loggedInAal2, passwordStrategy, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
-
-const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
+import { Client, V3AppResponseExtension, V3AppSessionStartHook, clearLog, config, cookieName, events, fakeTokenOf, guard, isRows, logLines, loggedIn, loggedInAal2, loggedInPending, passwordStrategy, probe, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, withToken } from '../app.js';
 
 const activeRole = async (c: Client) => (await c.get('/auth/active-role')).body;
 
@@ -393,9 +390,7 @@ describe('login, logout, whoami', function () {
 
     it('a pending session may log out too', async () => {
       const u = await seedUser();
-      step.enrol(u.ref);
-      const c = new Client();
-      await c.post('/auth/login', { login: u.login, password: u.password });
+      const c = await loggedInPending(u);
       const held = c.cookie!;
       expect((await c.post('/auth/logout')).status).to.eq(200);
       expect((await new Client(held).post('/auth/mfa/verify', { code: step.nextCode(u.ref) })).status).to.eq(401);
@@ -407,9 +402,7 @@ describe('login, logout, whoami', function () {
 
     it('a per-request credential has no session to end: 401', async () => {
       const u = await seedUser();
-      const token = `spt_${randomUUID()}`;
-      tokens.set(token, u.ref);
-      expect((await new Client().post('/auth/logout', undefined, { Authorization: `Bearer ${token}` })).status).to.eq(401);
+      expect((await withToken(fakeTokenOf(u.ref)).post('/auth/logout', undefined)).status).to.eq(401);
     });
   });
 

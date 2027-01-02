@@ -8,17 +8,12 @@ import type { SessionHandle } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { Client, V3AppResponseExtension, events, guard, identities, loggedIn, loggedInAal2, read, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, throttle, tokens } from '../app.js';
+import { Client, V3AppResponseExtension, events, fakeTokenOf, guard, identities, loggedIn, loggedInAal2, loggedInPending, probe, read, reauthAttempts, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
-
-const probe = async (c: Client) => (await c.get(`/${AUTHN_PROBE_PATH}`)).body;
 
 /** Just past authn.freshAuth.maxAgeSeconds. */
 const STALE_MS = 301_000;
-
-const reauthAttempts = () => throttle.attempts.filter((a) => a.flow === 'reauth');
 
 describe('impersonation', function () {
   this.timeout(60000);
@@ -107,7 +102,7 @@ describe('impersonation', function () {
       expect(res.status).to.eq(401);
       expect((await new Client(impersonating).get('/auth')).status).to.eq(401);
       identities.setStatus(admin.ref, { banned: false });
-      expect((await new Client(impersonating).get(`/${AUTHN_PROBE_PATH}`)).body, 'the session is gone, not only refused').to.have.property('principal', null);
+      expect(await probe(new Client(impersonating)), 'the session is gone, not only refused').to.have.property('principal', null);
     } finally {
       identities.setStatus(admin.ref, { banned: false });
     }
@@ -213,9 +208,7 @@ describe('impersonation', function () {
   it('SR-07 pending session cannot impersonate', async () => {
     const admin = await seedUser();
     const target = await seedUser();
-    step.enrol(admin.ref);
-    const c = new Client();
-    await c.post('/auth/login', { login: admin.login, password: admin.password });
+    const c = await loggedInPending(admin);
     const calls = guard.calls.length;
     const res = await c.post('/auth/impersonate', { target: target.ref.id, password: admin.password });
     expect(res.status).to.eq(401);
@@ -226,9 +219,7 @@ describe('impersonation', function () {
   it('a per-request credential cannot impersonate: 403 session_required', async () => {
     const admin = await seedUser();
     const target = await seedUser();
-    const token = `spt_${randomUUID()}`;
-    tokens.set(token, admin.ref);
-    const res = await new Client().post('/auth/impersonate', { target: target.ref.id }, { Authorization: `Bearer ${token}` });
+    const res = await withToken(fakeTokenOf(admin.ref)).post('/auth/impersonate', { target: target.ref.id });
     expectRefused(res, 403, 'session_required');
   });
 

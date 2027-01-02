@@ -7,13 +7,14 @@ import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString, isStringArray } from '@spinajs/util';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
-import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
-import { Client, clearLog, logLines, read } from '../app.js';
+import { Client, clearLog, logLines, loggedIn, probe, read, withToken } from '../app.js';
+import type { KitUser } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { mountedRoutes } from './route-table.js';
+import { impersonating, newUser, tokenOf } from './users.js';
 
 export const MFA_ROUTES_V3 = ['GET /user/mfa', 'POST /user/mfa', 'POST /user/mfa/confirm', 'POST /user/mfa/disable', 'POST /user/mfa/recovery-codes'];
 
@@ -48,8 +49,6 @@ export async function later<T>(seconds: number, fn: () => Promise<T>): Promise<T
 
 const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as T;
 
-let users = 0;
-
 /** The routes over the real TotpService and TotpMfaStep, authn-session and N1 (the behaviour harness's app). */
 export function mfaEnrolmentRoutesSuite(): void {
   let h: LaneHarness;
@@ -64,19 +63,8 @@ export function mfaEnrolmentRoutesSuite(): void {
     await h?.dispose?.();
   });
 
-  const user = async () => {
-    users++;
-    const login = `mfa-lane-${users}@example.test`;
-    const password = `Mfa-Lane-Pass-${users}`;
-    return { ref: await h.seed!.user({ login, password }), login, password };
-  };
-
-  const login = async (u: { login: string; password: string }) => {
-    const c = new MfaClient();
-    const res = await c.send(ROUTES.login!(u.login, u.password));
-    expect(res.status, JSON.stringify(res.body)).to.eq(200);
-    return c;
-  };
+  const user = () => newUser(h);
+  const login = (u: KitUser) => loggedIn(u, new MfaClient());
 
   /** Begins now and confirms `at` seconds later through the routes; `code(s)` is the code of `s` seconds after the start. */
   const enrolled = async (c: MfaClient, at = 0) => {
@@ -137,8 +125,7 @@ export function mfaEnrolmentRoutesSuite(): void {
       await h.dispose!();
       await open({ authn: { http: { trustProxy: 1 } } });
       const u = await user();
-      const c = new MfaClient(null, { 'x-forwarded-for': '203.0.113.7' });
-      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const c = await loggedIn(u, new MfaClient(null, { 'x-forwarded-for': '203.0.113.7' }));
       const { recoveryCodes } = await enrolled(c);
       h.events!.clear();
       expect((await c.stepUp(recoveryCodes[0], 'recovery')).status).to.eq(200);
@@ -208,7 +195,7 @@ export function mfaEnrolmentRoutesSuite(): void {
     it('enrolling stamps the trusted client ip and rotates no session id', async () => {
       const c = await login(await user());
       const cookie = c.cookie;
-      const ip = body<{ clientIp: string }>(await c.send({ method: 'GET', path: `/${AUTHN_PROBE_PATH}` })).clientIp;
+      const ip = read(await probe(c), isNonEmptyString, 'clientIp');
       await enrolled(c);
       expect(c.answers.slice(-2).flatMap((r) => r.setCookie), 'no Set-Cookie on begin or confirm').to.deep.eq([]);
       expect(c.cookie).to.eq(cookie);
@@ -502,22 +489,15 @@ export function mfaEnrolmentRoutesSuite(): void {
 
     it('a token principal is refused 403 session_required on every route', async () => {
       const u = await user();
-      const created = await h.tokens!.create(u.ref, { name: 'lane', kind: 'pat', expiresAt: new Date(Date.now() + 86_400_000) }, { now: new Date(), purpose: 'request' });
-      if (!created.ok) throw new Error(`token create: ${created.code}`);
-      const c = new MfaClient(null, { authorization: `Bearer ${created.plaintext}` });
+      const c = withToken((await tokenOf(h, u.ref)).plaintext);
       for (const [method, path, payload] of everyRoute()) expectRefused(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 403, 'session_required');
       expect(enrolmentEvents()).to.deep.eq([]);
     });
 
     it('an impersonated session is refused 403 impersonating on every route: enrolling a factor there is a takeover', async () => {
-      await h.guard!.allowAll();
       const admin = await user();
       const target = await user();
-      await h.mfa!.enrol(admin.ref);
-      const c = await login(admin);
-      await later(30, async () => expect((await c.send(ROUTES.mfaVerify!(await h.mfa!.code(admin.ref)))).status).to.eq(200));
-      const started = await c.send(ROUTES.impersonateStart!(target.ref, admin.password));
-      expect(started.status, JSON.stringify(started.body)).to.eq(200);
+      const c = await impersonating(h, admin, target.ref);
       for (const [method, path, payload] of everyRoute()) expectRefused(await c.send({ method: method as 'GET' | 'POST', path, ...(payload ? { body: payload } : {}) }), 403, 'impersonating');
       expect(enrolmentEvents()).to.deep.eq([]);
     });

@@ -7,17 +7,16 @@ import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
-import { read } from '../app.js';
+import { loggedIn, read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { MFA_STEPS, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { MfaClient, later } from './mfa-enrolment.js';
+import { newUser } from './users.js';
 
 const STEP = 'email-code';
 /** Past the wait between two code requests for one login. */
 const NEXT_REQUEST = 61;
-
-let users = 0;
 
 /** The mailed code as the login and as the second factor, over the real EmailCodeStrategy, EmailCodeMfaStep and TotpMfaStep. */
 export function ownFactorSuite(): void {
@@ -32,12 +31,10 @@ export function ownFactorSuite(): void {
   });
 
   const user = async (...steps: ('totp' | typeof STEP)[]) => {
-    users++;
-    const u = { login: `own-factor-${users}@example.test`, password: `Own-Factor-Pass-${users}` };
-    const ref = await h.seed!.user(u);
-    if (steps.includes('totp')) await h.mfa!.enrol(ref);
-    if (steps.includes(STEP)) expect(await (await DI.resolve(MfaEnrolmentMarks)).mark(ref, STEP)).to.eq(true);
-    return { ...u, ref };
+    const u = await newUser(h);
+    if (steps.includes('totp')) await h.mfa!.enrol(u.ref);
+    if (steps.includes(STEP)) expect(await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP)).to.eq(true);
+    return u;
   };
 
   const post = (c: MfaClient, path: string, body: Record<string, unknown>) => c.send({ method: 'POST', path, body });
@@ -110,8 +107,7 @@ export function ownFactorSuite(): void {
 
     it('of a password login steps up with a mailed code', async () => {
       const u = await user();
-      const c = new MfaClient();
-      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const c = await loggedIn(u, new MfaClient());
       await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
       expect((await post(c, '/auth/mfa/step-up', { step: STEP, code: await challenged(c, u.ref) })).status).to.eq(200);
       expect((await gated(c)).status).to.eq(200);
@@ -119,8 +115,7 @@ export function ownFactorSuite(): void {
 
     it('enrolled in another step since the TOTP enrolment began confirms it after a recent second factor', async () => {
       const u = await user();
-      const c = new MfaClient();
-      expect((await c.send(ROUTES.login!(u.login, u.password))).status).to.eq(200);
+      const c = await loggedIn(u, new MfaClient());
       const provisioning = read((await c.begin()).body, isNonEmptyString, 'provisioning');
       await (await DI.resolve(MfaEnrolmentMarks)).mark(u.ref, STEP);
       const stepUp = async () => expect((await c.stepUp(await challenged(c, u.ref), STEP)).status).to.eq(200);

@@ -1,10 +1,10 @@
 import 'mocha';
 import { expect } from 'chai';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectRefused } from '../answers.js';
-import { Client, events, loggedIn, loggedInAal2, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, step, stopApp, tokens } from '../app.js';
+import { Client, events, fakeTokenOf, loggedIn, loggedInAal2, loggedInPending, read, resetRecorders, rowsOf, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
@@ -90,15 +90,11 @@ describe('sessions', function () {
   it('needs a session principal: none and pending 401, a per-request credential 403 session_required', async () => {
     expect((await new Client().get('/user/sessions')).status).to.eq(401);
     const p = await seedUser();
-    step.enrol(p.ref);
-    const pending = new Client();
-    await pending.post('/auth/login', { login: p.login, password: p.password });
+    const pending = await loggedInPending(p);
     for (const req of [() => pending.get('/user/sessions'), () => pending.del('/user/sessions')]) expect((await req()).status).to.eq(401);
 
     const u = await seedUser();
-    const token = `spt_${randomUUID()}`;
-    tokens.set(token, u.ref);
-    const res = await new Client().get('/user/sessions', { Authorization: `Bearer ${token}` });
+    const res = await withToken(fakeTokenOf(u.ref)).get('/user/sessions');
     expectRefused(res, 403, 'session_required');
   });
 
