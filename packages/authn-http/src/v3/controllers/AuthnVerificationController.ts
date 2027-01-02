@@ -1,4 +1,4 @@
-import { Autoinject } from '@spinajs/di';
+import { LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, MountWhen, Ok, Policy, Post, Public } from '@spinajs/http';
 import { PasswordService } from '@spinajs/authn/contracts';
 
@@ -33,8 +33,8 @@ const verifyRequestThrottled = throttled('too many verification requests, try ag
   return typeof passwords.requestVerification === 'function' && typeof passwords.redeemVerification === 'function';
 })
 export class AuthnVerificationController extends BaseController {
-  @Autoinject(PasswordService, { optional: true })
-  protected Passwords: PasswordService | undefined;
+  @LazyInject(PasswordService)
+  protected Passwords!: Promise<PasswordService>;
 
   /**
    * Request a verification mail
@@ -49,7 +49,7 @@ export class AuthnVerificationController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async request(@ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
-    const result = await this.Passwords!.requestVerification!(session.identity, contextOf(client, 'request', session.handle));
+    const result = await (await this.Passwords).requestVerification!(session.identity, contextOf(client, 'request', session.handle));
     if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
     return new AcceptedResponse({ ...ACK }, { Headers: [NO_STORE] });
   }
@@ -68,7 +68,7 @@ export class AuthnVerificationController extends BaseController {
   @IpThrottle('reset', verifyThrottled)
   @OnInvalidInput(byField({ secret: invalidSecret }, unknownField))
   public async verify(@Body({ required: true }) body: AuthnVerifyBody, @ClientContext() client: AuthnClientContext) {
-    const result = await this.Passwords!.redeemVerification!(body.secret, contextOf(client, 'request'));
+    const result = await (await this.Passwords).redeemVerification!(body.secret, contextOf(client, 'request'));
     if (result.status === 'throttled') return verifyThrottled(result.retryAfterSeconds);
     return result.status === 'verified' ? new Ok({ ...ACK }, { Headers: [NO_STORE] }) : invalidSecret();
   }

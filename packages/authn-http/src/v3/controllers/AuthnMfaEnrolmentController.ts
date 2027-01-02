@@ -1,7 +1,6 @@
 import { Config } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
 import type { Session } from '@spinajs/authn/contracts';
@@ -48,11 +47,9 @@ import { mfaEnrolmentOn } from '../../route-groups.js';
 @BasePath('user')
 @MountWhen(mfaEnrolmentOn)
 export class AuthnMfaEnrolmentController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
-
+  // Not lazy: built at boot, so a wrong MFA setting stops the start. Missing only while the group answers 404.
   @Autoinject(MfaEnrolmentService, { optional: true })
-  protected MfaEnrolment: MfaEnrolmentService | undefined;
+  protected MfaEnrolment!: MfaEnrolmentService;
 
   @Config('authn.mfa.policy.service')
   protected MfaPolicyService: string;
@@ -69,7 +66,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   public async status(@ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
     const steps = [];
-    for (const step of (await (await mfaPolicyOf(this.Container, this.MfaPolicyService)).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
+    for (const step of (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
     return new Ok({ steps }, { Headers: [NO_STORE] });
   }
 
@@ -93,12 +90,12 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async begin(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
     const session = enrollingSession(client);
-    await assertRequiredMfa(this.Container, session);
-    const reauth = await reauthOf(this.Container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
+    await assertRequiredMfa(this._container, session);
+    const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['begin']>>;
     try {
-      result = await this.MfaEnrolment!.begin(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.begin(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.enrol.begin');
     }
@@ -123,10 +120,10 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @OnInvalidInput(byField({ code: uniformFailure }, unknownField))
   public async confirm(@Body({ required: true }) body: AuthnMfaCodeBody, @ClientContext() client: AuthnClientContext) {
     const session = enrollingSession(client);
-    await assertRequiredMfa(this.Container, session);
+    await assertRequiredMfa(this._container, session);
     let result: Awaited<ReturnType<MfaEnrolmentService['confirm']>>;
     try {
-      result = await this.MfaEnrolment!.confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
+      result = await this.MfaEnrolment.confirm(session.handle, body.code, contextOf(client, 'reauth', session.handle));
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.enrol.confirm');
     }
@@ -148,11 +145,11 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, code: uniformFailure }, unknownField))
   public async disable(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnMfaDisableBody, @ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
-    const reauth = await reauthOf(this.Container, client, session, body.reauthPassword);
+    const reauth = await reauthOf(this._container, client, session, body.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['disable']>>;
     try {
-      result = await this.MfaEnrolment!.disable(session.handle, body.code, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.disable(session.handle, body.code, contextOf(client, 'reauth', session.handle), reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.disable');
     }
@@ -175,12 +172,12 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))
   public async recoveryCodes(@Body({ sensitive: ['reauthPassword'] }) body: AuthnReauthPasswordBody, @ClientContext() client: AuthnClientContext) {
     const session = activeSessionOf(client);
-    await assertRequiredMfa(this.Container, session);
-    const reauth = await reauthOf(this.Container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
+    await assertRequiredMfa(this._container, session);
+    const reauth = await reauthOf(this._container, client, session, (body as AuthnReauthPasswordBody | null)?.reauthPassword);
     if ('answer' in reauth) return reauth.answer;
     let result: Awaited<ReturnType<MfaEnrolmentService['regenerateRecoveryCodes']>>;
     try {
-      result = await this.MfaEnrolment!.regenerateRecoveryCodes(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
+      result = await this.MfaEnrolment.regenerateRecoveryCodes(session.handle, contextOf(client, 'reauth', session.handle), reauth.credentials);
     } catch (err) {
       return refusedByHook(err, 'authn.mfa.recovery.regenerate');
     }

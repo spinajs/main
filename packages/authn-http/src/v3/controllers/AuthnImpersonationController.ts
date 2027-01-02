@@ -1,5 +1,4 @@
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Autoinject, LazyInject } from '@spinajs/di';
 import { BadRequestResponse, BaseController, BasePath, Body, Del, Get, MountWhen, Ok, Policy, Post } from '@spinajs/http';
 import { AuthnImpersonationService, SessionPrincipals } from '@spinajs/authn';
 import { ImpersonationGuard, SessionIssuer } from '@spinajs/authn/contracts';
@@ -34,8 +33,11 @@ const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 
 @BasePath('auth')
 @MountWhen(registered(ImpersonationGuard))
 export class AuthnImpersonationController extends BaseController {
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @LazyInject(AuthnImpersonationService)
+  protected Impersonation!: Promise<AuthnImpersonationService>;
+
+  @LazyInject(SessionPrincipals)
+  protected Principals!: Promise<SessionPrincipals>;
 
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
@@ -85,19 +87,18 @@ export class AuthnImpersonationController extends BaseController {
     if (!isSessionPrincipal(client.principal!) || session?.handle.state !== 'active') throw refused('session_required', 'impersonation needs a session');
     const target: IdentityRef = typeof body.target === 'string' ? { type: 'user', id: body.target } : { type: body.target.type, id: body.target.id };
 
-    const fresh = await freshAuthOrAnswer(this.Container, client, body.password);
+    const fresh = await freshAuthOrAnswer(this._container, client, body.password);
     if ('answer' in fresh) return fresh.answer;
     const reauth = fresh.credentials;
 
-    // Per call: apps that don't enable impersonation register none of its collaborators.
-    const service = await this.Container.resolve(AuthnImpersonationService);
+    const service = await this.Impersonation;
     const ctx = contextOf(client, 'request', session.handle);
     // The service checks freshness again when authn.impersonation.requirePassword is on; a stale session passed above
     // only with the password, which it then needs too.
     const started = await service.start(session.handle, target, ctx, reauth ?? undefined);
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
     await stampClient(this.Sessions, started.session, client);
-    const principal = await (await this.Container.resolve(SessionPrincipals)).principalOf(started.session, ctx);
+    const principal = await (await this.Principals).principalOf(started.session, ctx);
     if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
     return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
   }
@@ -116,13 +117,12 @@ export class AuthnImpersonationController extends BaseController {
     if (!client.principal?.authn?.impersonator || session?.handle.state !== 'active') {
       return new BadRequestResponse({ error: 'not_impersonating', message: 'no impersonation is active' });
     }
-    // Per call: apps that don't enable impersonation register none of its collaborators.
-    const service = await this.Container.resolve(AuthnImpersonationService);
+    const service = await this.Impersonation;
     const ctx = contextOf(client, 'request', session.handle);
     const back = await service.stop(session.handle, ctx);
     const sessions = this.Sessions;
     // The principal the next request resolves to: stop gave the actor its role switch back.
-    const own = back ? await (await this.Container.resolve(SessionPrincipals)).principalOf(back, ctx) : null;
+    const own = back ? await (await this.Principals).principalOf(back, ctx) : null;
     if (!back || !own) {
       if (back) await sessions.revoke(back);
       return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
