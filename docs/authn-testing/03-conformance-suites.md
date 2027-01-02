@@ -274,7 +274,7 @@ for (const kind of DB_KINDS) {
       async (ctx) => {
         await rawQuery(db.driver, 'DELETE FROM throttle', [], QueryContext.Delete);
         const params = throttleParams(ctx.config);
-        return { throttle: { throttle: await db.container.resolve(DbAuthnThrottle, [params]), params } };
+        return { throttle: { throttle: await db.container.child().resolve(DbAuthnThrottle, [params]), params } };
       },
       { title: `throttle conformance (${kind})`, timeoutMs: 900_000 },
     );
