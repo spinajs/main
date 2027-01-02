@@ -52,7 +52,7 @@ From `packages/authn-oidc`, one file or one test:
   migrated. `MAX_SUBJECT_LENGTH` and `MAX_EMAIL_LENGTH` in `claims.ts` are its column widths.
 - `validateIdToken` and `validateLogoutToken` check signature, `iss`, `aud` and times separately: change both.
 - A config key: `contracts.ts`, `options/schema.ts` (`PROVIDER_MEMBERS` too), `optionsOf()` in `providers.ts`,
-  which copies each member by name, `test/support/oidc-config.ts`, docs page 02. A preset: also `presets.ts`, the schema
+  which copies each member by name, `test/config.test.ts`, docs page 02. A preset: also `presets.ts`, the schema
   branches, `test/fixtures/discovery`, docs page 03.
 - `src/contracts.ts` is in the API snapshot (`etc/authn-oidc.api.md`) and imports only `@spinajs/authn/contracts`.
 

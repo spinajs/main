@@ -2,12 +2,9 @@ import 'mocha';
 import { expect } from 'chai';
 import { createRequire } from 'node:module';
 import { InvalidConfiguration } from '@spinajs/configuration';
-import { InvalidOption } from '@spinajs/exceptions';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 
-import { OIDC_SIGNING_ALGORITHMS } from '../src/contracts.js';
 import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_RATE_LIMITS, AUTHN_OIDC_SESSION_RATE_LIMITS, OIDC_RESERVED_PARAMS } from '../src/options/schema.js';
-import { optionsOf, withSchemaDefaults } from './support/oidc-config.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
 const SCHEMAS = [AUTHN_CONFIGURATION_SCHEMA, AUTHN_OIDC_CONFIGURATION_SCHEMA];
@@ -52,13 +49,9 @@ describe('authn.oidc through its own schema', function () {
       expect(configuration.get('authn.oidc')).to.deep.eq({ providers: {}, redirects: { success: '/', failure: '/' }, rateLimit: { ...AUTHN_OIDC_RATE_LIMITS, ...AUTHN_OIDC_SESSION_RATE_LIMITS } });
     });
 
-    it('fills every default of a provider, equal to the fixture the build tests use', async () => {
-      const raw = { providers: { corp: generic() }, redirects: { success: '/app' } };
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { oidc: raw } } });
-      expect(configuration.get('authn.oidc')).to.deep.eq(withSchemaDefaults(raw));
-      expect(configuration.get('authn.oidc.providers.corp.algorithms')).to.deep.eq([...OIDC_SIGNING_ALGORITHMS]);
-      expect(configuration.get('authn.oidc.providers.corp.clockSkewSeconds')).to.eq(30);
-      expect(configuration.get('authn.oidc.redirects.failure')).to.eq('/');
+    it('fills the redirect a configuration leaves out', async () => {
+      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: oidc({}, { success: '/app' }) });
+      expect(configuration.get('authn.oidc.redirects')).to.deep.eq({ success: '/app', failure: '/' });
     });
 
     it('fills the global linking switches', async () => {
@@ -156,9 +149,10 @@ describe('authn.oidc through its own schema', function () {
     });
 
     it('names every reserved authorization parameter', async () => {
-      for (const param of OIDC_RESERVED_PARAMS) {
-        expect(await bad({ corp: generic({ authorizationParams: { [param]: 'x' } }) }), param).to.include(at('corp', `authorizationParams.${param}`));
-      }
+      expect([...OIDC_RESERVED_PARAMS].sort()).to.deep.eq(['acr_values', 'client_id', 'code_challenge', 'code_challenge_method', 'max_age', 'nonce', 'redirect_uri', 'request', 'request_uri', 'response_mode', 'response_type', 'scope', 'state']);
+      expect(Object.isFrozen(OIDC_RESERVED_PARAMS)).to.eq(true);
+      const authorizationParams = Object.fromEntries(OIDC_RESERVED_PARAMS.map((param) => [param, 'x']));
+      expect(await bad({ corp: generic({ authorizationParams }) })).to.include.members(OIDC_RESERVED_PARAMS.map((param) => at('corp', `authorizationParams.${param}`)));
     });
 
     it('names an Entra tenant that is not a GUID, and a realm or authorization server that is not one segment', async () => {
@@ -202,57 +196,6 @@ describe('authn.oidc through its own schema', function () {
       expect(error).to.be.instanceOf(InvalidConfiguration);
       expect((error as Error).message).to.not.contain(SECRET);
       expect(JSON.stringify((error as InvalidConfiguration).violations)).to.not.contain(SECRET);
-    });
-  });
-
-  describe('what OidcProviders still checks', () => {
-    const configOf = async (providers: Record<string, unknown>) => (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: oidc(providers) })).config.get<never>('authn.oidc');
-
-    it('refuses http endpoints outside development and test, naming the key', async () => {
-      const cfg = await configOf({ corp: generic({ issuer: 'http://idp.example.test/realms/corp' }) });
-      for (const env of ['production', 'staging', undefined]) {
-        expect(() => optionsOf(cfg, env), String(env)).to.throw(InvalidOption, 'authn.oidc.providers.corp.issuer');
-      }
-      for (const env of ['development', 'test']) expect(optionsOf(cfg, env).get('corp')!.issuer).to.eq('http://idp.example.test/realms/corp');
-    });
-
-    it('refuses a redirectUri with a fragment', async () => {
-      const cfg = await configOf({ corp: generic({ redirectUri: 'https://app.example.test/cb#x' }) });
-      expect(() => optionsOf(cfg, 'production')).to.throw(InvalidOption, 'authn.oidc.providers.corp.redirectUri');
-    });
-
-    it('refuses a mutable subject claim, preset or not', async () => {
-      for (const subject of ['email', 'upn', ['profile', 'preferred_username']]) {
-        const cfg = await configOf({ corp: generic({ claims: { subject } }) });
-        expect(() => optionsOf(cfg, 'production'), JSON.stringify(subject)).to.throw(InvalidOption, 'immutable subject');
-      }
-    });
-
-    it('turns a provider linking switch on for what the schema coerces to true', async () => {
-      const cfg = await configOf({ corp: generic({ linking: { jit: 'true', byVerifiedEmail: 1 } }) });
-      expect(optionsOf(cfg, 'production').get('corp')!.linking).to.deep.eq({ jit: true, byVerifiedEmail: true });
-    });
-
-    it('redacts the secret', async () => {
-      const provider = optionsOf(await configOf({ corp: generic() }), 'production').get('corp')!;
-      expect(provider.clientSecret.secret).to.eq(SECRET);
-      expect(JSON.stringify(provider)).to.not.contain(SECRET);
-      expect(Object.isFrozen(provider)).to.eq(true);
-    });
-  });
-
-  // An authn.oidc the schema never saw: the package's controller is found by a directory scan, so it can run in an
-  // app that never imported the package root and so never registered the schema.
-  describe('values that never went through the schema', () => {
-    const unchecked = (provider: Record<string, unknown>, redirects: Record<string, unknown> = {}) =>
-      ({ providers: { corp: { ...withSchemaDefaults({ providers: { corp: generic() } }).providers.corp, ...provider } }, redirects: { success: '/', failure: '/', ...redirects } }) as never;
-
-    // JSON has no NaN or Infinity, but a JS config file does, and the schema's typeof cannot refuse them.
-    it('refuses a required claim that is not a finite number, naming the claim', () => {
-      for (const n of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-        expect(() => optionsOf(unchecked({ requiredClaims: { tier: n } }), 'production'), String(n)).to.throw(InvalidOption, 'authn.oidc.providers.corp.requiredClaims.tier');
-      }
-      expect(optionsOf(unchecked({ requiredClaims: { tier: 2 } }), 'production').get('corp')!.requiredClaims).to.deep.eq({ tier: 2 });
     });
   });
 });

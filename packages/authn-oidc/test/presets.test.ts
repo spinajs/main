@@ -4,8 +4,6 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readOidcOptions } from './support/oidc-config.js';
-import { OidcDiscovery } from '../src/discovery.js';
 import { OIDC_PRESETS } from '../src/presets.js';
 import { flowCookieName } from '../src/flow/cookie.js';
 import { FAKE_CLIENT_ID, FAKE_CLIENT_SECRET, FakeIdp } from './support/fake-idp.js';
@@ -36,11 +34,10 @@ describe('authn-oidc presets', () => {
   for (const [id, config] of Object.entries(PRESET_CONFIGS)) {
     describe(id, () => {
       it('resolves its issuer to the one of the recorded discovery document, which validates', async () => {
-        const options = readOidcOptions({ providers: { p: { ...config, clientId: FAKE_CLIENT_ID, clientSecret: { secret: FAKE_CLIENT_SECRET } } } }, 'production').get('p')!;
+        const { options, provider } = await world({ idp: await idpOf(id), provider: config });
         const doc = recorded(id);
         expect(options.issuer).to.eq(doc.issuer);
-        const idp = await idpOf(id);
-        const meta = await new OidcDiscovery(options.issuer!, idp, false).metadata();
+        const meta = await provider.discovery!.metadata();
         expect(meta).to.deep.include({ issuer: doc.issuer, authorization_endpoint: doc.authorization_endpoint, token_endpoint: doc.token_endpoint, jwks_uri: doc.jwks_uri });
         expect(meta.authorization_response_iss_parameter_supported).to.eq(doc.authorization_response_iss_parameter_supported === true);
       });
