@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import 'mocha';
-import { bites, planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
+import { planCases, runAuthnBehaviour, settleCase } from '../src/behaviour/index.js';
 import type { HarnessContext } from '../src/behaviour/index.js';
 import { FakeIdentityStore, MemoryLinkStore, MemoryPasswordCredentialStore, fakeSeedPort } from '../src/fakes/index.js';
 import { UnsupportedConfig } from '../src/harness/index.js';
