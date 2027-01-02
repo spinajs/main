@@ -47,6 +47,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
     route that uses it. Between two built-in arguments only the place decides: the last parameter runs first.
   - A check stays in the action only when some requests of the route need the value and others do not, or when the
     operation itself gives the answer, such as a record the service does not find.
+- A controller builds no model query. A service does, so a command, a job or a socket can use it too.
 - Return a `Response` or throw. A direct write to `res` skips the `onAfter` hooks. In `onAround`, use `sendReply`.
 - Throw the exceptions of `@spinajs/exceptions`, or subclasses, from services: the status follows from the class. Do not
   catch and convert in the action. Give an exception class a name no other package uses: the error map keys by name.
