@@ -145,7 +145,7 @@ export class AuthnMiddleware extends ServerMiddleware {
     } catch (err) {
       const refusal = hookRefusalOf(err, 'authn.request');
       if (!refusal) throw err;
-      await (await this.Audit).publishIn({ now: new Date(), ip: req.ip }, { type: 'request.refuse', outcome: 'failure', reason: refusal.reason, ...(principal ? { identity: { type: principal.type, id: principal.id } } : {}) });
+      await (await this.Audit).publishIn({ now: new Date(), ip: clientOf(req).ip }, { type: 'request.refuse', outcome: 'failure', reason: refusal.reason, ...(principal ? { identity: { type: principal.type, id: principal.id } } : {}) });
       // @spinajs/http spreads the error's own props into the 403 body.
       throw withProblemFields(new Forbidden('the request was refused'), { error: 'action_refused', code: refusal.code });
     }
