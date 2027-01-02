@@ -1,8 +1,4 @@
 import { DI } from '@spinajs/di';
-import { InvalidOption } from '@spinajs/exceptions';
-
-import { THROTTLE_FLOWS } from '../../contracts/throttle.js';
-import type { ThrottleParams } from '../../contracts/throttle.js';
 
 // TODO: manual checking or env related stuff - should be removed
 // manual checks - to schema validation or extend validation functions, env fallbacks etc - move into config file it should be explicit in config, not assumed by internal code
@@ -44,34 +40,4 @@ export function authnEnvFellBack(config: AuthnConfigSource & { readonly Env?: un
   // Configuration.load reads the root container's 'process.env', so this does too.
   const registered = DI.get<NodeJS.ProcessEnv>('process.env');
   return resolvedAppEnv(config) === 'development' && ![config.Env, registered?.APP_ENV, process.env.APP_ENV, process.env.NODE_ENV].includes('development');
-}
-
-const atLeast = (v: unknown, min: number): boolean => Number.isInteger(v) && (v as number) >= min;
-
-const refuse = (path: string, rule: string): never => {
-  throw new InvalidOption(`authn.throttle.${path} ${rule}`);
-};
-
-function checkBackoff(p: unknown, at: string): void {
-  if (typeof p !== 'object' || p === null) refuse(at, 'must be { free, baseDelayMs, maxDelayMs }');
-  const b = p as Record<string, unknown>;
-  for (const [key, min] of [['free', 0], ['baseDelayMs', 1], ['maxDelayMs', 1]] as const) {
-    if (!atLeast(b[key], min)) refuse(`${at}.${key}`, `must be an integer of at least ${min}`);
-  }
-}
-
-/**
- * The schema's throttle ranges, for limits that never go through it (constructor params): a zero or NaN delay, a zero
- * maxDelayMs switches the backoff off. Throws InvalidOption naming the key.
- */
-export function checkThrottleParams(params: ThrottleParams): void {
-  const flows = params as unknown as Record<string, unknown> | null | undefined;
-  for (const flow of THROTTLE_FLOWS) {
-    const f = flows?.[flow];
-    if (typeof f !== 'object' || f === null) refuse(flow, 'must be an object');
-    const { account, ip } = f as Record<string, unknown>;
-    checkBackoff(account, `${flow}.account`);
-    if (ip !== undefined) checkBackoff(ip, `${flow}.ip`);
-  }
-  if (params.global !== undefined && params.global !== null) checkBackoff(params.global, 'global');
 }

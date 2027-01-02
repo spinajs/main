@@ -35,7 +35,7 @@ export default {
 - **Hash every id and window key.** They hold logins, addresses and session ids in clear. The store never keeps one as given; `hmacSha256` of `@spinajs/util/crypto` with a secret does it.
 - **Atomicity.** Two parallel calls must not both pass a check only one may pass: of N parallel attempts on a fresh key exactly `free` pass, then one per delay slot; of N parallel increments at most `limit` read a count of `limit` or less. A store may only err towards more throttling.
 - **No locking.** A key never becomes permanently blocked; it only waits longer.
-- **Flows.** Ids hold the flow (the default `keyId` adds it), so a store may ignore the `flow` argument. Everything that uses one store shares its flow names: two services with a flow `login` count in the same rows.
+- **Flows.** Ids hold the flow, so a store may ignore the `flow` argument. Everything that uses one store shares its flow names: two services with a flow `login` count in the same rows.
 - **Expiry.** A row with no counted attempt for `throttle.resetAfterSeconds` and no running delay is as good as absent, and the store may delete it. A running delay is never cut short by idle time.
 - **`succeed` without interleaving.** Apply it in one step where the store can (memory, a Lua script). Otherwise go row by row with compare-and-set: a lost race must only leave a row higher, never lower.
 - **`lower` and runs.** A store that can tell a `by` row began after its target (`MemoryThrottleStore` compares runs) subtracts only those rows; one that cannot subtracts the largest count it consumed.

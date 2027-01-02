@@ -6,10 +6,10 @@ Use it for login, MFA, password reset and similar flows where several keys (acco
 
 ## How it works
 
-1. `new Throttle({ flows, store, keyId?, name? })` copies and deep-freezes `flows`, and checks that every `onSuccess.lower` kind is a gate of its flow.
+1. `new Throttle({ flows, store, name? })` copies and deep-freezes `flows`, and checks that every `onSuccess.lower` kind is a gate of its flow.
 2. `attempt(keys, flow, nowMs)`:
    1. Checks `flow` is known and `nowMs` is finite.
-   2. Turns each key whose kind is in `gates` into a gate `{ id: keyId(flow, key), backoff }`, de-duplicated.
+   2. Turns each key whose kind is in `gates` into a gate `{ id, backoff }`, de-duplicated. The id is `${flow}|${kind}|${value}`.
    3. Turns each key whose kind is in `counted` into an id, dropping ids that are already gates.
    4. Calls `store.attempt(flow, gates, counted, nowMs)` and returns its verdict.
 3. `peek(keys, flow, nowMs)` builds the gates and calls `store.peek`; it counts nothing.
@@ -24,7 +24,7 @@ sequenceDiagram
   participant Store as MemoryThrottleStore
   participant Table as KeyedBackoff (per flow)
   App->>Throttle: attempt(keys, 'login', now)
-  Throttle->>Throttle: rules('login'), gates, counted ids via keyId
+  Throttle->>Throttle: rules('login'), gates, counted ids
   Throttle->>Store: attempt('login', gates, counted, now)
   Store->>Table: sweep other flows
   Store->>Table: attempt(gates, counted, now)
@@ -56,7 +56,6 @@ One IPv6 client usually owns a whole /64, so keying on the full address gives it
 | --- | --- | --- | --- | --- |
 | `flows` | `Record<string, ThrottleFlowRules>` | required | | Rules per flow name |
 | `store` | `Pick<ThrottleStore, 'attempt' \| 'peek' \| 'succeed'>` | required | the injected store, or one of your own | Keeps the rows |
-| `keyId` | `(flow, key) => string` | `` `${flow}\|${kind}\|${value}` `` | | Maps a key to the id the store sees. It must include the flow |
 | `name` | `string` | `'Throttle'` | | Prefix of error messages |
 
 ### `ThrottleFlowRules`

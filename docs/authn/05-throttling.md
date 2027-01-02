@@ -33,7 +33,7 @@ For `login`, from each candidate strategy's `throttleKeys`:
 
 - An `account` key of an interactive strategy becomes `login:<value>`. A per-request strategy's becomes `request:<value>|<ip>`, so failures sent from another address never delay the credential's owner.
 - For each account key, when `ctx.ip` is set, the service adds `account-ip` = `<account key>|<ip>`. A strategy's own `account-ip` keys are dropped.
-- The shared keys: `ip` (when `ctx.ip` is set) and `global` with value `login` (when `authn.throttle.global` is set).
+- The shared keys: `ip` (when `ctx.ip` is set) and `global` with value `login`, which counts only when `authn.throttle.global` is set.
 - In all three keys that carry the address (`ip`, `account-ip` and a per-request `account`), an IPv6 address is replaced by its network, `<network>/<prefix>`, with the prefix from `http.throttle.ipv6Prefix` (the prefix `@RateLimit` and `http.throttle` count), 64 when it is unset: a client that owns a whole /64 cannot get a fresh row for each address. IPv4 and IPv4-mapped addresses are keyed whole. Audit events and `ClientIp` keep the full address. The `ip` key of every other call site is built the same way, through `AuthnThrottle.ipKey(ctx)` (null without an address): the `mfa` and `reauth` identity keys (`AuthnThrottle.identityKeys(id, ctx)`), the `reset` and `register` flows, token revocation, key login challenges, `POST /auth/verify` and `POST /auth/passkeys/challenge`.
 - The attempt counts the union of every candidate's keys, once. `succeed` gets only the answering strategy's keys and the shared ones.
 
@@ -92,7 +92,7 @@ The login, the IP throttle gate of `@spinajs/authn-http` and the strategy packag
 
 To keep the counts somewhere else, write a [`ThrottleStore`](../throttle/03-throttle-stores.md#write-a-shared-store); the throttle and the rate limits use it both. Extend `AuthnThrottle` to change what an attempt does:
 
-- Override `attempt`, `peek` or `succeed` and call `super`. `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed`.
+- Override `attempt`, `peek` or `succeed` and call `super`. `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed`. Ignore a kind without limits: the login always sends a `global` key, the same for everybody.
 - Override `rules(params)` to change which keys a flow counts; it is called once, when the throttle is created, and names each flow `authn.<flow>`.
 
 ```ts sample

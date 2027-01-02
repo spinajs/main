@@ -5,15 +5,15 @@ import { QueryContext } from '@spinajs/orm';
 import { expect } from 'chai';
 import 'mocha';
 
-import type { DbAuthnThrottle } from '../../src/index.js';
 import { TestDb, bootDb, rawQuery } from '../support/db.js';
 import { throttleOn } from '../support/throttle.js';
+import type { TestThrottle } from '../support/throttle.js';
 
 const IP = '192.0.2.10';
 const T0 = new Date('2026-06-01T10:00:00.000Z');
 const ctxAt = (now: Date): AuthnContext => ({ now, ip: IP, userAgent: 'authn-orm-test', purpose: 'request' });
 
-describe('DbAuthnThrottle peek reports a clean key set (sqlite)', function () {
+describe('AuthnThrottle.peek over DbThrottleStore reports a clean key set (sqlite)', function () {
   this.timeout(60000);
 
   let db: TestDb;
@@ -39,7 +39,7 @@ describe('DbAuthnThrottle peek reports a clean key set (sqlite)', function () {
   });
 
   /** The statements one peek runs, after a warm-up peek on other keys has built the store. */
-  async function peekCounted(throttle: DbAuthnThrottle, login: string, at = T0) {
+  async function peekCounted(throttle: TestThrottle, login: string, at = T0) {
     await throttle.peek(pwKeys('warm-up@example.test', '198.51.100.1'), 'login', ctxAt(at));
     statements = [];
     const verdict = await throttle.peek(pwKeys(login, IP), 'login', ctxAt(at));
