@@ -11,7 +11,7 @@ A user who forgot their password asks for a reset link, then redeems the secret 
 1. `AuthnThrottle.attempt(keys, 'reset')` with an `account` key (`normalizeLogin(login)`) and an `ip` key (`ctx.ip`, or `'unknown'`). Refused: `{ status: 'throttled', retryAfterSeconds }` and a `throttle.block` event.
 
    The `authn.password.reset.request` [action hooks](16-action-hooks.md) run around step 2. A refusal answers the same `{ status: 'accepted' }` and schedules nothing.
-2. The rest is scheduled as deferred work (`DeferredWork`), after `setImmediate`.
+2. The rest is scheduled as deferred work (`TaskTracker` of `@spinajs/util`), after `setImmediate`.
 3. It answers `{ status: 'accepted' }` at once, for a known and an unknown login alike.
 4. Deferred: `IdentityStore.findByLogin(login)`. Unknown: audit `unknown_login`, stop.
 5. Deferred: `IdentityStore.status(id)`. The identity must exist, not be deleted or banned, and be active or invite-pending. Otherwise: audit `status`, stop.
@@ -117,8 +117,8 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
 | Secret store | `SecretStore`, optional `@Autoinject` of `LocalPasswordService`; required for reset and invite, which throw `InvalidOperation` without it | `DbSecretStore` from [`@spinajs/authn-orm`](../authn-orm/02-secret-store.md) | your `SecretStore` | `DI.register(MyStore).as(SecretStore)`. `redeem()` must be constant time and single use. |
-| Mailer | `PasswordMailer`, optional `@Autoinject` of `LocalPasswordService` | `EmailPasswordMailer`, registered by `@spinajs/users` | your `PasswordMailer` | See [Password mailer](07-password-mailer.md). |
-| Mail dispatcher | `AuthnMailDispatcher`, optional `@Autoinject` of `LocalPasswordService` | inline; with `@spinajs/users`, per `authn.local.mail.delivery` | `QueueAuthnMailDispatcher`, your own | See [Mail delivery](13-mail-delivery.md). |
+| Mailer | `PasswordMailer`, optional `@Autoinject` of `AuthnMailDelivery` | `EmailPasswordMailer`, registered by `@spinajs/users` | your `PasswordMailer` | See [Password mailer](07-password-mailer.md). |
+| Mail dispatcher | `AuthnMailDispatcher`, optional `@Autoinject` of `AuthnMailRequests` | inline; with `@spinajs/users`, per `authn.local.mail.delivery` | `QueueAuthnMailDispatcher`, your own | See [Mail delivery](13-mail-delivery.md). |
 | Password service | `PasswordService` | `LocalPasswordService` | | See [Password service](11-password-service.md). |
 
 ## Important behaviour
@@ -140,7 +140,7 @@ The `reset` throttle is `authn.throttle.reset` in the [authn core](../authn/READ
 - Set `authn.local.reset.url` to an absolute URL. With `''`, the mail has no link, and the template of `EmailPasswordMailer` shows the bare code.
 - Keep the invite lifetime short unless your users need days to accept; the secret is a password-setting credential.
 - Raise `authn.local.invite.ttlSeconds` when links are passed on by hand. The default of 900 seconds is often over before the person opens the message; a day (`86400`) is a common choice.
-- Call `LocalPasswordService.drain()` in tests and at the end of a command, so the deferred reset work and the dispatched mails finish. At a shutdown `DI.dispose()` waits for them.
+- Call `AuthnMailRequests.drain()` in tests and at the end of a command, so the deferred reset work and the dispatched mails finish. At a shutdown `DI.dispose()` waits for them.
 
 ## Patterns and antipatterns
 

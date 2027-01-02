@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { PasswordService } from '@spinajs/authn/contracts';
-import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordPolicy } from '@spinajs/authn/contracts';
+import { AddressVerificationService } from '@spinajs/authn/contracts';
+import type { AddressVerificationResult, AuthnContext, IdentityRef, MailRequestResult } from '@spinajs/authn/contracts';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { Client, bind, loggedIn, rebuildServer, seedUser, step, tokens } from '../app.js';
@@ -12,10 +12,9 @@ export const VERIFICATION_ROUTES_V3 = ['POST /auth/verify/request', 'POST /auth/
 
 type Call = { method: 'requestVerification' | 'redeemVerification'; args: unknown[] };
 
-/** Records the verification calls; the password flows are not routes of this suite. */
-class VerifyingPasswordService extends PasswordService {
+class RecordingAddressVerification extends AddressVerificationService {
   public calls: Call[] = [];
-  public answer: { request?: () => Promise<AddressVerificationRequestResult>; redeem?: () => Promise<AddressVerificationResult> } = {};
+  public answer: { request?: () => Promise<MailRequestResult>; redeem?: () => Promise<AddressVerificationResult> } = {};
 
   public reset(): void {
     this.calls = [];
@@ -26,7 +25,7 @@ class VerifyingPasswordService extends PasswordService {
     return this.calls.filter((c) => c.method === method);
   }
 
-  public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult> {
+  public async requestVerification(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
     this.calls.push({ method: 'requestVerification', args: [id, ctx] });
     return this.answer.request ? this.answer.request() : { status: 'accepted' };
   }
@@ -36,40 +35,12 @@ class VerifyingPasswordService extends PasswordService {
     return this.answer.redeem ? this.answer.redeem() : { status: 'verified' };
   }
 
-  public policy(): PasswordPolicy {
-    return { minLength: 8, maxLength: 128 };
-  }
-
-  public change(): never {
-    throw new Error('not a route');
-  }
-
-  public requestReset(): never {
-    throw new Error('not a route');
-  }
-
-  public redeemReset(): never {
-    throw new Error('not a route');
-  }
-
-  public invite(): never {
-    throw new Error('not a route');
-  }
-
-  public check(): never {
-    throw new Error('not a route');
-  }
-
-  public set(): never {
-    throw new Error('not a route');
-  }
-
-  public expire(): never {
+  public requestAddressChange(): never {
     throw new Error('not a route');
   }
 }
 
-const fake = new VerifyingPasswordService();
+const fake = new RecordingAddressVerification();
 
 const ACK = { Ok: true };
 
@@ -79,10 +50,9 @@ function expectInvalidSecret(res: Res): void {
   expect(res.headers['cache-control']).to.eq('no-store');
 }
 
-/** The routes over a recording PasswordService that offers verification. */
 export function verificationRoutesSuite(): void {
   before(async () => {
-    bind(PasswordService, 'V3AppVerifyingPasswordService', () => fake);
+    bind(AddressVerificationService, 'V3AppAddressVerificationService', () => fake);
     await rebuildServer();
   });
 

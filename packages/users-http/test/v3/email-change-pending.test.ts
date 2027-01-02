@@ -6,7 +6,7 @@ import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { FakeMfaStep, ScriptedActionHook } from '@spinajs/authn-testing';
 import { DefaultQueueService } from '@spinajs/queue';
-import { MfaStep, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, MfaStep } from '@spinajs/authn/contracts';
 import { User, UserAddressChange } from '@spinajs/users';
 
 import { Users } from '../../src/admin/controllers/Users/Users.js';
@@ -33,7 +33,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
 
   let app: UsersHttpApp;
   let emit: sinon.SinonStub;
-  let passwords: PasswordService;
+  let verification: AddressVerificationService;
   let seq = 0;
 
   before(async () => {
@@ -56,7 +56,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
         'users.email.emailChanged.enabled': true,
       },
     });
-    passwords = await DI.resolve<PasswordService>(PasswordService);
+    verification = await DI.resolve<AddressVerificationService>(AddressVerificationService);
   });
 
   after(async () => {
@@ -143,7 +143,7 @@ describe('users-http v3: the email change of the own account waits for confirmat
 
   it('a throttled request answers 429 with Retry-After and writes nothing, the Login beside it included', async () => {
     const me = await account();
-    const throttle = sinon.stub(passwords, 'requestAddressChange').resolves({ status: 'throttled', retryAfterSeconds: 42 });
+    const throttle = sinon.stub(verification, 'requestAddressChange').resolves({ status: 'throttled', retryAfterSeconds: 42 });
 
     try {
       const res = await patchOwn(me, { Email: 'too-soon@spinajs.test', Login: 'too-soon' });

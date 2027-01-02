@@ -16,7 +16,7 @@ import { UserMetadataChange } from './events/UserMetadataChange.js';
 import { userModel } from './model-token.js';
 import { UserMetadataBase } from './models/UserMetadata.js';
 import { DEFAULT_ROLES_KEY, assignGlobalRoles, globalRoleHolders, userRef } from './role-assignments.js';
-import { PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, PasswordService, SecretStore, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, InviteLink, PrincipalRef } from '@spinajs/authn/contracts';
 import { EMAIL_CODE_PURPOSE, LocalPasswordService } from '@spinajs/authn-local';
 import type { Principal } from '@spinajs/authz';
@@ -24,8 +24,7 @@ import { SYSTEM, currentPrincipal } from '@spinajs/authz';
 import { clearAddressVerifiedAt, foldedLogin, usersMatchingLogin } from './identity/sql.js';
 import { NOTHING_PENDING, pendingEmailOf, restorePendingEmail, storePendingEmail, userWithMetadata } from './identity/pending-email.js';
 import { runAsSystem } from './system.js';
-import { hookCopy } from '@spinajs/authn/hooks';
-import { actorView, ownValues, runUserAction, userView } from './hooks.js';
+import { actorView, runUserAction, userView } from './hooks.js';
 import type { EmailChangeResult, UserDraft, UsersCreateData } from './hooks.js';
 
 /**
@@ -90,19 +89,19 @@ export async function setUserMeta(u: User, meta: string | { key: string; value: 
     'users.metadata.set',
     () => ({ user: userView(u), meta: entries }),
     async (changed) => {
-      const written = changed.meta ? hookedEntries(changed.meta, entries) : entries;
+      const written = changed.meta ? hookedEntries(changed.meta) : entries;
       return writeUserMeta(u, written);
     },
     { mutable: ['meta'], output: userView },
   );
 }
 
-/** The entries a `users.metadata.set` hook left, checked again; an entry it did not change is the caller's own. */
-function hookedEntries(changed: unknown, own: { key: string; value: any }[]): { key: string; value: any }[] {
+/** The entries a `users.metadata.set` hook left, checked again. */
+function hookedEntries(changed: unknown): { key: string; value: any }[] {
   if (!Array.isArray(changed) || !changed.every((m) => _.isPlainObject(m) && typeof (m as { key?: unknown }).key === 'string')) {
     throw new InvalidArgument('Metadata entries must be { key, value } objects', 'meta');
   }
-  const entries = (changed as { key: string; value: unknown }[]).map((m) => own.find((o) => _.isEqual(m, hookCopy(o))) ?? { key: m.key, value: m.value });
+  const entries = (changed as { key: string; value: unknown }[]).map((m) => ({ key: m.key, value: m.value }));
   assertNoProtectedMetadata(Object.fromEntries(entries.map((m) => [m.key, m.value])));
   return entries;
 }
@@ -222,7 +221,7 @@ function storedEmail(u: User): string {
 
 /** `patch` without the caller's `EmailVerifiedAt` when a hook set another `Email` than the one it proves. Other case or spacing is the same address. */
 function withoutForeignMark(patch: Partial<User>, own: Partial<User> | undefined): Partial<User> {
-  const foreign = foldedLogin(patch.Email ?? '') !== foldedLogin(own?.Email ?? '') && patch.EmailVerifiedAt === own?.EmailVerifiedAt;
+  const foreign = foldedLogin(patch.Email ?? '') !== foldedLogin(own?.Email ?? '') && _.isEqual(patch.EmailVerifiedAt, own?.EmailVerifiedAt);
   return foreign ? _.omit(patch, 'EmailVerifiedAt') : patch;
 }
 
@@ -275,10 +274,10 @@ export async function requestEmailChange(identifier: number | string | User, ema
     throw new InvalidArgument('The address is already the email of the account', 'email');
   }
   const passwords = await passwordService();
-  if (!passwords.requestAddressChange) {
-    throw new InvalidOption('users: requestEmailChange() needs a PasswordService with requestAddressChange (register @spinajs/authn-local)');
+  const verification = await DI.RootContainer.resolveOptional(AddressVerificationService);
+  if (!verification) {
+    throw new InvalidOption('users: requestEmailChange() needs an AddressVerificationService (register @spinajs/authn-local)');
   }
-  const request = passwords.requestAddressChange.bind(passwords);
 
   return runUserAction(
     'users.email.change',
@@ -291,7 +290,7 @@ export async function requestEmailChange(identifier: number | string | User, ema
 
       const stored = holder ? NOTHING_PENDING : address;
       await storePendingEmail(row, stored);
-      const result = await request(userRef(row.Uuid), actionContext());
+      const result = await verification.requestAddressChange(userRef(row.Uuid), actionContext());
       if (result.status === 'throttled') {
         await restorePendingEmail(row, stored, previous);
         return result;
@@ -311,7 +310,7 @@ async function hookedUpdate(u: User, changed: unknown, own: Partial<User> | unde
   if (!_.isPlainObject(changed)) {
     throw new InvalidArgument('The update must be an object', 'data');
   }
-  const patch = new Map(Object.entries(ownValues(changed as Record<string, unknown>, own)));
+  const patch = new Map(Object.entries(changed as Record<string, unknown>));
   for (const column of FIXED_COLUMNS) {
     if (own && Object.hasOwn(own, column)) patch.set(column, Reflect.get(own, column));
     else patch.delete(column);
@@ -739,7 +738,8 @@ async function hookedCreate(changed: Partial<{ data: UsersCreateData; roles: str
     ({ Email: email, Login: login, Id: id } = changed.data);
     const changedMetadata: unknown = changed.data.Metadata;
     if (changedMetadata !== undefined && !_.isPlainObject(changedMetadata)) throw new InvalidArgument('Metadata must be an object', 'Metadata');
-    metadata = changedMetadata === undefined ? undefined : ownValues(changedMetadata as Record<string, unknown>, own.metadata);
+    // A copy: the hook may keep the object, and it is written long after the check below.
+    metadata = changedMetadata === undefined ? undefined : { ...(changedMetadata as Record<string, unknown>) };
   }
 
   if (changed.user !== undefined) {

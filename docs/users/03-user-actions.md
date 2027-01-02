@@ -40,7 +40,7 @@ Each of these runs its own checks, then its [action hook](04-action-hooks.md) (`
 | `expirePassword(identifier, actor = SYSTEM)` | `PasswordService.expire(user:<Uuid>, { cause: 'admin', actor })`: stores `'!expired'`, ends authn sessions and, under `authn.local.reset.revokeTokens`, API tokens. The account stays active. | `UserPasswordExpired` (through [`QueueAuthnEventListener`](08-authn-event-sinks.md)); mail `passwordExpired` |
 | `notifyPasswordWillExpire(identifier, expiresAt?)` | Nothing changes | mail `passwordWillExpire` with `ExpiresAt` in the model |
 | `updateUser(user, data?)` | `user.update(data)`; a `Login` or `Email` a hook changed must be free. A new `Email` first voids the verify, reset and invite links and the email code mailed to the old address, and clears `EmailVerifiedAt` unless `data` sets it | `UserChanged`; mail `emailChanged` to the old address when `Email` changed |
-| `requestEmailChange(identifier, email, actor = SYSTEM)` | Keeps `email` in `user:email:pending` and calls `PasswordService.requestAddressChange()`, which mails a link there. `Email` changes when the link is redeemed. Answers `{ status: 'pending', email }` or `{ status: 'throttled', retryAfterSeconds }` | mail `emailChangeRequested` to the current address |
+| `requestEmailChange(identifier, email, actor = SYSTEM)` | Keeps `email` in `user:email:pending` and calls `AddressVerificationService.requestAddressChange()`, which mails a link there. `Email` changes when the link is redeemed. Answers `{ status: 'pending', email }` or `{ status: 'throttled', retryAfterSeconds }` | mail `emailChangeRequested` to the current address |
 
 `actor` of `deactivate`, `ban`, `deleteUser` and `restoreUser` is who runs the action, and its hooks see it as an `ActorView`. users-http's admin routes pass the caller, so its `AccountDisableHook` applies the account guard. The CLI, and any caller that names no actor, runs as SYSTEM, which that hook does not judge.
 
@@ -90,7 +90,7 @@ All extend `RbacException` (`data` carries a transport-agnostic payload).
 | `UserAlreadyExists` | `assertUserUnique()`; `data.fields` names the clashing fields. |
 | `UserCreatedIncomplete` | `create()` failed after the grants, in its own steps; `data: { user, resendInvite, error }`. A failing `after` hook is not one. |
 | `ActionRefused` (`@spinajs/hooks`) | A `before` hook refused the action; `action`, `code`. |
-| `ActionHookFailed` (`@spinajs/hooks`) | A `before` hook threw, timed out or could not be resolved, or the run passed `hooks.maxDepth`; `action`, `hook`, `reason` (`'error'`, `'timeout'`, `'depth'`). |
+| `ActionHookFailed` (`@spinajs/hooks`) | A `before` hook threw, timed out or could not be resolved, or the run passed `hooks.maxDepth`; `action`, `code` (`hook_error`), `hook`, `reason` (`'error'`, `'timeout'`, `'depth'`). |
 | `MetadataNotPopulated` | Metadata read or written before `populate('Metadata')`. |
 | `MetadataNotFound` | `getUserMeta()` for a missing key. |
 | `EmailTemplateNotConfigured` | `sendUserEmail()` of a missing `users.email.<template>`. `UserLifecycleMailHook` logs it; the action succeeds. |
@@ -149,10 +149,10 @@ export async function suspendForFraudReview(identifier: string, caseId: string):
 - A revocation failure in `ban`, `deactivate` or `deleteUser` throws **after** the state change is stored. Call `revokeUserSessions` and `revokeUserTokens` again to finish.
 - `activate()` on an already active account only drops `user:invite:pending`: no event, no mail.
 - `ban()` refuses a banned user only while the ban runs; an expired ban can be replaced. `unban()` refuses when the flag is absent, even if an old ban expired.
-- `updateUser()` with a new `Email` leaves the account with an unproven address: `EmailVerifiedAt` is `null`, also when you assigned `user.Email` before the call. Set `EmailVerifiedAt` in the same `data` only when you know the owner proved the new address. Otherwise call `PasswordService.requestVerification()` to have it proven; `PATCH /users/:uuid` of users-http does that for you.
+- `updateUser()` with a new `Email` leaves the account with an unproven address: `EmailVerifiedAt` is `null`, also when you assigned `user.Email` before the call. Set `EmailVerifiedAt` in the same `data` only when you know the owner proved the new address. Otherwise call `AddressVerificationService.requestVerification()` to have it proven; `PATCH /users/:uuid` of users-http does that for you.
 - Change `Email` only with `updateUser()`. An `Email` you assign on the model and write through another action, for example `activate(user)`, or with `user.update()` skips all of this: the old links stay open, the verified mark stays and the old address is not told.
 - `requestEmailChange()` answers `pending` for an address another account holds too. No link goes out, and the holder gets authn-local's `account-exists` mail. Do not tell the caller more than "we mailed a link if the address can be used".
-- `requestEmailChange()` throws `InvalidArgument` for the current address and for a string that is no address, and `InvalidOption` when the registered `PasswordService` has no `requestAddressChange`. A throttled request keeps the address that was pending before.
+- `requestEmailChange()` throws `InvalidArgument` for the current address and for a string that is no address, and `InvalidOption` when no `AddressVerificationService` is registered. A throttled request keeps the address that was pending before.
 - A pending change ends when the password is set or reset, when an administrator expires it, and on `ban()`, `deactivate()`, `deleteUser()` or a direct change of `Email`. Its link then answers as an expired one.
 - After you fix the address of an invited account, call `PasswordService.invite()` again: the link mailed to the old address is void.
 - `deleteUser()` is a soft delete. The login and email stay taken: `assertUserUnique()` counts soft-deleted rows.

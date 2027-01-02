@@ -5,7 +5,7 @@ import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import { AuthnAudit } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService, AuthnThrottle, IdentityRegistrar, PasswordService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, IdentityRef, PasswordPolicy, PasswordPolicyContext, PasswordViolation, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
 import { ActionHook } from '@spinajs/hooks';
@@ -43,7 +43,6 @@ class StubRegistrar extends IdentityRegistrar {
 
 class StubPasswords extends PasswordService {
   public readonly checks: { password: string; context?: PasswordPolicyContext }[] = [];
-  public readonly verifications: { id: IdentityRef; ctx: AuthnContext }[] = [];
   public readonly notified: { id: IdentityRef; ctx: AuthnContext }[] = [];
   public violations: PasswordViolation[] = [];
   public failMail = false;
@@ -51,12 +50,6 @@ class StubPasswords extends PasswordService {
   public async check(password: string, context?: PasswordPolicyContext): Promise<readonly PasswordViolation[]> {
     this.checks.push({ password, ...(context ? { context } : {}) });
     return this.violations;
-  }
-
-  public async requestVerification(id: IdentityRef, ctx: AuthnContext) {
-    this.verifications.push({ id, ctx });
-    if (this.failMail) throw new Error('mail queue down');
-    return { status: 'accepted' } as const;
   }
 
   public async notifyAccountExists(id: IdentityRef, ctx: AuthnContext): Promise<void> {
@@ -84,6 +77,24 @@ class StubPasswords extends PasswordService {
     throw new Error('not used');
   }
   public expire(): never {
+    throw new Error('not used');
+  }
+}
+
+class StubVerification extends AddressVerificationService {
+  public readonly requests: { id: IdentityRef; ctx: AuthnContext }[] = [];
+  public failMail = false;
+
+  public async requestVerification(id: IdentityRef, ctx: AuthnContext) {
+    this.requests.push({ id, ctx });
+    if (this.failMail) throw new Error('mail queue down');
+    return { status: 'accepted' } as const;
+  }
+
+  public requestAddressChange(): never {
+    throw new Error('not used');
+  }
+  public redeemVerification(): never {
     throw new Error('not used');
   }
 }
@@ -121,25 +132,29 @@ interface World {
   readonly warnings: unknown[];
   readonly registrar: StubRegistrar;
   readonly passwords: StubPasswords;
+  readonly verification: StubVerification;
   readonly throttle: CountingThrottle;
   readonly events: AuthnEvent[];
   request(body: unknown, ip?: string): Request;
 }
 
-/** `hooks`: the hooks the route runs besides the registration mail hook; `mail: false` leaves that out. */
-async function world(config: Record<string, unknown> = { 'authn.http.registration.notifyExisting': true }, opts: { hooks?: ActionHook[]; mail?: boolean } = {}): Promise<World> {
+/** `hooks`: the hooks the route runs besides the registration mail hook; `mail: false` leaves that out, `verification: false` the AddressVerificationService. */
+async function world(config: Record<string, unknown> = { 'authn.http.registration.notifyExisting': true }, opts: { hooks?: ActionHook[]; mail?: boolean; verification?: boolean } = {}): Promise<World> {
   const registrar = new StubRegistrar();
   const passwords = new StubPasswords();
+  const verification = new StubVerification();
   const throttle = new CountingThrottle();
   const events: AuthnEvent[] = [];
   const audit = { publishIn: async (ctx: AuthnContext, e: AuthnEvent) => void events.push({ ...e, at: ctx.now, ip: ctx.ip, userAgent: ctx.userAgent }) };
   const services = new Map<unknown, unknown>([
     [IdentityRegistrar, registrar],
     [PasswordService, passwords],
+    ...(opts.verification === false ? [] : [[AddressVerificationService, verification] as const]),
     [AuthnThrottle, throttle],
     [AuthnAudit, audit],
   ]);
-  const container = { resolve: async (type: unknown) => services.get(type) } as unknown as IContainer;
+  const find = async (type: unknown) => services.get(type);
+  const container = { resolve: find, resolveOptional: find } as unknown as IContainer;
   const warnings: unknown[] = [];
   const mail = bindContainer(bindConfigurationContainer(new RegistrationMailHook(), fakeContainer(config)), container);
   Object.defineProperty(mail, 'Log', { value: { warn: (...args: unknown[]) => void warnings.push(args) } });
@@ -149,7 +164,7 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
 
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;
-  return { controller, mail, warnings, registrar, passwords, throttle, events, request };
+  return { controller, mail, warnings, registrar, passwords, verification, throttle, events, request };
 }
 
 interface Answer {
@@ -199,7 +214,7 @@ describe('POST /auth/register (FEAT-4)', () => {
       const w = await world();
       await callRoute(w.controller, 'register', w.request(BODY));
 
-      expect(w.passwords.verifications.map((v) => v.id)).to.deep.eq([{ type: 'user', id: 'created-1' }]);
+      expect(w.verification.requests.map((v) => v.id)).to.deep.eq([{ type: 'user', id: 'created-1' }]);
       expect(w.passwords.notified).to.have.length(0);
     });
 
@@ -214,8 +229,14 @@ describe('POST /auth/register (FEAT-4)', () => {
 
     it('still answers 202 when the verification mail cannot be requested', async () => {
       const w = await world();
-      w.passwords.failMail = true;
+      w.verification.failMail = true;
       expect(answerOf(await callRoute(w.controller, 'register', w.request(BODY)))).to.deep.include(ACCEPTED);
+    });
+
+    it('answers 202 and logs nothing in an application without an AddressVerificationService', async () => {
+      const w = await world(undefined, { verification: false });
+      expect(answerOf(await callRoute(w.controller, 'register', w.request(BODY)))).to.deep.include(ACCEPTED);
+      expect(w.warnings).to.deep.eq([]);
     });
   });
 
@@ -235,7 +256,7 @@ describe('POST /auth/register (FEAT-4)', () => {
       await callRoute(w.controller, 'register', w.request(taken));
 
       expect(w.passwords.notified.map((n) => n.id)).to.deep.eq([OWNER]);
-      expect(w.passwords.verifications).to.have.length(0);
+      expect(w.verification.requests).to.have.length(0);
     });
 
     it('sends no account-exists mail with authn.http.registration.notifyExisting false', async () => {
@@ -244,7 +265,7 @@ describe('POST /auth/register (FEAT-4)', () => {
 
       expect(res).to.deep.include(ACCEPTED);
       expect(w.passwords.notified).to.have.length(0);
-      expect(w.passwords.verifications).to.have.length(0);
+      expect(w.verification.requests).to.have.length(0);
     });
 
     it('audits identity.register as a failure with the reason exists', async () => {
@@ -283,7 +304,7 @@ describe('POST /auth/register (FEAT-4)', () => {
 
       expect(created).to.deep.include(ACCEPTED);
       expect(exists).to.deep.eq(created);
-      expect(w.passwords.verifications).to.have.length(0);
+      expect(w.verification.requests).to.have.length(0);
       expect(w.passwords.notified).to.have.length(0);
       expect(w.events.map((e) => e.outcome)).to.deep.eq(['success', 'failure']);
     });
@@ -307,7 +328,7 @@ describe('POST /auth/register (FEAT-4)', () => {
         { status: 'exists', id: OWNER },
       ]);
       expect(recorder.outputs).to.deep.eq(sent);
-      expect(w.passwords.verifications.map((v) => v.id)).to.deep.eq([{ type: 'user', id: 'created-1' }]);
+      expect(w.verification.requests.map((v) => v.id)).to.deep.eq([{ type: 'user', id: 'created-1' }]);
       expect(w.passwords.notified.map((n) => n.id)).to.deep.eq([OWNER]);
     });
 
@@ -316,7 +337,7 @@ describe('POST /auth/register (FEAT-4)', () => {
       await callRoute(w.controller, 'register', w.request(BODY));
       await callRoute(w.controller, 'register', w.request(taken));
 
-      for (const { ctx } of [...w.passwords.verifications, ...w.passwords.notified]) expect(ctx).to.deep.include({ ip: IP, userAgent: 'mocha', purpose: 'request' });
+      for (const { ctx } of [...w.verification.requests, ...w.passwords.notified]) expect(ctx).to.deep.include({ ip: IP, userAgent: 'mocha', purpose: 'request' });
     });
 
     it('mails nobody for a registration a before hook refused', async () => {
@@ -331,7 +352,7 @@ describe('POST /auth/register (FEAT-4)', () => {
 
       expect(res.status).to.eq(400);
       expect(w.registrar.calls).to.have.length(0);
-      expect(w.passwords.verifications).to.have.length(0);
+      expect(w.verification.requests).to.have.length(0);
       expect(w.passwords.notified).to.have.length(0);
     });
 
@@ -345,11 +366,12 @@ describe('POST /auth/register (FEAT-4)', () => {
         failure = e;
       }
       expect(failure).to.be.instanceOf(Error).and.have.property('message', 'database down');
-      expect(w.passwords.verifications).to.have.length(0);
+      expect(w.verification.requests).to.have.length(0);
     });
 
     it('logs a mail that cannot be requested by its class only, and the answer does not change', async () => {
       const w = await world();
+      w.verification.failMail = true;
       w.passwords.failMail = true;
       const created = answerOf(await callRoute(w.controller, 'register', w.request(BODY)));
       const exists = answerOf(await callRoute(w.controller, 'register', w.request(taken)));
@@ -379,7 +401,7 @@ describe('POST /auth/register (FEAT-4)', () => {
       expect(res.status).to.eq(400);
       expect(res.body).to.deep.include({ error: 'password_rejected', violations: ['too_short', 'similar_to_identifier'] });
       expect(w.registrar.calls).to.have.length(0);
-      expect(w.passwords.verifications).to.have.length(0);
+      expect(w.verification.requests).to.have.length(0);
     });
 
     it('refuses a password for a taken address the same way, so the refusal tells nothing about the account', async () => {

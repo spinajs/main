@@ -2,7 +2,7 @@
 // and only the strategy packages named on the command line loaded. No database: the probes stop at the
 // authentication policies and the field checks. Prints one JSON line.
 //
-//   node route-groups-app.cjs <packages, comma separated> <groups probed with a session, comma separated> <controller cache dir> [password blocklist]
+//   node route-groups-app.cjs <packages, comma separated> <groups probed with a session, comma separated> <controller cache dir> [password blocklist] [authn-local services to unregister, comma separated]
 //
 // A .cjs file so it runs as a plain script whatever the package type; it loads the build with `import()`.
 
@@ -10,7 +10,7 @@ const { join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const http = require('node:http');
 
-const [packagesArg = '', probedArg = '', cacheDir, blocklist] = process.argv.slice(2);
+const [packagesArg = '', probedArg = '', cacheDir, blocklist, unregister = ''] = process.argv.slice(2);
 if (!cacheDir) throw new Error('no controller cache dir given');
 const PACKAGES = packagesArg.split(',').filter(Boolean);
 const PROBED = probedArg.split(',').filter(Boolean);
@@ -165,7 +165,10 @@ async function main() {
   await (await loadFile(join(PKG_ROOT, 'lib', 'v3', 'register.js'))).registerAuthnHttpV3();
 
   for (const p of PACKAGES) {
-    if (p === 'local') await load('@spinajs/authn-local');
+    if (p === 'local') {
+      const local = await load('@spinajs/authn-local');
+      for (const name of unregister.split(',').filter(Boolean)) DI.unregister(local[name]);
+    }
     else if (p === 'token') await loadFile(lib('authn-token', join('service', 'index.js')));
     else if (p === 'keys') await load('@spinajs/authn-keys');
     // users' AuthzCredentialAdminRule needs @spinajs/users; any rule class switches the group on.

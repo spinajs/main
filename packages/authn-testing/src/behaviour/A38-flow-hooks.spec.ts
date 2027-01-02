@@ -185,24 +185,22 @@ export const A38: AuthnRule = defineRule('A38', 'action hooks run around the pas
   defineCase({
     name: 'A38 a refused verification request answers accepted and mails nothing; a refused verification answers invalid and does not spend the secret',
     facet: 'A38/local',
-    needs: [...LOCAL_NEEDS, 'outbox'],
+    needs: ['addressVerification', 'seed', 'flowHooks', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: false });
       // Another identity: the refused request already counted in the throttle, which runs before the hooks.
       const b = await seedUser(h, BOB, { addressVerified: false });
-      const p = h.password as Required<typeof h.password>;
-      assert.strictEqual(typeof p.requestVerification, 'function', 'the PasswordService offers requestVerification');
       h.flowHooks.refuse('authn.address.verify.request', CODE);
-      assert.deepStrictEqual({ ...(await p.requestVerification(b, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.addressVerification.requestVerification(b, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
       assert.strictEqual(await h.outbox.sent(b, 'verify'), 0, 'no mail');
       h.flowHooks.reset();
-      assert.deepStrictEqual({ ...(await p.requestVerification(a, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.addressVerification.requestVerification(a, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
       const secret = await h.outbox.secretFor(a, 'verify');
       assert.ok(secret, 'the verify mail holds a secret');
       h.flowHooks.refuse('authn.address.verify', CODE);
-      assert.deepStrictEqual({ ...(await p.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'invalid' });
+      assert.deepStrictEqual({ ...(await h.addressVerification.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'invalid' });
       h.flowHooks.reset();
-      assert.deepStrictEqual({ ...(await p.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'verified' }, 'the secret was not spent');
+      assert.deepStrictEqual({ ...(await h.addressVerification.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'verified' }, 'the secret was not spent');
       assert.deepStrictEqual(Object.keys(h.flowHooks.calls('authn.address.verify')[0].input), ['ctx'], 'the input names no identity');
     },
   }),

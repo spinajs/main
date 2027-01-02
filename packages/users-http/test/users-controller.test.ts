@@ -31,7 +31,7 @@ import { ADMIN2_UUID, ADMIN_UUID, INACTIVE_UUID, USER_UUID, bootAdminWorld, byUu
 import { ownedCache } from './support/owned-cache.js';
 import { NO_REQUEST, passLifecycleGates } from './support/lifecycle-gates.js';
 import { withHook } from './support/hooks.js';
-import { TestPasswordService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
+import { TestAddressVerificationService, passwordCalls, resetPasswordCalls } from './support/password-service.js';
 
 /**
  * Integration tests for the admin user-management controllers.
@@ -637,7 +637,7 @@ describe('Admin user controllers', function () {
 
       it('stays stored when the verify link cannot be requested', async () => {
         await verify();
-        sinon.stub(TestPasswordService.prototype, 'requestVerification').rejects(new Error('mail down'));
+        sinon.stub(TestAddressVerificationService.prototype, 'requestVerification').rejects(new Error('mail down'));
 
         expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);
         expect((await byUuid(USER_UUID)).Email).to.eq('moved@spinajs.pl');
@@ -645,7 +645,7 @@ describe('Admin user controllers', function () {
 
       it('logs a throttled verify link with the wait, and not the address', async () => {
         await verify();
-        sinon.stub(TestPasswordService.prototype, 'requestVerification').resolves({ status: 'throttled', retryAfterSeconds: 42 });
+        sinon.stub(TestAddressVerificationService.prototype, 'requestVerification').resolves({ status: 'throttled', retryAfterSeconds: 42 });
         const warn = sinon.stub((usersController as unknown as { Log: { warn: (fields: Record<string, unknown>, template: string) => void } }).Log, 'warn');
 
         expect(await patch({ Email: 'moved@spinajs.pl' })).to.be.instanceOf(Ok);

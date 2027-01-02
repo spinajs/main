@@ -1,5 +1,6 @@
 import { Service } from '@spinajs/di';
 import type { AuthnContext, IdentityRef } from './credentials.js';
+import type { MailRequestResult } from './mail-request.js';
 import type { PrincipalRef } from './principal.js';
 import type { SessionHandle } from './session.js';
 
@@ -48,21 +49,9 @@ export type PasswordChangeResult =
     }
   | PasswordRefusal;
 
-export type PasswordResetRequestResult = { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number };
-
 export type PasswordResetResult = { readonly status: 'reset'; readonly purpose: 'reset' | 'invite' } | PasswordRefusal;
 
 export type PasswordSetResult = { readonly status: 'set' } | { readonly status: 'rejected'; readonly violations: readonly PasswordViolation[] } | { readonly status: 'refused'; readonly code: string };
-
-export type AddressVerificationRequestResult = { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number };
-
-/**
- * 'invalid' is the one answer for a wrong, used, expired or other-purpose secret and for an identity that cannot verify (A02).
- * 'throttled': the client ip is in backoff in the 'reset' flow; the secret was not looked at.
- */
-export type AddressVerificationResult = { readonly status: 'verified' } | { readonly status: 'invalid' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number };
-
-export type CodeRequestResult = { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number };
 
 /** An invitation link, handed out once. Whoever holds it can set the password of the account: never log, store or queue it. */
 export interface InviteLink {
@@ -107,7 +96,7 @@ export abstract class PasswordService extends Service {
    * at once with the same result whether or not the account exists (A11, SR-04). Returns no secret: it is issued and rendered when the
    * mail is sent (SR-09).
    */
-  abstract requestReset(login: string, ctx: AuthnContext): Promise<PasswordResetRequestResult>;
+  abstract requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
   /**
    * POST /auth/password/reset. Counts the attempt against the 'reset' flow's IP key only (the account key would refuse a link redeemed
    * soon after its request), resolves the login, then checks the policy, then the secret, so a violation does not use up the secret.
@@ -142,30 +131,13 @@ export abstract class PasswordService extends Service {
   /** Makes the current password unusable; the rest depends on the cause. */
   abstract expire(id: IdentityRef, opts: PasswordExpiry, ctx: AuthnContext): Promise<void>;
   /**
-   * POST /auth/verify/request. Counts the attempt in the 'reset' flow (account key), then answers at once; the secret of purpose
-   * 'verify' is issued when the mail is sent (SR-09). An address already verified gets no mail and the same answer. Optional:
-   * without it the verification routes are off.
-   */
-  requestVerification?(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult>;
-  /**
-   * Mails a single-use link to the address `IdentityAddressChange.pending(id)` names, read when the mail is delivered (secret
-   * purpose 'email-change:<address hash>', SR-09). Counts in the 'reset' flow on its own account key; an identity that cannot
-   * verify or has nothing pending gets no mail and the same answer. POST /auth/verify redeems it. Optional.
-   */
-  requestAddressChange?(id: IdentityRef, ctx: AuthnContext): Promise<AddressVerificationRequestResult>;
-  /**
-   * POST /auth/verify. Single use; marks the address verified through IdentityAddressVerifier, or, for a secret of an email
-   * change, moves the identity to its pending address through IdentityAddressChange.
-   */
-  redeemVerification?(secret: string, ctx: AuthnContext): Promise<AddressVerificationResult>;
-  /**
    * POST /auth/code/request. Counts the attempt in the 'reset' flow (login and IP keys) before anything else, then answers at once
    * with the same result whether or not the account exists; the code is issued when the mail is sent (SR-09). An identity that is
    * not active, or whose address the store reports unverified, gets none. Optional: without it the code login routes are off.
    */
-  requestCode?(login: string, ctx: AuthnContext): Promise<CodeRequestResult>;
+  requestCode?(login: string, ctx: AuthnContext): Promise<MailRequestResult>;
   /** Mails a code to `id` for the email code step (POST /auth/mfa/challenge); counted in the 'mfa' flow, with the codes it checks. */
-  challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult>;
+  challengeCode?(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult>;
   /**
    * Tells the owner of `id` that someone tried to register with their address: a mail of purpose 'account-exists' that holds no
    * secret and points at the reset page. Dispatched, not awaited to delivery; the registration route calls it for an address

@@ -1,30 +1,24 @@
 import assert from 'node:assert/strict';
-import type { IdentityRef, PasswordService } from '@spinajs/authn/contracts';
+import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ConfigOverrides } from '../harness/config.js';
 import type { Harness } from '../harness/ports.js';
 import { ALICE, BOB, auth, expectFailure, expectSuccess, hasEvent, pw, seedUser } from './steps.js';
 import { defineCase, defineRule } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
-type WithVerify = Harness & Required<Pick<Harness, 'password' | 'seed' | 'outbox'>>;
+type WithVerify = Harness & Required<Pick<Harness, 'addressVerification' | 'seed' | 'outbox'>>;
 
 const REQUIRE_VERIFIED: ConfigOverrides = { authn: { login: { requireVerifiedAddress: true } } };
 
-function verifying(p: PasswordService): Required<Pick<PasswordService, 'requestVerification' | 'redeemVerification'>> {
-  assert.strictEqual(typeof p.requestVerification, 'function', 'the PasswordService offers requestVerification');
-  assert.strictEqual(typeof p.redeemVerification, 'function', 'the PasswordService offers redeemVerification');
-  return p as Required<PasswordService>;
-}
-
 /** requestVerification for `a`, then the secret its verify mail holds. */
 async function requestAndTake(h: WithVerify, k: CaseKit, a: IdentityRef): Promise<string> {
-  assert.deepStrictEqual({ ...(await verifying(h.password).requestVerification(a, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+  assert.deepStrictEqual({ ...(await h.addressVerification.requestVerification(a, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
   const secret = await h.outbox.secretFor(a, 'verify');
   assert.ok(secret, 'the verify mail holds a secret');
   return secret;
 }
 
-const redeem = (h: WithVerify, k: CaseKit, secret: string) => verifying(h.password).redeemVerification(secret, k.ctx({ purpose: 'request' }));
+const redeem = (h: WithVerify, k: CaseKit, secret: string) => h.addressVerification.redeemVerification(secret, k.ctx({ purpose: 'request' }));
 
 export const A32: AuthnRule = defineRule('A32', 'an address is verified by a single-use secret mailed to it, and a login can require it', [
   defineCase({
@@ -63,7 +57,7 @@ export const A32: AuthnRule = defineRule('A32', 'an address is verified by a sin
   defineCase({
     name: 'A32 request, mail, redeem: a login that requireVerifiedAddress refused gets in after the redeem',
     facet: 'A32/local',
-    needs: ['password', 'seed', 'outbox', 'service', 'events'],
+    needs: ['addressVerification', 'seed', 'outbox', 'service', 'events'],
     config: REQUIRE_VERIFIED,
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: false });
@@ -77,7 +71,7 @@ export const A32: AuthnRule = defineRule('A32', 'an address is verified by a sin
   defineCase({
     name: 'A32 a verify secret redeems once, and only as issued',
     facet: 'A32/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['addressVerification', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: false });
       const b = await seedUser(h, BOB, { addressVerified: false });
@@ -92,7 +86,7 @@ export const A32: AuthnRule = defineRule('A32', 'an address is verified by a sin
   defineCase({
     name: 'A32 a verify secret expires after authn.local.verify.ttlSeconds',
     facet: 'A32/local',
-    needs: ['password', 'seed', 'outbox', 'fakeDate'],
+    needs: ['addressVerification', 'seed', 'outbox', 'fakeDate'],
     config: { authn: { local: { verify: { ttlSeconds: 60 } } } },
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: false });
@@ -104,10 +98,10 @@ export const A32: AuthnRule = defineRule('A32', 'an address is verified by a sin
   defineCase({
     name: 'A32 an address already verified gets no mail and the same answer',
     facet: 'A32/local',
-    needs: ['password', 'seed', 'outbox'],
+    needs: ['addressVerification', 'seed', 'outbox'],
     async run(h, k) {
       const a = await seedUser(h, ALICE, { addressVerified: true });
-      assert.deepStrictEqual({ ...(await verifying(h.password).requestVerification(a, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.addressVerification.requestVerification(a, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
       assert.strictEqual(await h.outbox.secretFor(a, 'verify'), null);
     },
   }),

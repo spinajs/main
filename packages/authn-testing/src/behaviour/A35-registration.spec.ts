@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { IdentityRef, PasswordService } from '@spinajs/authn/contracts';
+import type { IdentityRef } from '@spinajs/authn/contracts';
 import type { ConfigOverrides } from '../harness/config.js';
 import type { Harness } from '../harness/ports.js';
 import { ALICE, BOB, auth, expectFailure, expectSuccess, pw, seedUser } from './steps.js';
@@ -11,15 +11,6 @@ type WithRegistrar = Harness & Required<Pick<Harness, 'registrar'>>;
 const REQUIRE_VERIFIED: ConfigOverrides = { authn: { login: { requireVerifiedAddress: true } } };
 
 const NEWCOMER = Object.freeze({ login: 'newcomer', email: 'newcomer@example.test', password: 'Newcomer-Pass-6789' });
-
-type Mailing = Required<Pick<PasswordService, 'requestVerification' | 'redeemVerification' | 'notifyAccountExists'>>;
-
-function mailing(p: PasswordService): Mailing {
-  for (const method of ['requestVerification', 'redeemVerification', 'notifyAccountExists'] as const) {
-    assert.strictEqual(typeof p[method], 'function', `the PasswordService offers ${method}`);
-  }
-  return p as Mailing;
-}
 
 const register = (h: WithRegistrar, k: CaseKit, over: Partial<{ login: string; email: string; password: string }> = {}) => h.registrar.register({ ...NEWCOMER, ...over }, k.ctx({ purpose: 'request' }));
 
@@ -33,16 +24,16 @@ export const A35: AuthnRule = defineRule('A35', 'a stranger registers an account
   defineCase({
     name: 'A35 register, verify the mailed address, login',
     facet: 'A35/local',
-    needs: ['registrar', 'password', 'outbox', 'service'],
+    needs: ['registrar', 'addressVerification', 'outbox', 'service'],
     config: REQUIRE_VERIFIED,
     async run(h, k) {
       const id = await created(h, k);
       expectFailure(await auth(h, k, pw(NEWCOMER.email, NEWCOMER.password)), 'unverified_address', 'before the address is verified');
 
-      assert.deepStrictEqual({ ...(await mailing(h.password).requestVerification(id, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
+      assert.deepStrictEqual({ ...(await h.addressVerification.requestVerification(id, k.ctx({ purpose: 'request' }))) }, { status: 'accepted' });
       const secret = await h.outbox.secretFor(id, 'verify');
       assert.ok(secret, 'the verify mail holds a secret');
-      assert.deepStrictEqual({ ...(await mailing(h.password).redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'verified' });
+      assert.deepStrictEqual({ ...(await h.addressVerification.redeemVerification(secret, k.ctx({ purpose: 'request' }))) }, { status: 'verified' });
 
       expectSuccess(await auth(h, k, pw(NEWCOMER.email, NEWCOMER.password)), 'after the address is verified');
     },
@@ -77,7 +68,8 @@ export const A35: AuthnRule = defineRule('A35', 'a stranger registers an account
     needs: ['password', 'outbox', 'seed', 'secretStorage'],
     async run(h, k) {
       const owner = await seedUser(h, BOB);
-      await mailing(h.password).notifyAccountExists(owner, k.ctx({ purpose: 'request' }));
+      if (typeof h.password.notifyAccountExists !== 'function') assert.fail('the PasswordService offers no notifyAccountExists');
+      await h.password.notifyAccountExists(owner, k.ctx({ purpose: 'request' }));
       assert.strictEqual(await h.outbox.sent(owner, 'account-exists'), 1);
       assert.deepStrictEqual(await h.secretStorage.rows(), [], 'no secret is issued for it');
       assert.strictEqual(await h.outbox.secretFor(owner, 'reset'), null);

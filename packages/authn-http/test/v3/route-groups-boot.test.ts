@@ -89,7 +89,7 @@ const N8B_ROUTES: Record<Group, string[]> = {
 /** The controllers that no service switches. */
 const ALWAYS = ['AuthnLoginController', 'AuthnMfaController', 'AuthnReauthController', 'AuthnSessionsController'];
 const CONTROLLERS_OF: Record<Group, string[]> = {
-  // authn-local's PasswordService also sends codes and verifies addresses.
+  // authn-local's PasswordService also sends codes, and the package verifies addresses too.
   password: ['AuthnPasswordController', 'AuthnCodeLoginController', 'AuthnVerificationController'],
   mfa: ['AuthnMfaEnrolmentController'],
   tokens: ['AuthnTokensController', 'AuthnTokenRevocationController'],
@@ -100,6 +100,8 @@ const CONTROLLERS_OF: Record<Group, string[]> = {
 interface Case {
   packages: Package[];
   blocklist?: string;
+  /** Classes of authn-local that the app unregisters. */
+  unregister?: string[];
 }
 
 // Every package is absent and present at least once.
@@ -132,7 +134,7 @@ function boot(c: Case): Promise<Boot> {
   return new Promise((done, fail) => {
     // The runner's cwd, not PKG_ROOT: @spinajs/configuration loads the shipped configs of every node_modules above the
     // cwd, so the child has to find the same ones this process found.
-    const child = spawn(process.execPath, [CHILD, c.packages.join(','), off.join(','), cacheDir, ...(c.blocklist ? [c.blocklist] : [])], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
+    const child = spawn(process.execPath, [CHILD, c.packages.join(','), off.join(','), cacheDir, c.blocklist ?? '', (c.unregister ?? []).join(',')], { cwd: process.cwd(), env, timeout: 150000, killSignal: 'SIGKILL' });
     children.push(child);
     let out = '';
     let err = '';
@@ -213,6 +215,11 @@ describe('each 3.0 route group only with its service (N8b task 6, design §22.11
       (err: Error) => err.message,
     );
     expect(failure).to.include('NoSuchBlocklist');
+  });
+
+  it('the verification routes stay off while LocalAddressVerificationService is unregistered', async () => {
+    const { controllers } = await boot({ packages: ['local'], unregister: ['LocalAddressVerificationService'] });
+    expect([...controllers].sort()).to.deep.eq([...ALWAYS, 'AuthnPasswordController', 'AuthnCodeLoginController'].sort());
   });
 
   describe('lane route table', () => {

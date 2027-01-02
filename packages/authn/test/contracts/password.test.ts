@@ -3,7 +3,8 @@ import 'mocha';
 
 import { Service } from '@spinajs/di';
 import { PasswordService } from '../../src/contracts/password.js';
-import type { InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordResetRequestResult, PasswordResetResult, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
+import type { InviteLink, PasswordChangeResult, PasswordExpiry, PasswordPolicy, PasswordPolicyContext, PasswordRefusal, PasswordResetResult, PasswordSetResult, PasswordViolation } from '../../src/contracts/password.js';
+import type { MailRequestResult } from '../../src/contracts/mail-request.js';
 import type { AuthnContext, IdentityRef } from '../../src/contracts/credentials.js';
 import type { PrincipalRef } from '../../src/contracts/principal.js';
 import type { SessionHandle } from '../../src/contracts/session.js';
@@ -45,7 +46,7 @@ class MemoryPasswords extends PasswordService {
     this.sessions.set(rotated, id.id);
     return { status: 'changed', session: { id: rotated, state: 'active' } };
   }
-  async requestReset(login: string, _ctx: AuthnContext): Promise<PasswordResetRequestResult> {
+  async requestReset(login: string, _ctx: AuthnContext): Promise<MailRequestResult> {
     if (this.passwords.has(login)) this.mails.push(login);
     return { status: 'accepted' };
   }
@@ -153,7 +154,7 @@ describe('password service contract', () => {
   });
 
   describe('source shape (member names, modifiers, parameter names)', () => {
-    it('password.ts holds PasswordService with the design methods plus check, set and expire, and the optional verification methods', () => {
+    it('password.ts holds PasswordService with the design methods plus check, set and expire', () => {
       expect(shapeOf(classMembers('password.ts'))).to.deep.eq({
         PasswordService: {
           base: 'Service',
@@ -167,9 +168,6 @@ describe('password service contract', () => {
             { name: 'check', modifiers: ['abstract'], optional: false, params: ['password', 'ctx'] },
             { name: 'set', modifiers: ['abstract'], optional: false, params: ['id', 'newPassword', 'ctx', 'opts'] },
             { name: 'expire', modifiers: ['abstract'], optional: false, params: ['id', 'opts', 'ctx'] },
-            { name: 'requestVerification', modifiers: [], optional: true, params: ['id', 'ctx'] },
-            { name: 'requestAddressChange', modifiers: [], optional: true, params: ['id', 'ctx'] },
-            { name: 'redeemVerification', modifiers: [], optional: true, params: ['secret', 'ctx'] },
             { name: 'requestCode', modifiers: [], optional: true, params: ['login', 'ctx'] },
             { name: 'challengeCode', modifiers: [], optional: true, params: ['id', 'ctx'] },
             { name: 'notifyAccountExists', modifiers: [], optional: true, params: ['id', 'ctx'] },
@@ -219,7 +217,7 @@ describe('password service contract', () => {
       same<index.PasswordPolicyContext, PasswordPolicyContext>(true);
       same<index.PasswordRefusal, PasswordRefusal>(true);
       same<index.PasswordChangeResult, PasswordChangeResult>(true);
-      same<index.PasswordResetRequestResult, PasswordResetRequestResult>(true);
+      same<index.MailRequestResult, MailRequestResult>(true);
       same<index.PasswordResetResult, PasswordResetResult>(true);
       same<index.PasswordSetResult, PasswordSetResult>(true);
       same<index.InviteLink, InviteLink>(true);
@@ -232,7 +230,7 @@ describe('password service contract', () => {
       same<PasswordPolicyContext, { readonly login?: string; readonly email?: string; readonly name?: string }>(true);
       same<PasswordRefusal, Refusal>(true);
       same<PasswordChangeResult, { readonly status: 'changed'; readonly session: SessionHandle } | Refusal>(true);
-      same<PasswordResetRequestResult, { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number }>(true);
+      same<MailRequestResult, { readonly status: 'accepted' } | { readonly status: 'throttled'; readonly retryAfterSeconds: number }>(true);
       same<PasswordResetResult, { readonly status: 'reset'; readonly purpose: 'reset' | 'invite' } | Refusal>(true);
       same<PasswordSetResult, { readonly status: 'set' } | { readonly status: 'rejected'; readonly violations: readonly PasswordViolation[] } | { readonly status: 'refused'; readonly code: string }>(true);
       same<InviteLink, { readonly url: string; readonly expiresAt: Date; readonly mailed: boolean }>(true);
@@ -244,7 +242,7 @@ describe('password service contract', () => {
       same<Parameters<PasswordService['change']>, [IdentityRef, string, string, SessionHandle, AuthnContext]>(true);
       same<ReturnType<PasswordService['change']>, Promise<PasswordChangeResult>>(true);
       same<Parameters<PasswordService['requestReset']>, [string, AuthnContext]>(true);
-      same<ReturnType<PasswordService['requestReset']>, Promise<PasswordResetRequestResult>>(true);
+      same<ReturnType<PasswordService['requestReset']>, Promise<MailRequestResult>>(true);
       same<Parameters<PasswordService['redeemReset']>, [string, string, string, AuthnContext]>(true);
       same<ReturnType<PasswordService['redeemReset']>, Promise<PasswordResetResult>>(true);
       same<Parameters<PasswordService['invite']>, [IdentityRef, AuthnContext, Actor?]>(true);

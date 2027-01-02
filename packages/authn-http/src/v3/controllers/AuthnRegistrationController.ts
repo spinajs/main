@@ -8,7 +8,7 @@ import { AuthnAudit } from '@spinajs/authn';
 import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
 import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { RequestContext } from '../../args/authn.js';
 import { AuthnRegistrationBody, IDENTIFIER_CAP } from '../../dto/registration.js';
@@ -114,7 +114,7 @@ export class AuthnRegistrationController extends BaseController {
 
     let result: RegistrationOutput;
     try {
-      result = await runHookedAction(this.Hooks, 'authn.registration', { login, email, ctx }, (input) => this.registered(passwords, input, { login, email }, password, ctx), { mutable: ['login', 'email'] });
+      result = await this.Hooks.run('authn.registration', { login, email, ctx }, (input) => this.registered(passwords, input, { login, email }, password, ctx), { mutable: ['login', 'email'] });
     } catch (err) {
       return this.refused(ctx, err);
     }

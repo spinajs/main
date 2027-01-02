@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { PasswordService } from '@spinajs/authn/contracts';
-import type { AuthnContext, CodeRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
+import type { AuthnContext, MailRequestResult, PasswordPolicy } from '@spinajs/authn/contracts';
 
 import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
@@ -14,14 +14,14 @@ type Call = { login: string; ctx: AuthnContext };
 /** Records the code requests; the password flows are not routes of this suite. */
 class CodingPasswordService extends PasswordService {
   public calls: Call[] = [];
-  public answer: { request?: () => Promise<CodeRequestResult> } = {};
+  public answer: { request?: () => Promise<MailRequestResult> } = {};
 
   public reset(): void {
     this.calls = [];
     this.answer = {};
   }
 
-  public async requestCode(login: string, ctx: AuthnContext): Promise<CodeRequestResult> {
+  public async requestCode(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
     this.calls.push({ login, ctx });
     return this.answer.request ? this.answer.request() : { status: 'accepted' };
   }

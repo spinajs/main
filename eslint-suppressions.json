@@ -268,11 +268,6 @@
       "count": 1
     }
   },
-  "packages/authn-local/src/limiter.ts": {
-    "promise/param-names": {
-      "count": 1
-    }
-  },
   "packages/authn-local/src/policy.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -296,18 +291,8 @@
       "count": 1
     }
   },
-  "packages/authn-local/test/config-schema.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-local/test/kit-harness.ts": {
     "@typescript-eslint/no-unsafe-function-type": {
-      "count": 3
-    }
-  },
-  "packages/authn-local/test/limiter.test.ts": {
-    "promise/param-names": {
       "count": 3
     }
   },
@@ -329,7 +314,7 @@
       "count": 2
     },
     "promise/param-names": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/authn-local/test/support/recording-log.ts": {
@@ -7770,7 +7755,7 @@
   },
   "packages/users/test/password-mailer.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3

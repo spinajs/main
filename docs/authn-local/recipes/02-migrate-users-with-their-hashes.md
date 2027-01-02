@@ -90,13 +90,13 @@ export async function retireLegacyHashes(imported: readonly IdentityRef[], admin
 
 ## How it works
 
-`Argon2PasswordHasher.verify()` recognises a legacy value by its shape. When its format is listed, the check runs in the hasher's `ConcurrencyLimiter`; otherwise the hasher spends a dummy argon2 verify and answers `false`. `needsRehash()` is `true` for every value that is not argon2id, so the login strategy rewrites it after a correct password. A reset, change or expiry that stored something newer in the meantime wins the compare-and-set.
+`Argon2PasswordHasher.verify()` recognises a legacy value by its shape. When its format is listed, the check runs in the hasher's limiter; otherwise the hasher spends a dummy argon2 verify and answers `false`. `needsRehash()` is `true` for every value that is not argon2id, so the login strategy rewrites it after a correct password. A reset, change or expiry that stored something newer in the meantime wins the compare-and-set.
 
 See [Migrating password hashes](../15-migrating-password-hashes.md) and [Password login](../01-password-login.md).
 
 ## Variations
 
-- **Plain passwords in a vendor export.** Hash them yourself with `new Argon2PasswordHasher({ maxConcurrent: 2 }).hashWith(password, { pepper: null })` and store the result; the first login applies the current pepper. See [Password hashing](../02-password-hashing.md#hash-imported-passwords-without-a-pepper-in-a-migration-script).
+- **Plain passwords in a vendor export.** Hash them yourself with `hashWith(password, { pepper: null })` of the resolved `Argon2PasswordHasher` and store the result; the first login applies the current pepper. See [Password hashing](../02-password-hashing.md#hash-imported-passwords-without-a-pepper-in-a-migration-script).
 - **Keep the old ids.** `create()` takes `Id` for migrations; see [User actions](../../users/03-user-actions.md).
 - **Retire one account from an admin screen.** The [credential admin routes](../../authn-http/16-credential-admin-routes.md) of `@spinajs/authn-http` expire a user's password and mail a reset link.
 

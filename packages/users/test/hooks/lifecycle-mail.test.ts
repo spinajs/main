@@ -6,7 +6,7 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { EmailSend } from '@spinajs/email';
 import { renderTemplate } from '@spinajs/log';
 import { ActionHook } from '@spinajs/hooks';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { AddressVerificationService } from '@spinajs/authn/contracts';
 import type { ActionName, AfterContext } from '@spinajs/hooks';
 
 import { User, UserLifecycleMailHook } from '../../src/index.js';
@@ -147,8 +147,8 @@ describe('UserLifecycleMailHook (HOOK-4, R1)', function () {
 
   it('a throttled requestEmailChange mails nothing', async () => {
     const u = await made('mail-throttled');
-    const passwords = await DI.resolve<PasswordService>(PasswordService);
-    sinon.stub(passwords, 'requestAddressChange').resolves({ status: 'throttled', retryAfterSeconds: 60 });
+    const verification = await DI.resolve<AddressVerificationService>(AddressVerificationService);
+    sinon.stub(verification, 'requestAddressChange').resolves({ status: 'throttled', retryAfterSeconds: 60 });
 
     await requestEmailChange(u, 'mail-throttled-new@spinajs.pl');
 

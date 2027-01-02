@@ -1,11 +1,11 @@
 # Action hooks
 
-`LocalPasswordService` runs its password and verification flows through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse a flow, or observe it before and after it runs, without a subclass of the service.
+`LocalPasswordService` and `LocalAddressVerificationService` run their flows through the [`@spinajs/hooks`](../hooks/README.md) runner. A hook can refuse a flow, or observe it before and after it runs, without a subclass of the service.
 
 ## How it works
 
 1. The flow runs its own checks first: the policy check of a new password, the session of a change, the throttle of a reset or a verification request. An `inviteLink()` checks that the account waits for its invitation. An `invite()`, an expiry and a verification redeem have none.
-2. `LocalPasswordService.runHooked()` calls [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) from `@spinajs/authn/hooks` with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
+2. The service calls `Hooks.run` of [`@spinajs/hooks`](../hooks/02-declaring-actions.md) with the action's input. With no matching hook the flow runs alone. Otherwise the `before` hooks run; one of them may refuse.
 3. A refused flow gives the refused answer in the table below and audits the real reason: `hook:<code>` for a refusal, `hook_error` for a hook that threw or timed out.
 4. Otherwise the flow runs, and the `after` hooks see its result, failures included (`status: 'invalid'` is a result, not an error).
 
@@ -19,11 +19,11 @@ None of these actions has a mutable input key.
 | --- | --- | --- | --- | --- | --- | --- |
 | `authn.password.change` | `change` | `id`, `session`, `ctx` | `PasswordChangeOutput`: the result, `{ status: 'changed' }` without the rotated session | yes | `{ status: 'refused', code }`; HTTP 400 `{ error: 'action_refused', code }` | `password.change` failure, with `session` |
 | `authn.password.set` | `set` | `id`, `actor?`, `ctx` | `PasswordSetResult` | yes | `{ status: 'refused', code }` | `password.change` failure, `data: { cause: 'set' }` |
-| `authn.password.reset.request` | `requestReset` | `login`, `ctx` | `PasswordResetRequestResult` | yes | `{ status: 'accepted' }`, no mail | `password.reset.request` failure |
+| `authn.password.reset.request` | `requestReset` | `login`, `ctx` | `MailRequestResult` | yes | `{ status: 'accepted' }`, no mail | `password.reset.request` failure |
 | `authn.password.reset.redeem` | `redeemReset` | `login`, `ctx` | `PasswordResetOutput`: the result, with `id` and `address` when a password was set | yes | `{ status: 'refused', code }`; the secret is not spent; HTTP 400 `{ error: 'action_refused', code }` | `password.reset` failure |
 | `authn.password.invite` | `invite`, `inviteLink` | `id`, `actor?`, `ctx` | `void`: no hook sees the link | yes | rethrows the `ActionRefused` or `ActionHookFailed`; no mail, no link | `password.reset.request` failure, `data: { purpose: 'invite' }`, with `via: 'link'` from `inviteLink` |
 | `authn.password.expire` | `expire` | `id`, `opts`, `ctx` | `void` | yes, except `cause: 'aged'` | rethrows the `ActionRefused` or `ActionHookFailed`; nothing expires | `password.change` failure, `data: { cause, expired: false }` |
-| `authn.address.verify.request` | `requestVerification` | `id`, `ctx` | `AddressVerificationRequestResult` | yes | `{ status: 'accepted' }`, no mail | `address.verify.request` failure |
+| `authn.address.verify.request` | `requestVerification` | `id`, `ctx` | `MailRequestResult` | yes | `{ status: 'accepted' }`, no mail | `address.verify.request` failure |
 | `authn.address.verify` | `redeemVerification` | `ctx` | `AddressVerificationResult` | yes | `{ status: 'invalid' }`; the secret is not spent | `address.verify` failure |
 
 `code` is the hook's refusal code, or `hook_error` for a hook that failed. Every audit event carries the reason `hook:<code>` or `hook_error`.
@@ -74,13 +74,13 @@ Register it with `DI.register(PasswordChangedNotice).as(ActionHook)` before the 
 
 ## Important behaviour
 
-- **Hooks get copies.** Each input key is a frozen copy (`hookView`), a mutable key a plain copy (`hookCopy`), and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. Without a matching hook nothing is copied.
+- **Hooks get copies.** Each input key is a frozen copy, a mutable key a plain copy, and the after hooks get a frozen copy of the output. The action reads what it acts on from its own values, so a write in place in a hook reaches nothing. Without a matching hook nothing is copied.
 - **The `session` input is a copy of the `SessionHandle`** (`{ id, state }`), plain data like every other input.
 - **A refused set still hashes the password:** one argon2 hash, as a set does, so a refusal nested in a registration costs what a taken address does. `@spinajs/users` turns a refused set during `create()` into the `password` `InvalidArgument`, which [`POST /auth/register`](../authn-http/23-action-hooks.md#important-behaviour) answers with the 202 of a taken address.
 - **No enumeration.** A refused reset request or verification request answers `accepted`, like any other login. Only the audit shows the refusal.
 - **An aged expiry always completes.** The expiration job's `authn.password.expire` runs with `refusable: false`: a refusal or an error in a `before` hook is logged and the password expires anyway.
 - **A refused invite throws.** `users` reports it as `UserCreatedIncomplete` with `resendInvite: true`.
-- **A refused admin expiry throws** `ActionRefused` (or `ActionHookFailed`) after auditing it, so the credential admin route answers 403 `{ error: 'action_refused', code }` instead of `{ expired: true }`.- **Without deps.hooks no hook runs.** `new LocalPasswordService(deps)` uses `deps.hooks` (a `Hooks`); without it the flows run alone. The container-built service always injects `Hooks`.
+- **A refused admin expiry throws** `ActionRefused` (or `ActionHookFailed`) after auditing it, so the credential admin route answers 403 `{ error: 'action_refused', code }` instead of `{ expired: true }`.
 
 ## Related
 

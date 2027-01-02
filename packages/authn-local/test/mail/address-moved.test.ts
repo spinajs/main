@@ -1,5 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
+import { disposeTestApps } from '@spinajs/testing';
 import type { AuthnMailPurpose } from '../../src/mail/contracts.js';
 import { EMAIL_CODE_PURPOSE } from '../../src/email-code/codes.js';
 import { LOGIN, setup } from './support.js';
@@ -24,10 +25,11 @@ async function movedDuringIssue(purpose: string, then: (x: Awaited<ReturnType<ty
   return { ...x, issued };
 }
 
-describe('LocalPasswordService.deliver: the address changes while the secret is issued', function () {
+describe('AuthnMailDelivery.deliver: the address changes while the secret is issued', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
-  const deliver = (x: Awaited<ReturnType<typeof setup>>, purpose: AuthnMailPurpose) => x.service.deliver({ identity: x.alice, purpose, ttlSeconds: 600, requestedAt: new Date() });
+  const deliver = (x: Awaited<ReturnType<typeof setup>>, purpose: AuthnMailPurpose) => x.delivery.deliver({ identity: x.alice, purpose, ttlSeconds: 600, requestedAt: new Date() });
 
   for (const [purpose, stored] of [
     ['reset', 'reset'],

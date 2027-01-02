@@ -1,6 +1,6 @@
 # Address verification
 
-`LocalPasswordService` can prove that an account's email address reaches its owner: it mails a single-use link, and redeeming the link marks the address verified. With `authn.login.requireVerifiedAddress`, the authn core then refuses logins of accounts whose address is not verified yet.
+`LocalAddressVerificationService`, this package's `AddressVerificationService`, can prove that an account's email address reaches its owner: it mails a single-use link, and redeeming the link marks the address verified. With `authn.login.requireVerifiedAddress`, the authn core then refuses logins of accounts whose address is not verified yet.
 
 The flow uses the same pieces as reset and invite: a `SecretStore` for the secret, the [mail pipeline](13-mail-delivery.md) for the mail, and an `IdentityAddressVerifier` (from `@spinajs/authn`) that stores the result. [`@spinajs/users`](../users/README.md) ships `UserAddressVerifier`, which writes `users.EmailVerifiedAt`. [`@spinajs/authn-http`](../authn-http/21-verification-routes.md) serves the two routes.
 
@@ -30,6 +30,43 @@ An account can ask to move to another address. The address stays pending until i
 The link uses `authn.local.verify.url` and `authn.local.verify.ttlSeconds`, so one page and `POST /auth/verify` serve both kinds. `redeemVerification` always redeems twice and reads the pending address once, so its time does not tell the kinds of secret apart.
 
 Without an `IdentityAddressChange`, `requestAddressChange` throws `InvalidOperation`.
+
+## Use it
+
+Importing `@spinajs/authn-local` registers the service. Your code injects the contract:
+
+```ts sample
+import { Autoinject, Injectable } from '@spinajs/di';
+import { AddressVerificationService } from '@spinajs/authn/contracts';
+import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
+import '@spinajs/authn-local';
+
+@Injectable()
+export class Onboarding {
+  @Autoinject(AddressVerificationService)
+  protected Verification: AddressVerificationService;
+
+  public async remind(id: IdentityRef): Promise<void> {
+    const ctx: AuthnContext = { now: new Date(), purpose: 'request' };
+    await this.Verification.requestVerification(id, ctx);
+  }
+}
+```
+
+To change a flow, extend `LocalAddressVerificationService` and register your class: `DI.register(MyVerification).as(AddressVerificationService)`.
+
+### An application without address verification
+
+With the service registered, [`@spinajs/authn-http`](../authn-http/21-verification-routes.md) serves its two routes, and a [registration](../authn-http/22-registration-route.md) asks for a verify mail. That also holds for an application with a `PasswordService` of its own that imports this package for its hasher or login strategy, or gets it through [`@spinajs/users`](../users/README.md). To have neither, unregister the service before the application boots:
+
+```ts sample
+import { DI } from '@spinajs/di';
+import { LocalAddressVerificationService } from '@spinajs/authn-local';
+
+DI.unregister(LocalAddressVerificationService);
+```
+
+The email change of `@spinajs/users` needs the service too: without it `requestEmailChange()` throws.
 
 ## Example
 

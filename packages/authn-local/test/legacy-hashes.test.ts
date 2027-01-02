@@ -1,16 +1,16 @@
 import 'mocha';
 import { expect } from 'chai';
 import { pbkdf2Sync } from 'node:crypto';
+import { RateLimiterRejectedException } from '@spinajs/util';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { FakeIdentityStore, MemoryPasswordCredentialStore } from '@spinajs/authn-testing';
 
-import { Argon2PasswordHasher, Argon2PasswordHasherOptions } from '../src/hasher.js';
-import { HasherBusy } from '../src/limiter.js';
+import { Argon2PasswordHasher } from '../src/hasher.js';
 import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { LocalPasswordStrategy } from '../src/strategy.js';
+import { localApp, startLocal } from './support/local-app.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
 
 const ARGON2_DEFAULT_PREFIX = '$argon2id$v=19$m=65536,t=3,p=4$';
 const LOGIN = 'alice@example.com';
@@ -26,20 +26,18 @@ const PBKDF2 = '$pbkdf2-sha256$1000$c2FsdHNhbHRzYWx0MTY=$uYwqs0i89/hSfZ2EqibuMDg
 
 const pw = (login: unknown, password: unknown): Credentials => ({ kind: 'password', login, password });
 
-async function hasher(options: Argon2PasswordHasherOptions = {}) {
-  const h = new Argon2PasswordHasher(options);
-  await h.resolve();
-  return h;
-}
+/** The hasher of an app with this `authn.local`. */
+const hasher = async (local?: Record<string, unknown>) => (await localApp(local)).app.resolve(Argon2PasswordHasher);
 
 async function runs(h: Argon2PasswordHasher, f: () => Promise<unknown>): Promise<number> {
-  const before = h.limiter.runs;
+  const before = h.stats.runs;
   await f();
-  return h.limiter.runs - before;
+  return h.stats.runs - before;
 }
 
 describe('legacy password hashes', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('bcrypt', () => {
     it('verifies the right password and refuses a wrong one', async () => {
@@ -180,28 +178,26 @@ describe('legacy password hashes', function () {
     });
 
     it('never more than maxConcurrent legacy verifies run at once', async () => {
-      const h = await hasher({ legacyHashes: ['bcrypt', 'pbkdf2'], maxConcurrent: 2, maxQueue: 16 });
-      const before = h.limiter.runs;
+      const h = await hasher({ legacyHashes: ['bcrypt', 'pbkdf2'], hasher: { maxConcurrent: 2, maxQueue: 16 } });
+      const before = h.stats.runs;
       const results = await Promise.all(Array.from({ length: 8 }, (_, i) => h.verify(i % 2 ? BCRYPT : PBKDF2, PASSWORD)));
       expect(results.every(Boolean)).to.equal(true);
-      expect(h.limiter.runs - before).to.equal(8);
-      expect(h.limiter.peak).to.be.at.most(2);
+      expect(h.stats.runs - before).to.equal(8);
+      expect(h.stats.peak).to.be.at.most(2);
     });
 
-    it('a full limiter refuses a legacy verify with HasherBusy', async () => {
-      const h = await hasher({ legacyHashes: ['bcrypt', 'pbkdf2'], maxConcurrent: 1, maxQueue: 0 });
-      let release!: () => void;
-      const held = h.limiter.run(() => new Promise<void>((resolve) => (release = resolve)));
+    it('a full limiter refuses a legacy verify with RateLimiterRejectedException', async () => {
+      const h = await hasher({ legacyHashes: ['bcrypt', 'pbkdf2'], hasher: { maxConcurrent: 1, maxQueue: 0 } });
+      const held = h.hash(PASSWORD);
       try {
         for (const stored of [BCRYPT, PBKDF2]) {
           let thrown: unknown;
           await h.verify(stored, PASSWORD).catch((e: unknown) => {
             thrown = e;
           });
-          expect(thrown, stored).to.be.instanceOf(HasherBusy);
+          expect(thrown, stored).to.be.instanceOf(RateLimiterRejectedException);
         }
       } finally {
-        release();
         await held;
       }
     });
@@ -220,12 +216,11 @@ describe('legacy password hashes', function () {
       }
     }
 
-    async function setup(options: Argon2PasswordHasherOptions, stored: string) {
+    async function setup(local: Record<string, unknown>, stored: string) {
       const identities = new FakeIdentityStore();
       const passwords = new RecordingStore();
-      const h = await hasher(options);
-      const strategy = new LocalPasswordStrategy({ identities, passwords, hasher: h, log: { warn: () => undefined } });
-      await strategy.resolve();
+      const { app, hasher: h } = await startLocal({ identities, passwords, local });
+      const strategy = await app.resolve(LocalPasswordStrategy);
       const alice = identities.add({ login: LOGIN, email: LOGIN });
       await passwords.set(alice, stored);
       passwords.sets.length = 0;
@@ -292,15 +287,13 @@ describe('legacy password hashes', function () {
     });
 
     it('a full limiter answers the busy outcome and keeps the legacy hash', async () => {
-      const { strategy, passwords, hasher: h, alice } = await setup({ legacyHashes: ['bcrypt'], maxConcurrent: 1, maxQueue: 0 }, BCRYPT);
-      let release!: () => void;
-      const held = h.limiter.run(() => new Promise<void>((resolve) => (release = resolve)));
+      const { strategy, passwords, hasher: h, alice } = await setup({ legacyHashes: ['bcrypt'], hasher: { maxConcurrent: 1, maxQueue: 0 } }, BCRYPT);
+      const held = h.hash(PASSWORD);
       try {
         const outcome = await strategy.verify(pw(LOGIN, PASSWORD), CTX);
         expect(outcome.ok).to.equal(false);
         expect((outcome as { reason: string }).reason).to.equal('throttled');
       } finally {
-        release();
         await held;
       }
       expect(await passwords.get(alice)).to.equal(BCRYPT);
@@ -308,8 +301,6 @@ describe('legacy password hashes', function () {
   });
 
   describe('configuration', () => {
-    afterEach(disposeTestApps);
-
     it('defaults to an empty list', async () => {
       const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: {} } } });
       expect(configuration.get('authn.local.legacyHashes')).to.deep.equal([]);
@@ -324,14 +315,6 @@ describe('legacy password hashes', function () {
         const paths = await configurationViolations({ schemas: SCHEMAS, config: { authn: { local: { legacyHashes } } } });
         expect(paths.some((p) => p.startsWith('authn.local.legacyHashes')), JSON.stringify(legacyHashes)).to.equal(true);
       }
-    });
-
-    it('is read by a hasher resolved from the configuration', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { legacyHashes: ['bcrypt'] } } } });
-      const h = bindConfigurationContainer(new Argon2PasswordHasher(), child);
-      await h.resolve();
-      expect(await h.verify(BCRYPT, PASSWORD)).to.equal(true);
-      expect(await h.verify(PBKDF2, PASSWORD)).to.equal(false);
     });
   });
 });

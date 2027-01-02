@@ -8,11 +8,8 @@ import { AUTHN_LOCAL_CONFIGURATION_SCHEMA } from '../src/schema.js';
 import { DI } from '@spinajs/di';
 
 import authnLocal from '../src/config/authn-local.js';
-import { AUTHN_LOCAL_DEFAULTS } from '../src/defaults.js';
 import { Argon2PasswordHasher } from '../src/hasher.js';
 import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService } from '../src/service.js';
-import { PasswordExpirationJob } from '../src/expiration.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer, InvalidConfiguration } from '@spinajs/configuration';
 
@@ -76,23 +73,6 @@ describe('authn.local through the schema', function () {
       expect(configuration.get('authn.local.invite.ttlSeconds')).to.eq(900);
       expect(configuration.get('authn.local.emailCode.ttlSeconds')).to.eq(600);
       expect(configuration.get('authn.local.expiration')).to.deep.eq({ enabled: false, maxAgeDays: 31 });
-    });
-
-    it('AUTHN_LOCAL_DEFAULTS, the fallback of the deps and options seams, is what the schema fills', async () => {
-      const { config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL });
-      const filled = configuration.get<Record<string, Record<string, unknown>>>('authn.local');
-      expect(AUTHN_LOCAL_DEFAULTS).to.deep.eq({
-        hasher: { maxQueue: filled.hasher.maxQueue },
-        policy: { minLength: filled.policy.minLength, maxLength: filled.policy.maxLength, similarity: filled.policy.similarity },
-        hibp: filled.hibp,
-        generator: filled.generator,
-        reset: filled.reset,
-        invite: filled.invite,
-        verify: filled.verify,
-        emailCode: filled.emailCode,
-        expiration: filled.expiration,
-        mail: filled.mail,
-      });
     });
 
     // The shipped config is evaluated once per process, so each env gets its own process.
@@ -266,33 +246,6 @@ describe('authn.local through the schema', function () {
       await hasher.resolve();
       expect(await hasher.verify(stored, 'correct horse battery')).to.eq(true);
       expect(hasher.needsRehash(stored)).to.eq(true);
-    });
-
-    it('LocalPasswordService revokes tokens as authn.local.reset.revokeTokens says', async () => {
-      class Probe extends LocalPasswordService {
-        public revoked = 0;
-        protected async tokens(): Promise<never> {
-          return { revokeAllFor: async () => void this.revoked++ } as never;
-        }
-        public revoke(): Promise<void> {
-          return this.revokeTokensOf({ type: 'user', id: 'u-1' } as never, {} as never);
-        }
-      }
-      for (const [value, revoked] of [[true, 1], [false, 0]] as const) {
-        const probe = new Probe();
-        Object.defineProperty(probe, 'RevokeTokens', { value });
-        await probe.revoke();
-        expect(probe.revoked, String(value)).to.eq(revoked);
-      }
-    });
-
-    it('PasswordExpirationJob reads enabled and maxAgeDays; the Deps seam keeps its own literals equal to the schema defaults', async () => {
-      const { container: child, config: configuration } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { expiration: { enabled: true, maxAgeDays: 7 } } } } });
-      const job = bindConfigurationContainer(new PasswordExpirationJob(), child) as unknown as { Enabled: boolean; MaxAgeDays: number };
-      expect([job.Enabled, job.MaxAgeDays]).to.deep.eq([true, 7]);
-      expect(configuration.get('authn.local.expiration.maxAgeDays')).to.eq(7);
-      const defaults = (await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: LOCAL })).config;
-      expect([defaults.get('authn.local.expiration.enabled'), defaults.get('authn.local.expiration.maxAgeDays')]).to.deep.eq([false, 31]);
     });
   });
 });

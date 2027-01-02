@@ -5,7 +5,7 @@
 ## How it works
 
 1. You import the old hashes into the password store unchanged. The value is the hash string and nothing else; legacy formats carry no pepper tag.
-2. `verify(stored, password)` recognises a legacy string by its shape. When its format is listed in `legacyHashes`, the check runs through the hasher's `ConcurrencyLimiter`, like an argon2 verify, so `maxConcurrent` and `maxQueue` bound it and a full queue rejects with `HasherBusy` (a `throttled` login).
+2. `verify(stored, password)` recognises a legacy string by its shape. When its format is listed in `legacyHashes`, the check runs through the hasher's limiter, like an argon2 verify, so `maxConcurrent` and `maxQueue` bound it and a full queue rejects with `RateLimiterRejectedException` (a `throttled` login).
 3. `needsRehash()` is `true` for every value that is not argon2id, so after a successful verify the login strategy writes `hash(password)`. The write is a compare-and-set over the legacy value: a reset, change or expiry that stored something newer in the meantime wins. See [Password login](01-password-login.md).
 4. From then on the account holds a current argon2id hash, peppered when a pepper is set. The legacy value is gone.
 
@@ -37,7 +37,7 @@ export default {
 };
 ```
 
-The constructor seam takes the same list: `new Argon2PasswordHasher({ legacyHashes: ['pbkdf2'] })`. The type of a member is `LegacyHashKind`.
+The type of a member is `LegacyHashKind`.
 
 ## Important behaviour
 

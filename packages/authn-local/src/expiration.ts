@@ -1,12 +1,11 @@
 import { Autoinject, Injectable } from '@spinajs/di';
 import { Config } from '@spinajs/configuration';
 import './register-schema.js';
-import { Log, Logger } from '@spinajs/log';
+import { errorClassOf } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
 import { PasswordCredentialStore, PasswordService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
-import type { AuditLog } from './audit.js';
-import { AUTHN_LOCAL_DEFAULTS } from './defaults.js';
 import { EXPIRED_PASSWORD_MARKER } from './hasher.js';
 
 const DAY_MS = 86_400_000;
@@ -23,18 +22,6 @@ export interface PasswordExpirationResult {
   /** Already holding the expiry marker, or no password at all. */
   readonly skipped: number;
   readonly failed: number;
-}
-
-export interface PasswordExpirationJobDeps {
-  /** null: none registered. */
-  readonly ages: PasswordAgeSource | null;
-  readonly passwords: PasswordCredentialStore;
-  readonly service: PasswordService;
-  /** `authn.local.expiration.enabled`; default false. */
-  readonly enabled?: boolean;
-  /** `authn.local.expiration.maxAgeDays`; default 31. */
-  readonly maxAgeDays?: number;
-  readonly log?: AuditLog;
 }
 
 /**
@@ -61,58 +48,32 @@ export class PasswordExpirationJob {
   @Autoinject(PasswordService)
   protected Service: PasswordService;
 
-  constructor(protected readonly Deps?: PasswordExpirationJobDeps) {}
-
   public async run(now: Date = new Date()): Promise<PasswordExpirationResult> {
-    if (!(this.Deps ? (this.Deps.enabled ?? AUTHN_LOCAL_DEFAULTS.expiration.enabled) : this.Enabled)) {
+    if (!this.Enabled) {
       return { idle: 'disabled', expired: 0, skipped: 0, failed: 0 };
     }
-    const maxAgeDays = this.Deps ? (this.Deps.maxAgeDays ?? AUTHN_LOCAL_DEFAULTS.expiration.maxAgeDays) : this.MaxAgeDays;
-
-    const ages = await this.ages();
-    if (!ages) {
-      this.log().warn('No PasswordAgeSource is registered: no password was expired');
+    if (!this.Ages) {
+      this.Log.warn('No PasswordAgeSource is registered: no password was expired');
       return { idle: 'no_source', expired: 0, skipped: 0, failed: 0 };
     }
 
-    const passwords = await this.passwords();
-    const service = await this.service();
     const counts = { expired: 0, skipped: 0, failed: 0 };
-    for (const id of await ages.passwordsSetBefore(new Date(now.getTime() - maxAgeDays * DAY_MS))) {
+    for (const id of await this.Ages.passwordsSetBefore(new Date(now.getTime() - this.MaxAgeDays * DAY_MS))) {
       try {
-        const stored = await passwords.get(id);
+        const stored = await this.Passwords.get(id);
         // null: no password to expire (an OIDC-only or service identity listed by mistake); it must get no reset mail.
         if (stored === null || stored === EXPIRED_PASSWORD_MARKER) {
           counts.skipped++;
           continue;
         }
-        await service.expire(id, { cause: 'aged' }, { now, purpose: 'request' });
+        await this.Service.expire(id, { cause: 'aged' }, { now, purpose: 'request' });
         counts.expired++;
       } catch (err) {
         counts.failed++;
         // The name only: a store error may carry the hash in its message.
-        this.log().warn({ identityType: id.type, identityId: id.id, errorName: (err as Error)?.name ?? typeof err }, 'Could not expire the password of ${identityType} ${identityId}: ${errorName}');
+        this.Log.warn({ identityType: id.type, identityId: id.id, errorName: errorClassOf(err) }, 'Could not expire the password of ${identityType} ${identityId}: ${errorName}');
       }
     }
     return counts;
-  }
-
-  protected async ages(): Promise<PasswordAgeSource | null> {
-    if (this.Deps) {
-      return this.Deps.ages;
-    }
-    return this.Ages ?? null;
-  }
-
-  protected async passwords(): Promise<PasswordCredentialStore> {
-    return this.Deps?.passwords ?? this.Passwords;
-  }
-
-  protected async service(): Promise<PasswordService> {
-    return this.Deps?.service ?? this.Service;
-  }
-
-  protected log(): AuditLog {
-    return this.Deps ? (this.Deps.log ?? { warn: () => undefined }) : this.Log;
   }
 }

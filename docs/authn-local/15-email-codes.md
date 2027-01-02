@@ -7,7 +7,7 @@ Both use the same pieces as reset and invite: a `SecretStore` for the code, the 
 ## How a code lives
 
 1. Asking for a code dispatches an `AuthnMailRequest` of purpose `code`. Like every authn mail the request holds no secret, so the queue never carries a code.
-2. When the mail is delivered, `PasswordService.deliver()` issues the code: 6 random digits, stored as a `SecretStore` secret of purpose `email-code` with a lifetime of `authn.local.emailCode.ttlSeconds`. A new code replaces the older one of the identity.
+2. When the mail is delivered, `AuthnMailDelivery.deliver()` issues the code: 6 random digits, stored as a `SecretStore` secret of purpose `email-code` with a lifetime of `authn.local.emailCode.ttlSeconds`. A new code replaces the older one of the identity.
 3. A code is single use. Each code also has five attempts: five single-use tickets of purpose `email-code-try-<n>` are issued with it, and every verify spends one before it looks at the code. After five verifies, right or wrong, the code is void until a new one is issued. The tickets live in the `SecretStore`, so the limit holds across processes.
 4. Every verify, for a known or an unknown identity, spends the same six `SecretStore` redeems, so its time tells nothing about the account.
 
@@ -70,7 +70,7 @@ await step.confirmEnrolment(identity, codeFromTheMail);
 
 - The code mail needs the `authn/code.mjml` template and a `PasswordMailer`. Without a mailer nothing is sent and the request is audited with reason `no_mailer`.
 - Login codes are asked for in the `reset` throttle flow under `code:` keys: the first request is free and a repeat inside the backoff is refused, so the mail address cannot be flooded.
-- Second-factor codes (`challenge`, `beginEnrolment`) are asked for in the `mfa` throttle flow, on the keys wrong codes count on: three attempts are free, then the wait doubles from 1 second to 5 minutes, and a right code clears it. A refused `challenge` sends nothing and the route still answers 202.
+- Second-factor codes (`challenge`, `beginEnrolment`) are asked for in the `mfa` throttle flow, on the account key that wrong codes count on too, and not on the client address: three attempts are free, then the wait doubles from 1 second to 5 minutes, and a right code at login or step-up clears it; `confirmEnrolment` does not. A refused `challenge` sends nothing and the route still answers 202.
 - A login code and a second-factor code are the same secret: the newest request voids the other code.
 - A mailed code proves access to the mailbox, as the password reset does. Use TOTP or a security key where the second factor must not depend on the mailbox.
 - A mail address that was never verified cannot enrol, and a code login never mails an address the store marks unverified. Without that, someone who registered an account with another person's address could receive that person's login.

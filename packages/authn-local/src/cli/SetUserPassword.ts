@@ -2,7 +2,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { Autoinject, Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { Log, Logger } from '@spinajs/log';
+import { Log, Logger } from '@spinajs/log-common';
 import { Argument, CliCommand, Command, Option } from '@spinajs/cli';
 import { CLI_ACTOR, IdentityStore, PasswordService, cliContext } from '@spinajs/authn/contracts';
 

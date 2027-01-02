@@ -8,7 +8,7 @@ import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
@@ -101,10 +101,9 @@ export class AuthnLoginController extends BaseController {
     @Req() req: Request,
   ) {
     try {
-      await runHookedAction(
-        this.Hooks,
+      await this.Hooks.run(
         'authn.logout',
-        { session, ctx },
+        { session: { ...session }, ctx },
         async () => {
           await this.Sessions.revoke(session.handle);
           await this.Answers.auditEnded(ctx, session, 'logout', 'logout');

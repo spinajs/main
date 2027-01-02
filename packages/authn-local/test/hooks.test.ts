@@ -4,12 +4,12 @@ import { expect } from 'chai';
 import { ActionRefused } from '@spinajs/hooks';
 import { IdentityAddressVerifier } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnFacts, IdentityRef, PrincipalRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook, kitHooks } from '@spinajs/authn-testing';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener, ScriptedActionHook } from '@spinajs/authn-testing';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER } from '../src/hasher.js';
+import { Argon2PasswordHasher, EXPIRED_PASSWORD_MARKER, PasswordHasher } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
-import { LocalPasswordPolicy } from '../src/policy.js';
-import { LocalPasswordService } from '../src/service.js';
+import { startLocal } from './support/local-app.js';
 
 const LOGIN = 'alice@example.com';
 const OLD = 'Old-Password-1';
@@ -76,24 +76,22 @@ async function setup() {
   const secrets = new MemorySecretStore();
   const mailer = new RecordingMailer();
   const verifier = new RecordingVerifier();
-  const hasher = new CountingHasher({});
-  await hasher.resolve();
   const hook = new ScriptedActionHook();
   const throttle = new KeyThrottle(DEFAULT_THROTTLE);
-  const service = new LocalPasswordService({
+  const started = await startLocal({
     identities,
     passwords,
     sessions,
     throttle,
-    tokens: null,
     secrets,
     mailer,
     verifier,
-    listeners: [events],
-    hasher,
-    policy: new LocalPasswordPolicy({}),
-    hooks: await kitHooks([hook]),
+    events,
+    hook,
+    register: (c) => c.register(CountingHasher).as(PasswordHasher),
   });
+  const service = started.service;
+  const hasher = started.hasher as CountingHasher;
   const alice = identities.add({ login: LOGIN, email: LOGIN });
   await passwords.set(alice, await hasher.hash(OLD));
   passwords.arm();
@@ -103,7 +101,7 @@ async function setup() {
     await service.drain();
     return mailer.mails.filter((m) => m.purpose === purpose);
   };
-  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, alice, session, audited, mailsOf, throttle, hasher };
+  return { identities, passwords, sessions, events, secrets, mailer, verifier, hook, service, verification: started.verification, alice, session, audited, mailsOf, throttle, hasher };
 }
 
 /** Requests a reset for alice and returns the secret its mail holds. */
@@ -119,6 +117,7 @@ const afterOf = (hook: ScriptedActionHook, action: string) => hook.calls(action)
 
 describe('LocalPasswordService action hooks', function () {
   this.timeout(60_000);
+  afterEach(disposeTestApps);
 
   describe('refused answers', () => {
     it('change answers { status: refused, code }, stores no hash and audits hook:<code>', async () => {
@@ -220,14 +219,14 @@ describe('LocalPasswordService action hooks', function () {
       // Another identity: the refused request already counted in the throttle, which runs before the hooks.
       const bob = x.identities.add({ login: 'bob@example.com', email: 'bob@example.com', status: { addressVerified: false } });
       x.hook.refuse('authn.address.verify.request', CODE);
-      expect(await x.service.requestVerification(bob, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.verification.requestVerification(bob, ctx())).to.deep.equal({ status: 'accepted' });
       expect(await x.mailsOf('verify')).to.have.length(0);
 
       x.hook.reset();
-      expect(await x.service.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
+      expect(await x.verification.requestVerification(x.alice, ctx())).to.deep.equal({ status: 'accepted' });
       const [mail] = await x.mailsOf('verify');
       x.hook.refuse('authn.address.verify', CODE);
-      expect(await x.service.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
+      expect(await x.verification.redeemVerification(mail.secret, ctx())).to.deep.equal({ status: 'invalid' });
       expect(x.verifier.marked).to.deep.equal([]);
       expect(x.audited('address.verify', `hook:${CODE}`)).to.equal(true);
     });
@@ -265,7 +264,7 @@ describe('LocalPasswordService action hooks', function () {
       expect((await x.service.set(x.alice, NEW, ctx(), { actor: ADMIN })).status).to.equal('set');
       expect(await x.passwords.get(bob)).to.equal(null);
       await x.service.invite(x.alice, ctx(), { actor: ADMIN });
-      await x.service.requestVerification(x.alice, ctx());
+      await x.verification.requestVerification(x.alice, ctx());
       for (const purpose of ['invite', 'verify']) {
         expect((await x.mailsOf(purpose)).map((m) => m.identity.id)).to.deep.equal([x.alice.id], purpose);
       }

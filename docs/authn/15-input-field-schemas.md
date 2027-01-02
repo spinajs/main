@@ -33,7 +33,7 @@ Each refuses in the way it already answers a bad input, so no answer changes sha
 | Function | Check | Answer |
 | --- | --- | --- |
 | `LocalPasswordService.requestReset`, `requestCode` | `loginField` | `{ status: 'accepted' }`, with no throttle key, lookup or mail |
-| `LocalPasswordService.redeemVerification` | `secretField` | `{ status: 'invalid' }`, audited `malformed` |
+| `LocalAddressVerificationService.redeemVerification` | `secretField` | `{ status: 'invalid' }`, audited `malformed` |
 | `LocalPasswordStrategy.verify`, `EmailCodeStrategy.verify` | `loginField` | `invalid_credentials` after the same dummy work |
 | `DbTokenService.validate` | `tokenSecretField` | `invalid_credentials` |
 | `DbTokenService.revoke`, `revokeById` | `tokenIdField` | `false` |

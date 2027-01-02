@@ -1,12 +1,12 @@
 # Password service
 
-`LocalPasswordService` is this package's `PasswordService`: the one object behind change, set, check, policy, reset, invite and expiry. This page covers how it finds its collaborators, how to test it without a container, and how to replace or extend it. Each flow has its own page.
+`LocalPasswordService` is this package's `PasswordService`: the one object behind change, set, check, policy, reset, invite and expiry. This page covers how it finds its collaborators, how to test it, and how to replace or extend it. Each flow has its own page.
 
 ## How it works
 
 1. Importing `@spinajs/authn-local` registers `LocalPasswordService` with `@Injectable(PasswordService)`.
 2. Callers resolve `PasswordService`: authn-http's password routes, `@spinajs/users`' actions, the CLI and your code.
-3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SessionIssuer`, `SecretStore`, `PasswordMailer` and `TokenService` are optional and stay `undefined` when that container has no registration.
+3. The collaborators are `@Autoinject` properties: the container that resolves the service fills them when it builds it. `SessionIssuer`, `SecretStore` and `TokenService` are optional and stay `undefined` when that container has no registration.
 
 | Collaborator | Injected as | Used by | When missing |
 | --- | --- | --- | --- |
@@ -17,12 +17,11 @@
 | `SessionIssuer` | `Sessions`, optional | change, set, reset, expiry | They throw `InvalidOperation` before a password is stored |
 | `AuthnThrottle` | `Throttle` | change, reset | The bare abstract class is injected; the first call that uses it fails |
 | `SecretStore` | `Secrets`, optional | reset, invite, expiry mail | `redeemReset()` throws `InvalidOperation`; so does `inviteLink()`, and so do `invite()` and the reset mails once a `PasswordMailer` is registered (the deferred part of `requestReset()` logs it) |
-| `PasswordMailer` | `Mailer`, optional | reset, invite, expiry mail | No mail, no secret, a warning; `inviteLink()` still answers its link |
-| `IdentityAddressVerifier` | `Verifier`, optional | address verification | `redeemVerification()` throws `InvalidOperation`, unless an `IdentityAddressChange` is registered |
-| `IdentityAddressChange` | `AddressChange`, optional | email change | `requestAddressChange()` throws `InvalidOperation` |
+| `AuthnMailDelivery` | `Delivery` | `inviteLink()` | Registered by this package; it takes the optional `PasswordMailer`. Without one: no mail, no secret, a warning; `inviteLink()` still answers its link |
+| `AuthnMailRequests` | `Mails` | every other mail | Registered by this package; it takes the optional [`AuthnMailDispatcher`](13-mail-delivery.md) |
 | `TokenService` | `Tokens`, optional | set, reset, admin expiry | No tokens to revoke; with `@spinajs/authn-token` installed they [throw](#sessions-and-tokens-that-cannot-be-ended) |
 | `AuthnAudit` | `Audit` | every audited step | Never missing: a concrete class of `@spinajs/authn`, one per container; with no `AuthnEventListener` it logs a warning and publishes to nobody |
-| `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite, expiry and address verification | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
+| `Hooks` (`@spinajs/hooks`) | `Hooks` | every [action hook](16-action-hooks.md) of change, set, reset, invite and expiry | Never missing: `@spinajs/hooks` registers `DefaultHooks`; with no matching `ActionHook` a flow runs alone |
 
 | Method | Page |
 | --- | --- |
@@ -30,9 +29,7 @@
 | `check()`, `policy()` | [Password policy](03-password-policy.md) |
 | `requestReset()`, `redeemReset()`, `invite()`, `inviteLink()` | [Reset and invite](06-reset-and-invite.md) |
 | `expire()` | [Password expiry](08-password-expiry.md) |
-| `requestVerification()`, `requestAddressChange()`, `redeemVerification()` | [Address verification](14-address-verification.md) |
-| `drain()` | Waits for every deferred reset job scheduled so far, including jobs scheduled while it waits, and for the dispatched mails. For tests, and at the end of a command. |
-| `dispose()` | Called by the container at a shutdown. Waits for `drain()`, at most 10 seconds, then logs a warning that mails may be lost. |
+| `drain()` | Waits for the deferred reset and code lookups scheduled so far, including those scheduled while it waits, and for the mails they request. The same as [`AuthnMailRequests.drain()`](13-mail-delivery.md), which a shutdown waits for. |
 
 ### Sessions and tokens that cannot be ended
 
@@ -62,17 +59,17 @@ Protected methods meant for a subclass:
 
 | Method | Default |
 | --- | --- |
-| `mail(id, purpose, ttlSeconds)` | Issues the secret and calls the `PasswordMailer`; answers whether it sent. |
 | `mailResetAfterExpiry(id)` | Mails a reset to an eligible identity after an expiry; logs failures. |
 | `sendReset(login, ctx)` | The deferred part of `requestReset()`. |
-| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow`, `requestVerificationNow`, `redeemVerificationNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
-| `runHooked(action, input, impl, opts)` | [`runHookedAction`](../authn/14-action-hooks.md#runhookedaction) on the injected `Hooks` (`deps.hooks` for a service built with `deps`): hooks get copies, `impl` the merged input. With no runner (`deps` without `hooks`) it calls `impl` alone. |
+| `verifyAndChange`, `setNow`, `redeemNow`, `inviteNow`, `inviteLinkNow`, `expireNow` | The part of each flow that runs inside its [action hooks](16-action-hooks.md), after the flow's own checks. |
 | `verifiedHash(id, password)` | The stored hash the password matches, or `null`; one argon2 verify. |
 | `storePassword(id, password, expected?)` | Hashes and writes, as a compare-and-set when `expected` is given. |
 | `assertRevocable()` | Runs before a password is stored; throws when the sessions or tokens [cannot be ended](#sessions-and-tokens-that-cannot-be-ended). |
 | `revokeTokensOf(id, ctx, actor?)` | Revokes tokens unless `revokeTokens` is `false`. |
-| `audit(ctx, body)` | Publishes through `auditor().publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
-| `identities()`, `passwords()`, `hasher()`, `secrets()`, `mailer()`, `tokens()`, `auditor()`, `sessions()`, `throttle()`, `policyComponent()` | Collaborator lookups: the `deps` field, else the injected property. |
+| `audit(ctx, body)` | Publishes through `Audit.publishIn(ctx, body)`, which stamps `at`, `ip` and `userAgent`. |
+| `sessions()`, `secrets()`, `tokens()` | The injected service. Each throws `InvalidOperation` and names what is missing; `tokens()` only while `@spinajs/authn-token` is installed. |
+
+A subclass reads the other collaborators from the injected properties in the table above.
 
 ### Password service: reacting to a flow
 
@@ -137,49 +134,62 @@ DI.register(LegacySyncPasswordService).as(PasswordService);
 
 For a reaction to every password event, including reset and expiry, an [`AuthnEventListener`](12-audit-events.md) or a hook on `authn.password.*` is simpler than a subclass.
 
-### Test seam
+### In a test
 
-`new LocalPasswordService(deps)` (`LocalPasswordServiceDeps`) takes every collaborator from `deps` and never touches the container. A setting left out of `deps` falls back to `AUTHN_LOCAL_DEFAULTS`, the schema defaults of `authn.local`:
+Take the service from a container of its own and register a fake for each contract. `@spinajs/authn-testing` ships fakes for all of them, and a setting left out gets its schema default:
 
-| `deps` field | Required | Default |
-| --- | --- | --- |
-| `identities`, `passwords`, `sessions`, `throttle`, `hasher`, `policy` | yes | |
-| `listeners` | yes | delivered to through `AuthnAudit.over(listeners, { log })` |
-| `tokens` | yes | `null`: no tokens to revoke |
-| `secrets` | for reset and invite | missing: those flows throw `InvalidOperation` |
-| `mailer` | no | none: no mail, no secret |
-| `log` | no | silent |
-| `revokeTokens`, `resetTtlSeconds`, `resetUrl`, `inviteTtlSeconds` | no | `true`, `3600`, `''`, `900` |
-| `hooks` | no | none: no [action hook](16-action-hooks.md) runs |
+```ts sample
+import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
+import { AuthnThrottle, IdentityStore, PasswordCredentialStore, SecretStore, SessionIssuer } from '@spinajs/authn/contracts';
+import { AUTHN_LOCAL_CONFIGURATION_SCHEMA, LocalPasswordService } from '@spinajs/authn-local';
+import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
+import { createTestApp } from '@spinajs/testing';
 
-`@spinajs/authn-testing` ships fakes for these contracts.
+export async function startPasswords(identities: FakeIdentityStore) {
+  const app = await createTestApp({
+    scope: 'child',
+    schemas: [AUTHN_CONFIGURATION_SCHEMA, AUTHN_LOCAL_CONFIGURATION_SCHEMA],
+    config: { authn: { local: { reset: { url: 'https://app.test/reset' } } } },
+    register: (c) => {
+      c.register(() => identities).as(IdentityStore);
+      c.register(MemoryPasswordCredentialStore).as(PasswordCredentialStore);
+      c.register(MemorySecretStore).as(SecretStore);
+      c.register(MemorySessionIssuer).as(SessionIssuer);
+      c.register(() => new FakeBackoffThrottle(DEFAULT_THROTTLE)).as(AuthnThrottle);
+    },
+  });
+  return { app, service: await app.resolve(LocalPasswordService) };
+}
+```
+
+Leave a registration out to test the service without it, for example without a `PasswordMailer`. End every app with `disposeTestApps()`.
 
 ## Important behaviour
 
-- **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `PasswordMailer`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
-- **Secret store, mailer and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
-- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it, at most 10 seconds. A process that exits without `DI.dispose()`, as a command does, calls `drain()` first.
+- **Collaborators are injected when the service is built,** from the container that resolves it. Register an optional one (`SecretStore`, `TokenService`) before `PasswordService` is first resolved; a later registration does not reach a service already built.
+- **Secret store and token service are optional;** the other collaborators are required by the flows that use them. Without a `SecretStore` the reset and invite flows throw `InvalidOperation`.
+- **Deferred work runs in process.** `requestReset()` work is scheduled with `setImmediate`; `DI.dispose()` waits for it and for its mail, at most 10 seconds together. A command that requests a reset and exits without `DI.dispose()` calls `drain()` first.
 - **Audit fails a flow only through a blocking listener.** `AuthnAudit` runs every listener with a timeout and logs one that fails or times out by its class and error class; a [blocking](../authn/06-audit-events.md#blocking-listeners) listener that fails stops a success.
 
 ## Best practices
 
 - Extend `LocalPasswordService` rather than writing a `PasswordService` from scratch: the timing, compare-and-set and enumeration guarantees live in its flows.
-- In tests, build the service with `deps` and call `drain()` before asserting on mails or events from `requestReset()`.
+- In tests, call `drain()` before asserting on mails or events from `requestReset()`.
 
 ## Patterns and antipatterns
 
 ```ts
 // Don't: DI.resolve reads the root container, not the one that built the service.
-protected async passwords(): Promise<PasswordCredentialStore> {
-  return DI.resolve(AuditedPasswordStore);
+public async check(password: string): Promise<readonly PasswordViolation[]> {
+  return DI.resolve(CompanyPolicy).check(password);
 }
 
-// Do: inject the replacement and return it from the lookup.
-@Autoinject(AuditedPasswordStore)
-protected Audited: AuditedPasswordStore;
+// Do: inject it, as the service does with everything it uses.
+@Autoinject(CompanyPolicy)
+protected Company: CompanyPolicy;
 
-protected async passwords(): Promise<PasswordCredentialStore> {
-  return this.Audited;
+public async check(password: string): Promise<readonly PasswordViolation[]> {
+  return this.Company.check(password);
 }
 ```
 

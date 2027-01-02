@@ -1,14 +1,14 @@
+import type { Class } from '@spinajs/di';
 import { IdentityAddressChange } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { DEFAULT_THROTTLE, FakeBackoffThrottle, FakeIdentityStore, MemoryPasswordCredentialStore, MemorySecretStore, MemorySessionIssuer, RecordingEventListener } from '@spinajs/authn-testing';
 
-import { Argon2PasswordHasher } from '../../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../../src/mailer.js';
 import { AuthnMailDispatcher } from '../../src/mail/contracts.js';
-import type { AuthnMailDelivery, AuthnMailRequest } from '../../src/mail/contracts.js';
-import { LocalPasswordPolicy } from '../../src/policy.js';
-import { LocalPasswordService, LocalPasswordServiceDeps } from '../../src/service.js';
-import { recordingLog } from '../support/recording-log.js';
+import type { AuthnMailRequest } from '../../src/mail/contracts.js';
+import { InlineAuthnMailDispatcher } from '../../src/mail/inline.js';
+import { startLocal } from '../support/local-app.js';
+import type { LocalAppOptions } from '../support/local-app.js';
 
 export const LOGIN = 'alice@example.com';
 export const RESET_URL = 'https://app.example.com/password-reset';
@@ -37,49 +37,37 @@ export class PendingAddress extends IdentityAddressChange {
   }
 }
 
-/** Records each request before handing it on. */
-export class RecordingDispatcher extends AuthnMailDispatcher {
+/** Delivers in this process and records each request. */
+export class RecordingDispatcher extends InlineAuthnMailDispatcher {
   public readonly requests: AuthnMailRequest[] = [];
-  constructor(private readonly inner: AuthnMailDispatcher) {
-    super();
-  }
   public async dispatch(request: AuthnMailRequest): Promise<void> {
     this.requests.push(request);
-    await this.inner.dispatch(request);
-  }
-  public drain(): Promise<void> {
-    return this.inner.drain();
+    await super.dispatch(request);
   }
 }
 
-/** `dispatcher` builds the dispatcher over the service's `deliver`; without it the service uses its default. */
-export async function setup<D extends AuthnMailDispatcher = AuthnMailDispatcher>(over: Partial<LocalPasswordServiceDeps> = {}, dispatcher?: (deliver: AuthnMailDelivery) => D) {
+/** `dispatcher` is what the app registers as its `AuthnMailDispatcher`; without it the mails are delivered inline. */
+export async function setup<D extends AuthnMailDispatcher = AuthnMailDispatcher>({ local, register, ...over }: LocalAppOptions = {}, dispatcher?: Class<D> | (() => D)) {
   const identities = new FakeIdentityStore();
   const passwords = new MemoryPasswordCredentialStore();
   const events = new RecordingEventListener();
   const secrets = new MemorySecretStore();
   const mailer = new RecordingMailer();
-  const hasher = new Argon2PasswordHasher({});
-  await hasher.resolve();
-  const warnings: string[] = [];
-  const late: { service?: LocalPasswordService } = {};
-  const built = dispatcher?.((r) => late.service!.deliver(r));
-  const service = (late.service = new LocalPasswordService({
+  const started = await startLocal({
     identities,
     passwords,
     sessions: new MemorySessionIssuer(),
     throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-    tokens: null,
     secrets,
     mailer,
-    listeners: [events],
-    hasher,
-    policy: new LocalPasswordPolicy({}),
-    log: recordingLog(warnings),
-    resetUrl: RESET_URL,
-    ...(built ? { dispatcher: built } : {}),
+    events,
+    local: { reset: { url: RESET_URL }, ...local },
+    register: (c) => {
+      if (dispatcher) c.register(dispatcher).as(AuthnMailDispatcher);
+      return register?.(c);
+    },
     ...over,
-  }));
+  });
   const alice: IdentityRef = identities.add({ login: LOGIN, email: LOGIN, name: 'Alice' });
-  return { identities, passwords, events, secrets, mailer, hasher, service, alice, warnings, dispatcher: built };
+  return { ...started, identities, passwords, events, secrets, mailer, alice, dispatcher: dispatcher && ((await started.app.resolve(AuthnMailDispatcher)) as D) };
 }

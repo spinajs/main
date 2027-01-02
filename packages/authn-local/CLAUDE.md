@@ -11,6 +11,7 @@ From `packages/authn-local`, one file or one test:
 - `test/kit.test.ts` takes about 5 minutes: pass `--grep` with a requirement id (`"A11"`), or run it in the
   background. Its cases live in `@spinajs/authn-testing` and are read from its `lib/`.
 - `test/config-schema.test.ts` starts processes that load `lib/config/authn-local.js`: build this package first.
+- `startLocal()` of `test/support/local-app.ts` boots the package in a child app over the fakes you pass.
 - A test that resolves from the root container uncaches the abstract key, the class and `AuthnAudit`, which keeps the
   listeners it was built with.
 
@@ -22,14 +23,15 @@ From `packages/authn-local`, one file or one test:
   where no real one is due: reset 2, verification 2, email code 6 (`reset`, `email-change`, `email-code-step` tests).
 - **A write that follows a verify passes the verified hash as `expected` and never retries** (login rehash, `change`).
   Otherwise it undoes an expiry or a reset that landed meanwhile. `set`, a reset and an expiry always overwrite.
-- **Issue a mailed secret or an invitation link through `issueTo`**, which reads the address again after it. No
-  `AuthnMailRequest`, job, event, log line or hook holds a secret, code, link or stored address, except
+- **Issue a mailed secret or an invitation link through `AuthnMailDelivery.issueTo`**, which reads the address again
+  after it. No `AuthnMailRequest`, job, event, log line or hook holds a secret, code, link or stored address, except
   `PasswordResetOutput.address`. Only the answer of `inviteLink()` hands a link to the caller.
 - **Log the error name, never the error**: a store error can carry the hash in its message.
-- **`requestReset` and `requestCode` count the throttle, answer, and look the login up in deferred work.** A lookup
-  before the answer shows by its time which logins exist (`reset.test.ts` SR-04).
-- **Mailed second-factor codes count in the `mfa` flow**, under the keys `completeMfa` and `stepUp` clear; login codes
-  stay in `reset`.
+- **`requestReset` and `requestCode` count the throttle, answer, and look the login up in work given to
+  `AuthnMailRequests.defer()`.** A shutdown waits for it. A lookup before the answer shows by its time which logins exist
+  (`reset.test.ts` SR-04).
+- **Requests for mailed second-factor codes count in the `mfa` flow, on the account key alone**, which `completeMfa` and
+  `stepUp` clear. On the `ip` key, unanswered requests slow down everyone behind the address. Login codes stay in `reset`.
 - **`assertRevocable()` runs before `set` stores a password and before a reset secret is redeemed.** A process that
   cannot end the sessions and tokens must change nothing (`revocation-services.test.ts`). Skipped for `set` with
   `newIdentity` and for an aged expiry, which ends the sessions first. `change` keeps the tokens, so it needs only the
@@ -57,9 +59,5 @@ From `packages/authn-local`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-log`, `using-queue` and `shared-helpers`. Do not copy or extend them:
-`Deps` and `Options` constructor arguments and their accessors, `defaults.ts`, `AuditLog`, `ConcurrencyLimiter`,
-`DeferredWork`, `authnMailDeliveryOf`, `new EmailCodes()`, `DI` in `policy.ts` and `queue/dispatcher.ts`, the
-`authn-mail` route.
-
-`Argon2PasswordHasher`, `LocalPasswordPolicy` and `LocalPasswordService` are documented for use with `new`.
+They break the rules of `using-di` and `using-queue`. Do not copy or extend them:
+`DI` in `policy.ts` and `queue/dispatcher.ts`, the `authn-mail` route.

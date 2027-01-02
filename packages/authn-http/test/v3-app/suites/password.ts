@@ -7,7 +7,7 @@ import type {
   IdentityRef,
   PasswordChangeResult,
   PasswordPolicy,
-  PasswordResetRequestResult,
+  MailRequestResult,
   PasswordResetResult,
   PasswordSetResult,
   PasswordViolation,
@@ -31,7 +31,7 @@ class RouteFakePasswordService extends PasswordService {
   public described: PasswordPolicy = { minLength: 8, maxLength: 128 };
   public answer: {
     change?: (session: SessionHandle) => Promise<PasswordChangeResult>;
-    requestReset?: () => Promise<PasswordResetRequestResult>;
+    requestReset?: () => Promise<MailRequestResult>;
     redeemReset?: () => Promise<PasswordResetResult>;
   } = {};
 
@@ -51,7 +51,7 @@ class RouteFakePasswordService extends PasswordService {
     return { status: 'changed', session: await (await DI.resolve(SessionIssuer)).rotate(session) };
   }
 
-  public async requestReset(login: string, ctx: AuthnContext): Promise<PasswordResetRequestResult> {
+  public async requestReset(login: string, ctx: AuthnContext): Promise<MailRequestResult> {
     this.calls.push({ method: 'requestReset', args: [login, ctx] });
     return this.answer.requestReset ? this.answer.requestReset() : { status: 'accepted' };
   }

@@ -1,30 +1,34 @@
-import type { AuditLog } from '../audit.js';
-import { DeferredWork } from '../deferred.js';
+import { Autoinject, Injectable, PerChildInstance } from '@spinajs/di';
+import { errorClassOf } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
+import { TaskTracker } from '@spinajs/util';
+
 import { AuthnMailDispatcher } from './contracts.js';
-import type { AuthnMailDelivery, AuthnMailRequest } from './contracts.js';
+import type { AuthnMailRequest } from './contracts.js';
+import { AuthnMailDelivery } from './delivery.js';
 
 /**
  * Delivers in this process, after the caller has its answer (`authn.local.mail.delivery: 'inline'`). A failed delivery is
  * logged by its error name and never reaches the caller; nothing retries it.
  */
+@Injectable()
+@PerChildInstance()
 export class InlineAuthnMailDispatcher extends AuthnMailDispatcher {
-  private readonly work: DeferredWork;
+  @Logger('authn-local')
+  protected Log: Log;
 
-  constructor(
-    protected readonly Delivery: AuthnMailDelivery,
-    log: AuditLog,
-  ) {
-    super();
-    this.work = new DeferredWork(log);
-  }
+  @Autoinject(AuthnMailDelivery)
+  protected Delivery: AuthnMailDelivery;
+
+  protected readonly Work = new TaskTracker((err) => this.Log.warn({ errorName: errorClassOf(err) }, 'An authn mail was not delivered: ${errorName}'));
 
   public async dispatch(request: AuthnMailRequest): Promise<void> {
-    this.work.defer(async () => {
-      await this.Delivery(request);
+    this.Work.defer(async () => {
+      await this.Delivery.deliver(request);
     });
   }
 
   public drain(): Promise<void> {
-    return this.work.drain();
+    return this.Work.drain();
   }
 }

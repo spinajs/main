@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { AuthenticationStrategy, IdentityStore, SecretStore } from '@spinajs/authn/contracts';
+import { AuthenticationStrategy, IdentityStore } from '@spinajs/authn/contracts';
 import { isValidField, loginField } from '@spinajs/authn/schemas';
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome, ThrottleKey } from '@spinajs/authn/contracts';
 
@@ -9,12 +9,6 @@ import { normalizeLogin } from '../strategy.js';
 
 const INVALID: StrategyOutcome = { ok: false, reason: 'invalid_credentials' };
 const UNSUPPORTED: StrategyOutcome = { ok: false, reason: 'unsupported_credentials' };
-
-/** Left out, a dependency comes from DI. */
-export interface EmailCodeStrategyDeps {
-  readonly identities: IdentityStore;
-  readonly secrets: SecretStore;
-}
 
 function codeFields(c: Credentials): { login: string; code: string } | null {
   const { login, code } = c as { login?: unknown; code?: unknown };
@@ -35,14 +29,8 @@ export class EmailCodeStrategy extends AuthenticationStrategy {
   @Autoinject(IdentityStore)
   protected Identities: IdentityStore;
 
-  @Autoinject(SecretStore)
-  protected Secrets: SecretStore;
-
-  private _codes?: EmailCodes;
-
-  constructor(protected readonly Deps?: EmailCodeStrategyDeps) {
-    super();
-  }
+  @Autoinject(EmailCodes)
+  protected Codes: EmailCodes;
 
   /** Its own account key, so wrong codes and a successful code login neither use up nor clear the password backoff. */
   public throttleKeys(c: Credentials, _ctx: AuthnContext): readonly ThrottleKey[] {
@@ -55,17 +43,9 @@ export class EmailCodeStrategy extends AuthenticationStrategy {
       return UNSUPPORTED;
     }
     const fields = codeFields(c);
-    const id = fields ? await this.identities().findByLogin(fields.login) : null;
+    const id = fields ? await this.Identities.findByLogin(fields.login) : null;
     const known: IdentityRef = id ?? { type: 'user', id: randomUUID() };
-    const matched = await this.codes().verify(known, fields?.code ?? '');
+    const matched = await this.Codes.verify(known, fields?.code ?? '');
     return fields && id && matched ? { ok: true, identity: id, method: 'email-code', assurance: 'aal1' } : INVALID;
-  }
-
-  private codes(): EmailCodes {
-    return (this._codes ??= new EmailCodes(this.Deps ? this.Deps.secrets : this.Secrets));
-  }
-
-  private identities(): IdentityStore {
-    return this.Deps ? this.Deps.identities : this.Identities;
   }
 }
