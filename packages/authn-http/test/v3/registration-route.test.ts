@@ -13,6 +13,7 @@ import type { ActionName, ActionPattern, AfterContext } from '@spinajs/hooks';
 import { kitHooks } from '@spinajs/authn-testing';
 
 import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegistrationController.js';
+import { SelfRegistration } from '../../src/v3/registration.js';
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { bindContainer } from '../support/bind-container.js';
 import { answerRoute, callRoute } from '../support/route-call.js';
@@ -145,7 +146,7 @@ async function world(config: Record<string, unknown> = { 'authn.http.registratio
   Object.defineProperty(mail, 'Log', { value: { warn: (...args: unknown[]) => void warnings.push(args) } });
   const hooks = await kitHooks([...(opts.mail === false ? [] : [mail]), ...(opts.hooks ?? [])]);
   const controller = bindConfigurationContainer(new AuthnRegistrationController(), fakeContainer(config));
-  Object.assign(bindContainer(controller, container), { Hooks: hooks });
+  Object.assign(bindContainer(controller, container), { Registration: Object.assign(bindContainer(new SelfRegistration(), container), { Hooks: hooks }) });
   Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
 
   const request = (body: unknown, ip: string = IP): Request => ({ body, headers: { 'user-agent': 'mocha' }, storage: { ClientIp: ip } }) as unknown as Request;

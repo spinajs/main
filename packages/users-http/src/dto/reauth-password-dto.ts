@@ -1,8 +1,7 @@
 import { Schema } from '@spinajs/validation';
 
 /**
- * Body of the admin routes that take only the caller's password. `freshAuthRefusal` reads it from `req.body`, so
- * `@Body()` must not name it `sensitive`. Not closed: callers of these routes may send other keys.
+ * Body of the admin routes that take only the caller's password. Not closed: callers of these routes may send other keys.
  */
 @Schema({
   type: 'object',

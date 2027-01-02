@@ -1,10 +1,12 @@
 import '@spinajs/authn/register-schema';
 import { PasswordService } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials } from '@spinajs/authn/contracts';
+import { ClientContext, FreshAuthentication, FreshCredentials, OnReauthFailed, RequestContext } from '@spinajs/authn-http';
+import type { AuthnClientContext } from '@spinajs/authn-http';
 import { Config } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { Log, Logger } from '@spinajs/log';
-import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, Req, TooManyRequests, withProblemFields } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { BaseController, BasePath, Body, Del, Get, Ok, Param, Patch, Post, Query, TooManyRequests, withProblemFields } from '@spinajs/http';
 import { errorClassOf, InvalidArgument, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { LikeLiteral, SortOrder, SqlOperator } from '@spinajs/orm';
 import type { RelationName } from '@spinajs/orm';
@@ -17,16 +19,16 @@ import { Access, CurrentPrincipal, decisionFields } from '@spinajs/authz-http';
 import { Schema } from '@spinajs/validation';
 
 import '../../../dto/invite-link-schema.js';
+import { UserActor } from '../../../args/user-actor.js';
 import { ReauthPasswordDto } from '../../../dto/reauth-password-dto.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { AccountGuard } from '../../../services/AccountGuard.js';
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
 import '../../../services/account-disable-hook.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
-import { asHttpRefusal, userActor } from '../../../services/actor.js';
+import { asHttpRefusal } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
-import { assertRecentMfa, freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { NO_STORE, auditClient } from '../../../services/session-callers.js';
+import { NO_STORE } from '../../../services/session-callers.js';
 import { assignableRoles, executeAsActor, replacementCommands } from '../../../services/user-roles.js';
 import { everyUserRow, requireEveryUser, userRowFor } from '../../../services/users-access.js';
 
@@ -142,6 +144,7 @@ export class UpdateUserDto {
   public Login?: string;
   public Email?: string;
   public Role?: string | string[];
+  public reauthPassword?: string;
 
   constructor(data: Partial<UpdateUserDto>) {
     Object.assign(this, data);
@@ -159,6 +162,7 @@ export class UpdateUserDto {
 })
 export class InviteUserDto {
   public mail?: boolean;
+  public reauthPassword?: string;
 
   constructor(data: Partial<InviteUserDto>) {
     Object.assign(this, data);
@@ -288,6 +292,9 @@ function updateAnswer(requested: EmailChangeResult | undefined): Ok | TooManyReq
 export class Users extends BaseController {
   @Autoinject(AccountGuard)
   protected AccountGuard: AccountGuard;
+
+  @Autoinject(FreshAuthentication)
+  protected Fresh: FreshAuthentication;
 
   @Autoinject(PasswordService, { optional: true })
   protected Passwords: PasswordService | undefined;
@@ -431,8 +438,8 @@ export class Users extends BaseController {
    */
   @Get('roles')
   @Access('users:read')
-  public async assignableRoles(@CurrentPrincipal() caller: Principal) {
-    return new Ok(await assignableRoles(userActor(caller)));
+  public async assignableRoles(@UserActor() by: Principal) {
+    return new Ok(await assignableRoles(by));
   }
 
   /**
@@ -497,8 +504,7 @@ export class Users extends BaseController {
   @Post('/')
   @UsersRateLimit('create')
   @Access('users:create')
-  public async addUser(@CurrentPrincipal() caller: Principal, @Body() data: CreateUserDto) {
-    const by = userActor(caller);
+  public async addUser(@UserActor() by: Principal, @Body() data: CreateUserDto) {
     await requireEveryUser(by, 'users:create');
     const roles = roleList(data.Role);
 
@@ -553,8 +559,8 @@ export class Users extends BaseController {
    */
   @Patch(':user')
   @Access('users:update')
-  public async updateUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body() data: UpdateUserDto, @Req() req: Request) {
-    const by = userActor(caller);
+  @OnReauthFailed()
+  public async updateUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) data: UpdateUserDto, @ClientContext() client: AuthnClientContext, @RequestContext('request') ctx: AuthnContext) {
     const target = await userRowFor(by, 'users:update', () => userModel().query().where('Uuid', user).populate('Metadata').first());
     const renamed = !!data.Login && data.Login !== target.Login;
 
@@ -578,13 +584,11 @@ export class Users extends BaseController {
     const own = target.Uuid === by.id;
     const ownEmail = own && changesEmail;
     if (changesIdentity) {
-      const stale = await this.identityChangeRefusal(req, by, ownEmail);
-      if (stale) {
-        return stale;
-      }
+      // A step may mail its codes to the caller's own address.
+      if (ownEmail) await this.Fresh.confirmMfa(client, ctx.now);
+      await this.Fresh.confirm(client, data.reauthPassword, ctx);
     }
-    // FreshAuth took it out of req.body only; the DTO keeps its own copy.
-    delete (data as { reauthPassword?: unknown }).reauthPassword;
+    delete data.reauthPassword;
 
     // Proves the new mailbox and tells the old one first.
     const pendingEmail = ownEmail ? data.Email : undefined;
@@ -593,12 +597,6 @@ export class Users extends BaseController {
     const requested = await (changesIdentity && !own ? withCredentialAdmin(by, target.Uuid, 'password-reset', update) : update());
 
     return updateAnswer(requested);
-  }
-
-  private async identityChangeRefusal(req: Request, by: Principal, ownEmail: boolean) {
-    // A step may mail its codes to the caller's own address.
-    if (ownEmail) await assertRecentMfa(req, by, this);
-    return await freshAuthRefusal(req, this);
   }
 
   /**
@@ -685,12 +683,7 @@ export class Users extends BaseController {
   @Del(':user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async removeUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Req() req: Request, @Body() _body?: ReauthPasswordDto) {
-    const by = userActor(caller);
-    const stale = await freshAuthRefusal(req, this);
-    if (stale) {
-      return stale;
-    }
+  public async removeUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await userRowFor(by, 'users:delete', () => userModel().query().where('Uuid', user).populate('Metadata').first());
 
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.delete'], () => deleteUser(target, by)));
@@ -718,22 +711,17 @@ export class Users extends BaseController {
   @Post(':user/invite')
   @UsersRateLimit('security')
   @Access('users:update')
-  public async inviteUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body() data: InviteUserDto, @Req() req: Request) {
-    const by = userActor(caller);
+  public async inviteUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) data: InviteUserDto, @RequestContext('request', { session: false }) ctx: AuthnContext, @FreshCredentials() _credentials?: Credentials) {
     const passwords = this.Passwords;
     if (!passwords?.inviteLink) {
       throw withProblemFields(new ResourceNotFound('the invite route is off: the PasswordService hands out no invitation links'), { error: 'not_found' });
     }
     const inviteLink = passwords.inviteLink.bind(passwords);
 
-    const stale = await freshAuthRefusal(req, this);
-    if (stale) {
-      return stale;
-    }
     const target = await userRowFor(by, 'users:update', () => userModel().query().where('Uuid', user).first());
 
     const link = await withCredentialAdmin(by, target.Uuid, 'password-reset', () =>
-      asActionRefusal(['authn.password.invite'], () => inviteLink(userRef(target.Uuid), { now: new Date(), purpose: 'request', ...auditClient(req) }, { actor: { type: by.type, id: by.id }, mail: data?.mail === true })),
+      asActionRefusal(['authn.password.invite'], () => inviteLink(userRef(target.Uuid), ctx, { actor: { type: by.type, id: by.id }, mail: data?.mail === true })),
     );
 
     return new Ok(link, { Headers: [NO_STORE] });

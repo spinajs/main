@@ -21,7 +21,7 @@ interface Gate {
 }
 
 /**
- * The IP throttle of an anonymous route, ahead of the bot check and of argument validation (D11(a)). `gate`: refuses
+ * The IP throttle of an anonymous route, ahead of the bot check and of argument validation. `gate`: refuses
  * while the `ip` key of `flow` is held, counting nothing, since the service behind counts the requests it takes; an
  * input the route's schema refuses is counted by `IpThrottle`'s handler. `count`: counts every request, for a route
  * whose service counts none. A refused request gets the route's `answer`. The account keys stay with the services, which

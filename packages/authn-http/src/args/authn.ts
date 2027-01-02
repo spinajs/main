@@ -1,21 +1,21 @@
 import type * as express from 'express';
-import { Autoinject, Container } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
+import { Config } from '@spinajs/configuration';
+import { Autoinject } from '@spinajs/di';
 import { AuthenticationFailed } from '@spinajs/exceptions';
-import { OnError, Parameter, Route, RouteArgs } from '@spinajs/http';
+import { OnError, Parameter, ParameterType, Route, RouteArgs, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
 import type { IRoute, IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 
+import '../register-schema.js';
 import type { AuthnIdentity } from '../api.js';
-import { AuthnInput } from '../dto/base.js';
-import { reauthOf } from '../mfa/index.js';
 import { isAuthnFailed } from '../policies/v3/errors.js';
-import { freshAuthOf } from '../policies/v3/fresh-auth.js';
+import { REAUTH_PASSWORD_FIELD, checkMaxAge, takePassword } from '../policies/v3/fresh-auth.js';
 import { authenticatedPrincipal } from '../policies/v3/principal.js';
 import { activeSession, currentSession, pendingSession } from '../policies/v3/session-state.js';
 import { clientOf } from '../v3/client.js';
 import { contextOf } from '../v3/context.js';
+import { FreshAuthentication } from '../v3/fresh-authentication.js';
 import { authnFailureResponse } from '../v3/responses.js';
 
 // DI keys classes by name (N8a-D2), so these are named apart from any other route arg. @spinajs/http resolves a route
@@ -105,36 +105,43 @@ export class AuthnPrincipalArg extends RouteArgs {
   }
 }
 
-interface InlinePassword {
-  readonly reauthPassword?: unknown;
-  readonly password?: unknown;
+/** Resolves to the app's origin as the client sees it, or undefined when that is no valid origin: `@AppOrigin()`. */
+export class AuthnAppOriginArg extends RouteArgs {
+  @Config('authn.http.publicOrigin')
+  protected PublicOrigin: string | null | undefined;
+
+  public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
+    return { CallData: callData, Args: parseOrigin(this.PublicOrigin ?? requestOrigin(req, requestProxyTrust(req))) };
+  }
 }
 
 interface CredentialsOptions {
-  readonly field: keyof InlinePassword;
+  readonly field: string;
   /** False: for a service that verifies the credentials itself, so one request costs one attempt. */
   readonly verify: boolean;
+  readonly maxAgeSeconds?: number;
 }
 
 /**
- * Resolves to the Credentials of the inline password, or refuses the request: `@FreshCredentials()`, `@ReauthCredentials()`. The
- * password comes from the body DTO and the context from `@RequestContext()` of the same action: one request has one time.
+ * Resolves to the Credentials of the inline password, or refuses the request: `@FreshCredentials()`, `@ReauthCredentials()`.
+ * The password leaves the request and the body argument, so the action never sees it. The context is the one of
+ * `@RequestContext()` when the action takes it: one request has one time.
  */
 export class AuthnReauthCredentialsArg extends RouteArgs {
   // After every other argument: no session, and no body or id that its schema refuses, costs a password attempt.
   public Priority = AFTER_INPUT - 10;
 
-  @Autoinject(Container)
-  protected Container!: IContainer;
+  @Autoinject(FreshAuthentication)
+  protected Fresh!: FreshAuthentication;
 
   public async extract(callData: IRouteCall, callArgs: unknown[], param: IRouteParameter, req: Request, _res: express.Response, route: IRoute): Promise<IRouteArgsResult> {
-    const { field, verify } = param.Options as CredentialsOptions;
-    // The body argument took the password off the request.
-    const body = callArgs.find((arg): arg is InlinePassword => arg instanceof AuthnInput);
-    const password = field === 'password' ? body?.password : body?.reauthPassword;
-    const ctx = callArgs.find((_, i) => route.Parameters.get(i)?.Type === AuthnRequestContextArg.name) as AuthnContext;
-    const credentials = verify ? await freshAuthOf(this.Container, clientOf(req), ctx, undefined, password) : await reauthOf(this.Container, ctx, currentSession(req.storage.AuthnSession), password);
-    return { CallData: callData, Args: credentials ?? undefined };
+    const { field, verify, maxAgeSeconds } = param.Options as CredentialsOptions;
+    const given = (type: ParameterType | string): unknown => callArgs.find((_, i) => route.Parameters.get(i)?.Type === type);
+    const password = takePassword(req, field, given(ParameterType.FromBody) ?? given(ParameterType.BodyField));
+    const client = clientOf(req);
+    const ctx = (given(AuthnRequestContextArg.name) as AuthnContext | undefined) ?? contextOf(client, 'reauth', client.session?.handle);
+    const credentials = verify ? await this.Fresh.confirm(client, password, ctx, maxAgeSeconds) : await this.Fresh.unverified(currentSession(client.session), password, ctx);
+    return { CallData: callData, Args: credentials };
   }
 }
 
@@ -211,23 +218,39 @@ export function AuthnPrincipal(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnPrincipalArg'));
 }
 
-// The body of a thrown authnFailed() carries a stack outside production.
-const reauthFailed = OnError(AuthenticationFailed, (err) => (isAuthnFailed(err) ? authnFailureResponse() : undefined), { stages: ['arguments'] });
+/**
+ * Resolves to the app's origin as the client sees it: `authn.http.publicOrigin`, else the one of the request, its
+ * forwarded headers only through a trusted proxy. undefined when that is no valid origin.
+ */
+export function AppOrigin(): ReturnType<typeof Route> {
+  return Route(Parameter('AuthnAppOriginArg'));
+}
+
+/**
+ * Answers a failed re-authentication of the route with the login failure (401, no retry information); the body of the thrown
+ * error carries a stack outside production. `@FreshCredentials()` brings it along, so it is only for an action that calls
+ * `FreshAuthentication`.
+ */
+export function OnReauthFailed(): ReturnType<typeof OnError> {
+  return OnError(AuthenticationFailed, (err) => (isAuthnFailed(err) ? authnFailureResponse() : undefined));
+}
 
 const reauthCredentials =
   (options: CredentialsOptions): ReturnType<typeof Route> =>
   (target, propertyKey, index) => {
     Route(Parameter('AuthnReauthCredentialsArg', undefined, options))(target, propertyKey, index);
-    reauthFailed(target, propertyKey);
+    OnReauthFailed()(target, propertyKey);
   };
 
 /**
- * Refuses the request as the FreshAuth policy does, unless the login is recent or the password in `field` of the body DTO
- * re-authenticates the session; resolves to the verified credentials, or undefined for a recent login. An argument and not
- * the policy, so the password is verified only after every policy and every other argument passed.
+ * Refuses the request as the FreshAuth policy does, unless the login is at most `maxAgeSeconds` old (default
+ * `authn.freshAuth.maxAgeSeconds`) or the password in the body's `field` (default `reauthPassword`) re-authenticates the
+ * session; resolves to the verified credentials, or undefined for a recent login. An argument and not the policy, so the
+ * password is verified only after every policy and every other argument passed.
  */
-export function FreshCredentials(field: CredentialsOptions['field'] = 'reauthPassword'): ReturnType<typeof Route> {
-  return reauthCredentials({ field, verify: true });
+export function FreshCredentials({ field = REAUTH_PASSWORD_FIELD, maxAgeSeconds }: { readonly field?: string; readonly maxAgeSeconds?: number } = {}): ReturnType<typeof Route> {
+  checkMaxAge(maxAgeSeconds);
+  return reauthCredentials({ field, verify: true, maxAgeSeconds });
 }
 
 /**
@@ -235,5 +258,5 @@ export function FreshCredentials(field: CredentialsOptions['field'] = 'reauthPas
  * undefined without one or for a pending session. A password that can never verify gets the login failure answer.
  */
 export function ReauthCredentials(): ReturnType<typeof Route> {
-  return reauthCredentials({ field: 'reauthPassword', verify: false });
+  return reauthCredentials({ field: REAUTH_PASSWORD_FIELD, verify: false });
 }

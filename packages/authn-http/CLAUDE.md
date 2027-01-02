@@ -13,7 +13,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - `test/v3-app/*.test.ts` start one app and run the files of `suites/` in order: the groups-off cases come first, since
   a service once registered stays. Pick a suite with `--grep` on its `*.test.ts`; `suites/*.ts` run nothing alone.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
-- `switched-on`, `route-groups-boot`, `check-config-cli`, `fresh-auth-export`, `di-name-clash`, `authn-api-contract` and
+- `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and
   `openapi` read the built `lib/`: build first.
 
 ## Invariants
@@ -33,7 +33,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **The client address is `clientOf(req).ip`, never `req.ip`.** Express does not know authn's proxy setting.
 - **A principal resolver answers `undefined` for "not mine" and `null` for "mine, but refused".** `null` stops the
   search, so a bad credential never falls through to the next one. A store error is thrown (500), never anonymous.
-- **A body without raw bytes gives the signature check random bytes** (`bodyOf` in `middleware/authn.ts`): it never
+- **A body without raw bytes gives the signature check random bytes** (`signedBytesOf` in `middleware/authn.ts`): it never
   verifies as "no body".
 - **Session ids and cookie values reach a log only through `logHash`**: the plain sha256 of an id is its storage key.
 - **A controller that needs a service says so with `@MountWhen`** and a condition of `src/route-groups.ts`. A condition
@@ -63,10 +63,13 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
   code in `error`. A `new BadRequest({ error, message })` has another one. `withProblemFields` puts more fields in.
 - **A refusal by the hooks of a service is answered with `@OnHookRefusal('<action>')`**, not with a `catch`. It names the
   action, so a refusal of an action inside it stays an error.
+- **A route ends a session through `SessionEnder`** (`v3/session-ender.ts`), never through `SessionIssuer.revoke*`, which
+  runs no hook and audits nothing. The refusal of a hook is audited there; the route only answers it. One
+  exception: the impersonation route takes back a session it has just issued.
 - **The order of arguments is behaviour:** http reads those of equal `Priority` from the last to the first, so `:uuid` is
   last where 404 wins. Session and principal come after them (-10), so a refused body answers first, and the password
-  check last of all (-20), so none of them costs an attempt. It reads the password from the body DTO and the context from
-  `@RequestContext()`: a route needs both.
+  check last of all (-20), so none of them costs an attempt. It takes the password off the request and the body argument
+  and uses the context of `@RequestContext()` when the action has one.
 
 ## Where a change reaches further
 
@@ -76,10 +79,9 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **Session cookie rules**: `restoreSession` (http) and `SessionSocketPrincipalSource.sessionId` (sockets) must agree.
 - **Policies exported by `./socket`** must not read `AuthnSession`: a socket call has none.
 - **`AuthnSession`, `publicOriginOf`, `stampClient`, `AuthnLogoutExtension`**: authn-oidc.
-  **`FreshAuth`, `responses.ts`**: users-http.
+  **`FreshCredentials`, `FreshAuthentication`, `OnReauthFailed`**: users-http.
 
 ## Old patterns
 
-They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: functions that take
-the container and get `this._container` (`policies/v3/fresh-auth.ts`, `reauthOf`, `mfaPolicyOf`,
-`v3/logout-extension.ts`), `pendingSessionKey`, the own 429 response class.
+They break the rules of `using-di`, `using-http` or `shared-helpers`. Do not copy or extend them: `pendingSessionKey` and the
+own 429 response class.

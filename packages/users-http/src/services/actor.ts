@@ -1,23 +1,10 @@
 import { AuthzAdminFailure } from '@spinajs/authz';
-import type { AuthzAdminError, Principal } from '@spinajs/authz';
+import type { AuthzAdminError } from '@spinajs/authz';
 import { adminErrorStatus } from '@spinajs/authz-http';
 import { Forbidden, InvalidArgument } from '@spinajs/exceptions';
 import { withProblemFields } from '@spinajs/http';
 
 const HOOK_CODE = 'hook:';
-
-/**
- * The caller as the actor of AuthzAdmin commands and account guard checks: an authenticated user principal. Anything
- * else (none, unauthenticated, SYSTEM, a service, an agent acting for a user) is refused; the routes never act as SYSTEM,
- * which AuthzAdmin's guard does not check.
- */
-export function userActor(principal: Principal | null | undefined): Principal {
-  if (!principal || principal.authenticated !== true || principal.type !== 'user' || typeof principal.id !== 'string' || principal.id === '') {
-    throw new Forbidden('this route acts for a signed-in user');
-  }
-
-  return principal;
-}
 
 /**
  * The exception http answers with the status `adminErrorStatus` gives the code, an action hook's refusal with the fields of

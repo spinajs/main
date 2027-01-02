@@ -1,6 +1,6 @@
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
-import type { Principal } from '@spinajs/authn/contracts';
+import type { AuthnFacts, Principal, Session } from '@spinajs/authn/contracts';
 
 import { clientOf } from '../../v3/client.js';
 import type { AuthnClientContext } from '../../v3/client.js';
@@ -21,7 +21,17 @@ export function refuseImpersonation(principal: Principal | null | undefined): vo
 /** Only a session principal carries its hashed session handle; a per-request credential (token, JWT, key, signature) never does. */
 export const isSessionPrincipal = (principal: Principal): boolean => typeof principal.authn?.sessionHandle === 'string' && principal.authn.sessionHandle !== '';
 
-/** Passes when an authn principal exists; a pending (pre-MFA) session yields none and fails (D25, SR-07). */
+/** The caller's active session and its facts, or the refusal of a caller that can never be fresh. */
+export function ownSessionOf(client: AuthnClientContext): { authn: AuthnFacts; session: Session } {
+  const principal = authenticatedPrincipal(client);
+  const authn = principal.authn;
+  const session = client.session;
+  if (!authn || !isSessionPrincipal(principal) || session?.handle.state !== 'active') throw refused('session_required', 'fresh authentication needs a session');
+  if (authn.impersonator !== undefined) throw refused('impersonating', 'no fresh authentication while impersonating another user');
+  return { authn, session };
+}
+
+/** Passes when an authn principal exists; a pending (pre-MFA) session yields none and fails. */
 export class Authenticated extends BasePolicy {
   public async execute(req: Request, _action: IRoute, _instance: IController): Promise<void> {
     authenticatedPrincipal(clientOf(req));

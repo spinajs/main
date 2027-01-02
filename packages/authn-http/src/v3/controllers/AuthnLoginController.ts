@@ -1,26 +1,20 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
-import { Autoinject, LazyInject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Middleware, NoStore, Ok, Post, Public, Redirect, Req } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
-import { AuthnAudit } from '@spinajs/authn';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { Autoinject } from '@spinajs/di';
+import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Middleware, NoStore, Ok, Post, Public, Redirect } from '@spinajs/http';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
-import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
 
-import { ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
+import { AppOrigin, ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
-import { hookRefused, unauthenticated } from '../../policies/v3/errors.js';
+import { unauthenticated } from '../../policies/v3/errors.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { authnClearedSessionCookie } from '../responses.js';
-import { runLogoutExtensions } from '../logout-extension.js';
+import { OnHookRefusal, authnClearedSessionCookie } from '../responses.js';
+import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
 import '../../webhook/sink.js';
@@ -40,20 +34,11 @@ const isNavigation = (fetchMode: string | undefined, accept: string | undefined)
 @BasePath('auth')
 @Middleware(NoStore)
 export class AuthnLoginController extends BaseController {
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(SessionEnder)
+  protected Ender!: SessionEnder;
 
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
-
-  @Logger('authn-http')
-  protected Log!: Log;
-
-  @Autoinject(Hooks)
-  protected Hooks!: Hooks;
-
-  @LazyInject(AuthnAudit)
-  protected Audit!: Promise<AuthnAudit>;
 
   @Config('authn.http.logout.clearSiteData')
   protected ClearSiteData: readonly string[];
@@ -92,33 +77,16 @@ export class AuthnLoginController extends BaseController {
    */
   @Post('logout')
   @Public('answers 401 itself when the request has no session')
+  @OnHookRefusal('authn.logout')
   public async logout(
     @CurrentSession() session: Session,
     @RequestContext('request') ctx: AuthnContext,
     // Typed plain string, not string | undefined: a union reaches the route args as Object, and Object values are parsed as JSON.
     @Header('sec-fetch-mode', FETCH_MODE_HEADER) fetchMode: string,
     @Header('accept', ACCEPT_HEADER) accept: string,
-    // eslint-disable-next-line @spinajs/authz/no-raw-request -- AuthnLogoutExtension takes the request (authn-oidc reads the origin from it): the one handler with @Req (D12).
-    @Req() req: Request,
+    @AppOrigin() origin: string | undefined,
   ) {
-    try {
-      await this.Hooks.run(
-        'authn.logout',
-        { session: { ...session }, ctx },
-        async () => {
-          await this.Sessions.revoke(session.handle);
-          await this.Answers.auditEnded(ctx, session, 'logout', 'logout');
-        },
-        { mutable: [] },
-      );
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.logout');
-      if (!refusal) throw err;
-      const { sessionHandle } = session.facts;
-      await (await this.Audit).publishIn(ctx, { type: 'logout', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
-      throw hookRefused(refusal.code);
-    }
-    const redirect = await runLogoutExtensions(this._container, session, req, this.Log);
+    const redirect = await this.Ender.logout(session, ctx, origin);
     const directives = this.ClearSiteData;
     const options = {
       Coockies: [authnClearedSessionCookie(this._cfg)],

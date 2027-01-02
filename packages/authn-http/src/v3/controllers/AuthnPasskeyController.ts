@@ -17,12 +17,13 @@ import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../context.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
-import { passkeyChallengeThrottled } from '../../password/fields.js';
-import { OnHookRefusal, instant } from '../responses.js';
+import { OnHookRefusal, instant, throttled } from '../responses.js';
 
 const invalidResponse = invalid('invalid_response', 'challengeId and response are required');
 const invalidPurpose = invalid('invalid_purpose', "purpose must be 'mfa' or absent");
 const invalidName = invalid('invalid_name', `name must be 1 to ${PASSKEY_NAME_CAP} characters without control characters`);
+
+const passkeyChallengeThrottled = throttled('too many passkey challenges, try again later');
 
 const ceremonyAnswer = (c: PasskeyCeremony): Ok => new Ok({ challengeId: c.challengeId, options: c.options });
 

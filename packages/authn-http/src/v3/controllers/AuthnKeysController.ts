@@ -5,7 +5,21 @@ import type { AuthnContext, Credentials, KeyChallengeResult, Session } from '@sp
 
 import { ActiveSession, ClientContext, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnKeyChallengeBody, AuthnKeyLoginBody, AuthnKeyRegisterBody, KID_PARAM } from '../../dto/keys.js';
-import { challengeAnswer, challengeThrottled, invalidKey, invalidKeyExpiry, invalidKeyName, invalidKid, invalidProof, invalidPurpose, keyEntry, keyNotFound, newKeyRefusal, registerRefusal, unknownKeyField } from '../../keys/fields.js';
+import {
+  challengeAnswer,
+  challengeThrottled,
+  invalidKey,
+  invalidKeyExpiry,
+  invalidKeyName,
+  invalidKid,
+  invalidProof,
+  invalidPurpose,
+  keyEntry,
+  keyNotFound,
+  newKeyRefusal,
+  registerRefusal,
+  unknownKeyField,
+} from '../../keys/answers.js';
 import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/principal.js';
 import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';

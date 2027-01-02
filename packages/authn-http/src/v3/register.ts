@@ -14,7 +14,7 @@ import { ApiKeyHeaderExtractor, AuthorizationBearerExtractor } from '../extracto
 import { HttpSignatureExtractor } from '../extractors/signature.js';
 import { KeyPrincipalResolver, TokenPrincipalResolver } from '../resolvers/credential.js';
 import { SessionPrincipalResolver } from '../resolvers/session.js';
-import { AuthnClientContextArg, AuthnIdentityArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
+import { AuthnAppOriginArg, AuthnClientContextArg, AuthnIdentityArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
 // Registers the SchemaProvider that names the request and answer schemas of the controllers' JSDoc for http-swagger.
 import './schemas.js';
 
@@ -22,7 +22,7 @@ const LOADED_TOO_LATE = '@spinajs/authn-http loaded after HttpServer was resolve
 
 const REAL_IP_TOO_LATE = '@spinajs/authn-http loaded after RealIp was resolved (the socket server resolves it when it starts): that instance ignores authn.http.trustProxy, so sockets and requests can see different client addresses. Fix: import @spinajs/authn-http before the socket server starts.';
 
-const ROUTE_ARGS: readonly Constructor<RouteArgs>[] = [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnClientContextArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnReauthCredentialsArg];
+const ROUTE_ARGS: readonly Constructor<RouteArgs>[] = [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnClientContextArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnReauthCredentialsArg, AuthnAppOriginArg];
 
 // Idempotent: a container's registry skips a class already registered under the same base.
 function register(container: IContainer): void {

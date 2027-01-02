@@ -4,7 +4,7 @@ import { bodyOf, fieldSchema } from '@spinajs/authn/schemas';
 import { AuthnInput, NO_CONTROL_CHARACTERS, bounded, inlinePasswordField } from './base.js';
 
 /** Above the challenge ids authn-webauthn draws (22 characters). */
-const CHALLENGE_ID_CAP = 64;
+const PASSKEY_CHALLENGE_ID_CAP = 64;
 /** WebAuthn caps credential ids at 1023 bytes, 1364 characters of base64url. */
 const CREDENTIAL_ID = '^[A-Za-z0-9_-]{1,1364}$';
 export const PASSKEY_NAME_CAP = 64;
@@ -44,7 +44,7 @@ export class AuthnPasskeyChallengeBody extends AuthnInput {
   public readonly purpose?: 'mfa';
 }
 
-@Schema(bodyOf(['challengeId', 'response'], { challengeId: bounded(CHALLENGE_ID_CAP), response: credentialResponseField }, 'authn.PasskeyLoginBody'))
+@Schema(bodyOf(['challengeId', 'response'], { challengeId: bounded(PASSKEY_CHALLENGE_ID_CAP), response: credentialResponseField }, 'authn.PasskeyLoginBody'))
 export class AuthnPasskeyLoginBody extends AuthnInput {
   public readonly challengeId: string;
   public readonly response: Record<string, unknown>;
@@ -53,7 +53,7 @@ export class AuthnPasskeyLoginBody extends AuthnInput {
 @Schema(
   bodyOf(
     ['challengeId', 'response'],
-    { challengeId: bounded(CHALLENGE_ID_CAP), response: credentialResponseField, name: { ...bounded(PASSKEY_NAME_CAP), pattern: NO_CONTROL_CHARACTERS }, reauthPassword: inlinePasswordField },
+    { challengeId: bounded(PASSKEY_CHALLENGE_ID_CAP), response: credentialResponseField, name: { ...bounded(PASSKEY_NAME_CAP), pattern: NO_CONTROL_CHARACTERS }, reauthPassword: inlinePasswordField },
     'authn.PasskeyRegisterBody',
   ),
 )

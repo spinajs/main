@@ -8,7 +8,7 @@ import type { IMiddlewareContext, IRateLimitOptions, RateLimit } from '@spinajs/
 import { AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS } from './rate-limit-config.js';
 import type { AuthnHttpRateLimitName, AuthnHttpSessionRateLimitName } from './rate-limit-config.js';
 import type { ThrottledAnswer } from './middleware/ip-throttle.js';
-import { throttled } from './password/fields.js';
+import { throttled } from './v3/responses.js';
 
 // Keeps this HMAC apart from every other use of the cookie secret.
 const PENDING_KEY_DOMAIN = 'spinajs.authn-http.rate-limit.pending-session\0';

@@ -15,7 +15,7 @@ import { AUTHN_FAILURE_BODY, AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LI
 const SECRET = 'unit-' + 'Zx8q'.repeat(10);
 import type { AuthnHttpRateLimitName } from '../../src/index.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
-import { passkeyChallengeThrottled } from '../../src/password/fields.js';
+import { throttled } from '../../src/v3/responses.js';
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
 import { AuthnJwksController } from '../../src/v3/controllers/AuthnJwksController.js';
 import { AuthnKeysController } from '../../src/v3/controllers/AuthnKeysController.js';
@@ -66,7 +66,7 @@ function rateLimitOf(controller: ControllerClass, method: string): IRateLimitOpt
 
 /** The answer the route's own throttle gives: its IpThrottle's, or the passkey challenge's controller attempt. */
 function existingAnswerOf(controller: ControllerClass, method: string): ThrottledAnswer {
-  if (controller === AuthnPasskeyController && method === 'challenge') return passkeyChallengeThrottled;
+  if (controller === AuthnPasskeyController && method === 'challenge') return throttled('too many passkey challenges, try again later');
   const ipt = middlewaresOf(controller, method).filter((m) => m.Type === AuthnIpThrottleMiddleware);
   expect(ipt, `${controller.name}.${method} IpThrottle`).to.have.length(1);
   return ipt[0].Options[1] as ThrottledAnswer;
@@ -117,7 +117,7 @@ describe('the shipped rate limits of the anonymous authn routes', () => {
         const options = rateLimitOf(controller, method);
         expect(options).to.include({ config: `authn.http.rateLimit.${name}`, headers: false });
         expect(options.default).to.deep.eq(AUTHN_HTTP_RATE_LIMITS[name]);
-        expect(options.answer, 'the answer of the route throttle').to.eq(existingAnswerOf(controller, method));
+        expect(answerOf((options.answer as ThrottledAnswer)(7)), 'the answer of the route throttle').to.deep.eq(answerOf(existingAnswerOf(controller, method)(7)));
         expect(options.key).to.eq(name === 'passkeysChallenge' ? pendingSessionKey : undefined);
       });
     }

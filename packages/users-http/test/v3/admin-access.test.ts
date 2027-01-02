@@ -330,13 +330,15 @@ describe('users-http v3: admin user routes on @Access', function () {
         ['POST', '/users', { Login: 'svc-made', Email: 'svc-made@spinajs.test', Role: 'member' }],
         ['PATCH', `/users/${t.Uuid}`, { Login: 'svc-renamed' }],
         ['DELETE', `/users/${t.Uuid}`],
+        ['POST', `/users/${t.Uuid}/invite`],
         ['POST', `/users/security/deactivate/${t.Uuid}`],
         ['POST', `/users/security/ban/${t.Uuid}`, { reason: 'x' }],
       ];
 
       for (const route of actorRoutes) {
         const res = await send(app.anonymous(), route, service());
-        expect(res.status, `${route[0]} ${route[1]}: ${res.text}`).to.eq(403);
+        expect(res.status, `${route[0]} ${route[1]}: ${res.text}`).to.eq(401);
+        expect(res.body, `${route[0]} ${route[1]}`).to.include({ error: 'unauthenticated' });
       }
       await untouched(t);
       expect(await User.query().withDeleted().whereLogin('svc-made').first()).to.not.exist;

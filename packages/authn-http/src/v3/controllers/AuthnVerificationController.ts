@@ -5,18 +5,18 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnVerifyBody } from '../../dto/verification.js';
-import { throttled, tooManyRequests, verifyThrottled } from '../../password/index.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { malformed } from '../../policies/v3/errors.js';
-import { accepted } from '../responses.js';
+import { accepted, throttled } from '../responses.js';
 
 // One answer for every refused secret, so it tells a used link from an expired or a forged one apart for nobody (A02).
 const invalidSecret = () => malformed('invalid_secret', 'the verification link is invalid or has expired');
 
 const verifyRequestThrottled = throttled('too many verification requests, try again later');
+const verifyThrottled = throttled('too many verification attempts, try again later');
 
 /**
  * Address verification routes over the optional `requestVerification` and `redeemVerification` of the PasswordService
@@ -47,7 +47,7 @@ export class AuthnVerificationController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async request(@ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext) {
     const result = await (await this.Passwords).requestVerification!(session.identity, ctx);
-    if (result.status === 'throttled') return tooManyRequests('too many verification requests, try again later', result.retryAfterSeconds);
+    if (result.status === 'throttled') return verifyRequestThrottled(result.retryAfterSeconds);
     return accepted();
   }
 

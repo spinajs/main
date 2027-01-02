@@ -137,14 +137,6 @@
       "count": 1
     }
   },
-  "packages/authn-http/test/v3/csrf-origin-guard.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "packages/authn-http/test/v3/di-name-clash.test.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -7386,7 +7378,7 @@
   },
   "packages/users-http/src/admin/controllers/Users/Security.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/users-http/src/services/AccountGuard.ts": {
@@ -7395,11 +7387,6 @@
     }
   },
   "packages/users-http/src/services/credential-admin.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/users-http/src/services/fresh-auth.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
@@ -7518,7 +7505,7 @@
   },
   "packages/users-http/test/v3/admin-roles.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 19
+      "count": 16
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 7

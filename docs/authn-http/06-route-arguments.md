@@ -1,13 +1,13 @@
 # Route arguments
 
-Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentication.md) found: the caller's principal, identity and authentication facts, the session, its handle or raw id, or a value stored in it. They read `req.storage`, never the cookie. Two of them, `@ActiveSession()` and `@AuthnPrincipal()`, refuse the request instead of giving `null`.
+Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentication.md) found: the caller's principal, identity and authentication facts, the session, its handle or raw id, or a value stored in it. They read `req.storage`, never the cookie. `@ActiveSession()`, `@AuthnPrincipal()` and `@FreshCredentials()` refuse the request instead of giving `null`.
 
 ## How it works
 
 1. Each decorator registers a route parameter of a named type, for example `AuthnIdentityArg`.
 2. `@spinajs/http` resolves the route argument class by that name from the root container. The package registers its classes there when it loads (`registerAuthnHttpV3()`).
 3. Per request, the class's `extract()` returns the value from `req.storage.AuthnPrincipal` or `req.storage.AuthnSession`.
-4. The two arguments that refuse run after the body, the route parameters and the headers (`Priority` -10): a refused body answers before a missing session.
+4. `@ActiveSession()` and `@AuthnPrincipal()` run after the body, the route parameters and the headers (`Priority` -10): a refused body answers before a missing session. `@FreshCredentials()` runs last (-20), so no request that is refused anyway costs a password attempt. An argument of your own with a lower `Priority` would run after the password was verified.
 
 ## Decorators
 
@@ -21,12 +21,52 @@ Parameter decorators hand a route what [`AuthnMiddleware`](01-request-authentica
 | `@FromSession(key)` | parameter | `key`: non-empty string, checked when the decorator runs | The value stored under `key` in the session data (`SessionIssuer.set()`), or `undefined` without a session or key. Pending sessions included. |
 | `@ClientContext()` | parameter | | `AuthnClientContext` `{ ip?, userAgent?, session?, principal? }`: `req.storage.ClientIp` (never Express's ip), the `User-Agent` header, `req.storage.AuthnSession` (pending included) and `req.storage.AuthnPrincipal`. For a handler that needs the client or the principal and may not have one. |
 | `@RequestContext(purpose, options?)` | parameter | `purpose`: `'login'`, `'request'`, `'reauth'` or `'link'`; `session: false` | The `AuthnContext` that the services of `@spinajs/authn` take: `purpose`, `now`, `req.storage.ClientIp` and the `User-Agent` header when there are any, and the handle of `req.storage.AuthnSession`, pending included. `session: false` leaves the handle out: for a public route that does not act on the session the caller may hold. Never refuses. |
+| `@FreshCredentials(options?)` | parameter | `field`: the body field of the password, default `'reauthPassword'`; `maxAgeSeconds`: integer `>= 1`, default `authn.freshAuth.maxAgeSeconds` | `undefined` after a recent login, else the verified `Credentials` of the password in the body. Refuses otherwise, see [A recent login or the password](#a-recent-login-or-the-password). |
+| `@OnReauthFailed()` | method | | Answers a failed `FreshAuthentication.confirm()` of the action with the [login failure](17-answers-and-response-extensions.md#the-shared-401-body). `@FreshCredentials()` brings it along. |
+
+## A recent login or the password
+
+`@FreshCredentials()` makes the [fresh authentication](05-policies.md#fresh-authentication) check of the policy `FreshAuth`, with the same refusals, once every policy and every other argument has passed. Take it on a route with other policies, since http runs all of them at once. The password leaves the request and the `@Body()` value before the action runs; name its field in the DTO and in `@Body({ sensitive: [...] })` for the schema and the OpenAPI document. The check uses the context of `@RequestContext()` when the action takes one.
+
+When only the action can tell whether the request needs the password, inject the service instead:
+
+```ts sample
+import '@spinajs/authn-http';
+import { Authenticated, ClientContext, FreshAuthentication, OnReauthFailed, RequestContext } from '@spinajs/authn-http';
+import type { AuthnClientContext } from '@spinajs/authn-http';
+import type { AuthnContext } from '@spinajs/authn/contracts';
+import { Autoinject } from '@spinajs/di';
+import { BaseController, BasePath, Body, Ok, Policy, Put } from '@spinajs/http';
+
+export class TransferBody {
+  public amount = 0;
+  public password?: string;
+
+  constructor(data?: Partial<TransferBody>) {
+    Object.assign(this, data);
+  }
+}
+
+@BasePath('transfers')
+@Policy(Authenticated)
+export class TransfersController extends BaseController {
+  @Autoinject(FreshAuthentication)
+  protected Fresh!: FreshAuthentication;
+
+  @Put('/')
+  @OnReauthFailed()
+  public async send(@Body({ sensitive: ['password'] }) body: TransferBody, @ClientContext() client: AuthnClientContext, @RequestContext('request') ctx: AuthnContext) {
+    if (body.amount > 1000) await this.Fresh.confirm(client, body.password, ctx);
+    return new Ok({ sent: body.amount });
+  }
+}
+```
 
 ## Services and extension points
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| `AuthnIdentityArg`, `AuthnSessionArg`, `AuthnSessionIdArg`, `AuthnSessionDataArg`, `AuthnClientContextArg`, `AuthnRequiredSessionArg`, `AuthnPrincipalArg`, `AuthnRequestContextArg`, `AuthnReauthCredentialsArg` | registered `.asSelf()` on the root container at package load, looked up by class name | the classes in `src/args/authn.ts` (not exported) | | Not meant to be replaced. Write your own argument as in [Custom route arguments](../http/05-custom-route-arguments.md). |
+| `AuthnIdentityArg`, `AuthnSessionArg`, `AuthnSessionIdArg`, `AuthnSessionDataArg`, `AuthnClientContextArg`, `AuthnRequiredSessionArg`, `AuthnPrincipalArg`, `AuthnRequestContextArg`, `AuthnAppOriginArg`, `AuthnReauthCredentialsArg` | registered `.asSelf()` on the root container at package load, looked up by class name | the classes in `src/args/authn.ts` (not exported) | | Not meant to be replaced. Write your own argument as in [Custom route arguments](../http/05-custom-route-arguments.md). |
 
 ## Important behaviour
 

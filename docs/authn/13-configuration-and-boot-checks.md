@@ -73,7 +73,6 @@ Keys of the other packages. Each is validated by the schema of the package in th
 | `authn.keys.challenge.*`, `.assertion.*`, `.httpSignature.*` | object | see owner | | `authn-keys` |
 | `authn.http.publicOrigin` | `string \| null` | unset | `scheme://host[:port]` | [`authn-http`](../authn-http/README.md); also read by [`authn-oidc`](../authn-oidc/01-login-flow.md) |
 | `authn.http.trustProxy` | `string[] \| integer \| null` | unset | Addresses, CIDRs and the names `loopback`, `linklocal`, `uniquelocal`, or a hop count; `null` falls back to `http.trustProxy`. With `authn-http` it feeds the registered `RealIp`, so http's `req.storage.realIp` and the `http-socket` client address both follow it | `authn-http`, `authn-oidc` |
-| `authn.http.csrf.enabled`, `.allowedOrigins`, `.unauthenticatedRoutes` | `boolean`, `string[]`, `string[]` | `true`, `[]`, not set | origins, absolute paths | `authn-http`; deprecated aliases of `http.csrf.*`, `unauthenticatedRoutes` is ignored |
 | `authn.http.logout.clearSiteData` | `string[]` | `['cache', 'cookies', 'storage']` | `cache`, `cookies`, `storage`, `executionContexts`, `*` | `authn-http` |
 
 `authn.oidc.*` has its own schema in [`@spinajs/authn-oidc`](../authn-oidc/README.md).
@@ -125,7 +124,7 @@ Messages name keys, never values. Set secrets (`authn.mfa.encryptionKey`, `authn
 
 - Without an app env, the secret checks are strict: a missing or public cookie secret fails the boot. [`@spinajs/authn-session`](../authn-session/README.md) reads the env the same way for the cookie. Set `APP_ENV` or `NODE_ENV` in every deployment.
 - `authn.audit`, `authn.throttle`, `authn.mfa.totp` and `authn.webauthn` refuse unknown keys, so a typo fails the boot instead of being ignored.
-- Switches that disable a protection (`authn.impersonation.requirePassword`, `requireMfa`, `authn.local.reset.revokeTokens`, `authn.http.csrf.enabled`) take only `true` or `false`; `null` is refused rather than read as `false`.
+- Switches that disable a protection (`authn.impersonation.requirePassword`, `requireMfa`, `authn.local.reset.revokeTokens`) take only `true` or `false`; `null` is refused rather than read as `false`.
 
 ## Best practices
 

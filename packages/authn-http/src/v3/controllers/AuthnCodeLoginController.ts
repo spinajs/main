@@ -9,15 +9,17 @@ import { hookRefusalOf } from '@spinajs/authn/hooks';
 
 import { ClientContext, RequestContext } from '../../args/authn.js';
 import { AuthnCodeLoginBody, AuthnCodeRequestBody } from '../../dto/code-login.js';
-import { codeRequestThrottled, invalidLogin } from '../../password/index.js';
+import { invalidLogin } from '../../password/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
-import { accepted } from '../responses.js';
+import { accepted, throttled } from '../responses.js';
 import '../../hooks.js';
+
+const codeRequestThrottled = throttled('too many code requests, try again later');
 
 /**
  * Login with a code mailed to the account's address, over the optional `requestCode` of the PasswordService and the

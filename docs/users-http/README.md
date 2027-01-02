@@ -17,7 +17,7 @@ Installing is enough. The package's config fragment adds its controller director
 | Feature | What it does |
 | --- | --- |
 | [Setup and access](01-setup-and-access.md) | The shipped config fragment, the `users:*`, `user:read` and `user.metadata:*` permissions, how a route decides a conditional grant, and every config key the package reads |
-| [Current user argument](02-current-user.md) | `@CurrentUser()` / `CurrentUserArg`: the signed-in user's row in any controller action; replace or extend it |
+| [Current user argument](02-current-user.md) | `@CurrentUser()` / `CurrentUserArg`: the signed-in user's row in any controller action; replace or extend it. `@UserActor()`: the principal of that user, as the actor of an admin command |
 | [Own account routes](03-own-account.md) | `UserController`: `GET /user`, and the roles and profiles a new API token may carry |
 | [User metadata routes](04-user-metadata-routes.md) | `UserMetadataController`: CRUD of key-value metadata, own (`/user/metadata`) and of another user (`/user/:uuid/metadata`), reserved keys hidden |
 | [Metadata service](05-metadata-service.md) | `UserMetadataService` and `MetadataScope`: reuse them in your own routes, subclass or replace them |
@@ -69,7 +69,7 @@ authz: {
 - [`@spinajs/users`](../users/README.md): the `User` model, its metadata, account actions, the shipped `user` and `admin.users` roles, `UserProfileProvider`, `AuthzCredentialAdminRule` and `UserAccountStatusSource`.
 - [`@spinajs/authz`](../authz/README.md): `AuthzService`, `AuthzAdmin` and the decisions every route here asks for.
 - [`@spinajs/authn`](../authn/README.md): the `authn.admin.credentials` action these routes run, and the `SessionIssuer`, `TokenService` and `RoleSource` contracts they resolve.
-- `@spinajs/authn-http`: the `FreshAuth` policy, the session-only caller policies, and the credential routes this package does not serve.
+- `@spinajs/authn-http`: fresh authentication (`@FreshCredentials()`, `FreshAuthentication`), the session-only caller policies, and the credential routes this package does not serve.
 - `@spinajs/authz-http`: `@Access`, `@CurrentPrincipal` and the principal middleware.
 - `@spinajs/authz-rbac`: `AccountStatusSource`, `AssignmentStore`, `RoleStore`, `guardSwitches` and the token role rules.
 - [`@spinajs/http`](../http/README.md): controllers, route arguments and the controller scan that mounts this package.

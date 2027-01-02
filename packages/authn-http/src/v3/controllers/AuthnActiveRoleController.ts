@@ -11,8 +11,7 @@ import { uniformFailure } from '../../validation/login.js';
 import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { hookRefused, refused, unauthenticated } from '../../policies/v3/errors.js';
-import { freshAuthRefusal } from '../../policies/v3/fresh-auth.js';
+import { freshAuthRefusal, hookRefused, refused, unauthenticated } from '../../policies/v3/errors.js';
 import { authnFailureResponse, authnSessionCookie } from '../responses.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';

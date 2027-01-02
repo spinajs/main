@@ -6,7 +6,7 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnPasswordChangeBody, AuthnPasswordResetBody, AuthnPasswordResetRequestBody } from '../../dto/password.js';
-import { invalidLogin, newPasswordRefused, passwordMismatch, passwordRejected, resetRequestThrottled } from '../../password/index.js';
+import { invalidLogin, newPasswordRefused, passwordMismatch, passwordRejected, resetRequestThrottled } from '../../password/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';

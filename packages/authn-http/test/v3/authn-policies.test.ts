@@ -12,7 +12,7 @@ import { Configuration } from '@spinajs/configuration';
 import { AuthenticationFailed, Forbidden } from '@spinajs/exceptions';
 import { Orm, OrmMigrationGuard, OrmMigrator } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
-import { BaseController, BasePolicy, Controllers, HttpServer, ServerMiddleware } from '@spinajs/http';
+import { BaseController, BasePolicy, Controllers, HttpServer, ParameterType, ServerMiddleware } from '@spinajs/http';
 import type { IController, IRoute, IRouteParameter, Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
@@ -27,6 +27,7 @@ import * as v3 from '../../src/v3/index.js';
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
 import { AuthnIdentityArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../../src/args/authn.js';
 import { AuthnReauthPasswordBody } from '../../src/dto/reauth.js';
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { registerAuthnHttpV3 } from '../../src/v3/register.js';
 import { POLICY_PROBE_PATH, usePolicyContainer } from './policy-probe.js';
 import { buildAuthnMiddlewareIn } from './authn-in-child.js';
@@ -773,11 +774,11 @@ describe('3.0 authn policies and route args', function () {
       const passwordOf = (reauthPassword?: string) => Object.assign(Object.create(AuthnReauthPasswordBody.prototype) as AuthnReauthPasswordBody, { reauthPassword });
       const attempts = () => s.throttle.attempts.filter((a) => a.flow === 'reauth').length;
 
-      const credentials = (req: Request, body: unknown, verify: boolean) => {
-        const arg = Object.assign(new AuthnReauthCredentialsArg(), { Container: s.child });
-        const param = { Options: { field: 'reauthPassword', verify } } as unknown as IRouteParameter;
-        const route = { Parameters: new Map([[2, { Type: 'AuthnRequestContextArg' }]]) } as unknown as IRoute;
-        return arg.extract({ Payload: {} }, ['an id', body, context()], param, req, {} as express.Response, route).then((result) => result.Args as unknown);
+      const credentials = (req: Request, body: unknown, verify: boolean, options: object = {}, ctx: AuthnContext | null = context()) => {
+        const arg = Object.assign(new AuthnReauthCredentialsArg(), { Fresh: s.child.resolve(FreshAuthentication) });
+        const param = { Options: { field: 'reauthPassword', verify, ...options } } as unknown as IRouteParameter;
+        const route = { Parameters: new Map<number, object>([[1, { Type: ParameterType.FromBody }], ...(ctx ? [[2, { Type: 'AuthnRequestContextArg' }] as [number, object]] : [])]) } as unknown as IRoute;
+        return arg.extract({ Payload: {} }, ['an id', body, ctx], param, req, {} as express.Response, route).then((result) => result.Args as unknown);
       };
       const refusal = (run: Promise<unknown>) => outcome(run as Promise<void>);
 
@@ -790,13 +791,31 @@ describe('3.0 authn policies and route args', function () {
       it('a stale login needs the password of the body DTO, verified once', async () => {
         const req = await requestOf('session', { facts: STALE });
         expect(await refusal(credentials(req, null, true))).to.eq('403 fresh_auth_required');
-        expect(await refusal(credentials(req, { reauthPassword: ALICE_PASSWORD }, true)), 'an object that is no DTO').to.eq('403 fresh_auth_required');
         expect(attempts()).to.eq(0);
         expect(await refusal(credentials(req, passwordOf('wrong-password-1'), true))).to.eq('401 E_AUTH_FAILED');
         expect(attempts()).to.eq(1);
         expect(await credentials(req, passwordOf(ALICE_PASSWORD), true)).to.include({ kind: 'password', password: ALICE_PASSWORD });
         expect(attempts()).to.eq(2);
         expect(s.throttle.attempts.at(-1)?.ctx, 'the context of the action').to.include({ purpose: 'reauth', ip: '192.0.2.77' });
+      });
+
+      it('the password leaves the body argument, the request and its raw bytes, whichever held it', async () => {
+        const typed = { reauthPassword: ALICE_PASSWORD, note: 'kept' };
+        const req = Object.assign(await requestOf('session', { facts: STALE, body: { reauthPassword: ALICE_PASSWORD, note: 'kept' } }), { rawBody: Buffer.from('{}') });
+        expect(await credentials(req, typed, true)).to.include({ password: ALICE_PASSWORD });
+        expect([typed, req.body]).to.deep.eq([{ note: 'kept' }, { note: 'kept' }]);
+        expect(req).to.not.have.property('rawBody');
+        const noArgument = await requestOf('session', { facts: STALE, body: { reauthPassword: ALICE_PASSWORD } });
+        expect(await credentials(noArgument, undefined, true), 'a route without a body argument').to.include({ password: ALICE_PASSWORD });
+        expect(noArgument.body).to.deep.eq({});
+      });
+
+      it('takes another field and another age, and needs no @RequestContext()', async () => {
+        const req = await requestOf('session', { facts: STALE });
+        expect(await credentials(req, null, true, { maxAgeSeconds: 600 })).to.eq(undefined);
+        expect(await credentials(req, { password: ALICE_PASSWORD }, true, { field: 'password' }, null)).to.include({ password: ALICE_PASSWORD });
+        expect(s.throttle.attempts.at(-1)?.ctx).to.include({ purpose: 'reauth' });
+        expect(() => barrel.FreshCredentials({ maxAgeSeconds: 0 })).to.throw(/maxAgeSeconds/);
       });
 
       it('unverified: gives the credentials to the service, and refuses only a password that can never verify', async () => {

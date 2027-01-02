@@ -5,10 +5,10 @@ import { Hooks } from '@spinajs/hooks';
 import { AuthnAudit } from '@spinajs/authn';
 import { CREDENTIAL_ADMIN_REFUSALS, credentialAdminRuleRegistered, hookRefusalOf, runCredentialAdmin } from '@spinajs/authn/hooks';
 import type { ActionName } from '@spinajs/hooks';
-import { MfaEnrolmentService, PasswordService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
+import { MfaEnrolmentService, PasswordService, TokenService } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEventType, CredentialAdminAction, Credentials, IdentityRef, Principal, PrincipalRef } from '@spinajs/authn/contracts';
 
-import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/fields.js';
+import { guardRefusal, invalidSendReset, targetNotFound } from '../../admin/answers.js';
 import { AuthnPrincipal, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnAdminPasswordResetBody, USER_ID_PARAM } from '../../dto/credential-admin.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
@@ -17,6 +17,7 @@ import type { InputAnswer } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { hookRefused } from '../../policies/v3/errors.js';
+import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { RouteOn, mfaEnrolmentOn, registered } from '../../route-groups.js';
@@ -57,8 +58,8 @@ export class AuthnCredentialAdminController extends BaseController {
   @LazyInject(PasswordService)
   protected Passwords!: Promise<PasswordService>;
 
-  @Autoinject(SessionIssuer)
-  protected Sessions!: SessionIssuer;
+  @Autoinject(SessionEnder)
+  protected Ender!: SessionEnder;
 
   @LazyInject(MfaEnrolmentService)
   protected MfaEnrolment!: Promise<MfaEnrolmentService>;
@@ -125,12 +126,7 @@ export class AuthnCredentialAdminController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(refusedInput({}))
   public async sessions(@Body({ sensitive: ['reauthPassword'] }) _body: AuthnReauthPasswordBody, @AuthnPrincipal() principal: Principal, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined, @Param(USER_ID_PARAM) uuid: string) {
-    return this.effect(principal, uuid, ctx, 'sessions', async (target, actor) => {
-      const revoked = await this.Sessions.revokeAll(target, { includeImpersonations: true });
-      // SessionIssuer audits nothing.
-      await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'admin', identity: target, actor, data: { count: revoked } });
-      return { revoked };
-    });
+    return this.effect(principal, uuid, ctx, 'sessions', async (target, actor) => ({ revoked: await this.Ender.revokeAllOf(target, actor, ctx) }));
   }
 
   /**

@@ -20,7 +20,7 @@ export function proxyTrustOf(own: unknown, shared: unknown): ProxyTrust {
 
 /**
  * http's RealIp with the trust of {@link proxyTrustOf}: registered over RealIp, so `req.storage.realIp` and
- * `proxyTrust` follow authn.http.trustProxy, and @RateLimit, http.throttle and authn count one client address (A05).
+ * `proxyTrust` follow authn.http.trustProxy, and @RateLimit, http.throttle and authn count one client address.
  */
 export class AuthnRealIp extends RealIp {
   @Config('authn.http.trustProxy')

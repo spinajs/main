@@ -5,7 +5,18 @@ import type { AuthnContext, Credentials, Session } from '@spinajs/authn/contract
 
 import { ActiveSession, FreshCredentials, RequestContext } from '../../args/authn.js';
 import { AuthnTokenCreateBody, AuthnTokenRotateBody, AuthnTokenUpdateBody, TOKEN_ID_PARAM } from '../../dto/tokens.js';
-import { invalidExpiry, invalidGrace, invalidKind, invalidProfile, invalidRoles, invalidTokenName, invalidTokenScope, invalidUpdateRoles, tokenEntry, tokenNotFound } from '../../token/fields.js';
+import {
+  invalidExpiry,
+  invalidGrace,
+  invalidKind,
+  invalidProfile,
+  invalidRoles,
+  invalidTokenName,
+  invalidTokenScope,
+  invalidUpdateRoles,
+  tokenEntry,
+  tokenNotFound,
+} from '../../token/answers.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, bySchema, unknownField } from '../../validation/answers.js';
 import type { InputAnswer } from '../../validation/answers.js';

@@ -1,10 +1,10 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
+import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
 import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
 import type { ConfigOverrides, Harness, HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines, rebuildServer } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';

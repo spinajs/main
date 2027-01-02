@@ -1,9 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import type { KeyRecord } from '@spinajs/authn/contracts';
-// The request-context augmentation that src/keys/fields.ts compiles against.
+// The request-context augmentation that src/keys/answers.ts compiles against.
 import '../../src/api.js';
-import { keyEntry } from '../../src/keys/fields.js';
+import { keyEntry } from '../../src/keys/answers.js';
 
 describe('the key listing entry of a key whose instants no converter reads', () => {
   const base: KeyRecord = { kid: 'k-1', owner: { type: 'user', id: 'u' }, alg: 'ES256', jwk: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, thumbprint: 't', createdAt: new Date('2026-01-01T00:00:00Z') };

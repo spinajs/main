@@ -1,9 +1,8 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
-import { PasswordService } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP, PasswordService } from '@spinajs/authn/contracts';
 import type { AddressVerificationRequestResult, AddressVerificationResult, AuthnContext, IdentityRef, PasswordPolicy } from '@spinajs/authn/contracts';
 
-import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { Client, bind, loggedIn, rebuildServer, seedUser, step, tokens } from '../app.js';
 import type { Res } from '../app.js';
 import { mountedRoutes } from './route-table.js';

@@ -1,8 +1,6 @@
 import { ResolvesAsync } from '@spinajs/di';
-import type { IContainer } from '@spinajs/di';
 import { AutoinjectNamedService } from '@spinajs/configuration';
 import '@spinajs/authn/register-schema';
-import { InvalidOption } from '@spinajs/exceptions';
 import { BasePolicy } from '@spinajs/http';
 import type { IController, IRoute, Request } from '@spinajs/http';
 import { mfaEnrolmentRefusal } from '@spinajs/authn';
@@ -12,16 +10,8 @@ import { refused, unauthenticated } from './errors.js';
 import { clientOf } from '../../v3/client.js';
 import { authenticatedPrincipal } from './principal.js';
 
-/** The policy DefaultAuthnService asks at login: the registration named `name` (authn.mfa.policy.service) nearest to `container`. */
-export async function mfaPolicyOf(container: IContainer, name: string): Promise<MfaPolicy> {
-  if (!container.getRegisteredNames(MfaPolicy).includes(name)) throw new InvalidOption(`authn.mfa.policy.service ${JSON.stringify(name)}: no MfaPolicy is registered under that name`);
-  const policy = (await container.resolveNamed(MfaPolicy, name)) as MfaPolicy | null | undefined;
-  if (typeof policy?.required !== 'function' || typeof policy?.steps !== 'function') throw new InvalidOption(`authn.mfa.policy.service ${JSON.stringify(name)}: the registration is not an MfaPolicy (no required() or steps())`);
-  return policy;
-}
-
 /**
- * Passes when MfaPolicy requires no step for the principal, or its authn.assurance is aal2 (A20, D2). An identity the
+ * Passes when MfaPolicy requires no step for the principal, or its authn.assurance is aal2. An identity the
  * policy refuses over its stored enrolments (a step authn.mfa.steps does not list, or a listed step that does not see
  * the enrolment) gets mfa_required too; any other policy error fails the request.
  */
@@ -51,7 +41,7 @@ export class MfaSatisfied extends BasePolicy {
  * For the MFA enrolment routes, in a policy group of its own beside the one with `Authenticated` (groups are ORed):
  * passes a pending session whose identity is enrolled in none of the steps of authn.mfa.steps and that the MFA policy does
  * not refuse. Such a session comes from a forced enrolment (authn.mfa.policy.force or forceForRoles), where enrolling is
- * the one way out of it (A09). A pending session of an enrolled identity must complete its step instead.
+ * the one way out of it. A pending session of an enrolled identity must complete its step instead.
  */
 export class PendingMfaEnrolment extends BasePolicy {
   declare readonly [ResolvesAsync]: true;

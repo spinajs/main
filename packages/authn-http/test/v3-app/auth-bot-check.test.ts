@@ -73,7 +73,7 @@ describe('3.0 bot checks (HARD-BOT B2)', function () {
     it('ships every check off, on recaptcha-v3, refusing when the provider is down', () => {
       expect(config().get('http.bot.enabled')).to.eq(false);
       for (const [, , check] of CHECKS) {
-        expect(config().get(`http.bot.checks.${check}`), check).to.deep.eq({ enabled: false, verifier: 'recaptcha-v3', action: check, onUnavailable: 'refuse' });
+        expect(config().get(`http.bot.checks.${check}`), check).to.deep.eq({ enabled: false, verifier: 'recaptcha-v3', onUnavailable: 'refuse' });
       }
     });
 

@@ -1,4 +1,5 @@
 export * from './args/current-user.js';
+export * from './args/user-actor.js';
 export * from './controllers/UserController.js';
 export * from './controllers/UserMetadataController.js';
 export * from './services/UserMetadataService.js';

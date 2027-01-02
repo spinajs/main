@@ -13,8 +13,7 @@ import { kitHooks } from '@spinajs/authn-testing';
 
 import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnLoginController } from '../../src/v3/controllers/AuthnLoginController.js';
-import { LoginAnswers } from '../../src/v3/login-answers.js';
-import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
+import { SessionEnder } from '../../src/v3/session-ender.js';
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 
@@ -26,7 +25,7 @@ let hooks: Hooks;
 const END_SESSION = 'https://idp.example.test/realms/corp/logout?client_id=canvas&post_logout_redirect_uri=https%3A%2F%2Fapp.example.test%2F';
 
 class Recording extends AuthnLogoutExtension {
-  public readonly calls: { session: Session; req: Request; revokedAtCall: readonly string[] }[] = [];
+  public readonly calls: { session: Session; ctx: AuthnContext; origin: string | undefined; revokedAtCall: readonly string[] }[] = [];
 
   constructor(
     private readonly answer: () => Promise<{ redirect?: string } | void>,
@@ -35,8 +34,8 @@ class Recording extends AuthnLogoutExtension {
     super();
   }
 
-  public async afterLogout(session: Session, req: Request): Promise<{ redirect?: string } | void> {
-    this.calls.push({ session, req, revokedAtCall: [...this.revoked] });
+  public async afterLogout(session: Session, ctx: AuthnContext, origin: string | undefined): Promise<{ redirect?: string } | void> {
+    this.calls.push({ session, ctx, origin, revokedAtCall: [...this.revoked] });
     return this.answer();
   }
 }
@@ -77,9 +76,10 @@ function world(): World {
     },
   };
   const controller = new AuthnLoginController();
-  Object.assign(bindContainer(controller, container), { Sessions: sessions, Hooks: hooks, Answers: bindContainer(new LoginAnswers(), container), _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
-  Object.defineProperty(controller, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
-  Object.defineProperty(controller, 'ClearSiteData', { value: DEFAULT_LOGOUT_CLEAR_SITE_DATA });
+  const ender = Object.assign(bindContainer(new SessionEnder(), container), { Sessions: sessions, Hooks: hooks });
+  Object.defineProperty(ender, 'Log', { value: { warn: (...args: unknown[]) => void warned.push(args) } });
+  Object.assign(bindContainer(controller, container), { Ender: ender, _cfg: { Env: 'test', get: (path: string, fallback?: unknown) => (path === 'process.env.APP_ENV' ? 'test' : fallback) } });
+  Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
 
   const extension = (answer: () => Promise<{ redirect?: string } | void>): Recording => {
     const e = new Recording(answer, revoked);
@@ -88,7 +88,7 @@ function world(): World {
   };
   const request = (headers: Record<string, string> = {}, session: Session | null = sessionOf()): Request => {
     const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
-    return { headers: { 'user-agent': 'mocha', ...lower }, get: (name: string) => lower[name.toLowerCase()], storage: { ClientIp: '192.0.2.7', AuthnSession: session } } as unknown as Request;
+    return { headers: { host: 'app.example.test', 'user-agent': 'mocha', ...lower }, socket: { encrypted: true, remoteAddress: '203.0.113.9' }, get: (name: string) => lower[name.toLowerCase()], storage: { ClientIp: '192.0.2.7', AuthnSession: session } } as unknown as Request;
   };
   return { controller, revoked, warned, audited, extension, request };
 }
@@ -170,12 +170,12 @@ describe('POST /auth/logout with logout extensions', () => {
     expect(w.audited).to.deep.eq(['logout']);
   });
 
-  it('hands the extension the request it served', async () => {
+  it('hands the extension the context and the origin of the request it served', async () => {
     const w = world();
     const ext = w.extension(async () => undefined);
-    const req = w.request(NAVIGATE);
-    await logoutOf(w.controller, req);
-    expect(ext.calls[0].req).to.eq(req);
+    await logoutOf(w.controller, w.request(NAVIGATE));
+    expect(ext.calls[0].ctx).to.deep.include({ ip: '192.0.2.7', userAgent: 'mocha', purpose: 'request' });
+    expect(ext.calls[0].origin).to.eq('https://app.example.test');
   });
 
   it('an extension that answers nothing, an empty object or an empty redirect leaves the answer at 200', async () => {

@@ -1,5 +1,3 @@
-import { Config } from '@spinajs/configuration';
-import '@spinajs/authn/register-schema';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Middleware, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { errorClassOf } from '@spinajs/exceptions';
@@ -8,7 +6,6 @@ import type { AuthenticationResult, AuthnContext, Session } from '@spinajs/authn
 
 import { ActiveSession, CurrentSession, PendingSession, RequestContext } from '../../args/authn.js';
 import { AuthnMfaChallengeBody, AuthnMfaCodeBody, AuthnMfaStepUpBody, AuthnMfaVerifyBody } from '../../dto/mfa.js';
-import { mfaPolicyOf } from '../../policies/v3/mfa.js';
 import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
@@ -36,9 +33,6 @@ export class AuthnMfaController extends BaseController {
 
   @LazyInject(AuthnService)
   protected Authn!: Promise<AuthnService>;
-
-  @Config('authn.mfa.policy.service')
-  protected MfaPolicyService: string;
 
   /**
    * Verify an MFA step
@@ -112,7 +106,7 @@ export class AuthnMfaController extends BaseController {
     const steps = session.handle.state === 'pending' ? await this.Answers.pendingSteps(session) : await this.enrolledSteps(session);
     const asked = body?.step;
     const name = asked !== undefined && steps.includes(asked) ? asked : steps[0];
-    const step = name === undefined ? undefined : (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).get(name);
+    const step = name === undefined ? undefined : (await (await this.Answers.mfaPolicy()).steps()).get(name);
     if (typeof step?.challenge === 'function') {
       try {
         await step.challenge(session.identity, ctx);
@@ -140,10 +134,7 @@ export class AuthnMfaController extends BaseController {
 
   /** The steps an active session can step up with. */
   protected async enrolledSteps(session: Session): Promise<string[]> {
-    const policy = await mfaPolicyOf(this._container, this.MfaPolicyService);
-    const names: string[] = [];
-    for (const s of (await policy.steps()).values()) if (await s.enrolled(session.identity)) names.push(s.name);
-    return secondSteps(session, names);
+    return secondSteps(session, await (await this.Answers.mfaPolicy()).enrolledSteps(session.identity));
   }
 
   // A step-up reissues a session that already started: its ActiveRole, maybe switched since, stays.

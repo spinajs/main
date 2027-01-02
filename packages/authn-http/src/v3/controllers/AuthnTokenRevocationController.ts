@@ -6,9 +6,9 @@ import type { AuthnContext } from '@spinajs/authn/contracts';
 import { RequestContext } from '../../args/authn.js';
 import { AuthnTokenRevokeBody } from '../../dto/tokens.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
-import { tooManyRequests } from '../../password/fields.js';
 import { registered } from '../../route-groups.js';
 import { OnInvalidInput } from '../../validation/answers.js';
+import { throttled } from '../responses.js';
 
 const revoked = (): Ok => new Ok({});
 
@@ -36,7 +36,7 @@ export class AuthnTokenRevocationController extends BaseController {
    */
   @Post('auth/tokens/revoke')
   @Public('the token in the body is the whole authorisation')
-  @IpThrottle('reset', (retryAfter) => tooManyRequests('too many revocation requests, try again later', retryAfter), 'count')
+  @IpThrottle('reset', throttled('too many revocation requests, try again later'), 'count')
   @OnInvalidInput(revoked)
   public async revoke(@Body({ required: true }) body: AuthnTokenRevokeBody, @RequestContext('request', { session: false }) ctx: AuthnContext) {
     await (await this.Tokens).revokeByPlaintext(body.token, ctx);

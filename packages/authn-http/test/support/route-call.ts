@@ -5,15 +5,17 @@ import type { IContainer } from '@spinajs/di';
 import type * as express from 'express';
 import { DataValidator, ValidationFailed } from '@spinajs/validation';
 
-import { AuthnClientContextArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
+import { AuthnAppOriginArg, AuthnClientContextArg, AuthnPrincipalArg, AuthnReauthCredentialsArg, AuthnRequestContextArg, AuthnRequiredSessionArg } from '../../src/args/authn.js';
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { AuthnIpThrottleMiddleware } from '../../src/middleware/ip-throttle.js';
 import { fakeContainer } from '@spinajs/testing';
+import { bindContainer } from './bind-container.js';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 
 let validator: DataValidator | undefined;
 
 /** The route arguments of this package by the name a parameter asks for, as @spinajs/http finds them. */
-const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg(), new AuthnRequestContextArg(), new AuthnReauthCredentialsArg()].map((arg) => [arg.constructor.name, arg]));
+const AUTHN_ARGS = new Map([new AuthnClientContextArg(), new AuthnRequiredSessionArg(), new AuthnPrincipalArg(), new AuthnRequestContextArg(), new AuthnReauthCredentialsArg(), bindConfigurationContainer(new AuthnAppOriginArg(), fakeContainer({}))].map((arg) => [arg.constructor.name, arg]));
 
 const priorityOf = (param: { Type: unknown }): number => AUTHN_ARGS.get(String(param.Type))?.Priority ?? 0;
 
@@ -76,7 +78,7 @@ async function argOf(v: DataValidator, route: IRoute, param: IRoute['Parameters'
     default: {
       const arg = AUTHN_ARGS.get(String(param.Type));
       if (!arg) throw new Error(`route-call: no stand-in for a ${String(param.Type)} argument`);
-      Object.assign(arg, { Container: container });
+      Object.assign(arg, { Fresh: bindContainer(new FreshAuthentication(), container) });
       return (await arg.extract({ Payload: {} }, args, param, req, {} as express.Response, route)).Args;
     }
   }

@@ -1,8 +1,9 @@
 import { AuthenticationFailed, BadRequest, Forbidden, ResourceDuplicated, ResourceNotFound } from '@spinajs/exceptions';
 import { withProblemFields } from '@spinajs/http';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
+import type { FreshAuthCode } from '@spinajs/authn';
 
-/** The `error` of a failed authentication's body (A02); a failed inline re-authentication answers it too. */
+/** The `error` of a failed authentication's body; a failed inline re-authentication answers it too. */
 export const AUTHN_FAILURE = AUTHN_FAILURE_BODY.error;
 
 // withProblemFields lists `error` for the problem body, which gives { error, detail, ... }.
@@ -38,9 +39,18 @@ export function hookRefused(code: string, status: 400 | 403 = 403): BadRequest |
   return withProblemFields(status === 400 ? new BadRequest(message) : new Forbidden(message), { error: 'action_refused', code });
 }
 
-/** 401 with the A02 body. Never carries retry information (N3: no Retry-After on a throttled re-authentication). */
+/** 403 for a caller that answered no MFA step lately: POST /auth/mfa/step-up, then try again. */
+export const freshMfaRequired = (): Forbidden => refused('fresh_mfa_required', 'this route needs the second factor again');
+
+/** 401 with the login failure body. Never carries retry information, also when a re-authentication was throttled. */
 export function authnFailed(): AuthenticationFailed {
   return withProblemFields(new AuthenticationFailed(AUTHN_FAILURE.message), { error: AUTHN_FAILURE });
+}
+
+/** The error of a route for what FreshAuthCheck finds missing. */
+export function freshAuthRefusal(code: FreshAuthCode): Error {
+  if (code === 'reauth_failed') return authnFailed();
+  return code === 'fresh_mfa_required' ? freshMfaRequired() : refused(code, 'this route needs a recent login or the password');
 }
 
 /** True for the error authnFailed() makes. */

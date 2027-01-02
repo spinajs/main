@@ -1,6 +1,6 @@
 import type { Configuration } from '@spinajs/configuration';
 import '@spinajs/authn-session/register-schema';
-import { HTTP_STATUS_CODE, NO_STORE, Ok, OnError, Unauthorized } from '@spinajs/http';
+import { BadRequestResponse, HTTP_STATUS_CODE, NO_STORE, Ok, OnError, Unauthorized, documentedAnswer } from '@spinajs/http';
 import { ActionHookFailed, ActionRefused } from '@spinajs/hooks';
 import type { ActionName } from '@spinajs/hooks';
 import { hookRefusalOf } from '@spinajs/authn/hooks';
@@ -17,6 +17,22 @@ export { AUTHN_FAILURE_BODY };
 
 /** 202 `{ Ok: true }`, the same whether or not anything was sent. */
 export const accepted = (): Ok => new Ok({ Ok: true }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
+
+/** @spinajs/http has no 429 response; like its ForbiddenResponse, a client error over the badRequest template. */
+export class TooManyRequestsResponse<T = unknown> extends BadRequestResponse<T> {
+  protected _errorCode = HTTP_STATUS_CODE.TOO_MANY_REQUESTS;
+}
+
+/**
+ * A 429 `{ error: 'throttled', message }` with Retry-After, marked for API documents as the `AuthnError`
+ * it sends.
+ */
+export const throttled = (message: string): ((retryAfterSeconds: number) => TooManyRequestsResponse) =>
+  documentedAnswer(
+    (retryAfterSeconds: number): TooManyRequestsResponse =>
+      new TooManyRequestsResponse({ error: 'throttled', message }, { Headers: [{ Name: 'Retry-After', Value: String(Math.max(0, Math.ceil(retryAfterSeconds))) }] }),
+    { status: 429, description: 'Too many attempts', type: 'AuthnError', retryAfter: true },
+  );
 
 /**
  * Answers a refusal by `action`'s own hooks with 403 `action_refused`; any other error, a nested action's refusal

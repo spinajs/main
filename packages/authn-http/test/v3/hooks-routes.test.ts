@@ -16,7 +16,6 @@ import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
-import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
 import { AuthnCredentialAdminController } from '../../src/v3/controllers/AuthnCredentialAdminController.js';
@@ -29,8 +28,10 @@ import { AuthnRegistrationController } from '../../src/v3/controllers/AuthnRegis
 import { RegistrationMailHook } from '../../src/v3/registration-mail-hook.js';
 import { AuthnSessionsController } from '../../src/v3/controllers/AuthnSessionsController.js';
 import { AuthnTokensController } from '../../src/v3/controllers/AuthnTokensController.js';
+import { FreshAuthentication } from '../../src/v3/fresh-authentication.js';
 import { LoginAnswers } from '../../src/v3/login-answers.js';
-import { DEFAULT_LOGOUT_CLEAR_SITE_DATA } from '../../src/schema.js';
+import { SelfRegistration } from '../../src/v3/registration.js';
+import { SessionEnder } from '../../src/v3/session-ender.js';
 import { bindContainer } from '../support/bind-container.js';
 import { answerRoute, callRoute, withParams } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
@@ -120,7 +121,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   ]);
   const container = {
     resolve: async (type: unknown) => {
-      if (type instanceof TypedArray) return type.Type === AuthnLogoutExtension ? [] : [];
+      if (type instanceof TypedArray) return [];
       if (!services.has(type)) throw new Error(`unexpected resolve of ${String((type as { name?: string })?.name ?? type)}`);
       return services.get(type);
     },
@@ -132,8 +133,9 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
 
   const wire = <T extends object>(controller: T, values: Record<string, unknown> = {}): T => {
     bindConfigurationContainer(controller, fakeContainer(values));
-    const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Sessions: sessions });
-    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Sessions: sessions });
+    const ender = Object.assign(bindContainer(new SessionEnder(), container), { Hooks: hooks, Sessions: sessions });
+    const answers = Object.assign(bindContainer(new LoginAnswers(), container), { Ender: ender, Sessions: sessions });
+    Object.assign(bindContainer(controller, container), { Hooks: hooks, Answers: answers, Ender: ender, Sessions: sessions, Fresh: bindContainer(new FreshAuthentication(), container) });
     Object.defineProperty(controller, '_log', { value: { warn: () => undefined } });
     return controller;
   };
@@ -155,8 +157,7 @@ describe('action hooks on the 3.0 routes', function () {
     function logout(w: World): AuthnLoginController {
       const controller = w.wire(new AuthnLoginController());
       Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
-      Object.defineProperty(controller, 'Log', { value: { warn: () => undefined } });
-      Object.defineProperty(controller, 'ClearSiteData', { value: DEFAULT_LOGOUT_CLEAR_SITE_DATA });
+      Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
       return controller;
     }
 
@@ -288,7 +289,7 @@ describe('action hooks on the 3.0 routes', function () {
         revoked.push(id);
         return 1;
       };
-      Object.assign(controller, { Sessions: { revokeAll } });
+      Object.assign(controller, { Ender: Object.assign(bindContainer(new SessionEnder(), w.container), { Sessions: { revokeAll } }) });
       return { w, controller, revoked, rule };
     }
 
@@ -387,6 +388,7 @@ describe('action hooks on the 3.0 routes', function () {
       w.services.set(AuthnThrottle, { attempt: async () => ({ allowed: true }) });
       w.services.set(PasswordService, { check: async () => [], requestVerification: async (id: IdentityRef) => void verifications.push(id) });
       const controller = w.wire(new AuthnRegistrationController(), { 'authn.http.registration.notifyExisting': true });
+      Object.assign(controller, { Registration: Object.assign(bindContainer(new SelfRegistration(), w.container), { Hooks: w.hooks }) });
       const register = (body: Record<string, unknown>) => answerRoute(controller, 'register', w.request({ login: 'newcomer', email: 'newcomer@example.test', password: PASSWORD, ...body }, { session: null, principal: null }));
       return { w, registrar, verifications, register };
     }
@@ -587,7 +589,7 @@ describe('action hooks on the 3.0 routes', function () {
   describe('authn.request', () => {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
-      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer(values));
+      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer({ 'authn.token.headerName': 'x-api-key', ...values }));
       Object.assign(bindContainer(middleware, w.container), { Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;

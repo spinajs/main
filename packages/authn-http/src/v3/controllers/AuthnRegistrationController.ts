@@ -3,45 +3,23 @@ import '../../register-schema.js';
 import { Autoinject, LazyInject } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { BaseController, BasePath, Body, BotCheck, HTTP_STATUS_CODE, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
-import { InvalidArgument } from '@spinajs/exceptions';
-import { AuthnAudit } from '@spinajs/authn';
-import { AuthnThrottle, IdentityRegistrar, PasswordService, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
-import type { AuthnContext, PasswordViolation } from '@spinajs/authn/contracts';
-import { ActionHookFailed, ActionRefused, Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
+import { AuthnThrottle, IdentityRegistrar, ipKey, ipv6PrefixOf } from '@spinajs/authn/contracts';
+import type { AuthnContext } from '@spinajs/authn/contracts';
 
 import { RequestContext } from '../../args/authn.js';
 import { AuthnRegistrationBody, IDENTIFIER_CAP } from '../../dto/registration.js';
-import { newPasswordRefused, passwordMismatch, passwordRejected, registerThrottled } from '../../password/fields.js';
+import { newPasswordRefused, passwordMismatch, passwordRejected } from '../../password/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
 import { AuthnRateLimit } from '../../rate-limits.js';
 import { RouteOn, registered } from '../../route-groups.js';
 import { OnInvalidInput, byField, invalid, unknownField } from '../../validation/answers.js';
 import { hookRefused, malformed } from '../../policies/v3/errors.js';
-import type { RegistrationInput, RegistrationOutput } from '../../hooks.js';
+import { throttled } from '../responses.js';
+import { SelfRegistration } from '../registration.js';
 // Registers the mails of a registration, an after hook on authn.registration.
 import '../registration-mail-hook.js';
 
-/**
- * A refusal of an action the registrar runs (users.create, authn.password.set): an ActionRefused or ActionHookFailed
- * escaping it, or the InvalidArgument on the password users makes of a refused set; the route checked the policy itself.
- */
-function nestedRefusalOf(err: unknown): { reason: string; action?: string } | null {
-  if (err instanceof ActionRefused) return { reason: `hook:${err.code}`, action: err.action };
-  if (err instanceof ActionHookFailed) return { reason: 'hook_error', action: err.action };
-  if (err instanceof InvalidArgument && err.fieldName === 'password') return { reason: 'password_refused' };
-  return null;
-}
-
-/** One answer for a new and a taken address. */
-const registrationAccepted = (): Ok => new Ok({ status: 'accepted' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
-
-/** The password breaks the policy for the login or email a hook set. */
-class RejectedForHookedValues extends Error {
-  constructor(readonly violations: readonly PasswordViolation[]) {
-    super('the password breaks the policy for the registration the hooks left');
-  }
-}
+const registerThrottled = throttled('too many registrations, try again later');
 
 /**
  * Self-service registration over the IdentityRegistrar contract (FEAT-4, A35). Off (404) while none is registered, or the
@@ -57,23 +35,14 @@ export class AuthnRegistrationController extends BaseController {
   @LazyInject(AuthnThrottle)
   protected Throttle!: Promise<AuthnThrottle>;
 
-  @LazyInject(PasswordService)
-  protected Passwords!: Promise<PasswordService>;
-
-  @LazyInject(IdentityRegistrar)
-  protected Registrar!: Promise<IdentityRegistrar>;
+  @Autoinject(SelfRegistration)
+  protected Registration!: SelfRegistration;
 
   @Config('authn.throttle.ipv6Prefix')
   protected ThrottleIpv6Prefix: unknown;
 
   @Config('http.throttle.ipv6Prefix')
   protected HttpIpv6Prefix: unknown;
-
-  @Autoinject(Hooks)
-  protected Hooks!: Hooks;
-
-  @LazyInject(AuthnAudit)
-  protected Audit!: Promise<AuthnAudit>;
 
   /**
    * Register
@@ -110,48 +79,17 @@ export class AuthnRegistrationController extends BaseController {
     const gate = await (await this.Throttle).attempt([{ kind: 'account', value: `register:${email.trim().toLowerCase()}` }, ipKey(ctx, ipv6PrefixOf(this.ThrottleIpv6Prefix, this.HttpIpv6Prefix)) ?? { kind: 'ip', value: 'unknown' }], 'register', ctx);
     if (!gate.allowed) return registerThrottled(gate.retryAfterSeconds);
 
-    const passwords = await this.Passwords;
-    const violations = await passwords.check(password, { login, email });
-    if (violations.length > 0) throw passwordRejected(violations);
-
-    let result: RegistrationOutput;
-    try {
-      result = await this.Hooks.run('authn.registration', { login, email, ctx }, (input) => this.registered(passwords, input, { login, email }, password, ctx), { mutable: ['login', 'email'] });
-    } catch (err) {
-      return this.refused(ctx, err);
+    const answer = await this.Registration.register({ login, email, password }, ctx);
+    switch (answer.status) {
+      case 'password_rejected':
+        throw passwordRejected(answer.violations);
+      case 'refused':
+        throw hookRefused(answer.code, 400);
+      case 'invalid':
+        throw malformed('invalid_registration', 'the registration was refused', answer.field ? { field: answer.field } : {});
+      default:
+        // One answer for a new and a taken address.
+        return new Ok({ status: 'accepted' }, { StatusCode: HTTP_STATUS_CODE.ACCEPTED });
     }
-
-    const created = result.status === 'created';
-    await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: created ? 'success' : 'failure', identity: result.id, ...(created ? {} : { reason: 'exists' }) });
-    return registrationAccepted();
-  }
-
-  /** The answer to a registration that threw; an error that is no refusal is rethrown. */
-  private async refused(ctx: AuthnContext, err: unknown) {
-    if (err instanceof RejectedForHookedValues) throw passwordRejected(err.violations);
-    const refusal = hookRefusalOf(err, 'authn.registration');
-    if (refusal) {
-      await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: refusal.reason });
-      throw hookRefused(refusal.code, 400);
-    }
-    // Only a new address reaches what the registrar runs inside it, so its refusals answer as a taken one does.
-    const nested = nestedRefusalOf(err);
-    if (nested) {
-      await (await this.Audit).publishIn(ctx, { type: 'identity.register', outcome: 'failure', reason: nested.reason, ...(nested.action ? { data: { action: nested.action } } : {}) });
-      return registrationAccepted();
-    }
-    if (err instanceof InvalidArgument) throw malformed('invalid_registration', 'the registration was refused', err.fieldName ? { field: err.fieldName } : {});
-    throw err;
-  }
-
-  /** The registration with the login and email the hooks left; values a hook changed meet the password policy again. */
-  private async registered(passwords: PasswordService, input: RegistrationInput, asked: { login: string; email: string }, password: string, ctx: AuthnContext): Promise<RegistrationOutput> {
-    const { login, email } = input;
-    if (typeof login !== 'string' || typeof email !== 'string') throw new InvalidArgument('login and email must be strings', typeof login !== 'string' ? 'login' : 'email');
-    if (login !== asked.login || email !== asked.email) {
-      const violations = await passwords.check(password, { login, email });
-      if (violations.length > 0) throw new RejectedForHookedValues(violations);
-    }
-    return (await this.Registrar).register({ login, email, password }, ctx);
   }
 }

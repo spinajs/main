@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
-import { PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
+import { PASSWORD_HARD_CAP, PasswordService, SessionIssuer } from '@spinajs/authn/contracts';
 import type {
   AuthnContext,
   IdentityRef,
@@ -14,7 +14,7 @@ import type {
   SessionHandle,
 } from '@spinajs/authn/contracts';
 
-import { AUTHN_FAILURE_BODY, PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
+import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, bind, clearLog, guard, logLines, loggedIn, loggedInAal2, rebuildServer, seedUser, sessionSetCookie, step, switchHooksOn, tokens } from '../app.js';
 import type { Res } from '../app.js';

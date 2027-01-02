@@ -1,5 +1,3 @@
-import { Config } from '@spinajs/configuration';
-import '@spinajs/authn/register-schema';
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Body, Get, Middleware, MountWhen, NoStore, Ok, Policy, Post } from '@spinajs/http';
 import { MfaEnrolmentService } from '@spinajs/authn/contracts';
@@ -9,11 +7,11 @@ import { ActiveSession, CurrentSession, ReauthCredentials, RequestContext } from
 import { AuthnMfaCodeBody } from '../../dto/mfa.js';
 import { AuthnMfaDisableBody } from '../../dto/mfa-enrolment.js';
 import { AuthnReauthPasswordBody } from '../../dto/reauth.js';
-import { totpRefusal } from '../../mfa/index.js';
-import { mfaPolicyOf } from '../../policies/v3/mfa.js';
+import { totpRefusal } from '../../mfa/answers.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';
+import { LoginAnswers } from '../login-answers.js';
 import { OnHookRefusal } from '../responses.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { mfaEnrolmentOn } from '../../route-groups.js';
@@ -47,8 +45,8 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Autoinject(MfaEnrolmentService)
   protected MfaEnrolment!: MfaEnrolmentService;
 
-  @Config('authn.mfa.policy.service')
-  protected MfaPolicyService: string;
+  @Autoinject(LoginAnswers)
+  protected Answers!: LoginAnswers;
 
   /**
    * MFA status
@@ -61,7 +59,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   public async status(@ActiveSession() session: Session) {
     const steps = [];
-    for (const step of (await (await mfaPolicyOf(this._container, this.MfaPolicyService)).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
+    for (const step of (await (await this.Answers.mfaPolicy()).steps()).values()) steps.push({ name: step.name, enrolled: await step.enrolled(session.identity) });
     return new Ok({ steps });
   }
 

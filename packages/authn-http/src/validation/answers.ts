@@ -16,7 +16,7 @@ export interface FailedInput {
   readonly schema: string;
   /** The top-level fields that failed, in report order; '' stands for the input as a whole. */
   readonly fields: readonly string[];
-  /** Top-level fields the schema does not know (D5). */
+  /** Top-level fields the schema does not know. */
   readonly unknown: readonly string[];
   /** The rule each failed field broke first, e.g. `maxLength`. */
   readonly rules: ReadonlyMap<string, string>;
@@ -80,14 +80,14 @@ export const onInput =
     answer(failedInput(err), err, ctx);
 
 /**
- * The answer of a route to an input its DTO refuses (D1, D2): runs only for errors of argument extraction, so an
+ * The answer of a route to an input its DTO refuses: runs only for errors of argument extraction, so an
  * action's own InvalidArgument keeps its answer.
  */
 export function OnInvalidInput(answer: InputAnswer): ReturnType<typeof OnError> {
   return OnError(INVALID_INPUT, onInput(answer), { stages: ['arguments'] });
 }
 
-/** 400 `invalid_field`: the body holds a field the route does not take (D5). */
+/** 400 `invalid_field`: the body holds a field the route does not take. */
 export const unknownField: InputAnswer = () => malformed('invalid_field', 'the body has a field this route does not take');
 
 /** A fixed 400 with `code` in `error`. */

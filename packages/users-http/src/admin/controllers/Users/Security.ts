@@ -1,24 +1,23 @@
-import { DI } from '@spinajs/di';
-import { BaseController, BasePath, Body, Del, Get, NotFound, Ok, Param, Post, Req, withProblemFields } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
+import { DI, LazyInject } from '@spinajs/di';
+import { BaseController, BasePath, Body, Del, Get, NotFound, Ok, Param, Post, withProblemFields } from '@spinajs/http';
 import { ResourceNotFound } from '@spinajs/exceptions';
 import { activate, ban, deactivate, unban, userModel, userRef } from '@spinajs/users';
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal } from '@spinajs/authz-http';
 import { AuthnAudit } from '@spinajs/authn';
 import { SessionIssuer } from '@spinajs/authn/contracts';
-import type { IdentityRef } from '@spinajs/authn/contracts';
+import type { AuthnContext, Credentials, IdentityRef } from '@spinajs/authn/contracts';
+import { FreshCredentials, RequestContext } from '@spinajs/authn-http';
 import { Schema } from '@spinajs/validation';
 
 // Registers AccountDisableHook: the controller scan imports this file, and an app may never import the package entry.
 import '../../../services/account-disable-hook.js';
+import { UserActor } from '../../../args/user-actor.js';
 import { ReauthPasswordDto } from '../../../dto/reauth-password-dto.js';
 import { UsersRateLimit } from '../../../rate-limits.js';
 import { asActionRefusal } from '../../../services/action-refusal.js';
-import { userActor } from '../../../services/actor.js';
 import { withCredentialAdmin } from '../../../services/credential-admin.js';
-import { freshAuthRefusal } from '../../../services/fresh-auth.js';
-import { NO_STORE, SESSION_CALLER, auditClient } from '../../../services/session-callers.js';
+import { NO_STORE, SESSION_CALLER } from '../../../services/session-callers.js';
 import { everyUserRow, userRowFor } from '../../../services/users-access.js';
 
 @Schema({
@@ -33,6 +32,7 @@ import { everyUserRow, userRowFor } from '../../../services/users-access.js';
 export class BanUserDto {
   public reason?: string;
   public duration?: number;
+  public reauthPassword?: string;
 
   constructor(data: Partial<BanUserDto>) {
     Object.assign(this, data);
@@ -102,6 +102,9 @@ function lifecycleTarget(caller: Principal, permission: 'users:update' | 'users:
  */
 @BasePath('users/security')
 export class Security extends BaseController {
+  @LazyInject(AuthnAudit)
+  protected Audit: Promise<AuthnAudit>;
+
   /**
    * Deactivate user account (admin)
    * Marks the user account as inactive and destroys its sessions, preventing login without
@@ -117,12 +120,7 @@ export class Security extends BaseController {
   @Post('deactivate/:user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async deactivateUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Req() req: Request, @Body() _body?: ReauthPasswordDto) {
-    const by = userActor(caller);
-    const stale = await freshAuthRefusal(req, this);
-    if (stale) {
-      return stale;
-    }
+  public async deactivateUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await lifecycleTarget(by, 'users:delete', user);
 
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.deactivate'], () => deactivate(target, by)));
@@ -164,12 +162,7 @@ export class Security extends BaseController {
   @Post('ban/:user')
   @UsersRateLimit('security')
   @Access('users:delete')
-  public async banUser(@CurrentPrincipal() caller: Principal, @Param() user: string, @Body() dto: BanUserDto, @Req() req: Request) {
-    const by = userActor(caller);
-    const stale = await freshAuthRefusal(req, this);
-    if (stale) {
-      return stale;
-    }
+  public async banUser(@UserActor() by: Principal, @Param() user: string, @Body({ sensitive: ['reauthPassword'] }) dto: BanUserDto, @FreshCredentials() _credentials?: Credentials) {
     const target = await lifecycleTarget(by, 'users:delete', user);
 
     await withCredentialAdmin(by, target.Uuid, 'sessions', () => asActionRefusal(['users.ban'], () => ban(target, dto?.reason, dto?.duration, by)));
@@ -210,9 +203,9 @@ export class Security extends BaseController {
    */
   @Get('sessions/:user')
   @Access('users:read', { also: SESSION_CALLER })
-  public async listSessions(@CurrentPrincipal() caller: Principal, @Param() user: string): Promise<Ok<IAdminSessionEntry[]>> {
+  public async listSessions(@UserActor() by: Principal, @Param() user: string): Promise<Ok<IAdminSessionEntry[]>> {
     const issuer = await sessionIssuer();
-    const rows = await onSessionsOf(userActor(caller), 'users:read', user, (subject) => issuer.list(subject));
+    const rows = await onSessionsOf(by, 'users:read', user, (subject) => issuer.list(subject));
     const entries: IAdminSessionEntry[] = [...rows]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .map((r) => ({
@@ -241,14 +234,8 @@ export class Security extends BaseController {
   @Del('sessions/:user/:handle')
   @UsersRateLimit('security')
   @Access('users:update', { also: SESSION_CALLER })
-  public async revokeSession(@Req() req: Request, @CurrentPrincipal() caller: Principal, @Param() user: string, @Param() handle: string, @Body() _body?: ReauthPasswordDto) {
-    const by = userActor(caller);
+  public async revokeSession(@UserActor() by: Principal, @Param() user: string, @Param() handle: string, @RequestContext('request') ctx: AuthnContext, @Body({ sensitive: ['reauthPassword'] }) _body?: ReauthPasswordDto, @FreshCredentials() _credentials?: Credentials) {
     const issuer = await sessionIssuer();
-
-    const stale = await freshAuthRefusal(req, this);
-    if (stale) {
-      return stale;
-    }
 
     // revokeHandle is owner-bound: a handle of another user's session through this uuid ends nothing.
     const { subject, ended } = await onSessionsOf(by, 'users:update', user, async (subject) => ({ subject, ended: typeof handle === 'string' && handle !== '' && (await issuer.revokeHandle(subject, handle)) }));
@@ -257,15 +244,13 @@ export class Security extends BaseController {
     }
 
     // SessionIssuer audits nothing.
-    await ((await DI.resolve(AuthnAudit)) as AuthnAudit).publish({
+    await (await this.Audit).publishIn(ctx, {
       type: 'session.revoke',
       outcome: 'success',
       reason: 'admin',
-      at: new Date(),
       identity: subject,
       actor: { type: by.type, id: by.id },
       session: handle,
-      ...auditClient(req),
     });
 
     return new Ok(null, { Headers: [NO_STORE] });

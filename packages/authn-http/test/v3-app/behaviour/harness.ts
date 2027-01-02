@@ -57,10 +57,10 @@ export const SUPPORTED_CONFIG: readonly string[] = [
   'authn.freshAuth.maxAgeSeconds',
   'authn.impersonation',
   'authn.http.trustProxy',
-  'authn.http.csrf',
   'authn.token.maxTtlDays',
   'authn.token.agentMaxTtlMinutes',
   'http.cors',
+  'http.csrf',
 ];
 
 // Only the modules the harness needs, loaded from the authn-token build rather than through its root.
@@ -226,7 +226,10 @@ function applyConfig(leaves: readonly string[], overrides: ConfigOverrides, stra
  */
 async function uncacheCaseServices(): Promise<void> {
   const authn = await import('@spinajs/authn');
+  const { FreshAuthentication } = await import('../../../src/v3/fresh-authentication.js');
   const { LoginAnswers } = await import('../../../src/v3/login-answers.js');
+  const { SelfRegistration } = await import('../../../src/v3/registration.js');
+  const { SessionEnder } = await import('../../../src/v3/session-ender.js');
   const bases: (Class<unknown> | (abstract new (...args: never[]) => unknown))[] = [
     AuthnService,
     SessionIssuer,
@@ -252,7 +255,7 @@ async function uncacheCaseServices(): Promise<void> {
     for (const type of DI.getRegisteredTypes(base as Class<unknown>) ?? []) DI.uncache(type as Class<unknown>);
     DI.uncache(base as Class<unknown>);
   }
-  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnRoleSwitchService, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, LoginAnswers]) DI.uncache(type as Class<unknown>);
+  for (const type of [authn.StrategyRegistry, authn.AuthnAudit, authn.FreshAuthCheck, authn.IdentityStatusCheck, authn.SessionPrincipals, authn.AuthnRoleSwitchService, authn.AuthnImpersonationService, authn.AccountLinkService, MfaSatisfied, PendingMfaEnrolment, FreshAuthentication, LoginAnswers, SelfRegistration, SessionEnder]) DI.uncache(type as Class<unknown>);
   // The parts of AuthnService are not exported, so they go by name.
   for (const part of ['AuthnExternalIdentities', 'AuthnSecondFactor', 'AuthnSessionStart']) DI.uncache(part);
 }

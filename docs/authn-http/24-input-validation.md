@@ -100,8 +100,8 @@ its schema: `FreshAuthCheck` refuses a longer one as a failed re-authentication 
 `@ClientContext()` resolves to an `AuthnClientContext` `{ ip?, userAgent?, session?, principal? }`: the `ClientIp`
 (never Express's ip), the user agent, the restored session (pending included, so not authentication) and the
 principal. `@RequestContext(purpose)` resolves to the `AuthnContext` a service of `@spinajs/authn` takes, built from the
-same values. Use them, with the [other route arguments](06-route-arguments.md), instead of `@Req()`. `POST /auth/logout` is
-the one handler that still takes `@Req()`: `AuthnLogoutExtension.afterLogout(session, req)` receives the request.
+same values. Use them, with the [other route arguments](06-route-arguments.md), instead of `@Req()`, which no
+route of this package takes.
 
 ## The inline password leaves the request
 

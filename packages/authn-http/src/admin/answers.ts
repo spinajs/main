@@ -3,7 +3,7 @@ import type { BadRequest, Forbidden, ResourceNotFound } from '@spinajs/exception
 import { malformed, notFound, refused } from '../policies/v3/errors.js';
 
 // Answers of the credential admin routes; dto/credential-admin.ts checks the `:uuid` and the bodies. No answer carries a
-// secret: a reset secret travels in the owner's mail only, and an MFA reset hands out nothing (A25, SR-10).
+// secret: a reset secret travels in the owner's mail only, and an MFA reset hands out nothing.
 
 export const invalidSendReset = (): BadRequest => malformed('invalid_send_reset', 'sendReset must be true or false');
 

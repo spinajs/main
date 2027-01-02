@@ -108,6 +108,6 @@ never reaches a model copy or a request log. Answers:
   recent second factor;
 - 403 `fresh_auth_required` for a stale session with no password.
 
-The policy asks `confirm` with the window of the route. An action of an
-application that checks the password itself calls
-`assertFreshAuth(container, req, maxAgeSeconds, password)`.
+The policy asks `confirm` with the window of the route. A route whose other
+policies may refuse the caller takes the argument `@FreshCredentials()`
+instead, which runs after them.
