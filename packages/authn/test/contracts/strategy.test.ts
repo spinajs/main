@@ -141,6 +141,8 @@ describe('strategy, service and principal factory contracts', () => {
             { name: 'interactive', modifiers: ['abstract', 'readonly'], params: null },
             { name: 'throttleKeys', modifiers: ['abstract'], params: ['c', 'ctx'] },
             { name: 'verify', modifiers: ['abstract'], params: ['c', 'ctx'] },
+            { name: 'accepts', modifiers: [], params: ['c'] },
+            { name: 'linkingFor', modifiers: [], params: ['external'] },
           ],
         },
       });

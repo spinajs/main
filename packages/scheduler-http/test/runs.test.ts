@@ -6,6 +6,10 @@ import { ActionContext, InvalidRunState, RetryOptions, RunNotFound } from '@spin
 import { asRole, bootHttp, req, stopHttp, TEST_USER_UUID } from './common.js';
 import { FakeSchedulerService, makeRun, OTHER_RUN_ID, RUN_ID, SCHEDULE_NAME } from './fakes/fake-scheduler.js';
 
+const THIRD_RUN_ID = '33333333-3333-4333-8333-333333333333';
+
+const idsOf = (runs: { id: string }[]) => runs.map((r) => r.id);
+
 describe('scheduler-http: runs', function () {
   this.timeout(25000);
 
@@ -26,14 +30,25 @@ describe('scheduler-http: runs', function () {
   });
 
   describe('GET /scheduler/runs', () => {
-    it('returns the service page with the default limit', async () => {
+    it('returns the runs as an array with the total in a header, 50 by default', async () => {
       const res = await req().get('scheduler/runs').set(asRole('scheduler-reader'));
 
       expect(res).to.have.status(200);
-      expect(res.body).to.containSubset({ total: 2, limit: 50, offset: 0 });
-      const page: { items: unknown[] } = res.body;
-      expect(page.items).to.have.lengthOf(2);
+      expect(idsOf(res.body)).to.deep.equal([RUN_ID, OTHER_RUN_ID]);
+      expect(res).to.have.header('x-total-count', '2');
+      expect(res).to.have.header('content-range', 'items 0-1/2');
       expect(fake.callsTo('listRuns')[0][0]).to.deep.equal({ limit: 50, offset: 0 });
+    });
+
+    it('links the other pages and keeps the filters in the links', async () => {
+      fake.runs.set(THIRD_RUN_ID, makeRun({ id: THIRD_RUN_ID }));
+      const res = await req().get('scheduler/runs').query({ schedule: SCHEDULE_NAME, limit: 1, offset: 1 }).set(asRole('scheduler-reader'));
+
+      expect(idsOf(res.body)).to.deep.equal([OTHER_RUN_ID]);
+      expect(res).to.have.header('x-total-count', '3');
+      expect(res).to.have.header('content-range', 'items 1-1/3');
+      const page = (offset: number) => `</scheduler/runs?schedule=${SCHEDULE_NAME}&limit=1&offset=${offset}>`;
+      expect(res).to.have.header('link', `${page(0)}; rel="first", ${page(0)}; rel="prev", ${page(2)}; rel="next", ${page(2)}; rel="last"`);
     });
 
     it('passes filters and pagination to the service unchanged', async () => {
@@ -52,8 +67,7 @@ describe('scheduler-http: runs', function () {
         limit: 1,
         offset: 1,
       });
-      const page: { items: { id: string }[] } = res.body;
-      expect(page.items.map((r) => r.id)).to.deep.equal([OTHER_RUN_ID]);
+      expect(idsOf(res.body)).to.deep.equal([OTHER_RUN_ID]);
     });
 
     it('answers 400 to an unknown status', async () => {

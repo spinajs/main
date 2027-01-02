@@ -78,8 +78,9 @@ describe('teams routes', function () {
       await grantAt(alice, 'team.member', teamRef(a.team.id));
       const res = await as(alice).get('/teams');
       expect(res.status).to.eq(200);
-      expect(res.body.items.map((t: any) => t.id)).to.deep.eq([a.team.id]);
-      expect(res.body.total).to.eq(1);
+      expect(res.body.map((t: any) => t.id)).to.deep.eq([a.team.id]);
+      expect(res.headers['x-total-count']).to.eq('1');
+      expect(res.headers['content-range']).to.eq('items 0-0/1');
     });
 
     it('filters by parentId, or to the root teams, and pages', async () => {
@@ -87,17 +88,21 @@ describe('teams routes', function () {
       const parent = await createTeam(owner);
       const child = await createTeam(owner, { parentId: parent.id });
 
-      expect((await as(owner).get(`/teams?parentId=${parent.id}`)).body.items.map((t: any) => t.id)).to.deep.eq([child.id]);
-      const roots = (await as(owner).get('/teams?root=true')).body.items.map((t: any) => t.id);
+      expect((await as(owner).get(`/teams?parentId=${parent.id}`)).body.map((t: any) => t.id)).to.deep.eq([child.id]);
+      const roots = (await as(owner).get('/teams?root=true')).body.map((t: any) => t.id);
       expect(roots).to.include(parent.id);
       expect(roots).to.not.include(child.id);
       expect((await as(owner).get(`/teams?root=true&parentId=${parent.id}`)).status).to.eq(400);
 
       const first = await as(owner).get('/teams?size=1');
       const second = await as(owner).get('/teams?size=1&page=1');
-      expect(first.body.items).to.have.length(1);
-      expect(first.body.total).to.eq(2);
-      expect([first.body.items[0].id, second.body.items[0].id]).to.have.members([parent.id, child.id]);
+      expect(first.body).to.have.length(1);
+      expect(first.headers['x-total-count']).to.eq('2');
+      expect(first.headers['content-range']).to.eq('items 0-0/2');
+      expect(first.headers.link).to.contain('</teams?size=1&page=1>; rel="next"');
+      expect(second.headers['content-range']).to.eq('items 1-1/2');
+      expect(second.headers.link).to.contain('</teams?size=1&page=0>; rel="prev"').and.to.not.contain('rel="next"');
+      expect([first.body[0].id, second.body[0].id]).to.have.members([parent.id, child.id]);
       expect((await as(owner).get('/teams?size=0')).status).to.eq(400);
       expect((await as(owner).get('/teams?page=-1')).status).to.eq(400);
     });
@@ -178,7 +183,7 @@ describe('teams routes', function () {
       const moved = await as(owner).post(`/teams/${team.id}/move`, { parentId: parent.id });
       expect(moved.status).to.eq(200);
       expect(moved.body.parentId).to.eq(parent.id);
-      expect((await as(owner).get(`/teams?parentId=${parent.id}`)).body.items.map((t: any) => t.id)).to.deep.eq([team.id]);
+      expect((await as(owner).get(`/teams?parentId=${parent.id}`)).body.map((t: any) => t.id)).to.deep.eq([team.id]);
       expect((await as(owner).post(`/teams/${team.id}/move`, { parentId: null })).body.parentId).to.eq(null);
       expect((await as(owner).post(`/teams/${team.id}/move`, {})).status).to.eq(400);
     });

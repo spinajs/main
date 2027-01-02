@@ -1,4 +1,5 @@
 import * as express from 'express';
+import { HttpAcceptHeaders } from './accept-headers.js';
 import type { ResolvedIdempotentOptions } from './idempotency/options.js';
 import { Constructor, AsyncService, Class, DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
@@ -15,47 +16,7 @@ import type { IBodyParsersConfiguration } from './body-parser-options.js';
 import type { ErrorClass, ErrorStage, OnErrorHandler } from './errors/on-error.js';
 import type { CapturedJsonReply } from './response-capture.js';
 
-/**
- * Accept header enum
- */
-export enum HttpAcceptHeaders {
-  /**
-   * Accept header for JSON
-   */
-  JSON = 1,
-
-  /**
-   * Accept header for HTML
-   */
-  HTML = 2,
-
-  /**
-   * Accept header for XML
-   */
-  XML = 4,
-
-  /**
-   * Plain text
-   */
-  TEXT = 8,
-
-  /**
-   * Image response
-   */
-  IMAGE = 16,
-
-  PDF = 32,
-
-  /**
-   * Accept other request type ( let server decide )
-   */
-  OTHER = 64,
-
-  /**
-   * Accept all accept headers shorcut
-   */
-  ALL = 1 | 2 | 4,
-}
+export { HttpAcceptHeaders };
 
 /**
  * Lifecycle state of the HttpServer. Drives start() / stop() / dispose() and is

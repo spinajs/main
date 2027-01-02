@@ -20,7 +20,7 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 | Any other allow or refuse decision | `BasePolicy`, `@Policy` | `13-policies.md` |
 | Code around one route or controller | `RouteMiddleware`, `@Middleware` | `14-route-middlewares.md`; shipped ones: `33-built-in-route-middlewares.md` |
 | Code around every request | `ServerMiddleware` with an `Order` | `15-server-middlewares.md` |
-| A reply, page of a list, file or stream | `Ok`, `Page<T>`, `FileResponse`, `SseResponse`, own `Response` | `10-responses.md`, `30-server-sent-events.md` |
+| A reply, page of a list, CSV/XLSX export, file or stream | `Ok`, `PagedOk` / `CursorOk` with `@Paged()`, `ExportResponse` with `@ExportRequest()`, `FileResponse`, `SseResponse`, own `Response` | `10-responses.md`, `30-server-sent-events.md` |
 | A thrown error with its own status or code | `@HandleException`, `@OnError`, `CodedHttpException` | `11-error-handling.md` |
 | Check, change or store an upload | `FileUploadMiddleware`, `FormFileUploader` | `09-upload-middlewares-and-uploaders.md` |
 | Limit how often a route is called | `@RateLimit`, `configuredRateLimit` | `18-throttling.md` |
@@ -32,6 +32,20 @@ For editing `packages/http` or `packages/validation` itself, read the `CLAUDE.md
 
 ## Rules
 
+- **An action takes its values as arguments. It does not fetch or check them itself.** A first line such as
+  `const session = sessionOf(client)` or `if (!req.storage.x) throw ...` becomes a parameter decorator on a `RouteArgs`
+  class that gives the valid value or throws.
+  - Look for an existing one first, in `http` (`04-route-arguments.md`) or the package that owns the value
+    (`authn-http`, `authz-http`, `users-http`, `orm-http`). Read what it gives when there is no value: `@CurrentUser`
+    throws, `@Identity` and `@AuthnSession` give `null`, `@CurrentPrincipal` gives `UNATTENDED`. When the route cannot
+    work without the value, add an argument there that throws; do not change the shared one.
+  - Several `@Header` or `@Query` arguments that the action only combines into one value are one argument.
+  - The fields of a body are checked by its DTO. A policy decides who may call the route; an argument
+    does not replace it.
+  - When your argument must run before another, set `Priority` on its class: default 0, higher runs first, on every
+    route that uses it. Between two built-in arguments only the place decides: the last parameter runs first.
+  - A check stays in the action only when some requests of the route need the value and others do not, or when the
+    operation itself gives the answer, such as a record the service does not find.
 - Return a `Response` or throw. A direct write to `res` skips the `onAfter` hooks. In `onAround`, use `sendReply`.
 - Throw the exceptions of `@spinajs/exceptions`, or subclasses, from services: the status follows from the class. Do not
   catch and convert in the action. Give an exception class a name no other package uses: the error map keys by name.

@@ -104,6 +104,8 @@ mockCursorPage(item, { count, next }); // { items, next }
 
 `item(i)` gets the index of the item across all pages. `mockPage` defaults to one full page of 20 items, with pages counted from `firstPage` (default 1). `mockCursorPage` defaults to 20 items and `next: null`. A negative or fractional number throws `RangeError`.
 
+A [list marked `@Paged()`](calling-the-api.md#list-replies) is mocked as the page its call resolves to, so the two helpers fit it as well: `createMockAppClient({ users: { list: async () => mockPage(item) } })`.
+
 When the app has a DTO called `Page` or `CursorPage`, `mockPage` or `mockCursorPage` in `client.mocks.ts` is the mock of that DTO. Import the helper from `@spinajs/client/mocks` instead.
 
 ## Mocks of other schemas
@@ -141,6 +143,20 @@ server.listen();
 
 - `createAppHandlers(baseUrl, overrides?)` returns `RequestHandler[]`. A trailing slash on `baseUrl` is ignored.
 - `overrides` is typed `AppHandlerOverrides`, keyed `controller.handler`. Each value is an MSW response resolver whose reply must have the route's reply type, so `HttpResponse.json({ wrong: true })` fails `tsc`. Path parameters are typed by name.
+- A `@Paged()` list answers as the server does: the rows as the body, and `X-Total-Count` or `Link` beside them. An override of such a route therefore replies with the rows. `pageReply(page, param?)` of `client.msw.ts` makes that reply from a page, with the cursor under the query parameter `param` (default `after`); the file exports it when the API has such a list:
+
+```ts
+import { mockCursorPage, mockPage, mockUserDto } from './generated/client.mocks.js';
+import { createAppHandlers, pageReply } from './generated/client.msw.js';
+
+createAppHandlers(baseUrl, {
+  users: {
+    list: () => pageReply(mockPage((i) => mockUserDto({ id: i + 1 }), { total: 41 })),
+    feed: () => pageReply(mockCursorPage((i) => mockUserDto({ id: i + 1 }), { next: 'c2' }), 'cursor'), // the route reads `cursor`
+  },
+});
+```
+
 - A route with no reply answers `204`. Any other route answers with `createMockAppClient` data, from the same seed every time. A reply the sampler cannot honour (`MOCK001`) answers with status `500` and a body whose `name` is `MockUnsupported`; override it to give that route data. A `file` route is handled like a `GET`, so one that replies with a `Blob` is such a case.
 - MSW uses the first handler that matches. Within one controller the handlers follow the order of the routes, which is Express's order, so `/users/me` declared before `/users/:id` wins for `/users/me` in both. Across controllers they follow the order of `client.ts` (sorted by class name), not the order in which the server registers its controllers: if two controllers overlap, the server's registration order decides in Express and can differ from the handlers.
 - MSW matches paths case-sensitively, whereas Express matches them case-insensitively by default. The generated client always sends the path in the case of the manifest, so the handlers match what it sends; a request in another case gets no handler.

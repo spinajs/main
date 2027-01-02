@@ -40,7 +40,9 @@ function toError(status: number, body: unknown): TeamsApiError {
   return new TeamsApiError(status, `http_${status}`, 'Request failed');
 }
 
-export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+async function request<T>(method: Method, path: string, body?: unknown): Promise<{ json: T; headers: Headers }> {
   const res = await fetch(path, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -48,14 +50,25 @@ export async function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: 
   });
   const json: unknown = await res.json().catch(() => null);
   if (!res.ok) throw toError(res.status, json);
-  return json as T;
+  return { json: json as T, headers: res.headers };
+}
+
+export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  return (await request<T>(method, path, body)).json;
+}
+
+/** One page of a list route: the body is the array of rows, the total a header. */
+export async function apiPage<T>(path: string): Promise<{ rows: T[]; total: number }> {
+  const { json, headers } = await request<T[]>('GET', path);
+  return { rows: json, total: Number(headers.get('X-Total-Count')) };
 }
 ```
 
-2. Load the screen. `GET /user/teams` lists the caller's teams with the caller's roles there; it is the "my teams" list for everyone, while `GET /teams` refuses a caller who can read no team. `GET /teams/:team/members` pages through the members. One `POST /user/access/checks` answers which controls to show.
+2. Load the screen. `GET /user/teams` lists the caller's teams with the caller's roles there; it is the "my teams" list for everyone, while `GET /teams` refuses a caller who can read no team. `GET /teams/:team/members` pages through the members: the rows are the body, the total is in `X-Total-Count`. One `POST /user/access/checks` answers which controls to show.
 
 ```ts sample
 declare function api<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T>;
+declare function apiPage<T>(path: string): Promise<{ rows: T[]; total: number }>;
 
 interface Team {
   id: string;
@@ -95,13 +108,13 @@ export async function loadTeamScreen(teamId: string, page = 0): Promise<TeamScre
   const id = encodeURIComponent(teamId);
   const [team, members, access] = await Promise.all([
     api<Team>('GET', `/teams/${id}`),
-    api<{ items: Member[]; total: number }>('GET', `/teams/${id}/members?page=${page}&size=50`),
+    apiPage<Member>(`/teams/${id}/members?page=${page}&size=50`),
     api<{ results: boolean[] }>('POST', '/user/access/checks', {
       checks: CONTROLS.map((permission) => ({ object: { type: 'team', id: teamId }, permission })),
     }),
   ]);
   const can = Object.fromEntries(CONTROLS.map((p, i) => [p, access.results[i]])) as Record<Control, boolean>;
-  return { team, members: members.items, total: members.total, can };
+  return { team, members: members.rows, total: members.total, can };
 }
 ```
 
@@ -191,7 +204,7 @@ sequenceDiagram
 - **Encode the subject in the path.** `user:42` goes into the URL as `user%3A42`; a raw `/` or `?` in an id would change the route.
 - **`PATCH` of a member replaces roles.** A member with `team.admin` and an extra app role keeps only the one you send.
 - **Structural entries have no "Remove" button.** Removing a top-level group or a sub-team from the member list answers 400 `invalid_request`: move or delete the group or sub-team instead.
-- **`total` is what the caller may see**, not the whole table. Page with `page` (from 0) and `size` (1 to 200, default 50).
+- **`X-Total-Count` is what the caller may see**, not the whole table. Page with `page` (from 0) and `size` (1 to 200, default 50). The `Link` header names the other pages too, as paths without a host: resolve one with `new URL(link, res.url)`.
 - **No route sets a role on one group.** `group.manager` at a group is granted through `@spinajs/authz-http-admin` or `TeamService.grant` in your own code.
 
 ## See also

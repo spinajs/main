@@ -332,7 +332,7 @@ export class InvoiceController extends BaseController {
 - `readPage` clamps `limit` to `maxLimit`, which defaults to `MAX_PAGE_LIMIT` (500); `defaultLimit` is clamped the same way. A larger `limit` is clamped, not refused.
 - `PaginationDTO`'s schema does not cap `limit` (`type: number`, `minimum: 0`). The clamp is `readPage`'s, so a handler that pages without `readPage` has no ceiling.
 - `readList` hands its options to `readPage`: a caller that wants pages of 1 000 rows passes `readList(Order, request, { maxLimit: 1000 })`.
-- `readPage` refuses `limit: 0`; `readList` reads it as "no rows" and answers only the total and the aggregates.
+- `readPage` refuses `limit: 0`; `readList` reads it as "no rows" and answers only the total.
 
 ## Best practices
 
@@ -510,6 +510,6 @@ With `@spinajs/http-swagger`, the route documents `limit`, `after` and `before` 
 ## Related
 
 - [Filtering](03-filtering.md): filter the same listing with `@Filter()`.
-- [Lists and includes](12-lists-and-includes.md): `readList` pages, sorts, counts and aggregates a listing in one call.
+- [Lists and includes](12-lists-and-includes.md): `readList` pages, sorts and counts a listing in one call.
 - [Query builder](../orm/05-query-builder.md): `take`, `skip`, `order`, `clone`, `selectCount`.
 - [Route arguments in http](../http/04-route-arguments.md): how `@Query()` reads and validates a DTO.

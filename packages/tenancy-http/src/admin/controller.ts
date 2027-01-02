@@ -2,7 +2,7 @@ import { AuthzAdminFailure, GLOBAL } from '@spinajs/authz';
 import type { Principal } from '@spinajs/authz';
 import { Access, CurrentPrincipal, fromParam, refused, typedExtractor } from '@spinajs/authz-http';
 import { Autoinject, Injectable } from '@spinajs/di';
-import { BaseController, BasePath, Body, Created, Del, Get, Ok, OnError, Param, Post, Put, Query } from '@spinajs/http';
+import { BaseController, BasePath, Body, Created, CursorOk, Del, Get, Ok, OnError, Paged, Param, Post, Put, Query } from '@spinajs/http';
 import { TENANT_ENTER, TENANT_MEMBERS_ADD, TENANT_MEMBERS_REMOVE, TENANT_SETTINGS_MANAGE, TENANT_TYPE } from '@spinajs/tenancy-orm/authz';
 
 import { NoTenant } from '../decorators.js';
@@ -29,8 +29,11 @@ export class TenantsAdmin extends BaseController {
 
   @Get('/')
   @Access(TENANT_READ, platform)
+  @Paged({ by: 'cursor' })
   public async list(@Query() after?: string, @Query({ type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE }) limit?: number) {
-    return new Ok(await this.Admin.list(after ?? '', limit ?? 50));
+    const size = limit ?? 50;
+    const rows = await this.Admin.list(after ?? '', size);
+    return new CursorOk(rows, { next: rows.length === size ? rows[rows.length - 1].id : null });
   }
 
   // tenant:read is the platform's, held at $global, which every check at a tenant also walks. Held at one tenant it

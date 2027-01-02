@@ -633,9 +633,12 @@ export class LocalPasswordService extends PasswordService {
     return { status: 'accepted' };
   }
 
-  /** Counts first, with the wrong codes; an identity that cannot get a code gets no mail and the same answer. */
+  /**
+   * Counts first, with the wrong codes, on the account alone: a request nobody answers must not slow down the others behind
+   * its address. An identity that cannot get a code gets no mail and the same answer.
+   */
   public async challengeCode(id: IdentityRef, ctx: AuthnContext): Promise<CodeRequestResult> {
-    const gate = await this.throttle().attempt(identityThrottleKeys(id, ctx, this.ipv6Prefix), 'mfa', ctx);
+    const gate = await this.throttle().attempt([{ kind: 'account', value: id.id }], 'mfa', ctx);
     if (!gate.allowed) {
       await this.audit(ctx, { type: 'throttle.block', outcome: 'failure', identity: id, reason: 'throttled', data: { flow: 'code' } });
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };

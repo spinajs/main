@@ -66,7 +66,8 @@ export async function checkAdminDocument(baseUrl: string): Promise<void> {
 | --- | --- |
 | Operations, summaries, descriptions, the `Authz admin` tag | The JSDoc of `AuthzAdminController`, read by http-swagger. |
 | Single-command bodies (`AuthzAssignmentGrant`, `AuthzLinkPatch`, ...) and path parameters | The `@Body()` DTOs and `@Param()` schemas, read by http-swagger. |
-| `AuthzAdminResults`, `AuthzAdminPage`, `AuthzAdminError` | `AuthzAdminSchemaProvider`, which resolves the names in the `@response` tags. |
+| `AuthzAdminResults`, `AuthzAdminError` | `AuthzAdminSchemaProvider`, which resolves the names in the `@response` tags. |
+| The array and the paging headers of the list routes | The `@response` tags and `@Paged()`, read by http-swagger. |
 | The body of `POST /authz/commands`, the scope attribute bodies, every query parameter | `describeAuthzAdminDocument`. |
 
 - `describeAuthzAdminDocument(doc, basePath, schemas)` reads the controller's route table and finds each operation by method and path suffix, so the app's route prefix does not matter. `basePath` must equal `authz.http.admin.basePath` when it is set.
