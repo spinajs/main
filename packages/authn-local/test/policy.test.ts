@@ -1,8 +1,9 @@
 import 'mocha';
 import { expect } from 'chai';
 import { DI, Injectable } from '@spinajs/di';
-import { InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
+import { InvalidOperation, InvalidOption, UnexpectedServerError } from '@spinajs/exceptions';
 import { PASSWORD_HARD_CAP } from '@spinajs/authn/contracts';
+import { bindConfigurationContainer } from '@spinajs/configuration';
 import { disposeTestApps } from '@spinajs/testing';
 
 import { codePointLength, isLoginLength, LocalPasswordPolicy, PasswordBlocklist } from '../src/policy.js';
@@ -256,6 +257,13 @@ describe('LocalPasswordPolicy', function () {
       const p = await app.resolve(LocalPasswordPolicy);
       expect(await p.check('Blocked-123')).to.deep.equal(['blocklisted']);
       expect(await p.check('Allowed-123')).to.deep.equal([]);
+    });
+
+    it('a policy that the container did not build refuses to check without the blocklist that is named', async () => {
+      const { app } = await localApp({ policy: { blocklist: ListBlocklist.name } });
+      const error = await failure(() => bindConfigurationContainer(new LocalPasswordPolicy(), app.container).check('Password-123'));
+      expect(error).to.be.instanceOf(InvalidOperation);
+      expect((error as Error).message).to.contain(`authn.local.policy.blocklist names ${ListBlocklist.name}`);
     });
 
     it('an unknown name fails when the policy is resolved, also with no PasswordBlocklist registered at all', async () => {
