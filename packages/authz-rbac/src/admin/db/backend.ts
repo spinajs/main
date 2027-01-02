@@ -26,9 +26,6 @@ interface EntryKey {
 
 const length = (s: string): number => [...s].length;
 
-/** Domains whose authz_version row is known to exist, per connection. */
-const versionRows = new WeakMap<OrmDriver, Set<string>>();
-
 function checkDomain(domain: string): void {
   if (typeof domain !== 'string' || domain === '' || length(domain) > DOMAIN_MAX) throw new AuthzConfigError(`DbAuthzAdminBackend: domain ${JSON.stringify(domain)} does not fit ${AUTHZ_VERSION_TABLE}.domain (${DOMAIN_MAX} characters)`);
 }
@@ -109,6 +106,9 @@ export class DbAuthzAdminBackend extends AuthzAdminBackend {
   @Autoinject(Orm)
   protected Orm: Orm;
 
+  /** Domains whose authz_version row is known to exist, per connection. */
+  private readonly versionRows = new WeakMap<OrmDriver, Set<string>>();
+
   async transaction<T>(domain: string, fn: (tx: AuthzTx) => Promise<T>): Promise<T> {
     checkDomain(domain);
     const driver = recordDriver(VersionRecord);
@@ -177,8 +177,8 @@ export class DbAuthzAdminBackend extends AuthzAdminBackend {
 
   /** Inserted outside the transaction, so the lock statement finds the row; another process may insert it first. */
   private async ensureVersionRow(driver: OrmDriver, domain: string): Promise<void> {
-    const known = versionRows.get(driver) ?? new Set<string>();
-    versionRows.set(driver, known);
+    const known = this.versionRows.get(driver) ?? new Set<string>();
+    this.versionRows.set(driver, known);
     if (known.has(domain)) return;
     const exists = async () => (await VersionRecord.where('domain', domain)).length > 0;
     if (!(await readTable(driver, AUTHZ_VERSION_TABLE, VERSION_MIGRATION, exists))) {

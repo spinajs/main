@@ -1583,11 +1583,6 @@
       "count": 1
     }
   },
-  "packages/authz-rbac/src/cli/membership.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
-    }
-  },
   "packages/authz-rbac/src/host/audience.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
