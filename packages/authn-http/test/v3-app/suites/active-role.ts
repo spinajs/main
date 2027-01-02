@@ -3,7 +3,7 @@ import sinon from 'sinon';
 import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { InvalidOperation } from '@spinajs/exceptions';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { SessionEnded, SessionIssuer } from '@spinajs/authn/contracts';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
@@ -114,12 +114,16 @@ export function activeRoleSuite(): void {
     expect((await probe(c)).principal.ceiling).to.eq(undefined);
   });
 
-  it('a session that ends during the switch answers 401, no server error', async () => {
+  it('a session that ends during the switch answers 401, a fault of the session issuer 500', async () => {
     const { c } = await withRoles();
-    const rotate = sinon.stub(await DI.resolve<SessionIssuer>(SessionIssuer), 'rotate').rejects(new InvalidOperation('no such session'));
+    const rotate = sinon.stub(await DI.resolve<SessionIssuer>(SessionIssuer), 'rotate');
     try {
+      rotate.rejects(new SessionEnded());
       const res = await c.post('/auth/active-role', { role: 'editor' });
       expect([res.status, (res.body as { error?: unknown }).error]).to.deep.eq([401, 'unauthenticated']);
+
+      rotate.rejects(new InvalidOperation('the issuer is not set up'));
+      expect((await c.post('/auth/active-role', { role: 'editor' })).status).to.eq(500);
     } finally {
       rotate.restore();
     }

@@ -140,7 +140,7 @@ A success changes no session fact and does not rotate the session id. It counts 
 
 ### Principal: `principalOf`
 
-1. A result with a session: `SessionIssuer.restore` must return an active session of the same identity, or `principalOf` throws `InvalidOperation`. The facts come from the session.
+1. A result with a session: `SessionIssuer.restore` must return the session, or `principalOf` throws `SessionEnded`. A session that is not active or belongs to another identity throws `InvalidOperation`. The facts come from the session.
 2. A result without a session (per-request): the facts are the result's facts with `authenticatedAt` set to the time of the call.
 3. A delegation: the identity it acts for becomes `onBehalfOf`, through the same `PrincipalFactory`.
 4. `PrincipalFactory.principalOf(identity, facts, { ceiling, onBehalfOf, delegation, attributes })` builds the principal. See [Principal and authorization](07-principal-and-authz.md).
