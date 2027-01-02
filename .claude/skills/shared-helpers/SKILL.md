@@ -48,6 +48,8 @@ or in `exceptions`.
 ## Traps
 
 - `isPlainObject` accepts class instances; prototype check: `isStrictPlainObject`; arrays too: `isObjectLike`.
+- To copy data that holds a model or a function: `deepCopy` shares those. `structuredClone` loses the prototype and refuses
+  the function; `frozenCopy` makes plain objects of class instances, `Map`s and `Set`s.
 - `quote` JSON-quotes strings only. `compareStrings` is code-unit order, not locale.
 - `getTypeName` throws on `null`, `undefined` and an object without a `constructor` (`Object.create(null)`), and returns a
   string as it is, so the content of an `unknown` value can land in an error text.

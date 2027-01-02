@@ -39,9 +39,10 @@ Helpers for arrays, `Map` caches, plain-data objects, and JSON that keeps `Map`,
 | `isPathPrefix(prefix, path)` | Whether the segment list `prefix` leads `path`; equal lists and `[]` count: `isPathPrefix(['a'], ['a', 'b'])` is `true` |
 | `deepFreeze(v, { skipDates? })` | Freezes `v` and everything reachable through own enumerable properties, in place, and returns `v`. Buffers and typed arrays stay mutable; with `skipDates: true` Dates do too |
 | `omitUndefined(value)` | A shallow copy without the own keys whose value is `undefined`, so `'key' in copy` sees only what was set |
+| `deepCopy(v, { freeze? })` | A copy of the plain objects, arrays, `Date`s, `Map`s and `Set`s in `v`, cycles included. Class instances (an ORM model, a `Buffer`) and functions are shared with `v`. With `freeze: true` the copied objects and arrays are frozen, and data that is frozen all the way down is returned as it is |
 | `frozenCopy(v, maxDepth = 16)` | A frozen deep copy of plain data. `Date`s are copied and their setters throw. Values nested deeper than `maxDepth` become `undefined` |
 
-To copy a value use `structuredClone`, to compare two use `isDeepStrictEqual` of `node:util`, and to merge objects use `mergeWith` of lodash. Without a customizer, `mergeWith` mixes arrays by position; a customizer that returns an array as it is shares it with the input, so return `_.cloneDeep()` of it.
+To copy a value use `structuredClone`, or `deepCopy` when it holds class instances or functions: `structuredClone` loses a prototype and refuses a function. To compare two use `isDeepStrictEqual` of `node:util`, and to merge objects use `mergeWith` of lodash. Without a customizer, `mergeWith` mixes arrays by position; a customizer that returns an array as it is shares it with the input, so return `_.cloneDeep()` of it.
 
 ### JSON with `Map`, `Set` and `Date`
 
@@ -102,6 +103,7 @@ console.log(back.balances.get('ann'), back.tags.has('vip'));
 - `reviver` converts **any** object with `dataType: 'Map'`, `'Set'` or `'Date'`, including your own data that happens to use that field name.
 - `JSON.stringify` calls `toJSON()` before the replacer, so `replacer` reads a Date from the holder (`this`). Called as a plain function (`replacer(key, value)`, no holder) it cannot see the Date, which stays an ISO string. A `TimeSpan` always reaches it as a string and comes back as a string.
 - `deepFreeze` does not freeze `Map` or `Set` contents: they are not own enumerable properties.
+- `deepCopy` shares class instances with its source, so a write to one reaches both, and it never freezes them. A `Date`, `Map` or `Set` it copied stays writable with `freeze: true`.
 - `frozenCopy` turns a `Map`, `Set`, typed array or class instance into a plain object of its own enumerable properties; a `Map` or `Set` becomes `{}`. Its `Readonly<T>` type is only true for plain data.
 - A frozen copy's `Date` blocks its setters, but `Date.prototype.setTime.call(d, 0)` still changes it.
 - `tryGetHash` is not guarded against parallel calls: two callers missing the same key both run `onMissing`, and the second result overwrites the first.
