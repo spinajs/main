@@ -10,7 +10,7 @@
 2. It calls `SessionProvider.delete(storageKey)`.
 3. It answers `true` only when this call removed a row. The store's delete is one atomic operation, so of parallel revokes of one session exactly one gets `true`.
 
-`POST /auth/logout` of `@spinajs/authn-http` calls `revoke` with the session of the cookie, pending sessions included, and clears the cookie with [`clearSessionCookie`](07-session-cookie.md).
+`POST /auth/logout` of `@spinajs/authn-http` calls `revoke` with the session of the cookie, pending sessions included, and clears [the cookie](07-session-cookie.md).
 
 ```mermaid
 sequenceDiagram

@@ -17,7 +17,8 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { refused, unauthenticated } from '../../policies/v3/errors.js';
 import { freshAuthOrAnswer } from '../../policies/v3/fresh-auth.js';
-import { NO_STORE, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import '../../hooks.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
@@ -35,6 +36,9 @@ const invalidRole = (): BadRequestResponse => new BadRequestResponse({ error: 'i
 // The switch builds the caller's principal, so it needs the factory too.
 @MountWhen(registered(RoleSource, PrincipalFactory))
 export class AuthnActiveRoleController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
@@ -113,7 +117,7 @@ export class AuthnActiveRoleController extends BaseController {
       await (await this.Audit).publishIn(ctx, { type: 'role.switch', outcome: 'failure', reason: refusal.reason, identity: { type: session.identity.type, id: session.identity.id }, ...(sessionHandle ? { session: sessionHandle } : {}) });
       return hookRefusedAnswer(refusal.code);
     }
-    return new Ok(await this.Answers.answerFor('role-switch', principal, { ActiveRole: role }), { Coockies: [authnSessionCookie(this._cfg, rotated!)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('role-switch', principal, { ActiveRole: role }), { Coockies: [this.Cookies.set(rotated!)], Headers: [NO_STORE] });
   }
 
   /** The roles of the session's identity without the current narrowing, so a narrowed session can switch back. */

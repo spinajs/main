@@ -11,6 +11,7 @@ import { AuthnTokenRevocationController } from '../../src/v3/controllers/AuthnTo
 import { bindContainer } from '../support/bind-container.js';
 import { callRoute } from '../support/route-call.js';
 import { fakeContainer } from '@spinajs/testing';
+import { sessionCookies } from '../support/session-cookies.js';
 
 const IP = '192.0.2.7';
 const FREE = 20;

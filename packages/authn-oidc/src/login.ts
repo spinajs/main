@@ -6,10 +6,7 @@ import { escapeHtml } from '@spinajs/util';
 import { AccountLinkService } from '@spinajs/authn';
 import { AuthnService, IdentityLinkStore, SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, Credentials, SessionHandle } from '@spinajs/authn/contracts';
-import { authnFailureResponse, stampClient } from '@spinajs/authn-http';
-import { sessionCookie } from '@spinajs/authn-session';
-import type { ISessionCookieConfig } from '@spinajs/authn-session';
-import '@spinajs/authn-session/register-schema';
+import { SessionCookies, authnFailureResponse, stampClient } from '@spinajs/authn-http';
 import { BadRequestResponse, BufferResponse, Conflict, ForbiddenResponse, HTTP_STATUS_CODE, NO_STORE, NoContent, NotFound, Redirect } from '@spinajs/http';
 import type { ICookie, IResponseOptions, Response } from '@spinajs/http';
 
@@ -70,8 +67,8 @@ export class OidcLogin {
   @Logger('authn-oidc')
   protected Log: Log;
 
-  @Config('authn.session.cookie')
-  protected SessionCookie: ISessionCookieConfig;
+  @Autoinject(SessionCookies)
+  protected Cookies: SessionCookies;
 
   @Config('authn.oidc.redirects')
   protected Redirects: ConfiguredOidc['redirects'];
@@ -121,7 +118,7 @@ export class OidcLogin {
     await this.keepIdToken(strategy, handle, capture);
     // The login has succeeded either way: without them only the list of sessions shows less.
     await this.attempt('keeping the client address and browser', strategy, () => stampClient(this.Sessions, handle, req.ctx));
-    return this.moveOn(req, flow?.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(handle)]);
+    return this.moveOn(req, flow?.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.Cookies.set(handle)]);
   }
 
   /** What `run` answers; undefined when it throws, which is logged by the class of the error only. */
@@ -162,7 +159,7 @@ export class OidcLogin {
     if (!next) return this.failure(req);
     // The reissued session carries the login's ID token over; the newer one is the better id_token_hint.
     await this.keepIdToken(strategy, next, capture);
-    return this.moveOn(req, flow.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.sessionCookieOf(next)]);
+    return this.moveOn(req, flow.r ?? this.Redirects.success, [clearFlowCookie(this.Providers.env), this.Cookies.set(next)]);
   }
 
   /**
@@ -207,10 +204,6 @@ export class OidcLogin {
   /** The callback route of a provider. An app that serves the routes on paths of its own overrides it. */
   protected callbackPath(provider: string): string {
     return `/${OIDC_ROUTE_PREFIX}/${encodeURIComponent(provider)}/callback`;
-  }
-
-  protected sessionCookieOf(handle: SessionHandle): ICookie {
-    return sessionCookie(handle.id, this.SessionCookie, undefined, this.Providers.env);
   }
 
   /** A link flow's callback: the same session must come back, then the link service decides, which asks for fresh auth. */

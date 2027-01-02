@@ -14,7 +14,8 @@ import { LoginAnswers } from '../login-answers.js';
 
 import { Authenticated, MfaSatisfied } from '../index.js';
 import { refused } from '../../policies/v3/errors.js';
-import { NO_STORE, authnClearedSessionCookie, authnSessionCookie } from '../responses.js';
+import { NO_STORE } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
@@ -30,6 +31,9 @@ const invalidTarget = (): BadRequestResponse => new BadRequestResponse({ error: 
 @BasePath('auth')
 @MountWhen(registered(ImpersonationGuard))
 export class AuthnImpersonationController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @LazyInject(AuthnImpersonationService)
   protected Impersonation!: Promise<AuthnImpersonationService>;
 
@@ -86,8 +90,8 @@ export class AuthnImpersonationController extends BaseController {
     if (!started.ok) throw refused('impersonation_refused', 'impersonation refused');
     await stampClient(this.Sessions, started.session, ctx);
     const principal = await (await this.Principals).principalOf(started.session, ctx);
-    if (!principal) return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
-    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [authnSessionCookie(this._cfg, started.session)], Headers: [NO_STORE] });
+    if (!principal) return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('impersonation', principal), { Coockies: [this.Cookies.set(started.session)], Headers: [NO_STORE] });
   }
 
   /**
@@ -111,9 +115,9 @@ export class AuthnImpersonationController extends BaseController {
     const own = back ? await (await this.Principals).principalOf(back, ctx) : null;
     if (!back || !own) {
       if (back) await sessions.revoke(back);
-      return new Ok({ Active: false }, { Coockies: [authnClearedSessionCookie(this._cfg)], Headers: [NO_STORE] });
+      return new Ok({ Active: false }, { Coockies: [this.Cookies.clear()], Headers: [NO_STORE] });
     }
     await stampClient(sessions, back, ctx);
-    return new Ok(await this.Answers.answerFor('impersonation', own), { Coockies: [authnSessionCookie(this._cfg, back)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('impersonation', own), { Coockies: [this.Cookies.set(back)], Headers: [NO_STORE] });
   }
 }

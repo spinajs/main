@@ -12,7 +12,8 @@ import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 import { throttledLogin, throttledPassword, uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { NO_STORE, authnFailureResponse, hookRefusedAnswer } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 
 /**
  * Password routes of the 3.0 layer over the PasswordService contract (design §22.7, §22.11; A04, A11, A30, A32). Off
@@ -31,6 +32,9 @@ import { NO_STORE, authnFailureResponse, authnSessionCookie, hookRefusedAnswer }
 @BasePath('/')
 @MountWhen(registered(PasswordService))
 export class AuthnPasswordController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   // Not lazy: built at boot, so a wrong password setting stops the start.
   @Autoinject(PasswordService)
   protected Passwords!: PasswordService;
@@ -130,7 +134,7 @@ export class AuthnPasswordController extends BaseController {
     const result = await this.Passwords.change(session.identity, body.oldPassword, body.password, session.handle, ctx);
     switch (result.status) {
       case 'changed':
-        return new Ok(null, { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+        return new Ok(null, { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
       case 'rejected':
         return passwordRejected(result.violations);
       case 'refused':

@@ -10,7 +10,8 @@ import { fieldSchema, sessionHandleField } from '@spinajs/authn/schemas';
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
-import { NO_STORE, authnClearedSessionCookie, hookRefusedAnswer } from '../responses.js';
+import { NO_STORE, hookRefusedAnswer } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import '../../hooks.js';
 
 const SESSION_HANDLE_PARAM = fieldSchema('authn.param.sessionHandle', sessionHandleField);
@@ -27,6 +28,9 @@ const sessionNotFound = (): NotFound => new NotFound({ error: 'session_not_found
 @BasePath('user')
 @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
 export class AuthnSessionsController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(SessionIssuer)
   protected Sessions!: SessionIssuer;
 
@@ -79,7 +83,7 @@ export class AuthnSessionsController extends BaseController {
     if (ended === 0) return sessionNotFound();
     await (await this.Audit).publishIn(ctx, { type: 'session.revoke', outcome: 'success', reason: 'owner', identity: { type: session.identity.type, id: session.identity.id }, session: handle });
     const current = handle === session.facts.sessionHandle;
-    return new Ok(null, { Coockies: current ? [authnClearedSessionCookie(this._cfg)] : [], Headers: [NO_STORE] });
+    return new Ok(null, { Coockies: current ? [this.Cookies.clear()] : [], Headers: [NO_STORE] });
   }
 
   /**

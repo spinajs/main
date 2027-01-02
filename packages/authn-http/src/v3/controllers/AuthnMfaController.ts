@@ -12,7 +12,8 @@ import { ActiveSessionOnly, OwnSessionOnly, PendingSessionOnly } from '../../pol
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledLogin, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers, secondSteps } from '../login-answers.js';
-import { AcceptedResponse, NO_STORE, authnFailureResponse, authnSessionCookie } from '../responses.js';
+import { AcceptedResponse, NO_STORE, authnFailureResponse } from '../responses.js';
+import { SessionCookies } from '../../session-cookie.js';
 import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
 
 /** completeMfa's step for recovery codes (contracts: MfaStep.name, AuthnService.completeMfa). */
@@ -34,6 +35,9 @@ const accepted = (): AcceptedResponse => new AcceptedResponse({ ...ACK }, { Head
  */
 @BasePath('auth')
 export class AuthnMfaController extends BaseController {
+  @Autoinject(SessionCookies)
+  protected Cookies!: SessionCookies;
+
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
 
@@ -154,6 +158,6 @@ export class AuthnMfaController extends BaseController {
     if (result.status === 'failure') return authnFailureResponse(result.reason === 'throttled' ? result.retryAfterSeconds : undefined);
     if (result.status !== 'success' || !result.session) return authnFailureResponse();
     const principal = started ? await this.Answers.startedPrincipal(result.session, await authn.principalOf(result)) : await authn.principalOf(result);
-    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [authnSessionCookie(this._cfg, result.session)], Headers: [NO_STORE] });
+    return new Ok(await this.Answers.answerFor('mfa', principal), { Coockies: [this.Cookies.set(result.session)], Headers: [NO_STORE] });
   }
 }

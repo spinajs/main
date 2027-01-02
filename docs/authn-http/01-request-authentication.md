@@ -7,9 +7,10 @@ Three server middlewares find the caller of every request: `ClientIp` (order 2),
 1. **`AuthnRealIp.onBefore()`**, registered over http's `RealIp`, writes `req.storage.realIp`: the socket address, or the client address behind trusted proxy hops only. Trust comes from `authn.http.trustProxy`, else `http.trustProxy` (through `proxyTrustOf()`). **`ClientIp.onBefore()`** copies it into `req.storage.ClientIp`. Every `AuthnContext.ip` the package builds comes from this value, never from Express's `req.ip`, so `@IpThrottle`, the authn services, the audit log, `@RateLimit` and `http.throttle` all count one client address. See [Client IP](../http/17-client-ip-and-trust-proxy.md#one-client-address-with-authn).
 2. **`CsrfOriginGuard.onBefore()`** refuses a cross-origin unsafe request from a browser, or one that carries the session cookie, with 403, before any authentication. See [CSRF origin guard](04-csrf-origin-guard.md).
 3. **`AuthnMiddleware.authenticate()`** sets `req.storage.AuthnSession` and `req.storage.AuthnPrincipal` to `null`, then builds an `AuthnContext` with `contextOf(req, 'request')`: `ip` from `req.storage.ClientIp` and `userAgent`, each only when it is a string, `now` and purpose `'request'`.
-4. **`AuthnMiddleware.restoreSession()`** reads the session cookie (name from `authn.session.cookie`, see [`@spinajs/authn-session`](../authn-session/README.md)):
-   - a raw cookie in `req.cookies` is unsigned with `http.cookie.secret` (`cookie-signature`);
-   - an Express `s:`-signed cookie is taken from `req.signedCookies`;
+4. **`AuthnMiddleware.restoreSession()`** reads the session cookie through [`SessionCookies`](17-answers-and-response-extensions.md#the-session-cookie) (name from `authn.session.cookie`):
+   - an Express `s:`-signed cookie is taken from `req.signedCookies`, where `cookie-parser` put it;
+   - a raw cookie is in `req.cookies` and is verified with `http.cookie.secret`;
+   - when the parser has no secret, the `s:` form stays in `req.cookies` and is refused;
    - a bad signature logs a warning with a hashed value and restores nothing;
    - a valid id goes to `SessionIssuer.restore(id)`; an unknown or expired id logs a warning and restores nothing.
 
@@ -85,7 +86,7 @@ The same holds for `RealIp`: `@spinajs/http-socket`'s `SocketServer` resolves it
 | `authn.http.publicOrigin` | `string` or `null` | unset | `scheme://host[:port]` | The app's public origin, never taken from `Host`: the origin clients put in an HTTP signature's `@target-uri`, and the origin of `@spinajs/authn-oidc`'s default `redirect_uri` and `post_logout_redirect_uri`. Unset: signed requests get no principal, and `AuthnMiddleware` warns at boot. |
 | `authn.http.hooks.request` | `boolean` | `false` | `true`, `false` | Runs the `authn.request` [action hooks](23-action-hooks.md) on every request once its principal is resolved; a refusal answers 403 `{ code }`. Any value but `true` is off. |
 | `http.cookie.secret` | `string` | `@spinajs/http` default | your own secret | Verifies the session cookie signature. Missing: boot fails. The public default: boot fails outside development and test, warns inside them. |
-| `authn.session.cookie` | object | see [Session cookie](../authn-session/07-session-cookie.md) | | Cookie name and flags; `AuthnMiddleware` reads the name through `sessionCookieName()`. |
+| `authn.session.cookie` | object | see [Session cookie](../authn-session/07-session-cookie.md) | | Cookie name and flags. |
 
 The authn routes have no prefix of their own: `http.controllers.route.prefix` moves them with every other controller.
 
