@@ -3,12 +3,12 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
-import { FakeClock } from '@spinajs/authn-testing';
 
 import { AUTHN_FAILURE_BODY } from '../../../src/v3/index.js';
 import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client, V3AppResponseExtension, fakeTokenOf, loggedIn, loggedInAal2, loggedInPending, probe, reauthAttempts, resetRecorders, roles, seedUser, startApp, stopApp, throttle, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
+import { stoppedClock } from '../clock.js';
 
 async function withRoles(): Promise<{ u: KitUser; c: Client }> {
   const u = await seedUser();
@@ -115,13 +115,7 @@ describe('active role', function () {
   });
 
   describe('A26 a requirePassword role needs fresh auth (A13, SR-20)', () => {
-    const clock = new FakeClock();
-
-    beforeEach(() => {
-      clock.set(new Date());
-      clock.install();
-    });
-    afterEach(() => clock.uninstall());
+    const clock = stoppedClock();
 
     it('a fresh session switches without a password and verifies nothing', async () => {
       const { c } = await withRoles();

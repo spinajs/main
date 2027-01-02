@@ -2,28 +2,30 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { MfaEnrolmentMarks } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
+import { totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
 import { loggedIn, read } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { MFA_STEPS, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { MfaClient, later } from './mfa-enrolment.js';
+import { MfaClient } from './mfa-enrolment.js';
 import { newUser } from './users.js';
 
 const STEP = 'email-code';
 /** Past the wait between two code requests for one login. */
-const NEXT_REQUEST = 61;
+const NEXT_REQUEST_MS = 61_000;
 
 /** The mailed code as the login and as the second factor, over the real EmailCodeStrategy, EmailCodeMfaStep and TotpMfaStep. */
 export function ownFactorSuite(): void {
   let h: LaneHarness;
+  const clock = stoppedClock();
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
+    h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock, config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
   };
 
   afterEach(async () => {
@@ -74,12 +76,11 @@ export function ownFactorSuite(): void {
       expect((await post(c, '/auth/mfa/challenge', { step: STEP })).status).to.eq(202);
       expect(await mails(u.ref)).to.eq(before);
 
-      await later(NEXT_REQUEST, async () => {
-        const code = await requested(u);
-        expectFailureBody(await post(c, '/auth/mfa/step-up', { step: STEP, code }));
-        expectFailureBody(await post(c, '/auth/mfa/step-up', { code }));
-        expectRefused(await gated(c), 403, 'fresh_mfa_required');
-      });
+      clock.tick(NEXT_REQUEST_MS);
+      const code = await requested(u);
+      expectFailureBody(await post(c, '/auth/mfa/step-up', { step: STEP, code }));
+      expectFailureBody(await post(c, '/auth/mfa/step-up', { code }));
+      expectRefused(await gated(c), 403, 'fresh_mfa_required');
     });
 
     it('of a code login steps up with TOTP, the step taken when the body names none', async () => {
@@ -126,13 +127,12 @@ export function ownFactorSuite(): void {
 
       await refused();
       await stepUp();
-      await later(301, async () => {
-        await refused();
-        await stepUp();
-        const confirmed = await c.confirm(totpFromProvisioning(provisioning, new Date()));
-        expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
-        expect(confirmed.body).to.have.property('recoveryCodes').that.has.length(10);
-      });
+      clock.tick(301_000);
+      await refused();
+      await stepUp();
+      const confirmed = await c.confirm(totpFromProvisioning(provisioning, new Date()));
+      expect(confirmed.status, JSON.stringify(confirmed.body)).to.eq(200);
+      expect(confirmed.body).to.have.property('recoveryCodes').that.has.length(10);
     });
   });
 
@@ -147,7 +147,8 @@ export function ownFactorSuite(): void {
       const before = await mails(u.ref);
       expect((await post(c, '/auth/mfa/challenge', { step: STEP })).status).to.eq(202);
       expect(await mails(u.ref)).to.eq(before);
-      await later(NEXT_REQUEST, async () => expectFailureBody(await post(c, '/auth/mfa/verify', { step: STEP, code: await requested(u) })));
+      clock.tick(NEXT_REQUEST_MS);
+      expectFailureBody(await post(c, '/auth/mfa/verify', { step: STEP, code: await requested(u) }));
     });
 
     it('of a code login completes with TOTP, the one step it is told', async () => {

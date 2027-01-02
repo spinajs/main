@@ -1,16 +1,16 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { FakeClock, parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
+import { parseOtpauth, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { ConfigOverrides, HttpRequest, HttpResponse } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, config, events, logLines, loggedIn, probe, seedUser, throttle, withToken } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { ADMIN_ROUTES, MFA_ROUTES, PASSWORD_ROUTES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
 import { impersonating, newUser, tokenOf } from './users.js';
 
@@ -63,9 +63,10 @@ export function credentialAdminOffSuite(): void {
 /** The routes over authn-local, authn-totp, authn-token, authn-session and N1, behind the lane's CredentialAdminRule. */
 export function credentialAdminRoutesSuite(): void {
   let h: LaneHarness;
+  const clock = stoppedClock();
 
   const open = async (config: ConfigOverrides = {}) => {
-    h = await n8bHarness({ rule: 'A25', facet: 'A25/http', caseName: 'lane', clock: new FakeClock(), config });
+    h = await n8bHarness({ rule: 'A25', facet: 'A25/http', caseName: 'lane', clock, config });
     clearLog();
   };
 
@@ -365,9 +366,8 @@ export function credentialAdminRoutesSuite(): void {
     it('a stale admin session without reauthPassword gets 403 fresh_auth_required on every route; the guard is not asked', async () => {
       const bob = await armed();
       const a = await admin();
-      await later(301, async () => {
-        for (const route of ROUTE_NAMES) expectRefused(await a.c.send(request(route, bob.ref)), 403, 'fresh_auth_required');
-      });
+      clock.tick(301_000);
+      for (const route of ROUTE_NAMES) expectRefused(await a.c.send(request(route, bob.ref)), 403, 'fresh_auth_required');
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
     });
@@ -375,10 +375,9 @@ export function credentialAdminRoutesSuite(): void {
     it('a wrong or over-long reauthPassword answers the login failure body without Retry-After on every route and changes nothing', async () => {
       const bob = await armed();
       const a = await admin();
-      await later(301, async () => {
-        for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
-        expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
-      });
+      clock.tick(301_000);
+      for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
+      expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
       expect(h.adminChecks).to.deep.eq([]);
       const reauth = h.events!.all().filter((e) => e.type === 'reauth');
       expect(reauth.filter((e) => e.outcome === 'success')).to.deep.eq([]);
@@ -390,11 +389,10 @@ export function credentialAdminRoutesSuite(): void {
       const bob = await armed();
       const a = await admin();
       const blocks = () => h.events!.all().filter((e) => e.type === 'throttle.block').length;
-      await later(331, async () => {
-        for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
-        expect(blocks(), 'the reauth throttle blocked').to.eq(1);
-        for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: a.password })));
-      });
+      clock.tick(331_000);
+      for (let i = 0; i < 10 && blocks() === 0; i++) expectFailureBody(await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: 'Not-The-Pass-1' })));
+      expect(blocks(), 'the reauth throttle blocked').to.eq(1);
+      for (const route of ROUTE_NAMES) expectFailureBody(await a.c.send(request(route, bob.ref, { reauthPassword: a.password })));
       expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.deep.eq([]);
       expect(h.adminChecks).to.deep.eq([]);
       await bob.untouched();
@@ -404,11 +402,10 @@ export function credentialAdminRoutesSuite(): void {
       const bob = await user();
       const bobs = await loggedIn(bob);
       const a = await admin();
-      await later(301, async () => {
-        const res = await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: a.password }));
-        expect(res.status, JSON.stringify(res.body)).to.eq(200);
-        expectRefused(await a.c.send(request('adminSessionsRevoke', bob.ref)), 403, 'fresh_auth_required');
-      });
+      clock.tick(301_000);
+      const res = await a.c.send(request('adminSessionsRevoke', bob.ref, { reauthPassword: a.password }));
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expectRefused(await a.c.send(request('adminSessionsRevoke', bob.ref)), 403, 'fresh_auth_required');
       expect(await probe(bobs)).to.have.property('principal', null);
       expect(
         h

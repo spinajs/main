@@ -5,12 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { DI } from '@spinajs/di';
 import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { SessionHandle } from '@spinajs/authn/contracts';
-import { FakeClock } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { expectFailureBody, expectRefused } from '../answers.js';
 import { Client, V3AppResponseExtension, events, fakeTokenOf, guard, identities, loggedIn, loggedInAal2, loggedInPending, probe, read, reauthAttempts, resetRecorders, roles, rowsOf, seedUser, sessionSetCookie, startApp, stopApp, withToken } from '../app.js';
 import type { KitUser } from '../app.js';
+import { stoppedClock } from '../clock.js';
 
 /** Just past authn.freshAuth.maxAgeSeconds. */
 const STALE_MS = 301_000;
@@ -150,13 +150,7 @@ describe('impersonation', function () {
   });
 
   describe('fresh auth (A13, SR-20)', () => {
-    const clock = new FakeClock();
-
-    beforeEach(() => {
-      clock.set(new Date());
-      clock.install();
-    });
-    afterEach(() => clock.uninstall());
+    const clock = stoppedClock();
 
     it('a stale session without a password is refused 403 fresh_auth_required and verifies nothing', async () => {
       const admin = await seedUser();
@@ -338,7 +332,7 @@ describe('impersonation', function () {
 describe('impersonation with authn.impersonation.requirePassword false', function () {
   this.timeout(60000);
 
-  const clock = new FakeClock();
+  const clock = stoppedClock();
 
   before(() => startApp({ config: { 'authn.impersonation.requirePassword': false } }));
   after(stopApp);
@@ -346,10 +340,7 @@ describe('impersonation with authn.impersonation.requirePassword false', functio
   beforeEach(async () => {
     resetRecorders();
     await guard.allowAll();
-    clock.set(new Date());
-    clock.install();
   });
-  afterEach(() => clock.uninstall());
 
   it('the route still needs fresh auth (design §22.11: FreshAuth on start); only the service skips its own check', async () => {
     const admin = await seedUser();

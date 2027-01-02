@@ -1,16 +1,16 @@
 import { expect } from 'chai';
 import { randomUUID } from 'node:crypto';
 import type { IdentityRef, KeyChallenge } from '@spinajs/authn/contracts';
-import { FakeClock, generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
+import { generateKeyPair, signCompactJws } from '@spinajs/authn-testing';
 import type { HttpResponse, KitKeyPair } from '@spinajs/authn-testing';
 
 import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { expectBadRequest, expectFailureBody, expectNoRoute, expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, sessionSetCookie, withToken } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { ROUTES } from '../behaviour/harness.js';
 import { KEYS_AUDIENCE, KEY_LOGIN_MFA_POLICY, N8B_STRATEGIES, n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { later } from './mfa-enrolment.js';
 import { endOfTomorrow } from './tokens.js';
 import { mountedRoutes } from './route-table.js';
 import { impersonating, newUser, tokenOf } from './users.js';
@@ -38,10 +38,11 @@ const FAKE_PROOF = { challengeId: 'x', signature: 'y' };
 /** The routes over authn-keys' DefaultKeyRegistry and KeyChallengeStrategy, authn-session and N1 (the behaviour harness's app). */
 export function keyRoutesSuite(): void {
   let h: LaneHarness;
+  const clock = stoppedClock();
 
   const open = async (over: Record<string, unknown> = {}) => {
     await h?.dispose?.();
-    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock: new FakeClock(), config: {} }, over);
+    h = await n8bHarness({ rule: 'A17', facet: 'A17/http', caseName: 'lane', clock, config: {} }, over);
     clearLog();
   };
 
@@ -265,10 +266,9 @@ export function keyRoutesSuite(): void {
     it('a malformed body answers before fresh auth: a stale session gets 400, not 403, and no re-authentication is counted', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      await later(301, async () => {
-        expectBadRequest(await register(c, { jwk: 'jwk', proof: FAKE_PROOF }), 'invalid_key');
-        expectFailureBody(await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF, reauthPassword: 42 }));
-      });
+      clock.tick(301_000);
+      expectBadRequest(await register(c, { jwk: 'jwk', proof: FAKE_PROOF }), 'invalid_key');
+      expectFailureBody(await register(c, { jwk: generateKeyPair('EdDSA').publicJwk, proof: FAKE_PROOF, reauthPassword: 42 }));
       expect(h.recorded.filter((e) => e.type === 'reauth')).to.deep.eq([]);
     });
 
@@ -284,15 +284,14 @@ export function keyRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
-      await later(301, async () => {
-        const payload = await proofBody(c, kp);
-        expectRefused(await register(c, payload), 403, 'fresh_auth_required');
-        expectFailureBody(await register(c, { ...payload, reauthPassword: 'Not-The-Pass-1' }));
-        expect(await stored(u.ref), 'nothing registered, the challenge kept').to.deep.eq([]);
-        const res = await register(c, { ...payload, reauthPassword: u.password });
-        expect(res.status, JSON.stringify(res.body)).to.eq(200);
-        expectRefused(await register(c, await proofBody(c, generateKeyPair('EdDSA'))), 403, 'fresh_auth_required');
-      });
+      clock.tick(301_000);
+      const payload = await proofBody(c, kp);
+      expectRefused(await register(c, payload), 403, 'fresh_auth_required');
+      expectFailureBody(await register(c, { ...payload, reauthPassword: 'Not-The-Pass-1' }));
+      expect(await stored(u.ref), 'nothing registered, the challenge kept').to.deep.eq([]);
+      const res = await register(c, { ...payload, reauthPassword: u.password });
+      expect(res.status, JSON.stringify(res.body)).to.eq(200);
+      expectRefused(await register(c, await proofBody(c, generateKeyPair('EdDSA'))), 403, 'fresh_auth_required');
       expect(
         h
           .events!.all()
@@ -306,7 +305,8 @@ export function keyRoutesSuite(): void {
     it('a reauthPassword over the cap answers the login failure body and verifies nothing', async () => {
       const u = await user();
       const c = await loggedIn(u);
-      await later(301, async () => expectFailureBody(await register(c, { ...(await proofBody(c, generateKeyPair('EdDSA'))), reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) })));
+      clock.tick(301_000);
+      expectFailureBody(await register(c, { ...(await proofBody(c, generateKeyPair('EdDSA'))), reauthPassword: 'x'.repeat(PASSWORD_HARD_CAP + 1) }));
       expect(
         h
           .events!.all()
@@ -320,10 +320,9 @@ export function keyRoutesSuite(): void {
       const u = await user();
       const c = await loggedIn(u);
       const { kid } = await mintKey(u.ref);
-      await later(301, async () => {
-        expect((await list(c)).status).to.eq(200);
-        expect((await revoke(c, kid)).status).to.eq(200);
-      });
+      clock.tick(301_000);
+      expect((await list(c)).status).to.eq(200);
+      expect((await revoke(c, kid)).status).to.eq(200);
       expect((await stored(u.ref))[0].revokedAt).to.be.instanceOf(Date);
     });
   });
@@ -339,7 +338,8 @@ export function keyRoutesSuite(): void {
       const soonKp = generateKeyPair('ES256');
       const soon = body<Entry>(await registerKey(c, soonKp, { expiresAt: new Date(Date.now() + 60_000).toISOString() }));
       const foreign = await mintKey(bob.ref);
-      const res = await later(120, () => list(c));
+      clock.tick(120_000);
+      const res = await list(c);
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       expect(res.headers['cache-control']).to.eq('no-store');
       const entries = body<Entry[]>(res);
@@ -620,13 +620,11 @@ export function keyRoutesSuite(): void {
       const c = await loggedIn(u);
       const kp = generateKeyPair('EdDSA');
       // A stale session, so the password is verified.
-      const { reg, regSignature } = await later(301, async () => {
-        const reg = await wireChallenge(c, { purpose: 'register' });
-        const regSignature = await sign(reg, 'register', kp);
-        const registered = await register(c, { jwk: kp.publicJwk, proof: { challengeId: reg.id, signature: regSignature }, reauthPassword: u.password });
-        expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
-        return { reg, regSignature };
-      });
+      clock.tick(301_000);
+      const reg = await wireChallenge(c, { purpose: 'register' });
+      const regSignature = await sign(reg, 'register', kp);
+      const registered = await register(c, { jwk: kp.publicJwk, proof: { challengeId: reg.id, signature: regSignature }, reauthPassword: u.password });
+      expect(registered.status, JSON.stringify(registered.body)).to.eq(200);
       expect(h.events!.all().filter((e) => e.type === 'reauth' && e.outcome === 'success')).to.have.length(1);
       const { ch, res } = await loginWithKey(kp.kid, kp);
       expect(res.status).to.eq(200);

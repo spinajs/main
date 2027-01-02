@@ -1,13 +1,12 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
-import { FakeClock } from '@spinajs/authn-testing';
 import type { HttpResponse } from '@spinajs/authn-testing';
 
 import { expectRefused } from '../answers.js';
 import { Client, clearLog, logLines, loggedIn, probe, withToken } from '../app.js';
+import { stoppedClock } from '../clock.js';
 import { n8bHarness } from '../behaviour/n8b-harness.js';
 import type { LaneHarness } from '../behaviour/n8b-harness.js';
-import { later } from './mfa-enrolment.js';
 import { newUser, tokenOf } from './users.js';
 
 const MINUTE = 60_000;
@@ -22,9 +21,10 @@ const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as 
  */
 export function tokenEndToEndSuite(): void {
   let h: LaneHarness;
+  const clock = stoppedClock();
 
   beforeEach(async () => {
-    h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'token-e2e', clock: new FakeClock(), config: {} });
+    h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'token-e2e', clock, config: {} });
     clearLog();
     h.recorded.length = 0;
   });
@@ -87,10 +87,9 @@ export function tokenEndToEndSuite(): void {
       const u = await user();
       const t = await tokenOf(h, u.ref, { expiresAt: new Date(Date.now() + 5 * MINUTE) });
       expect((await get(withToken(t.plaintext), GATED)).status, 'the fixture token is usable while live').to.eq(200);
-      await later(5 * 60 + 1, async () => {
-        expectRefused(await get(withToken(t.plaintext), GATED), 401, 'unauthenticated');
-        expect(await probe(withToken(t.plaintext)), 'no principal from an expired token').to.have.property('principal', null);
-      });
+      clock.tick(301_000);
+      expectRefused(await get(withToken(t.plaintext), GATED), 401, 'unauthenticated');
+      expect(await probe(withToken(t.plaintext)), 'no principal from an expired token').to.have.property('principal', null);
       expect(tokenUses('failure').map((e) => [e.strategy, e.reason])).to.deep.eq([
         ['token', 'expired'],
         ['token', 'expired'],
@@ -152,9 +151,8 @@ export function tokenEndToEndSuite(): void {
       const old = await tokenOf(h, u.ref, { expiresAt: new Date(Date.now() + 5 * MINUTE) });
       const answers: HttpResponse[] = [];
       answers.push(await get(withToken(good.plaintext), GATED), await get(apiKey(good.plaintext), GATED));
-      await later(5 * 60 + 1, async () => {
-        answers.push(await get(withToken(old.plaintext), GATED), await get(apiKey(old.plaintext), GATED));
-      });
+      clock.tick(301_000);
+      answers.push(await get(withToken(old.plaintext), GATED), await get(apiKey(old.plaintext), GATED));
       expect(tokenUses('failure'), 'the rejections were audited').to.have.length(2);
       const seen = {
         answers: answers.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`).join('\n'),
@@ -182,9 +180,8 @@ export function tokenEndToEndSuite(): void {
     const old = await tokenOf(h, u.ref, { expiresAt: new Date(Date.now() + 5 * MINUTE) });
     const uuid = (await h.tokens!.list(u.ref))[0].id;
     clearLog();
-    await later(5 * 60 + 1, async () => {
-      await get(withToken(old.plaintext), GATED);
-    });
+    clock.tick(301_000);
+    await get(withToken(old.plaintext), GATED);
     const named = JSON.stringify(tokenUses('failure')) + logLines().join('\n');
     expect(named).to.include(uuid);
   });
