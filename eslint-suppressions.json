@@ -531,11 +531,6 @@
       "count": 2
     }
   },
-  "packages/authn-testing/src/behaviour/A25-credential-admin.spec.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-testing/src/behaviour/runner.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
