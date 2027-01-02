@@ -128,6 +128,7 @@ authn: { impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 3
 
 - Keep `requireMfa` and `requirePassword` on in production.
 - Call `endFor` from every code path that bans, deactivates or resets an identity, so its impersonations end at once.
+- Call `principalOf` on every request when your code resolves sessions itself. `SessionIssuer.restore` alone applies neither `maxMinutes` nor the status check nor the guard.
 - Hand the session `start` and `stop` return to your cookie issuer: the old id no longer works.
 
 ## Examples

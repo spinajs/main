@@ -26,11 +26,13 @@ The strategy's own switches come from its optional `linkingFor(external)`. A str
 3. Check the holder's status as at login.
 4. Require fresh authentication through `FreshAuthCheck`, or a successful `reauth`.
 
-Then the `authn.link` or `authn.unlink` [action hooks](14-action-hooks.md) run around the rest. A refusal, or a hook that fails, answers `{ ok: false }` with reason `hook:<code>` or `hook_error`, before the link store is asked anything.
+`link` then checks that `external` has a provider and a subject.
 
-`link` checks that `external` has a provider and a subject and is not linked yet, and writes the link. The store's unique `(provider, subject)` index decides a race between two links of one subject.
+Next the `authn.link` or `authn.unlink` [action hooks](14-action-hooks.md) run around the rest. A refusal, or a hook that fails, answers `{ ok: false }` with reason `hook:<code>` or `hook_error`, before the link store is asked anything.
 
-`unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time in one `AccountLinkService`, and each container has its own.
+Inside the hooks, `link` checks that the subject is not linked yet, and writes the link. The store's unique `(provider, subject)` index decides a race between two links of one subject.
+
+Inside the hooks, `unlink` finds the link among the holder's own links, never by id alone. It refuses to remove the last usable credential: another link, a password hash (when a `PasswordCredentialStore` is registered) or a key that is neither revoked nor expired (when a `KeyRegistry` is registered). Unlinks of one identity run one at a time in one `AccountLinkService`, and each container has its own.
 
 The HTTP routes are in [`@spinajs/authn-oidc`](../authn-oidc/06-account-linking.md): `POST` and `DELETE /auth/oidc/:provider/link`. `@spinajs/authn-http` has none.
 
