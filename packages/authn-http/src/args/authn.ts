@@ -1,8 +1,10 @@
-import { Parameter, Route, RouteArgs } from '@spinajs/http';
+import { Config } from '@spinajs/configuration';
+import { Parameter, Route, RouteArgs, parseOrigin, requestOrigin, requestProxyTrust } from '@spinajs/http';
 import type { IRouteArgsResult, IRouteCall, IRouteParameter, Request } from '@spinajs/http';
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import { _check_arg, _is_string, _non_empty } from '@spinajs/util';
 
+import '../register-schema.js';
 import type { AuthnIdentity } from '../api.js';
 import { authenticatedPrincipal } from '../policies/v3/principal.js';
 import { activeSession, currentSession, pendingSession } from '../policies/v3/session-state.js';
@@ -96,6 +98,16 @@ export class AuthnPrincipalArg extends RouteArgs {
   }
 }
 
+/** Resolves to the app's origin as the client sees it, or undefined when that is no valid origin: `@AppOrigin()`. */
+export class AuthnAppOriginArg extends RouteArgs {
+  @Config('authn.http.publicOrigin')
+  protected PublicOrigin: string | null | undefined;
+
+  public async extract(callData: IRouteCall, _args: unknown[], _param: IRouteParameter, req: Request): Promise<IRouteArgsResult> {
+    return { CallData: callData, Args: parseOrigin(this.PublicOrigin ?? requestOrigin(req, requestProxyTrust(req))) };
+  }
+}
+
 /** Resolves to the AuthnIdentity of req.storage.AuthnPrincipal, or null without a principal (a pending session gives null). */
 export function Identity(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnIdentityArg'));
@@ -167,4 +179,12 @@ export function CurrentSession(): ReturnType<typeof Route> {
  */
 export function AuthnPrincipal(): ReturnType<typeof Route> {
   return Route(Parameter('AuthnPrincipalArg'));
+}
+
+/**
+ * Resolves to the app's origin as the client sees it: `authn.http.publicOrigin`, else the one of the request, its
+ * forwarded headers only through a trusted proxy. undefined when that is no valid origin.
+ */
+export function AppOrigin(): ReturnType<typeof Route> {
+  return Route(Parameter('AuthnAppOriginArg'));
 }

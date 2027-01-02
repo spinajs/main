@@ -1,12 +1,10 @@
 import { Config } from '@spinajs/configuration';
 import '../../register-schema.js';
 import { Autoinject } from '@spinajs/di';
-import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Ok, Post, Public, Redirect, Req } from '@spinajs/http';
-import type { Request } from '@spinajs/http';
-import { Log, Logger } from '@spinajs/log';
+import { BaseController, BasePath, Body, BotCheck, Get, HTTP_STATUS_CODE, Header, Ok, Post, Public, Redirect } from '@spinajs/http';
 import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
-import { ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
+import { AppOrigin, ClientContext, CurrentSession, RequestContext } from '../../args/authn.js';
 import { AuthnLoginBody } from '../../dto/login.js';
 import { unauthenticated } from '../../policies/v3/errors.js';
 import { OnInvalidInput } from '../../validation/answers.js';
@@ -16,7 +14,6 @@ import { failedLogin, throttledLogin } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { LoginAnswers } from '../login-answers.js';
 import { NO_STORE, authnClearedSessionCookie, refusedByHook } from '../responses.js';
-import { runLogoutExtensions } from '../logout-extension.js';
 import { SessionEnder } from '../session-ender.js';
 import '../../hooks.js';
 // Registers WebhookAuthnEventListener: the controller scan imports this file, and an app may never import the package entry.
@@ -41,9 +38,6 @@ export class AuthnLoginController extends BaseController {
 
   @Autoinject(LoginAnswers)
   protected Answers!: LoginAnswers;
-
-  @Logger('authn-http')
-  protected Log!: Log;
 
   @Config('authn.http.logout.clearSiteData')
   protected ClearSiteData: readonly string[];
@@ -88,15 +82,14 @@ export class AuthnLoginController extends BaseController {
     // Typed plain string, not string | undefined: a union reaches the route args as Object, and Object values are parsed as JSON.
     @Header('sec-fetch-mode', FETCH_MODE_HEADER) fetchMode: string,
     @Header('accept', ACCEPT_HEADER) accept: string,
-    // eslint-disable-next-line @spinajs/authz/no-raw-request -- AuthnLogoutExtension takes the request (authn-oidc reads the origin from it): the one handler with @Req (D12).
-    @Req() req: Request,
+    @AppOrigin() origin: string | undefined,
   ) {
+    let redirect: string | undefined;
     try {
-      await this.Ender.logout(session, ctx);
+      redirect = await this.Ender.logout(session, ctx, origin);
     } catch (err) {
       return refusedByHook(err, 'authn.logout');
     }
-    const redirect = await runLogoutExtensions(this._container, session, req, this.Log);
     const directives = this.ClearSiteData;
     const options = {
       Coockies: [authnClearedSessionCookie(this._cfg)],

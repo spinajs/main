@@ -4,7 +4,10 @@ import { SessionIssuer } from '@spinajs/authn/contracts';
 import type { AuthnContext, AuthnEvent, IdentityRef, PrincipalRef, Session } from '@spinajs/authn/contracts';
 import { Hooks } from '@spinajs/hooks';
 import { hookRefusalOf, runHookedAction } from '@spinajs/authn/hooks';
+import { errorClassOf } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log';
 
+import { AuthnLogoutExtension } from './logout-extension.js';
 import '../hooks.js';
 
 const refOf = ({ type, id }: IdentityRef): IdentityRef => ({ type, id });
@@ -26,11 +29,21 @@ export class SessionEnder {
   @LazyInject(AuthnAudit)
   protected Audit!: Promise<AuthnAudit>;
 
-  /** Ends `session`, pending ones included, as the `authn.logout` action. */
-  public async logout(session: Session, ctx: AuthnContext): Promise<void> {
+  @LazyInject(Array.ofType(AuthnLogoutExtension))
+  protected LogoutExtensions!: Promise<AuthnLogoutExtension[]>;
+
+  @Logger('authn-http')
+  protected Log!: Log;
+
+  /**
+   * Ends `session`, pending ones included, as the `authn.logout` action, then tells every AuthnLogoutExtension. Answers
+   * the first redirect one of them names.
+   */
+  public async logout(session: Session, ctx: AuthnContext, origin: string | undefined): Promise<string | undefined> {
     await this.refusable('authn.logout', ctx, { type: 'logout', ...aboutOf(session) }, () =>
       runHookedAction(this.Hooks, 'authn.logout', { session, ctx }, () => this.end(session, ctx, 'logout', 'logout'), { mutable: [] }),
     );
+    return this.afterLogout(session, ctx, origin);
   }
 
   /** Ends the session the caller of a login route already holds. No hook is asked: a new login never keeps the old session. */
@@ -67,6 +80,20 @@ export class SessionEnder {
     const body = { outcome: 'success' as const, reason, ...aboutOf(session), ...(impersonator ? { actor: refOf(impersonator) } : {}) };
     await this.publish(ctx, { type, ...body });
     if (impersonator) await this.publish(ctx, { type: 'impersonation.end', ...body });
+  }
+
+  /** A failing extension is logged and skipped: the session is already revoked, so the logout has happened. */
+  private async afterLogout(session: Session, ctx: AuthnContext, origin: string | undefined): Promise<string | undefined> {
+    let redirect: string | undefined;
+    for (const ext of await this.LogoutExtensions) {
+      try {
+        const answer = await ext.afterLogout(session, ctx, origin);
+        if (answer) redirect ||= answer.redirect;
+      } catch (err) {
+        this.Log.warn({ extension: ext.constructor.name, errorName: errorClassOf(err) }, 'authn-http: the logout extension ${extension} failed: ${errorName}');
+      }
+    }
+    return redirect || undefined;
   }
 
   private revoking(owner: IdentityRef, handle: string, ctx: AuthnContext, revoke: () => Promise<number>): Promise<number> {

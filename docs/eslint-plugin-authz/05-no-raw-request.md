@@ -45,11 +45,7 @@ export default defineConfig(
 
 ## In this repository
 
-The root `eslint.config.mjs` turns the rule on for `packages/{authn,authz}*/src/**/*.ts`. One route keeps `@Req()`, with a disable comment that names the reason:
-
-| Route | Why it takes the request |
-| --- | --- |
-| `POST /auth/logout` (`AuthnLoginController.logout`, `@spinajs/authn-http`) | The `AuthnLogoutExtension` API takes the request; `@spinajs/authn-oidc` reads the origin from it. |
+The root `eslint.config.mjs` turns the rule on for `packages/{authn,authz}*/src/**/*.ts`. No route takes `@Req()`, and no line disables the rule.
 
 ## Important behaviour
 

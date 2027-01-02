@@ -13,7 +13,7 @@ import { ApiKeyHeaderExtractor, AuthorizationBearerExtractor } from '../extracto
 import { HttpSignatureExtractor } from '../extractors/signature.js';
 import { KeyPrincipalResolver, TokenPrincipalResolver } from '../resolvers/credential.js';
 import { SessionPrincipalResolver } from '../resolvers/session.js';
-import { AuthnClientContextArg, AuthnIdentityArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
+import { AuthnAppOriginArg, AuthnClientContextArg, AuthnIdentityArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnRequiredSessionArg, AuthnSessionArg, AuthnSessionDataArg, AuthnSessionIdArg } from '../args/authn.js';
 // Registers the SchemaProvider that names the request and answer schemas of the controllers' JSDoc for http-swagger.
 import './schemas.js';
 
@@ -28,7 +28,7 @@ function register(container: IContainer): void {
   container.register(AuthnMiddleware).as(ServerMiddleware);
   for (const extractor of [HttpSignatureExtractor, AuthorizationBearerExtractor, ApiKeyHeaderExtractor]) container.register(extractor).as(CredentialExtractor);
   for (const resolver of [KeyPrincipalResolver, TokenPrincipalResolver, SessionPrincipalResolver]) container.register(resolver).as(AuthnPrincipalResolver);
-  for (const arg of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnClientContextArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg]) {
+  for (const arg of [AuthnIdentityArg, AuthnSessionArg, AuthnSessionIdArg, AuthnSessionDataArg, AuthnClientContextArg, AuthnRequiredSessionArg, AuthnPrincipalArg, AuthnRequestContextArg, AuthnAppOriginArg]) {
     if (!DI.RootContainer.hasRegistered(arg, false)) DI.RootContainer.register(arg).asSelf();
   }
 }

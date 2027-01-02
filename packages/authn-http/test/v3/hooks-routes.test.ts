@@ -16,7 +16,6 @@ import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 
 import { AuthnMiddleware } from '../../src/middleware/authn.js';
-import { AuthnLogoutExtension } from '../../src/v3/logout-extension.js';
 import { AuthnActiveRoleController } from '../../src/v3/controllers/AuthnActiveRoleController.js';
 import { AuthnCodeLoginController } from '../../src/v3/controllers/AuthnCodeLoginController.js';
 import { AuthnCredentialAdminController } from '../../src/v3/controllers/AuthnCredentialAdminController.js';
@@ -120,7 +119,7 @@ async function world(extra: readonly ActionHook[] = []): Promise<World> {
   ]);
   const container = {
     resolve: async (type: unknown) => {
-      if (type instanceof TypedArray) return type.Type === AuthnLogoutExtension ? [] : [];
+      if (type instanceof TypedArray) return [];
       if (!services.has(type)) throw new Error(`unexpected resolve of ${String((type as { name?: string })?.name ?? type)}`);
       return services.get(type);
     },
@@ -156,7 +155,6 @@ describe('action hooks on the 3.0 routes', function () {
     function logout(w: World): AuthnLoginController {
       const controller = w.wire(new AuthnLoginController());
       Object.assign(controller, { _cfg: { Env: 'test', get: (_path: string, fallback?: unknown) => fallback } });
-      Object.defineProperty(controller, 'Log', { value: { warn: () => undefined } });
       Object.defineProperty(controller, 'ClearSiteData', { value: ['cache', 'cookies', 'storage'] });
       return controller;
     }
