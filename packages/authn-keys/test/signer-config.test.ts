@@ -4,9 +4,10 @@ import type { IContainer } from '@spinajs/di';
 import { JwsSigner } from '@spinajs/authn/contracts';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { generateKeyPair } from '@spinajs/authn-testing';
+import { InvalidOption } from '@spinajs/exceptions';
 
 import { AUTHN_KEYS_CONFIGURATION_SCHEMA } from '../src/schema.js';
-import { AuthnKeysSignerBootstrapper, LocalJwsSigner, StrictJwsVerifier, registerJwsSigner } from '../src/jws/index.js';
+import { LocalJwsSigner, StrictJwsVerifier } from '../src/jws/index.js';
 import { privateJwkOf } from './harness.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 
@@ -19,9 +20,17 @@ const secretOf = (kid: string, alg: 'EdDSA' | 'ES256' = 'EdDSA') => JSON.stringi
 const signerConfig = (signer: unknown) => ({ authn: { keys: { signer } } });
 const bad = (signer: unknown) => configurationViolations({ schemas: SCHEMAS, config: signerConfig(signer) });
 
-async function booted(signer: unknown): Promise<IContainer> {
-  const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: signerConfig(signer) });
-  return child;
+/** Boots with the bootstrappers, which run before the configuration is resolved. */
+const boot = (config: Record<string, unknown>) => createTestApp({ scope: 'child', schemas: SCHEMAS, config });
+const booted = async (signer: unknown): Promise<IContainer> => (await boot(signerConfig(signer))).container;
+
+async function bootError(signer: unknown): Promise<string> {
+  const error = await boot(signerConfig(signer)).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(error).to.be.instanceOf(InvalidOption);
+  return String(error);
 }
 
 function headerOf(token: string): Record<string, unknown> {
@@ -61,10 +70,9 @@ describe('authn.keys.signer', () => {
     });
   });
 
-  describe('registerJwsSigner', () => {
+  describe('AuthnKeysSignerBootstrapper', () => {
     it('two keys with current k2 register a JwsSigner that signs with k2', async () => {
       const container = await booted({ current: 'k2', keys: [secretOf('k1'), secretOf('k2', 'ES256')] });
-      await registerJwsSigner(container);
 
       expect(container.hasRegistered(JwsSigner, false)).to.eq(true);
       const signer = await container.resolve(JwsSigner);
@@ -75,7 +83,6 @@ describe('authn.keys.signer', () => {
 
     it('the signer is a LocalJwsSigner and its tokens verify against its own public keys', async () => {
       const container = await booted({ current: 'k1', keys: [secretOf('k1'), secretOf('k2')] });
-      await registerJwsSigner(container);
       const signer = await container.resolve(JwsSigner);
       expect(signer).to.be.instanceOf(LocalJwsSigner);
 
@@ -96,7 +103,6 @@ describe('authn.keys.signer', () => {
 
     it('publicKeys lists k1 and k2 without any private member', async () => {
       const container = await booted({ current: 'k2', keys: [secretOf('k1'), secretOf('k2', 'ES256')] });
-      await registerJwsSigner(container);
       const keys = await (await container.resolve(JwsSigner)).publicKeys();
 
       expect(keys.map((k) => k.kid)).to.have.members(['k1', 'k2']);
@@ -108,68 +114,30 @@ describe('authn.keys.signer', () => {
       }
     });
 
-    it('a null signer registers nothing', async () => {
-      const container = await booted(null);
-      expect(await registerJwsSigner(container)).to.eq(null);
-      expect(container.hasRegistered(JwsSigner, false)).to.eq(false);
-    });
-
-    it('no signer in the configuration registers nothing', async () => {
-      const { container: child } = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: {} });
-      expect(await registerJwsSigner(child)).to.eq(null);
-      expect(child.hasRegistered(JwsSigner, false)).to.eq(false);
+    it('registers nothing for a null signer, which is also the default', async () => {
+      for (const { container } of [await boot({}), await boot(signerConfig(null))]) {
+        expect(container.hasRegistered(JwsSigner, false)).to.eq(false);
+      }
     });
 
     it('fails when current is not one of the keys', async () => {
-      const container = await booted({ current: 'k9', keys: [secretOf('k1')] });
-      let error: unknown;
-      await registerJwsSigner(container).catch((e: unknown) => (error = e));
-      expect(String(error)).to.contain('k9');
-      expect(container.hasRegistered(JwsSigner, false)).to.eq(false);
+      expect(await bootError({ current: 'k9', keys: [secretOf('k1')] })).to.contain('k9');
     });
 
     it('fails on a reference that is not a private JWK, naming its position and never its value', async () => {
       const secret = 'not-json-super-secret-value';
-      const container = await booted({ current: 'k1', keys: [secretOf('k1'), secret] });
-      let error: unknown;
-      await registerJwsSigner(container).catch((e: unknown) => (error = e));
-      expect(String(error)).to.contain('authn.keys.signer.keys.1');
-      expect(String(error)).to.not.contain(secret);
-      expect(container.hasRegistered(JwsSigner, false)).to.eq(false);
+      const error = await bootError({ current: 'k1', keys: [secretOf('k1'), secret] });
+      expect(error).to.contain('authn.keys.signer.keys.1');
+      expect(error).to.not.contain(secret);
     });
 
     it('fails on a public-only JWK without leaking the key', async () => {
       const publicOnly = Object.fromEntries(Object.entries(privateJwkOf(generateKeyPair('EdDSA'), 'k1')).filter(([member]) => member !== 'd'));
-      const container = await booted({ current: 'k1', keys: [JSON.stringify(publicOnly)] });
-      let error: unknown;
-      await registerJwsSigner(container).catch((e: unknown) => (error = e));
-      expect(error).to.be.instanceOf(Error);
-      expect(container.hasRegistered(JwsSigner, false)).to.eq(false);
+      expect(await bootError({ current: 'k1', keys: [JSON.stringify(publicOnly)] })).to.not.contain(String(publicOnly.x));
     });
 
     it('fails on a repeated kid', async () => {
-      const container = await booted({ current: 'k1', keys: [secretOf('k1'), secretOf('k1')] });
-      let error: unknown;
-      await registerJwsSigner(container).catch((e: unknown) => (error = e));
-      expect(String(error)).to.contain('twice');
-    });
-  });
-
-  describe('AuthnKeysSignerBootstrapper', () => {
-    it('registers the configured signer in its container', async () => {
-      const container = await booted({ current: 'k1', keys: [secretOf('k1')] });
-      const bootstrapper = new AuthnKeysSignerBootstrapper();
-      (bootstrapper as unknown as { Container: IContainer }).Container = container;
-      await bootstrapper.bootstrap();
-      expect(container.hasRegistered(JwsSigner, false)).to.eq(true);
-    });
-
-    it('registers nothing without a signer', async () => {
-      const container = await booted(null);
-      const bootstrapper = new AuthnKeysSignerBootstrapper();
-      (bootstrapper as unknown as { Container: IContainer }).Container = container;
-      await bootstrapper.bootstrap();
-      expect(container.hasRegistered(JwsSigner, false)).to.eq(false);
+      expect(await bootError({ current: 'k1', keys: [secretOf('k1'), secretOf('k1')] })).to.contain('twice');
     });
   });
 });
