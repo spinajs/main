@@ -1,12 +1,13 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { FakeClock } from '@spinajs/authn-testing';
-import type { Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
+import type { AppHarness } from '../behaviour/harness.js';
 import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectRefused, later } from './mfa-enrolment.js';
 
@@ -27,7 +28,7 @@ const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as 
  * token-controller 2 and 5, token-controller-roles 15). The @Access half of token-policy-e2e is authz-http's.
  */
 export function tokenEndToEndSuite(): void {
-  let h: Harness;
+  let h: AppHarness;
   let users = 0;
 
   beforeEach(async () => {
@@ -45,7 +46,7 @@ export function tokenEndToEndSuite(): void {
     const login = `token-e2e-${users}@example.test`;
     const password = `Token-E2e-Pass-${users}`;
     const ref = await h.seed!.user({ login, password });
-    if (roles.length > 0) await h.roles!.grant(ref, roles.map((role) => ({ role, requirePassword: false })));
+    if (roles.length > 0) await h.roles.grant(ref, roles.map((role) => ({ role, requirePassword: false })));
     return { ref, login, password };
   };
 

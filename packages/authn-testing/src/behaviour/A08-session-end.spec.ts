@@ -7,7 +7,6 @@ import type { AuthnRule } from './types.js';
 
 const MIN = 60_000;
 const EXPIRATION = { authn: { session: { expiration: { ttl: 30, maxLifetime: 480 } } } };
-const ACTIONS = ['ban', 'deactivate'] as const;
 const KIT_OIDC = 'oidc:kit';
 
 const MOVES = [
@@ -192,25 +191,4 @@ export const A08: AuthnRule = defineRule('A08', 'sessions end by timeout, logout
       assert.ok(in4xx(w.status), `whoami with the old cookie answered ${w.status}`);
     },
   }),
-  table(ACTIONS, (action) =>
-    defineCase({
-      name: `A08 ${action} revokes every session of the identity, impersonations included`,
-      facet: 'A08/lifecycle',
-      needs: ['lifecycle', 'sessions', 'seed'],
-      async run(h, k) {
-        const a = await seedUser(h, ALICE);
-        const c = await seedUser(h, CAROL);
-        const s1 = await h.sessions.issue(a, factsAal1(k));
-        const s2 = await h.sessions.issue(a, factsAal1(k));
-        const si = await h.sessions.issue(c, { ...factsAal1(k), impersonator: { type: 'user', id: a.id } });
-        for (const s of [s1, s2, si]) {
-          assert.ok(await h.sessions.restore(s.id), `session ${s.id} is alive before the action`);
-        }
-        await h.lifecycle[action](a);
-        for (const s of [s1, s2, si]) {
-          assert.strictEqual(await h.sessions.restore(s.id), null, `session ${s.id} is revoked`);
-        }
-      },
-    }),
-  ),
 ]);

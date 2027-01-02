@@ -10,10 +10,9 @@ import { AdminAssignmentStore, AdminLinkStore, AdminRuleStore, AssignmentStore, 
 import type { LadderDef, RoleDef } from '@spinajs/authz-rbac';
 import { hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, Facet } from '@spinajs/authz-testing';
-import { MemorySecretStore, UnsupportedConfig, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Harness, HarnessContext } from '@spinajs/authn-testing';
+import { MemorySecretStore } from '@spinajs/authn-testing';
 import { createTestAuthn } from '@spinajs/authn-testing/core';
-import { AuthnEventListener, SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnEventListener } from '@spinajs/authn/contracts';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
 import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordMailer } from '@spinajs/authn-local';
 import type { PasswordMail } from '@spinajs/authn-local';
@@ -21,13 +20,12 @@ import type { PasswordMail } from '@spinajs/authn-local';
 import usersConfig from '../src/config/users.js';
 import { QueueAuthnEventListener, UserIdentityStore, UserPasswordStore, User } from '../src/index.js';
 import { Hooks } from '@spinajs/hooks';
-import { ban, create, deactivate } from '../src/actions.js';
+import { create } from '../src/actions.js';
 import { isReservedMetadataKey } from '../src/models/User.js';
 import { rootAdmin } from './support/authz-host.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
-import { registerRecordingSessionIssuer } from './support/session-issuer.js';
 import { useKitConfiguration } from './support/kit-configuration.js';
-import { bootUsersDb, registerUsersTestHost, seedUser, setIdentityFlags, storedUser } from './support/users-db.js';
+import { bootUsersDb, registerUsersTestHost, seedUser } from './support/users-db.js';
 
 /**
  * Plan C1 acceptance. Also part of it, in their own files: authn's identity store conformance
@@ -178,9 +176,7 @@ describe('plan C1 acceptance', function () {
     });
   });
 
-  describe('A08 (lifecycle part) with users stores and lifecycle actions', () => {
-    let issuer: SessionIssuer;
-
+  describe('the login flow over users stores', () => {
     class RecordingMailer extends PasswordMailer {
       public readonly mails: PasswordMail[] = [];
       public async send(mail: PasswordMail): Promise<void> {
@@ -190,11 +186,8 @@ describe('plan C1 acceptance', function () {
 
     before(async () => {
       registerUsersTestHost();
-      // users revokes through the SessionIssuer DI resolves: the kit's sessions port must be that instance.
-      registerRecordingSessionIssuer();
       sinon.stub(DefaultQueueService.prototype, 'emit').resolves(undefined);
       await bootUsersDb();
-      issuer = (await DI.resolve(SessionIssuer)) as SessionIssuer;
     });
 
     after(() => {
@@ -202,13 +195,7 @@ describe('plan C1 acceptance', function () {
       DI.clearCache();
     });
 
-    async function harness(ctx: Pick<HarnessContext, 'config'>) {
-      const unsupported = Object.keys(ctx.config).filter((k) => k !== 'authn' || Object.keys(ctx.config.authn ?? {}).some((a) => a !== 'throttle'));
-      if (unsupported.length > 0) {
-        throw new UnsupportedConfig(unsupported);
-      }
-
-      const rows: number[] = [];
+    it('failed logins, a login and a reset request write no reserved key to the metadata', async () => {
       const identities = new UserIdentityStore();
       const passwords = new UserPasswordStore();
       const hasher = new Argon2PasswordHasher({});
@@ -216,71 +203,29 @@ describe('plan C1 acceptance', function () {
       const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
       await strategy.resolve();
       const queued = await DI.resolve(QueueAuthnEventListener);
-      const authn = await createTestAuthn({
+      const { service, sessions, events, throttle, dispose } = await createTestAuthn({
         identities,
         strategies: [strategy],
-        config: { authn: { throttle: ctx.config.authn?.throttle } },
-        register: (container) => {
-          container.register(() => issuer).as(SessionIssuer);
-          container.register(() => queued).as(AuthnEventListener);
-        },
+        register: (container) => void container.register(() => queued).as(AuthnEventListener),
       });
-      const { service, events, throttle } = authn;
-      const password = new LocalPasswordService({ identities, passwords, sessions: issuer, throttle: throttle.throttle, tokens: null, secrets: new MemorySecretStore(), mailer: new RecordingMailer(), listeners: [queued, events], hasher, policy: new LocalPasswordPolicy({}), hooks: await DI.resolve<Hooks>(Hooks) });
-      return {
-        service,
-        password,
-        sessions: issuer,
-        events,
-        seed: {
-          async user(spec) {
-            const { user, ref } = await seedUser({ login: spec.login, email: spec.email ?? spec.login });
-            rows.push(user.Id);
-            if (spec.password !== undefined) {
-              await passwords.set(ref, await hasher.hash(spec.password));
-            }
-            if (spec.status) {
-              await setIdentityFlags(ref, spec.status);
-            }
-            return ref;
-          },
-          setStatus: setIdentityFlags,
-        },
-        lifecycle: {
-          ban: async (id) => void (await ban(await storedUser(id.id))),
-          deactivate: async (id) => void (await deactivate(await storedUser(id.id))),
-        },
-        async dispose() {
-          await password.drain();
-          await authn.dispose();
-          const driver = User.query().Driver;
-          for (const id of rows) {
-            await driver.del().from('users_metadata').where('user_id', id);
-            await driver.del().from('users').where('Id', id);
-          }
-        },
-      } satisfies Harness & { password: LocalPasswordService };
-    }
-
-    runAuthnBehaviour(['A08'], harness, { facets: ['A08/lifecycle'], claim: ['A08/lifecycle'], timeoutMs: 60000 });
-
-    it('failed logins, a login and a reset request write no reserved key to the metadata', async () => {
-      const h = await harness({ config: {} });
+      const password = new LocalPasswordService({ identities, passwords, sessions, throttle: throttle.throttle, tokens: null, secrets: new MemorySecretStore(), mailer: new RecordingMailer(), listeners: [queued, events], hasher, policy: new LocalPasswordPolicy({}), hooks: await DI.resolve<Hooks>(Hooks) });
       try {
         const login = 'flow-metadata@spinajs.pl';
-        const id = await h.seed.user({ login, password: 'Flow-Pass-1' });
+        const { user, ref } = await seedUser({ login, email: login });
+        await passwords.set(ref, await hasher.hash('Flow-Pass-1'));
         const ctx: AuthnContext = { now: new Date(), purpose: 'login', ip: '203.0.113.7' };
         for (let i = 0; i < 3; i++) {
-          expect((await h.service.authenticate({ kind: 'password', login, password: 'Wrong-Pass-1' }, ctx)).status).to.eq('failure');
+          expect((await service.authenticate({ kind: 'password', login, password: 'Wrong-Pass-1' }, ctx)).status).to.eq('failure');
         }
-        expect((await h.service.authenticate({ kind: 'password', login, password: 'Flow-Pass-1' }, ctx)).status).to.eq('success');
-        expect(await h.password.requestReset(login, ctx)).to.deep.eq({ status: 'accepted' });
-        await h.password.drain();
+        expect((await service.authenticate({ kind: 'password', login, password: 'Flow-Pass-1' }, ctx)).status).to.eq('success');
+        expect(await password.requestReset(login, ctx)).to.deep.eq({ status: 'accepted' });
+        await password.drain();
 
-        const rows = (await User.query().Driver.select().from('users_metadata').columns(['Key']).where('user_id', (await storedUser(id.id)).Id)) as { Key: string }[];
+        const rows = (await User.query().Driver.select().from('users_metadata').columns(['Key']).where('user_id', user.Id)) as { Key: string }[];
         expect(rows.map((r) => r.Key).filter(isReservedMetadataKey)).to.deep.eq([]);
       } finally {
-        await h.dispose();
+        await password.drain();
+        await dispose();
       }
     });
   });

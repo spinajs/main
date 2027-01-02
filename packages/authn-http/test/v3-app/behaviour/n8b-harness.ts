@@ -8,7 +8,7 @@ import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
 import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { FakeIdentityStore, Harness, HarnessContext, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
 import type { TotpService } from '@spinajs/authn-totp/service';
@@ -16,7 +16,7 @@ import type { TotpService } from '@spinajs/authn-totp/service';
 import { bind } from '../app.js';
 import type { AppFakes } from '../app.js';
 import { PORTS, STRATEGIES, bootBehaviourApp, insertUserRow, laneHttpHarness, shutdownBehaviourApp, tokenDb } from './harness.js';
-import type { HarnessLane, StrategyEntry } from './harness.js';
+import type { AppPort, HarnessLane, StrategyEntry } from './harness.js';
 
 /**
  * The N8b harness: N8a's app and per-case steps (harness.ts) with the REAL strategy packages behind the 3.0 routes,
@@ -616,7 +616,7 @@ function strategiesOf(parts: readonly LanePart[]): StrategyEntry[] {
 }
 
 /** Every port of an N8b case: N8a's without its spy, and each part's. */
-export const N8B_PORTS: readonly PortName[] = [...new Set([...PORTS.filter((p) => p !== 'spy'), ...PARTS.flatMap((p) => p.ports)])];
+export const N8B_PORTS: readonly AppPort[] = [...new Set<AppPort>([...PORTS.filter((p) => p !== 'spy'), ...PARTS.flatMap((p) => p.ports)])];
 
 function laneOf(parts: readonly LanePart[]): HarnessLane {
   let current: PartCase | undefined;
@@ -652,7 +652,7 @@ function laneOf(parts: readonly LanePart[]): HarnessLane {
   };
 }
 
-export const n8bHarness: HarnessFactory = laneHttpHarness(laneOf(PARTS));
+export const n8bHarness = laneHttpHarness(laneOf(PARTS));
 
 /** Boots the app and a fresh database with every part loaded; after N8a's suite has shut its own down. */
 export async function bootN8bApp(): Promise<void> {

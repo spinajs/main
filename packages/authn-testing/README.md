@@ -109,11 +109,9 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 | N5 | A10/step, A10/totp |
 | N6 | A14/token, A15/token, A16/jwt |
 | N7 | A17/keys, A17/jws, A17/core, A18/core |
-| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http, A26/http |
+| N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http |
 | N8b | A10/core, A10/http, A11/http, A13/http, A14/http, A17/core, A17/http, A25/http, A30/http |
 | N10 | A02/external, A19/oidc, A27/oidc |
-| C1 | A08/lifecycle |
-| C3 | A26/http |
 | audit-authn | A21/log |
 
 Some of these are not yet in the lane's plan list (see below). Ports per
@@ -126,7 +124,7 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 
 | Topic | Gap | Who |
 |---|---|---|
-| Plan lists | A08/http has no lane (add to N8a), A08/lifecycle none (C1); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a | controller |
+| Plan lists | A08/http has no lane (add to N8a); A20/core missing from N1; A15/core missing from N8a; A05 missing from N8a | controller |
 | A25 credential admin | who enforces `users:credentials` and the target rule; the kit uses `ActorsPort.admin({ credentialsRight })` and a separate `targetGuard` port | N8b, C3 |
 | A17 formats | the key proof signing input and an assertion's `iss` are not frozen; lanes supply `KeyProofPort` and `AssertionPort` | N7: document both for CLI clients |
 | A18 | the kit signs with RFC 9421 label `sig1` and no `alg` parameter | N7 must accept it |
@@ -150,7 +148,7 @@ Per lane, today:
 | N5 | A10/step, A10/totp | none |
 | N6 | A14/token, A15/token, A16/jwt (service from `/core`), strategy conformance | two `bearer` strategies; JWT JIT switch |
 | N7 | A17/keys, A17/jws, A17/core, A18/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats; `sig1` |
-| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23, A26 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
+| N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A25, A30/http | A25 enforcement |
 | N10 | A02/external (service from `/core`), A19/oidc, A27 | none |
 

@@ -397,11 +397,6 @@ export function registerRootRbac(): void {
   rootUndo.push(() => (listed === undefined ? testHost.config().unset(['authz', 'models']) : testHost.config().set(['authz', 'models'], listed)));
 }
 
-/** The root RbacModel of registerRootRbac; undefined until the root domain builds it. */
-export function rootRbacModel(): RbacModel | undefined {
-  return rootModel;
-}
-
 async function asSystem(commands: AuthzCommand[], what: string): Promise<void> {
   const admin = ((await DI.resolve(AuthzService)) as AuthzService).admin();
   const results = await admin.execute(SYSTEM, commands, { reason: 'users http test' });

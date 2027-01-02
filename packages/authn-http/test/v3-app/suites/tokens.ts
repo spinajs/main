@@ -5,7 +5,7 @@ import type { IController, IRoute, Request } from '@spinajs/http';
 import { TokenService } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 
 import { expiryOf } from '../../../src/token/fields.js';
 import { TokenServiceRegistered } from '../../../src/token/gate.js';
@@ -13,6 +13,7 @@ import { PASSWORD_HARD_CAP } from '../../../src/v3/index.js';
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
+import type { AppHarness } from '../behaviour/harness.js';
 import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
 import { LaneClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 import { mountedRoutes } from './route-table.js';
@@ -62,7 +63,7 @@ let users = 0;
 
 /** The routes over authn-token's DbTokenService and TokenStrategy, authn-session and N1 (the behaviour harness's app). */
 export function tokenRoutesSuite(): void {
-  let h: Harness;
+  let h: AppHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
     h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'lane', clock: new FakeClock(), config });
@@ -261,7 +262,7 @@ export function tokenRoutesSuite(): void {
       const c = await login(u);
       expectBadRequest(await create(c, valid({ roles: ['editor'] })), 'invalid_scope');
       expect(await stored(u.ref)).to.eq(0);
-      await h.roles!.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'editor', requirePassword: false }]);
       const res = await create(c, valid({ roles: ['editor'] }));
       expect(res.status, JSON.stringify(res.body)).to.eq(200);
       const { Token, Plaintext } = body<{ Token: Entry; Plaintext: string }>(res);
@@ -282,7 +283,7 @@ export function tokenRoutesSuite(): void {
 
     it('an agent token takes a scope and no roles, and expires within authn.token.agentMaxTtlMinutes', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [{ role: 'user', requirePassword: false }]);
+      await h.roles.grant(u.ref, [{ role: 'user', requirePassword: false }]);
       const c = await login(u);
       const scope = { agent: true, permissions: ['doc.read'], resources: [{ type: 'project', id: 'p1' }] };
       expectBadRequest(await create(c, valid({ kind: 'agent', scope, roles: ['user'] })), 'invalid_scope');
@@ -503,7 +504,7 @@ export function tokenRoutesSuite(): void {
 
     it('PATCH /user/tokens/:uuid narrows roles and expiry at once, and only narrows', async () => {
       const u = await user();
-      await h.roles!.grant(u.ref, [
+      await h.roles.grant(u.ref, [
         { role: 'editor', requirePassword: false },
         { role: 'viewer', requirePassword: false },
       ]);

@@ -28,7 +28,7 @@ import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, SessionExpirationProvider, SessionProvider, sessionCookieName, appEnvOf } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
 import { FakeIdentityStore, FakeImpersonationGuard, FakeMfaStep, FakeRoleSource, FakeStrategy, KIT_ATTRIBUTES, MemoryPasswordCredentialStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, fakeSeedPort } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HarnessContext, HarnessFactory, HttpPort, HttpRequest, HttpResponse, HttpRoutes, PortName } from '@spinajs/authn-testing';
+import type { ConfigOverrides, Harness, HarnessContext, HttpPort, HttpRequest, HttpResponse, HttpRoutes } from '@spinajs/authn-testing';
 
 import { AuthnPrincipalResolver } from '../../../src/api.js';
 import { AUTHN_PROBE_PATH, resetAuthnProbeHits } from '../../v3/probe.js';
@@ -79,8 +79,15 @@ export const ROUTES: Partial<HttpRoutes> = {
   activeRoleSet: (role, password) => ({ method: 'POST', path: '/auth/active-role', body: { role, ...(password !== undefined ? { password } : {}) } }),
 };
 
+/** The harness of the kit, and the role source that the suites of this package grant roles in. */
+export interface AppHarness extends Harness {
+  readonly roles: FakeRoleSource;
+}
+
+export type AppPort = Exclude<keyof AppHarness, 'dispose'>;
+
 /** The ports every case's harness has; behaviour.test.ts compares the cases' needs with these. */
-export const PORTS: readonly PortName[] = ['service', 'seed', 'sessions', 'throttle', 'events', 'spy', 'mfa', 'impersonation', 'guard', 'roles', 'attributed', 'principals', 'lifecycle', 'tokens', 'http'];
+export const PORTS: readonly AppPort[] = ['service', 'seed', 'sessions', 'throttle', 'events', 'spy', 'mfa', 'impersonation', 'guard', 'roles', 'attributed', 'principals', 'tokens', 'http'];
 
 interface CaseFakes extends AppFakes {
   attributedLogin: FakeStrategy;
@@ -424,15 +431,15 @@ export interface HarnessLane {
 }
 
 /** The lane's harness factory for runAuthnBehaviour; bootBehaviourApp must have run. */
-export const httpHarness: HarnessFactory = (ctx) => buildHarness(ctx);
+export const httpHarness = (ctx: HarnessContext): Promise<AppHarness> => buildHarness(ctx);
 
 /** httpHarness with `lane` over it. */
 export const laneHttpHarness =
-  (lane: HarnessLane): HarnessFactory =>
-  (ctx) =>
+  (lane: HarnessLane) =>
+  (ctx: HarnessContext): Promise<AppHarness> =>
     buildHarness(ctx, lane);
 
-async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Harness> {
+async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<AppHarness> {
   if (!booted) throw new Error('bootBehaviourApp() has not run');
   const leaves = checkSupported(ctx.config, lane ? [...SUPPORTED_CONFIG, ...lane.supportedConfig] : SUPPORTED_CONFIG);
   const undoConfig = applyConfig(leaves, ctx.config, lane?.strategies);
@@ -470,12 +477,9 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
     const tokens = await DI.resolve(TokenService);
     const base = fakeSeedPort(fakes.identities, fakes.passwords);
     const impersonation = () => DI.resolve(AuthnImpersonationService);
-    const endFor = async (id: IdentityRef) => {
-      await (await impersonation()).endFor(id);
-    };
     const http: HttpPort = { send, origin: `http://127.0.0.1:${appPort()}`, sessionCookie: sessionCookie(), socketAddress: '127.0.0.1', probePath: `/${AUTHN_PROBE_PATH}`, routes: lane ? { ...ROUTES, ...lane.routes } : ROUTES, volatileBodyFields: [] };
 
-    const h: Harness = {
+    const h: AppHarness = {
       service,
       seed: {
         // C1's users always have an email, and inline re-authentication names the identity by it (fresh-auth.ts).
@@ -500,27 +504,15 @@ async function buildHarness(ctx: HarnessContext, lane?: HarnessLane): Promise<Ha
       roles: fakes.roles,
       attributed: { credentials: async (mode, id) => ({ kind: mode === 'interactive' ? 'kit-attributed-login' : 'kit-attributed-request', id }) as unknown as Credentials },
       principals: { calls: () => fakes.principals.calls },
-      // What C1's ban and deactivate must do (N8a-D4): set the flag, then end every session of the identity, its
-      // impersonations included. Without the call the next request through SessionPrincipalResolver ends them.
-      lifecycle: {
-        async ban(id) {
-          fakes.identities.setStatus(id, { banned: true });
-          await endFor(id);
-        },
-        async deactivate(id) {
-          fakes.identities.setStatus(id, { active: false });
-          await endFor(id);
-        },
-      },
       tokens,
       http,
       dispose: release,
     };
     if (lane) {
       const over = await lane.ports(h, fakes);
-      const out = { ...h, ...over } as Record<string, unknown>;
-      for (const [name, port] of Object.entries(over)) if (port === undefined) delete out[name];
-      return out as Harness;
+      const out: AppHarness = { ...h, ...over };
+      for (const [name, port] of Object.entries(over)) if (port === undefined) Reflect.deleteProperty(out, name);
+      return out;
     }
     const given = Object.keys(h).filter((k) => k !== 'dispose').sort();
     if (given.join() !== [...PORTS].sort().join()) throw new Error(`PORTS lists ${[...PORTS].sort().join()}, the harness has ${given.join()}`);
