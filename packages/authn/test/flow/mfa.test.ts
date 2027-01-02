@@ -13,6 +13,7 @@ import { useRecordedLog } from '../support/recorded-log.js';
 
 const ALICE: IdentityRef = { type: 'user', id: 'alice' };
 const PASSWORD = { method: 'password', strategy: 'local' };
+const OIDC = { method: 'oidc', strategy: 'oidc:kit' };
 
 class Roles extends RoleSource {
   readonly asked: Principal[] = [];
@@ -72,17 +73,6 @@ describe('MFA steps and DefaultMfaPolicy', function () {
     return parts;
   }
 
-  async function bootFails(opts: Parameters<typeof boot>[0], ...words: string[]): Promise<void> {
-    let error: unknown;
-    try {
-      await boot(opts);
-    } catch (e) {
-      error = e;
-    }
-    assert.ok(error instanceof Error, 'the boot fails');
-    for (const w of words) assert.ok(error.message.includes(w), `${error.message} names ${w}`);
-  }
-
   const policyOf = async (p: CoreParts): Promise<DefaultMfaPolicy> => p.child.resolve(DefaultMfaPolicy);
 
   describe('authn.mfa.steps', () => {
@@ -111,9 +101,12 @@ describe('MFA steps and DefaultMfaPolicy', function () {
     });
 
     it('fails boot on an unknown service, a name mismatch and a non-step', async () => {
-      await bootFails({ steps: [{ name: 'totp', service: 'TotpMfaStep' }] }, 'authn.mfa.steps', 'TotpMfaStep');
-      await bootFails({ steps: [{ name: 'other', service: KIT_MFA_STEP }] }, 'authn.mfa.steps', '"other"', '"fake"');
-      await bootFails({ steps: [{ name: 'x', service: 'NotAStep' }], register: (c) => bind(c, MfaStep, 'NotAStep', { name: 'x' }) }, 'authn.mfa.steps', '"x"', 'not an MfaStep');
+      await assert.rejects(boot({ steps: [{ name: 'totp', service: 'TotpMfaStep' }] }), /authn\.mfa\.steps.*TotpMfaStep/);
+      await assert.rejects(boot({ steps: [{ name: 'other', service: KIT_MFA_STEP }] }), /authn\.mfa\.steps.*"other".*"fake"/);
+      await assert.rejects(
+        boot({ steps: [{ name: 'x', service: 'NotAStep' }], register: (c) => bind(c, MfaStep, 'NotAStep', { name: 'x' }) }),
+        (e) => e instanceof InvalidOption && e.message === 'authn.mfa.steps entry "x": the service is not an MfaStep',
+      );
     });
 
     it('refuses an identical entry listed twice that comes past the schema (Configuration.set)', async () => {
@@ -138,13 +131,6 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       assert.strictEqual(await policy.steps(), listed);
       assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), ['fake']);
     });
-
-    it('DefaultMfaPolicy refuses a listed service that is not an MfaStep, as the boot does', async () => {
-      await assert.rejects(
-        buildCore({}, { strategies: [], raw: { authn: { mfa: { steps: [{ name: 'x', service: 'NotAStep' }] } } }, register: (c) => bind(c, MfaStep, 'NotAStep', { name: 'x' }) }),
-        (e: Error) => e instanceof InvalidOption && e.message === 'authn.mfa.steps entry "x": the service is not an MfaStep',
-      );
-    });
   });
 
   describe('DefaultMfaPolicy', () => {
@@ -165,7 +151,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       const p = await boot({ mfa: { policy: { force: true } } });
       p.step.enrol(ALICE);
       const policy = await policyOf(p);
-      for (const method of ['oidc', 'key-challenge', 'token']) assert.deepStrictEqual(await policy.required(ALICE, { method, strategy: 's' }), [], method);
+      for (const method of ['oidc', 'key-challenge', 'token', 'jws']) assert.deepStrictEqual(await policy.required(ALICE, { method, strategy: 's' }), [], method);
     });
 
     it('under force requires the first step when none is enrolled', async () => {
@@ -182,16 +168,59 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, PASSWORD), []);
     });
 
-    it('reads force when it decides, not at boot', async () => {
+    it('reads force and methods when it decides, not at boot', async () => {
       const p = await boot();
       const policy = await policyOf(p);
       assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), []);
       p.configuration.set('authn.mfa.policy.force', true);
       assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), ['fake']);
+      assert.deepStrictEqual(await policy.required(ALICE, OIDC), []);
+      p.configuration.set('authn.mfa.policy.methods', ['password', 'oidc']);
+      assert.deepStrictEqual(await policy.required(ALICE, OIDC), ['fake']);
+    });
+
+    describe('with the login methods of authn.mfa.policy.methods', () => {
+      it('asks the listed methods for the enrolled steps and leaves the others alone', async () => {
+        const p = await boot({ mfa: { policy: { methods: ['password', 'oidc'] } } });
+        const policy = await policyOf(p);
+        assert.deepStrictEqual(await policy.required(ALICE, OIDC), [], 'an identity without an enrolment');
+        p.step.enrol(ALICE);
+        for (const login of [PASSWORD, OIDC]) assert.deepStrictEqual(await policy.required(ALICE, login), ['fake'], login.method);
+        for (const method of ['key-challenge', 'token', 'jws']) assert.deepStrictEqual(await policy.required(ALICE, { method, strategy: 's' }), [], method);
+      });
+
+      it('exempts password logins when the list leaves password out', async () => {
+        const p = await boot({ mfa: { policy: { methods: ['oidc'] } } });
+        p.step.enrol(ALICE);
+        const policy = await policyOf(p);
+        assert.deepStrictEqual(await policy.required(ALICE, PASSWORD), []);
+        assert.deepStrictEqual(await policy.required(ALICE, OIDC), ['fake']);
+      });
+
+      for (const [title, policy, status, steps] of [
+        ['gives an OIDC login of an enrolled identity a session at aal1 by default', {}, 'success', []],
+        ['gives it a pending session when oidc is listed', { methods: ['password', 'oidc'] }, 'mfa_required', ['fake']],
+      ] as const) {
+        it(title, async () => {
+          const p = await boot({ mfa: { policy } });
+          const id = p.identities.add({ login: 'alice@example.test' });
+          const subject = { provider: 'kit-idp', subject: 'alice-sub' };
+          await p.links.link(id, subject);
+          p.externalSubjects.set(subject.subject, subject);
+          p.step.enrol(id);
+
+          const r = await p.service.authenticate({ kind: 'external', provider: 'kit-idp', payload: { subject: subject.subject } }, { now: new Date(), purpose: 'login' });
+
+          assert.strictEqual(r.status, status, JSON.stringify(r));
+          if (r.status === 'success') assert.deepStrictEqual([r.facts.method, r.facts.assurance, r.facts.mfa], ['oidc', 'aal1', []]);
+          if (r.status === 'mfa_required') assert.deepStrictEqual([...r.steps], steps);
+          assert.strictEqual(p.events.ofType('login').some((e) => e.outcome === 'success'), status === 'success');
+        });
+      }
     });
 
     it('fails boot when forceForRoles is set and no RoleSource is registered', async () => {
-      await bootFails({ mfa: { policy: { forceForRoles: ['admin'] } } }, 'forceForRoles', 'RoleSource');
+      await assert.rejects(boot({ mfa: { policy: { forceForRoles: ['admin'] } } }), /forceForRoles.*RoleSource/);
     });
 
     it('under forceForRoles requires the first step for holders of a listed role', async () => {
@@ -295,6 +324,11 @@ describe('MFA steps and DefaultMfaPolicy', function () {
         assert.deepStrictEqual(source.asked, []);
       });
 
+      it('refuses an OIDC login as well once authn.mfa.policy.methods lists oidc', async () => {
+        const p = await boot({ mfa: { policy: { methods: ['password', 'oidc'] } }, register: withEnrolments(new Enrolments({ alice: ['webauthn'] })) });
+        await refusedWith((await policyOf(p)).required(ALICE, OIDC), ['webauthn']);
+      });
+
       it('asks every source and refuses on the steps of any', async () => {
         const p = await boot({ steps: [], register: withEnrolments(new Enrolments({}), new Enrolments({ alice: ['totp'] }), new Enrolments({ alice: ['totp'] })) });
         await refusedWith((await policyOf(p)).required(ALICE, PASSWORD), ['totp']);
@@ -308,7 +342,7 @@ describe('MFA steps and DefaultMfaPolicy', function () {
       it('leaves logins other than password alone, asking nothing (D13)', async () => {
         const source = new Enrolments({ alice: ['totp'] });
         const p = await boot({ steps: [], register: withEnrolments(source) });
-        for (const method of ['oidc', 'key-challenge', 'token']) assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, { method, strategy: 's' }), [], method);
+        for (const method of ['oidc', 'key-challenge', 'token', 'jws']) assert.deepStrictEqual(await (await policyOf(p)).required(ALICE, { method, strategy: 's' }), [], method);
         assert.deepStrictEqual(source.asked, []);
       });
     });
