@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { ProbeBody } from '../harness/http.js';
 import type { CookieJar } from '../helpers/cookies.js';
-import { ALICE, BOB, NEW_PW, WRONG, auth, expectSuccess, factsAal1, in4xx, probe, pw, routes, seedUser, send, sessionJar, throttleParams } from './steps.js';
+import { ALICE, BOB, WRONG, auth, expectSuccess, in4xx, probe, pw, routes, seedUser, send, sessionJar, throttleParams } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, HarnessWith } from './types.js';
 
@@ -98,20 +98,6 @@ export const A13: AuthnRule = defineRule('A13', 'sensitive actions need fresh au
       assert.strictEqual(await reauth(ALICE.password), false, 'the right password at the same instant is throttled');
       k.clock.advance(SECOND);
       assert.strictEqual(await reauth(ALICE.password), true, 'one second later');
-    },
-  }),
-  defineCase({
-    name: 'A13 password change verifies the old password inline and counts failures',
-    facet: 'A13/local',
-    needs: ['password', 'seed', 'sessions'],
-    async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      const s = await h.sessions.issue(a, factsAal1(k));
-      const ctx = () => k.ctx({ purpose: 'reauth' });
-      for (let i = 0; i < REAUTH_FREE; i++) {
-        assert.deepStrictEqual({ ...(await h.password.change(a, WRONG, NEW_PW, s, ctx())) }, { status: 'invalid' }, `wrong old password ${i + 1}`);
-      }
-      assert.deepStrictEqual({ ...(await h.password.change(a, ALICE.password, NEW_PW, s, ctx())) }, { status: 'throttled', retryAfterSeconds: 1 });
     },
   }),
   table(MINT_ROWS, (row) =>

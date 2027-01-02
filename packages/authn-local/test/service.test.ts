@@ -8,6 +8,7 @@ import { disposeTestApps } from '@spinajs/testing';
 
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { PasswordBlocklist } from '../src/policy.js';
+import { RecordingMailer } from './mail/support.js';
 import { RecordingTokenService } from './recording-token-service.js';
 import { startLocal } from './support/local-app.js';
 import type { LocalAppOptions } from './support/local-app.js';
@@ -558,6 +559,34 @@ describe('LocalPasswordService', function () {
       expect(await service.check(NEW)).to.deep.equal([]);
       expect(service.policy()).to.deep.equal({ minLength: 8, maxLength: 128 });
     });
+  });
+
+  it('takes the lifetime and the url of each mail from the configuration', async () => {
+    const mailer = new RecordingMailer();
+    const { service, identities } = await setup({
+      mailer,
+      secrets: new MemorySecretStore(),
+      local: { reset: { url: 'https://di.example.com/reset', ttlSeconds: 1800 }, invite: { ttlSeconds: 120 }, verify: { url: 'https://di.example.com/verify', ttlSeconds: 240 }, emailCode: { ttlSeconds: 60 } },
+    });
+    const erin = identities.add({ login: 'erin@example.com', email: 'erin@example.com', status: { active: false, invitePending: true } });
+    const frank = identities.add({ login: 'frank@example.com', email: 'frank@example.com' });
+
+    await service.requestReset('erin@example.com', ctx({ purpose: 'request' }));
+    await service.drain();
+    await service.invite(erin, ctx({ purpose: 'request' }));
+    await service.drain();
+    await service.requestVerification(frank, ctx({ purpose: 'request' }));
+    await service.drain();
+    identities.setStatus(frank, { addressVerified: true });
+    await service.requestCode('frank@example.com', ctx({ purpose: 'request' }));
+    await service.drain();
+
+    expect(mailer.mails.map((m) => [m.purpose, m.url, m.ttlSeconds])).to.deep.equal([
+      ['reset', 'https://di.example.com/reset', 1800],
+      ['invite', 'https://di.example.com/reset', 120],
+      ['verify', 'https://di.example.com/verify', 240],
+      ['code', '', 60],
+    ]);
   });
 
   it('waits at boot for a store whose backend starts asynchronously', async () => {

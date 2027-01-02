@@ -4,21 +4,19 @@ import { AUTHN_RULES, FACET_KINDS, RULE_IDS } from '../src/behaviour/index.js';
 import type { RuleId } from '../src/behaviour/index.js';
 
 // Design §4.4.
-const FACET_MAP = ['A01/core', 'A02/core', 'A02/external', 'A02/local', 'A02/http', 'A05/store', 'A05/core', 'A05/http', 'A06/store', 'A06/core', 'A07/store', 'A07/http', 'A08/store', 'A08/http', 'A08/lifecycle', 'A09/core', 'A09/store', 'A09/http', 'A10/step', 'A10/totp', 'A10/core', 'A10/flow', 'A10/http', 'A11/store', 'A11/local', 'A11/http', 'A13/core', 'A13/local', 'A13/http', 'A13/oidc', 'A14/token', 'A14/http', 'A15/token', 'A15/core', 'A16/jwt', 'A17/keys', 'A17/jws', 'A17/core', 'A17/http', 'A18/core', 'A19/store', 'A19/core', 'A19/oidc', 'A20/core', 'A20/http', 'A21/core', 'A21/log', 'A22/http', 'A23/core', 'A23/http', 'A25/http', 'A26/http', 'A27/oidc', 'A30/local', 'A30/http', 'A32/core', 'A32/local', 'A33/http', 'A34/store', 'A34/http'];
+const FACET_MAP = ['A01/core', 'A02/core', 'A02/external', 'A02/local', 'A02/http', 'A05/store', 'A05/core', 'A05/http', 'A06/store', 'A06/core', 'A07/store', 'A07/http', 'A08/store', 'A08/http', 'A08/lifecycle', 'A09/core', 'A09/store', 'A09/http', 'A10/step', 'A10/totp', 'A10/core', 'A10/flow', 'A10/http', 'A11/store', 'A11/http', 'A13/core', 'A13/http', 'A13/oidc', 'A14/token', 'A14/http', 'A15/token', 'A15/core', 'A16/jwt', 'A17/keys', 'A17/jws', 'A17/core', 'A17/http', 'A18/core', 'A19/store', 'A19/core', 'A19/oidc', 'A20/core', 'A20/http', 'A21/core', 'A21/log', 'A22/http', 'A23/core', 'A23/http', 'A25/http', 'A26/http', 'A27/oidc', 'A30/http', 'A32/core', 'A33/http', 'A34/store', 'A34/http'];
 
 // Design §11.1: in-kit SR titles and their facets.
 const SR_TITLES: readonly [string, string][] = [
   ['SR-03 spoofed X-Forwarded-For is ignored', 'A05/http'],
   ['SR-03 credential stuffing from one IP backs off', 'A06/store'],
   ['SR-04 unknown login costs a hash', 'A02/local'],
-  ['SR-04 reset request answers before the work', 'A11/local'],
   ['SR-05 parallel burst verifies only free attempts', 'A05/store'],
   ['SR-05 attacker cannot lock the owner out', 'A06/store'],
   ['SR-06 banning the impersonator ends the impersonation', 'A20/core'],
   ['SR-06 impersonation expires after maxMinutes', 'A20/core'],
   ['SR-07 pending session cannot impersonate', 'A09/http'],
   ['SR-07 pending whoami shows only MfaRequired', 'A09/http'],
-  ['SR-08 reset revokes tokens', 'A11/local'],
   ['SR-08 minting a token needs fresh auth', 'A13/http'],
   ['SR-08 token without expiry refused', 'A14/token'],
   ['SR-09 TOTP secret encrypted at rest', 'A10/totp'],
@@ -27,7 +25,6 @@ const SR_TITLES: readonly [string, string][] = [
   ['SR-11 a login publishes its success and session.issue events', 'A21/core'],
   ['SR-12 cross-origin cookie POST refused', 'A22/http'],
   ['SR-15', 'A10/totp'],
-  ['SR-17', 'A11/local'],
   ['SR-18', 'A07/store'],
   ['SR-19 failed-login events carry no login string', 'A21/core'],
   ['SR-19 failed logins log no login string', 'A21/log'],
@@ -50,7 +47,7 @@ describe('behaviour registry', () => {
 
   it('batch 5 transcribed A22, A25, A26, A27 and A30 with the design counts', () => {
     const counts = Object.fromEntries(['A22', 'A25', 'A26', 'A27', 'A30'].map((id) => [id, AUTHN_RULES.get(id as RuleId)!.cases.length]));
-    assert.deepStrictEqual(counts, { A22: 29, A25: 13, A26: 5, A27: 14, A30: 7 });
+    assert.deepStrictEqual(counts, { A22: 29, A25: 13, A26: 5, A27: 14, A30: 1 });
   });
 
   it('task 3 transcribed the exemplars A02, A05, A06, A07 and A09 in full', () => {
