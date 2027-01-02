@@ -1,14 +1,13 @@
 import 'mocha';
 import chai, { expect } from 'chai';
 import chaiAsPromised from 'chai-as-promised';
-import sinon from 'sinon';
 import type { IContainer } from '@spinajs/di';
 import { InvalidOption } from '@spinajs/exceptions';
 import { HTTP_CONFIGURATION_SCHEMA, RealIp, isTrustedPeer, requestProxyTrust } from '@spinajs/http';
 import type { IMiddlewareContext, ProxyTrust } from '@spinajs/http';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
-import { bindConfigurationContainer } from '@spinajs/configuration';
+import { MemoryTarget } from '@spinajs/log';
 
 import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AuthnRealIp, ClientIp, realIpOverrideFinding, registerAuthnHttpV3 } from '../../src/index.js';
 
@@ -115,22 +114,19 @@ describe('one client address: authn.http.trustProxy feeds RealIp', function () {
 
     it('a RealIp registered before AuthnRealIp is logged once and does not fail the boot, with authn.http.trustProxy set', async () => {
       class EarlyRealIp extends RealIp {}
-      const child = await appWith({ authn: { http: { trustProxy: 1 } } });
-      child.register(EarlyRealIp).as(RealIp);
-      await registerAuthnHttpV3(child);
-
-      const warnings: unknown[][] = [];
+      const logger = { targets: [{ name: 'Memory', type: 'MemoryTarget' }], rules: [{ name: 'authn-http', level: 'warn', target: 'Memory' }] };
+      // A logger reads its targets from the root configuration, so this app is a root app.
+      const { container } = await createTestApp({ bootstrap: false, schemas: SCHEMAS, config: { authn: { http: { trustProxy: 1 } }, logger } });
       for (let i = 0; i < 2; i++) {
-        const clientIp = bindConfigurationContainer(new ClientIp(), child);
-        Object.defineProperty(clientIp, 'Container', { value: child });
-        const log = (clientIp as unknown as { Log: { warn(...args: unknown[]): void } }).Log;
-        const warn = sinon.stub(log, 'warn').callsFake((...args: unknown[]) => void warnings.push(args));
-        await clientIp.resolve();
-        warn.restore();
+        const child = container.child({ isolateSingletons: true });
+        child.register(EarlyRealIp).as(RealIp);
+        await registerAuthnHttpV3(child);
+        await child.resolve(ClientIp);
       }
 
+      const warnings = container.get(MemoryTarget)!.getRecords().map((r) => String(r.Variables.message));
       expect(warnings).to.have.length(1);
-      expect(String(warnings[0][0])).to.contain('EarlyRealIp').and.contain('before');
+      expect(warnings[0]).to.contain('EarlyRealIp').and.contain('before');
     });
   });
 });
