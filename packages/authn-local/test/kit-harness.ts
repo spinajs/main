@@ -12,10 +12,8 @@ import {
   EnrolledMfaPolicy,
   FakeAuthnService,
   FakeBackoffThrottle,
-  FakeIdentityRegistrar,
   FakeIdentityStore,
   MemoryLinkStore,
-  MemoryMfaEnrolmentMarks,
   MemoryPasswordCredentialStore,
   MemorySecretStore,
   MemorySessionIssuer,
@@ -27,8 +25,6 @@ import {
 import type { ConfigOverrides, Harness, HarnessContext, StrategySubject } from '@spinajs/authn-testing';
 
 import packageConfig from '../src/config/authn-local.js';
-import { EmailCodeMfaStep } from '../src/email-code/step.js';
-import { EmailCodeStrategy } from '../src/email-code/strategy.js';
 import { Argon2PasswordHasher, PasswordHasher } from '../src/hasher.js';
 import { PasswordMail, PasswordMailer } from '../src/mailer.js';
 import type { AuthnMailPurpose } from '../src/mail/contracts.js';
@@ -48,7 +44,6 @@ const SUPPORTED = [
   'authn.local.reset.revokeTokens',
   'authn.local.invite.ttlSeconds',
   'authn.local.verify.ttlSeconds',
-  'authn.local.emailCode.ttlSeconds',
   'authn.login.requireVerifiedAddress',
   'authn.throttle',
 ];
@@ -361,9 +356,6 @@ export interface LocalParts {
   readonly hasher: Argon2PasswordHasher;
   readonly strategy: LocalPasswordStrategy;
   readonly password: LocalPasswordService;
-  readonly codeStrategy: EmailCodeStrategy;
-  readonly codeStep: EmailCodeMfaStep;
-  readonly marks: MemoryMfaEnrolmentMarks;
 }
 
 /** A fresh container for `config`, resolved as at boot (the hasher's dummy hash is made here, D4). */
@@ -375,7 +367,6 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
   const identities = DI.resolve(IdentityStore) as HarnessIdentityStore;
   const secrets = DI.resolve(SecretStore) as HarnessSecretStore;
   const password = (await DI.resolve(PasswordService)) as LocalPasswordService;
-  const marks = new MemoryMfaEnrolmentMarks();
   return {
     identities,
     passwords: DI.resolve(PasswordCredentialStore) as HarnessPasswordStore,
@@ -388,17 +379,11 @@ async function buildParts(config: ConfigOverrides): Promise<LocalParts> {
     hasher: (await DI.resolve(PasswordHasher)) as Argon2PasswordHasher,
     strategy,
     password,
-    codeStrategy: new EmailCodeStrategy({ identities, secrets }),
-    codeStep: new EmailCodeMfaStep({ identities, secrets, marks, passwords: password }),
-    marks,
   };
 }
 
-/**
- * The kit harness for N3 (README "Fakes for the service port"): the real N3 classes in DI, kit fakes around them. With
- * `emailCode`, the email code strategy and step are in the service and the `mfa` port is the step.
- */
-export async function localHarness(ctx: HarnessContext, emailCode = false): Promise<Harness> {
+/** The kit harness for N3 (README "Fakes for the service port"): the real N3 classes in DI, kit fakes around them. */
+export async function localHarness(ctx: HarnessContext): Promise<Harness> {
   const p = await buildParts(ctx.config);
   const params = current.params;
   const [events, second] = p.listeners;
@@ -409,13 +394,13 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     return verify(c, vctx);
   };
   const service = new FakeAuthnService({
-    strategies: emailCode ? [p.strategy, p.codeStrategy] : [p.strategy],
+    strategies: [p.strategy],
     throttle: p.throttle,
     identities: p.identities,
     links: new MemoryLinkStore(),
     linking: { jit: false, byVerifiedEmail: false },
-    policy: new EnrolledMfaPolicy(emailCode ? [p.codeStep] : []),
-    steps: emailCode ? [p.codeStep] : [],
+    policy: new EnrolledMfaPolicy([]),
+    steps: [],
     sessions: p.sessions,
     listeners: p.listeners,
     principals: new RecordingPrincipalFactory(),
@@ -442,7 +427,6 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     throttle: { throttle: p.throttle, params },
     password: p.password,
     passwordStore: p.passwords,
-    registrar: new FakeIdentityRegistrar(p.identities, p.passwords, (password) => p.hasher.hash(password)),
     outbox: {
       async secretFor(id, purpose) {
         await p.password.drain();
@@ -457,31 +441,12 @@ export async function localHarness(ctx: HarnessContext, emailCode = false): Prom
     secretStorage: { rows: async () => p.secrets.rows() },
     tokens: p.tokens,
     spy: { verifyCalls: () => verifyCalls },
-    ...(emailCode
-      ? {
-          mfa: {
-            step: p.codeStep,
-            enrol: async (id: IdentityRef) => {
-              await p.marks.mark(id, p.codeStep.name);
-            },
-            // A challenge, then the code its mail holds.
-            code: async (id: IdentityRef) => {
-              await p.codeStep.challenge(id, { now: new Date(), purpose: 'request' });
-              await p.password.drain();
-              return p.mailer.secretFor(id, 'code') ?? '';
-            },
-          },
-        }
-      : {}),
     async dispose() {
       await p.password.drain();
       freshContainer();
     },
   };
 }
-
-/** The harness of A36: `localHarness` with the email code strategy and step. */
-export const emailCodeHarness = (ctx: HarnessContext): Promise<Harness> => localHarness(ctx, true);
 
 const KNOWN = { login: 'conformance@example.test', password: 'Conformance-Pass-1' };
 

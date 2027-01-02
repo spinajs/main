@@ -7,7 +7,7 @@ import type { AuthnEvent, AuthnFacts, CredentialAdminAction, IdentityRef, Princi
 import { CredentialAdminRule } from '@spinajs/authn/hooks';
 import type { CredentialAdminVerdict } from '@spinajs/authn/hooks';
 import { ActionHook, DefaultHooks, Hooks } from '@spinajs/hooks';
-import { FakeImpersonationGuard, MemorySecretStore, totpFromProvisioning } from '@spinajs/authn-testing';
+import { FakeImpersonationGuard, totpFromProvisioning } from '@spinajs/authn-testing';
 import type { FakeIdentityStore, Harness, HarnessContext, HarnessFactory, HttpRoutes, PortName } from '@spinajs/authn-testing';
 import type { LocalPasswordService, PasswordMail } from '@spinajs/authn-local';
 import type { DbMfaStore, DbSecretStore } from '@spinajs/authn-orm';
@@ -153,8 +153,7 @@ export const passwordPart: LanePart = {
     for (const type of [PasswordService, l.LocalPasswordService, l.PasswordHasher, l.Argon2PasswordHasher, l.LocalPasswordPolicy, l.EmailCodeMfaStep]) DI.uncache(type as unknown as Class<unknown>);
     const db = tokenDb();
     for (const table of ['authn_secret', 'users']) await db.del().from(table).where(true);
-    // authn_secret holds one row per secret value (index authn_secret_hash); the tickets of a mailed code (A36) share one.
-    const secrets = c.ctx.rule === 'A36' ? new MemorySecretStore() : new (loaded(secretModule, 'authn-orm').DbSecretStore)();
+    const secrets = new (loaded(secretModule, 'authn-orm').DbSecretStore)();
     passwordState = { identities: c.fakes.identities, mailer: new LaneMailer(), secrets };
   },
   async addPorts(c) {
