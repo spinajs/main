@@ -521,6 +521,14 @@ describe('LocalPasswordService', function () {
       expect(await verifies(hasher, passwords, alice, OLD)).to.equal(true);
     });
 
+    it('stores a password with its outer spaces', async () => {
+      const { service, passwords, hasher, alice } = await setup();
+      const spaced = '  Spaced-Pass-1  ';
+      expect(await service.set(alice, spaced, ctx())).to.deep.equal({ status: 'set' });
+      expect(await verifies(hasher, passwords, alice, spaced)).to.equal(true);
+      expect(await verifies(hasher, passwords, alice, spaced.trim())).to.equal(false);
+    });
+
     it('sets the password, revokes every session incl. impersonations and every token', async () => {
       const { service, sessions, passwords, hasher, tokens, events, alice, bob, session } = await setup();
       const impersonating = await sessions.issue(bob, facts(alice));
