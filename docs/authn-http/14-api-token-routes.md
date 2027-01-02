@@ -106,7 +106,7 @@ Self-revocation by plaintext, RFC 7009 style, from `AuthnTokenRevocationControll
 | 200 | `{}` whether or not a token was revoked: unknown, malformed, over 1024 characters, a body with any other key, already revoked, or a previous secret whose grace has ended all answer alike |
 | 429 | `{ "error": "throttled", "message" }` with `Retry-After`; nothing is revoked |
 
-Every request counts in the `reset` throttle flow keyed on the client ip, before the body is read. That budget is the one the password reset routes use, and `authn.throttle.reset.ip` sets it (`free: 5` by default; raise it if secret scanners call this route in bursts). A previous secret inside its rotation grace revokes the token like the current one. The call audits `token.revoke` with `reason: 'self'` and evicts the validation cache.
+Every request that reaches the route counts in the `reset` throttle flow keyed on the client ip, before its body is checked. A body the JSON parser refuses (broken JSON, `null`, a bare string) does not reach it: the answer is 400 and nothing is counted. That budget is the one the password reset routes use, and `authn.throttle.reset.ip` sets it (`free: 5` by default; raise it if secret scanners call this route in bursts). A previous secret inside its rotation grace revokes the token like the current one. The call audits `token.revoke` with `reason: 'self'` and evicts the validation cache.
 
 ```bash
 curl -X POST https://api.example.test/auth/tokens/revoke -d token=spt_leaked...
