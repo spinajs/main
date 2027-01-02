@@ -1,22 +1,16 @@
 import { DI } from '@spinajs/di';
 import { expect } from 'chai';
-import { DateTime, Settings } from 'luxon';
+import { DateTime } from 'luxon';
 import { AbsoluteExpiration, MemorySessionStore, SessionExpirationProvider, SlidingExpiration, SlidingCappedExpiration, UserSession } from '../src/index.js';
 import type { ISession } from '../src/index.js';
-import { disposeTestApps, setPastSchema } from '@spinajs/testing';
-import { UNREADABLE_INSTANTS, bootSession } from './support.js';
+import { setPastSchema } from '@spinajs/testing';
+import { MIN, UNREADABLE_INSTANTS, bootSession, useFakeClock } from './support.js';
 
 const withConfig = (expiration: Record<string, unknown>) => bootSession({ expiration });
 
-// Assert two DateTimes are within `toleranceMs` of each other.
-function closeTo(actual: DateTime | undefined, expected: DateTime, toleranceMs = 2000) {
-  expect(actual, 'expiration should be defined').to.not.be.undefined;
-  const diff = Math.abs(actual!.toMillis() - expected.toMillis());
-  expect(diff, `expected ${actual!.toISO()} to be within ${toleranceMs}ms of ${expected.toISO()}`).to.be.lessThan(toleranceMs);
-}
-
 describe('Session expiration strategies', () => {
-  afterEach(disposeTestApps);
+  const clock = useFakeClock();
+  const inMinutes = (minutes: number) => clock.now().getTime() + minutes * MIN;
 
   describe('AbsoluteExpiration', () => {
     it('initial = Creation + ttl (minutes)', async () => {
@@ -26,8 +20,7 @@ describe('Session expiration strategies', () => {
       const session = new UserSession();
       session.Creation = DateTime.fromISO('2026-01-01T00:00:00.000Z');
 
-      const result = strategy.initial(session);
-      closeTo(result, session.Creation.plus({ minutes: 120 }), 5);
+      expect(strategy.initial(session)!.toMillis()).to.equal(session.Creation.plus({ minutes: 120 }).toMillis());
     });
 
     it('renew returns the current Expiration unchanged (no slide)', async () => {
@@ -48,8 +41,7 @@ describe('Session expiration strategies', () => {
       const strategy = await DI.resolve(SlidingExpiration);
 
       const session = new UserSession();
-      const result = strategy.initial(session);
-      closeTo(result, DateTime.now().plus({ minutes: 30 }));
+      expect(strategy.initial(session)!.toMillis()).to.equal(inMinutes(30));
     });
 
     it('renew = now + ttl (slides forward from now, ignoring Creation)', async () => {
@@ -58,8 +50,7 @@ describe('Session expiration strategies', () => {
 
       const session = new UserSession();
       session.Creation = DateTime.now().minus({ hours: 10 });
-      const result = strategy.renew(session);
-      closeTo(result, DateTime.now().plus({ minutes: 30 }));
+      expect(strategy.renew(session)!.toMillis()).to.equal(inMinutes(30));
     });
   });
 
@@ -69,8 +60,7 @@ describe('Session expiration strategies', () => {
       const strategy = await DI.resolve(SlidingCappedExpiration);
 
       const session = new UserSession();
-      const result = strategy.initial(session);
-      closeTo(result, DateTime.now().plus({ minutes: 30 }));
+      expect(strategy.initial(session)!.toMillis()).to.equal(inMinutes(30));
     });
 
     it('SR-session absolute timeout: initial never passes Creation + maxLifetime (elevate keeps an old Creation)', async () => {
@@ -79,7 +69,7 @@ describe('Session expiration strategies', () => {
 
       const session = new UserSession();
       session.Creation = DateTime.now().minus({ minutes: 470 });
-      closeTo(strategy.initial(session), session.Creation.plus({ minutes: 480 }));
+      expect(strategy.initial(session)!.toMillis()).to.equal(inMinutes(10));
     });
 
     it('renew slides to now + ttl when under the cap', async () => {
@@ -88,8 +78,7 @@ describe('Session expiration strategies', () => {
 
       const session = new UserSession();
       session.Creation = DateTime.now(); // cap = now + 1440min, well beyond now + 30
-      const result = strategy.renew(session);
-      closeTo(result, DateTime.now().plus({ minutes: 30 }));
+      expect(strategy.renew(session)!.toMillis()).to.equal(inMinutes(30));
     });
 
     it('renew clamps to Creation + maxLifetime when the slide would exceed the cap', async () => {
@@ -100,10 +89,8 @@ describe('Session expiration strategies', () => {
       // Created 59 minutes ago; cap = Creation + 60min = now + 1min.
       // Slide = now + 120min would exceed the cap, so renew must clamp to the cap.
       session.Creation = DateTime.now().minus({ minutes: 59 });
-      const cap = session.Creation.plus({ minutes: 60 });
 
-      const result = strategy.renew(session);
-      closeTo(result, cap);
+      expect(strategy.renew(session)!.toMillis()).to.equal(inMinutes(1));
     });
   });
 });
@@ -131,10 +118,7 @@ const STRATEGIES: [string, () => Promise<SessionExpirationProvider>][] = [
 ];
 
 describe('Session expiration through the store helpers', () => {
-  afterEach(async () => {
-    Settings.now = () => Date.now();
-    await disposeTestApps();
-  });
+  const clock = useFakeClock();
 
   for (const [name, resolve] of STRATEGIES) {
     it(`${name}: a session whose Creation is not a valid instant gets the epoch, a valid instant that has passed`, async () => {
@@ -154,7 +138,7 @@ describe('Session expiration through the store helpers', () => {
       const strategy = await resolve();
       const store = new HelperStore(strategy);
       const now = DateTime.fromISO('2026-06-01T12:00:00.000Z').toMillis();
-      Settings.now = () => now;
+      clock.set(new Date(now));
       for (const minutesAgo of [0, 1, 29, 31, 470, 479, 481, 600, 60 * 24 * 365]) {
         const creation = DateTime.fromMillis(now).minus({ minutes: minutesAgo });
         const stored = DateTime.fromMillis(now).plus({ minutes: 5 });
@@ -168,7 +152,7 @@ describe('Session expiration through the store helpers', () => {
 });
 
 describe('Session expiration without configured values', () => {
-  afterEach(disposeTestApps);
+  useFakeClock();
 
   it('without a ttl and maxLifetime the schema filled, a session expires at once instead of living on', async () => {
     const { config } = await withConfig({ service: 'SlidingCappedExpiration' });
@@ -177,7 +161,7 @@ describe('Session expiration without configured values', () => {
     const absolute = await DI.resolve(AbsoluteExpiration);
 
     const session = new UserSession();
-    expect(capped.initial(session)!.toMillis()).to.be.at.most(DateTime.now().toMillis());
+    expect(capped.initial(session)!.toMillis()).to.equal(DateTime.now().toMillis());
     expect(absolute.initial(session)!.toMillis()).to.equal(session.Creation.toMillis());
   });
 });

@@ -1,10 +1,9 @@
 import { DI, Injectable } from '@spinajs/di';
 import { expect } from 'chai';
-import { DateTime, Settings } from 'luxon';
+import { DateTime } from 'luxon';
 import { SessionExpirationProvider } from '../src/contracts.js';
 import { MemorySessionStore, UserSession } from '../src/index.js';
-import { disposeTestApps } from '@spinajs/testing';
-import { alice, bootSession, rowsOf } from './support.js';
+import { MIN, alice, bootSession, rowsOf, useFakeClock } from './support.js';
 
 /** A strategy under which a session never expires: both methods give no instant. */
 @Injectable(SessionExpirationProvider)
@@ -18,23 +17,12 @@ class NeverExpiration extends SessionExpirationProvider {
   }
 }
 
-/** Runs `check` with luxon's clock moved forward, then puts the clock back. */
-async function later<T>(minutes: number, check: () => Promise<T>): Promise<T> {
-  const at = Date.now() + minutes * 60_000;
-  Settings.now = () => at;
-  try {
-    return await check();
-  } finally {
-    Settings.now = () => Date.now();
-  }
-}
-
 describe('Session provider tests', () => {
+  const clock = useFakeClock();
+
   beforeEach(async () => {
     await bootSession();
   });
-
-  afterEach(disposeTestApps);
 
   it('drops expired rows that are never restored again once enough sessions are saved', async () => {
     const store = await DI.resolve(MemorySessionStore);
@@ -188,7 +176,8 @@ describe('Session provider tests', () => {
       const after = (await store.restore('k-never'))!;
       expect(after.Expiration).to.equal(undefined);
       expect(after.Data.get('Ip')).to.equal('203.0.113.4');
-      expect(await later(60 * 24 * 365, () => store.restore('k-never')), 'a row without an expiration never expires').to.not.equal(null);
+      clock.tick(365 * 24 * 60 * MIN);
+      expect(await store.restore('k-never'), 'a row without an expiration never expires').to.not.equal(null);
     });
   });
 });
