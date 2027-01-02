@@ -13,7 +13,7 @@ import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, FreshMfaIfEnrolled, NoImpersonationPolicy, NoTokenAuthPolicy, PendingMfaEnrolment } from '../index.js';
 import { LoginAnswers } from '../login-answers.js';
 import { OnHookRefusal } from '../responses.js';
-import { AuthnSessionRateLimit, pendingSessionKey } from '../../rate-limits.js';
+import { AuthnRateLimit, pendingSessionKey } from '../../rate-limits.js';
 import { mfaEnrolmentOn } from '../../route-groups.js';
 
 /**
@@ -75,7 +75,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    */
   @Post('mfa')
   // A pending session the MFA policy forces to enrol has no principal: count the session, not the shared address.
-  @AuthnSessionRateLimit('mfaEnrolment', { key: pendingSessionKey })
+  @AuthnRateLimit('mfaEnrolment', { key: pendingSessionKey })
   // The groups are ORed. A caller who passes neither hears the group that authenticated it: an enrolled pending session
   // gets PendingMfaEnrolment's 403 enrolment_closed, an anonymous caller the 401.
   @Policy(PendingMfaEnrolment)
@@ -99,7 +99,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/confirm')
-  @AuthnSessionRateLimit('mfaEnrolment', { key: pendingSessionKey })
+  @AuthnRateLimit('mfaEnrolment', { key: pendingSessionKey })
   @Policy(PendingMfaEnrolment)
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnHookRefusal('authn.mfa.enrol.confirm')
@@ -119,7 +119,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/disable')
-  @AuthnSessionRateLimit('mfaEnrolment')
+  @AuthnRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnHookRefusal('authn.mfa.disable')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, code: uniformFailure }, unknownField))
@@ -139,7 +139,7 @@ export class AuthnMfaEnrolmentController extends BaseController {
    * @security cookieAuth
    */
   @Post('mfa/recovery-codes')
-  @AuthnSessionRateLimit('mfaEnrolment')
+  @AuthnRateLimit('mfaEnrolment')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy, FreshMfaIfEnrolled])
   @OnHookRefusal('authn.mfa.recovery.regenerate')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure }, unknownField))

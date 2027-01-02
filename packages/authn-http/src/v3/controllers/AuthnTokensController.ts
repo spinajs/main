@@ -24,7 +24,7 @@ import { uniformFailure } from '../../validation/login.js';
 import { Authenticated, NoImpersonationPolicy, NoTokenAuthPolicy } from '../index.js';
 import { malformed } from '../../policies/v3/errors.js';
 import { OnHookRefusal } from '../responses.js';
-import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 
 const TOKEN_ID = TOKEN_ID_PARAM.$id;
 
@@ -81,7 +81,7 @@ export class AuthnTokensController extends BaseController {
    * @security cookieAuth
    */
   @Post('tokens')
-  @AuthnSessionRateLimit('tokens')
+  @AuthnRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnHookRefusal('authn.token.create')
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, name: invalidTokenName, expiresAt: invalidExpiry, kind: invalidKind, roles: invalidRoles, profile: invalidProfile, scope: invalidTokenScope }, unknownField))
@@ -125,7 +125,7 @@ export class AuthnTokensController extends BaseController {
    * @security cookieAuth
    */
   @Post('tokens/:uuid/rotate')
-  @AuthnSessionRateLimit('tokens')
+  @AuthnRateLimit('tokens')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnHookRefusal('authn.token.rotate')
   @OnInvalidInput(bySchema(TOKEN_ID, tokenNotFound, byField({ reauthPassword: uniformFailure, graceSeconds: invalidGrace }, unknownField)))

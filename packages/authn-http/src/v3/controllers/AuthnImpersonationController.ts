@@ -14,7 +14,7 @@ import { LoginAnswers } from '../login-answers.js';
 import { Authenticated, MfaSatisfied } from '../index.js';
 import { malformed, refused } from '../../policies/v3/errors.js';
 import { SessionCookies } from '../../session-cookie.js';
-import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 import { registered } from '../../route-groups.js';
 
 const invalidTarget = invalid('invalid_target', 'target must be a user id or { type, id }');
@@ -75,7 +75,7 @@ export class AuthnImpersonationController extends BaseController {
    * @security cookieAuth
    */
   @Post('impersonate')
-  @AuthnSessionRateLimit('impersonate')
+  @AuthnRateLimit('impersonate')
   @Policy([Authenticated, MfaSatisfied])
   @OnInvalidInput(byField({ target: invalidTarget, password: uniformFailure }, unknownField))
   public async start(@Body({ required: true, sensitive: ['password'] }) body: AuthnImpersonationBody, @ActiveSession() session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials({ field: 'password' }) credentials: Credentials | undefined) {

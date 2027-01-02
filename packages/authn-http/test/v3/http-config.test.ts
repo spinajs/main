@@ -7,7 +7,7 @@ import { HTTP_CONFIGURATION_SCHEMA, HTTP_PUBLIC_COOKIE_SECRET } from '@spinajs/h
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_SESSION_CONFIGURATION_SCHEMA } from '@spinajs/authn-session';
 
-import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AUTHN_HTTP_SESSION_RATE_LIMITS, AuthnRealIp, ClientIp, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, SessionCookies, proxyTrustOf } from '../../src/index.js';
+import { AUTHN_HTTP_CONFIGURATION_SCHEMA, AUTHN_HTTP_RATE_LIMITS, AuthnRealIp, ClientIp, AuthnMiddleware, ApiKeyHeaderExtractor, AuthorizationBearerExtractor, SessionCookies, proxyTrustOf } from '../../src/index.js';
 import { configurationViolations, createTestApp, disposeTestApps } from '@spinajs/testing';
 import { bindConfigurationContainer } from '@spinajs/configuration';
 import { mounted } from '../support/server-hooks.js';
@@ -43,7 +43,7 @@ describe('authn http middlewares through @Config and the schemas', () => {
         registration: { notifyExisting: true },
         hooks: { request: false },
         admin: { basePath: 'authn/admin/users' },
-        rateLimit: { ...AUTHN_HTTP_RATE_LIMITS, ...AUTHN_HTTP_SESSION_RATE_LIMITS },
+        rateLimit: AUTHN_HTTP_RATE_LIMITS,
         logout: { clearSiteData: ['cache', 'cookies', 'storage'] },
       });
     });

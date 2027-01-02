@@ -24,7 +24,7 @@ import { authenticatedPrincipal, refuseImpersonation } from '../../policies/v3/p
 import { activeSession } from '../../policies/v3/session-state.js';
 import { OnInvalidInput, byField, unknownField } from '../../validation/answers.js';
 import { IpThrottle } from '../../middleware/ip-throttle.js';
-import { AuthnRateLimit, AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 import { failedLogin, throttledLogin, uniformFailure } from '../../validation/login.js';
 import type { AuthnClientContext } from '../client.js';
 import { contextOf } from '../client.js';
@@ -96,7 +96,7 @@ export class AuthnKeysController extends BaseController {
    * @security cookieAuth
    */
   @Post('user/keys')
-  @AuthnSessionRateLimit('keys')
+  @AuthnRateLimit('keys')
   @Policy([Authenticated, NoTokenAuthPolicy, NoImpersonationPolicy])
   @OnInvalidInput(byField({ reauthPassword: uniformFailure, jwk: invalidKey, kid: invalidKid, name: invalidKeyName, expiresAt: invalidKeyExpiry, proof: invalidProof }, unknownKeyField))
   public async register(@Body({ required: true, sensitive: ['reauthPassword'] }) body: AuthnKeyRegisterBody, @ActiveSession({ identity: 'user' }) session: Session, @RequestContext('request') ctx: AuthnContext, @FreshCredentials() _credentials: Credentials | undefined) {
@@ -138,7 +138,7 @@ export class AuthnKeysController extends BaseController {
    */
   @Post('auth/keys/challenge')
   @Public('a login challenge is for anyone; a register one answers 401 itself without a session')
-  @AuthnRateLimit('keysChallenge', challengeThrottled)
+  @AuthnRateLimit('keysChallenge', { answer: challengeThrottled })
   @IpThrottle('login', challengeThrottled)
   @OnInvalidInput(byField({ purpose: invalidPurpose, kid: invalidKid }, unknownField))
   public async challenge(@Body({ required: true }) body: AuthnKeyChallengeBody, @ClientContext() client: AuthnClientContext) {
@@ -167,7 +167,7 @@ export class AuthnKeysController extends BaseController {
    */
   @Post('auth/keys/login')
   @Public('anyone may try to sign in; the credentials are the guard')
-  @AuthnRateLimit('keysLogin', throttledLogin)
+  @AuthnRateLimit('keysLogin', { answer: throttledLogin })
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnKeyLoginBody, @ClientContext() client: AuthnClientContext) {

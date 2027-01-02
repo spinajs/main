@@ -54,7 +54,7 @@ export class AuthnCodeLoginController extends BaseController {
    */
   @Post('auth/code/request')
   @Public('anyone may ask for a code; it goes to the mailbox of the account')
-  @AuthnRateLimit('codeRequest', codeRequestThrottled)
+  @AuthnRateLimit('codeRequest', { answer: codeRequestThrottled })
   @BotCheck('code_request')
   @IpThrottle('reset', codeRequestThrottled)
   @OnInvalidInput(byField({ login: invalidLogin }, unknownField))
@@ -93,7 +93,7 @@ export class AuthnCodeLoginController extends BaseController {
    */
   @Post('auth/code/login')
   @Public('anyone may try to sign in; the credentials are the guard')
-  @AuthnRateLimit('codeLogin', throttledLogin)
+  @AuthnRateLimit('codeLogin', { answer: throttledLogin })
   @IpThrottle('login', throttledLogin)
   @OnInvalidInput(failedLogin)
   public async login(@Body({ required: true }) body: AuthnCodeLoginBody, @ClientContext() client: AuthnClientContext) {

@@ -53,7 +53,7 @@ export class AuthnRegistrationController extends BaseController {
    * @security []
    */
   @Post('auth/register')
-  @AuthnRateLimit('register', registerThrottled)
+  @AuthnRateLimit('register', { answer: registerThrottled })
   @BotCheck('register')
   @IpThrottle('register', registerThrottled)
   @OnInvalidInput(

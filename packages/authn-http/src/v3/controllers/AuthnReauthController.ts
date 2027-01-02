@@ -14,7 +14,7 @@ import { throttledPassword, uniformFailure } from '../../validation/login.js';
 import { LoginAnswers } from '../login-answers.js';
 import { authnFailureResponse } from '../responses.js';
 import { SessionCookies } from '../../session-cookie.js';
-import { AuthnSessionRateLimit } from '../../rate-limits.js';
+import { AuthnRateLimit } from '../../rate-limits.js';
 
 /**
  * Fresh authentication that lasts (A13): the password re-authenticates the active session, which then moves to a new
@@ -46,7 +46,7 @@ export class AuthnReauthController extends BaseController {
    * @security cookieAuth
    */
   @Post('reauth')
-  @AuthnSessionRateLimit('reauth', { answer: throttledPassword })
+  @AuthnRateLimit('reauth', { answer: throttledPassword })
   @Policy([ActiveSessionOnly, NoImpersonationPolicy])
   @OnInvalidInput(uniformFailure)
   public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext): Promise<Ok | Unauthorized> {
