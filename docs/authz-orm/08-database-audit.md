@@ -99,7 +99,7 @@ Migrations `AuthzAudit_2026_10_01_00_00_00` and `AuthzAuditSubject_2026_12_03_00
 
 - **Importing is not selecting.** Without `authz.audit.service`, the host takes the last `DecisionAudit` registered; registering `DbDecisionAudit` without naming it can silently replace the log audit. Name it.
 - **A lost row never fails a check.** Write errors are logged and dropped; monitor the `authz-audit` log.
-- **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row.
+- **Values are cut, not rejected.** A value longer than its column is cut to the column width (by characters), so one long reason does not lose the whole row. A NUL character, which PostgreSQL cannot store, becomes U+FFFD in the audit and in the decision log.
 - **A trace that is not JSON is dropped.** The row is written without `trace`, and a warning is logged.
 - **The audit has its own connection name.** `authz-audit` is separate from `authz`, so the audit trail can live in another database.
 
