@@ -53,7 +53,7 @@ describe('authn-oidc presets', () => {
         const { begun, done } = await w.roundTrip({ claims: { sub: 'sub-1', email: 'alice@example.test', email_verified: true, name: 'Alice', groups: ['eng'] } }, { withIss: true });
         expect(locationOf(begun)!.startsWith(recorded(id).authorization_endpoint as string)).to.eq(true);
         expect(done.statusCode, JSON.stringify(done)).to.eq(303);
-        const external = w.hook.calls[0][1];
+        const external = w.identified()[0].external!;
         expect(external.subject).to.eq('sub-1');
         const preset = OIDC_PRESETS[id as keyof typeof OIDC_PRESETS];
         expect(external.emailVerified).to.eq(preset.claims.emailVerified !== null);
@@ -118,7 +118,7 @@ describe('authn-oidc presets', () => {
       expect(new URL(locationOf(begun)!).searchParams.get('scope')).to.eq('read:user user:email');
       expect(idp.requests.map((r) => r.url)).to.deep.eq([resolved.token, resolved.userinfo]);
       expect(idp.requests[0].form).to.include({ client_id: FAKE_CLIENT_ID, client_secret: FAKE_CLIENT_SECRET });
-      const external = w.hook.calls[0][1];
+      const external = w.identified()[0].external!;
       expect(external).to.deep.include({ subject: '583231', email: 'octo@example.test', emailVerified: false });
       expect(external.claims).to.not.have.property('groups');
     });

@@ -326,11 +326,6 @@
       "count": 1
     }
   },
-  "packages/authn-oidc/test/support/world.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/authn-oidc/test/token.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1

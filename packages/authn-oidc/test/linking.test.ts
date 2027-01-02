@@ -4,12 +4,12 @@ import { disposeTestApps } from '@spinajs/testing';
 import { AUTHN_FAILURE_BODY } from '@spinajs/authn/contracts';
 import type { IdentityRef, SessionHandle } from '@spinajs/authn/contracts';
 import { fakeHash } from '@spinajs/authn-testing';
+import { refusingHook } from '@spinajs/hooks/testing';
 
 import { flowCookieName } from '../src/flow/cookie.js';
 import { ENV, world } from './support/world.js';
+import type { World } from './support/world.js';
 import { locationOf, pageOf } from './support/responses.js';
-
-type World = Awaited<ReturnType<typeof world>>;
 
 const FLOW = flowCookieName(ENV);
 
@@ -46,7 +46,7 @@ describe('authn-oidc linking (A19)', () => {
     expect(begun.statusCode).to.eq(302);
     expect([done.statusCode, locationOf(done)]).to.deep.eq([303, '/home']);
     expect((await w.links.find('oidc:corp', 'kc-9'))?.identity).to.deep.eq(alice);
-    expect(w.hook.calls).to.have.length(0);
+    expect(w.identified()).to.have.length(0);
 
     const login = await w.roundTrip({ claims: { sub: 'kc-9' } });
     expect(login.done.statusCode).to.eq(303);
@@ -60,6 +60,13 @@ describe('authn-oidc linking (A19)', () => {
     expect((await linkRound(w, await sessionOf(w, alice, 301), 'kc-9')).done.statusCode).to.eq(401);
     expect((await linkRound(w, await sessionOf(w, alice, 0, true), 'kc-9')).done.statusCode).to.eq(401);
     expect((await linkRound(w, null, 'kc-9')).done.statusCode).to.eq(401);
+    expect(await w.links.find('oidc:corp', 'kc-9')).to.eq(null);
+  });
+
+  it('a rule of the app on authn.link refuses the link', async () => {
+    const w = await world({ hooks: [refusingHook('authn.link', 'app_rule')] });
+    const { done } = await linkRound(w, await sessionOf(w, w.identities.add({ login: 'alice@example.test' })), 'kc-9');
+    expect(done.statusCode).to.eq(401);
     expect(await w.links.find('oidc:corp', 'kc-9')).to.eq(null);
   });
 
