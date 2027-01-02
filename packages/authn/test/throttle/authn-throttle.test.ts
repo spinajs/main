@@ -46,6 +46,7 @@ const keys: ThrottleKey[] = [
   { kind: 'account', value: 'alice' },
   { kind: 'ip', value: '192.0.2.1' },
   { kind: 'account-ip', value: 'alice|192.0.2.1' },
+  { kind: 'global', value: 'login' },
 ];
 const ctx = (now: Date): AuthnContext => ({ now, purpose: 'login' });
 

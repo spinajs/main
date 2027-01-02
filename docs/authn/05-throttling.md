@@ -92,7 +92,7 @@ The login, the IP throttle gate of `@spinajs/authn-http` and the strategy packag
 
 To keep the counts somewhere else, write a [`ThrottleStore`](../throttle/03-throttle-stores.md#write-a-shared-store); the throttle and the rate limits use it both. Extend `AuthnThrottle` to change what an attempt does:
 
-- Override `attempt`, `peek` or `succeed` and call `super`. `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed`.
+- Override `attempt`, `peek` or `succeed` and call `super`. `peek` answers `clean: false` when unsure, since a `clean: true` skips `succeed`. Ignore a kind without limits: the login always sends a `global` key, the same for everybody.
 - Override `rules(params)` to change which keys a flow counts; it is called once, when the throttle is created, and names each flow `authn.<flow>`.
 
 ```ts sample
