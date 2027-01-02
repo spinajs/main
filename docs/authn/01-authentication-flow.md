@@ -187,7 +187,7 @@ An error thrown by a strategy or a store is audited by its class name only (`dat
 | `MfaPolicy` | Named by `authn.mfa.policy.service` | `DefaultMfaPolicy` |
 | `AuthnThrottle` | Named by `authn.throttle.service`, or picked | `MemoryAuthnThrottle`, `DbAuthnThrottle` |
 | `IdentityLinkStore` | Optional | [`@spinajs/authn-orm`](../authn-orm/README.md) |
-| `StrategyRegistry`, `IdentityStatusCheck`, `SecondFactor`, `ExternalIdentities`, `SessionStart`, `AuthnAudit` | Built in | `@spinajs/authn` |
+| `StrategyRegistry`, `IdentityStatusCheck`, `SecondFactor`, `AuthnExternalIdentities`, `AuthnSessionStart`, `AuthnAudit` | Built in | `@spinajs/authn` |
 
 ## Important behaviour
 

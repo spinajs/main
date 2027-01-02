@@ -23,7 +23,7 @@ import { errorClass } from '../support/guards.js';
 import { AUTHN_THROTTLE_SERVICE } from '../throttle/select.js';
 import { aboutOf, fail, policyRefusal } from './answers.js';
 import type { Failure, MfaAbout, Success } from './answers.js';
-import { SessionStart } from './session-start.js';
+import { AuthnSessionStart } from './session-start.js';
 
 /**
  * The second factor of a login (`completeMfa`) and of a live session (`stepUp`).
@@ -37,8 +37,8 @@ export class SecondFactor extends AsyncService {
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
 
-  @Autoinject(SessionStart)
-  protected Start: SessionStart;
+  @Autoinject(AuthnSessionStart)
+  protected Start: AuthnSessionStart;
 
   @Autoinject(IdentityStatusCheck)
   protected Status: IdentityStatusCheck;

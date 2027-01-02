@@ -24,7 +24,7 @@ import { AuthnAudit } from '../audit/authn-audit.js';
 import type { AuthnEventBody } from '../audit/authn-audit.js';
 import { MFA_POLICY_SERVICE } from '../flow/select-policy.js';
 import { IdentityStatusCheck } from '../identity/identity-status-check.js';
-import { ExternalIdentities } from '../link/external-identities.js';
+import { AuthnExternalIdentities } from '../link/external-identities.js';
 import type { Found } from '../link/external-identities.js';
 import { StrategyRegistry } from '../registry/strategy-registry.js';
 import { canPeek } from '../throttle/peek.js';
@@ -39,7 +39,7 @@ import { hookFailure } from '../hooks.js';
 import { fail, policyRefusal } from './answers.js';
 import type { Failure, Success } from './answers.js';
 import { SecondFactor } from './second-factor.js';
-import { SessionStart } from './session-start.js';
+import { AuthnSessionStart } from './session-start.js';
 
 type Verified = Extract<StrategyOutcome, { ok: true }>;
 
@@ -123,14 +123,14 @@ export class DefaultAuthnService extends AuthnService {
   @Autoinject(IdentityStatusCheck)
   protected Status: IdentityStatusCheck;
 
-  @Autoinject(SessionStart)
-  protected Start: SessionStart;
+  @Autoinject(AuthnSessionStart)
+  protected Start: AuthnSessionStart;
 
   @Autoinject(SecondFactor)
   protected Second: SecondFactor;
 
-  @Autoinject(ExternalIdentities)
-  protected External: ExternalIdentities;
+  @Autoinject(AuthnExternalIdentities)
+  protected External: AuthnExternalIdentities;
 
   @Autoinject(SessionIssuer, { check: true })
   protected Sessions: SessionIssuer;
