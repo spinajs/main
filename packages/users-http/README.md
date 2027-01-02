@@ -31,10 +31,10 @@ forced logout `DELETE /authn/admin/users/:uuid/sessions` does. So they ask what 
 account guard and any write: fresh authentication (a login within `authn.freshAuth.maxAgeSeconds`, or the caller's
 password in the body field `reauthPassword`; `403 fresh_auth_required`, `403 fresh_mfa_required` under `authn.freshAuth.requireMfa`, a wrong
 password the login failure `401`, a token or key caller `403 session_required`, an impersonating session `403 impersonating`), then authn's
-`CredentialAdminGuard` with the action `sessions` (users': `users:credentials`, the target covered, no protected role;
-`403 forbidden`, `protected_role`, `escalation`; without a registered guard every call is refused). users' guard
+`CredentialAdminRule` with the action `sessions` (users': `users:credentials`, the target covered, no protected role;
+`403 forbidden`, `protected_role`, `escalation`; without a registered rule every call is refused). users' rule
 refuses the caller's own account (`403 forbidden`), so the account guard's self-lockout rule is reached only behind an
-application guard that admits it. Activate, unban and restore give access back and ask neither.
+application rule that admits it. Activate, unban and restore give access back and ask neither.
 
 A `PATCH /users/:uuid` that changes an `Email` or `Login` also needs fresh authentication, the caller's own account
 included: the public password reset goes to that address, so the change could hand the account over, and a stolen
@@ -42,12 +42,12 @@ session that is no longer fresh must not move its own address and then reset the
 login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the body field `reauthPassword` (`403
 fresh_auth_required` or `fresh_mfa_required`, a wrong password the login failure `401`); a token or key caller gets `403 session_required` and
 an impersonating session `403 impersonating`. A caller enrolled in an MFA step changes their own `Email` only with a
-second factor verified within the same age (`403 fresh_mfa_required`), also with `authn.freshAuth.requireMfa` off. A change of another account also needs authn's `CredentialAdminGuard`
+second factor verified within the same age (`403 fresh_mfa_required`), also with `authn.freshAuth.requireMfa` off. A change of another account also needs authn's `CredentialAdminRule`
 (action `password-reset`), as `@spinajs/authn-http`'s admin password reset does. Both are asked after the input checks
 (a reserved login, an empty role list: `400`) and before the account guard, the role dry run, the uniqueness check and
-any write. The guard answers as on the session routes below (`403 forbidden`, `protected_role`, `escalation`), and
-without a registered guard such a change is refused. A role-only change and an `Email` or `Login` sent unchanged need
-only `users:update`. users' guard checks `users:credentials`, which `@spinajs/users` registers and its `admin.users`
+any write. The rule answers as on the session routes below (`403 forbidden`, `protected_role`, `escalation`), and
+without a registered rule such a change is refused. A role-only change and an `Email` or `Login` sent unchanged need
+only `users:update`. users' rule checks `users:credentials`, which `@spinajs/users` registers and its `admin.users`
 role grants through `users:*`.
 
 ## Routes
@@ -60,16 +60,16 @@ role grants through `users:*`.
 | `GET`    | `/users/byLogin/:login`                       | `users:read`   | One account, addressed by login                           |
 | `POST`   | `/users`                                      | `users:create` | Create an account ( inactive, no password, invite sent )  |
 | `PATCH`  | `/users/:uuid`                                | `users:update` | Partial update of login / email / role; any other property, `Metadata` included, is refused |
-| `DELETE` | `/users/:uuid`                                | `users:delete` + credential admin guard + fresh auth | Soft delete + session revocation |
-| `POST`   | `/users/:uuid/invite`                         | `users:update` + credential admin guard + fresh auth | Answer an invitation link, for an account that waits for its invite |
+| `DELETE` | `/users/:uuid`                                | `users:delete` + credential admin rule + fresh auth | Soft delete + session revocation |
+| `POST`   | `/users/:uuid/invite`                         | `users:update` + credential admin rule + fresh auth | Answer an invitation link, for an account that waits for its invite |
 | `PATCH`  | `/users/:uuid/restore`                        | `users:delete` | Clear `DeletedAt`                                         |
 | `GET`    | `/users/profile/:login`                       | `users:read`   | Profile through the configured `UserProfileProvider`      |
 | `POST`   | `/users/security/activate/:uuid`              | `users:update` | Activate the account                                      |
-| `POST`   | `/users/security/deactivate/:uuid`            | `users:delete` + credential admin guard + fresh auth | Deactivate + revoke sessions |
-| `POST`   | `/users/security/ban/:uuid`                   | `users:delete` + credential admin guard + fresh auth | Ban for `duration` seconds + revoke sessions |
+| `POST`   | `/users/security/deactivate/:uuid`            | `users:delete` + credential admin rule + fresh auth | Deactivate + revoke sessions |
+| `POST`   | `/users/security/ban/:uuid`                   | `users:delete` + credential admin rule + fresh auth | Ban for `duration` seconds + revoke sessions |
 | `POST`   | `/users/security/unban/:uuid`                 | `users:update` | Lift a ban                                                |
-| `GET`    | `/users/security/sessions/:uuid`              | `users:read` + credential admin guard | The user's live sessions, newest first, by handle |
-| `DELETE` | `/users/security/sessions/:uuid/:handle`      | `users:update` + credential admin guard + fresh auth | End one session of the user |
+| `GET`    | `/users/security/sessions/:uuid`              | `users:read` + credential admin rule | The user's live sessions, newest first, by handle |
+| `DELETE` | `/users/security/sessions/:uuid/:handle`      | `users:update` + credential admin rule + fresh auth | End one session of the user |
 
 ## Routes of the signed-in user and metadata
 
@@ -78,6 +78,7 @@ role grants through `users:*`.
 | `GET`    | `/user`                                | `user:read` (own row)   | The caller's record with its metadata, limited to the fields its roles read |
 | `GET`    | `/user/tokens/roles`                   | `user:read` (own row)   | Roles a new token may carry (see below)                   |
 | `GET`    | `/user/tokens/profiles`                | `user:read` (own row)   | Profiles a new token may be pinned to                     |
+| `GET`    | `/user/tokens/permissions`             | `user:read` (own row)   | Permissions a new token may be narrowed to                |
 | `GET`    | `/user/metadata`, `/user/metadata/:key` | `user.metadata:read`    | The caller's own metadata, paginated / one entry          |
 | `POST`   | `/user/metadata`                       | `user.metadata:create`  | Add an entry (an existing key is an update)               |
 | `PATCH`  | `/user/metadata/:id`                   | `user.metadata:update`  | Update an entry                                           |
@@ -98,11 +99,11 @@ addressed row), they need what `@spinajs/authn-http`'s credential admin routes n
 
 - a caller signed in with a session: a token, key or signature caller gets `403 session_required`, an impersonating
   session `403 impersonating`;
-- authn's `CredentialAdminGuard` (action `sessions`) answering `ok: true`. users' `AuthzCredentialAdminGuard` wants
+- authn's `CredentialAdminRule` (action `sessions`) answering `ok: true`. users' `AuthzCredentialAdminRule` wants
   `authz.credentials.permission` (default `users:credentials`) at GLOBAL, a target whose rights the caller's strictly
   contain and no protected role on the target; it refuses the caller's own account, whose sessions the owner routes
   (`GET /user/sessions`, `DELETE /user/sessions/:handle`) manage. A refusal answers `403` with `forbidden`,
-  `protected_role` or `escalation`; without a registered guard every call is refused (`403 forbidden`);
+  `protected_role` or `escalation`; without a registered rule every call is refused (`403 forbidden`);
 - for the revoke, fresh authentication: a login within `authn.freshAuth.maxAgeSeconds`, or the caller's password in the
   body field `reauthPassword` (`403 fresh_auth_required` or `fresh_mfa_required`, a wrong password the login
   failure `401`).
@@ -160,10 +161,11 @@ or `authz.admin.batch` that refuses) or `400` (`unknown_role`, `not_assignable`,
 hook that crashes answers `500`. A request without a caller is refused, never run as SYSTEM.
 The `Role` list filter matches the GLOBAL holders of the named roles; `Role` is not sortable.
 
-Delete, deactivate and ban are not AuthzAdmin commands. After fresh authentication and the credential admin guard
-(see the top of this file) they go through the
-`AccountGuard` service (`DefaultAccountGuard`), which reads the same `authz.admin.guard` switches.
-A `PATCH` that removes a role goes through it too (`assertCanDemote`), before AuthzAdmin sees the batch.
+Delete, deactivate and ban are not AuthzAdmin commands. After fresh authentication and the credential admin rule
+(see the top of this file) they go through `AccountDisableHook`, a before hook on the `users.delete`,
+`users.deactivate` and `users.ban` actions, which reads the same `authz.admin.guard` switches.
+A `PATCH` that removes a role goes through the `AccountGuard` service (`assertCanDemote`) before AuthzAdmin sees the
+batch. Both ask `AccountStanding`, which holds the rules.
 
 The account guard counts another holder of `privilegedPermission` as a witness only when the registered
 `AccountStatusSource` (users' `UserAccountStatusSource`) answers `true` for it and its row is active,
@@ -189,11 +191,11 @@ authz: {
 }
 ```
 
-An absent switch is on. Replace the policy by registering your own class under the `AccountGuard` base:
+An absent switch is on. Change the rules of both with a subclass of `AccountStanding`, see
+[Account guard](../../docs/users-http/08-account-guard.md):
 
 ```ts
-@Injectable(AccountGuard)
-export class MyAccountGuard extends AccountGuard { /* ... */ }
+DI.register(MyAccountStanding).as(AccountStanding);
 ```
 
 This package's config fragment declares the `users:read`, `users:create`, `users:update` and
