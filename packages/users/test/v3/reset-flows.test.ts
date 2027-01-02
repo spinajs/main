@@ -1,17 +1,14 @@
-import { DI } from '@spinajs/di';
 import { expect } from 'chai';
 import * as sinon from 'sinon';
 import { createHash, randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { DefaultQueueService } from '@spinajs/queue';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordMailer } from '@spinajs/authn-local';
-import type { PasswordMail } from '@spinajs/authn-local';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Hooks } from '@spinajs/hooks';
-import { QueueAuthnEventListener, USER_COMMON_METADATA, User, UserIdentityStore, UserPasswordStore } from '../../src/index.js';
+import { USER_COMMON_METADATA, User } from '../../src/index.js';
 import { ban, deactivate, deleteUser } from '../../src/actions.js';
+import { startAuthnLocal } from '../support/authn-local.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, seedUser, storedUser } from '../support/users-db.js';
 
 const OLD = 'Old-Password-1';
@@ -19,13 +16,6 @@ const NEW = 'New-Password-2';
 const NOW = new Date();
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: NOW, purpose: 'request', ip: '198.51.100.4', ...over });
 const AUTH_STATE = /^(user:pwd_reset:|user:pwd:|user:login:|2fa:|user:2fa:)/;
-
-class RecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
 
 async function metadataKeys(userId: number): Promise<string[]> {
   const rows = (await User.query().Driver.select().from('users_metadata').columns(['Key']).where('user_id', userId)) as { Key: string }[];
@@ -46,36 +36,17 @@ describe('reset and invite over the users stores', function () {
     await bootUsersDb();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await disposeTestApps();
     sinon.restore();
     releaseUsersHost();
   });
 
   async function setup() {
-    const passwords = new UserPasswordStore();
-    const hasher = new Argon2PasswordHasher({});
-    await hasher.resolve();
-    const mailer = new RecordingMailer();
-    const secrets = new MemorySecretStore();
-    const service = new LocalPasswordService({
-      identities: new UserIdentityStore(),
-      passwords,
-      sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-      tokens: null,
-      secrets,
-      mailer,
-      listeners: [await DI.resolve(QueueAuthnEventListener)],
-      hasher,
-      policy: new LocalPasswordPolicy({}),
-      hooks: await DI.resolve<Hooks>(Hooks),
-    });
-    const strategy = new LocalPasswordStrategy({ identities: new UserIdentityStore(), passwords, hasher });
-    await strategy.resolve();
-
-    const secretOf = (ref: IdentityRef, purpose: 'reset' | 'invite') => [...mailer.mails].reverse().find((m) => m.identity.id === ref.id && m.purpose === purpose)!.secret;
-    const login = (name: string, password: string) => strategy.verify({ kind: 'password', login: name, password }, ctx({ purpose: 'login' }));
-    return { service, mailer, secrets, passwords, hasher, secretOf, login };
+    const x = await startAuthnLocal();
+    const secretOf = (ref: IdentityRef, purpose: 'reset' | 'invite') => [...x.mailer.mails].reverse().find((m) => m.identity.id === ref.id && m.purpose === purpose)!.secret;
+    const login = (name: string, password: string) => x.strategy.verify({ kind: 'password', login: name, password }, ctx({ purpose: 'login' }));
+    return { ...x, secretOf, login };
   }
 
   type Parts = Awaited<ReturnType<typeof setup>>;

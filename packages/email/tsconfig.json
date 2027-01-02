@@ -58,6 +58,9 @@
     },
     {
       "path": "../authz-testing/tsconfig.json"
+    },
+    {
+      "path": "../testing/tsconfig.json"
     }
   ]
 }

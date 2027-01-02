@@ -10,17 +10,15 @@ import { AdminAssignmentStore, AdminLinkStore, AdminRuleStore, AssignmentStore, 
 import type { LadderDef, RoleDef } from '@spinajs/authz-rbac';
 import { bindConfiguration, hostHarness, runBehaviour, testHost } from '@spinajs/authz-testing';
 import type { BehaviourHarness, Facet } from '@spinajs/authz-testing';
-import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, MemoryLinkStore as MemoryIdentityLinkStore, MemorySecretStore, RecordingEventListener, RecordingPrincipalFactory, UnsupportedConfig, runAuthnBehaviour, throttleParams } from '@spinajs/authn-testing';
+import { EnrolledMfaPolicy, FakeAuthnService, FakeBackoffThrottle, MemoryLinkStore as MemoryIdentityLinkStore, RecordingPrincipalFactory, UnsupportedConfig, runAuthnBehaviour, throttleParams } from '@spinajs/authn-testing';
 import type { Harness, HarnessContext } from '@spinajs/authn-testing';
-import { SessionIssuer } from '@spinajs/authn/contracts';
+import { AuthnThrottle, SessionIssuer } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
-import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, LocalPasswordStrategy, PasswordMailer } from '@spinajs/authn-local';
-import type { PasswordMail } from '@spinajs/authn-local';
 
 import usersConfig from '../src/config/users.js';
-import { QueueAuthnEventListener, UserIdentityStore, UserPasswordStore, User } from '../src/index.js';
-import { Hooks } from '@spinajs/hooks';
+import { QueueAuthnEventListener, User } from '../src/index.js';
 import { ban, create, deactivate, setUserMeta } from '../src/actions.js';
+import { startAuthnLocal } from './support/authn-local.js';
 import { rootAdmin } from './support/authz-host.js';
 import { TEST_USER_UUID } from './migration/rbac.migration.js';
 import { registerRecordingSessionIssuer } from './support/session-issuer.js';
@@ -179,13 +177,6 @@ describe('plan C1 acceptance', function () {
   describe('A08 (lifecycle part), A12 (identity and flow parts) with users stores and lifecycle actions', () => {
     let issuer: SessionIssuer;
 
-    class RecordingMailer extends PasswordMailer {
-      public readonly mails: PasswordMail[] = [];
-      public async send(mail: PasswordMail): Promise<void> {
-        this.mails.push(mail);
-      }
-    }
-
     before(async () => {
       registerUsersTestHost();
       // users revokes through the SessionIssuer DI resolves: the kit's sessions port must be that instance.
@@ -207,16 +198,14 @@ describe('plan C1 acceptance', function () {
       }
 
       const rows: number[] = [];
-      const identities = new UserIdentityStore();
-      const passwords = new UserPasswordStore();
-      const hasher = new Argon2PasswordHasher({});
-      await hasher.resolve();
       const throttle = new FakeBackoffThrottle(throttleParams(ctx.config));
-      const events = new RecordingEventListener();
+      const { app, events, hasher, identities, passwords, service: password, strategy } = await startAuthnLocal({
+        register: (c) => {
+          c.register(() => throttle).as(AuthnThrottle);
+          c.register(() => issuer).as(SessionIssuer);
+        },
+      });
       const listeners = [await DI.resolve(QueueAuthnEventListener), events];
-      const strategy = new LocalPasswordStrategy({ identities, passwords, hasher });
-      await strategy.resolve();
-      const password = new LocalPasswordService({ identities, passwords, sessions: issuer, throttle, tokens: null, secrets: new MemorySecretStore(), mailer: new RecordingMailer(), listeners, hasher, policy: new LocalPasswordPolicy({}), hooks: await DI.resolve<Hooks>(Hooks) });
       const service = new FakeAuthnService({
         strategies: [strategy],
         throttle,
@@ -283,7 +272,7 @@ describe('plan C1 acceptance', function () {
           deleteById: notC1,
         },
         async dispose() {
-          await password.drain();
+          await app.dispose();
           const driver = User.query().Driver;
           for (const id of rows) {
             await driver.del().from('users_metadata').where('user_id', id);

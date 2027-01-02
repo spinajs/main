@@ -7674,7 +7674,7 @@
   },
   "packages/users/test/password-mailer.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 3

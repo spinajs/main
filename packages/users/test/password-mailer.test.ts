@@ -6,13 +6,13 @@ import { DefaultQueueService } from '@spinajs/queue';
 import { DefaultEmailService, EmailPasswordMailer } from '@spinajs/email';
 import type { IEmail } from '@spinajs/email';
 import { PasswordService } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
-import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
+import { PasswordMailer } from '@spinajs/authn-local';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { Hooks } from '@spinajs/hooks';
-import { QueueAuthnEventListener, RbacBootstrapper, UserIdentityStore, UserPasswordStore } from '../src/index.js';
+import { RbacBootstrapper } from '../src/index.js';
 import { create, expirePassword } from '../src/actions.js';
 import './migration/rbac.migration.js';
+import { startAuthnLocal } from './support/authn-local.js';
 import { TestPasswordService } from './support/password-service.js';
 import { bootUsersDb, registerUsersTestHost, storedUser } from './support/users-db.js';
 
@@ -37,7 +37,8 @@ describe('reset and invite mails (SR-09, C9 EmailPasswordMailer)', function () {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await disposeTestApps();
     sinon.restore();
     DI.clearCache();
   });
@@ -85,21 +86,9 @@ describe('reset and invite mails (SR-09, C9 EmailPasswordMailer)', function () {
   });
 
   it('puts the secret of an invite and of a reset only into the mail sent at once, never into a queued payload', async () => {
-    const hasher = new Argon2PasswordHasher({});
-    await hasher.resolve();
-    const real = new LocalPasswordService({
-      identities: new UserIdentityStore(),
-      passwords: new UserPasswordStore(),
-      sessions: new MemorySessionIssuer(),
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-      tokens: null,
-      secrets: new MemorySecretStore(),
-      mailer: (await DI.resolve(PasswordMailer)) as PasswordMailer,
-      listeners: [await DI.resolve(QueueAuthnEventListener)],
-      hasher,
-      policy: new LocalPasswordPolicy({}),
-      hooks: await DI.resolve<Hooks>(Hooks),
-      resetUrl: RESET_URL,
+    const { service: real } = await startAuthnLocal({
+      local: { reset: { url: RESET_URL, revokeTokens: false } },
+      register: (c) => c.register(() => DI.resolve(PasswordMailer)).as(PasswordMailer),
     });
     // create() and expirePassword() resolve the PasswordService the suites register.
     for (const method of ['invite', 'requestReset', 'expire'] as const) {

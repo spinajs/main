@@ -4,15 +4,14 @@ import * as sinon from 'sinon';
 import { renderTemplate } from '@spinajs/log';
 import { MetadataRelation } from '@spinajs/orm';
 import { DefaultQueueService } from '@spinajs/queue';
-import { ActionHook, Hooks } from '@spinajs/hooks';
+import { ActionHook } from '@spinajs/hooks';
 import type { ActionName, AfterContext } from '@spinajs/hooks';
 import type { AuthnContext, IdentityRef } from '@spinajs/authn/contracts';
-import { DEFAULT_THROTTLE, FakeBackoffThrottle, MemorySecretStore, MemorySessionIssuer } from '@spinajs/authn-testing';
-import { Argon2PasswordHasher, LocalPasswordPolicy, LocalPasswordService, PasswordMailer } from '@spinajs/authn-local';
-import type { PasswordMail } from '@spinajs/authn-local';
+import { disposeTestApps } from '@spinajs/testing';
 
-import { QueueAuthnEventListener, USER_COMMON_METADATA, User, UserActivated, UserAddressChange, UserAddressVerifier, UserChanged, UserIdentityStore, UserPasswordStateHook, UserPasswordStore } from '../../src/index.js';
+import { USER_COMMON_METADATA, User, UserActivated, UserAddressChange, UserChanged, UserPasswordStateHook } from '../../src/index.js';
 import { deactivate, updateUser } from '../../src/actions.js';
+import { startAuthnLocal } from '../support/authn-local.js';
 import { bootUsersDb, registerUsersTestHost, releaseUsersHost, seedUser, storedUser } from '../support/users-db.js';
 
 const OLD = 'Old-Password-1';
@@ -21,13 +20,6 @@ const HASH = '$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$c2VjcmV0aGFzaA';
 const AT = new Date('2026-10-04T08:30:00.000Z');
 const FACTS = { method: 'password', strategy: 'local', assurance: 'aal1', mfa: [], authenticatedAt: new Date() } as const;
 const ctx = (over: Partial<AuthnContext> = {}): AuthnContext => ({ now: new Date(), purpose: 'request', ip: '198.51.100.4', ...over });
-
-class RecordingMailer extends PasswordMailer {
-  public readonly mails: PasswordMail[] = [];
-  public async send(mail: PasswordMail): Promise<void> {
-    this.mails.push(mail);
-  }
-}
 
 async function markerRows(userId: number): Promise<number> {
   return Number(await User.query().Driver.select().from('users_metadata').where('user_id', userId).where('Key', USER_COMMON_METADATA.USER_INVITE_PENDING).selectCount());
@@ -56,35 +48,17 @@ describe('UserPasswordStateHook (HOOK-4, R2)', function () {
     emit = sinon.stub(DefaultQueueService.prototype, 'emit').resolves(undefined);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await disposeTestApps();
     sinon.restore();
     releaseUsersHost();
     DI.clearCache();
   });
 
   async function setup() {
-    const passwords = new UserPasswordStore();
-    const hasher = new Argon2PasswordHasher({});
-    await hasher.resolve();
-    const mailer = new RecordingMailer();
-    const sessions = new MemorySessionIssuer();
-    const service = new LocalPasswordService({
-      identities: new UserIdentityStore(),
-      passwords,
-      sessions,
-      throttle: new FakeBackoffThrottle(DEFAULT_THROTTLE),
-      tokens: null,
-      secrets: new MemorySecretStore(),
-      mailer,
-      verifier: new UserAddressVerifier(),
-      addressChange: new UserAddressChange(),
-      listeners: [await DI.resolve(QueueAuthnEventListener)],
-      hasher,
-      policy: new LocalPasswordPolicy({}),
-      hooks: await DI.resolve<Hooks>(Hooks),
-    });
-    const secretOf = (ref: IdentityRef, purpose: 'reset' | 'invite' | 'email-change') => [...mailer.mails].reverse().find((m) => m.identity.id === ref.id && m.purpose === purpose)!.secret;
-    return { service, passwords, hasher, sessions, secretOf };
+    const x = await startAuthnLocal();
+    const secretOf = (ref: IdentityRef, purpose: 'reset' | 'invite' | 'email-change') => [...x.mailer.mails].reverse().find((m) => m.identity.id === ref.id && m.purpose === purpose)!.secret;
+    return { ...x, secretOf };
   }
 
   type Parts = Awaited<ReturnType<typeof setup>>;
