@@ -2,18 +2,19 @@ import * as chai from 'chai';
 import 'mocha';
 
 import { DecisionAudit } from '@spinajs/authz';
-import type { AuthzLog, Principal, Trace } from '@spinajs/authz';
-import { renderTemplate } from '@spinajs/log-common';
+import type { Principal, Trace } from '@spinajs/authz';
 import { RecordingAudit, StaticModel, testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 import { MIGRATION_DESCRIPTION_SYMBOL } from '@spinajs/orm';
 import type { OrmDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
+import sinon from 'sinon';
 
 import { AUDIT_CONNECTION, AUDIT_TABLE, AuthzAuditEntry, AuthzAuditSubject_2026_12_03_00_00_00, AuthzAudit_2026_10_01_00_00_00, DbDecisionAudit } from '../src/audit/index.js';
 import { TestDb } from './support/db.js';
 import type { Dialect } from './support/db.js';
+import { logLines } from './support/log-lines.js';
 import { asSystem } from './support/system.js';
 
 const expect = chai.expect;
@@ -23,14 +24,6 @@ type Row = { id: string; at: unknown; kind: string; principal: string; subject: 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 const alice: Principal = { type: 'user', id: 'alice', authenticated: true, source: 'test', attributes: {} };
-
-/** A log that keeps its lines. */
-const recordingLog = () => {
-  const lines: { level: string; message: string }[] = [];
-  const at = (level: string) => (fields: unknown, template?: unknown) => void lines.push({ level, message: typeof fields === 'string' ? fields : renderTemplate(template as string, fields as Record<string, unknown>) });
-  const log: Pick<AuthzLog, 'error' | 'warn' | 'info' | 'debug'> = { error: at('error'), warn: at('warn'), info: at('info'), debug: at('debug') };
-  return { log, lines };
-};
 
 const trace: Trace = { domain: 'root', algorithm: 'deny-overrides', models: ['m1'], votes: [], steps: [{ by: 'core', step: 'deny', note: "no permit for 'x'\nline two" }], durationMs: 1.5 };
 
@@ -78,6 +71,7 @@ describe('authz-orm DbDecisionAudit', function () {
       });
 
       afterEach(async () => {
+        sinon.restore();
         for (const fn of undo.splice(0).reverse()) await fn();
       });
 
@@ -105,7 +99,7 @@ describe('authz-orm DbDecisionAudit', function () {
 
       it('stores the subject of an explain asked for by another principal; other records leave it null', async () => {
         await reset();
-        const audit = new DbDecisionAudit(recordingLog().log);
+        const audit = new DbDecisionAudit();
         await audit.record({ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' }, permission: 'doc:read', resource: { type: 'doc', id: 'd1' }, reason: 'no_access' });
         await audit.record({ kind: 'explain', principal: { type: 'user', id: 'carol' }, permission: 'doc:read' });
         await audit.record({ kind: 'deny', principal: { type: 'user', id: 'dave' }, permission: 'doc:read' });
@@ -132,8 +126,8 @@ describe('authz-orm DbDecisionAudit', function () {
         await migration.down(driver);
         await migration.up(driver);
         await db.orm.reloadTableInfo();
-        const log = recordingLog();
-        const audit = new DbDecisionAudit(log.log);
+        const lines = logLines('authz-audit');
+        const audit = new DbDecisionAudit();
         await audit.record({ kind: 'explain', principal: { type: 'user', id: 'carol' }, permission: 'doc:read' });
         await audit.record({ kind: 'explain', principal: { type: 'user', id: 'bob' }, subject: { type: 'user', id: 'alice' }, permission: 'doc:read' });
         // The model writes the columns the table has: the explain row stays, who it explained is lost until the migration runs.
@@ -141,13 +135,13 @@ describe('authz-orm DbDecisionAudit', function () {
           ['user:carol', undefined],
           ['user:bob', undefined],
         ]);
-        expect(log.lines.filter((l) => l.level === 'error')).to.deep.equal([]);
+        expect(lines.filter((l) => l.level === 'error')).to.deep.equal([]);
       });
 
       it('a record round trip: one row per record, read back through the model', async () => {
         await reset();
-        const { log, lines } = recordingLog();
-        const audit = new DbDecisionAudit(log);
+        const lines = logLines('authz-audit');
+        const audit = new DbDecisionAudit();
         const before = Date.now();
         await audit.record({ kind: 'deny', principal: { type: 'user', id: 'alice' }, permission: 'doc:read', resource: { type: 'doc', id: 'd1' }, reason: 'no-permit', trace });
         await audit.record({ kind: 'runAs', principal: { type: 'service', id: 'jobs' }, reason: 'nightly' });
@@ -183,7 +177,7 @@ describe('authz-orm DbDecisionAudit', function () {
 
       it('values with quotes, newlines and SQL syntax are stored as they are; long ones are cut to the column', async () => {
         await reset();
-        const audit = new DbDecisionAudit(recordingLog().log);
+        const audit = new DbDecisionAudit();
         const reason = `it's "quoted"\n-- not a comment; DROP TABLE ${AUDIT_TABLE}; /* x */\r\n\ttab`;
         await audit.record({ kind: 'deny', principal: { type: 'user', id: 'o\'brien\n"x"' }, permission: "doc:'read'", resource: { type: 'doc', id: 'd\'1\n"; --' }, reason, trace: { ...trace, steps: [{ by: 'core', step: "'", note: '"\n\\' }] } });
         const [row] = await rows();
@@ -204,8 +198,8 @@ describe('authz-orm DbDecisionAudit', function () {
 
       it('a failing database never rejects: the record is logged and dropped', async () => {
         await reset();
-        const { log, lines } = recordingLog();
-        const audit = new DbDecisionAudit(log);
+        const lines = logLines('authz-audit');
+        const audit = new DbDecisionAudit();
 
         await migration.down(driver);
         await audit.record({ kind: 'deny', principal: { type: 'user', id: 'alice' }, permission: 'doc:read' });
@@ -234,12 +228,7 @@ describe('authz-orm DbDecisionAudit', function () {
       describe('as the domain audit, picked by authz.audit.service', () => {
         let domainSeq = 0;
 
-        const setConfig = (path: string[], value: unknown) => {
-          const config = testHost.config();
-          const prev = config.get<unknown>(path);
-          config.set(path, value);
-          undo.push(() => (prev === undefined ? config.unset(path) : config.set(path, prev)));
-        };
+        const setConfig = (path: string[], value: unknown) => undo.push(testHost.setConfig(path, value));
 
         async function domain() {
           const ds = await testHost.domains();

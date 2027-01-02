@@ -3,9 +3,11 @@ import { expect } from 'chai';
 import { resourceKey } from '@spinajs/authz';
 import type { DecisionRecord, Principal, ResourceRef } from '@spinajs/authz';
 
-import { MemoryChangeLog, canonicalize, changeLogReplay, policyHash, replayDecision } from '../../src/index.js';
+import { canonicalize, policyHash, replayDecision } from '../../src/index.js';
 import type { AttributeHistoryContributor, AttributeLeafImage, PolicyIR, ReplayChange, ReplayDeps } from '../../src/index.js';
+import { changeLogReplay } from '../fixtures/changelog-ports.js';
 import { TupleStore } from '../fixtures/history-store.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 import { tapped } from '../fixtures/tap.js';
 
 const HOUR = 3_600_000;

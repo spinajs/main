@@ -1,9 +1,9 @@
-import { DecisionReplay, PolicyHashSource, ReplayBusy, ReplayInTransaction, parseResourceKey } from '@spinajs/authz';
+import { DecisionReplay, DecisionReplayBusy, PolicyHashSource, ReplayInTransaction, parseResourceKey } from '@spinajs/authz';
 import type { ReplayOptions, ReplayReport, ResourceRef } from '@spinajs/authz';
 import { decisionLogRow, readDecisionRecord } from '@spinajs/authz-orm/audit';
 import { Autoinject, Container, Injectable, Singleton } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
-import { REPLAY_MAX_CHANGES_LIMIT, ReplayBusy as DomainReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
+import { REPLAY_MAX_CHANGES_LIMIT, ReplayBusy, ReplayService, replayLimits } from '@spinajs/replay';
 import type { ReplayReport as DomainReport } from '@spinajs/replay';
 import { ReplayReadInTransaction } from '@spinajs/replay-orm';
 
@@ -45,7 +45,7 @@ export class AuthzDecisionReplay extends DecisionReplay {
   protected Container!: IContainer;
 
   /**
-   * @throws ReplayBusy of `@spinajs/authz` when `replay.domains.authz.concurrency` replays are running
+   * @throws DecisionReplayBusy when `replay.domains.authz.concurrency` replays are running
    * @throws ReplayInTransaction inside a transaction open on the authz connection
    * @throws InvalidOperation for a `maxChanges` that is no positive integer, and for a `replay.*` setting out of bounds
    */
@@ -56,7 +56,7 @@ export class AuthzDecisionReplay extends DecisionReplay {
     try {
       report = await (await this.Container.resolve(ReplayService)).replay(AUTHZ_REPLAY_DOMAIN, decisionId, options);
     } catch (err) {
-      if (err instanceof DomainReplayBusy) throw new ReplayBusy(err.concurrency);
+      if (err instanceof ReplayBusy) throw new DecisionReplayBusy(err.concurrency);
       // The route and the command answer authz's refusal; R-02's reader refuses on a model's own connection.
       if (err instanceof ReplayReadInTransaction) throw new ReplayInTransaction();
       throw err;

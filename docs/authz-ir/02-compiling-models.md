@@ -22,6 +22,10 @@ Each model of a domain compiles its own part of the policy, an `IRFragment`, and
 | ReBAC | Namespaces map onto types almost one to one: relations are stored tuples of `authz_rebac_tuple`, a conditional subject type is admitted under its caveat, permissions keep their rewrite. |
 | `@spinajs/authz-orm` | One fragment per `@AccessResource` class (`orm:<Class>`) with column relations: `@Parent` is `parent` (with several parent columns, `parent_<column>` each plus `parent` read from the ancestor closure), `@Owner` is `owner`, `@Self` is `self`, `@Relation(name)` is `name`. They are read from the row, never from a tuple table. |
 
+Policy ids that differ only in punctuation, such as `x-1` and `x_1`, give one caveat name. The first such policy holds the caveat; one with other targets or another `when` gets the caveat `abacid_<sha256 of the id>`.
+
+Do not declare two permission names that differ only in `-`, `_`, `.` or `:`. They share one relation in the IR. `check()` is not affected.
+
 ## Merging
 
 `mergeFragments(fragments, { models?, combine?, principal? })` returns `{ ir, conflicts }`. A part defined differently by two fragments keeps the first definition and adds a conflict (`<path> is defined differently by two models; the first definition is kept`); a permission bound to several types keeps the first type. A model named in `models` without a fragment is opaque.

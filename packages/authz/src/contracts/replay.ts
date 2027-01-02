@@ -59,10 +59,10 @@ export interface ReplayOptions {
 }
 
 /** A replay was refused: `authz.replay.concurrency` replays run in this process already. */
-export class ReplayBusy extends Error {
+export class DecisionReplayBusy extends Error {
   constructor(readonly concurrency: number) {
     super(`authz replay: ${concurrency} replays are running in this process already (authz.replay.concurrency)`);
-    this.name = 'ReplayBusy';
+    this.name = 'DecisionReplayBusy';
   }
 }
 
@@ -79,6 +79,6 @@ export class ReplayInTransaction extends AuthzConfigError {
  * apart, so `DbDecisionReplay` refuses to run inside one open on the authz connection with `ReplayInTransaction`.
  */
 export abstract class DecisionReplay {
-  /** undefined when no record has that id. @throws ReplayBusy when the process runs as many replays as it allows */
+  /** undefined when no record has that id. @throws DecisionReplayBusy when the process runs as many replays as it allows */
   public abstract replay(decisionId: string, options?: ReplayOptions): Promise<ReplayReport | undefined>;
 }

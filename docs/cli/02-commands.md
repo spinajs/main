@@ -214,6 +214,7 @@ DI.register(AuditedMigrateUpCommand).as(MigrateUpCommand);
 
 - Name commands `<area>:<verb>` (`configuration:dump`, `tenant:suspend`), or group them under a parent command when there are more than a few in one area.
 - Keep constructors and property initializers free of side effects; do I/O in `execute()` or `resolve()`.
+- Write the file of an `--out` option with `writeOutput(path, text)` from `@spinajs/cli`: it creates the missing folders and returns the absolute path.
 - Write data a script consumes to stdout with `console.log`; use `@Logger` for diagnostics. Log levels and targets can hide logger output.
 
 ## Patterns and antipatterns

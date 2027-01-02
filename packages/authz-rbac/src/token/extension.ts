@@ -2,6 +2,7 @@ import type { DecisionRequest, EvaluationContext, Principal } from '@spinajs/aut
 import { Configuration } from '@spinajs/configuration';
 import { isStringArray } from '@spinajs/util';
 
+import { isDenyRole } from '../model/deny.js';
 import type { RbacExtension, RbacInput } from '../model/evaluate.js';
 import type { RbacModelOptions } from '../model/model.js';
 import { OwnRolesTokenRolePolicy } from './policy.js';
@@ -22,7 +23,7 @@ export function isTokenRoleExtension(e: unknown): boolean {
 /**
  * Applies `authz.token` to principals that authenticated with a token:
  * their roles become `ceiling.roles` (or every role, without one) cut by the excluded roles and the
- * TokenRolePolicy, and only assignments of those roles count. The roles come from the owner's own
+ * TokenRolePolicy, and only assignments of those roles and of deny roles count. The roles come from the owner's own
  * assignments, so a token is never above its owner and a role the owner lacks grants nothing.
  */
 export function tokenRoleExtension(_opts: RbacModelOptions, deps: TokenRoleExtensionDeps = {}): RbacExtension {
@@ -49,7 +50,7 @@ export function tokenRoleExtension(_opts: RbacModelOptions, deps: TokenRoleExten
       const keep = new Set(allowed);
       // Narrowed ceiling.roles holds implied contributions to the same rule as assignments.
       const narrowed: Principal = Object.freeze({ ...principal, ceiling: Object.freeze({ ...(principal.ceiling ?? {}), roles: Object.freeze(allowed) }) });
-      return { assignments: input.assignments.filter((a) => keep.has(a.role)), request: { ...input.request, principal: narrowed } };
+      return { assignments: input.assignments.filter((a) => keep.has(a.role) || isDenyRole(input.roles, a.role)), request: { ...input.request, principal: narrowed } };
     },
   };
   Object.defineProperty(extension, TOKEN_ROLE_EXTENSION, { value: true });

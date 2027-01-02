@@ -40,8 +40,8 @@ describe('authz.abac configuration schema', () => {
     expect(await refused({ policies: ['x'] })).to.include('authz.abac.policies.0');
   });
 
-  it('keeps authz.abac.connection for the model to refuse', async () => {
-    expect((await boot({ connection: 'reporting' })).get('authz.abac.connection')).to.equal('reporting');
+  it('refuses the removed key connection', async () => {
+    expect(await refused({ connection: 'reporting' })).to.deep.equal(['authz.abac.connection']);
   });
 
   it('takes a cache.policiesCheckSeconds of 0 (no store check), but not a negative one, a text or a null that coercion would turn into 0', async () => {

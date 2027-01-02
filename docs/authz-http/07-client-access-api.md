@@ -93,7 +93,7 @@ export default {
 | `AccessEpochMiddleware` | `ServerMiddleware` list, `@Injectable(ServerMiddleware)`, `Order` 11 (`ACCESS_EPOCH_MIDDLEWARE_ORDER`) | `AccessEpochMiddleware` | | `DI.register(Mine).as(AccessEpochMiddleware)` before `HttpServer` resolves. |
 | `answerClientChecks(service, principal, entries, { authz, log })` | exported function | | | Reuse the wire format on another transport. |
 | `readClientCheck(raw, principal)` | exported function | | | One entry as a `ClientCheck`, or the reason it is answered `false`. |
-| `AccessChecks()` | parameter decorator: the body's `checks` validated against `ACCESS_CHECKS_SCHEMA` (required) | | | Reuse it on your own route that takes the same body; the argument type is `AccessChecksBody` (`readonly unknown[]`). |
+| `AccessChecksDto` | the body as a class with `@Schema(ACCESS_CHECKS_SCHEMA)` | | | Reuse it on your own route that takes the same body: `@Body({ required: true }) body: AccessChecksDto`, then `body.checks`. |
 | `ACCESS_CHECKS_SCHEMA`, `CLIENT_CHECK_SCHEMA`, `MAX_ACCESS_CHECKS` | exported schemas (`authz.http.accessChecks`, `authz.http.clientCheck`) and the list cap `100` | | | Read-only. |
 | `CLIENT_CHECK_REASONS` | frozen object: `invalid`, `subjectMismatch`, `conditional`, `fieldDenied` mapped to the reason codes above | | | Compare `reasons[i]` against it instead of string literals. |
 

@@ -5,7 +5,6 @@ import type { AuthzContribution, PermissionRefDecl } from '@spinajs/authz';
 import { BaseController } from '@spinajs/http';
 
 import { ACCESS_CLASS, accessDescriptorOf } from './descriptor.js';
-import { extractorType } from './extractors.js';
 
 /**
  * Feeds the permissions every registered controller's `@Access` names to boot rule 7 of the
@@ -27,7 +26,7 @@ export class AccessContributor extends AuthzContributor {
         const source = `@Access on ${(type as Class<unknown>).name}${key === ACCESS_CLASS ? '' : `.${String(key)}`}`;
         for (const permission of rule.permissions) {
           // Without an extractor the check runs on the type-level ref of the permission resource.
-          const resourceType = rule.options.resource ? extractorType(rule.options.resource) : parsePermission(permission).resource;
+          const resourceType = rule.options.resource ? rule.options.resource.info?.type : parsePermission(permission).resource;
           permissionRefs.push(resourceType === undefined ? { permission, source } : { permission, type: resourceType, source });
         }
       }

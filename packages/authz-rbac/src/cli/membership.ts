@@ -1,14 +1,10 @@
 import type { AuthzAdminBackend } from '@spinajs/authz';
-import { Configuration } from '@spinajs/configuration';
-import type { Class } from '@spinajs/di';
 
-import type { DbAuthzAdminBackend } from '../admin/db/backend.js';
 import { loadRoleIndex } from '../admin/role-index.js';
 import { AdminAssignmentStore, AdminMembershipStore } from '../admin/ports.js';
 import { maxSetDepthOf } from '../membership/closure.js';
 import type { MembershipRow } from '../membership/closure.js';
 import type { MembershipSources } from '../membership/maintenance.js';
-import { rbacStoreNames } from '../stores/defaults.js';
 import type { RbacStoreKind } from '../stores/defaults.js';
 import { CliUsageError } from './args.js';
 import { AuthzCliCommand } from './base.js';
@@ -17,6 +13,8 @@ import { AuthzCliCommand } from './base.js';
 export interface MembershipCliContext extends Omit<MembershipSources, 'now'> {
   readonly backend: AuthzAdminBackend;
 }
+
+const noStore = (port: string, kind: RbacStoreKind): CliUsageError => new CliUsageError(`no ${port} (authz.rbac.stores.${kind}): the membership commands need the RBAC DB stores`);
 
 export const describeMembershipRow = (r: MembershipRow): string => `${r.memberKey} in ${r.setKey} depth ${r.depth}${r.expiresAt ? ` until ${r.expiresAt.toISOString()}` : ''}`;
 
@@ -27,20 +25,17 @@ export abstract class MembershipCliCommand extends AuthzCliCommand {
   /** Call it inside `command()`: booting AuthzService registers the RBAC stores in the root container. */
   protected async membership(): Promise<MembershipCliContext> {
     if (this.Membership) return this.Membership;
-    const { DbAuthzAdminBackend: Backend } = await import('../admin/db/backend.js');
+    const { DbAuthzAdminBackend } = await import('../admin/db/backend.js');
     const container = this.Container;
-    const configuration = (await container.resolve(Configuration)) as Configuration;
-    const store = async <T>(token: Class<T>, kind: RbacStoreKind): Promise<T> => {
-      if (container.hasRegistered(token)) return (await container.resolve(token)) as T;
-      const [name] = rbacStoreNames(configuration, kind);
-      if (name === undefined || !container.hasRegistered(name)) throw new CliUsageError(`no ${token.name} (authz.rbac.stores.${kind}): the membership commands need the RBAC DB stores`);
-      return (await container.resolve(name)) as T;
-    };
+    const assignments = await container.resolveOptional(AdminAssignmentStore);
+    if (!assignments) throw noStore('AdminAssignmentStore', 'assignments');
+    const memberships = await container.resolveOptional(AdminMembershipStore);
+    if (!memberships) throw noStore('AdminMembershipStore', 'membership');
     return {
       roles: await loadRoleIndex(container, 'authz:membership'),
-      assignments: await store(AdminAssignmentStore, 'assignments'),
-      memberships: await store(AdminMembershipStore, 'membership'),
-      backend: (await container.resolve(Backend)) as DbAuthzAdminBackend,
+      assignments,
+      memberships,
+      backend: await container.resolve(DbAuthzAdminBackend),
       maxDepth: await maxSetDepthOf(container),
     };
   }

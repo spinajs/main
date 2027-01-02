@@ -123,6 +123,20 @@ describe('EmailCodeMfaStep (FEAT-3)', function () {
       expect(x.events.all().some((e) => e.type === 'throttle.block' && e.data?.flow === 'code')).to.equal(true);
     });
 
+    it('everyone in an office behind one address gets a code, also when many never type theirs', async () => {
+      const x = await stepSetup({}, true);
+      const now = new Date();
+      for (let i = 1; i <= 40; i++) {
+        const login = `user${i}@example.com`;
+        const user = x.identities.add({ login, email: login });
+        x.identities.setStatus(user, { addressVerified: true });
+        await enrol(x, user);
+        await x.step.challenge(user, ctx({ now }));
+      }
+      await x.service.drain();
+      expect(x.dispatcher!.requests).to.have.length(40);
+    });
+
     it('audits code.request without the code', async () => {
       const x = await stepSetup();
       await enrol(x);

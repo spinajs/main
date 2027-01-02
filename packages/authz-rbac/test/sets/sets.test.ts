@@ -6,7 +6,7 @@ import * as chai from 'chai';
 import 'mocha';
 import '@spinajs/log';
 
-import { DEFAULT_GROUP_PRINCIPAL, LadderExtension, MemoryAssignmentStore, MemoryRoleStore, RbacModel, RbacSubjectResolver, SetsExtension, compileRoles, createRbacExtensions, groupPrincipalConfig, subjectKey } from '../../src/index.js';
+import { LadderExtension, MemoryAssignmentStore, MemoryRoleStore, RbacModel, RbacSubjectResolver, SetsExtension, compileRoles, createRbacExtensions, subjectKey } from '../../src/index.js';
 import type { GrantDef, LadderDef, RoleDef, SubjectResolver } from '../../src/index.js';
 
 const expect = chai.expect;
@@ -77,14 +77,6 @@ describe('authz-rbac subject sets (B33)', () => {
       expect(new RbacSubjectResolver({ groupPrincipal: null }).subjects(g1)).to.deep.equal([to(g1), { type: 'group', id: '*' }]);
     });
 
-    it('groupPrincipalConfig reads the config: absent or partial keeps the defaults, null turns it off', () => {
-      const config = (groupPrincipal: unknown) => groupPrincipalConfig(fakeModelInitContext({ model: 'rbac', config: groupPrincipal === undefined ? {} : { groupPrincipal } }));
-      expect(config(undefined)).to.deep.equal(DEFAULT_GROUP_PRINCIPAL);
-      expect(config(null)).to.equal(null);
-      expect(config({ role: 'team', scopeType: 'team' })).to.deep.equal({ role: 'team', scopeType: 'team' });
-      expect(config({ role: 'team' })).to.deep.equal({ role: 'team', scopeType: 'group' });
-    });
-
     describe('memberships', () => {
       const graph = compileRoles(ROLES, LADDERS, { extraEdges: new LadderExtension().extraEdges });
       const sets = (rows: readonly Assignment[]) => [...new RbacSubjectResolver().memberships(rows, graph, NOW)].map(([key, m]) => [key, m.via.map((v) => v.assignment)]);
@@ -127,6 +119,14 @@ describe('authz-rbac subject sets (B33)', () => {
       expect((await vote(m, 'file:edit', f1, userPrincipal('erin'))).permitWhen).to.deep.equal(TRUE);
       expect((await vote(m, 'file:delete', f1, userPrincipal('erin'))).permitWhen).to.deep.equal(FALSE);
       expect((await vote(m, 'file:delete', f1, userPrincipal('gina'))).permitWhen).to.deep.equal(TRUE);
+    });
+
+    it('authz.rbac.groupPrincipal names the set of a group principal; null gives it none', async () => {
+      const orgMembers = await model(rows(), { config: { groupPrincipal: { role: 'org.member', scopeType: 'org' } } });
+      expect((await vote(orgMembers.m, 'file:read', f1, groupPrincipal('o1'))).permitWhen).to.deep.equal(TRUE);
+      expect((await vote(orgMembers.m, 'file:edit', f1, groupPrincipal('g1'))).permitWhen).to.deep.equal(FALSE);
+      const none = await model(rows(), { config: { groupPrincipal: null } });
+      expect((await vote(none.m, 'file:edit', f1, groupPrincipal('g1'))).permitWhen).to.deep.equal(FALSE);
     });
 
     it("a companion's sets join the principal's", async () => {

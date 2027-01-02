@@ -1,4 +1,5 @@
 import { dateTimeOf } from './brand.js';
+import { isObjectLike } from './types.js';
 
 /**
  * Type guard for non-null objects that are not arrays. Class instances match too.
@@ -68,6 +69,70 @@ function copyFrozen(v: unknown, maxDepth: number, depth: number): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) out[k] = copyFrozen(x, maxDepth, depth + 1);
   return Object.freeze(out);
+}
+
+/**
+ * A copy of the plain data in `value`: plain objects, arrays, `Date`s, `Map`s and `Set`s all the way down, cycles
+ * included. A class instance ( an ORM model, a Buffer ) and a function are shared with `value`, as a copy would lose the
+ * prototype. For data that holds neither, use `structuredClone`; {@link frozenCopy} flattens both to plain objects.
+ *
+ * @param value - value to copy
+ * @param options - `freeze: true` freezes the copied objects and arrays, and returns data that is frozen all the way
+ * down as it is. `Date`s, `Map`s and `Set`s stay writable, as `Object.freeze` does not stop their setters
+ * @example
+ * deepCopy({ roles: ['user'], owner: user }, { freeze: true }); // roles copied and frozen, the same `user`
+ */
+export function deepCopy<T>(value: T, options?: { freeze?: boolean }): T {
+  return copied(value, options?.freeze === true, new Map()) as T;
+}
+
+/** `seen` gives a cycle, and an object reached twice, one copy. */
+function copied(value: unknown, freeze: boolean, seen: Map<object, unknown>): unknown {
+  if (!isObjectLike(value)) return value;
+  if (seen.has(value)) return seen.get(value);
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === Array.prototype || proto === null ? copiedPlain(value, proto, freeze, seen) : copiedBuiltIn(value, proto, freeze, seen);
+}
+
+function copiedPlain(value: object, proto: object | null, freeze: boolean, seen: Map<object, unknown>): object {
+  const copy = (Array.isArray(value) ? [] : Object.create(proto)) as object;
+  seen.set(value, copy);
+  let same = freeze && Object.isFrozen(value);
+  const copyOf = (own: unknown): unknown => {
+    const theirs = copied(own, freeze, seen);
+    same &&= theirs === own;
+    return theirs;
+  };
+  // defineOwn is for a `__proto__` key; on the elements of a long list it is slow
+  if (Array.isArray(copy)) for (const own of value as unknown[]) copy.push(copyOf(own));
+  else for (const [key, own] of Object.entries(value)) defineOwn(copy, key, copyOf(own));
+  if (!same) return freeze ? Object.freeze(copy) : copy;
+  seen.set(value, value);
+  return value;
+}
+
+/** The prototype is compared, not `instanceof`: a subclass is a class instance and is shared. */
+function copiedBuiltIn(value: object, proto: unknown, freeze: boolean, seen: Map<object, unknown>): object {
+  if (proto === Date.prototype) {
+    const time = dateTimeOf(value);
+    if (time === undefined) return value;
+    const date = new Date(time);
+    seen.set(value, date);
+    return date;
+  }
+  if (proto === Map.prototype) {
+    const map = new Map<unknown, unknown>();
+    seen.set(value, map);
+    for (const [key, own] of value as Map<unknown, unknown>) map.set(key, copied(own, freeze, seen));
+    return map;
+  }
+  if (proto === Set.prototype) {
+    const set = new Set<unknown>();
+    seen.set(value, set);
+    for (const own of value as Set<unknown>) set.add(copied(own, freeze, seen));
+    return set;
+  }
+  return value;
 }
 
 type Obj = Record<string, unknown>;

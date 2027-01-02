@@ -5,9 +5,11 @@ import { Config } from '@spinajs/configuration';
 import { InvalidOption } from '@spinajs/exceptions';
 import { Logger, Log } from '@spinajs/log';
 
+import { headerFields } from '../caching.js';
 import { FIELD_NAME_PATTERN } from '../headers.js';
 import { HTTP_STATUS_CODE, Response, ServerMiddleware } from '../interfaces.js';
 import type { IController, IMiddlewareContext, IReplyContext, IRoute } from '../interfaces.js';
+import { LIST_RESPONSE_HEADERS } from '../list-headers.js';
 import { _setHeaders } from '../responses.js';
 import { RouteIndex } from '../route-index.js';
 
@@ -31,6 +33,13 @@ export function parseOrigin(value: unknown): string | undefined {
 const headerList = (value: unknown): string | undefined => {
   const joined = Array.isArray(value) ? value.join(',') : typeof value === 'string' ? value : '';
   return joined === '' ? undefined : joined;
+};
+
+// A browser hides every response header CORS does not expose, and a list reply has its paging data in headers.
+const withListHeaders = (configured: string | undefined): string => {
+  const names = headerFields(configured);
+  const known = new Set(names.map((h) => h.toLowerCase()));
+  return [...names, ...LIST_RESPONSE_HEADERS.filter((h) => !known.has(h.toLowerCase()))].join(',');
 };
 
 // A page on a listed origin that could send these would choose what the app believes a trusted proxy said:
@@ -73,7 +82,7 @@ interface ICorsPolicy {
 }
 
 interface ICorsHeaders {
-  readonly exposed?: string;
+  readonly exposed: string;
   readonly allowed?: string;
 }
 
@@ -163,7 +172,8 @@ class PreflightResponse extends Response<null> {
  *                                 every origin here). '*' answers `Access-Control-Allow-Origin: *` without credentials
  *                                 to an origin not listed explicitly; a listed origin next to '*' still gets its echo
  *                                 with credentials. An entry that is not an origin fails the boot.
- *   http.cors.exposedHeaders      (string[]) for allowed origins
+ *   http.cors.exposedHeaders      (string[]) for allowed origins; `X-Total-Count`, `Content-Range`, `Link` and
+ *                                 `Content-Disposition` are always exposed after them
  *   http.cors.allowedHeaders      (string[]) for allowed preflights; without it the requested headers are allowed.
  *                                 `Forwarded` and `X-Forwarded-*` are never allowed.
  *   http.cors.allowRoutePolicies  false: `@Cors` is ignored. Default true.
@@ -245,7 +255,7 @@ export class CorsMiddleware extends ServerMiddleware {
     const headers = this.corsHeaders();
     if (preflight) return this.answerPreflight({ req, res }, policy, headers.allowed);
 
-    if (headers.exposed) res.setHeader('Access-Control-Expose-Headers', headers.exposed);
+    res.setHeader('Access-Control-Expose-Headers', headers.exposed);
     return undefined;
   }
 
@@ -279,8 +289,7 @@ export class CorsMiddleware extends ServerMiddleware {
 
     res.setHeader('Access-Control-Allow-Origin', allowance.allowOrigin);
     if (allowance.credentials) res.setHeader('Access-Control-Allow-Credentials', 'true');
-    const { exposed } = this.corsHeaders();
-    if (exposed) res.setHeader('Access-Control-Expose-Headers', exposed);
+    res.setHeader('Access-Control-Expose-Headers', this.corsHeaders().exposed);
   }
 
   private allowanceOverridden(): boolean {
@@ -325,7 +334,7 @@ export class CorsMiddleware extends ServerMiddleware {
 
   private corsHeaders(): ICorsHeaders {
     const cfg = this.corsConfig();
-    return (this.headers ??= { exposed: headerList(cfg?.exposedHeaders), allowed: withoutProxyHeaders(headerList(cfg?.allowedHeaders)) });
+    return (this.headers ??= { exposed: withListHeaders(headerList(cfg?.exposedHeaders)), allowed: withoutProxyHeaders(headerList(cfg?.allowedHeaders)) });
   }
 
   private corsPolicy(): ICorsPolicy | null {

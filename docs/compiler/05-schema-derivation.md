@@ -76,11 +76,13 @@ The response type of a route is unwrapped first:
 | An alias, `type OkList<T> = Ok<T[]>` or `type AsyncOk<T> = Promise<Ok<T>>` | what it passes on |
 | `BufferResponse` | `Buffer` |
 | `Promise<T> \| null` | `T` or `null` |
+| `PagedOk<T[]> \| ExportResponse`, a list that [also exports](../http/10-responses.md) | `T[]`: a file goes only to a client that asks for its type |
 | `ModelData<M>`, `ModelDataWithRelationData<M>`, also through a plain alias | the model `M` |
 
 These have no response schema; describe them with [`@response`](diagnostics/CMP002.md) tags:
 
 - `Ok` and `Ok<any>` without a payload type, and `Response` itself;
+- `ExportResponse` without a list beside it, `ExportResponse | undefined` too;
 - a generic subclass, `class MyOk<T> extends Ok<T>`;
 - a union of responses, `Ok | Unauthorized`, or of a response with something else, `Ok<T> | null`.
 

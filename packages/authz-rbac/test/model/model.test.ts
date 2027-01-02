@@ -6,7 +6,7 @@ import * as chai from 'chai';
 import 'mocha';
 import { renderTemplate } from '@spinajs/log-common';
 
-import { DEFAULT_RBAC_EXTENSIONS, MemoryAssignmentStore, MemoryRoleStore, RbacContributor, RbacModel, SubjectResolver, createRbacExtensions, isTokenRoleExtension } from '../../src/index.js';
+import { ImpliesExtension, LadderExtension, MemoryAssignmentStore, MemoryRoleStore, RbacContributor, RbacModel, RulesExtension, SetsExtension, SubjectResolver, isTokenRoleExtension } from '../../src/index.js';
 import type { AssignmentSubject, GrantIndex, RbacExtension, RoleDef, RoleGraph } from '../../src/index.js';
 
 const expect = chai.expect;
@@ -333,15 +333,6 @@ describe('authz-rbac model: extensions', () => {
     expect(make([{}, { capabilities: { needsSubject: true } }]).capabilities.needsSubject).to.equal(true);
   });
 
-  it('extension factories receive the model options', () => {
-    const opts = { roles: new MemoryRoleStore(), assignments: new MemoryAssignmentStore(), rules: {} as never, log };
-    const seen: unknown[] = [];
-    const made = createRbacExtensions(opts, [(o) => (seen.push(o), {}), () => ({ residuals: ['native:x'] })]);
-    expect(seen).to.deep.equal([opts]);
-    expect(made).to.have.length(2);
-    expect(Object.isFrozen(made)).to.equal(true);
-  });
-
   it('residuals join the capabilities and native filters are registered at init', async () => {
     const filter = { op: 'native:rbac.test', matches: () => true } as unknown as NativeFilter;
     const m = make([{ residuals: ['native:rbac.test'], nativeFilters: () => [filter] }]);
@@ -351,11 +342,10 @@ describe('authz-rbac model: extensions', () => {
     expect(ctx.registered.nativeFilters).to.deep.equal([filter]);
   });
 
-  it('each model gets its own extensions from the default factories, then the token role rules', () => {
+  it('each model gets its own default extensions in a fixed order, then the token role rules', () => {
     const a = new RbacModel({ roles: new MemoryRoleStore(), assignments: new MemoryAssignmentStore(), log });
     const b = new RbacModel({ roles: new MemoryRoleStore(), assignments: new MemoryAssignmentStore(), log });
-    expect(DEFAULT_RBAC_EXTENSIONS).to.have.length.above(0);
-    expect(a.extensions).to.have.length(DEFAULT_RBAC_EXTENSIONS.length + 1);
+    expect(a.extensions.slice(0, -1).map((e) => e.constructor)).to.deep.equal([LadderExtension, ImpliesExtension, SetsExtension, RulesExtension]);
     expect(isTokenRoleExtension(a.extensions[a.extensions.length - 1])).to.equal(true);
     expect(Object.isFrozen(a.extensions)).to.equal(true);
     a.extensions.forEach((ext, i) => expect(ext).to.not.equal(b.extensions[i]));

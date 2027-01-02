@@ -1,7 +1,8 @@
-import { DecisionAudit, SYSTEM, engineLog, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
-import type { AuthzLog } from '@spinajs/authz';
+import { DecisionAudit, SYSTEM, resourceKey, runWithPrincipal } from '@spinajs/authz';
 import { Autoinject, Singleton } from '@spinajs/di';
-import { Orm } from '@spinajs/orm';
+import { toError } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
+import { Orm, modelDriver } from '@spinajs/orm';
 import { DateTime } from 'luxon';
 
 import { fit } from './fit.js';
@@ -16,6 +17,9 @@ const optional = (v: unknown, max: number): string | null => (v === undefined ||
  * `AuthzAuditEntry` model, on the connection named `authz-audit`. Not registered by importing it:
  * the app registers it as the `DecisionAudit` (README, "Database audit"). A failed write is logged
  * and the record dropped; `record` never rejects, so auditing never fails a check.
+ *
+ * Only an `admin` record joins a transaction open where it is recorded: it goes with the change it records. Any other one
+ * is written outside it. On SQLite and PGlite that write waits for the end of the transaction, so never await it inside one.
  */
 @Singleton()
 export class DbDecisionAudit extends DecisionAudit {
@@ -23,20 +27,11 @@ export class DbDecisionAudit extends DecisionAudit {
   @Autoinject(Orm)
   protected Orm: Orm;
 
-  private log: Pick<AuthzLog, 'error' | 'warn'> | undefined;
-
-  /** `log` is for tests; DI constructs the class without arguments. */
-  constructor(log?: Pick<AuthzLog, 'error' | 'warn'>) {
-    super();
-    this.log = log;
-  }
+  @Logger('authz-audit')
+  protected Log: Log;
 
   record(e: AuditRecord): Promise<void> {
-    return this.write(e).catch((err: unknown) => this.logger().error({ error: thrownError(err), entryKind: e?.kind, table: AUDIT_TABLE }, 'authz audit: writing a ${entryKind} entry to ${table} failed, the entry is dropped'));
-  }
-
-  private logger(): Pick<AuthzLog, 'error' | 'warn'> {
-    return (this.log ??= engineLog('authz-audit'));
+    return this.write(e).catch((err: unknown) => this.Log.error({ error: toError(err), entryKind: e?.kind, table: AUDIT_TABLE }, 'authz audit: writing a ${entryKind} entry to ${table} failed, the entry is dropped'));
   }
 
   private async write(e: AuditRecord): Promise<void> {
@@ -51,7 +46,8 @@ export class DbDecisionAudit extends DecisionAudit {
       trace: this.traceOf(e),
     });
     // As SYSTEM: an app that scopes the audit model must not scope (or audit) the audit's own write.
-    await runWithPrincipal(SYSTEM, () => entry.insert());
+    const insert = () => runWithPrincipal(SYSTEM, () => entry.insert());
+    await (e.kind === 'admin' ? insert() : modelDriver(AuthzAuditEntry).Transactions.outsideTransaction(insert));
   }
 
   // An admin record has no trace; its command (secrets already removed by AuthzAdmin) goes there.
@@ -61,7 +57,7 @@ export class DbDecisionAudit extends DecisionAudit {
     try {
       return JSON.stringify(value) ?? null;
     } catch (err) {
-      this.logger().warn({ error: thrownError(err), entryKind: e.kind }, 'authz audit: the trace of a ${entryKind} entry is not JSON, stored without it');
+      this.Log.warn({ error: toError(err), entryKind: e.kind }, 'authz audit: the trace of a ${entryKind} entry is not JSON, stored without it');
       return null;
     }
   }

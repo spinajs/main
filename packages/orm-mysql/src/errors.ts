@@ -1,4 +1,4 @@
-import { ConstraintKind, ConstraintViolation, DataException, IConstraintViolationInfo, IDriverOptions, OrmException, UniqueViolation } from '@spinajs/orm';
+import { ConstraintKind, ConstraintViolation, DataException, IConstraintViolationInfo, IDriverOptions, LockTimeout, OrmException, UniqueViolation } from '@spinajs/orm';
 
 const MYSQL_CONSTRAINT_KINDS: Record<number, ConstraintKind> = {
   1048: 'not_null',
@@ -23,8 +23,9 @@ type NativeError = { errno?: unknown; code?: unknown; message?: unknown; sqlStat
 
 // a select that compares a datetime column with a value outside its range fails with it, under sqlState HY000
 const ER_WRONG_VALUE = 1525;
+const ER_LOCK_WAIT_TIMEOUT = 1205;
 
-/** Maps a mysql2 error by its errno: `1062` is a duplicate, the listed others a constraint failure; sqlState class 22 is a refused value. */
+/** Maps a mysql2 error by its errno: `1062` is a duplicate, the listed others a constraint failure; sqlState class 22 is a refused value, `1205` a lock not granted in time. */
 export function mapMySqlError(err: unknown, driver: Partial<IDriverOptions>, query: string, bindings: unknown): Error {
   const native = err as NativeError;
   const message = String(native?.message ?? err);
@@ -43,12 +44,16 @@ export function mapMySqlError(err: unknown, driver: Partial<IDriverOptions>, que
   return statementError(native, driver, query, bindings, err);
 }
 
-/** A refused value (sqlState class 22 or `ER_WRONG_VALUE`) is a DataException, any other error an OrmException. */
+/** A refused value (sqlState class 22 or `ER_WRONG_VALUE`) is a DataException, a lock wait timeout a LockTimeout, any other error an OrmException. */
 function statementError(native: NativeError, driver: Partial<IDriverOptions>, query: string, bindings: unknown, err: unknown): OrmException {
   const sqlState = typeof native?.sqlState === 'string' ? native.sqlState : '';
   const errno = native?.errno;
   if (sqlState.startsWith('22') || errno === ER_WRONG_VALUE) {
     return new DataException(`the database refused a value of the statement (errno ${String(errno)}, sqlState ${sqlState})`, driver, query, bindings, err);
+  }
+
+  if (errno === ER_LOCK_WAIT_TIMEOUT) {
+    return new LockTimeout('a lock was not granted in time', driver, query, bindings, err);
   }
 
   return new OrmException('Error executing orm command ', driver, query, bindings, err);

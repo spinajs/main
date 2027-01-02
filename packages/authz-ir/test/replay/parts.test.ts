@@ -2,8 +2,11 @@ import 'mocha';
 import { expect } from 'chai';
 import type { ChangeRecord } from '@spinajs/authz';
 
-import { HistoricalTupleSource, MemoryChangeLog, ReplayHistory, TupleSourceGap, changeLogKeyState } from '../../src/index.js';
+import { HistoricalTupleSource, TupleSourceGap } from '../../src/index.js';
 import type { CurrentItem, HistoryContributor, HistoryEdge, ObjectRef, PolicyIR, RelationDef, TupleSubjectRef } from '../../src/index.js';
+import { changeLogKeyState } from '../fixtures/changelog-ports.js';
+import { ReplayHistory } from '../fixtures/history-scan.js';
+import { MemoryChangeLog } from '../fixtures/memory-changelog.js';
 
 const T = new Date('2026-11-17T12:00:00.000Z');
 const ms = (offset: number): Date => new Date(T.getTime() + offset);

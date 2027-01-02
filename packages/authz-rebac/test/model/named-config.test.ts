@@ -7,7 +7,7 @@ import type { Configuration, IConfigurationSchema } from '@spinajs/configuration
 import { Container } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
 
-import { MemoryTupleStore, RebacModel, rebacConfigurationSchema } from '../../src/index.js';
+import { AUTHZ_REBAC_CONFIGURATION_SCHEMA, MemoryTupleStore, RebacModel } from '../../src/index.js';
 
 const DEFAULTS = { store: 'DbTupleStore', limit: { maxDepth: 8, maxCalls: 10_000 }, namespaces: {}, permissions: {}, caveats: {} };
 const TOKEN_SCHEMA = { $id: 'test/authz-token', $configurationModule: 'authz.token', type: 'object' };
@@ -52,7 +52,7 @@ describe('authz-rebac: the configuration section of a named model', () => {
       () => expect.fail('expected a rejection'),
       (e: unknown) => e as Error,
     );
-  const registrations = (c: IContainer, name: string): number => ((c.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as IConfigurationSchema[]).filter((s) => s === rebacConfigurationSchema(name)).length;
+  const registrations = (c: IContainer, name: string): number => ((c.Cache.get(CONFIGURATION_SCHEMA.key, false) ?? []) as (IConfigurationSchema & { $id?: string })[]).filter((s) => s.$id === `${AUTHZ_REBAC_CONFIGURATION_SCHEMA.$id}/${name}`).length;
 
   it('gets the defaults when the app never set it', async () => {
     const { root, configuration } = await host('shares');

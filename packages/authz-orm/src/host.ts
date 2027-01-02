@@ -1,8 +1,9 @@
-import { AUTHZ_AUDIT_SERVICE_KEY, AUTHZ_BUS_SERVICE_KEY, AuthzDomains, ChangeBus, DecisionAudit, DefaultAuthzDomains, authzStorage, configuredLineage, engineLog, pickNamed, readDomainConfig, thrownError } from '@spinajs/authz';
+import { AUTHZ_AUDIT_SERVICE_KEY, AUTHZ_BUS_SERVICE_KEY, AuthzDomains, ChangeBus, DecisionAudit, DefaultAuthzDomains, authzStorage, configuredLineage, engineLog, pickNamed, readDomainConfig } from '@spinajs/authz';
 import type { DomainConfig, AuthzLog, Principal, ResourceType } from '@spinajs/authz';
 import { Configuration, cfg } from '@spinajs/configuration';
 import { DI } from '@spinajs/di';
 import type { IContainer } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
 
 // The spinajs command loads the command files without the package root: the schema holds the default of authz.orm.domain.
 import './schema.js';
@@ -31,17 +32,12 @@ export function domainContainer(domain: string): IContainer {
   return d !== undefined && d.names().includes(domain) ? d.container(domain) : DI.RootContainer;
 }
 
-/**
- * The domain's config as its service booted with it; before that boot, merged over the host's lineage once it has
- * created the domain, else over the configured parents.
- */
+/** The domain's effective config once the host created the domain, else merged over the configured parents. */
 export function domainConfig(domain: string): DomainConfig {
-  const booted = bootedDomains(domain);
-  if (booted) return booted.config(domain);
-  const tree = DI.get(Configuration)?.get<unknown>(['authz']);
   const d = hostDomains();
-  const lineage = d !== undefined && d.names().includes(domain) ? d.lineage(domain) : configuredLineage(tree, domain);
-  return readDomainConfig(tree, lineage);
+  if (d?.names().includes(domain)) return d.effectiveConfig(domain);
+  const tree = DI.get(Configuration)?.get<unknown>(['authz']);
+  return readDomainConfig(tree, configuredLineage(tree, domain));
 }
 
 // The audit the domain's service picked at boot; before that boot, picked the way the host picks it.
@@ -62,7 +58,7 @@ export async function changeBusOf(domain: string): Promise<ChangeBus | undefined
 export function recordAudit(domain: string, record: AuditRecord): void {
   auditOf(domain)
     .then((audit) => audit?.record(record))
-    .then(undefined, (e: unknown) => ormLog().error({ error: thrownError(e) }, 'authz-orm: audit record failed'));
+    .then(undefined, (e: unknown) => ormLog().error({ error: toError(e) }, 'authz-orm: audit record failed'));
 }
 
 /** A `.unscoped(reason)` query, audited when `authz.audit.unscoped` is on. */

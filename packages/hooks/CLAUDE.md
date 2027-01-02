@@ -20,8 +20,11 @@ From `packages/hooks`, one file or one test:
 - **Only `ctx.refuse()` refuses.** An `ActionRefused` counts when it is in the run's `refusals` set. One from a nested
   action is a hook failure, or the caller would answer with the code of another action.
 - **`refusable: false` always reaches `impl`**: after a refusal, a failed or slow hook, a broken input, past `maxDepth`.
-- **`after` and `failed` hooks never change the outcome**: their errors are logged only, and a plain-data output reaches
-  them as a frozen copy (a copy for each hook when it holds a `Date`, whose setters work on a frozen object).
+- **Hooks get copies, `impl` gets the caller's own values** under every key that is not mutable. `deepCopy` of util
+  copies plain data all the way down and passes class instances as they are: the `identity` of a principal is the `User` model.
+- **`onRefused` answers only this run's own refusal**, never an error of `impl`, or a nested refusal would be recorded twice.
+- **`after` and `failed` hooks never change the outcome**: their errors are logged only, and each `after` hook gets a
+  frozen copy of its own of the output.
 - **`logFailure` logs class names, never the error message or the input**: they can hold a password.
 
 ## Where a change reaches further

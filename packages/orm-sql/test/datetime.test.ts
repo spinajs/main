@@ -175,3 +175,33 @@ describe('an invalid instant (SqlDatetimeValueConverter for MySQL, IsoDatetimeVa
     });
   }
 });
+
+describe('a stored value that is no valid datetime', () => {
+  const UNREADABLE: Array<[string, unknown]> = [
+    ['text', 'not a date'],
+    ['a month 13', '2026-13-01 00:00:00'],
+    ['empty text', ''],
+    ['an Invalid Date, a MySQL zero date', new Date(NaN)],
+    ['Infinity', Infinity],
+    ['-Infinity', -Infinity],
+    ['an invalid DateTime', DateTime.invalid('test')],
+  ];
+
+  for (const c of [new SqlDatetimeValueConverter(), new IsoDatetimeValueConverter()]) {
+    for (const [label, value] of UNREADABLE) {
+      it(`${c.constructor.name}: ${label} reads as null, and as an invalid DateTime under unreadable: 'invalid'`, () => {
+        for (const unit of ['seconds', 'milliseconds'] as const) {
+          expect(c.fromDB(value, undefined, { unit })).to.eq(null);
+          expect(c.fromDB(value, undefined, { unit, unreadable: 'null' })).to.eq(null);
+          expect(c.fromDB(value, undefined, { unit, unreadable: 'invalid' })!.isValid).to.eq(false);
+        }
+      });
+    }
+
+    it(`${c.constructor.name}: NULL and a readable value read the same under unreadable: 'invalid'`, () => {
+      expect(c.fromDB(null, undefined, { unreadable: 'invalid' })).to.eq(null);
+      expect(c.fromDB(undefined, undefined, { unreadable: 'invalid' })).to.eq(null);
+      expect(c.fromDB(new Date(AT), undefined, { unreadable: 'invalid' })!.toMillis()).to.eq(AT);
+    });
+  }
+});

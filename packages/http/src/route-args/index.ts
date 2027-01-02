@@ -16,5 +16,6 @@ export * from './RequestFields.js';
 export * from './limit-request-stream.js';
 export * from './RequestStreamArg.js';
 export * from './ContentDigestArg.js';
+export * from './ExportRequest.js';
 // describes and routeEntryOf are left out: only the manifest runtime types of this package read them.
 export { classLineage, derivedValidatorOf, derivedValidatorsOf, withDerivedValidators, type DerivedArgCheck, type DerivedArgValidators, type DerivedValidatorsOptions, type LineageClass, type ScalarSchemaType } from './manifest-schema.js';

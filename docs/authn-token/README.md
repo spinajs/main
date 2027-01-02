@@ -83,6 +83,6 @@ The `AccessToken` model uses the ORM's `default` connection, and the table comes
 - [`@spinajs/authn-orm`](../authn-orm/README.md): the [`authn_identity` links](../authn-orm/03-identity-links.md) that map a JWT subject to an identity, and the throttle.
 - [`@spinajs/authn-keys`](../authn-keys/README.md): client assertions (`typ: spinajs-client+jwt`), which `JwtBearerStrategy` refuses so they never pass as a bearer JWT.
 - [`@spinajs/authz`](../authz/README.md): applies the token's ceiling (permission globs, resources, roles) and the agent delegation at check time.
-- [`@spinajs/authz-rbac`](../authz-rbac/README.md): narrows a token principal's role assignments to `ceiling.roles`, `authz.token.excludedRoles` and the `TokenRolePolicy`.
+- [`@spinajs/authz-rbac`](../authz-rbac/README.md): narrows a token principal's role assignments, deny roles aside, to `ceiling.roles`, `authz.token.excludedRoles` and the `TokenRolePolicy`.
 - [`@spinajs/users`](../users/README.md): the `IdentityStore` and `RoleSource` this package asks on create and on every use.
 - [`@spinajs/users-http`](../users-http/03-own-account.md): `GET /user/tokens/roles` and `GET /user/tokens/profiles`, the roles and profiles a new token may carry.

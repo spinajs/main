@@ -230,6 +230,31 @@ describe('DefaultAdminGuard on the RbacModel: a set gives the roles of every set
       expect(await run(lead, join(dave, INNER))).to.equal('ok');
     });
 
+    describe('given to a set', () => {
+      const everyone: AuthzCommand = { kind: 'assignment.grant', subject: { type: 'user', id: '*' }, role: 'group.member', scope: INNER };
+      const members: [string, AuthzCommand][] = [
+        ['a member two levels below', join(root, INNER)],
+        ['a member through a wildcard row', everyone],
+      ];
+      for (const [name, member] of members) {
+        it(`reaches ${name}: nesting that set into the denied one is refused`, async () => {
+          await open([nest(INNER, MIDDLE), hold(OUTER, 'no-users'), member]);
+          expect(await run(lead, nest(MIDDLE, OUTER))).to.equal('last_holder');
+          expect(await run(root, nest(MIDDLE, OUTER))).to.equal('self_lockout');
+        });
+
+        it(`reaches ${name}: the deny itself is refused`, async () => {
+          await open([...CHAIN, member]);
+          expect(await run(root, hold(OUTER, 'no-users'))).to.equal('self_lockout');
+        });
+      }
+
+      it('that no holder is a member of goes through', async () => {
+        await open([nest(INNER, MIDDLE), hold(OUTER, 'no-users'), join(dave, INNER), join(root, OTHER)]);
+        expect(await run(root, nest(MIDDLE, OUTER))).to.equal('ok');
+      });
+    });
+
     it('given to an actor whose access comes from a set above is a self-lockout', async () => {
       const deny: AuthzCommand = { kind: 'assignment.grant', subject: { type: 'user', id: 'root2' }, role: 'no-users', scope: GLOBAL };
       await open([...CHAIN, hold(OUTER, 'root'), join(root2, INNER)]);

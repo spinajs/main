@@ -213,7 +213,7 @@ pass the first configured step, so its pending session can only enrol.
       and runs the hash, so its timing matches a known one. A stale hash is
       rehashed.
    4. The identity must be a `user` and its status must allow a login
-      (`statusRefusal`).
+      (`IdentityStatusCheck`).
    5. `MfaPolicy.required(id, { method, strategy })` returns the steps, or
       throws over stored enrolments (see "Stored enrolments" below).
    6. Only now `throttle.succeed(keys, 'login')`: a login the policy refuses

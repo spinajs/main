@@ -4,8 +4,8 @@ import { DI } from '@spinajs/di';
 import { Connection, Model, ModelBase, SelectQueryBuilder } from '@spinajs/orm';
 import { InvalidArgument, InvalidOption } from '@spinajs/exceptions';
 import { CanceledException } from '@spinajs/util';
-import { FilterableLogicalOperators } from '../src/interfaces.js';
-import { IListOptions, IListRequest, readList } from '../src/list.js';
+import { FilterableLogicalOperators, IAggregateRequest } from '../src/interfaces.js';
+import { IListOptions, IListRequest, readAggregates, readList } from '../src/list.js';
 import { bootListFixture, Order } from './list-fixture.js';
 import { installFilterStatics } from './filter-statics.js';
 
@@ -13,20 +13,23 @@ type Refusal = Error & { fieldName?: string; cause?: unknown };
 
 const ids = (rows: Record<string, unknown>[]) => rows.map((row) => row.Id);
 
-async function refusal(request: IListRequest, options: IListOptions): Promise<Refusal> {
+async function rejectionOf(answer: Promise<unknown>): Promise<Refusal> {
   try {
-    await readList(Order, request, options);
+    await answer;
   } catch (e) {
     return e as Refusal;
   }
-  throw new Error('readList answered instead of refusing');
+  throw new Error('the list answered instead of refusing');
 }
+
+const refusal = (request: IListRequest, options: IListOptions) => rejectionOf(readList(Order, request, options));
+const aggregateRefusal = (aggregate: IAggregateRequest, options: IListOptions) => rejectionOf(readAggregates(Order, { aggregate }, options));
 
 const ofCustomer2 = (query: SelectQueryBuilder<unknown>) => {
   query.where('CustomerId', 2);
 };
 
-describe('readList options: scope, columns, signal', function () {
+describe('readList and readAggregates options: scope, columns, signal', function () {
   this.timeout(15000);
 
   before(bootListFixture);
@@ -34,14 +37,12 @@ describe('readList options: scope, columns, signal', function () {
 
   describe('scope', () => {
     it('counts, pages and aggregates only the scoped rows', async () => {
-      const answer = await readList(
-        Order,
-        { pagination: { limit: 1 }, aggregate: { measures: [{ name: 'total', fn: 'sum', column: 'Amount' }, { name: 'orders', fn: 'count' }] } },
-        { scope: ofCustomer2 },
-      );
+      const answer = await readList(Order, { pagination: { limit: 1 } }, { scope: ofCustomer2 });
       expect(ids(answer.rows)).to.deep.equal([3]);
       expect(answer.total).to.equal(2);
-      expect(answer.aggregates).to.deep.equal([{ total: 100, orders: 2 }]);
+
+      const totals: IAggregateRequest = { measures: [{ name: 'total', fn: 'sum', column: 'Amount' }, { name: 'orders', fn: 'count' }] };
+      expect(await readAggregates(Order, { aggregate: totals }, { scope: ofCustomer2 })).to.deep.equal([{ total: 100, orders: 2 }]);
     });
 
     it('is anded with the request filter', async () => {
@@ -86,14 +87,14 @@ describe('readList options: scope, columns, signal', function () {
       const seen: unknown[] = [];
       await readList(
         Order,
-        { aggregate: { measures: [{ name: 'n', fn: 'count' }] } },
+        {},
         {
           scope: (query) => {
             seen.push(query.Model);
           },
         },
       );
-      expect(seen).to.deep.equal([Order, Order, Order]);
+      expect(seen).to.deep.equal([Order, Order]);
     });
 
     it('takes a scope that returns the builder, which is thenable too', async () => {
@@ -158,39 +159,40 @@ describe('readList options: scope, columns, signal', function () {
     });
 
     it('refuses a group column outside the list', async () => {
-      const error = await refusal({ aggregate: { groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }] } }, { columns: ['Amount'] });
+      const error = await aggregateRefusal({ groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }] }, { columns: ['Amount'] });
       expect(error).to.be.instanceOf(InvalidArgument);
       expect(error.message).to.contain('Status');
     });
 
     it('refuses a measure over a column outside the list, count included', async () => {
-      const sum = await refusal({ aggregate: { measures: [{ name: 'total', fn: 'sum', column: 'Amount' }] } }, projection);
+      const sum = await aggregateRefusal({ measures: [{ name: 'total', fn: 'sum', column: 'Amount' }] }, projection);
       expect(sum).to.be.instanceOf(InvalidArgument);
       expect(sum.message).to.contain('Amount');
 
-      const count = await refusal({ aggregate: { measures: [{ name: 'n', fn: 'count', column: 'Amount' }] } }, projection);
+      const count = await aggregateRefusal({ measures: [{ name: 'n', fn: 'count', column: 'Amount' }] }, projection);
       expect(count).to.be.instanceOf(InvalidArgument);
       expect(count.message).to.contain('Amount');
     });
 
     it('refuses an aggregate order by a column outside the list', async () => {
-      const error = await refusal({ aggregate: { groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }], order: [{ column: 'Amount' }] } }, projection);
+      const error = await aggregateRefusal({ groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }], order: [{ column: 'Amount' }] }, projection);
       expect(error).to.be.instanceOf(InvalidArgument);
       expect(error.message).to.contain('Amount');
     });
 
     it('still counts rows without a column', async () => {
-      const answer = await readList(
-        Order,
-        { pagination: { limit: 0 }, aggregate: { groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }], order: [{ column: 'Status' }] } },
-        projection,
-      );
-      expect(answer.rows).to.deep.equal([]);
-      expect(answer.total).to.equal(5);
-      expect(answer.aggregates).to.deep.equal([
+      const rows = await readAggregates(Order, { aggregate: { groupBy: ['Status'], measures: [{ name: 'n', fn: 'count' }], order: [{ column: 'Status' }] } }, projection);
+      expect(rows).to.deep.equal([
         { Status: 'open', n: 3 },
         { Status: 'paid', n: 2 },
       ]);
+    });
+
+    it('refuses an aggregate filtered by a column outside the list', async () => {
+      const filter = { filters: [{ Column: 'Amount', Operator: 'gt' as const, Value: 50 }] };
+      const error = await rejectionOf(readAggregates(Order, { filter, aggregate: { measures: [{ name: 'n', fn: 'count' }] } }, projection));
+      expect(error).to.be.instanceOf(InvalidArgument);
+      expect(error.message).to.contain('Amount');
     });
 
     it('refuses include together with columns', async () => {
@@ -228,17 +230,18 @@ describe('readList options: scope, columns, signal', function () {
       const reason = new Error('client went away');
       controller.abort(reason);
 
-      const error = await refusal({}, { signal: controller.signal });
-      expect(error).to.be.instanceOf(CanceledException);
-      expect(error.cause).to.equal(reason);
+      const options = { signal: controller.signal };
+      for (const error of [await refusal({}, options), await aggregateRefusal({ measures: [{ name: 'n', fn: 'count' }] }, options)]) {
+        expect(error).to.be.instanceOf(CanceledException);
+        expect(error.cause).to.equal(reason);
+      }
     });
 
     it('starts no statement after the signal aborts', async () => {
       const controller = new AbortController();
       const prototype: { selectCount: (this: unknown, ...args: [column?: string, as?: string]) => Promise<number> } = SelectQueryBuilder.prototype;
       const selectCount = prototype.selectCount;
-      // Aborts while the count is in flight: the page is the next statement, and no aggregate is asked,
-      // so only the check before the page can reject.
+      // Aborts while the count is in flight: only the check before the page can reject.
       prototype.selectCount = async function (this: unknown, ...args: [column?: string, as?: string]) {
         const count = await selectCount.apply(this, args);
         controller.abort();

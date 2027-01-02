@@ -8,7 +8,7 @@
  * `<ORM_TEST_MYSQL_DATABASE_PREFIX><random>`, `orm_tz_` by default, and dropped afterwards.
  */
 import { DI } from '@spinajs/di';
-import { QueryContext } from '@spinajs/orm';
+import { DatetimeValueConverter, QueryContext } from '@spinajs/orm';
 import '@spinajs/log';
 import { expect } from 'chai';
 import { DateTime } from 'luxon';
@@ -100,6 +100,20 @@ describe(`mysql TimeZone option, process in ${PROCESS_ZONE} (integration)`, func
 
       expect((await one<{ At: Date }>(driver, 'SELECT At FROM tz_t WHERE Id = 2')).At.toISOString()).to.eq('2030-01-15T12:00:00.000Z');
       expect((await one<{ At: Date }>(driver, 'SELECT At FROM tz_t WHERE Id = 3')).At.toISOString()).to.eq('2030-07-15T12:00:00.000Z');
+    });
+
+    it("reads a zero date as null, and as an invalid DateTime under unreadable: 'invalid'", async () => {
+      const driver = await open();
+      const converter = await driver.Container.resolve(DatetimeValueConverter);
+      // IGNORE stores the zero date a strict sql_mode refuses
+      await driver.executeOnDb("INSERT IGNORE INTO tz_t (Id, At) VALUES (5, '0000-00-00 00:00:00'), (6, NULL)", [], QueryContext.Insert);
+      expect((await one<{ t: string }>(driver, 'SELECT CAST(At AS CHAR) AS t FROM tz_t WHERE Id = 5')).t).to.eq('0000-00-00 00:00:00.000');
+
+      const zero = (await one<{ At: unknown }>(driver, 'SELECT At FROM tz_t WHERE Id = 5')).At;
+      expect(converter.fromDB(zero, undefined, {})).to.eq(null);
+      expect(converter.fromDB(zero, undefined, { unreadable: 'invalid' })).to.have.property('isValid', false);
+      const none = (await one<{ At: unknown }>(driver, 'SELECT At FROM tz_t WHERE Id = 6')).At;
+      expect(converter.fromDB(none, undefined, { unreadable: 'invalid' })).to.eq(null);
     });
 
     it('compares a bound instant with now() on the same clock', async () => {

@@ -130,7 +130,7 @@ export class ProtectBilling extends SchedulerActionHook {
 - **Cancelling an emitted run does not recall its queue job.** The worker may still run it.
 - **Retrying can repeat work.** A retry of a failed emit run sends a new job; if the old job still runs, the work runs twice.
 - **Pause is per schedule row, not per process.** Pausing from the CLI stops firing on every replica from the next tick; there is nothing to restart.
-- **`listRuns` returns at most 500 items** per page (default 50). Page with `offset`.
+- **`listRuns` returns at most 500 items** per page (default 50). Page with `offset`. Over HTTP the body is the array of runs, and the total and the links to the other pages are in [headers](../../scheduler-http/01-endpoints.md#runs).
 
 ## See also
 

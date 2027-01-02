@@ -226,10 +226,10 @@ describe('AuthnImpersonationService', function () {
     it('refuses a pending, an unknown or a malformed session', async () => {
       const { p, svc, a, b } = await boot();
       const pending = await issue(p, a, {}, true);
-      for (const s of [pending, { id: 'nope', state: 'active' } as SessionHandle, { id: '' } as SessionHandle, undefined as unknown as SessionHandle]) {
+      for (const s of [pending, { id: 'nope', state: 'active' } as SessionHandle, { id: '' } as SessionHandle]) {
         assert.deepStrictEqual(await svc.start(s, b, ctx()), { ok: false });
       }
-      assert.deepStrictEqual(reasons(p, 'impersonation.start'), Array(4).fill('not_active'));
+      assert.deepStrictEqual(reasons(p, 'impersonation.start'), Array(3).fill('not_active'));
     });
 
     it('requireMfa (default true) needs an aal2 session; false takes any active session (D2)', async () => {
@@ -374,7 +374,7 @@ describe('AuthnImpersonationService', function () {
       const { p, svc, a } = await boot();
       const own = await issue(p, a);
       const pending = await issue(p, a, {}, true);
-      for (const s of [own, pending, { id: 'nope', state: 'active' } as SessionHandle, undefined as unknown as SessionHandle]) {
+      for (const s of [own, pending, { id: 'nope', state: 'active' } as SessionHandle, { id: '' } as SessionHandle]) {
         assert.strictEqual(await svc.stop(s, ctx()), null);
       }
       assert.ok(await p.sessions.restore(own.id));
@@ -489,7 +489,7 @@ describe('AuthnImpersonationService', function () {
     it('answers null for a pending, unknown or malformed session', async () => {
       const { p, svc, a } = await boot();
       const pending = await issue(p, a, {}, true);
-      for (const s of [pending, { id: 'nope', state: 'active' } as SessionHandle, undefined as unknown as SessionHandle]) {
+      for (const s of [pending, { id: 'nope', state: 'active' } as SessionHandle, { id: '' } as SessionHandle]) {
         assert.strictEqual(await svc.principalOf(s, ctx()), null);
       }
     });

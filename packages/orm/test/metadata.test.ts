@@ -36,6 +36,16 @@ describe('Metadata', () => {
     expect(m.Metadata['test:meta']).to.eq(1234);
   });
 
+  it('types a fractional number as float and an integer as number', async () => {
+    await db();
+
+    const m = new MetaTest();
+    m.Metadata['a'] = 1.5;
+    m.Metadata['b'] = 2;
+    expect(m.Metadata.find((x) => x.Key === 'a')!.Type).to.eq('float');
+    expect(m.Metadata.find((x) => x.Key === 'b')!.Type).to.eq('number');
+  });
+
   it('Should delete meta in relation', async () => {
 
     await db();

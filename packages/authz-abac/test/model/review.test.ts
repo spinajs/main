@@ -553,6 +553,14 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       expect(() => m.validate({ id: 'x', effect: 'permit', permissions: ['file:read'], when: { fn: 'nope' } })).to.throw(AuthzConfigError, /unknown condition function "nope"/);
     });
 
+    it('validate() refuses a resource type its permission is not checked on, as the boot does', async () => {
+      const m = await model({ stores: [new MemoryPolicyStore([])] });
+      const validate = (over: Partial<Policy>) => () => m.validate({ id: 'x', effect: 'deny', permissions: ['file:read'], ...over });
+      expect(validate({ resourceTypes: ['file', 'invoice'] })).to.throw(AuthzConfigError, 'resourceTypes names "invoice", which file:read is not checked on');
+      expect(validate({ resourceTypes: ['file', '$global'] })).not.to.throw();
+      expect(validate({ permissions: ['file:*'], resourceTypes: ['invoice'] })).not.to.throw();
+    });
+
     it('a disposed model neither reloads nor retries (m3)', async () => {
       const store = new MemoryPolicyStore([policy('read')]);
       const m = await model({ stores: [store], retryMs: 2 });
@@ -582,17 +590,6 @@ describe('authz-abac: field sets, reloads and decided conditions (review 4-8)', 
       const m = new AbacModel();
       await m.init(fakeModelInitContext({ model: 'abac', permissions: registry(), config: { stores: ['ConfigPolicyStore'], policies: [policy('read')] } }));
       expect(((await m.evaluate(req(), ctx())) as Vote).permitWhen).to.equal(TRUE);
-    });
-
-    it('refuses authz.<name>.connection at init, naming db.Aliases.authz', async () => {
-      for (const name of ['abac', 'tenant-abac']) {
-        let error: unknown;
-        await new AbacModel({ name, stores: [] }).init(fakeModelInitContext({ model: 'abac', permissions: registry(), config: { connection: 'reporting' } })).catch((e: unknown) => {
-          error = e;
-        });
-        expect(error, name).to.be.instanceOf(AuthzConfigError);
-        expect((error as Error).message).to.equal(`authz.${name}.connection: removed; the authz tables use the ORM connection alias "authz", so set db.Aliases.authz to the connection name instead (default: "default")`);
-      }
     });
 
     it('DbPolicyStore.put refuses a malformed policy or one that does not fit the columns (M6, M3)', async () => {

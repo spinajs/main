@@ -1,3 +1,5 @@
+import { LikeLiteral, Wrapper } from '@spinajs/orm';
+
 import { CfPost, CfUser, defineCase } from '../src/index.js';
 import { BASE } from './seeds.js';
 
@@ -39,6 +41,19 @@ export const WHERE_CASES = [
     expected: ['Bob post', 'Second'],
     run: async () => (await CfPost.where('Views', 0).orWhere('Author.Name', 'bob')).map((p) => p.Title),
   }),
+  defineCase({
+    name: 'where-lower-contains-case',
+    seed: BASE,
+    order: 'unordered',
+    expected: ['Cid'],
+    run: async () =>
+      names(
+        await CfUser.query().where(function () {
+          this.orWhere(Wrapper.Lower('Name'), 'like', LikeLiteral.contains('ci')).orWhere(Wrapper.Lower('Email'), 'like', LikeLiteral.contains('ci'));
+        }),
+      ),
+  }),
+  defineCase({ name: 'where-lower-contains-literal', seed: BASE, order: 'unordered', expected: [], run: async () => names(await CfUser.query().where(Wrapper.Lower('Name'), 'like', LikeLiteral.contains('%'))) }),
   defineCase({ name: 'where-in', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereIn('Id', [1, 3, 5])) }),
   defineCase({ name: 'where-in-empty', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereIn('Id', [])) }),
   defineCase({ name: 'where-not-in', seed: BASE, order: 'unordered', run: async () => names(await CfUser.query().whereNotIn('Id', [1, 2])) }),

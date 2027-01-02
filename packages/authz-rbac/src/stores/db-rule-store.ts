@@ -10,41 +10,21 @@ import { chunk, compareStrings, uniqueBy } from '@spinajs/util';
 import { AdminRuleStore } from '../admin/ports.js';
 import type { ListResult, Page } from '../admin/ports.js';
 import { DELETE_CHUNK } from './capture-limit.js';
-import { scopeFromColumns, scopeToColumns, subjectFromColumns, subjectToColumns } from './columns.js';
+import { scopeFromColumns, scopeToColumns, subjectToColumns } from './columns.js';
 import type { ScopeRefColumns } from './columns.js';
 import { requireTransaction } from './context.js';
 import { withDbRbacStore } from './db-store.js';
-import { applyWindow, pageWindow, requireScopeNode, trimWindow, whereLive } from './queries.js';
-import type { ListWindow } from './queries.js';
+import { readList, requireScopeNode, whereLive } from './queries.js';
 import { RuleRecord, RuleSubjectRecord, VersionRecord, expiryOf, recordValues, toDateTime, withExpirySet } from './records.js';
 import type { RuleFields, RuleSubjectFields } from './records.js';
 import { toRuleRows } from './rule-rows.js';
 import type { RuleSubjectList } from './rule-rows.js';
 import { bumpVersion, readVersion } from './version.js';
 
-/** `AuthzAdmin.list({ kind: 'rules' })` without the kind. */
-export interface RuleListQuery {
-  readonly scope?: ResourceRef;
-  readonly page?: { readonly limit: number; readonly offset: number; readonly after?: string };
-}
-
-/** An `authz_rule_subject` row as a subject of a rule's list. */
-export interface RuleSubjectRef {
-  readonly ruleId: string;
-  readonly list: RuleSubjectList;
-  readonly subject: AssignmentSubject;
-}
-
-/** What `forgetScope` deleted: the rules at the scope, and the list entries of other rules naming a subject set there. */
-export interface RuleForgetResult {
-  readonly rules: readonly RuleDef[];
-  readonly subjects: readonly RuleSubjectRef[];
-}
-
 /** `DbRuleStore.name`, which the stored rules' placeholder names; the only rule store that logs its changes. */
 export const DB_RULE_STORE_NAME = 'DbRuleStore';
 
-/** The most rules one `list` call returns, with or without a page. */
+/** The most rules one page of `find` returns. */
 export const RULE_LIST_MAX_LIMIT = 1000;
 
 /**
@@ -128,13 +108,8 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
     toRuleRows(rule);
   }
 
-  /** `rule.delete` as {@link remove}. */
+  /** Deletes the rule and its subject rows; unknown id ⇒ `not_found`. */
   async delete(id: string, tx: AuthzTx): Promise<void> {
-    await this.remove(id, tx);
-  }
-
-  /** Deletes the rule and its subject rows and returns it; unknown id ⇒ `not_found`. */
-  async remove(id: string, tx: AuthzTx): Promise<RuleDef> {
     const where = `${this.name}.delete`;
     requireTransaction(RuleRecord, tx, where);
     const row = await ruleById(id);
@@ -145,21 +120,15 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
     await RuleRecord.destroy().where('id', id);
     await bumpVersion(tx, this.domain(), where);
     await this.logChanges([{ kind: 'rule', op: 'remove', key: id, payload: rule }]);
-    return rule;
-  }
-
-  /** `scope.forget` as {@link forgetScopeEntries}; returns the deleted rules. */
-  async forgetScope(scope: ResourceRef, tx: AuthzTx): Promise<readonly RuleDef[]> {
-    return (await this.forgetScopeEntries(scope, tx)).rules;
   }
 
   /**
    * Deletes the rules AT `scope` (not below it; expired ones too) with their subject rows, and the
    * `allow` entries of other rules that name a subject set living at `scope`, so a later scope with
-   * the same id is never allowed by them. GLOBAL and type-level refs are refused
+   * the same id is never allowed by them. Returns the deleted rules. GLOBAL and type-level refs are refused
    * (`wrong_scope_type`).
    */
-  async forgetScopeEntries(scope: ResourceRef, tx: AuthzTx): Promise<RuleForgetResult> {
+  async forgetScope(scope: ResourceRef, tx: AuthzTx): Promise<readonly RuleDef[]> {
     const where = `${this.name}.forgetScope`;
     requireScopeNode(scope, where, 'only a scope node can be forgotten');
     requireTransaction(RuleRecord, tx, where);
@@ -187,48 +156,23 @@ export class DbRuleStore extends withDbRbacStore(AdminRuleStore) {
       return { kind: 'rule' as const, op: 'put' as const, key: r.id, payload: rowToRule(r, all.filter((s) => !dropped.has(subjectRowKey(s)))), before: rowToRule(r, all) };
     });
     await this.logChanges([...rules.map((r) => ({ kind: 'rule' as const, op: 'remove' as const, key: r.id, payload: r })), ...narrowed]);
-    return {
-      rules,
-      subjects: subjectRows.map((s) => ({ ruleId: s.rule_id, list: s.list as RuleSubjectList, subject: subjectFromColumns(s.subject_type, s.subject_id, s.subject_role) })),
-    };
+    return rules;
   }
 
   /**
-   * Page for `AuthzAdmin.list` (kind `rules`), expired rules included, oldest first; `total` counts
-   * the unpaged result. At most {@link RULE_LIST_MAX_LIMIT} rows; a negative or fractional `limit`
-   * or `offset` is `invalid_page`.
-   * `page.after` (the `next` of an earlier page) continues behind that row instead of skipping `offset`
-   * rows; a cursor this list did not issue, or one with an `offset`, is `invalid_page`. `next` is set
-   * when more rows follow and the page has no `offset`.
+   * The rules of the scope, or of every scope, expired ones included, oldest first. Without a page, every
+   * match in one rule query. With one, at most {@link RULE_LIST_MAX_LIMIT} rows and the `total` of the
+   * unpaged result; a negative or fractional `limit` or `offset` is `invalid_page`.
    */
-  async list(q: RuleListQuery = {}): Promise<ListResult<RuleDef>> {
-    return this.select(q.scope, pageWindow(q.page, this.maxListLimit, `${this.name}.list`));
-  }
-
-  /** `AdminRuleStore.find`: with a page, as {@link list}; without one, every rule of the scope (one rule query). */
   async find(q: { readonly scope?: ResourceRef }, page?: Page): Promise<ListResult<RuleDef>> {
-    return this.select(q.scope, page ? pageWindow(page, this.maxListLimit, `${this.name}.find`) : undefined);
-  }
-
-  /** Rules oldest first; `window` undefined reads every match in one rule query. */
-  private async select(scope: ResourceRef | undefined, window: ListWindow | undefined): Promise<ListResult<RuleDef>> {
     const filtered = () => {
       const query = RuleRecord.query();
-      if (scope) query.where(scopeToColumns(scope));
+      if (q.scope) query.where(scopeToColumns(q.scope));
       return query;
     };
 
-    if (!window) {
-      const items = await this.rulesOf(await withExpirySet(filtered()).orderBy('created_at').orderBy('id'));
-      return { items, total: items.length };
-    }
-
-    const total = await filtered().selectCount();
-    if (window.limit === 0) return { items: [], total };
-
-    const { rows, next } = trimWindow(await applyWindow(withExpirySet(filtered()).orderBy('created_at').orderBy('id'), window), window);
-
-    return { items: await this.rulesOf(rows), total, ...(next === undefined ? {} : { next }) };
+    const { rows, ...rest } = await readList(filtered, [['created_at', 'asc'], ['id', 'asc']], page, this.maxListLimit, `${this.name}.find`);
+    return { items: await this.rulesOf(rows), ...rest };
   }
 
   protected existingRule(id: string): Promise<RuleRecord | undefined> {

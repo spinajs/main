@@ -13,7 +13,7 @@ import type { CaptureInterest, CapturedWrite, WriteStatement } from '@spinajs/or
 
 import { AdminRuleStore, AuthzRbac_2026_10_01_00_00_00, DbRuleStore, readVersion, RULE_LIST_MAX_LIMIT, RuleStore, toRuleRows, RuleRecord, fromDateTime } from '../../src/index.js';
 import { bootDb, DB_KINDS, rawQuery, TestDb } from '../support/db.js';
-import { CANVAS_RULES, F1, kitRuleSets, O1, P1 } from '../support/rules.js';
+import { CANVAS_RULES, F1, O1, P1, RULE_KINDS } from '../support/rules.js';
 import type { Rule } from '../support/rules.js';
 import { statementsOf } from '../support/statements.js';
 
@@ -190,8 +190,8 @@ for (const kind of DB_KINDS) {
     });
 
     describe('put', () => {
-      it('stores every kit and §8.5 rule as its definition and reads it back unchanged', async () => {
-        for (const rule of [...kitRuleSets().flatMap((s) => s.rules), ...CANVAS_RULES]) {
+      it('stores every rule kind and §8.5 rule as its definition and reads it back unchanged', async () => {
+        for (const rule of [...RULE_KINDS, ...CANVAS_RULES]) {
           await put(rule);
           expect(await store.byId(rule.id), rule.id).to.deep.eq(stored(rule));
           const [row] = (await db.driver.select().from('authz_rule').where('id', rule.id)) as Row[];
@@ -365,25 +365,15 @@ for (const kind of DB_KINDS) {
     });
 
     describe('delete', () => {
-      it('remove deletes the rule and its subject rows, returns it and bumps once', async () => {
+      it('deletes the rule and its subject rows, and bumps once', async () => {
         await put(restrict('r1', F1, { allow: [alice, g1Members] }));
         await put(restrict('r2', F1));
 
-        const deleted = await inTx((tx) => store.remove('r1', tx));
+        await inTx((tx) => store.delete('r1', tx));
 
-        expect(deleted).to.deep.eq(stored(restrict('r1', F1, { allow: [alice, g1Members] })));
         expect((await ruleRows()).map((r) => r.id)).to.deep.eq(['r2']);
         expect((await subjectRows()).map((r) => r.rule_id)).to.deep.eq(['r2']);
         expect(await version()).to.eq('3');
-      });
-
-      it('delete (the AdminRuleStore port) removes the same way and resolves to nothing', async () => {
-        await put(restrict('r1', F1, { allow: [alice] }));
-
-        expect(await inTx((tx) => store.delete('r1', tx))).to.eq(undefined);
-        expect(await ruleRows()).to.deep.eq([]);
-        expect(await subjectRows()).to.deep.eq([]);
-        expect(await version()).to.eq('2');
       });
 
       it('refuses an unknown id with not_found and bumps nothing', async () => {
@@ -399,7 +389,7 @@ for (const kind of DB_KINDS) {
         // authz_rule_subject also starts with the name: \b keeps it out.
         const onRules = (all: readonly { sql: string; context: QueryContext }[]): QueryContext[] => all.filter((s) => /\bauthz_rule\b/i.test(s.sql)).map((s) => s.context);
         const put = await statementsOf(db.driver, () => inTx((tx) => store.put({ id: 'p5', kind: 'restrict', scope: P1, allow: [] }, root, tx)));
-        const gone = await statementsOf(db.driver, () => inTx((tx) => store.remove('p5', tx)));
+        const gone = await statementsOf(db.driver, () => inTx((tx) => store.delete('p5', tx)));
 
         expect([onRules(put.statements), onRules(gone.statements)]).to.deep.eq([
           [QueryContext.Select, QueryContext.Insert],
@@ -417,10 +407,9 @@ for (const kind of DB_KINDS) {
         await put({ id: 'cap-p2', kind: 'cap', scope: P2, stripTags: true, subjects: { refs: [{ type: 'group', id: 'g1' }] } });
         await put(restrict('below-g1', { type: 'group', id: 'g1x' }));
 
-        const result = await inTx((tx) => store.forgetScopeEntries(G1, tx));
+        const rules = await inTx((tx) => store.forgetScope(G1, tx));
 
-        expect(ids(result.rules)).to.deep.eq(['at-g1', 'at-g1-expired']);
-        expect(result.subjects).to.deep.eq([{ ruleId: 'at-p1', list: 'allow', subject: g1Members }]);
+        expect(rules).to.deep.eq([stored(restrict('at-g1', G1, { allow: [alice] })), stored(restrict('at-g1-expired', G1, { expiresAt: BEFORE }))]);
         expect((await ruleRows()).map((r) => r.id)).to.deep.eq(['at-p1', 'below-g1', 'cap-p2']);
         expect((await subjectRows()).map((r) => [r.rule_id, r.subject_type, r.subject_id, r.subject_role])).to.deep.eq([
           ['at-p1', 'group', 'g1', ''],
@@ -431,17 +420,6 @@ for (const kind of DB_KINDS) {
         // single checks see what SQL sees
         expect((await store.byId('at-p1'))!.allow).to.deep.eq([alice, { type: 'group', id: 'g1' }]);
         expect(await version()).to.eq('6');
-      });
-
-      it('forgetScope (the AdminRuleStore port) does the same and returns the deleted rules', async () => {
-        await put(restrict('at-g1', G1, { allow: [alice] }));
-        await put(restrict('at-p1', P1, { allow: [alice, g1Members] }));
-
-        const rules = await inTx((tx) => store.forgetScope(G1, tx));
-
-        expect(rules).to.deep.eq([stored(restrict('at-g1', G1, { allow: [alice] }))]);
-        expect((await store.byId('at-p1'))!.allow).to.deep.eq([alice]);
-        expect(await version()).to.eq('3');
       });
 
       it('refuses GLOBAL and type-level refs', async () => {
@@ -522,7 +500,7 @@ for (const kind of DB_KINDS) {
       });
     });
 
-    describe('byId and list', () => {
+    describe('byId and find', () => {
       beforeEach(async () => {
         await put(restrict('r1', P1));
         await put(restrict('r2', P1, { expiresAt: BEFORE }));
@@ -535,31 +513,22 @@ for (const kind of DB_KINDS) {
       });
 
       it('lists by scope with expired rules, pages, and counts the unpaged result', async () => {
-        expect(await store.list({ scope: P1 })).to.deep.eq({ items: [stored(restrict('r1', P1)), stored(restrict('r2', P1, { expiresAt: BEFORE }))], total: 2 });
-        expect(await store.list({ page: { limit: 1, offset: 1 } })).to.deep.eq({ items: [stored(restrict('r2', P1, { expiresAt: BEFORE }))], total: 3 });
-        expect(await store.list({ page: { limit: 0, offset: 0 } })).to.deep.eq({ items: [], total: 3 });
+        expect(await store.find({ scope: P1 })).to.deep.eq({ items: [stored(restrict('r1', P1)), stored(restrict('r2', P1, { expiresAt: BEFORE }))], total: 2 });
+        expect(await store.find({}, { limit: 1, offset: 1 })).to.deep.eq({ items: [stored(restrict('r2', P1, { expiresAt: BEFORE }))], total: 3 });
+        expect(await store.find({}, { limit: 0, offset: 0 })).to.deep.eq({ items: [], total: 3 });
         expect(RULE_LIST_MAX_LIMIT).to.eq(1000);
       });
 
       it('refuses a negative or fractional page', async () => {
-        await expect(store.list({ page: { limit: -1, offset: 0 } }))
+        await expect(store.find({}, { limit: -1, offset: 0 }))
           .to.be.rejectedWith(AuthzAdminFailure)
           .and.eventually.include({ code: 'invalid_page' });
-        await expect(store.list({ page: { limit: 1, offset: 0.5 } }))
+        await expect(store.find({}, { limit: 1, offset: 0.5 }))
           .to.be.rejectedWith(AuthzAdminFailure)
           .and.eventually.include({ code: 'invalid_page' });
       });
 
-      it('caps a page at maxListLimit', async () => {
-        class Small extends DbRuleStore {
-          protected override readonly maxListLimit = 2;
-        }
-        const small = new Small(db.container);
-        expect((await small.list()).items).to.have.length(2);
-        expect((await small.list({ page: { limit: 5, offset: 0 } })).items).to.have.length(2);
-      });
-
-      it('find without a page returns every match (one rule query); with a page it is capped', async () => {
+      it('returns every match in one rule query without a page, and at most the limit with one', async () => {
         class Small extends DbRuleStore {
           protected override readonly maxListLimit = 2;
         }

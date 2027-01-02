@@ -65,7 +65,7 @@ export class OidcStrategy extends AuthenticationStrategy {
     return this.deps.provider;
   }
 
-  /** N1's CredentialSelector: only this provider's external credentials. */
+  /** Only this provider's external credentials. */
   public accepts(c: Credentials): boolean {
     try {
       return isPlainObject(c) && c.kind === 'external' && c.provider === this.name;

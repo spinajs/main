@@ -5,43 +5,21 @@ import type { ResourceType } from '@spinajs/authz';
 import type { Request } from '@spinajs/http';
 import type { ModelBase } from '@spinajs/orm';
 
-import type { ResourceExtractor } from '../api.js';
+import type { ExtractorInfo, ResourceExtractor } from '../api.js';
 
-const EXTRACTOR = Symbol.for('authz:access:extractor');
-const UNLOADED = Symbol.for('authz:access:unloaded-model');
-
-/** A model instance `fromModel` made: only its primary key is set. */
-export function isUnloadedModel(value: unknown): value is ModelBase {
-  return typeof value === 'object' && value !== null && (value as Record<symbol, unknown>)[UNLOADED] === true;
+/** What a `fromModel` extractor returns: a model with only its primary key set. AccessPolicy checks its ref, never the instance. */
+export class UnloadedModel {
+  constructor(public readonly instance: ModelBase) {}
 }
 
-/** What an extractor built here declares about itself, for boot checks and swagger. */
-export interface ExtractorInfo {
-  readonly type?: ResourceType;
-  readonly from?: 'param' | 'body' | 'query' | 'model';
-  readonly name?: string;
-  /** `fromParam(…, { by })`: the field of the resource the value identifies. */
-  readonly by?: string;
-  readonly model?: Class<ModelBase>;
-}
-
+// A new function: the caller's own keeps no trace of the info.
 function described(info: ExtractorInfo, fn: ResourceExtractor): ResourceExtractor {
-  Object.defineProperty(fn, EXTRACTOR, { value: Object.freeze(info) });
-  return fn;
+  return Object.assign((req: Request) => fn(req), { info: Object.freeze(info) });
 }
 
 /** Marks the resource type a custom extractor yields, so boot checks and swagger can read it. */
 export function typedExtractor(type: ResourceType, fn: ResourceExtractor): ResourceExtractor {
   return described({ type }, fn);
-}
-
-export function extractorInfo(extractor: ResourceExtractor | undefined): ExtractorInfo | undefined {
-  return extractor ? (extractor as unknown as Record<symbol, ExtractorInfo | undefined>)[EXTRACTOR] : undefined;
-}
-
-/** The type an extractor declared; undefined for a custom one or `fromModel` (the adapter knows it). */
-export function extractorType(extractor: ResourceExtractor | undefined): ResourceType | undefined {
-  return extractorInfo(extractor)?.type;
 }
 
 function idOf(value: unknown, where: string): string {
@@ -77,7 +55,6 @@ export function fromModel(model: Class<ModelBase>, param: string): ResourceExtra
   return described({ from: 'model', name: param, model }, (req: Request) => {
     const instance = new (model as unknown as new () => ModelBase)();
     instance.PrimaryKeyValue = idOf(req.params?.[param], `url parameter ${param}`);
-    Object.defineProperty(instance, UNLOADED, { value: true });
-    return instance;
+    return new UnloadedModel(instance);
   });
 }

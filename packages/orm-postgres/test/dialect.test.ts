@@ -43,13 +43,16 @@ describe('postgres dialect', function () {
     expect(schema.alterTable('users', (table) => table.dropColumn('Role')).toDB()).to.deep.eq([{ bindings: [], expression: 'ALTER TABLE "users" DROP COLUMN "Role"' }]);
   });
 
-  it('locks a table in SHARE mode', async () => {
+  it('locks a table against writers and against a second lock, and limits the wait for a lock to the transaction', async () => {
     const sent: string[] = [];
     driver.executeOnDb = (stmt: string) => (sent.push(stmt), Promise.resolve([]));
     // a transaction context in scope is all assertInTransaction() checks
-    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, () => driver.Transactions.lockTableShared('users'));
+    await driver.Transactions['TransactionStorage'].run({ depth: 0 }, async () => {
+      await driver.Transactions.limitLockWait(1.5);
+      await driver.Transactions.lockTableShared('users');
+    });
 
-    expect(sent).to.deep.eq(['LOCK TABLE "users" IN SHARE MODE']);
+    expect(sent).to.deep.eq([`SET LOCAL lock_timeout = '1500ms'`, 'LOCK TABLE "users" IN SHARE ROW EXCLUSIVE MODE']);
   });
 
   it('refuses lockTableShared outside a transaction', async () => {
@@ -60,6 +63,7 @@ describe('postgres dialect', function () {
 
     expect(err).to.be.instanceOf(InvalidOperation);
     expect((err as Error).message).to.eq('lockTableShared must run inside a transaction');
+    expect(await driver.Transactions.limitLockWait(1).catch((e: unknown) => e)).to.be.instanceOf(InvalidOperation);
   });
 
   it('refuses a table clone with MethodNotImplemented instead of sending MySQL syntax', () => {

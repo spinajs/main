@@ -291,7 +291,7 @@ describe('authz:ancestors-rebuild while the application writes', function () {
             const second = settled(rebuild('task'));
             await untilWaiting(1, second);
             await second;
-            expect(err.join('\n')).to.contain('task: could not lock the tables of the rebuild within 1 s: a transaction is writing them, or another rebuild is running; nothing of task was changed');
+            expect(err.join('\n')).to.contain('task: could not lock the tables of the rebuild in time: a transaction is writing them, or another rebuild is running; nothing of task was changed');
             resume.open();
             expect(await first).to.equal(undefined);
           } finally {
@@ -313,7 +313,7 @@ describe('authz:ancestors-rebuild while the application writes', function () {
             hold.release();
             await hold.done;
           }
-          expect(err.join('\n')).to.contain('task: could not lock the tables of the rebuild within 1 s');
+          expect(err.join('\n')).to.contain('task: could not lock the tables of the rebuild in time');
           expect(await ancestorLinks(driver)).to.deep.equal(before);
         });
 
@@ -373,7 +373,7 @@ describe('authz:ancestors-rebuild while the application writes', function () {
             await run;
             expect(first, 'a writer queued behind the waiting rebuild while the long transaction stays open').to.equal('the writer went on');
             expect(await behind).to.equal(undefined);
-            expect(err.join('\n')).to.contain('task: could not lock the tables of the rebuild within 1 s');
+            expect(err.join('\n')).to.contain('task: could not lock the tables of the rebuild in time');
             expect(process.exitCode).to.equal(1);
             expect(gaveUpAfter).to.be.below(10000);
             expect(await ancestorLinks(driver)).to.deep.equal(before);
