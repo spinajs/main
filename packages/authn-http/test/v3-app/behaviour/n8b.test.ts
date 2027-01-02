@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { DI } from '@spinajs/di';
 import { PasswordService } from '@spinajs/authn/contracts';
 import { FakeClock, planCases, runAuthnBehaviour } from '@spinajs/authn-testing';
-import type { Facet, Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { Facet, HttpResponse } from '@spinajs/authn-testing';
 
 import { Client, clearLog, logLines } from '../app.js';
 import { mfaEnrolmentRoutesSuite } from '../suites/mfa-enrolment.js';
@@ -13,7 +13,8 @@ import { tokenRoutesSuite } from '../suites/tokens.js';
 import { tokenEndToEndSuite } from '../suites/token-e2e.js';
 import { credentialAdminRoutesSuite } from '../suites/credential-admin.js';
 import { ROUTES } from './harness.js';
-import { PASSWORD_ROUTES, laneEvents, n8bHarness } from './n8b-harness.js';
+import { PASSWORD_ROUTES, n8bHarness } from './n8b-harness.js';
+import type { LaneHarness } from './n8b-harness.js';
 
 const RULES = ['A09', 'A10', 'A11', 'A13', 'A14', 'A17', 'A25', 'A30'] as const;
 
@@ -70,7 +71,7 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
 
   describe('lane cases on authn-local and authn-orm', function () {
     this.timeout(60000);
-    let h: Harness;
+    let h: LaneHarness;
 
     beforeEach(async () => {
       h = await n8bHarness({ rule: 'A11', facet: 'A11/http', caseName: 'lane', clock: new FakeClock(), config: {} });
@@ -99,8 +100,8 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
       expect(reset.status, JSON.stringify(reset.body)).to.eq(200);
       const login = await new Client().send(ROUTES.login!(ALICE.login, next));
       expect(login.status).to.eq(200);
-      expect(laneEvents.some((e) => e.type === 'password.reset'), 'the lane recorded the password events').to.eq(true);
-      const seen = [everything([asked, reset, login]), JSON.stringify(laneEvents)].join('\n');
+      expect(h.recorded.some((e) => e.type === 'password.reset'), 'the lane recorded the password events').to.eq(true);
+      const seen = [everything([asked, reset, login]), JSON.stringify(h.recorded)].join('\n');
       for (const [name, value] of Object.entries({ secret: secret!, old: ALICE.password, next })) expect(seen, name).to.not.include(value);
     });
 
@@ -133,8 +134,8 @@ describe('N8b behaviour rules over HTTP on the real strategy packages (test/v3-a
       const wrong = await c.send(PASSWORD_ROUTES.passwordChange!('Not-The-Pass-1', next));
       const changed = await c.send(PASSWORD_ROUTES.passwordChange!(ALICE.password, next));
       expect([wrong.status, changed.status]).to.deep.eq([401, 200]);
-      expect(laneEvents.filter((e) => e.type === 'password.change').map((e) => e.outcome)).to.deep.eq(['failure', 'success']);
-      const seen = [everything([wrong, changed]), JSON.stringify(laneEvents)].join('\n');
+      expect(h.recorded.filter((e) => e.type === 'password.change').map((e) => e.outcome)).to.deep.eq(['failure', 'success']);
+      const seen = [everything([wrong, changed]), JSON.stringify(h.recorded)].join('\n');
       for (const [name, value] of Object.entries({ old: ALICE.password, next, wrong: 'Not-The-Pass-1' })) expect(seen, name).to.not.include(value);
     });
   });

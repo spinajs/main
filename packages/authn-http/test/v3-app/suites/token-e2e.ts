@@ -1,13 +1,14 @@
 import { expect } from 'chai';
 import { createHash, randomUUID } from 'node:crypto';
 import { FakeClock } from '@spinajs/authn-testing';
-import type { Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { HttpResponse } from '@spinajs/authn-testing';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 
 import { AUTHN_PROBE_PATH } from '../../v3/probe.js';
 import { Client, clearLog, logLines } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { laneEvents, laneTokenProfiles, n8bHarness } from '../behaviour/n8b-harness.js';
+import { n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { expectRefused, later } from './mfa-enrolment.js';
 
 const MINUTE = 60_000;
@@ -26,13 +27,13 @@ const body = <T = Record<string, unknown>>(res: HttpResponse): T => res.body as 
  * route behind the Authenticated policy. The @Access half is authz-http's.
  */
 export function tokenEndToEndSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
   let users = 0;
 
   beforeEach(async () => {
     h = await n8bHarness({ rule: 'A14', facet: 'A14/http', caseName: 'token-e2e', clock: new FakeClock(), config: {} });
     clearLog();
-    laneEvents.length = 0;
+    h.recorded.length = 0;
   });
 
   afterEach(async () => {
@@ -149,7 +150,7 @@ export function tokenEndToEndSuite(): void {
     });
 
     it('a token without a profile leaves attributes.profile unset; a pinned one stamps it and keeps the roles ceiling', async () => {
-      laneTokenProfiles(['editor']);
+      h.offerTokenProfiles(['editor']);
       const u = await user(['user']);
       const plain = await mint(u.ref, { roles: ['user'] });
       const pinned = await mint(u.ref, { roles: ['user'], profile: 'editor' });
@@ -161,7 +162,7 @@ export function tokenEndToEndSuite(): void {
     });
 
     it('a create built from a held role and a profile the policy offers is accepted and both reach the principal', async () => {
-      laneTokenProfiles(['editor']);
+      h.offerTokenProfiles(['editor']);
       const u = await user(['user', 'editor']);
       const c = await login(u);
       const res = await c.send({ method: 'POST', path: '/user/tokens', body: { name: 'from reported', expiresAt: new Date(Date.now() + DAY).toISOString(), roles: ['user'], profile: 'editor' } });
@@ -187,7 +188,7 @@ export function tokenEndToEndSuite(): void {
         answers: answers.map((r) => `${JSON.stringify(r.body)} ${JSON.stringify(r.headers)} ${r.setCookie.join(' ')}`).join('\n'),
         logs: logLines().join('\n'),
         events: JSON.stringify(h.events!.all()),
-        laneEvents: JSON.stringify(laneEvents),
+        recorded: JSON.stringify(h.recorded),
       };
       for (const t of [good, old]) {
         const secrets = { plaintext: t.plaintext, suffix: t.plaintext.slice('spt_'.length), hash: createHash('sha256').update(t.plaintext).digest('hex') };
@@ -238,7 +239,7 @@ export function tokenEndToEndSuite(): void {
 
       expect((await h.tokens!.list(bob.ref)).map((t) => t.id), 'bob still has the token').to.deep.eq([bobs.token.id]);
       expect((await probe(bearer(bobs.plaintext))).principal?.id, 'and it still authenticates').to.eq(bob.ref.id);
-      expect(laneEvents.filter((e) => e.type === 'token.revoke')).to.deep.eq([]);
+      expect(h.recorded.filter((e) => e.type === 'token.revoke')).to.deep.eq([]);
 
       const own = await c.send({ method: 'DELETE', path: `/user/tokens/${mine.token.id}` });
       expect(own.status, 'the owner twin: the same route revokes an own token').to.eq(200);

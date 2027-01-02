@@ -11,8 +11,8 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - The suite is three processes with their own container. `v3-app` must not load the barrel or `@spinajs/users`, or its
   session store is no longer the only one.
 - `test/v3-app`: each test file starts its own app (`startApp` in `app.ts`), each case of `behaviour/` too. Only what a
-  package registers on import stays, and it counts only when imported before the app starts. So `behaviour/`, whose
-  `load` imports the strategy packages, runs last (`.mocharc.v3-app.json`).
+  package registers on import stays, and it counts only when imported before the app starts. So `behaviour/`,
+  which imports the strategy packages, runs last (`.mocharc.v3-app.json`).
 - `suites/*.ts` without `.test` run from `behaviour/n8b.test.ts`: pick one with `--grep` on that file.
 - `lost-rejections.ts` turns a compile error inside a hook into a failure; without it the run ends green.
 - `switched-on`, `route-groups-boot`, `check-config-cli`, `di-name-clash`, `authn-api-contract` and `openapi` read the

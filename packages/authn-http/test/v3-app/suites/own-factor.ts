@@ -3,12 +3,13 @@ import { DI } from '@spinajs/di';
 import { MfaEnrolmentMarks } from '@spinajs/authn/contracts';
 import type { IdentityRef } from '@spinajs/authn/contracts';
 import { FakeClock, totpFromProvisioning } from '@spinajs/authn-testing';
-import type { ConfigOverrides, Harness, HttpResponse } from '@spinajs/authn-testing';
+import type { ConfigOverrides, HttpResponse } from '@spinajs/authn-testing';
 import { isNonEmptyString } from '@spinajs/util';
 
 import { read } from '../app.js';
 import { ROUTES } from '../behaviour/harness.js';
-import { MFA_STEPS, laneEvents, n8bHarness } from '../behaviour/n8b-harness.js';
+import { MFA_STEPS, n8bHarness } from '../behaviour/n8b-harness.js';
+import type { LaneHarness } from '../behaviour/n8b-harness.js';
 import { MfaClient, expectFailureBody, expectRefused, later } from './mfa-enrolment.js';
 
 const STEP = 'email-code';
@@ -19,7 +20,7 @@ let users = 0;
 
 /** The mailed code as the login and as the second factor, over the real EmailCodeStrategy, EmailCodeMfaStep and TotpMfaStep. */
 export function ownFactorSuite(): void {
-  let h: Harness;
+  let h: LaneHarness;
 
   const open = async (config: ConfigOverrides = {}) => {
     h = await n8bHarness({ rule: 'A36', facet: 'A36/local', caseName: 'own factor', clock: new FakeClock(), config }, { 'authn.mfa.steps': [...MFA_STEPS, { name: STEP, service: 'EmailCodeMfaStep' }] });
@@ -124,7 +125,7 @@ export function ownFactorSuite(): void {
       const stepUp = async () => expect((await c.stepUp(await challenged(c, u.ref), STEP)).status).to.eq(200);
       const refused = async () => {
         for (const code of [totpFromProvisioning(provisioning, new Date()), '000000']) expectRefused(await c.confirm(code), 403, 'fresh_mfa_required');
-        expect(laneEvents.filter((e) => e.type === 'mfa.enrol'), 'no code was checked').to.deep.eq([]);
+        expect(h.recorded.filter((e) => e.type === 'mfa.enrol'), 'no code was checked').to.deep.eq([]);
       };
 
       await refused();

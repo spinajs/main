@@ -2,8 +2,7 @@ import { MemoryRecoveryCodeStore } from '@spinajs/authn-testing';
 import { RecoveryCodeStore } from '@spinajs/authn/contracts';
 import type { HttpRoutes, WebAuthnPort } from '@spinajs/authn-testing';
 
-import { STRATEGIES } from './harness.js';
-import type { HarnessLane } from './harness.js';
+import { STRATEGIES, harnessWith } from './harness.js';
 
 /**
  * The A33 lane over the N8a harness: authn-webauthn's PasskeyStrategy, WebAuthnPasskeyService and in-memory stores
@@ -26,23 +25,19 @@ export const LANE_RP: WebAuthnPort = Object.freeze({ rpId: 'app.example.test', o
 
 const LANE_CONFIG = { rpId: LANE_RP.rpId, rpName: 'SpinaJS lane', origins: [LANE_RP.origin], userVerification: 'preferred', challengeTtlSeconds: 300, recoveryCodes: 10 };
 
-let webauthn: typeof import('@spinajs/authn-webauthn') | undefined;
-
-export const webauthnLane: HarnessLane = {
+export const passkeyHarness = harnessWith({
   strategies: [...STRATEGIES, { name: 'passkey', service: 'PasskeyStrategy' }],
-  supportedConfig: [],
   routes: PASSKEY_ROUTES,
   config: { 'authn.webauthn': LANE_CONFIG },
-  async load() {
-    webauthn = await import('@spinajs/authn-webauthn');
+  async open() {
+    const w = await import('@spinajs/authn-webauthn');
+    return {
+      register(c) {
+        c.register(w.MemoryWebAuthnCredentialStore).as(w.WebAuthnCredentialStore);
+        c.register(w.MemoryWebAuthnChallengeStore).as(w.WebAuthnChallengeStore);
+        c.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
+      },
+      ports: async () => ({ webauthn: LANE_RP }),
+    };
   },
-  register(c) {
-    const w = webauthn!;
-    c.register(w.MemoryWebAuthnCredentialStore).as(w.WebAuthnCredentialStore);
-    c.register(w.MemoryWebAuthnChallengeStore).as(w.WebAuthnChallengeStore);
-    c.register(MemoryRecoveryCodeStore).as(RecoveryCodeStore);
-  },
-  async ports() {
-    return { webauthn: LANE_RP };
-  },
-};
+});
