@@ -42,7 +42,7 @@ interface AppPackageJson {
 | `version` | `'0.1.0'` |
 | `private` | `true` |
 | `type` | `'module'` |
-| `engines.node` | `'>=22.0.0'` |
+| `engines.node` | `'>=24.11.0'` |
 | `scripts` | `appScripts(options)` |
 | `dependencies` | The runtime packages, each at `version`. |
 | `devDependencies` | The tools at `version`, plus the third-party tools. |

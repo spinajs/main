@@ -6,7 +6,7 @@ An app that `npm create spinajs` writes has these steps in its npm scripts; see 
 
 ## Requirements
 
-- Node.js 22 or later.
+- Node.js 24.11 or later.
 - `"type": "module"` in `package.json`, and `.js` at the end of relative imports.
 - `module` and `moduleResolution` set to `nodenext` or `node16` in `tsconfig.json`.
 - `@spinajs/cli` and `@spinajs/compiler` as dev dependencies, next to the packages the app uses.

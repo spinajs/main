@@ -12,7 +12,7 @@ Take an app from `npm run build` to a container that boots the code you reviewed
 
 - Dev dependencies: `@spinajs/cli`, `@spinajs/compiler`, and for the generators `@spinajs/openapi` or `@spinajs/client`
 - Runtime: `@spinajs/configuration`, `@spinajs/orm-cli` for the migration commands, `@spinajs/telemetry` for the health endpoint
-- An ESM project on Node 22: `"type": "module"`, `module` and `moduleResolution` set to `nodenext`, `.js` extensions on relative imports ([Requirements](../build-to-running-app.md#requirements))
+- An ESM project on Node 24: `"type": "module"`, `module` and `moduleResolution` set to `nodenext`, `.js` extensions on relative imports ([Requirements](../build-to-running-app.md#requirements))
 
 ## Steps
 
@@ -95,7 +95,7 @@ export async function loadConfiguration(): Promise<void> {
 4. Build the image in the same order: the manifest is built after the compile, in the folder the app runs from, under the production `APP_ENV`, and shipped next to `lib/`.
 
 ```dockerfile
-FROM node:22 AS build
+FROM node:24 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -104,7 +104,7 @@ RUN npm run build
 ENV APP_ENV=production
 RUN npx spinajs build --fail-on-warning
 
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 ENV APP_ENV=production SPINAJS_MANIFEST_MODE=require
 COPY --from=build /app/package.json /app/package-lock.json ./

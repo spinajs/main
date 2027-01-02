@@ -11,7 +11,7 @@ Point an `@spinajs/orm` connection at `orm-driver-pglite` and a data directory: 
 ## What you need
 
 - Packages: `@spinajs/orm`, `@spinajs/orm-pglite` (it brings `@electric-sql/pglite` and `@spinajs/orm-postgres`), `@spinajs/configuration`
-- Node 22 or later
+- Node 24.11 or later
 - A `db` section in your configuration; see [Connections](../../orm/01-connections.md#configuration) for the keys every driver shares.
 
 ## Steps

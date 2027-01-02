@@ -27,7 +27,7 @@ The manifest describes the compiled app, and it records the configuration the bu
 A Dockerfile that follows these steps (an illustration of the order, not a tested image):
 
 ```dockerfile
-FROM node:22 AS build
+FROM node:24 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -36,7 +36,7 @@ RUN npm run build
 ENV APP_ENV=production
 RUN npx spinajs build --fail-on-warning
 
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 ENV APP_ENV=production SPINAJS_MANIFEST_MODE=require
 COPY --from=build /app/package.json /app/package-lock.json ./
@@ -106,7 +106,7 @@ esbuild options the script sets, each for a reason:
 
 | Option | Why |
 | --- | --- |
-| `bundle: true`, `platform: 'node'`, `format: 'esm'`, `target: 'node22'` | One ESM file for Node 22 |
+| `bundle: true`, `platform: 'node'`, `format: 'esm'`, `target: 'node24'` | One ESM file for Node 24 |
 | `keepNames: true` | DI and reflection key services and manifest entries by class name; minified names would break the lookup |
 | `banner` with `createRequire` | Dependencies that call `require` keep working in an ESM bundle |
 | A plugin that replaces `typescript` with a stub that throws on use | `@spinajs/http` and `@spinajs/reflection` import it for runtime type discovery, which a manifest makes unnecessary; it is 9 MB. The stub's message tells you to run with `system.manifest.mode=require` |

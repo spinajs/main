@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { ref: "${{ github.event.pull_request.base.sha }}", path: base }
       - uses: actions/setup-node@v4
-        with: { node-version: 22.x }
+        with: { node-version: 24.x }
       - name: build both manifests
         run: |
           for side in base head; do

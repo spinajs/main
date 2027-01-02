@@ -18,7 +18,7 @@ Build the manifest in the image build, right after the compile, and start the co
 1. Write the Dockerfile. The order matters: compile, then build the manifest in the same working directory and under the same `APP_ENV` the app runs with, then copy `lib/` and the manifest into a runtime stage that installs only production dependencies.
 
 ```dockerfile
-FROM node:22 AS build
+FROM node:24 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -27,7 +27,7 @@ RUN npm run build
 ENV APP_ENV=production
 RUN npx spinajs build --fail-on-warning
 
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 ENV APP_ENV=production SPINAJS_MANIFEST_MODE=require
 COPY --from=build /app/package.json /app/package-lock.json ./

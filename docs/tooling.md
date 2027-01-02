@@ -61,7 +61,7 @@ The two ESLint plugins need ESLint, a parser and a config file; the page of each
 
 | Tool | What you get | Command | Packages |
 | --- | --- | --- | --- |
-| [Docs MCP server](ai-agents.md#mcp-server) | These docs, at the version of your app, for Claude Code, VS Code and Cursor; it works offline and needs Node.js 22.23.4 or later | `npm install --save-dev @spinajs/docs-mcp` | `docs-mcp` |
+| [Docs MCP server](ai-agents.md#mcp-server) | These docs, at the version of your app, for Claude Code, VS Code and Cursor; it works offline and needs Node.js 24.11 or later | `npm install --save-dev @spinajs/docs-mcp` | `docs-mcp` |
 
 ## In CI
 
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 24.x
           cache: npm
       - run: npm ci
       - run: npm run build

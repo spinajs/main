@@ -33,7 +33,7 @@ describe('e2e support', () => {
       version: '0.1.0',
       private: true,
       type: 'module',
-      engines: { node: '>=22.0.0' },
+      engines: { node: '>=24.11.0' },
       scripts: {},
       dependencies: { '@spinajs/a': '1.0.0', lodash: '^4.0.0' },
       devDependencies: { mocha: '^10.2.0' },

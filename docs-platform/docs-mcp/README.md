@@ -14,7 +14,7 @@ Pages are also MCP resources (`docs://di/01-registering-services`).
 
 ## Install
 
-Node 22.23.4 or later. Install the docs at the major.minor version of your `@spinajs/*` packages:
+Node 24.11 or later. Install the docs at the major.minor version of your `@spinajs/*` packages:
 
 ```bash
 npm install --save-dev @spinajs/docs-mcp@~<major.minor of your @spinajs packages>

@@ -29,7 +29,7 @@ describe('appPackageJson', () => {
 
   it('is a private ESM package with the framework Node floor', () => {
     const pkg = appPackageJson(options(), '4.0.0', 'shop');
-    expect([pkg.name, pkg.private, pkg.type, pkg.engines.node]).to.deep.equal(['shop', true, 'module', '>=22.0.0']);
+    expect([pkg.name, pkg.private, pkg.type, pkg.engines.node]).to.deep.equal(['shop', true, 'module', '>=24.11.0']);
   });
 
   it('adds the orm, its cli and the driver, and keeps the cli for production', () => {

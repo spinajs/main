@@ -9,7 +9,7 @@ Start a SpinaJS application with one command. `create-spinajs` asks a few questi
 
 ## What you need
 
-- Node.js 22 or later. `create-spinajs` stops with exit code `1` on an older Node.js.
+- Node.js 24.11 or later. `create-spinajs` stops with exit code `1` on an older Node.js.
 - npm, pnpm or yarn. The application uses the one you pick.
 - git, if you want the repository. Without git the step is skipped.
 

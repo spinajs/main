@@ -10,7 +10,7 @@ Create a SpinaJS application from a CI job, a setup script or your own Node.js t
 
 ## What you need
 
-- Node.js 22 or later.
+- Node.js 24.11 or later.
 - `create-spinajs` from the registry (`npm create spinajs@latest`), or its bin built in a checkout (see [Run from a checkout](01-create-an-api-project.md#variations)).
 
 ## Steps

@@ -13,7 +13,7 @@ A loop-driven engine (a relay, a scheduler, a workflow runner) runs on several r
 ## What you need
 
 - Packages: `@spinajs/simulation` (workspace only), `@spinajs/durable` for the fault point names
-- Node 22 or later, a built monorepo (`npm run build`)
+- Node 24.11 or later, a built monorepo (`npm run build`)
 - The model behind it: [Simulation](../README.md)
 
 ## Steps

@@ -23,7 +23,7 @@ const COMMON = {
   bundle: true,
   platform: 'node',
   format: 'esm',
-  target: 'node22',
+  target: 'node24',
   // DI and reflection key services and manifest entries by class name
   keepNames: true,
   logLevel: 'warning',

@@ -101,7 +101,7 @@ await startBundle();
 
 | Option | Why |
 | --- | --- |
-| `bundle: true`, `platform: 'node'`, `format: 'esm'`, `target: 'node22'` | One ESM file for Node 22 |
+| `bundle: true`, `platform: 'node'`, `format: 'esm'`, `target: 'node24'` | One ESM file for Node 24 |
 | `keepNames: true` | DI and the manifest find classes by name; minified names break the lookup |
 | `banner` with `createRequire` | Dependencies that call `require` keep working in an ESM bundle |
 | `typescript` stub plugin | `@spinajs/http` and `@spinajs/reflection` import it for runtime type discovery, which the manifest replaces; it is 9 MB |

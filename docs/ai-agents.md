@@ -24,7 +24,7 @@ The SpinaJS documentation is published in three forms that coding agents (Claude
 
 ### Install
 
-Node 22.23.4 or later. Install it next to your SpinaJS packages, at the same major.minor version:
+Node 24.11 or later. Install it next to your SpinaJS packages, at the same major.minor version:
 
 ```bash
 npm install --save-dev @spinajs/docs-mcp@~<major.minor of your @spinajs packages>

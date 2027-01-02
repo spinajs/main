@@ -9,7 +9,7 @@
 
 ## What you need
 
-- A checkout of the SpinaJS monorepo and Node 22 or later. The example is private and never published: it runs only inside the monorepo.
+- A checkout of the SpinaJS monorepo and Node 24.11 or later. The example is private and never published: it runs only inside the monorepo.
 - Packages used by the samples: `@spinajs/http-socket-example`, `@spinajs/http-socket`, `@spinajs/http-socket-client`, `@spinajs/http-socket-common`, `@spinajs/di`.
 - The two demo tokens `alice-token` and `bob-token`; see [Principal source](../05-principal-source.md).
 

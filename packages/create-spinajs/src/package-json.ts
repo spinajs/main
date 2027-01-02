@@ -63,6 +63,15 @@ export function appScripts(options: CreateOptions): Record<string, string> {
   };
 }
 
+/** The `engines.node` floor of every `@spinajs/*` package. */
+export const NODE_FLOOR = '24.11.0';
+
+export function supportsNode(version: string): boolean {
+  const [major, minor] = version.split('.').map(Number);
+  const [floorMajor, floorMinor] = NODE_FLOOR.split('.').map(Number);
+  return major > floorMajor || (major === floorMajor && minor >= floorMinor);
+}
+
 export function appPackageJson(options: CreateOptions, version: string, name: string): AppPackageJson {
   const runtime = [...API];
   if (options.db !== 'none') runtime.push(...ORM, DRIVERS[options.db]);
@@ -74,7 +83,7 @@ export function appPackageJson(options: CreateOptions, version: string, name: st
     version: '0.1.0',
     private: true,
     type: 'module',
-    engines: { node: '>=22.0.0' },
+    engines: { node: `>=${NODE_FLOOR}` },
     scripts: appScripts(options),
     dependencies: sorted(pinned(runtime, version)),
     devDependencies: sorted({ ...pinned(tools, version), ...THIRD_PARTY_DEV }),

@@ -11,7 +11,7 @@ Ship a log target as its own package: apps install it, import it once, and turn 
 ## What you need
 
 - Packages: `@spinajs/log-common` and `@spinajs/di` as dependencies of the target package. Apps that use it run `@spinajs/log`.
-- Node 22 or a browser: the target uses the global `fetch`, and `BatchQueue` uses only timers.
+- Node 24 or a browser: the target uses the global `fetch`, and `BatchQueue` uses only timers.
 - The target contract and batch queue: [Log targets](../06-log-targets.md) and [Batch queue](../08-batch-queue.md). For a target inside one app, see [Send error alerts to a webhook](../../log/recipes/06-ship-logs-to-a-service.md) instead.
 
 ## Steps

@@ -6,7 +6,7 @@ SpinaJS is a TypeScript framework for Node.js backends. `npm create spinajs` wri
 
 ## Requirements
 
-- **Node.js 22 or later.** The creator stops with a message on an older version.
+- **Node.js 24.11 or later.** The creator stops with a message on an older version.
 - **npm, pnpm or Yarn.**
 - **git**, optional. With it the app starts as a repository with a first commit.
 - **Docker**, only for `--db postgres` or `--db mysql`: the app comes with a `docker-compose.yml` that starts a local database.

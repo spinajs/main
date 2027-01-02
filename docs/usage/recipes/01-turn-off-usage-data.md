@@ -23,7 +23,7 @@ SPINAJS_USAGE_DISABLED=1 node lib/index.js
 ```
 
 ```dockerfile
-FROM node:22-alpine
+FROM node:24-alpine
 ENV SPINAJS_USAGE_DISABLED=1
 WORKDIR /app
 COPY . .

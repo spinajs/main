@@ -14,7 +14,7 @@ export interface ParsedArgs {
   version: boolean;
 }
 
-// parseArgs' allowNegative arrived in Node 22.4 and the floor is 22.0, so the --no- flags are declared one by one.
+// The --no- flags are declared one by one: parseArgs' allowNegative would also accept --no-yes and --no-help.
 const OPTIONS = {
   template: { type: 'string', short: 't' },
   db: { type: 'string' },

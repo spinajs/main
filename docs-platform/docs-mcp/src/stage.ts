@@ -16,7 +16,7 @@ export function publishedManifest(version: string, dependencies: Readonly<Record
     type: 'module',
     bin: { 'spinajs-docs-mcp': 'bin/spinajs-docs-mcp.mjs' },
     files: [...BUILT],
-    engines: { node: '>=22.23.4' },
+    engines: { node: '>=24.11.0' },
     dependencies: runtime,
     keywords: ['spinajs', 'mcp', 'model-context-protocol', 'documentation', 'ai'],
     // Provenance checks that repository.url names the repository the workflow runs in.
