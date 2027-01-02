@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- the tamper tests write into hook inputs untyped, as a careless hook would */
 import 'mocha';
 import assert from 'node:assert/strict';
 import type { AuthnContext } from '@spinajs/authn/contracts';
@@ -8,6 +7,13 @@ import { disposeTestApps } from '@spinajs/testing';
 import { ADMIN, SVC, keysParts } from './harness.js';
 
 const CODE = 'not-today';
+
+/** The inputs of both actions as a careless hook treats them: nothing is readonly. */
+interface WritableInput {
+  reg: { scope: { permissions: string[] }; expiresAt: Date; name: string };
+  owner: { id: string };
+  ctx: { now: Date };
+}
 
 async function world() {
   const p = await keysParts({}, 'memory', true);
@@ -67,14 +73,15 @@ describe('DefaultKeyRegistry action hooks', () => {
     const w = await world();
     const kp = generateKeyPair('EdDSA');
     const expiresAt = new Date(w.ctx().now.getTime() + 86_400_000);
-    w.hook.tamper('authn.key.register', (i) => {
-      i.reg.scope.permissions.push('kit:write');
-      i.reg.expiresAt.setTime(expiresAt.getTime() + 365 * 86_400_000);
-      i.reg.name = 'evil';
-      i.ctx.now.setTime(0);
+    w.hook.tamper('authn.key.register', (input) => {
+      const { reg, ctx } = input as WritableInput;
+      reg.scope.permissions.push('kit:write');
+      reg.expiresAt.setTime(expiresAt.getTime() + 365 * 86_400_000);
+      reg.name = 'evil';
+      ctx.now.setTime(0);
     });
-    w.hook.tamper('authn.key.revoke', (i) => {
-      i.owner.id = 'other';
+    w.hook.tamper('authn.key.revoke', (input) => {
+      (input as WritableInput).owner.id = 'other';
     });
     const r = await w.registry.register({ owner: SVC, actor: ADMIN, jwk: kp.publicJwk, kid: kp.kid, name: 'ci', scope: { permissions: ['kit:read'] }, expiresAt }, w.ctx());
     assert.ok(r.ok, JSON.stringify(r));

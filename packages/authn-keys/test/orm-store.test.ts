@@ -5,11 +5,11 @@ import type { KeyRecord } from '@spinajs/authn/contracts';
 import { generateKeyPair } from '@spinajs/authn-testing';
 import { DI } from '@spinajs/di';
 import { Log } from '@spinajs/log';
-import { Orm, SelectQueryBuilder } from '@spinajs/orm';
+import { Orm, SelectQueryBuilder, UpdateQueryBuilder } from '@spinajs/orm';
+import type { IUpdateResult } from '@spinajs/orm';
 import { disposeTestApps } from '@spinajs/testing';
 import { keyLine } from '../src/cli/ListKeys.js';
 import { thumbprint } from '../src/jwk/index.js';
-import { AuthnKey } from '../src/models/AuthnKey.js';
 import { OrmKeyStore } from '../src/registry/index.js';
 import { isUsableKey } from '../src/registry/registry.js';
 import { HttpSignatureStrategy } from '../src/strategies/index.js';
@@ -29,6 +29,7 @@ function withZone<T>(zone: string, fn: () => Promise<T>): Promise<T> {
 }
 
 describe('OrmKeyStore', () => {
+  afterEach(() => sinon.restore());
   afterEach(disposeTestApps);
   beforeEach(bootSqlite);
 
@@ -54,21 +55,9 @@ describe('OrmKeyStore', () => {
     const kp = generateKeyPair('ES256');
     const owner = { type: 'service', id: 's' } as const;
     await store.insert({ alg: 'ES256', jwk: kp.publicJwk, kid: 'k-4', owner, thumbprint: thumbprint(kp.publicJwk), createdAt: new Date() } as KeyRecord);
-    // eslint-disable-next-line @typescript-eslint/unbound-method -- detached only to be restored; the patch calls it with its receiver
-    const update = AuthnKey.update;
-    const original = update as unknown as (this: unknown, ...args: unknown[]) => { execute(): Promise<unknown> };
     // A driver that reports no RowsAffected.
-    AuthnKey.update = function (this: unknown, ...args: unknown[]) {
-      const q = original.apply(this, args);
-      const execute = q.execute.bind(q);
-      q.execute = () => execute().then(() => ({}));
-      return q;
-    } as unknown as typeof update;
-    try {
-      assert.strictEqual(await store.revoke(owner, 'k-4', new Date()), 'already');
-    } finally {
-      AuthnKey.update = update;
-    }
+    sinon.stub(UpdateQueryBuilder.prototype, 'execute').resolves({} as IUpdateResult);
+    assert.strictEqual(await store.revoke(owner, 'k-4', new Date()), 'already');
   });
 
   it('reports a duplicate kid or thumbprint', async () => {
@@ -86,8 +75,6 @@ describe('OrmKeyStore', () => {
     const OWNER = { type: 'service', id: 's' } as const;
     // The SQLite column keeps any text; the converter reads each of these as null, as it reads NULL.
     const UNREADABLE = ['not a date', '', 'now', '0000-00-00 00:00:00', '1e300'];
-
-    afterEach(() => sinon.restore());
 
     /** Writes past the model's converter, as an operator's SQL would, and checks the value the table now holds. */
     const write = async (kid: string, column: 'expires_at' | 'revoked_at' | 'created_at' | 'scope' | 'jwk', value: string): Promise<void> => {

@@ -1,13 +1,19 @@
 import 'mocha';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import type { Credentials, KeyAlgorithm, KeyRegistry } from '@spinajs/authn/contracts';
+import { KeyRegistry } from '@spinajs/authn/contracts';
+import type { Credentials, KeyAlgorithm } from '@spinajs/authn/contracts';
 import { generateKeyPair, runStrategyConformance } from '@spinajs/authn-testing';
 import type { FakeClock, KitKeyPair } from '@spinajs/authn-testing';
 import { keysApp } from './support/keys-app.js';
 import { JwsAssertionStrategy } from '../src/strategies/index.js';
-import { disposeTestApps } from '@spinajs/testing';
-import { SVC, keysWorld } from './harness.js';
+import { createTestApp, disposeTestApps } from '@spinajs/testing';
+import { Log } from '@spinajs/log';
+import { MemoryKeyStore } from '../src/registry/index.js';
+import { KIT_AUDIENCE, SVC, keysWorld, serviceClient } from './harness.js';
+import { SILENT } from './db.js';
+import type { LogRecorder } from './support/log-recorder.js';
+import './support/log-recorder.js';
 
 async function world(clock?: FakeClock) {
   const w = await keysWorld({ clock });
@@ -114,29 +120,35 @@ describe('JwsAssertionStrategy', () => {
     assert.strictEqual((await w.p.registry.byId(kid))!.lastUsedAt!.getTime(), first + 50_000);
   });
 
-  it('stamps through any registry that implements touch, and verifies without one', async () => {
-    const w = await world();
-    const { kp, kid } = await w.add();
-    const stamped: string[] = [];
-    const registry: KeyRegistry = w.p.registry;
-    registry.touch = async (k) => void stamped.push(k);
-    assert.ok((await w.strategy.verify(w.assertion(kp, kid), w.ctx())).ok);
-    assert.deepStrictEqual(stamped, [kid]);
-    registry.touch = undefined;
-    assert.ok((await w.strategy.verify(w.assertion(kp, kid), w.ctx())).ok);
+  it('verifies through a registry that cannot stamp', async () => {
+    const { registry, store, nonces } = (await world()).p;
+    const { add, assertion, ctx } = serviceClient(registry);
+    const { kp, kid } = await add();
+    const readOnly = { byId: (id: string) => registry.byId(id) } as KeyRegistry;
+    const app = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { store, nonces, register: (container) => container.register(() => readOnly).as(KeyRegistry) });
+    assert.ok((await (await app.resolve(JwsAssertionStrategy)).verify(assertion(kp, kid), ctx())).ok);
+    assert.strictEqual((await registry.byId(kid))?.lastUsedAt, undefined);
   });
 
   it('a failed stamp is logged and never fails the verification', async () => {
-    const w = await world();
-    const { kp, kid } = await w.add();
-    w.p.registry.touch = async () => {
-      throw new Error('db down');
-    };
-    const logged: unknown[] = [];
-    Object.defineProperty(w.strategy, 'Log', { value: { error: (data: unknown) => logged.push(data) } });
-    assert.deepStrictEqual(await w.strategy.verify(w.assertion(kp, kid), w.ctx()), { ok: true, identity: SVC, method: 'jws' });
-    assert.strictEqual(logged.length, 1);
-    assert.strictEqual((logged[0] as { kid?: string }).kid, kid);
+    class UnwritableStore extends MemoryKeyStore {
+      touch(): Promise<void> {
+        return Promise.reject(new Error('db down'));
+      }
+    }
+    // Loggers belong to the root container, and without a configuration there they take no targets.
+    await createTestApp({ config: { logger: SILENT } });
+    const app = await keysApp({ keys: { assertion: { audience: KIT_AUDIENCE } } }, { store: new UnwritableStore() });
+    const { add, assertion, ctx } = serviceClient(app.registry);
+    const { kp, kid } = await add();
+    const log = app.container.resolve(Log, ['authn-keys']);
+    const recorder = log.addTarget({ name: 'Stamps', type: 'KeysLogRecorder' }, { level: 'error' }) as LogRecorder;
+    assert.deepStrictEqual(await (await app.resolve(JwsAssertionStrategy)).verify(assertion(kp, kid), ctx()), { ok: true, identity: SVC, method: 'jws' });
+    await log.removeTarget('Stamps');
+    assert.deepStrictEqual(
+      recorder.entries.map(({ Variables }) => Variables.kid),
+      [kid],
+    );
   });
 
   it('keeps a jti until exp plus the skew: a replay just before then fails', async () => {
