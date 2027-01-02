@@ -31,7 +31,7 @@ From `packages/authn-http`, one file: `npx ts-mocha -p tsconfig.json --no-config
 - **The client address is `clientOf(req).ip`, never `req.ip`.** Express does not know authn's proxy setting.
 - **A principal resolver answers `undefined` for "not mine" and `null` for "mine, but refused".** `null` stops the
   search, so a bad credential never falls through to the next one. A store error is thrown (500), never anonymous.
-- **A body without raw bytes gives the signature check random bytes** (`bodyOf` in `middleware/authn.ts`): it never
+- **A body without raw bytes gives the signature check random bytes** (`signedBytesOf` in `middleware/authn.ts`): it never
   verifies as "no body".
 - **Session ids and cookie values reach a log only through `logHash`**: the plain sha256 of an id is its storage key.
 - **A controller that needs a service says so with `@MountWhen`** and a condition of `src/route-groups.ts`. A condition

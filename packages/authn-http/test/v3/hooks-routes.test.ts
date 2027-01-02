@@ -564,7 +564,7 @@ describe('action hooks on the 3.0 routes', function () {
   describe('authn.request', () => {
     async function authenticate(w: World, values: Record<string, unknown>, seen: { req?: Request } = {}, extra: Record<string, unknown> = {}): Promise<unknown> {
       const principal = { authenticated: true, type: 'user', id: 'alice-1', ceiling: { roles: ['viewer'] }, ...extra };
-      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer(values));
+      const middleware = bindConfigurationContainer(new AuthnMiddleware(), fakeContainer({ 'authn.token.headerName': 'x-api-key', ...values }));
       Object.assign(middleware, { Container: w.container, Hooks: w.hooks, Sessions: w.sessions, Extractors: [], Resolvers: [{ order: 0, resolve: async () => principal }] });
       Object.defineProperty(middleware, 'Log', { value: { warn: () => undefined } });
       const req = { method: 'GET', originalUrl: '/api/things', headers: {}, rawHeaders: [], storage: { ClientIp: '192.0.2.7' } } as unknown as Request;

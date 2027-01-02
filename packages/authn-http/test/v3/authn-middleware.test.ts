@@ -725,7 +725,7 @@ describe('AuthnMiddleware units', () => {
     const mw = new AuthnMiddleware();
     const l = log();
     Object.defineProperty(mw, 'Configuration', { value: config(values) });
-    Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ 'authn.session.cookie': { name: 'ssid' }, ...values }) });
+    Object.defineProperty(mw, CONFIGURATION_CONTAINER_KEY, { value: fakeContainer({ 'authn.session.cookie': { name: 'ssid' }, 'authn.token.headerName': 'x-api-key', ...values }) });
     Object.defineProperty(mw, 'Log', { value: l });
     Object.assign(mw, { Container: {}, Sessions: parts.sessions ?? { restore: async () => null }, Extractors: parts.extractors ?? [], Resolvers: parts.resolvers ?? [] });
     return { mw, log: l };
