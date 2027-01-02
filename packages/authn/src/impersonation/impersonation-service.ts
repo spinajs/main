@@ -8,6 +8,7 @@ import { AuthnListenerFailed } from '../contracts/audit.js';
 import type { AuthnEventType } from '../contracts/audit.js';
 import type { AuthnContext, Credentials, IdentityRef } from '../contracts/credentials.js';
 import { errorClass, isRef } from '../support/guards.js';
+import { beyondLifetime } from '../support/lifetime.js';
 import { ImpersonationGuard } from '../contracts/impersonation.js';
 import { sameRef } from '../contracts/principal.js';
 import type { AuthnFacts, Ceiling, Principal, PrincipalRef } from '../contracts/principal.js';
@@ -23,8 +24,6 @@ import { hookFailure } from '../hooks.js';
 
 export type ImpersonationStart = { readonly ok: true; readonly session: SessionHandle } | { readonly ok: false };
 
-type About = { readonly identity?: IdentityRef; readonly actor?: PrincipalRef; readonly session?: string };
-
 type Denial = { readonly reason: string; readonly data?: Readonly<Record<string, unknown>> };
 
 type Ending = { readonly type: AuthnEventType; readonly reason: string };
@@ -33,9 +32,20 @@ type Block = { readonly startedAt: Date; readonly actorCeiling?: Ceiling };
 
 type Live = { readonly block: Block } | { readonly ending: Ending };
 
+/** One start or stop: what its audit events say, and the session it issued so far. */
+interface Attempt {
+  readonly type: 'impersonation.start' | 'impersonation.end';
+  readonly ctx: AuthnContext;
+  who: { readonly identity?: IdentityRef; readonly actor?: IdentityRef };
+  from: { readonly session?: string };
+  issued?: SessionHandle;
+}
+
 const refOf = (r: PrincipalRef): IdentityRef => ({ type: r.type, id: r.id });
 
-const isSession = (s: Session | SessionHandle): s is Session => isPlainObject(s) && 'facts' in s;
+const handleOf = (stored: Session): { session?: string } => (isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {});
+
+const startOf = (issued: SessionHandle | null): ImpersonationStart => (issued ? { ok: true, session: issued } : { ok: false });
 
 /** The facts of the impersonator's own session, rebuilt from those of an impersonation session. */
 function ownFacts(f: AuthnFacts): AuthnFacts {
@@ -95,23 +105,12 @@ export class AuthnImpersonationService extends AsyncService {
   protected Hooks: Hooks;
 
   /**
-   * What a request with this session resolves to; null when it yields no principal. A restored Session is used as
-   * is, so a request that already restored its session does not restore (and slide) it again; a bare handle is restored.
+   * The target, as a request of the active impersonation session `stored` acts; null for any other session, and when
+   * the impersonation is over. `SessionPrincipals` asks it; ask that one for the principal of a session.
    */
-  public async principalOf(session: Session | SessionHandle, ctx: AuthnContext): Promise<Principal | null> {
-    const stored = await this.restore(session);
-    if (!stored) return null;
+  public async principalOf(stored: Session, ctx: AuthnContext): Promise<Principal | null> {
     const impersonator = stored.facts.impersonator;
-    if (!impersonator) {
-      // The session stop hands back is a new row whose store lifetime starts again; the login bounds it.
-      if (this.beyondLifetime(stored.facts, ctx)) {
-        await this.Sessions.revoke(stored.handle);
-        await this.Auditor.publishIn(ctx, { type: 'session.expire', outcome: 'success', reason: 'session_lifetime', identity: refOf(stored.identity), ...this.handleOf(stored) });
-        return null;
-      }
-      if (await this.Status.refusal(stored.identity)) return null;
-      return this.Principals.principalOf(stored.identity, stored.facts, {});
-    }
+    if (!impersonator) return null;
     const live = this.live(stored, ctx);
     if ('ending' in live) return this.end(ctx, stored, live.ending.type, live.ending.reason);
     const actorRefused = await this.Status.refusal(refOf(impersonator));
@@ -120,105 +119,101 @@ export class AuthnImpersonationService extends AsyncService {
     if (targetRefused) return this.end(ctx, stored, 'impersonation.end', `target_${targetRefused}`);
     const denied = await this.denial(refOf(impersonator), actingFacts(stored.facts), stored.identity, live.block.actorCeiling);
     if (denied) return this.end(ctx, stored, 'impersonation.end', denied.reason, denied.data);
-    return this.Principals.principalOf(stored.identity, stored.facts, {});
-  }
-
-  /**
-   * Ends every session of `impersonator`, those in which it impersonates someone included, except `except`. For the
-   * code that bans or deactivates an identity or changes or resets its password (SR-06); it audits nothing itself.
-   */
-  public endFor(impersonator: IdentityRef, opts: { except?: SessionHandle } = {}): Promise<number> {
-    return this.Sessions.revokeAll(impersonator, { includeImpersonations: true, ...(opts.except ? { except: opts.except } : {}) });
+    return this.Principals.principalOf(stored.identity, stored.facts, stored.roleCeiling ? { ceiling: stored.roleCeiling } : {});
   }
 
   /** `reauth` is verified only when `requirePassword` is on and the session is not fresh. */
   public async start(session: SessionHandle, target: IdentityRef, ctx: AuthnContext, reauth?: Credentials): Promise<ImpersonationStart> {
-    let about: About = {};
-    let issued: SessionHandle | undefined;
+    const attempt: Attempt = { type: 'impersonation.start', ctx, who: {}, from: {} };
     try {
-      const stored = await this.restore(session);
-      if (!stored) return await this.refuseStart(ctx, 'not_active', about);
+      const stored = await this.active(session);
+      if (!stored) return startOf(await this.refuse(attempt, 'not_active'));
       const actor = refOf(stored.identity);
-      about = { actor, ...(isRef(target) ? { identity: refOf(target) } : {}), ...this.handleOf(stored) };
-      const actorCeiling = stored.roleCeiling;
+      attempt.who = { actor, ...(isRef(target) ? { identity: refOf(target) } : {}) };
+      attempt.from = handleOf(stored);
       const refused = await this.startRefusal(stored, target, ctx, reauth);
-      if (refused) return await this.refuseStart(ctx, refused.reason, about, refused.data);
+      if (refused) return startOf(await this.refuse(attempt, refused.reason, refused.data));
       const targetRef = refOf(target);
+      const ceiling = stored.roleCeiling;
 
       const swap = async (): Promise<ImpersonationStart> => {
-        issued = await this.Sessions.issue(targetRef, { ...ownFacts(stored.facts), impersonator: actor });
-        await this.Sessions.set(issued, SessionKeys.Impersonation.name, { startedAt: ctx.now.toISOString(), ...(actorCeiling ? { actorRoles: [...(actorCeiling.roles ?? [])] } : {}) });
-        const now = await this.Sessions.restore(issued.id);
-        // A parallel start, or an endFor of the actor, ended the old session first.
-        if (!(await this.Sessions.revoke(stored.handle))) {
-          await this.Sessions.revoke(issued);
-          return this.refuseStart(ctx, 'revoked', about);
-        }
-        await this.Auditor.publishIn(ctx, { type: 'impersonation.start', outcome: 'success', identity: targetRef, actor, ...(now ? this.handleOf(now) : {}) });
-        return { ok: true, session: issued };
+        const block = { startedAt: ctx.now.toISOString(), ...(ceiling ? { actorRoles: [...(ceiling.roles ?? [])] } : {}) };
+        return startOf(await this.swap(attempt, stored, targetRef, { ...ownFacts(stored.facts), impersonator: actor }, [SessionKeys.Impersonation.name, block]));
       };
       if (!this.Hooks.has('authn.impersonation.start')) return await swap();
-      const actorPrincipal = await this.Principals.principalOf(stored.identity, actingFacts(stored.facts), actorCeiling ? { ceiling: actorCeiling } : {});
+      const actorPrincipal = await this.Principals.principalOf(stored.identity, actingFacts(stored.facts), ceiling ? { ceiling } : {});
       return await this.Hooks.run('authn.impersonation.start', { session, target: targetRef, actor: actorPrincipal, ctx }, swap, {
         mutable: [],
-        onRefused: (refusal) => {
+        onRefused: async (refusal) => {
           const { reason, data } = hookFailure(refusal);
-          return this.refuseStart(ctx, reason, about, data);
+          return startOf(await this.refuse(attempt, reason, data));
         },
       });
     } catch (err) {
-      if (issued) await this.revokeIssued(issued);
-      if (err instanceof AuthnListenerFailed) return this.stopped(ctx, 'impersonation.start', about, err);
-      return this.refuseStart(ctx, issued ? 'session_error' : 'store_error', about, { error: errorClass(err) });
+      return startOf(await this.failed(attempt, err));
     }
   }
 
   /** The impersonator's new session, or null when this is no live impersonation or the impersonator may not log in. */
   public async stop(session: SessionHandle, ctx: AuthnContext): Promise<SessionHandle | null> {
-    let about: About = {};
-    let issued: SessionHandle | undefined;
+    const attempt: Attempt = { type: 'impersonation.end', ctx, who: {}, from: {} };
     try {
-      const stored = await this.restore(session);
-      if (!stored) return await this.refuseStop(ctx, 'not_active', about);
+      const stored = await this.active(session);
+      if (!stored) return await this.refuse(attempt, 'not_active');
       const impersonator = stored.facts.impersonator;
-      about = { identity: refOf(stored.identity), ...(impersonator ? { actor: refOf(impersonator) } : {}), ...this.handleOf(stored) };
-      if (!impersonator) return await this.refuseStop(ctx, 'not_impersonating', about);
+      attempt.who = { identity: refOf(stored.identity), ...(impersonator ? { actor: refOf(impersonator) } : {}) };
+      attempt.from = handleOf(stored);
+      if (!impersonator) return await this.refuse(attempt, 'not_impersonating');
       const live = this.live(stored, ctx);
       if ('ending' in live) return await this.end(ctx, stored, live.ending.type, live.ending.reason);
       const refused = await this.Status.refusal(refOf(impersonator));
       if (refused) return await this.end(ctx, stored, 'impersonation.end', `impersonator_${refused}`);
 
+      const { actorCeiling } = live.block;
+      // No role is stored as '', which narrows to no role as it did the actor's malformed value.
+      const swap = (): Promise<SessionHandle | null> => this.swap(attempt, stored, refOf(impersonator), ownFacts(stored.facts), actorCeiling && [SessionKeys.ActiveRole.name, actorCeiling.roles?.[0] ?? '']);
       // Not refusable: going back to one's own session ends a privilege, which a hook must not keep.
-      const swap = async (): Promise<SessionHandle | null> => {
-        issued = await this.Sessions.issue(refOf(impersonator), ownFacts(stored.facts));
-        const { actorCeiling } = live.block;
-        // No role is stored as '', which narrows to no role as it did the actor's malformed value.
-        if (actorCeiling) await this.Sessions.set(issued, SessionKeys.ActiveRole.name, actorCeiling.roles?.[0] ?? '');
-        const now = await this.Sessions.restore(issued.id);
-        if (!(await this.Sessions.revoke(stored.handle))) {
-          await this.Sessions.revoke(issued);
-          return this.refuseStop(ctx, 'revoked', about);
-        }
-        await this.Auditor.publishIn(ctx, { type: 'impersonation.end', outcome: 'success', identity: refOf(stored.identity), actor: refOf(impersonator), ...(now ? this.handleOf(now) : {}) });
-        return issued;
-      };
       return await this.Hooks.run('authn.impersonation.stop', { session, ctx }, swap, { mutable: [], refusable: false });
     } catch (err) {
-      if (issued) await this.revokeIssued(issued);
-      if (err instanceof AuthnListenerFailed) return this.stopped(ctx, 'impersonation.end', about, err);
-      return this.refuseStop(ctx, issued ? 'session_error' : 'store_error', about, { error: errorClass(err) });
+      return this.failed(attempt, err);
     }
   }
 
-  // No client holds the session, which lives until it expires; the error that led here is answered as it is.
-  private async revokeIssued(issued: SessionHandle): Promise<void> {
-    await this.Sessions.revoke(issued).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClass(revokeErr) }, 'authn: a session issued by an impersonation that did not complete could not be revoked (${errorClass})'));
+  /** Issues the session of `identity` with the data entry, and ends `stored`; null when another call ended `stored` first. */
+  private async swap(attempt: Attempt, stored: Session, identity: IdentityRef, facts: AuthnFacts, entry?: readonly [name: string, value: unknown]): Promise<SessionHandle | null> {
+    const issued = (attempt.issued = await this.Sessions.issue(identity, facts));
+    if (entry) await this.Sessions.set(issued, ...entry);
+    const now = await this.Sessions.restore(issued.id);
+    if (!(await this.Sessions.revoke(stored.handle))) {
+      await this.Sessions.revoke(issued);
+      return this.refuse(attempt, 'revoked');
+    }
+    await this.Auditor.publishIn(attempt.ctx, { type: attempt.type, outcome: 'success', ...attempt.who, ...(now ? handleOf(now) : {}) });
+    return issued;
+  }
+
+  private async refuse(attempt: Attempt, reason: string, data?: Readonly<Record<string, unknown>>): Promise<null> {
+    await this.Auditor.publishIn(attempt.ctx, { type: attempt.type, outcome: 'failure', reason, ...attempt.who, ...attempt.from, ...(data ? { data } : {}) });
+    return null;
+  }
+
+  /** A store or a hook threw, which refuses, or a blocking listener stopped the swap, which the caller answers with 503. */
+  private async failed(attempt: Attempt, err: unknown): Promise<null> {
+    if (attempt.issued) {
+      // No client holds the session, which lives until it expires; the error that led here is answered as it is.
+      await this.Sessions.revoke(attempt.issued).catch((revokeErr: unknown) => this.AuditLog.warn({ errorClass: errorClass(revokeErr) }, 'authn: a session issued by an impersonation that did not complete could not be revoked (${errorClass})'));
+    }
+    if (err instanceof AuthnListenerFailed) {
+      await this.refuse(attempt, 'listener_failed');
+      throw err;
+    }
+    return this.refuse(attempt, attempt.issued ? 'session_error' : 'store_error', { error: errorClass(err) });
   }
 
   private async startRefusal(stored: Session, target: IdentityRef, ctx: AuthnContext, reauth?: Credentials): Promise<Denial | null> {
     if (!this.Guard) return { reason: 'no_guard' };
     if (stored.facts.impersonator !== undefined) return { reason: 'nested' };
-    if (this.beyondLifetime(stored.facts, ctx)) return { reason: 'session_lifetime' };
+    if (beyondLifetime(stored.facts, ctx.now, this.MaxLifetimeMinutes)) return { reason: 'session_lifetime' };
     if (!isRef(target)) return { reason: 'invalid_target' };
     if (sameRef(stored.identity, target)) return { reason: 'self' };
     // Sessions are for users only (D12).
@@ -234,9 +229,9 @@ export class AuthnImpersonationService extends AsyncService {
     return this.denial(refOf(stored.identity), actingFacts(stored.facts), refOf(target), stored.roleCeiling);
   }
 
-  private async restore(s: Session | SessionHandle): Promise<Session | null> {
-    const session = isSession(s) ? s : await this.Sessions.restore(s.id);
-    return session?.handle.state === 'active' ? session : null;
+  private async active(session: SessionHandle): Promise<Session | null> {
+    const stored = await this.Sessions.restore(session.id);
+    return stored?.handle.state === 'active' ? stored : null;
   }
 
   /** The block of a live impersonation, or why the impersonation is over whatever the stores say. */
@@ -244,7 +239,7 @@ export class AuthnImpersonationService extends AsyncService {
     const block = this.block(stored, ctx);
     if (block === null) return { ending: { type: 'impersonation.end', reason: 'invalid_block' } };
     if (ctx.now.getTime() - block.startedAt.getTime() >= TimeSpan.fromMinutes(this.MaxMinutes).totalMilliseconds) return { ending: { type: 'impersonation.expire', reason: 'max_minutes' } };
-    if (this.beyondLifetime(stored.facts, ctx)) return { ending: { type: 'impersonation.end', reason: 'session_lifetime' } };
+    if (beyondLifetime(stored.facts, ctx.now, this.MaxLifetimeMinutes)) return { ending: { type: 'impersonation.end', reason: 'session_lifetime' } };
     return { block };
   }
 
@@ -265,12 +260,6 @@ export class AuthnImpersonationService extends AsyncService {
     return { startedAt: block.startedAt, ...(block.actorRoles ? { actorCeiling: { roles: [...block.actorRoles] } } : {}) };
   }
 
-  /** Start and stop issue new sessions, so the store's absolute lifetime would start again without this bound (I1). */
-  private beyondLifetime(facts: AuthnFacts, ctx: AuthnContext): boolean {
-    const at = facts.authenticatedAt;
-    return !isValidDate(at) || ctx.now.getTime() - at.getTime() >= TimeSpan.fromMinutes(this.MaxLifetimeMinutes).totalMilliseconds;
-  }
-
   /** Why the guard, or its absence, refuses `actor`, narrowed by its role switch, impersonating `target` now; null when it consents. */
   private async denial(actor: IdentityRef, facts: AuthnFacts, target: IdentityRef, ceiling: Ceiling | undefined): Promise<Denial | null> {
     if (!this.Guard) return { reason: 'no_guard' };
@@ -287,27 +276,7 @@ export class AuthnImpersonationService extends AsyncService {
   private async end(ctx: AuthnContext, stored: Session, type: AuthnEventType, reason: string, data?: Readonly<Record<string, unknown>>): Promise<null> {
     await this.Sessions.revoke(stored.handle);
     const impersonator = stored.facts.impersonator;
-    await this.Auditor.publishIn(ctx, { type, outcome: 'success', reason, identity: refOf(stored.identity), ...(impersonator ? { actor: refOf(impersonator) } : {}), ...this.handleOf(stored), ...(data ? { data } : {}) });
-    return null;
-  }
-
-  private handleOf(stored: Session): { session?: string } {
-    return isNonEmptyString(stored.facts.sessionHandle) ? { session: stored.facts.sessionHandle } : {};
-  }
-
-  private async refuseStart(ctx: AuthnContext, reason: string, about: About, data?: Readonly<Record<string, unknown>>): Promise<{ ok: false }> {
-    await this.Auditor.publishIn(ctx, { type: 'impersonation.start', outcome: 'failure', reason, ...about, ...(data ? { data } : {}) });
-    return { ok: false };
-  }
-
-  /** A blocking listener stopped the swap: the refusal is recorded, and the caller answers 503 rather than an ended session. */
-  private async stopped(ctx: AuthnContext, type: 'impersonation.start' | 'impersonation.end', about: About, err: AuthnListenerFailed): Promise<never> {
-    await this.Auditor.publishIn(ctx, { type, outcome: 'failure', reason: 'listener_failed', ...about });
-    throw err;
-  }
-
-  private async refuseStop(ctx: AuthnContext, reason: string, about: About, data?: Readonly<Record<string, unknown>>): Promise<null> {
-    await this.Auditor.publishIn(ctx, { type: 'impersonation.end', outcome: 'failure', reason, ...about, ...(data ? { data } : {}) });
+    await this.Auditor.publishIn(ctx, { type, outcome: 'success', reason, identity: refOf(stored.identity), ...(impersonator ? { actor: refOf(impersonator) } : {}), ...handleOf(stored), ...(data ? { data } : {}) });
     return null;
   }
 }

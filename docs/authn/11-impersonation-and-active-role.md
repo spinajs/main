@@ -32,17 +32,9 @@ The guard gets the actor as a principal narrowed by the actor's own role switch.
 
 ### Every request: `principalOf(session, ctx)`
 
-`@spinajs/authn-http` calls it for every request on an active session. It answers the principal, or `null` after ending the session.
+[`SessionPrincipals`](07-principal-and-authz.md#the-principal-of-a-session) calls it for every request on an impersonation session. It answers the target, or `null` after ending the session, and `null` for a session that impersonates nobody. Code that wants the principal of a session asks `SessionPrincipals`.
 
-`session` is either the `Session` the request already restored or a bare `SessionHandle`. A `Session` is used as it is, and every check below still runs on it. Only a handle is restored through `SessionIssuer.restore`. `AuthnMiddleware` passes its restored `Session`, so a request restores its session once.
-
-For a session that is not an impersonation:
-
-1. Past `authn.session.expiration.maxLifetime` from the login: the session is revoked, `session.expire` (reason `session_lifetime`) is audited, `null`.
-2. The identity may no longer log in: `null`.
-3. Otherwise `PrincipalFactory.principalOf(identity, facts, {})`.
-
-For an impersonation, the impersonation ends (the session is revoked and the end audited) when:
+The impersonation ends (the session is revoked and the end audited) when:
 
 | Condition | Event | Reason |
 | --- | --- | --- |
@@ -62,7 +54,7 @@ Otherwise the principal is the target, with `principal.authn.impersonator` set. 
    A new session for the impersonator is issued with its own facts. The active role from the block is written back as its `ActiveRole`.
 4. The old session is revoked, with the same race rule as `start`. `impersonation.end` is audited and the new handle returned.
 
-`endFor(impersonator, { except? })` revokes every session of an identity, the impersonations it runs included. Call it when you ban or deactivate an identity or change or reset its password. It audits nothing itself.
+`SessionIssuer.revokeAll(identity, { includeImpersonations: true, except? })` revokes every session of an identity, the impersonations it runs included. Call it when you ban or deactivate an identity or change or reset its password. It audits nothing itself.
 
 ```mermaid
 sequenceDiagram
@@ -124,7 +116,7 @@ authn: { impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 3
 ## Best practices
 
 - Keep `requireMfa` and `requirePassword` on in production.
-- Call `endFor` from every code path that bans, deactivates or resets an identity, so its impersonations end at once.
+- Call `SessionIssuer.revokeAll` with `includeImpersonations: true` from every code path that bans, deactivates or resets an identity, so its impersonations end at once.
 - Hand the session `start` and `stop` return to your cookie issuer: the old id no longer works.
 
 ## Examples
@@ -132,12 +124,12 @@ authn: { impersonation: { requirePassword: true, requireMfa: true, maxMinutes: 3
 ### Act as a user from a support tool
 
 ```ts sample
-import type { AuthnContext, AuthnImpersonationService, IdentityRef, Principal, SessionHandle } from '@spinajs/authn';
+import type { AuthnContext, AuthnImpersonationService, IdentityRef, Principal, SessionHandle, SessionPrincipals } from '@spinajs/authn';
 
-export async function actAs(svc: AuthnImpersonationService, session: SessionHandle, target: IdentityRef, ctx: AuthnContext): Promise<{ as: Principal; back: SessionHandle } | null> {
+export async function actAs(svc: AuthnImpersonationService, principals: SessionPrincipals, session: SessionHandle, target: IdentityRef, ctx: AuthnContext): Promise<{ as: Principal; back: SessionHandle } | null> {
   const started = await svc.start(session, target, ctx);
   if (!started.ok) return null;
-  const as = await svc.principalOf(started.session, ctx);
+  const as = await principals.principalOf(started.session, ctx);
   const back = await svc.stop(started.session, ctx);
   return as && back ? { as, back } : null;
 }

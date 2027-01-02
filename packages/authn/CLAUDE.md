@@ -59,7 +59,8 @@ From `packages/authn`, one file or one test:
   admin routes and the webhook sink of `authn-http`, docs page 06.
 - **`AuthnService` behaviour**: `FakeAuthnService` in `authn-testing` copies the key and count rules by hand.
 - **`FreshAuthCheck`**: `policies/v3/fresh-auth.ts` of `authn-http` and `services/fresh-auth.ts` of `users-http`.
-- **`IdentityStatusCheck`**: `resolvers/session.ts` of `authn-http` ends every session of an identity it refuses.
+- **`SessionPrincipals`**: every request and socket of a session in `authn-http`; it ends every session of an identity that
+  `IdentityStatusCheck` refuses.
 - **Throttle flows and `rules()`**: the schema, `DEFAULT_THROTTLE_PARAMS`, `DbAuthnThrottle` and its stored row keys.
 - **`SessionKeys` and the impersonation block** are data of live sessions: a new shape ends running impersonations.
 - **`contracts/credential-tags.ts`**: the text of the tags is what other processes read, also those that run an older

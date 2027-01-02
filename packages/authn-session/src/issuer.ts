@@ -70,7 +70,7 @@ const PEEKING = new AsyncLocalStorage<true>();
 
 /**
  * Runs `fn` with every DefaultSessionIssuer.restore in it working as `peek`: a background re-check (a socket's
- * revalidation sweep) is no user activity, and code it calls, such as AuthnImpersonationService, restores again.
+ * revalidation sweep) is no user activity.
  */
 export function peekingSessions<T>(fn: () => Promise<T>): Promise<T> {
   return PEEKING.run(true, fn);

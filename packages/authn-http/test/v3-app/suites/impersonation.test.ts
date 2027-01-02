@@ -265,11 +265,12 @@ describe('impersonation', function () {
     const target = await seedUser();
     const c = await loggedInAal2(admin);
     await c.post('/auth/impersonate', { target: target.ref.id });
-    const { AuthnImpersonationService } = await import('@spinajs/authn');
+    const { AuthnImpersonationService, SessionPrincipals } = await import('@spinajs/authn');
     const service = await DI.resolve(AuthnImpersonationService);
+    const principals = await DI.resolve(SessionPrincipals);
     let back: SessionHandle | null = null;
     const stop = sinon.stub(service, 'stop').callsFake(async (h, ctx) => (back = await stop.wrappedMethod.call(service, h, ctx)));
-    const principalOf = sinon.stub(service, 'principalOf').callsFake(async (h, ctx) => (back && ('handle' in h ? h.handle.id : h.id) === back.id ? null : principalOf.wrappedMethod.call(service, h, ctx)));
+    const principalOf = sinon.stub(principals, 'principalOf').callsFake(async (h, ctx) => (back && ('handle' in h ? h.handle.id : h.id) === back.id ? null : principalOf.wrappedMethod.call(principals, h, ctx)));
     try {
       const res = await c.del('/auth/impersonate');
       expect(res.status).to.eq(200);

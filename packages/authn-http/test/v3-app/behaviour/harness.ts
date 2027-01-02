@@ -4,7 +4,7 @@ import { Orm } from '@spinajs/orm';
 import { migrateTestDatabase } from '@spinajs/orm/testing';
 import type { OrmDriver } from '@spinajs/orm';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthnImpersonationService, MemoryAuthnThrottle } from '@spinajs/authn';
+import { AuthnImpersonationService, MemoryAuthnThrottle, SessionPrincipals } from '@spinajs/authn';
 import { AuthenticationStrategy, AuthnService, SessionIssuer, TokenService } from '@spinajs/authn/contracts';
 import type { Credentials, IdentityRef } from '@spinajs/authn/contracts';
 import { MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
@@ -259,9 +259,6 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
     const tokens = await DI.resolve(TokenService);
     const base = fakeSeedPort(fakes.identities, fakes.passwords);
     const impersonation = () => DI.resolve(AuthnImpersonationService);
-    const endFor = async (id: IdentityRef) => {
-      await (await impersonation()).endFor(id);
-    };
     const http: HttpPort = { ...appHttp(), routes: { ...ROUTES, ...extension.routes } };
 
     return {
@@ -283,7 +280,7 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       impersonation: {
         start: async (session, target, ctx, reauth) => (await impersonation()).start(session, target, ctx, reauth),
         stop: async (session, ctx) => (await impersonation()).stop(session, ctx),
-        principalOf: async (session, ctx) => (await impersonation()).principalOf(session, ctx),
+        principalOf: async (session, ctx) => (await DI.resolve(SessionPrincipals)).principalOf(session, ctx),
       },
       guard: fakes.guard,
       roles: fakes.roles,
@@ -294,11 +291,11 @@ async function buildHarness<P extends object>(ctx: HarnessContext, extension: Ha
       lifecycle: {
         async ban(id) {
           fakes.identities.setStatus(id, { banned: true });
-          await endFor(id);
+          await sessions.revokeAll(id, { includeImpersonations: true });
         },
         async deactivate(id) {
           fakes.identities.setStatus(id, { active: false });
-          await endFor(id);
+          await sessions.revokeAll(id, { includeImpersonations: true });
         },
       },
       tokens,

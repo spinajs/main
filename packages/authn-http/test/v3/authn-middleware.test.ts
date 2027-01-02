@@ -17,7 +17,7 @@ import { BaseController, Controllers, HttpServer, ServerMiddleware } from '@spin
 import type { Request } from '@spinajs/http';
 import { fsService } from '@spinajs/fs';
 import { SqliteOrmDriver } from '@spinajs/orm-sqlite';
-import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IdentityStatusCheck, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer, SessionKeys } from '@spinajs/authn';
+import { AuthenticationStrategy, AuthnThrottle, CredentialExtractor, IdentityStore, ImpersonationGuard, PrincipalFactory, Session, SessionIssuer, SessionKeys } from '@spinajs/authn';
 import type { AuthnContext, AuthnFacts, Credentials, IdentityRef, Principal, SignedRequest, StrategyOutcome } from '@spinajs/authn';
 import { DefaultSessionIssuer, MemorySessionStore, PUBLIC_DEFAULT_COOKIE_SECRET, appEnvOf, sessionCookieName } from '@spinajs/authn-session';
 import type { ISessionCookieConfig } from '@spinajs/authn-session';
@@ -921,8 +921,8 @@ describe('AuthnMiddleware units', () => {
         principalOf: async () => principal,
       };
     };
-    const withService = <T extends AuthnPrincipalResolver>(r: T, svc: unknown) => {
-      Object.defineProperty(r, 'Authn', { value: Promise.resolve(svc) });
+    const withService = <T extends AuthnPrincipalResolver>(r: T, svc: unknown, property = 'Authn') => {
+      Object.defineProperty(r, property, { value: Promise.resolve(svc) });
       return r;
     };
     const ctx: AuthnContext = { now: new Date(), purpose: 'login', ip: '10.1.1.1' };
@@ -950,29 +950,14 @@ describe('AuthnMiddleware units', () => {
       expect(await withService(new TokenPrincipalResolver(), throttled).resolve(r, { kind: 'bearer', token: 't' }, ctx)).to.eq(null);
     });
 
-    it('the session resolver answers undefined without a session and null for a pending one', async () => {
-      const res = new SessionPrincipalResolver();
+    it('the session resolver answers undefined without a session, and for a session what SessionPrincipals answers', async () => {
+      const asked: unknown[] = [];
+      const res = withService(new SessionPrincipalResolver(), { principalOf: async (...args: unknown[]) => (asked.push(args), null) }, 'Principals');
       expect(await res.resolve({ storage: {} } as Request, null, ctx)).to.eq(undefined);
       expect(await res.resolve({ storage: { AuthnSession: null } } as unknown as Request, null, ctx)).to.eq(undefined);
       const pending = new Session({ handle: { id: 'x', state: 'pending' }, identity: { type: 'user', id: 'u' }, facts: FACTS() });
       expect(await res.resolve({ storage: { AuthnSession: pending } } as unknown as Request, null, ctx)).to.eq(null);
-    });
-
-    it('M1 a session that yields nothing never asks the store about service or agent identities', async () => {
-      const ended: IdentityRef[] = [];
-      const asked: IdentityRef[] = [];
-      const identities = { status: async (id: IdentityRef) => (asked.push(id), id.type === 'user' ? { exists: true, active: true, banned: true, deleted: false } : Promise.reject(new Error('not a user'))) };
-      const status = Object.assign(new IdentityStatusCheck(), { Identities: identities });
-      const impersonation = { principalOf: async () => null, endFor: async (id: IdentityRef) => (ended.push(id), 0) };
-      const res = new SessionPrincipalResolver();
-      Object.defineProperties(res, { Status: { value: Promise.resolve(status) }, Impersonation: { value: Promise.resolve(impersonation) } });
-      const active = (identity: IdentityRef, impersonator?: IdentityRef) => ({ storage: { AuthnSession: new Session({ handle: { id: 'x', state: 'active' }, identity, facts: FACTS(impersonator ? { impersonator } : {}) }) } }) as unknown as Request;
-      expect(await res.resolve(active({ type: 'service', id: 's1' }, { type: 'agent', id: 'a1' }), null, ctx)).to.eq(null);
-      expect(asked).to.deep.eq([]);
-      expect(ended).to.deep.eq([]);
-      expect(await res.resolve(active({ type: 'agent', id: 'a2' }, { type: 'user', id: 'u1' }), null, ctx)).to.eq(null);
-      expect(asked).to.deep.eq([{ type: 'user', id: 'u1' }]);
-      expect(ended).to.deep.eq([{ type: 'user', id: 'u1' }]);
+      expect(asked).to.deep.eq([[pending, ctx]]);
     });
   });
 });
