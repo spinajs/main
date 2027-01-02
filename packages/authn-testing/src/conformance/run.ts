@@ -1,6 +1,5 @@
 import type { FakeClock } from '../fakes/clock.js';
 import { DEFAULT_CASE_TIMEOUT_MS, MOCHA_SLACK_MS, bddOf, cleanUp, markPending, startCaseClock, withCleanupErrors, withDeadline } from '../behaviour/runner.js';
-import type { PendingLog } from '../behaviour/runner.js';
 import type { BddApi, TestThis } from '../behaviour/types.js';
 
 export { bddOf };
@@ -8,10 +7,10 @@ export { bddOf };
 // What pending() threw, so withSubject can tell a skip from a failure.
 const skips = new Set<unknown>();
 
-/** Marks the running case pending in its title and the suite summary, then skips it, so a case never passes silently. */
-export function pending(t: TestThis, reason: string, log?: PendingLog): never {
+/** Marks the running case pending in its title, then skips it, so a case never passes silently. */
+export function pending(t: TestThis, reason: string): never {
   try {
-    markPending(t, reason, log);
+    markPending(t, reason);
     return t.skip();
   } catch (e) {
     skips.add(e);

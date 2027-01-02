@@ -18,7 +18,6 @@ export async function runSuite(register: (bdd: BddApi) => void): Promise<CaseOut
   register({
     describe: (_title, fn) => fn(),
     it: (title, fn) => void cases.push({ title, fn }),
-    after: () => undefined,
   });
   const out: CaseOutcome[] = [];
   for (const c of cases) {

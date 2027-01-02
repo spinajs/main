@@ -1,7 +1,6 @@
 import type { AuthnContext } from '@spinajs/authn/contracts';
 import type { FakeClock } from '../fakes/clock.js';
 import type { ConfigOverrides } from '../harness/config.js';
-import type { HttpRoutes } from '../harness/http.js';
 import type { Harness, Need, PortName } from '../harness/ports.js';
 import type { CookieJar } from '../helpers/cookies.js';
 
@@ -11,90 +10,6 @@ export type RuleId = (typeof RULE_IDS)[number];
 export const FACET_KINDS = ['core', 'store', 'http', 'local', 'argon2', 'external', 'step', 'totp', 'token', 'jwt', 'keys', 'jws', 'oidc', 'api', 'identity', 'flow', 'lifecycle', 'boot', 'config', 'log'] as const;
 export type FacetKind = (typeof FACET_KINDS)[number];
 export type Facet = `${RuleId}/${FacetKind}`;
-
-const portNames = {
-  service: 1,
-  seed: 1,
-  sessions: 1,
-  sessionStorage: 1,
-  throttle: 1,
-  events: 1,
-  listeners: 1,
-  logs: 1,
-  spy: 1,
-  mfa: 1,
-  mfaStorage: 1,
-  password: 1,
-  passwordStore: 1,
-  hasher: 1,
-  outbox: 1,
-  secrets: 1,
-  secretStorage: 1,
-  tokens: 1,
-  keys: 1,
-  keyProofs: 1,
-  assertion: 1,
-  jws: 1,
-  links: 1,
-  accountLinks: 1,
-  external: 1,
-  oidc: 1,
-  impersonation: 1,
-  guard: 1,
-  targetGuard: 1,
-  roles: 1,
-  attributed: 1,
-  principals: 1,
-  lifecycle: 1,
-  metadata: 1,
-  identityMeta: 1,
-  boot: 1,
-  actors: 1,
-  webauthn: 1,
-  registrar: 1,
-  http: 1,
-  hooks: 1,
-  flowHooks: 1,
-} satisfies Record<PortName, 1>;
-export const PORT_NAMES = Object.keys(portNames) as readonly PortName[];
-
-const routeNames = {
-  login: 1,
-  logout: 1,
-  whoami: 1,
-  mfaVerify: 1,
-  mfaRecovery: 1,
-  mfaStepUp: 1,
-  mfaGated: 1,
-  reauth: 1,
-  mfaEnrol: 1,
-  mfaConfirm: 1,
-  mfaDisable: 1,
-  passwordResetRequest: 1,
-  passwordReset: 1,
-  passwordChange: 1,
-  tokenCreate: 1,
-  tokenList: 1,
-  sessionsList: 1,
-  keyChallenge: 1,
-  keyLogin: 1,
-  impersonateStart: 1,
-  impersonateStop: 1,
-  activeRoleSet: 1,
-  adminPasswordReset: 1,
-  adminMfaReset: 1,
-  adminSessionsRevoke: 1,
-  adminTokensRevoke: 1,
-  passkeyChallenge: 1,
-  passkeyLogin: 1,
-  passkeyOptions: 1,
-  passkeyRegister: 1,
-  passkeyList: 1,
-  passkeyDelete: 1,
-} satisfies Record<keyof HttpRoutes, 1>;
-export const ROUTE_NAMES = Object.keys(routeNames) as readonly (keyof HttpRoutes)[];
-
-export const isNeed = (n: string): n is Need => n === 'fakeDate' || n === 'mfa.recovery' || (PORT_NAMES as readonly string[]).includes(n) || (n.startsWith('http.routes.') && (ROUTE_NAMES as readonly string[]).includes(n.slice('http.routes.'.length)));
 
 export interface PrepareKit {
   readonly clock: FakeClock;
@@ -158,7 +73,6 @@ export interface TestThis {
 export interface BddApi {
   describe(title: string, fn: () => void): void;
   it(title: string, fn: (this: TestThis) => Promise<void>): void;
-  after(fn: () => void): void;
 }
 
 export interface RunOptions {

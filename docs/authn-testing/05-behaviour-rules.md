@@ -9,7 +9,7 @@ The registry is `AUTHN_RULES` (`ReadonlyMap<RuleId, AuthnRule>`); `RULE_IDS` lis
 1. Pick the rules that touch what you ship, using the table [Which facets to claim](#which-facets-to-claim).
 2. Build a harness with the ports those facets need, listed per rule [below](#the-rules).
 3. Pass the rule ids to `runAuthnBehaviour` and claim the facets you own.
-4. Read the pending summary: every case you cannot serve yet is named there with its missing ports or config.
+4. Read the pending cases: the title of each names its missing ports or config.
 
 ## Which facets to claim
 
