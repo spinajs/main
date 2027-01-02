@@ -3,7 +3,7 @@ import 'mocha';
 
 import { DefaultMfaPolicy, MfaEnrolments, MfaStepNotListed } from '../../src/index.js';
 import type { AuthenticationResult, IdentityRef } from '../../src/index.js';
-import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const PASSWORD = { method: 'password', strategy: 'local' };
@@ -24,8 +24,6 @@ class Enrolments extends MfaEnrolments {
 
 describe('DefaultMfaPolicy by login method (SEC-7)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

@@ -5,7 +5,7 @@ import { FakeStrategy } from '@spinajs/authn-testing';
 
 import { AuthnAudit, AuthnEventListener } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, Credentials, IdentityRef, StrategyOutcome } from '../../src/index.js';
-import { bind, buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { bind, buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const IP = '192.0.2.45';
@@ -30,8 +30,6 @@ function track<T>(p: Promise<T>): { done: () => boolean; value: Promise<T> } {
 
 describe('AuthnAudit detached delivery', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let clock: sinon.SinonFakeTimers | undefined;

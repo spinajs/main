@@ -7,7 +7,7 @@ import { ACTIVE_ROLE_KEY, FreshAuthCheck, AuthnImpersonationService, activeRoleC
 import type { AuthnContext, AuthnEvent, AuthnEventType, AuthnFacts, Credentials, IdentityRef, SessionHandle } from '../../src/index.js';
 import { Session } from '../../src/contracts/session-state.js';
 import { IMPERSONATION_BLOCK } from '../../src/impersonation/impersonation-service.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts } from '../behaviour/harness.js';
 
 const SECOND = 1000;
@@ -24,8 +24,6 @@ const pw = (login: string, password: string): Credentials => ({ kind: 'password'
 
 describe('AuthnImpersonationService', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

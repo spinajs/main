@@ -3,7 +3,7 @@ import 'mocha';
 import { FakeStrategy } from '@spinajs/authn-testing';
 
 import type { AuthnContext, IdentityRef, StrategyOutcome } from '../../src/index.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 
@@ -22,8 +22,6 @@ const passkeyLike = (outcome: Omit<Extract<StrategyOutcome, { ok: true }>, 'ok' 
 
 describe('DefaultAuthnService: the assurance a strategy reports (D7)', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

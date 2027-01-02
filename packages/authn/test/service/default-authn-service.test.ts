@@ -5,12 +5,13 @@ import type { Configuration } from '@spinajs/configuration';
 import type { IContainer } from '@spinajs/di';
 import { ActionHook } from '@spinajs/hooks';
 import type { ActionPattern, BeforeContext } from '@spinajs/hooks';
+import { LogLevel } from '@spinajs/log-common';
 
 import { AuthnThrottle, DEFAULT_THROTTLE_PARAMS, MemoryAuthnThrottle, MfaEnrolments, MfaPolicy, MfaStep } from '../../src/index.js';
 import type { AuthenticationResult, AuthnContext, AuthnEvent, AuthnFacts, Credentials, ExternalSubject, IdentityRef, SessionHandle, StrategyOutcome, ThrottleFlow, ThrottleKey } from '../../src/index.js';
-import { KIT_MFA_STEP, bind, buildCore, pinConfiguration, useHarnessLog } from '../behaviour/harness.js';
-import { TestLog } from '../audit/test-log.js';
+import { KIT_MFA_STEP, bind, buildCore, pinConfiguration } from '../behaviour/harness.js';
 import type { CoreOptions, CoreParts, StrategySpec } from '../behaviour/harness.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const IP = '192.0.2.10';
 const ALICE = { login: 'alice@example.test', password: 'Alice-Pass-1234' };
@@ -111,8 +112,6 @@ const tokenOf = (c: Credentials): string => String((c as { token?: unknown }).to
 
 describe('DefaultAuthnService', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let throttle: RecordingThrottle | undefined;
@@ -292,6 +291,8 @@ describe('DefaultAuthnService', function () {
   });
 
   describe('per-request strategies count failures only (K5)', () => {
+    const logged = useRecordedLog();
+
     const OWNER: IdentityRef = { type: 'user', id: 'owner-1' };
     const T0 = Date.parse('2026-10-04T10:00:00Z');
     const at = (ms: number, over: Partial<AuthnContext> = {}): AuthnContext => ctx({ now: new Date(T0 + ms), purpose: 'request', ...over });
@@ -496,7 +497,7 @@ describe('DefaultAuthnService', function () {
       const free = DEFAULT_THROTTLE_PARAMS.login.account!.free;
       const all = await Promise.all(Array.from({ length: free + 3 }, () => p.service.authenticate(bearer('a:good'), at(0))));
       assert.strictEqual(all.filter((r) => r.status === 'success').length, free);
-      assert.ok(TestLog.of('authn-boot').some((e) => e.level === 'warn' && e.message.includes('the throttle has no peek()')), TestLog.lines.join('\n'));
+      assert.ok(logged('authn-boot').some((e) => e.Level === LogLevel.Warn && e.Variables.message.includes('the throttle has no peek()')));
     });
   });
 

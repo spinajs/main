@@ -6,7 +6,7 @@ import { useInMemorySpans } from '@spinajs/tracing/testing';
 import type { InMemorySpans } from '@spinajs/tracing/testing';
 
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome } from '../../src/index.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const OWNER: IdentityRef = { type: 'user', id: 'owner-trace' };
@@ -14,8 +14,6 @@ const ctx = (): AuthnContext => ({ now: new Date(), ip: '192.0.2.78', purpose: '
 
 describe('DefaultAuthnService spans', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
   let spans: InMemorySpans;

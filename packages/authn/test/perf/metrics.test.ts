@@ -6,7 +6,7 @@ import type { IPerfMetric } from '@spinajs/log-common';
 import { FakeStrategy } from '@spinajs/authn-testing';
 
 import type { AuthnContext, Credentials, IdentityRef, StrategyOutcome } from '../../src/index.js';
-import { buildCore, useHarnessLog } from '../behaviour/harness.js';
+import { buildCore } from '../behaviour/harness.js';
 import type { CoreParts } from '../behaviour/harness.js';
 
 const OWNER: IdentityRef = { type: 'user', id: 'owner-perf' };
@@ -25,8 +25,6 @@ const named = (name: string) => CapturingSink.metrics.filter((m) => m.name === n
 
 describe('DefaultAuthnService perf metrics', function () {
   this.timeout(30000);
-
-  useHarnessLog();
 
   let parts: CoreParts | undefined;
 

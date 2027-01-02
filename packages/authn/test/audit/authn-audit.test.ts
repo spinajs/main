@@ -9,7 +9,7 @@ import { configurationOf } from '@spinajs/testing';
 import { AUTHN_CONFIGURATION_SCHEMA, AuthnAudit, AuthnEventListener } from '../../src/index.js';
 import type { AuthnEvent, AuthnEventType } from '../../src/index.js';
 import { UncheckedConfiguration } from '../behaviour/harness.js';
-import { TestLog, useTestLog } from './test-log.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const expect = chai.expect;
 
@@ -81,9 +81,6 @@ const BASE: Class<unknown>[] = [FirstSink, SecondSink, ThirdSink];
 
 class ChildSink extends Recording {}
 
-// What AuthnAudit itself logs.
-const auditorLines = (): string[] => TestLog.of('authn-audit').filter((e) => e.message.startsWith('AuthnAudit:')).map((e) => `${e.level} ${e.message}`);
-
 const IP = '203.0.113.7';
 
 const ev = (type: AuthnEventType, outcome: 'success' | 'failure' = 'success'): AuthnEvent => ({
@@ -100,7 +97,8 @@ describe('AuthnAudit', function () {
 
   const children: IContainer[] = [];
 
-  useTestLog();
+  const logged = useRecordedLog();
+  const auditorLines = (): string[] => logged('authn-audit').map((e) => `${e.Variables.level} ${e.Variables.message}`);
 
   before(() => {
     for (const t of BASE) DI.register(t).as(AuthnEventListener);
@@ -249,7 +247,7 @@ describe('AuthnAudit', function () {
       await withSinks([Sink$], async () => {
         const a = await boot({});
         await a.publish({ ...ev('login'), type: '${evil}' as AuthnEventType });
-        expect(auditorLines()).to.deep.equal(['warn AuthnAudit: listener "Sink$" failed on a "${evil}" event (Error)']);
+        expect(auditorLines()).to.deep.equal(['WARN AuthnAudit: listener "Sink$" failed on a "${evil}" event (Error)']);
       });
     });
 
@@ -258,7 +256,7 @@ describe('AuthnAudit', function () {
         const a = await boot({});
         await a.publish(ev('login'));
         expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'RejectingSink:login', 'ThrowingSink:login', 'LastSink:login']);
-        const failures = auditorLines().filter((l) => l.startsWith('warn'));
+        const failures = auditorLines().filter((l) => l.startsWith('WARN'));
         expect(failures).to.have.length(2);
         const rejecting = failures.find((l) => l.includes('listener RejectingSink failed'));
         const throwing = failures.find((l) => l.includes('listener ThrowingSink failed'));
@@ -287,7 +285,7 @@ describe('AuthnAudit', function () {
         expect(Date.now() - started).to.be.below(1000);
         expect(calls).to.deep.equal(['FirstSink:login', 'SecondSink:login', 'ThirdSink:login', 'HangingSink:login', 'LastSink:login']);
         expect(auditorLines()).to.have.length(1);
-        expect(auditorLines()[0]).to.match(/^warn /);
+        expect(auditorLines()[0]).to.match(/^WARN /);
         expect(auditorLines()[0]).to.contain('listener HangingSink timed out on a login event');
         expect(auditorLines()[0]).to.not.contain(IP);
         expect(auditorLines()[0]).to.not.contain('u-1');
@@ -339,7 +337,7 @@ describe('AuthnAudit', function () {
       }
       try {
         expect((await boot({})).listeners()).to.deep.equal([]);
-        expect(auditorLines()).to.deep.equal(['warn AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
+        expect(auditorLines()).to.deep.equal(['WARN AuthnAudit: no AuthnEventListener is registered; authentication events are neither recorded nor acted on']);
       } finally {
         for (const t of BASE) DI.register(t).as(AuthnEventListener);
       }

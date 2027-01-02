@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { DI } from '@spinajs/di';
 import { FakeMfaStep } from '@spinajs/authn-testing';
 import { InvalidOption } from '@spinajs/exceptions';
+import { LogLevel } from '@spinajs/log-common';
 
 import { AUTHN_ENV_FALLBACK_WARNING, AUTHN_PUBLIC_COOKIE_SECRET, authnAppEnv, authnSecretFindings, secretStoringSteps } from '../../src/service/boot/index.js';
 import type { AuthnConfigFinding } from '../../src/service/boot/index.js';
 import { buildCore } from '../behaviour/harness.js';
-import { TestLog, useTestLog } from '../audit/test-log.js';
+import { useRecordedLog } from '../support/recorded-log.js';
 
 const expect = chai.expect;
 const PACKAGES = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -260,7 +261,6 @@ describe('MfaStep.storesSecrets (D3)', () => {
 describe('DefaultAuthnService boot: secrets', function () {
   // Each case boots one or two containers.
   this.timeout(20000);
-  useTestLog();
 
   const unresolvableStep = { http: { cookie: { secret: STRONG } }, authn: { mfa: { steps: [{ name: 'totp', service: 'NotRegistered' }], encryptionKey: { secret: null } } } };
 
@@ -292,13 +292,14 @@ describe('DefaultAuthnService boot: secrets', function () {
 
   describe('with no env set (SR-16)', () => {
     withoutProcessEnv();
+    const logged = useRecordedLog();
 
     const cookie = (secret: string): Values => ({ http: { cookie: { secret } } });
 
     it('logs that no env is set', async () => {
       const p = await buildCore({}, { strategies: [], unsetEnv: true, raw: cookie(STRONG) });
       await p.dispose();
-      expect(TestLog.of('authn-boot').filter((e) => e.level === 'warn' && e.message === AUTHN_ENV_FALLBACK_WARNING)).to.have.length(1);
+      expect(logged('authn-boot').filter((e) => e.Level === LogLevel.Warn && e.Variables.message === AUTHN_ENV_FALLBACK_WARNING)).to.have.length(1);
     });
 
     it('SR-16 a deployment without any env refuses the public cookie secret', async () => {
