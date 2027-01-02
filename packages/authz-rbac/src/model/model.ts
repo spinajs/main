@@ -365,8 +365,8 @@ export class RbacModel extends AuthorizationModel {
   }
 
   /**
-   * Kept per request and member key list once read, until the next invalidate; the assignment cache is
-   * the cross-request cache. A read still in flight is not shared: a check inside a savepoint that
+   * Kept per request, check instant and member key list once read, until the next invalidate; the
+   * assignment cache is the cross-request cache. A read still in flight is not shared: a check inside a savepoint that
    * awaited a read another check issued on the enclosing level would wait for a statement queued
    * behind its own savepoint. A failed read is not kept.
    */
