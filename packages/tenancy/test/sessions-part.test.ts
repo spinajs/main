@@ -1,8 +1,8 @@
 import 'mocha';
 import { expect } from 'chai';
-import { DefaultSessionIssuer, MemorySessionStore, SessionProvider } from '@spinajs/authn-session';
+import { DefaultSessionIssuer, MemorySessionStore } from '@spinajs/authn-session';
 import { DI } from '@spinajs/di';
-import { InvalidOperation, NotSupported } from '@spinajs/exceptions';
+import { InvalidOperation } from '@spinajs/exceptions';
 import { createTestApp } from '@spinajs/testing';
 import type { TestApp } from '@spinajs/testing';
 
@@ -86,15 +86,15 @@ describe('the sessions part of a deletion', function () {
     expect(await issuer.restore(inAcme.id)).to.not.equal(null);
   });
 
-  it('stops the deletion at this part when the store cannot delete the sessions of a tenant', async () => {
+  it('stops the deletion at this part when the store fails to end the sessions', async () => {
     const store = await DI.resolve(MemorySessionStore);
     const inAcme = await runInTenant('acme', () => issuer.issue(alice, signedIn()));
-    // what a store of another package inherits
-    store.deleteByTenant = (tenant: string) => SessionProvider.prototype.deleteByTenant.call(store, tenant);
+    const down = new Error('the store is down');
+    store.deleteByTenant = () => Promise.reject(down);
     try {
       const deleting = context('acme', 'deleting');
-      expect(await failureOf(runInTenant('acme', () => new TenantSessionsPart().purge(deleting)))).to.be.instanceOf(NotSupported);
-      expect(await failureOf(runInTenant('acme', () => sweepTenantPart(new TenantSessionsPart(), deleting)))).to.be.instanceOf(NotSupported);
+      expect(await failureOf(runInTenant('acme', () => new TenantSessionsPart().purge(deleting)))).to.equal(down);
+      expect(await failureOf(runInTenant('acme', () => sweepTenantPart(new TenantSessionsPart(), deleting)))).to.equal(down);
     } finally {
       Reflect.deleteProperty(store, 'deleteByTenant');
     }
