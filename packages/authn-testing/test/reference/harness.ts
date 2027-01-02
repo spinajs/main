@@ -13,8 +13,6 @@ import { ReferenceBackoffThrottle } from './throttle.js';
 
 /** Config the reference applies; any other key makes the factory throw UnsupportedConfig. */
 const SUPPORTED = ['authn.throttle', 'authn.session', 'authn.linking', 'authn.mfa.policy.force'];
-/** The http app also applies these. */
-export const HTTP_SUPPORTED = [...SUPPORTED, 'env', 'authn.http.trustProxy', 'authn.http.csrf'];
 const STORE_SUPPORTED = ['authn.session'];
 
 function leafKeys(o: unknown, prefix = ''): string[] {

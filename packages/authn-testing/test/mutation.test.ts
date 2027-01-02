@@ -1,60 +1,12 @@
-import assert from 'node:assert/strict';
 import 'mocha';
-import type { AuthenticationResult, AuthnContext, AuthnThrottle, BackoffParams, Credentials, IdentityStatus, SessionHandle, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
-import { AUTHN_RULES, planCases, settleCase } from '../src/behaviour/index.js';
-import type { HarnessFactory, PlannedCase } from '../src/behaviour/index.js';
+import type { AuthnContext, AuthnThrottle, BackoffParams, SessionHandle, ThrottleFlow, ThrottleKey, ThrottleParams } from '@spinajs/authn/contracts';
+import { bites } from '../src/behaviour/index.js';
+import type { HarnessFactory } from '../src/behaviour/index.js';
 import { MemorySessionIssuer } from '../src/fakes/index.js';
-import type { FakeIdentityStore, FakeStrategy, MemorySessionOptions } from '../src/fakes/index.js';
+import type { MemorySessionOptions } from '../src/fakes/index.js';
 import { sha256 } from '@spinajs/util/crypto';
-import { fakeStoreHarness, referenceHarness, throttleHarness } from './reference/harness.js';
-import { ReferenceAuthnService } from './reference/service.js';
+import { fakeStoreHarness, throttleHarness } from './reference/harness.js';
 import { ReferenceBackoffThrottle } from './reference/throttle.js';
-
-const byName = (name: string): PlannedCase => {
-  const hits = [...AUTHN_RULES.keys()].flatMap((id) => planCases([id])).filter((p) => p.kase.name === name || p.kase.name.startsWith(name));
-  assert.strictEqual(hits.length, 1, `exactly one case named ${name}`);
-  return hits[0];
-};
-
-/** The case passes on the good harness and fails on the mutant. */
-async function bites(name: string, good: HarnessFactory, mutant: HarnessFactory): Promise<void> {
-  const p = byName(name);
-  const g = await settleCase(p, good);
-  assert.strictEqual(g.status, 'passed', `${name} on the reference: ${String(g.error)}`);
-  const m = await settleCase(p, mutant);
-  assert.strictEqual(m.status, 'failed', `${name} on the mutant`);
-}
-
-// Service mutants (A02, A05)
-
-/** M02a: the password strategy reports unknown accounts as not_linked. */
-const unknownIsNotLinked = (s: FakeStrategy, identities: FakeIdentityStore) =>
-  Object.assign(Object.create(s), {
-    async verify(c: Credentials, ctx: AuthnContext) {
-      const r = await s.verify(c, ctx);
-      return !r.ok && (await identities.findByLogin(String((c as { login?: string }).login))) === null ? { ok: false, reason: 'not_linked' } : r;
-    },
-  });
-
-/** M02b */
-class NoRetryAfter extends ReferenceAuthnService {
-  async authenticate(c: Credentials, ctx: AuthnContext): Promise<AuthenticationResult> {
-    const r = await super.authenticate(c, ctx);
-    return r.status === 'failure' ? { status: 'failure', reason: r.reason } : r;
-  }
-}
-
-/** M02c */
-class OneAuditReason extends ReferenceAuthnService {
-  protected statusReason(st: IdentityStatus): string | null {
-    return super.statusReason(st) === null ? null : 'inactive';
-  }
-}
-
-/** M05a: check the slot, verify, then count. */
-class CountAfterVerify extends ReferenceAuthnService {
-  protected countBeforeVerify = false;
-}
 
 // Throttle mutants (A05, A06)
 
@@ -97,13 +49,6 @@ class SuccessClearsIp extends ReferenceBackoffThrottle {
   async succeed(keys: readonly ThrottleKey[], flow: ThrottleFlow): Promise<void> {
     await super.succeed(keys, flow);
     keys.filter((k) => k.kind === 'ip').forEach((k) => this.rows.delete(`${flow}|ip|${k.value}`));
-  }
-}
-
-/** M05e: failures are never counted. */
-class CountsNothing extends ReferenceBackoffThrottle {
-  async attempt(): Promise<{ allowed: true }> {
-    return { allowed: true };
   }
 }
 
@@ -178,34 +123,20 @@ class MovesEndedSession extends MemorySessionIssuer {
   }
 }
 
-const withService =
-  (S: typeof ReferenceAuthnService): HarnessFactory =>
-  (ctx) =>
-    referenceHarness(ctx, undefined, { service: (d) => new S(d) });
 const withThrottle =
   (make: (p: ThrottleParams) => AuthnThrottle): HarnessFactory =>
   (ctx) =>
     throttleHarness(ctx, make);
-/** The reference service over a throttle mutant (K5 cases). */
-const withFlowThrottle =
-  (make: (p: ThrottleParams) => AuthnThrottle): HarnessFactory =>
-  (ctx) =>
-    referenceHarness(ctx, undefined, { throttle: make });
 const withIssuer =
   (make: (o: MemorySessionOptions) => MemorySessionIssuer): HarnessFactory =>
   (ctx) =>
     fakeStoreHarness(ctx, make);
-const reference: HarnessFactory = (ctx) => referenceHarness(ctx);
 const throttle: HarnessFactory = (ctx) => throttleHarness(ctx);
 const issuer: HarnessFactory = (ctx) => fakeStoreHarness(ctx);
 
 describe('mutation checks (design §10.4)', function () {
   this.timeout(120_000);
 
-  it('M02a unknown account answers not_linked', () => bites('A02 failures answer alike: unknown account', reference, (ctx) => referenceHarness(ctx, undefined, { password: unknownIsNotLinked })));
-  it('M02b throttled failure without retryAfterSeconds', () => bites('A02 a throttled answer carries the same Retry-After', reference, withService(NoRetryAfter)));
-  it('M02c status failures audited with one reason', () => bites('A02 banned, inactive and deleted keep distinct reasons in audit', reference, withService(OneAuditReason)));
-  it('M05a count after verify', () => bites('A05 a parallel burst of logins verifies only free attempts', reference, withService(CountAfterVerify)));
   it('M05b non-atomic throttle', () =>
     bites(
       'A05 SR-05 parallel burst verifies only free attempts',
@@ -241,24 +172,6 @@ describe('mutation checks (design §10.4)', function () {
       "A06 a success on an own account leaves other accounts' failures on the ip key",
       throttle,
       withThrottle((p) => new SuccessClearsIp(p)),
-    ));
-  it('M05d per-request calls count before verify (no peek)', () =>
-    bites(
-      'A05 parallel per-request calls with a valid credential all verify',
-      reference,
-      withFlowThrottle((p) => Object.assign(new ReferenceBackoffThrottle(p), { peek: undefined })),
-    ));
-  it('M05e per-request failures not counted', () =>
-    bites(
-      'A05 per-request failures are counted and back off',
-      reference,
-      withFlowThrottle((p) => new CountsNothing(p)),
-    ));
-  it('M06f a per-request success clears the whole IP key', () =>
-    bites(
-      "A06 a per-request success leaves other credentials' failures on the ip key",
-      reference,
-      withFlowThrottle((p) => new SuccessClearsIp(p)),
     ));
   it('M06d no idle reset', () =>
     bites(

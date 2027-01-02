@@ -10,13 +10,15 @@ too strict turns their suites red.
 Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the working directory. No service needed.
 
 - `test/reference/` holds the harnesses the rules must pass on, `mutation*.test.ts` and `behaviour-b*.test.ts` the
-  broken versions they must fail on.
+  broken versions they must fail on. A broken version of a real class lives in the package of that class
+  (`test/mutation/` in `authn` and `authn-keys`, `test/v3-app/behaviour/http-mutants.test.ts` in
+  `authn-http`).
 - `real-mocha.test.ts` starts a second mocha (12 s) and expects exact counts of passed and pending cases.
 
 ## Invariants
 
-- **Every new case gets a mutant.** `bites(title, good, mutant)` in `mutation.test.ts` proves that the case passes on
-  the reference and fails on one named bug. A case that no mutant fails proves nothing.
+- **Every new case gets a mutant.** `bites(title, good, mutant)` proves that the case passes on the good harness and
+  fails on one named bug. A case that no mutant fails proves nothing.
 - **A case lists every port and route it uses in `needs`.** A missing need shows as pending, or as a clear failure when
   the facet is claimed; an unlisted one ends in a `TypeError` in someone else's package. No test here finds that:
   `pending-smoke.test.ts` checks only that the listed needs are printed.
@@ -46,8 +48,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
 - **A new rule** goes into `RULE_IDS`, `AUTHN_RULES`, the pins of `registry.test.ts` and
   `docs/authn-testing/05-behaviour-rules.md`. A new port goes into `Harness`, a new route builder into `HttpRoutes`.
 - **A new check for creating, validating or revoking a token** goes into A14 or A15, not into `conformance/token.ts`.
-- **The protected members of `FakeAuthnService`, `FakeBackoffThrottle` and `MemorySessionIssuer`** exist for the
-  mutants here and for subclasses in other packages' tests.
+- **The protected members of `FakeBackoffThrottle` and `MemorySessionIssuer`** exist for the mutants here, those of
+  `FakeAuthnService` for subclasses in other packages' tests.
 - **`MemorySessionIssuer` stays**: A07, A08, A09 and A34 hold it to the same rules as the real stores. New behaviour in
   it needs a rule first.
 
