@@ -3,7 +3,7 @@ import 'mocha';
 import { createHmac } from 'node:crypto';
 import '@spinajs/log';
 import { configurationViolations, createTestApp } from '@spinajs/testing';
-import { AuditConfigError, SECURITY_HASH_PATHS, auditHash, deferredConfig, trailConfig, trailNames } from '../src/index.js';
+import { AuditConfigError, auditHash, deferredConfig, trailConfig, trailNames } from '../src/index.js';
 
 const expect = chai.expect;
 const SILENT = { targets: [{ name: 'Empty', type: 'BlackHoleTarget' }], rules: [{ name: '*', level: 'trace', target: 'Empty' }] };
@@ -17,7 +17,7 @@ describe('trailConfig', function () {
     expect([trailConfig().omit, trailConfig().mask, trailConfig().hash]).to.deep.eq([[], [], []]);
     expect(trailConfig('history')).to.include({ store: 'TableAuditStore', table: 'orm_history' });
     expect(trailConfig('security')).to.include({ store: 'LogAuditStore' });
-    expect(trailConfig('security').hash).to.deep.eq(SECURITY_HASH_PATHS);
+    expect(trailConfig('security').hash).to.deep.eq(['actor', 'onBehalfOf', 'origin', 'dataSubject', 'data.identity', 'data.actor', 'data.ip', 'data.session']);
     expect(trailNames()).to.deep.eq(['default', 'history', 'security']);
     expect(deferredConfig()).to.deep.eq({ flushMs: 1000, maxBatch: 500, maxBuffered: 10000, timeoutMs: 2000, blockCeilingMs: 20000 });
   });

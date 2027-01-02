@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as authnContracts from '@spinajs/authn/contracts';
 import * as principal from '@spinajs/principal';
 import { SYSTEM, UNATTENDED, ceilingHash, parsePrincipalKey, principalAuthority, principalKey, sameRef } from '../src/index.js';
-import type { AuthnFacts, Ceiling, IAuthnPrincipalStorage, Principal, PrincipalRef } from '../src/index.js';
+import type { AuthnFacts, Ceiling, IAuthnPrincipalStorage, Principal, PrincipalRef, ResourceRef } from '../src/index.js';
 
 const expect = chai.expect;
 
@@ -43,8 +43,16 @@ describe('@spinajs/principal', () => {
           { type: 'a:b', id: 'c' },
         ],
         [
+          { type: 'a%25', id: 'c' },
+          { type: 'a%', id: 'c' },
+        ],
+        [
           { type: 'user', id: '' },
           { type: 'user:', id: '' },
+        ],
+        [
+          { type: '', id: 'user:1' },
+          { type: 'user', id: '1' },
         ],
       ];
       for (const [a, b] of pairs) expect(principalKey(a), `${JSON.stringify(a)} vs ${JSON.stringify(b)}`).to.not.eq(principalKey(b));
@@ -82,11 +90,39 @@ describe('@spinajs/principal', () => {
     });
 
     it('ignores order and duplicates, and tells absent from empty', () => {
-      const a: Ceiling = { roles: ['admin', 'editor'], resources: [{ type: 'file', id: '1' }, { type: 'project' }] };
-      const b: Ceiling = { roles: ['editor', 'admin', 'admin'], resources: [{ type: 'project' }, { type: 'file', id: '1' }] };
+      const a: Ceiling = { roles: ['admin', 'editor'], permissions: ['x:read', 'y:read'], resources: [{ type: 'file', id: '1' }, { type: 'project' }] };
+      const b: Ceiling = { roles: ['editor', 'admin', 'admin'], permissions: ['y:read', 'x:read', 'x:read'], resources: [{ type: 'project' }, { type: 'file', id: '1' }, { type: 'project' }] };
       expect(ceilingHash(a)).to.eq(ceilingHash(b));
       expect(ceilingHash({ roles: [] })).to.not.eq(ceilingHash({}));
       expect(ceilingHash({ roles: undefined, reason: undefined })).to.eq(ceilingHash({}));
+    });
+
+    it('changes when any field changes', () => {
+      const base: Ceiling = { roles: ['a'], permissions: ['x:read'], resources: [{ type: 'f', id: '1' }], expiresAt: new Date(1000), reason: 'ceiling' };
+      // Typed by field: a new field of either type does not compile until it has a value here, and ceilingHash must encode that.
+      const resource: Record<keyof ResourceRef, ResourceRef> = { type: { type: 'g', id: '1' }, id: { type: 'f', id: '2' } };
+      const values: { [K in keyof Ceiling]-?: Ceiling[K][] } = {
+        roles: [['b'], ['a', 'b'], undefined],
+        permissions: [['x:write'], undefined],
+        resources: [...Object.values(resource).map((r) => [r]), [{ type: 'f' }], undefined],
+        expiresAt: [new Date(1001), undefined],
+        reason: ['link_invalid', undefined],
+      };
+      const variants = Object.entries(values).flatMap(([field, list]) => list.map((value): Ceiling => ({ ...base, [field]: value })));
+      expect(new Set([base, ...variants].map((c) => ceilingHash(c))).size).to.eq(variants.length + 1);
+    });
+
+    it('does not mix fields, separators, or an empty and an invalid value with an absent one', () => {
+      const pairs: Array<[Ceiling, Ceiling]> = [
+        [{ roles: ['x'] }, { permissions: ['x'] }],
+        [{ roles: ['a,b'] }, { roles: ['a', 'b'] }],
+        [{ reason: 'null' }, {}],
+        [{ expiresAt: new Date(NaN) }, {}],
+        [{ expiresAt: new Date(NaN) }, { expiresAt: new Date(0) }],
+        [{ resources: [{ type: 'a' }] }, { resources: [{ type: 'a', id: '' }] }],
+        [{ resources: [{ type: 'a:b', id: 'c' }] }, { resources: [{ type: 'a', id: 'b:c' }] }],
+      ];
+      for (const [a, b] of pairs) expect(ceilingHash(a), `${JSON.stringify(a)} vs ${JSON.stringify(b)}`).to.not.eq(ceilingHash(b));
     });
   });
 
