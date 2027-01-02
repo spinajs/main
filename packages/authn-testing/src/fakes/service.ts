@@ -2,7 +2,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import type { AuthnAuditOverOptions } from '@spinajs/authn/audit';
 import { AuthnService } from '@spinajs/authn/contracts';
 import { DEFAULT_IPV6_PREFIX, throttleIp } from '@spinajs/authn/ip-key';
-import { hookCopy, hookRefusalOf, hookView } from '@spinajs/authn/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
 import type { Hooks } from '@spinajs/hooks';
 import type { AuthnLoginIdentifiedInput } from '@spinajs/authn/hooks';
 import type { AuthenticationResult, AuthenticationStrategy, AuthnContext, AuthnEvent, AuthnEventListener, AuthnFacts, AuthnFailure, AuthnThrottle, Credentials, ExternalSubject, IdentityLinkStore, IdentityRef, IdentityStatus, IdentityStore, MfaPolicy, MfaStep, PrincipalFactory, Principal, SessionHandle, SessionIssuer, StrategyOutcome, ThrottleFlow, ThrottleKey } from '@spinajs/authn/contracts';
@@ -225,15 +225,14 @@ export class FakeAuthnService extends AuthnService {
       return failure(refused === 'unverified_address' ? 'unverified_address' : 'invalid_credentials');
     }
     if (s.interactive && this.d.hooks) {
-      const input: AuthnLoginIdentifiedInput = { identity: hookView(id), strategy: s.name, method: r.method, ...(r.external ? { external: hookView(r.external) } : {}), attributes: hookCopy(r.attributes ?? {}), ctx: hookView(ctx) };
-      try {
-        return await this.d.hooks.run('authn.login.identified', input, (i) => this.admit(s, r, id, keys, ctx, i.attributes), { mutable: ['attributes'] });
-      } catch (err) {
-        const stopped = hookRefusalOf(err, 'authn.login.identified');
-        if (!stopped) throw err;
-        await this.audit(ctx, { type: 'login', outcome: 'failure', strategy: s.name, identity: id, ...stopped });
-        return failure('invalid_credentials');
-      }
+      const input: AuthnLoginIdentifiedInput = { identity: id, strategy: s.name, method: r.method, ...(r.external ? { external: r.external } : {}), attributes: r.attributes ?? {}, ctx };
+      return this.d.hooks.run('authn.login.identified', input, (i) => this.admit(s, r, id, keys, ctx, i.attributes), {
+        mutable: ['attributes'],
+        onRefused: async (refusal) => {
+          await this.audit(ctx, { type: 'login', outcome: 'failure', strategy: s.name, identity: id, ...hookFailure(refusal) });
+          return failure('invalid_credentials');
+        },
+      });
     }
     return this.admit(s, r, id, keys, ctx, r.attributes);
   }

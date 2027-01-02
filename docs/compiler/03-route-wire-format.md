@@ -75,7 +75,7 @@ An argument is **scalar** when its type is one primitive family: strings, number
 | `@Form()` | `multipart` | | `whole` |
 | `@FromModel({ paramType?, paramField? })` of `@spinajs/orm-http` | `path`, or `paramType` | `paramField`, else the argument name | `value`; `field` in the body |
 | `@AsModel(field?, type?)` of `@spinajs/orm-http` | `body`, or `type` | `field`, else the argument name | `whole` when it is the only one and names no field, else `field`; `json` outside the body |
-| `@FromDI()`, `@Req()`, `@Res()`, `@Ip()`, `@RequestId()`, `@UserAgent()`, `@Referer()`, `@AcceptType()` | `none` | | `whole` |
+| `@FromDI()`, `@Req()`, `@Res()`, `@Ip()`, `@RequestId()`, `@UserAgent()`, `@Referer()`, `@AcceptType()`, `@ExportRequest()` | `none` | | `whole` |
 | A decorator the compiler does not know | `none` | | `whole` |
 
 `@PKey(ParameterType.FromBody)` and `@Uuid(ParameterType.FromBody)` count as `@Body()` arguments.
@@ -101,7 +101,7 @@ When the manifest cannot say more than `Object` about the type, which holds for 
 | `@QueryField` / `@ParamField` / `@HeadersField` / `@BodyField` | `QueryFieldRouteArgs` / `ParamFieldRouteArgs` / `HeadersFieldRouteArgs` / `BodyFieldRouteArgs` |
 | `@Ip` | `IpRouteArgs` |
 | `@FromXml` | `FromXmlRouteArgs` |
-| `@RequestStream` / `@ContentDigest` | `RequestStreamArg` / `ContentDigestArg` |
+| `@RequestStream` / `@ContentDigest` / `@ExportRequest` | `RequestStreamArg` / `ContentDigestArg` / `ExportRequestArg` |
 | `@PKey(X)` / `@Uuid(X)` | `X`, or `FromParams` without an argument |
 | A decorator the compiler does not know | `Decorated` |
 

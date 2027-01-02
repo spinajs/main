@@ -1,4 +1,4 @@
-import { AutoinjectService, Config } from '@spinajs/configuration';
+import { AutoinjectService } from '@spinajs/configuration';
 import { Autoinject } from '@spinajs/di';
 import { BaseController, BasePath, Get, Ok, Param } from '@spinajs/http';
 import { UserProfileProvider, userModel } from '@spinajs/users';
@@ -24,9 +24,6 @@ export class Profile extends BaseController {
   @AutoinjectService('users.user.profile')
   protected ProfileService: UserProfileProvider;
 
-  @Config('authz')
-  protected Authz: unknown;
-
   @Autoinject(AuthzDomains)
   protected Domains: AuthzDomains;
 
@@ -49,7 +46,7 @@ export class Profile extends BaseController {
   public async getUserProfile(@CurrentPrincipal() caller: Principal, @Param() login: string) {
     // The answer holds the user under `User`, but a grant names the user's own fields (`!Email`). So `read` limits the
     // answer twice: by its paths, which `fields: 'filter'` applies, and as fields of the user, which `ofUser` applies here.
-    const { read } = decisionFields(this.Authz, this.Domains, authzStorage().getStore()?.AuthzDecision);
+    const { read } = decisionFields(this.Domains, authzStorage().getStore()?.AuthzDecision);
     const ofUser = ['*', ...read.map((glob) => (glob.startsWith('!') ? `!User.${glob.slice(1)}` : `User.${glob}`))];
     const limits = [compileFieldGlobs(read), compileFieldGlobs(ofUser)];
     const answers = (path: string) => limits.every((fields) => fields.allows(path));

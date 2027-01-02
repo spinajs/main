@@ -83,7 +83,7 @@ row they reach: above the limit the call is refused with `WriteCaptureLimitExcee
 
 ## Replaying a decision
 
-`AuthzReplayer` (registered for the domain `authz`) runs the replay of `@spinajs/authz-ir` over the row history of the registered parts; `ReplayService.replay('authz', id)` answers the generic report. `AuthzDecisionReplay` answers the `DecisionReplay` port of `@spinajs/authz` with its report, its `ReplayBusy` and its `ReplayInTransaction`:
+`AuthzReplayer` (registered for the domain `authz`) runs the replay of `@spinajs/authz-ir` over the row history of the registered parts; `ReplayService.replay('authz', id)` answers the generic report. `AuthzDecisionReplay` answers the `DecisionReplay` port of `@spinajs/authz` with its report, its `DecisionReplayBusy` and its `ReplayInTransaction`:
 
 ```ts
 const replay = await DI.resolve(DecisionReplay);

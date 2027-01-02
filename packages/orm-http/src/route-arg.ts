@@ -1,10 +1,11 @@
-import { IContainer, Inject, Injectable, Container, Constructor } from '@spinajs/di';
+import { Autoinject, IContainer, Inject, Injectable, Container, Constructor } from '@spinajs/di';
 import { IRoute, IRouteCall, IRouteParameter, RouteArgs } from '@spinajs/http';
 import { ModelBase, SortOrder } from '@spinajs/orm';
 import { InvalidArgument } from '@spinajs/exceptions';
 import express from 'express';
 import _ from 'lodash';
 import { IColumnFilter, IncludeRouteArgOptions, SortRouteArgOptions } from './interfaces.js';
+import { ListColumns } from './list-columns.js';
 import { filterSchemaFor } from './model.js';
 import { readPage, readSort } from './paging.js';
 import { KeysetPaginationDTO } from './dto.js';
@@ -18,12 +19,20 @@ function parseJson(value: string, field: string): unknown {
   }
 }
 
+/** A model class with the statics of this package, which the orm adds when it resolves. */
+function isListedModel(options: unknown): options is typeof ModelBase {
+  return typeof options === 'function' && 'filterSchema' in options;
+}
+
 const COLUMN_LIST_SCHEMAS = new WeakMap<IColumnFilter<unknown>[], object>();
 
 @Injectable()
 @Inject(Container)
 export class FilterModelRouteArg extends RouteArgs {
   protected Container: IContainer;
+
+  @Autoinject(ListColumns)
+  protected Columns: ListColumns;
 
   constructor(c: IContainer) {
     super();
@@ -43,13 +52,12 @@ export class FilterModelRouteArg extends RouteArgs {
       Schema: {},
     };
 
-    // TODO: maybe cast fix ?
-    // Check if constructor instead of array ?
-    if (!Array.isArray(param.Options) && (param.Options as any).filterSchema) {
-      // get orm model schema
-      rParam.Schema = (param.Options as any).filterSchema();
+    const options = param.Options;
+    if (isListedModel(options)) {
+      const added = await this.Columns.of(options);
+      rParam.Schema = options.filterSchema(added.some((source) => source.filters.length > 0));
     } else {
-      const columns = param.Options as IColumnFilter<unknown>[];
+      const columns = options as IColumnFilter<unknown>[];
       // one object per route, so the validator compiles it once
       let schema = COLUMN_LIST_SCHEMAS.get(columns);
       if (!schema) {

@@ -176,7 +176,7 @@ describe('authz-http-admin routes', function () {
   const assignments = async (query = ''): Promise<any[]> => {
     const res = await call('GET', `/authz/assignments${query}`);
     expect(res.status, JSON.stringify(res.body)).to.equal(200);
-    return res.body.items;
+    return res.body;
   };
 
   describe('authentication', () => {
@@ -203,7 +203,62 @@ describe('authz-http-admin routes', function () {
         expect(res.status, `${method} ${path}`).to.equal(401);
       }
       expect(await assignments('?subject=user:carol')).to.deep.equal([]);
-      expect((await call('GET', '/authz/links')).body.items).to.deep.equal([]);
+      expect((await call('GET', '/authz/links')).body).to.deep.equal([]);
+    });
+  });
+
+  describe('authorization', () => {
+    const rule = { kind: 'threshold', scope: P1, permissions: ['file:edit'], minRole: 'editor' };
+    const ATTRIBUTES = 'scopes/:type/:id/attributes';
+    type Failure = { readonly code: string };
+    type Answer = { readonly error?: Failure; readonly results: readonly { readonly id: string; readonly error?: Failure }[] };
+    // Every row the ids name exists, so a refusal is about the caller and not about a missing row.
+    const requests: readonly (readonly [method: RawRequest['method'], route: string, id?: string, body?: object])[] = [
+      ['POST', 'commands', undefined, { commands: [grant('carol')] }],
+      ['GET', 'assignments'],
+      ['GET', 'holders?scope=project:p1&permission=file:read'],
+      ['POST', 'assignments', undefined, grantBody('viewer')],
+      ['PATCH', 'assignments/:id', 'u1', { tags: ['a'] }],
+      ['DELETE', 'assignments/:id', 'u1'],
+      ['GET', 'links'],
+      ['POST', 'links', undefined, { scope: P1, role: 'viewer' }],
+      ['PATCH', 'links/:id', 'link', { tags: ['a'] }],
+      ['DELETE', 'links/:id', 'link'],
+      ['GET', 'rules'],
+      ['PUT', 'rules/:id', 'thr', { ...rule, minRole: 'viewer' }],
+      ['DELETE', 'rules/:id', 'thr'],
+      ['GET', 'policies'],
+      ['PUT', 'policies/:id', 'p1', { effect: 'deny', permissions: ['file:read'], scope: O1 }],
+      ['DELETE', 'policies/:id', 'p1'],
+      ['GET', ATTRIBUTES, 'o1'],
+      ['PATCH', ATTRIBUTES, 'o1', { policies: { public_links: false } }],
+      ['PUT', ATTRIBUTES, 'o1', {}],
+    ];
+
+    it('has a request for every route of the controller', () => {
+      const descriptor = Reflect.getMetadata(CONTROLLED_DESCRIPTOR_SYMBOL, AuthzAdminController.prototype) as IControllerDescriptor;
+      expect(requests.map(([method, route]) => `${method} ${route.split('?')[0]}`)).to.have.members([...descriptor.Routes.values()].map((r) => `${r.Type.toUpperCase()} ${r.Path ?? ''}`));
+    });
+
+    it('refuses a signed-in caller without a role with 403 on every route and writes nothing', async () => {
+      const seeded = await commands(root, { commands: [{ kind: 'link.create', scope: P1, role: 'viewer' }, { kind: 'rule.put', rule: { ...rule, id: 'thr' } }, { kind: 'scope.setAttributes', scope: O1, patch: { policies: { public_links: true } } }] });
+      expect(seeded.status, JSON.stringify(seeded.body)).to.equal(200);
+      const link = (seeded.body as Answer).results[0].id;
+      const stored = () => Promise.all(['assignments', 'links', 'rules', 'scopes/org/o1/attributes'].map(async (path) => (await call('GET', `/authz/${path}`)).body as unknown[]));
+      const before = await stored();
+      expect(before.map((rows) => rows.length)).to.not.include(0);
+
+      for (const [method, route, id = '', body] of requests) {
+        const path = `/authz/${route.replace(':type', 'org').replace(':id', id === 'link' ? link : id)}`;
+        const res = await call(method, path, carol, body);
+        expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).to.equal(403);
+        const { error, results } = res.body as Answer;
+        expect(error ?? results[0].error, `${method} ${path}`).to.have.property('code', 'forbidden');
+      }
+
+      expect(await stored()).to.deep.equal(before);
+      expect(policyCommands).to.deep.equal([]);
+      expect(policyQueries).to.deep.equal([]);
     });
   });
 
@@ -346,7 +401,7 @@ describe('authz-http-admin routes', function () {
       });
       expect(update.status, JSON.stringify(update.body)).to.equal(200);
       const rule = await call('GET', '/authz/rules?scope=project:p1');
-      expect(rule.body.items[0].expiresAt).to.equal(LATER);
+      expect(rule.body[0].expiresAt).to.equal(LATER);
 
       for (const bad of ['2027-01-01', 'next year']) {
         const res = await commands(root, { commands: [grant('dave'), { ...grant('carol', 'editor'), expiresAt: bad }] });
@@ -371,7 +426,8 @@ describe('authz-http-admin routes', function () {
       try {
         const res = await call('GET', '/authz/holders?scope=project:p1&permission=file:edit&expandSets=true&limit=10&offset=0');
         expect(res.status, JSON.stringify(res.body)).to.equal(200);
-        expect(res.body).to.deep.equal({ items: [{ subject: { type: 'user', id: 'root' }, via: [] }], total: 1 });
+        expect(res.body).to.deep.equal([{ subject: { type: 'user', id: 'root' }, via: [] }]);
+        expect(res.headers['x-total-count']).to.equal('1');
         expect(seen).to.deep.equal([{ kind: 'holders', scope: P1, permission: 'file:edit', expandSets: true, page: { limit: 10, offset: 0 } }]);
       } finally {
         RbacAdminReader.prototype.list = original;
@@ -406,8 +462,21 @@ describe('authz-http-admin routes', function () {
       expect((await assignments('?scope=$global&subject=user:root')).map((r) => r.id).sort()).to.deep.equal(['r1', 'r2']);
       const page = await call('GET', '/authz/assignments?subject=user:carol&limit=1&offset=1&includeExpired=false');
       expect(page.status).to.equal(200);
-      expect(page.body.items).to.have.length(1);
-      expect(page.body.total).to.equal(2);
+      expect(page.body).to.have.length(1);
+      expect(page.headers['x-total-count']).to.equal('2');
+    });
+
+    it('answers an offset page with its range and the Link to the other pages, 50 rows to a page without a limit', async () => {
+      await commands(root, { commands: [grant('carol'), grant('carol', 'viewer', P2), grant('carol', 'editor', F1)] });
+
+      const page = await call('GET', '/authz/assignments?subject=user:carol&offset=1&limit=1');
+      expect(page.headers).to.include({ 'x-total-count': '3', 'content-range': 'items 1-1/3' });
+      const link = (offset: number, rel: string) => `</authz/assignments?subject=user%3Acarol&offset=${offset}&limit=1>; rel="${rel}"`;
+      expect(page.headers.link).to.equal([link(0, 'first'), link(0, 'prev'), link(2, 'next'), link(2, 'last')].join(', '));
+
+      const whole = await call('GET', '/authz/assignments?subject=user:carol');
+      expect(whole.headers['content-range']).to.equal('items 0-2/3');
+      expect(whole.headers.link).to.include('offset=0&limit=50>; rel="last"');
     });
 
     it('answers 400 invalid_query for a malformed query value', async () => {
@@ -510,19 +579,19 @@ describe('authz-http-admin routes', function () {
       expect(same.status).to.equal(200);
       const list = await call('GET', '/authz/rules?scope=project:p1&limit=10');
       expect(list.status).to.equal(200);
-      expect(list.body.items.map((r: { id: string }) => r.id)).to.deep.equal(['thr']);
-      expect(list.body.total).to.equal(1);
+      expect(list.body.map((r: { id: string }) => r.id)).to.deep.equal(['thr']);
+      expect(list.headers['x-total-count']).to.equal('1');
       const del = await call('DELETE', '/authz/rules/thr', root);
       expect(del.status).to.equal(200);
       expect(del.body.results[0]).to.include({ ok: true, kind: 'rule.delete' });
-      expect((await call('GET', '/authz/rules')).body.items).to.deep.equal([]);
+      expect((await call('GET', '/authz/rules')).body).to.deep.equal([]);
     });
 
     it('PUT refuses a body id that is not the path id', async () => {
       const res = await call('PUT', '/authz/rules/thr', root, { ...rule, id: 'other' });
       expect(res.status).to.equal(400);
       expect(res.body.error).to.deep.include({ code: 'invalid_request', field: 'id' });
-      expect((await call('GET', '/authz/rules')).body.items).to.deep.equal([]);
+      expect((await call('GET', '/authz/rules')).body).to.deep.equal([]);
     });
 
     it('PUT answers the status of a refused rule', async () => {
@@ -545,7 +614,8 @@ describe('authz-http-admin routes', function () {
 
       const list = await call('GET', '/authz/policies?scope=org:o1&limit=5&offset=0');
       expect(list.status).to.equal(200);
-      expect(list.body).to.deep.equal({ items: [{ id: 'p1' }], total: 1 });
+      expect(list.body).to.deep.equal([{ id: 'p1' }]);
+      expect(list.headers['x-total-count']).to.equal('1');
       expect(policyQueries).to.deep.equal([{ kind: 'policies', scope: O1, page: { limit: 5, offset: 0 } }]);
 
       const del = await call('DELETE', '/authz/policies/p1', root);
@@ -574,7 +644,8 @@ describe('authz-http-admin routes', function () {
       expect(patch.body.results[0]).to.include({ ok: true, kind: 'scope.setAttributes' });
       const read = await call('GET', '/authz/scopes/org/o1/attributes');
       expect(read.status, JSON.stringify(read.body)).to.equal(200);
-      expect(JSON.stringify(read.body.items)).to.include('public_links');
+      expect(read.body).to.deep.equal([{ policies: { public_links: false } }]);
+      expect(read.headers['x-total-count']).to.equal('1');
       const put = await call('PUT', '/authz/scopes/org/o1/attributes', root, { policies: { public_links: true } });
       expect(put.status).to.equal(200);
       expect(put.body.results[0]).to.include({ ok: true, kind: 'scope.replaceAttributes' });
@@ -599,7 +670,7 @@ describe('authz-http-admin routes', function () {
     const links = async (query = ''): Promise<any[]> => {
       const res = await call('GET', `/authz/links${query}`);
       expect(res.status, JSON.stringify(res.body)).to.equal(200);
-      return res.body.items;
+      return res.body;
     };
     const noStore = (res: RawResponse, what: string) => {
       expect(res.headers['cache-control'], what).to.equal('no-store');
@@ -684,8 +755,8 @@ describe('authz-http-admin routes', function () {
       await call('POST', '/authz/links', root, { scope: P2, role: 'viewer' });
       expect((await links('?scope=project:p2')).map((l) => l.scope)).to.deep.equal([P2]);
       const page = await call('GET', '/authz/links?limit=1&offset=1');
-      expect(page.body.items).to.have.length(1);
-      expect(page.body.total).to.equal(2);
+      expect(page.body).to.have.length(1);
+      expect(page.headers['x-total-count']).to.equal('2');
       const bad = await call('GET', '/authz/links?scope=project:');
       expect(bad.status).to.equal(400);
       expect(bad.body.error).to.deep.include({ code: 'invalid_query', field: 'scope' });

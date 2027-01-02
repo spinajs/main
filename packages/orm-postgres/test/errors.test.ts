@@ -1,6 +1,6 @@
 import 'mocha';
 import { expect } from 'chai';
-import { ConstraintViolation, DataException, OrmException, UniqueViolation } from '@spinajs/orm';
+import { ConstraintViolation, DataException, LockTimeout, OrmException, UniqueViolation } from '@spinajs/orm';
 import { mapPostgresError } from '../src/index.js';
 
 const at = { Name: 'postgres' };
@@ -35,6 +35,10 @@ describe('mapPostgresError', () => {
 
     expect(err.table).to.eq('users');
     expect(err.columns).to.deep.eq(['email']);
+  });
+
+  it('maps a lock that was not granted in time to LockTimeout', () => {
+    expect(mapPostgresError(pgError({ code: '55P03', message: 'canceling statement due to lock timeout' }), at, 'LOCK', [])).to.be.instanceOf(LockTimeout).and.instanceOf(OrmException);
   });
 
   it('keeps every other error as OrmException with inner', () => {

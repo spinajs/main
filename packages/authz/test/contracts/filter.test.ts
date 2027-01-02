@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { isDeepStrictEqual } from 'node:util';
 
 import * as root from '../../src/index.js';
-import { FALSE, TRUE, and, bindRefs, filterHashTesting, not, or, simplify } from '../../src/contracts/filter.js';
+import { FALSE, TRUE, and, bindRefs, distinct, not, or, simplify } from '../../src/contracts/filter.js';
 import type { FilterOp, Principal, ResourceFilter, Value } from '../../src/index.js';
 
 const expect = chai.expect;
@@ -244,8 +244,8 @@ const scope = { principal, env };
 const MISSING_REFS = ['principal.attributes.nope', 'principal.attributes.nul', 'principal.attributes.obj', 'principal.attributes.nan', 'principal.attributes.inf', 'principal.attributes.big', 'principal.attributes.fn', 'principal.attributes.withNull', 'principal.attributes.withObject', 'principal.attributes.withNaN', 'principal.attributes.sparse', 'principal.attributes.badDate', 'principal.attributes.undef', 'principal.attributes.nested', 'principal.authn', 'principal', 'env', 'env.nope', 'principal.__proto__', 'principal.constructor', 'principal.toString', 'principal.attributes.hostile.__proto__', 'principal.attributes.hostile.constructor', 'principal.attributes.hostile.prototype', 'principal.attributes.constructor.name', 'principal.id.length'];
 
 describe('filter contracts', () => {
-  it('keeps the test-only hash seam off the package root', () => {
-    expect(root).to.not.have.property('filterHashTesting');
+  it('keeps distinct() off the package root', () => {
+    expect(root).to.not.have.property('distinct');
   });
 
   it('is exported from the package root', () => {
@@ -465,35 +465,39 @@ describe('filter contracts', () => {
   });
 
   describe('equality behind the hash', () => {
-    afterEach(() => filterHashTesting.reset());
+    const collide = () => 0;
 
-    it('keeps a real hash collision as two args', () => {
-      filterHashTesting.reset({ seed: 0 });
-      const x: ResourceFilter = { op: 'cmp', field: 'a', cmp: 'eq', value: 'q8vk15gj' };
-      const y: ResourceFilter = { op: 'cmp', field: 'a', cmp: 'eq', value: '6z4hpm6t' };
-
-      expect(filterHashTesting.hash(x)).to.be.a('number');
-      expect(filterHashTesting.hash(x)).to.eq(filterHashTesting.hash(y));
-      expect(and(x, y)).to.deep.eq(rawAnd(x, y));
-      expect(or(y, x)).to.deep.eq(rawOr(y, x));
-      expect(and(not(x), not(y))).to.deep.eq(rawAnd(rawNot(x), rawNot(y)));
+    it('keeps distinct parts when every hash collides', () => {
+      for (const [x, y] of DISTINCT_PAIRS) {
+        expect(distinct([x, y], collide), JSON.stringify([x, y])).to.have.ordered.members([x, y]);
+        expect(distinct([y, x], collide), JSON.stringify([y, x])).to.have.ordered.members([y, x]);
+      }
     });
 
-    it('keeps distinct leaves and merges equal ones when every hash collides', () => {
-      filterHashTesting.reset({ hash: () => 0 });
-
-      expectDistinctPairsKept();
-      expect(simplify(rawOr(b, a, cmp('b'), c, cmp('a')))).to.deep.eq(rawOr(b, a, c));
-      expect(simplify(rawAnd(cmp('a', 1), { value: 1, cmp: 'eq', field: 'a', op: 'cmp' } as ResourceFilter))).to.deep.eq(cmp('a', 1));
-      expect(simplify(rawAnd(rawNot(rawOr(a, b)), rawNot(rawOr(a, b))))).to.deep.eq(rawNot(rawOr(a, b)));
-      expect(simplify(rawAnd({ op: 'native:x', args: { b: [1, { y: 2, x: 1 }], a: 'k' } }, { op: 'native:x', args: { a: 'k', b: [1, { x: 1, y: 2 }] } }))).to.deep.eq({ op: 'native:x', args: { b: [1, { y: 2, x: 1 }], a: 'k' } });
+    it('merges equal parts into the first one when every hash collides', () => {
+      const merged = (...parts: ResourceFilter[]) => distinct(parts, collide);
+      expect(merged(b, a, cmp('b'), c, cmp('a'))).to.have.ordered.members([b, a, c]);
+      const first = cmp('a', 1);
+      expect(merged(first, { value: 1, cmp: 'eq', field: 'a', op: 'cmp' })).to.have.ordered.members([first]);
+      const negated = rawNot(rawOr(a, b));
+      expect(merged(negated, rawNot(rawOr(a, b)))).to.have.ordered.members([negated]);
+      const native: ResourceFilter = { op: 'native:x', args: { b: [1, { y: 2, x: 1 }], a: 'k' } };
+      expect(merged(native, { op: 'native:x', args: { a: 'k', b: [1, { x: 1, y: 2 }] } })).to.have.ordered.members([native]);
     });
 
-    it('preserves the truth table over confusable leaves when every hash collides (property)', () => {
-      filterHashTesting.reset({ hash: () => 0 });
+    it('a part without a hash equals itself only', () => {
+      const x = cmp('a', 1);
+      const y = cmp('a', 1);
+      expect(distinct([x, y, x], () => null)).to.have.ordered.members([x, y]);
+    });
+
+    it('answers the same with the real hash and when every hash collides (property)', () => {
+      const parts = fc.array(fc.tuple(fc.constantFrom(...CONFUSABLE_PAIRS.flat()), fc.boolean()).map(([leaf, copy]) => (copy ? (reversedCopy(leaf) as ResourceFilter) : leaf)), { maxLength: 12 });
       fc.assert(
-        fc.property(confusableScenario, ({ pool, tree }) => {
-          expect(poolTable(simplify(tree), pool)).to.deep.eq(poolTable(tree, pool));
+        fc.property(parts, (xs) => {
+          const kept = distinct(xs, collide);
+          expect(kept).to.have.ordered.members(distinct(xs));
+          expect(kept).to.deep.eq(xs.filter((x, i) => xs.findIndex((other) => isDeepStrictEqual(other, x)) === i));
         }),
         { numRuns: 300 },
       );
@@ -644,6 +648,22 @@ describe('filter contracts', () => {
       expect(bindRefs(rawNot(rawAnd(a, missing)), scope)).to.deep.eq(rawNot(a));
       expect(bindRefs(rawNot(rawOr(a, missing)), scope)).to.eq(FALSE);
       expect(bindRefs(rawAnd(b, rawNot(rawAnd(a, missing))), scope)).to.deep.eq(rawAnd(b, rawNot(a)));
+    });
+
+    it('counts a getter that throws as missing', () => {
+      const throwing = (): Record<string, unknown> =>
+        Object.defineProperty({}, 'pool', {
+          enumerable: true,
+          get() {
+            throw new Error('getter');
+          },
+        });
+      const list = Object.defineProperty(['a'], 0, Object.getOwnPropertyDescriptor(throwing(), 'pool')!);
+      const broken = { principal: { ...principal, attributes: { ...principal.attributes, broken: throwing(), list } }, env: throwing() };
+      for (const r of ['principal.attributes.broken.pool', 'principal.attributes.list', 'env.pool']) {
+        expect(bindRefs(cmp('m', ref(r)), broken), r).to.eq(FALSE);
+        expect(bindRefs(rawNot(cmp('m', ref(r))), broken), r).to.eq(FALSE);
+      }
     });
 
     it('counts non-Value results and unsafe paths as missing', () => {

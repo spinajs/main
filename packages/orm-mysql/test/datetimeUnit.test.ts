@@ -50,3 +50,19 @@ describe('MySqlDatetimeValueConverter and an invalid instant', () => {
     expect(c.toDB(null, undefined, expiresAt('datetime'), { unit: 'seconds' })).to.eq(null);
   });
 });
+
+describe('MySqlDatetimeValueConverter and a stored value that is no valid datetime', () => {
+  const c = new MySqlDatetimeValueConverter('UTC+02:00');
+
+  // mysql2 hands a zero date over as an Invalid Date, or as text with `dateStrings`
+  for (const value of [new Date(NaN), '0000-00-00 00:00:00', '2026-12-00 00:00:00', 'not a date', '']) {
+    it(`${value instanceof Date ? 'Invalid Date' : `'${value}'`} reads as null, and as an invalid DateTime under unreadable: 'invalid'`, () => {
+      expect(c.fromDB(value)).to.eq(null);
+      expect(c.fromDB(value, undefined, { unreadable: 'invalid' })!.isValid).to.eq(false);
+    });
+  }
+
+  it("NULL stays null under unreadable: 'invalid'", () => {
+    expect(c.fromDB(null, undefined, { unreadable: 'invalid' })).to.eq(null);
+  });
+});

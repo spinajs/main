@@ -3,7 +3,6 @@ import type { Permission, ResourceType } from '@spinajs/authz';
 
 import { routeAccess } from './access/descriptor.js';
 import type { AccessKey, IAccessRule } from './access/descriptor.js';
-import { extractorInfo } from './access/extractors.js';
 
 /** Where an operation finds its resource, for `x-authz-resource`. */
 export interface SwaggerAccessResource {
@@ -32,8 +31,8 @@ export interface SwaggerAccess {
 const IN = { param: 'path', body: 'body', query: 'query' } as const;
 
 function resourceOf(rule: IAccessRule): SwaggerAccessResource {
-  const info = extractorInfo(rule.options.resource);
   if (!rule.options.resource) return { type: parsePermission(rule.permissions[0]).resource };
+  const { info } = rule.options.resource;
   if (!info) return {};
   if (info.from === 'model') return { in: 'path', name: info.name, model: info.model?.name };
   return { ...(info.type !== undefined ? { type: info.type } : {}), ...(info.from ? { in: IN[info.from] } : {}), ...(info.name !== undefined ? { name: info.name } : {}), ...(info.by !== undefined ? { by: info.by } : {}) };

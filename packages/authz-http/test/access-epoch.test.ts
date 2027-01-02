@@ -60,6 +60,11 @@ describe('X-Access-Epoch', function () {
       expect(accessEpoch(userPrincipal('alice', { authn: authn('s1') }))).to.eq(epoch);
     });
 
+    it('keeps its value, which clients hold across a deployment', () => {
+      expect(accessEpoch(userPrincipal('alice', { authn: authn('s1') }))).to.eq('4294a9c6e7a1190a');
+      expect(accessEpoch(userPrincipal('zażółć', { ceiling: { permissions: ['file:read'] } }))).to.eq('34a18c9888b91113');
+    });
+
     it('changes with the principal, the session handle and the ceiling', () => {
       const base = accessEpoch(userPrincipal('alice', { authn: authn('s1') }));
       expect(accessEpoch(userPrincipal('bob', { authn: authn('s1') }))).to.not.eq(base);

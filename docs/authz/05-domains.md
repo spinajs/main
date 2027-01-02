@@ -8,7 +8,7 @@ A domain is a child DI container with its own `AuthzService`, models, permission
 2. `domains.create(name, parent?)` makes a child container of the parent domain's container and records it. The parent is the argument, else `authz.domains.<name>.parent`, else `root`; when both are given they must agree. The root boot creates every domain whose config has a `models` key, and its missing ancestors, parents first, the same way; domains the app created stay.
 3. The domain's models are its ancestors' plus the ones its `models` list names ([Models by name](#models-by-name)). The app registers adapters, resolvers, contributors and models of its own on the returned container.
 4. `await domains.service(name)` resolves the domain's `AuthzService`, which boots: it waits for the parent's service, copies the parent's permission registrations, merges the models of every level and reads the domain's config ([Host, boot and configuration](04-host-boot-and-configuration.md#how-it-works)).
-5. `authz(name)` then returns that service synchronously.
+5. `domains.resolved(name)` then returns that service synchronously, and so does `authz(name)` where nothing is injected.
 6. Disposing the domain's container forgets the domain and every descendant, and disposes their services.
 
 ## Configuration
@@ -60,6 +60,7 @@ export default {
 | `create(name, parent?)` | `IContainer` | A new domain container. Throws for `root`, a bad or taken name, or an unknown parent. |
 | `container(name)` | `IContainer` | The container of a live domain. |
 | `service(name)` | `Promise<AuthzService>` | Boots (once) and returns the domain's service. |
+| `resolved(name)` | `AuthzService \| undefined` | The domain's service once it has booted, else `undefined`. Never boots one. |
 | `names()` | `string[]` | Live domain names, `root` first. |
 | `describe(container)` | `DomainIdentity \| undefined` | The domain a container is (`{ name, parent? }`); `undefined` for a container that is not a domain. |
 | `lineage(name)` | `string[]` | The domains from `root` down to `name`. Throws `AuthzConfigError` for a domain that does not exist. |
@@ -72,6 +73,8 @@ Once a domain's service has booted, the host's `DefaultAuthzDomains` also gives 
 | `audit(name)` | `DecisionAudit \| undefined` | The audit sink the service picked (`authz.audit.service`, else the last registration). |
 | `bus(name)` | `ChangeBus \| undefined` | The change bus the service picked (`authz.bus.service`, else the last registration). |
 | `clock(name)` | `AuthzClock` | The domain's own `AuthzClock` registration, else `SystemClock`. |
+
+`effectiveConfig(name)` also works before the boot: it then merges what the root `Configuration` holds now over the domain's lineage, and after the boot it is `config(name)`. It throws `AuthzConfigError` for a domain that does not exist.
 
 Adapters use these instead of reading config or resolving services themselves, so they act with what the domain's service uses. `pickNamed(container, token, name, key, where)` picks a registration by class name, as the host does for `authz.audit.service` and `authz.bus.service`: without a name it returns the last registration, or `undefined`; an unknown name throws `AuthzConfigError` naming `key`.
 

@@ -289,6 +289,18 @@ describe('MemoryLinkStore', () => {
     expect((await failure(inTx(backend, (tx) => links.update('nope', {}, ROOT, tx)))).code).to.equal('not_found');
   });
 
+  it('the grant of a link follows its expiry', async () => {
+    const { link } = await create(P1, 'viewer', { expiresAt: later(5) });
+    const expiry = async () => (await assignments.find({ subject: { type: 'link', id: link.id }, at: T0, includeExpired: true })).items.map((a) => a.expiresAt);
+    expect(await expiry()).to.deep.equal([later(5)]);
+    await inTx(backend, (tx) => links.update(link.id, { attributes: { x: 1 } }, ROOT, tx));
+    expect(await expiry()).to.deep.equal([later(5)]);
+    await inTx(backend, (tx) => links.update(link.id, { expiresAt: later(9) }, ROOT, tx));
+    expect(await expiry()).to.deep.equal([later(9)]);
+    await inTx(backend, (tx) => links.update(link.id, { expiresAt: null }, ROOT, tx));
+    expect(await expiry()).to.deep.equal([null]);
+  });
+
   it('find filters by scope and pages', async () => {
     const a = await create(P1);
     const b = await create(P1);
@@ -318,7 +330,7 @@ describe('MemoryLinkStore', () => {
       backend,
       async (tx) => {
         await links.create({ scope: P2, attributes: {} }, { role: 'viewer' }, ROOT, tx);
-        await links.update(link.id, { attributes: { x: 1 } }, ROOT, tx);
+        await links.update(link.id, { attributes: { x: 1 }, expiresAt: later(9) }, ROOT, tx);
         await links.revoke(link.id, ROOT, tx);
         await links.forgetScope(P2, tx);
       },
@@ -340,7 +352,7 @@ describe('MemoryLinkStore', () => {
     expect(await seeded.byToken('tok-l3')).to.equal(null);
     expect(JSON.stringify(Object.values(seeded))).to.not.include('tok-l1');
     const [grant] = await assignments.forSubjects([{ type: 'link', id: 'l1' }], T0);
-    expect(grant).to.deep.include({ subject: { type: 'link', id: 'l1' }, role: 'viewer', scope: P1, tags: ['a', 'b'], expiresAt: null, grantedBy: ROOT });
+    expect(grant).to.deep.include({ subject: { type: 'link', id: 'l1' }, role: 'viewer', scope: P1, tags: ['a', 'b'], expiresAt: later(5), grantedBy: ROOT });
     expect((await assignments.forSubjects([{ type: 'link', id: 'l2' }], T0))[0]).to.deep.include({ role: 'editor', scope: P2, tags: [] });
     await inTx(backend, (tx) => seeded.revoke('l1', ROOT, tx));
     expect(await assignments.forSubjects([{ type: 'link', id: 'l1' }], T0)).to.deep.equal([]);
@@ -447,4 +459,109 @@ describe('MemoryRuleStore', () => {
     expect(JSON.stringify(await rules.find({}))).to.equal(before);
     expect(await rules.version()).to.not.equal(v1);
   });
+});
+
+describe('rows of the memory admin stores', () => {
+  interface Listed {
+    readonly items: readonly { readonly id: string; readonly expiresAt?: Date | null }[];
+    readonly total: number;
+    readonly next?: string;
+  }
+  interface Case {
+    readonly name: string;
+    add(i: number, tx: AuthzTx): Promise<unknown>;
+    change(id: string, tx: AuthzTx): Promise<unknown>;
+    remove(id: string, tx: AuthzTx): Promise<unknown>;
+    find(page?: { limit: number; offset: number; after?: string }): Promise<Listed>;
+  }
+
+  const assignmentCase = (): Case => {
+    const store = new MemoryAdminAssignmentStore();
+    return {
+      name: 'assignments',
+      add: (i, tx) => store.assign({ subject: { type: 'user', id: `u${i}` }, role: 'viewer', scope: P1, expiresAt: later(5) }, ROOT, tx),
+      change: (id, tx) => store.update(id, { tags: ['t'] }, ROOT, tx),
+      remove: (id, tx) => store.revoke(id, ROOT, tx),
+      find: (page) => store.find({ at: T0 }, page),
+    };
+  };
+  const linkCase = (): Case => {
+    const store = new MemoryLinkStore(new MemoryAdminAssignmentStore());
+    return {
+      name: 'links',
+      add: (_i, tx) => store.create({ scope: P1, expiresAt: later(5), attributes: {} }, { role: 'viewer' }, ROOT, tx),
+      change: (id, tx) => store.update(id, { attributes: { x: 1 } }, ROOT, tx),
+      remove: (id, tx) => store.revoke(id, ROOT, tx),
+      find: (page) => store.find({}, page),
+    };
+  };
+  const ruleCase = (): Case => {
+    const store = new MemoryRuleStore();
+    const put = (id: string, permissions: readonly string[], tx: AuthzTx) => store.put({ id, kind: 'threshold', scope: P1, permissions, minRole: 'editor', expiresAt: later(5) }, ROOT, tx);
+    return {
+      name: 'rules',
+      add: (i, tx) => put(`r${i}`, ['file:edit'], tx),
+      change: (id, tx) => put(id, ['file:view'], tx),
+      remove: (id, tx) => store.delete(id, tx),
+      find: (page) => store.find({}, page),
+    };
+  };
+
+  for (const make of [assignmentCase, linkCase, ruleCase]) {
+    const { name } = make();
+
+    describe(name, () => {
+      let backend: MemoryAuthzAdminBackend;
+      let store: Case;
+      let ids: string[];
+      const listed = async () => (await store.find()).items.map((r) => r.id);
+
+      beforeEach(async () => {
+        backend = new MemoryAuthzAdminBackend();
+        store = make();
+        for (let i = 0; i < 4; i++) await inTx(backend, (tx) => store.add(i, tx));
+        ids = await listed();
+      });
+
+      it('a changed row keeps its place in the listing, also for a cursor from before', async () => {
+        const first = await store.find({ limit: 2, offset: 0 });
+        await inTx(backend, (tx) => store.change(ids[1], tx));
+        expect(await listed()).to.deep.equal(ids);
+        expect((await store.find({ limit: 2, offset: 0, after: first.next })).items.map((r) => r.id)).to.deep.equal([ids[2], ids[3]]);
+      });
+
+      it('a write through an ended transaction fails and stores nothing', async () => {
+        const ended = await inTx(backend, async (tx) => tx);
+        let err: unknown;
+        try {
+          await store.add(9, ended!);
+        } catch (e) {
+          err = e;
+        }
+        expect(err).to.be.instanceOf(AuthzConfigError);
+        expect(await listed()).to.deep.equal(ids);
+      });
+
+      it('a rolled back removal leaves the row at its place, also for a cursor from before', async () => {
+        const first = await store.find({ limit: 1, offset: 0 });
+        await inTx(
+          backend,
+          async (tx) => {
+            await store.change(ids[1], tx);
+            await store.remove(ids[1], tx);
+            await store.remove(ids[2], tx);
+            await store.add(9, tx);
+          },
+          false,
+        );
+        expect(await listed()).to.deep.equal(ids);
+        expect((await store.find({ limit: 2, offset: 0, after: first.next })).items.map((r) => r.id)).to.deep.equal([ids[1], ids[2]]);
+      });
+
+      it('a row that was returned is a copy', async () => {
+        (await store.find()).items[0].expiresAt?.setTime(0);
+        expect((await store.find()).items[0].expiresAt).to.deep.equal(later(5));
+      });
+    });
+  }
 });

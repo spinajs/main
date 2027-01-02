@@ -49,8 +49,10 @@ describe('groups routes', function () {
 
     const all = await as(owner).get(`/teams/${team.id}/groups`);
     expect(all.status).to.eq(200);
-    expect(all.body.items.map((g: any) => g.id)).to.have.members(mine.map((g) => g.id));
-    expect(all.body.total).to.eq(2);
+    expect(all.body.map((g: any) => g.id)).to.have.members(mine.map((g) => g.id));
+    expect(all.headers['x-total-count']).to.eq('2');
+    expect(all.headers['content-range']).to.eq('items 0-1/2');
+    expect(all.headers.link).to.contain(`</teams/${team.id}/groups?page=0&size=50>; rel="first"`);
     expect((await as(uniq('bob')).get(`/teams/${team.id}/groups`)).status).to.eq(403);
   });
 
@@ -76,7 +78,9 @@ describe('groups routes', function () {
     expect((await as(carol).get(`/teams/${team.id}`)).status, 'membership flows up: group -> team').to.eq(200);
     const members = await as(carol).get(`/groups/${group.id}/members`);
     expect(members.status).to.eq(200);
-    expect(members.body.items.map((m: any) => ({ subject: m.subject, role: m.role }))).to.deep.include({ subject: `user:${carol}`, role: 'group.member' });
+    expect(members.headers['x-total-count']).to.eq('1');
+    expect(members.headers.link).to.contain(`</groups/${group.id}/members?page=0&size=50>; rel="first"`);
+    expect(members.body.map((m: any) => ({ subject: m.subject, role: m.role }))).to.deep.include({ subject: `user:${carol}`, role: 'group.member' });
 
     expect((await as(carol).post(`/groups/${group.id}/members`, { subject: `user:${uniq('dave')}` })).status).to.eq(403);
     expect((await as(owner).del(`/groups/${group.id}/members/${subjectPath(carol)}`)).status).to.eq(200);
@@ -91,7 +95,7 @@ describe('groups routes', function () {
     const res = await as(owner).post(`/groups/${group.id}/move`, { teamId: other.id, parentId: null });
     expect(res.status).to.eq(200);
     expect(res.body).to.include({ id: group.id, teamId: other.id, parentId: null });
-    expect((await as(owner).get(`/teams/${team.id}/groups`)).body.items).to.deep.eq([]);
+    expect((await as(owner).get(`/teams/${team.id}/groups`)).body).to.deep.eq([]);
     expect((await as(owner).post(`/groups/${group.id}/move`, { teamId: team.id })).status, 'parentId is required').to.eq(400);
   });
 

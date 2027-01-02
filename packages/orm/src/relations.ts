@@ -456,7 +456,7 @@ export class ManyToManyRelation extends NativeOrmRelation {
     /**
      * Carries the TARGET model — the rows it returns are target rows, and `Builder._run()`
      * hydrates them through `this._model` — but selects FROM the JUNCTION table ( `from()`
-     * below ). That combination is why the query middlewares must NOT see it.
+     * below ). That combination is why `afterQueryCreation` is NOT run on it.
      *
      * A middleware is handed the builder at construction, before `from()` has run, and keys
      * its work off `builder.Model`. So a rule declared for the target model produced a
@@ -466,11 +466,14 @@ export class ManyToManyRelation extends NativeOrmRelation {
      * around it by deferring the constraint with `Lazy` and bailing out on a table-name
      * check.
      *
-     * Nothing is lost by skipping them: `_relationQuery` below is built from the same target
+     * Nothing of that hook is lost: `_relationQuery` below is built from the same target
      * model, selects FROM the target table under this relation's alias, IS shown to the
      * middlewares, and `compile()` folds its statements into this query with
      * `mergeBuilder()`. The constraint therefore still reaches the executed join query — once,
      * and qualified against the table that actually has the column.
+     *
+     * `beforeQueryExecution` does run on this query, with the target as its model. The middlewares
+     * of the junction model are not asked.
      */
     this._joinQuery = cnt.resolve<ISelectQueryBuilder>('SelectQueryBuilder', [driver, this._targetModel, this, false]);
 

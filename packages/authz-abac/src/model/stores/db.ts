@@ -3,6 +3,7 @@ import { AuthzAdminFailure, AuthzConfigError, GLOBAL, changeLog, parseCondition,
 import type { AuthzTx, PrincipalRef } from '@spinajs/authz';
 // Registers DbChangeLog and its migration: put and delete append to it.
 import '@spinajs/authz-orm/changelog';
+import { requireTransaction } from '@spinajs/authz-orm/records';
 import type { Policy } from '../../contracts.js';
 import { UniqueViolation, modelDriver } from '@spinajs/orm';
 import type { ISelectQueryBuilder } from '@spinajs/orm';
@@ -11,7 +12,7 @@ import { compareStrings } from '@spinajs/util';
 
 import { PolicyStore } from '../../contracts.js';
 import { loadPolicy } from '../policies.js';
-import { AUTHZ_POLICY_TABLE, POLICY_ACTOR_MAX_LENGTH, POLICY_ID_MAX_LENGTH, POLICY_TEXT_MAX_LENGTH, PolicyRecord, requirePolicyTransaction } from './policy-record.js';
+import { AUTHZ_POLICY_TABLE, POLICY_ACTOR_MAX_LENGTH, POLICY_ID_MAX_LENGTH, POLICY_TEXT_MAX_LENGTH, PolicyRecord } from './policy-record.js';
 import type { PolicyFields, PolicyValues } from './policy-record.js';
 
 /** `DbPolicyStore.name`, which the stored policies' placeholder names; the only policy store that logs its changes. */
@@ -58,7 +59,7 @@ export class DbPolicyStore extends PolicyStore {
     const { policy: checked } = loadPolicy({ ...policy, source: 'db' }, 0, { source: 'db' }, (c, at) => parseCondition(c, { functions: { has: () => true }, where: at }));
     fits(checked);
     if (actor && principalKey(actor).length > POLICY_ACTOR_MAX_LENGTH) throw new AuthzConfigError(`DbPolicyStore: the actor key is longer than the created_by column (${POLICY_ACTOR_MAX_LENGTH})`);
-    requirePolicyTransaction(tx, where);
+    requireTransaction(PolicyRecord, tx, where);
     const before = await storedPolicy(checked.id);
     const { RowsAffected: replaced } = await PolicyRecord.destroy().where('id', checked.id);
     try {
@@ -74,7 +75,7 @@ export class DbPolicyStore extends PolicyStore {
   }
 
   async delete(id: string, tx: AuthzTx): Promise<{ readonly affected: number; readonly tags: readonly string[] }> {
-    requirePolicyTransaction(tx, 'DbPolicyStore.delete');
+    requireTransaction(PolicyRecord, tx, 'DbPolicyStore.delete');
     const removed = await storedPolicy(id);
     if (removed === undefined) return { affected: 0, tags: [] };
     await PolicyRecord.destroy().where('id', id);

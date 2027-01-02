@@ -9,7 +9,7 @@ import { classesOf, entryOf, registeredTypes, withTableParents } from '../regist
 import type { ModelClass } from '../registry.js';
 import type { Link } from './closure.js';
 import { locksRows } from './lock.js';
-import { groupIds } from './group-ids.js';
+import { groupIds, parentRefs } from './group-ids.js';
 import { AncestorRecord } from './record.js';
 import { AUTHZ_RESOURCE_LOCK_TABLE } from './table.js';
 import type { AncestorRow } from './table.js';
@@ -53,12 +53,7 @@ export async function readParents(driver: OrmDriver, refs: readonly ResourceRef[
       for (const row of rows) {
         const id = idText(row[entry.idColumn]);
         if (id === undefined) continue;
-        const list: ResourceRef[] = [];
-        for (const p of entry.parents) {
-          const parentId = idText(row[p.column]);
-          if (parentId !== undefined) list.push({ type: p.type, id: parentId });
-        }
-        out.set(resourceKey({ type, id }), list);
+        out.set(resourceKey({ type, id }), parentRefs(entry.parents, row));
       }
     }
   }

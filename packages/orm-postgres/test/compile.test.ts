@@ -9,7 +9,7 @@ import '@spinajs/log';
 import { DI } from '@spinajs/di';
 import { Configuration } from '@spinajs/configuration';
 import { NotSupported } from '@spinajs/exceptions';
-import { SelectQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TableQueryBuilder, Orm, ICompilerOutput, Wrapper, SessionSettingsQueryBuilder } from '@spinajs/orm';
+import { SelectQueryBuilder, InsertQueryBuilder, SchemaQueryBuilder, TableQueryBuilder, Orm, ICompilerOutput, Wrapper, NumberWrapper, SortOrder, SessionSettingsQueryBuilder } from '@spinajs/orm';
 
 import { ConnectionConf, FakePostgresDriver } from './fixture.js';
 import { ExistsItem } from './models/exists.js';
@@ -124,13 +124,25 @@ describe('postgres SQL compilation', function () {
     });
   });
 
-  describe('date wrappers', () => {
+  describe('wrappers', () => {
     it('casts Wrapper.DateTime() to TIMESTAMP - postgres has no DATETIME()', () => {
       const result = sqb().select('*').from('roles').where(Wrapper.DateTime('CreatedAt'), '<', 'abc').toDB();
 
       expect(result.expression).to.equal('SELECT * FROM "roles" WHERE CAST("CreatedAt" AS TIMESTAMP) < ?');
       expect(result.bindings).to.deep.equal(['abc']);
     });
+
+    it('sorts through a wrapper, qualified by the table alias', () => {
+      const result = sqb().select('*').from('roles', 'r').order({ column: 'Name', order: SortOrder.DESC, wrapper: NumberWrapper, tableAlias: 'r' }).toDB();
+
+      expect(result.expression).to.match(/ORDER BY CASE WHEN "r"\."Name" ~ '[^']+' THEN CAST\("r"\."Name" AS NUMERIC\) END DESC$/);
+    });
+  });
+
+  it("qualifies a sort by the model's own column in a select with a join", () => {
+    const result = ExistsItem.query().select('user_id').leftJoin('Owner').orderBy('user_id').toDB() as ICompilerOutput;
+
+    expect(sql(result)).to.match(/ ORDER BY "\$model\$"\."user_id" ASC$/);
   });
 
   describe('recursive CTE', () => {

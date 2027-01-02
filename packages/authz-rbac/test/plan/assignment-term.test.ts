@@ -38,7 +38,7 @@ for (const kind of DB_KINDS) {
       relation: (name) => relations[name],
       ancestorTable: ANCESTOR,
       now: () => db.driver.clock().now(),
-      from: (table, alias) => db.driver.select<unknown>().from(table, alias),
+      from: (table, alias) => db.driver.select<unknown>().from(table, alias), idIn: (where, column, ids) => void where.whereIn(Wrapper.Text(column), [...ids]),
     });
 
     const filtered = (apply: (where: IWhereBuilder<unknown>) => void) =>

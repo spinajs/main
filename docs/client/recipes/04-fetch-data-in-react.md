@@ -97,7 +97,7 @@ Keys, invalidation rules, empty replies and SWR specifics: [Hooks](../hooks.md).
 ## Variations
 
 - **Refresh other controllers.** `useUsersCreate({ invalidate: [appKeys.users.all, appKeys.teams.all] })` replaces the default; `invalidate: false` refreshes nothing.
-- **Infinite lists.** A GET that returns `Page<T>` or `CursorPage<T>` and takes a page parameter also gets `useUsersListInfinite(vars)`; `fetchNextPage()` stops at `total` or at `next: null`. See [Infinite queries](../hooks.md#infinite-queries).
+- **Infinite lists.** A GET that returns `Page<T>` or `CursorPage<T>`, or is marked `@Paged()`, and takes a page parameter also gets `useUsersListInfinite(vars)`; `fetchNextPage()` stops at `total` or at `next: null`. See [Infinite queries](../hooks.md#infinite-queries).
 - **Pick a field.** Spread the query options and add `select`: `useQuery({ ...appQueries.users.get(useAppClient(), { id }), select: (u) => u.email })`. The cache keeps the full reply.
 - **SWR.** `--hooks swr` writes `client.swr.ts` with the same hook names; pass `null` as the variables to fetch nothing.
 - **Server rendering.** `--server` adds `createServerAppClient`; prefetch with `appQueries` on the server and hydrate the cache. `--next` adds Next.js cache tags and `revalidateController`. See [Server rendering and prefetching](../ssr.md).

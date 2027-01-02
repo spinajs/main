@@ -24,6 +24,7 @@
     { "path": "../authz-rbac/tsconfig.build.json" },
     { "path": "../hooks/tsconfig.build.json" },
     { "path": "../teams/tsconfig.build.json" },
-    { "path": "../audit/tsconfig.build.json" }
+    { "path": "../audit/tsconfig.build.json" },
+    { "path": "../custom-fields/tsconfig.build.json" }
   ]
 }

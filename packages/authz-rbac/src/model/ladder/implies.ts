@@ -4,7 +4,7 @@ import { isStringArray } from '@spinajs/util';
 
 import type { ImpliedRole, RoleDef } from '../../contracts.js';
 import { withinCeiling } from '../ceiling.js';
-import type { LiveAssignment, RbacExtension, RbacExtensionFactory, RbacStep, RbacTables } from '../evaluate.js';
+import type { LiveAssignment, RbacExtension, RbacStep, RbacTables } from '../evaluate.js';
 import type { GrantIndex } from '../grants.js';
 import { isTypeLevel } from '../patterns.js';
 import type { RoleGraph } from '../roles.js';
@@ -132,5 +132,3 @@ export class ImpliesExtension implements RbacExtension {
     return index;
   }
 }
-
-export const impliesExtension: RbacExtensionFactory = () => new ImpliesExtension();

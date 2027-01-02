@@ -45,6 +45,8 @@ export interface RowFieldsRequest {
   readonly idColumn: string;
   /** The plan is `none`, for this reason: every row reads nothing, no decision needed. */
   readonly none?: DenyReason;
+  /** Every row is granted without a term, so no condition tells the rows apart that a scoped role adds fields to. */
+  readonly perRow?: boolean;
 }
 
 const on = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 't';
@@ -54,7 +56,7 @@ interface RowKey {
   readonly id?: string;
 }
 
-/** Groups the rows by the `__authz_fields_<i>` columns and gives each group the field set of one batched decision. */
+/** Groups the rows by the `__authz_fields_<i>` columns, or by row under `perRow`, and gives each group the field set of one batched decision. */
 export class RowFieldsMiddleware implements IQueryMiddleware {
   private readonly keys: (RowKey | undefined)[] = [];
 
@@ -74,8 +76,10 @@ export class RowFieldsMiddleware implements IQueryMiddleware {
         mask += on(raw[fieldsColumn(i)]) ? '1' : '0';
         delete raw[fieldsColumn(i)];
       }
-      const id = raw[this.request.idColumn];
-      this.keys.push({ mask, ...(typeof id === 'string' || typeof id === 'number' || typeof id === 'bigint' ? { id: String(id) } : {}) });
+      const value = raw[this.request.idColumn];
+      const id = typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' ? String(value) : undefined;
+      if (id === undefined) this.keys.push({ mask });
+      else this.keys.push({ mask: this.request.perRow ? `${mask}:${id}` : mask, id });
     }
     return data;
   }

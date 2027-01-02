@@ -3,7 +3,8 @@ import 'mocha';
 import { userPrincipal } from '@spinajs/authz-testing';
 
 import { ActionHook } from '@spinajs/hooks';
-import { AuthzAdminFailure, AuthzConfigError, AuthzWriteHandler, GLOBAL, ListSupportGuard, ListSupportHook } from '@spinajs/authz';
+import type { FailedContext } from '@spinajs/hooks';
+import { AuthzAdminFailure, AuthzConfigError, AuthzWriteHandler, GLOBAL, ListSupportGuard } from '@spinajs/authz';
 import type { AdminContext, AuthzCommand, AuthzEvent, Permission, ResourceRef } from '@spinajs/authz';
 import { adminConfig, adminDomain, installHost, instance, rejection, resetHost, uninstallHost } from './support.js';
 import type { AdminDomain } from './support.js';
@@ -22,7 +23,7 @@ class PolicyRuleHandler extends AuthzWriteHandler {
     return { permission: 'app:settings.manage', resource: { type: 'project', id: 'p1' } };
   }
 
-  async apply(): Promise<{ affected: number; tags: readonly string[]; events: readonly AuthzEvent[] }> {
+  async apply(_c: AuthzCommand): Promise<{ affected: number; tags: readonly string[]; events: readonly AuthzEvent[] }> {
     return { affected: 1, tags: ['policy:changed'], events: [] };
   }
 }
@@ -63,12 +64,12 @@ async function hookedDomain(guard: RecordingGuard, hooks: readonly ActionHook[])
   });
 }
 
-/** Replaces the command with `next` after every other hook, ListSupportHook included (same order, registered later). */
+/** Replaces the command after every other hook. */
 class LastWord extends PatchCommand {
   readonly order: number = Number.MAX_SAFE_INTEGER;
 }
 
-describe('ListSupportHook', function () {
+describe('the list-support check', function () {
   this.timeout(10000);
 
   before(async () => {
@@ -84,14 +85,7 @@ describe('ListSupportHook', function () {
     adminConfig();
   });
 
-  it('is a built-in before hook on authz.admin.command that runs last', () => {
-    const hook = new ListSupportHook();
-    expect(hook).to.be.instanceOf(ActionHook);
-    expect(hook.actions).to.deep.equal(['authz.admin.command']);
-    expect(hook.order).to.equal(Number.MAX_SAFE_INTEGER);
-  });
-
-  it('judges the command the other hooks leave: a good policy a hook makes bad is refused not_list_filterable', async () => {
+  it('judges the command the hooks leave: a good policy a hook makes bad is refused not_list_filterable', async () => {
     const guard = new RecordingGuard();
     const d = await hookedDomain(guard, [new PatchCommand((c: { policy: object }) => ({ ...c, policy: { ...c.policy, id: 'bad-late' } }))]);
     const out = await d.admin.execute(alice, [putPolicy('good')]);
@@ -99,12 +93,45 @@ describe('ListSupportHook', function () {
     expect(guard.seen).to.deep.equal(['policy.put']);
   });
 
-  it('checks again a command a hook replaced after it judged one', async () => {
+  it('judges a command the last hook replaced, once', async () => {
     const guard = new RecordingGuard();
     const d = await hookedDomain(guard, [new LastWord((c: { policy: object }) => ({ ...c, policy: { ...c.policy, id: 'bad-last' } }))]);
     const out = await d.admin.execute(alice, [putPolicy('good')]);
     expect(errorOf(out[0])).to.deep.include({ code: 'not_list_filterable', field: 'policy' });
-    expect(guard.seen).to.deep.equal(['policy.put', 'policy.put']);
+    expect(guard.seen).to.deep.equal(['policy.put']);
+  });
+
+  it('judges a date the last hook edited in place, and applies the command it judged', async () => {
+    const edited = Date.parse('2027-06-01T00:00:00.000Z');
+    const expiryOf = (c: AuthzCommand): number | undefined => (c.kind === 'rule.put' && c.rule.expiresAt instanceof Date ? c.rule.expiresAt.getTime() : undefined);
+    const judged: [AuthzCommand, number | undefined][] = [];
+    const applied: [AuthzCommand, number | undefined][] = [];
+    class ExpiryGuard extends ListSupportGuard {
+      async checkCommand(c: AuthzCommand): Promise<void> {
+        judged.push([c, expiryOf(c)]);
+      }
+    }
+    class RecordingHandler extends PolicyRuleHandler {
+      override async apply(c: AuthzCommand): ReturnType<PolicyRuleHandler['apply']> {
+        applied.push([c, expiryOf(c)]);
+        return super.apply(c);
+      }
+    }
+    const edit = new LastWord((c: { rule: { expiresAt: Date } }) => {
+      c.rule.expiresAt.setTime(edited);
+      return c;
+    });
+    const d = await hookedAdminDomain([edit], {
+      register(c) {
+        c.register(RecordingHandler).as(AuthzWriteHandler);
+        c.register(ExpiryGuard).as(ListSupportGuard);
+      },
+    });
+    const rule = { id: 'r1', kind: 'cap', scope: GLOBAL, expiresAt: new Date('2027-01-01T00:00:00.000Z') } as const;
+    expect(await d.admin.execute(alice, [{ kind: 'rule.put', rule }])).to.deep.equal([{ ok: true, kind: 'rule.put', affected: 1 }]);
+    expect(judged.map(([, at]) => at)).to.deep.equal([edited]);
+    expect(applied.map(([, at]) => at)).to.deep.equal([edited]);
+    expect(applied[0][0]).to.equal(judged[0][0]);
   });
 
   it('asks the guards once when no hook changes the command', async () => {
@@ -112,6 +139,25 @@ describe('ListSupportHook', function () {
     const d = await hookedDomain(guard, []);
     expect(await d.admin.execute(alice, [putPolicy('good')])).to.deep.equal([{ ok: true, kind: 'policy.put', affected: 1 }]);
     expect(guard.seen).to.deep.equal(['policy.put']);
+  });
+
+  it('hands a refusal to the failed part of a hook, not to its after part', async () => {
+    const calls: unknown[] = [];
+    class Watch extends ActionHook<'authz.admin.command'> {
+      readonly actions = ['authz.admin.command'] as const;
+
+      after(): void {
+        calls.push('after');
+      }
+
+      failed(ctx: FailedContext<'authz.admin.command'>): void {
+        calls.push((ctx.error as AuthzAdminFailure).code);
+      }
+    }
+    const d = await hookedDomain(new RecordingGuard(), [new Watch()]);
+    const out = await d.admin.execute(alice, [putPolicy('bad1')]);
+    expect(errorOf(out[0])).to.deep.include({ code: 'not_list_filterable', field: 'policy' });
+    expect(calls).to.deep.equal(['not_list_filterable']);
   });
 
   it('refuses a policy.put a guard refuses with not_list_filterable', async () => {

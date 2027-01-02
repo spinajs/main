@@ -100,7 +100,6 @@ const direct = await store.reverse({ type: 'user', id: me.id }, 'viewer', 'doc',
 ```
 
 - **Lists outside the database.** `authz().filter(principal, 'doc:read', 'doc')` returns the residual `{ op: 'native:rebac.check', args: { relation, principal } }`, which runs the full check per row. Use it for in-memory collections, and for permissions that reach an exclusion ([Lists](../04-lists.md#residuals)).
-- **Cached plans.** A plan that reaches no caveat reads tuples only, so `listPlanCacheable()` lets a list cache keep it until a tuple command publishes `rebac:doc`. A plan that evaluated a caveat is never kept.
 
 ## Pitfalls
 

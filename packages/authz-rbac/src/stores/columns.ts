@@ -1,5 +1,5 @@
 import { AuthzConfigError, GLOBAL, principalKey } from '@spinajs/authz';
-import type { PrincipalRef, ResourceRef } from '@spinajs/authz';
+import type { ResourceRef } from '@spinajs/authz';
 
 import type { AssignmentSubject, SubjectKey } from '../contracts.js';
 
@@ -43,14 +43,6 @@ export function scopeToColumns(scope: ResourceRef): ScopeRefColumns {
 export function scopeFromColumns(type: string, id: string | null | undefined): ResourceRef {
   if (type === GLOBAL.type) return GLOBAL;
   return id ? { type, id } : { type };
-}
-
-/** Inverse of the core's `principalKey` (`type:id`, `%` and `:` escaped in the type); undefined when malformed. */
-export function parsePrincipalKey(key: string | null | undefined): PrincipalRef | undefined {
-  if (!key) return undefined;
-  const at = key.indexOf(':');
-  if (at <= 0) return undefined;
-  return { type: key.slice(0, at).replace(/%3A/g, ':').replace(/%25/g, '%'), id: key.slice(at + 1) };
 }
 
 /** `authz_assignment.subject_key` and the keys of `authz_subject_membership` hold this many characters. */

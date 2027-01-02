@@ -1,6 +1,9 @@
-import { AuthzConfigError, DecisionLog, SYSTEM, engineLog, parseResourceKey, resourceKey, runWithPrincipal, thrownError } from '@spinajs/authz';
-import type { AuthzLog, DecisionRecord } from '@spinajs/authz';
-import { Singleton } from '@spinajs/di';
+import { AuthzConfigError, DecisionLog, SYSTEM, parseResourceKey, resourceKey, runWithPrincipal } from '@spinajs/authz';
+import type { DecisionRecord } from '@spinajs/authz';
+import { Autoinject, Singleton } from '@spinajs/di';
+import { toError } from '@spinajs/exceptions';
+import { Log, Logger } from '@spinajs/log-common';
+import { Orm, modelDriver } from '@spinajs/orm';
 import { tryStringify } from '@spinajs/util';
 import { DateTime } from 'luxon';
 
@@ -14,27 +17,31 @@ const WIDTHS = { principal: 100, actor: 100, resource: 255 } as const;
  * `AuthzDecisionLogFacts_2026_11_06_00_00_00` and `AuthzDecisionLogTenant_2026_11_26_00_00_00`) in one insert, on the `authz-audit` connection. Append-only: nothing here
  * updates or deletes a row. Not registered by importing it: the app registers it as the `DecisionLog`. A failed batch is
  * logged and dropped; `write` never rejects.
+ *
+ * The insert runs outside a transaction open where the batch was flushed, which must not decide about the records of other
+ * requests. On SQLite and PGlite it waits for the end of that transaction, so never await `write` inside one.
  */
 @Singleton()
 export class DbDecisionLog extends DecisionLog {
-  private log: Pick<AuthzLog, 'error'> | undefined;
+  /** Never read: injecting it resolves the Orm, which binds `AuthzDecisionLogEntry`, before the first batch. */
+  @Autoinject(Orm)
+  protected Orm: Orm;
 
-  /** `log` is for tests; DI constructs the class without arguments. */
-  constructor(log?: Pick<AuthzLog, 'error'>) {
-    super();
-    this.log = log;
-  }
+  @Logger('authz-decision-log')
+  protected Log: Log;
 
   async write(records: DecisionRecord[]): Promise<void> {
     if (records.length === 0) return;
     try {
       const rows = records.map(rowOf);
       // As SYSTEM: an app that scopes this model must not scope (or audit) the log's own write.
-      await runWithPrincipal(SYSTEM, async () => {
-        await AuthzDecisionLogEntry.insert(rows);
-      });
+      await modelDriver(AuthzDecisionLogEntry).Transactions.outsideTransaction(() =>
+        runWithPrincipal(SYSTEM, async () => {
+          await AuthzDecisionLogEntry.insert(rows);
+        }),
+      );
     } catch (e) {
-      (this.log ??= engineLog('authz-decision-log')).error({ error: thrownError(e), count: records.length, table: DECISION_LOG_TABLE }, 'authz decision log: writing ${count} record(s) to ${table} failed, they are dropped');
+      this.Log.error({ error: toError(e), count: records.length, table: DECISION_LOG_TABLE }, 'authz decision log: writing ${count} record(s) to ${table} failed, they are dropped');
     }
   }
 }

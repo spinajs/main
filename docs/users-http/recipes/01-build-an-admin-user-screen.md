@@ -35,7 +35,7 @@ const config = {
 export default config;
 ```
 
-2. List and search. `GET /users` takes three JSON query arguments: `filter`, `order` and `pagination` (`limit` is capped at `100`). The total of the filtered list is in the `X-Total-Count` header. Any `DeletedAt` condition in the filter also lists soft-deleted accounts, which gives the recycle bin.
+2. List and search. `GET /users` takes three JSON query arguments: `filter`, `order` and `pagination` (`limit` is capped at `100`). The total of the filtered list is in the `X-Total-Count` header, and the `Link` header holds the other pages (only the next one for a long filter). Any `DeletedAt` condition in the filter also lists soft-deleted accounts, which gives the recycle bin.
 
 ```ts sample
 type Api = (path: string, init?: RequestInit) => Promise<Response>;

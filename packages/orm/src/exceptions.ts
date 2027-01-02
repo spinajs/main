@@ -108,6 +108,12 @@ export class DataException extends OrmException {
   }
 }
 
+/**
+ * A statement waited longer for a lock than the engine or `Transactions.limitLockWait()` allows.
+ * PostgreSQL ends the transaction with it; MySQL and SQL Server undo the statement only, by default.
+ */
+export class LockTimeout extends OrmException {}
+
 /** A model or connection was used before an Orm created its connections. */
 export class OrmNotResolved extends OrmException {}
 

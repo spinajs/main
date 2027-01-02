@@ -228,7 +228,7 @@ describe('authz-rbac ladders: rank tables and implicit extends', () => {
   });
 
   describe('the default model', () => {
-    it('gets ladders with no option: DEFAULT_RBAC_EXTENSIONS holds the ladder extension', async () => {
+    it('gets ladders with no option: createRbacExtensions gives the ladder extension', async () => {
       expect(createRbacExtensions({ roles: new MemoryRoleStore(), assignments: new MemoryAssignmentStore() }).some((e) => e instanceof LadderExtension)).to.equal(true);
       const m = await model([]);
       expect(m.extensions.some((e) => e instanceof LadderExtension)).to.equal(true);

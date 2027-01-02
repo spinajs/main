@@ -6,11 +6,11 @@ import { SYSTEM, ScopeForgetter, changeLog, currentPrincipal, runWithPrincipal }
 import type { AdminContext, AuthzEvent, AuthzTx, ChangeRecord, Principal, ResourceRef } from '@spinajs/authz';
 import { testHost } from '@spinajs/authz-testing';
 import { DI } from '@spinajs/di';
+import { Log } from '@spinajs/log-common';
 import { InsertQueryBuilder, QueryMiddleware, SelectQueryBuilder, WriteObserver, createQuery } from '@spinajs/orm';
 import type { ModelBase, OrmDriver, QueryBuilder } from '@spinajs/orm';
 
 import { ColumnChangeObserver } from '../../src/changelog/column-hook.js';
-import { ormLog } from '../../src/host.js';
 import { AccessResource, Owner, Parent, Relation, recordCoverage, registerAccessResource, registerParentSource } from '../../src/index.js';
 import type { ParentSource } from '../../src/index.js';
 import { createAncestorTable, dropAncestorTable } from '../support/ancestors.js';
@@ -258,7 +258,7 @@ describe('ColumnChangeObserver', function () {
 
       it('an insert whose ids the driver did not report logs nothing and warns once', async () => {
         const Counted = (await db.define({ name: 'Counted', columns: { id: dialect === 'postgres' ? 'SERIAL' : 'INTEGER', folder_id: 'TEXT' }, decorate: (c, p) => { AccessResource('counted')(c); Parent('folder')(p, 'folder_id'); } }, dialect)) as M;
-        const warn = sinon.stub(ormLog(), 'warn');
+        const warn = sinon.stub(DI.resolve<Log>(Log, ['authz-orm']), 'warn');
         try {
           // Built without ModelBase.insert, so no RETURNING is added.
           await createQuery(Counted, InsertQueryBuilder).query.values([{ folder_id: 'f1' }, { folder_id: 'f2' }]);

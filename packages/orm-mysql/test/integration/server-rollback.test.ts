@@ -4,7 +4,7 @@
  */
 import { DI } from '@spinajs/di';
 import '@spinajs/log';
-import { QueryContext, TransactionAborted } from '@spinajs/orm';
+import { LockTimeout, QueryContext, TransactionAborted } from '@spinajs/orm';
 import * as chai from 'chai';
 import 'mocha';
 import { randomBytes } from 'node:crypto';
@@ -201,7 +201,7 @@ describe('MySQL transaction rolled back by a deadlock (live server)', function (
         }),
       );
 
-      expect(timeout).to.have.nested.property('inner.errno', 1205);
+      expect(timeout).to.be.instanceOf(LockTimeout).and.have.nested.property('inner.errno', 1205);
       if (serverRollsBack) {
         expect(later).to.be.instanceOf(TransactionAborted);
         expect(outcome).to.be.instanceOf(TransactionAborted);

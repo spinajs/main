@@ -21,6 +21,7 @@ export const PARAM_KINDS: Record<string, string> = {
   FormField: 'FromFormField', Ip: 'IpRouteArgs', RequestId: 'RequestIdRouteArgs', UserAgent: 'UserAgentRouteArgs', Referer: 'RefererRouteArgs',
   RawBody: 'RawBodyRouteArgs', FromXml: 'FromXmlRouteArgs', PKey: 'FromParams', Uuid: 'FromParams', Req: 'ArgAsRequest', Res: 'ArgAsResponse',
   FromModel: 'FromDbModel', AsModel: 'AsDbModel', Cookie: 'FromCookie', RequestStream: 'RequestStreamArg', ContentDigest: 'ContentDigestArg',
+  ExportRequest: 'ExportRequestArg',
 };
 const ROUTE_METHODS: Record<string, RouteEntry['method']> = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Del: 'delete', Head: 'head' };
 const SCHEMA_ARG_INDEX: Record<string, number> = { Query: 0, Param: 0, Header: 1, FormField: 0 };
@@ -30,7 +31,7 @@ const BUILTIN_SCHEMAS: Record<string, unknown> = {
   Cookie: { type: 'string' },
 };
 // Values the framework injects (or binary uploads, the raw body, the parsed digest): their types are not wire input, so nothing is derived from them.
-export const UNDERIVED_KINDS = new Set(['FromFile', 'ArgAsRequest', 'ArgAsResponse', 'FromDi', 'RequestStreamArg', 'ContentDigestArg']);
+export const UNDERIVED_KINDS = new Set(['FromFile', 'ArgAsRequest', 'ArgAsResponse', 'FromDi', 'RequestStreamArg', 'ContentDigestArg', 'ExportRequestArg']);
 // The argument always has a value, so its TypeScript type says nothing about what the client must send; only `required` does.
 const REQUIRED_BY_OPTION_ONLY = new Set(['ContentDigestArg']);
 
@@ -38,7 +39,7 @@ const REQUIRED_BY_OPTION_ONLY = new Set(['ContentDigestArg']);
 const WIRE_FIRST_ARG = new Set(['Header', 'PKey', 'Uuid']);
 // `@PKey(type?)` / `@Uuid(type?)` register under the ParameterType given as their first argument.
 const TYPED_BY_FIRST_ARG = new Set(['PKey', 'Uuid']);
-const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0 };
+const OPTIONS_ARG_INDEX: Record<string, number> = { Query: 1, Param: 1, Header: 2, FormField: 1, Body: 0, BodyField: 0, File: 0, Files: 0, Form: 0, JsonFile: 0, CsvFile: 0, FromXml: 0, FromModel: 0, AsModel: 0, RequestStream: 0, ContentDigest: 0, ExportRequest: 0 };
 
 function isRequired(p: ts.ParameterDeclaration, type: ts.Type): boolean {
   if (p.questionToken || p.initializer) return false;
@@ -154,7 +155,7 @@ function routeOf(m: ts.MethodDeclaration, mountPath: string, className: string, 
   const fullPath = servedPath(routeFullPath(mountPath, path, handler));
   const params = paramsOf(m, fullPath, `${className}.${handler}`, ctx);
   const abstract = ts.isClassDeclaration(m.parent) && isAbstractClass(m.parent);
-  const pagination = sig && declaredPaginationOf(m, sig, params, { owner: className, handler, abstract }, ctx);
+  const pagination = sig && declaredPaginationOf(m, sig, params, { owner: className, handler, abstract, middlewares: guards.middlewares }, ctx);
   return {
     method: ROUTE_METHODS[dec.name], path, handler, fullPath, params,
     returnType, ...(pagination ? { pagination } : {}), ...guards, ...(idempotency ? { idempotency } : {}), ...(doc ? { doc } : {}),

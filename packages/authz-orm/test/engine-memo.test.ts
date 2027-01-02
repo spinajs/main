@@ -6,6 +6,7 @@ import type { AuthzService, Decision, Principal, ResourceRef } from '@spinajs/au
 import { StaticModel, testHost } from '@spinajs/authz-testing';
 import type { IContainer } from '@spinajs/di';
 import type { OrmDriver } from '@spinajs/orm';
+import { withTimeout } from '@spinajs/util';
 
 import { AccessResource, DbScopeAttributeStore, Parent } from '../src/index.js';
 import { TestDb } from './support/db.js';
@@ -19,19 +20,6 @@ const TASK: ResourceRef = { type: 'task', id: '7' };
 const ORG: ResourceRef = { type: 'org', id: 'o1' };
 const DEADLINE_MS = 10000;
 const MAX_TICKS = 60;
-
-/** Rejects with `what` when `work` has not settled after `ms`, so a hang fails its own test instead of reaching mocha's timeout. */
-async function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what}: still running after ${ms} ms`)), ms);
-  });
-  try {
-    return await Promise.race([work, expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /** `outer` and `inner` in one request and one transaction; `inner` in a nested transaction opened `ticks` microtasks later. */
 function beside<T>(driver: OrmDriver, ticks: number, outer: () => Promise<T>, inner: () => Promise<T>): Promise<T[]> {
@@ -108,7 +96,7 @@ describe('AuthzService.check beside a nested transaction of the same request (th
         };
         for (const [shape, [outer, inner]] of Object.entries(shapes)) {
           for (let ticks = 0; ticks <= MAX_TICKS; ticks++) {
-            const decisions = await within(DEADLINE_MS, `${dialect} ${shape}, ${ticks} microtasks later`, beside(driver, ticks, outer, inner));
+            const decisions = await withTimeout(beside(driver, ticks, outer, inner), DEADLINE_MS, new Error(`${dialect} ${shape}, ${ticks} microtasks later: still running`));
             expect(decisions.map((d) => d.allowed)).to.deep.equal([plain.allowed, plain.allowed]);
           }
         }
@@ -133,7 +121,7 @@ describe('AuthzService.check beside a nested transaction of the same request (th
           const check = () => service.check({ principal: user('alice'), permission: 'org:audit', resource: { type: 'org' } });
           for (let ticks = 0; ticks <= 20; ticks++) {
             const started = Date.now();
-            const decisions = await within(DEADLINE_MS, `${dialect} attributes, ${ticks} microtasks later`, beside(driver, ticks, check, check));
+            const decisions = await withTimeout(beside(driver, ticks, check, check), DEADLINE_MS, new Error(`${dialect} attributes, ${ticks} microtasks later: still running`));
             expect(Date.now() - started, `${ticks} microtasks later, ms`).to.be.below(1500);
             expect(decisions.map((d) => [d.allowed, d.reason?.code])).to.deep.equal([
               [true, undefined],

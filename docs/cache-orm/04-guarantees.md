@@ -39,9 +39,10 @@ them fails the pull request that makes it.
   test races two first readers, not two bumps). It is safe by construction: every bump writes a token nobody had
   (the memory store in one step, Redis in one script with a random part), so neither bump can undo the other.
 - Every run reads as one tenant and one user. Whether a cached answer of one tenant or user can reach another (a key
-  without the tenant's scope, or without the user a statement is filtered for) cannot show here. The suites of
-  `@spinajs/tenancy-cache` (the tenant's cache scope, `test/scope.test.ts`) and `@spinajs/authz` (the cached plans
-  of `.accessible()`, keyed by the whole principal, `test/engine/plan-cache.test.ts`) test it.
+  without the tenant's scope, or a kept statement that is filtered for a user) cannot show here. Other tests hold it:
+  `packages/tenancy-cache/test/scope.test.ts` (the tenant's cache scope),
+  `packages/cache-orm/test/refusals.test.ts` (a statement scoped to the user is not cached) and
+  `packages/authz-orm/test/lists/principal-scope.test.ts` (authz marks every statement it filters).
 - An entry written after nothing of `cache.maxTtl` is left is tested on a miss's fill and on `wrap()`, not on the
   refresh of a stale entry: a refresh that correctly stores nothing leaves the test nothing to wait for. All three
   ways end in the cache's one write, which makes the cut.
