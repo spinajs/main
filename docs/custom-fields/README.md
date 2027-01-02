@@ -8,7 +8,7 @@ Custom fields for ORM models: fields that an application defines at run time, no
 npm install @spinajs/custom-fields
 ```
 
-Import the package before the `Orm` resolves, so its model and its migration are registered. Then run `npx spinajs migrate-up`.
+Import the package before the `Orm` resolves, so its model and its migration are registered. The `spinajs` command does not load the imports of the app: also list the module that imports the package in [`system.cli.imports`](../cli/01-running-the-cli.md#configuration). Then run `npx spinajs migrate-up`.
 
 ## Quick start
 
@@ -145,17 +145,21 @@ export class CustomerForm {
 
 ## Inserting and updating a row
 
-`new Customer(data)`, `fill(data)` and `update(data)` take the custom fields from `data.meta`:
+Stage the values, then write the row:
 
 ```ts
-const customer = new Customer({ Name: 'Acme', meta: { rating: 5 } });
+const customer = new Customer({ Name: 'Acme' });
+customer.customFields().stage({ rating: 5 });
 await customer.insert(); // the row, { rating: 5 } and the defaults of the other fields
 
-await customer.update({ Name: 'Acme Ltd', meta: { rating: 4 } }); // a column changed: stores both
+customer.customFields().stage({ rating: 4 });
+await customer.update({ Name: 'Acme Ltd' }); // a column changed: stores both
 
-customer.fill({ meta: { rating: 3 } });
+customer.customFields().stage({ rating: 3 });
 await customer.customFields().save(); // no column changed, so update() would store nothing
 ```
+
+`new Customer(data)`, `fill(data)` and `update(data)` stage `data.meta` themselves. `meta` is not in the type of their argument, so TypeScript takes it in a variable, such as a request body, but not in an object literal.
 
 | Write | What happens to the custom fields |
 | --- | --- |
@@ -283,3 +287,4 @@ The migration creates the table `custom_field_definitions` on the default connec
 
 - [`@spinajs/custom-fields-http`](../custom-fields-http/README.md): filter, sort and search HTTP lists by custom fields.
 - [`@spinajs/orm`](../orm/README.md): models, and the metadata relation that holds the values.
+- [Add custom fields to a model](../recipes/14-add-custom-fields-to-a-model.md): a recipe from the tables to a filtered list.

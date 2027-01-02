@@ -277,3 +277,4 @@ export class CustomerMetadata_2026_10_17_12_00_00 extends OrmMigration {
 - [Models](02-models.md): `@Model()`, `@Hidden()` and descriptor inheritance.
 - [Unit of work](07-unit-of-work.md): persisting the owner and its metadata with `save()`.
 - [Migrations](10-migrations.md): `@Migration()` and `OrmMigration`.
+- [`@spinajs/custom-fields`](../custom-fields/README.md): fields with a type, labels and rules on top of a metadata table.

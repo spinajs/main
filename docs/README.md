@@ -68,7 +68,7 @@ Pages about shipping an app. Each one lives in the folder of the package it belo
 
 | Page | What it covers |
 | --- | --- |
-| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails |
+| [Recipes](recipes/README.md) | Application features built from several packages, end to end: a REST API, sign-in, multi-tenancy, jobs and schedules, uploads to S3, templated emails, logs and traces, live updates, caching, tests, deploying, audit trails, custom fields |
 
 ## Build, manifest and tooling
 

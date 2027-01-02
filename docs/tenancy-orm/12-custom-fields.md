@@ -70,3 +70,4 @@ Run this before the tenants define fields. It fails with a unique violation when
 
 - [`@spinajs/custom-fields`](../custom-fields/README.md): field types, marked models and the methods that change definitions.
 - [Tenant models](02-tenant-models.md): what a tenant scope does to a statement.
+- [Add custom fields to a model](../recipes/14-add-custom-fields-to-a-model.md#fields-per-tenant): a recipe with the model, the tables and the routes.

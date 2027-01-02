@@ -85,4 +85,5 @@ Task-sized walkthroughs, from CRUD routes to filtered, sorted and paged listings
 - [`@spinajs/http`](../http/README.md): controllers, `RouteArgs`, `ArgHydrator` and the error map that every feature here plugs into.
 - [`@spinajs/di`](../di/README.md): every route argument, hydrator and response here is a DI registration you can replace.
 - `@spinajs/validation`: `@Schema` on DTOs and the filter schema validated by `FilterModelRouteArg`.
+- [`@spinajs/custom-fields-http`](../custom-fields-http/README.md): lets a list filter, sort and search by fields that users define at run time.
 - [`@spinajs/http-swagger`](../http-swagger/README.md): documents `@FromModel`, `@Filter` and `@Relation` parameters by reading this package's metadata.

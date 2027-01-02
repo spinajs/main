@@ -11,7 +11,7 @@ The [custom fields](../custom-fields/README.md) of a model over HTTP:
 npm install @spinajs/custom-fields-http
 ```
 
-Import the package once, before the first request. That is enough for the lists.
+Import the package once, before the first request. The definitions need the table of [`@spinajs/custom-fields`](../custom-fields/README.md#install), so run its migration. That is enough for the lists.
 
 The configuration of the package adds the [definitions routes](#definitions) to the app and declares their two permissions. To use them, the app also needs a way to sign callers in, and has to import [`@spinajs/authz-http`](../authz-http/README.md) before the HTTP server resolves:
 
@@ -172,7 +172,7 @@ With tenants the routes also need the tenant of the request. List [`TenantMiddle
 - The rows of an included relation have no `meta`.
 - The values are found by the primary key in the row, so a list of a model whose key is `@Hidden()` answers no `meta`. Filters, sorts and search work.
 - Each use of the columns reads the definitions with one query: `@Filter` once and `readList()` once. A page that has rows costs one more query, for the values of all its rows.
-- With `fields: 'filter'` of [`@spinajs/authz-http`](../authz-http/06-field-filters.md) the path of a field is `rows.meta.<key>`.
+- With `fields: 'filter'` of [`@spinajs/authz-http`](../authz-http/06-field-filters.md) the path of a field is `rows.meta.<key>` in the answer of `readList()`. In a route that answers the array of rows it is `meta.<key>`.
 - That filter removes values from the answer, not from the filters, sorts and search of the request. A field that some callers may not read must not be `filterable`, `sortable` or `searchable`, or the list names its `columns`.
 - The OpenAPI document does not list the columns.
 
@@ -188,3 +188,4 @@ With tenants the routes also need the tenant of the request. List [`TenantMiddle
 - [`@spinajs/orm-http`](../orm-http/README.md): `readList()`, `@Filter` and the format of a list request.
 - [`@spinajs/authz-http`](../authz-http/README.md): who the caller is, and the check of a permission.
 - [`@spinajs/intl-http`](../intl-http/README.md): the language of a request.
+- [Add custom fields to a model](../recipes/14-add-custom-fields-to-a-model.md): a recipe with the tables, the routes and the list.
