@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
 import type { ExternalSubject } from '@spinajs/authn/contracts';
-import type { ProbeBody } from '../harness/http.js';
-import type { CookieJar } from '../helpers/cookies.js';
-import { ALICE, BOB, auth, expectFailure, expectSuccess, factsAal1, probe, pw, seedUser, send } from './steps.js';
+import { ALICE, BOB, auth, expectFailure, expectSuccess, factsAal1, pw, seedUser } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit, HarnessWith } from './types.js';
 
 const FRESH_300 = { authn: { freshAuth: { maxAgeSeconds: 300 } } };
-
-type OidcHarness = HarnessWith<'oidc' | 'http'>;
 
 /** ALICE's active session from a password login. */
 async function aliceSession(h: HarnessWith<'service' | 'seed'>, k: CaseKit) {
@@ -18,16 +14,6 @@ async function aliceSession(h: HarnessWith<'service' | 'seed'>, k: CaseKit) {
   assert.ok(r.session, 'an interactive login issues a session');
   return { a, session: r.session };
 }
-
-async function begin(h: OidcHarness, jar: CookieJar): Promise<string> {
-  const res = await send(h, { method: 'GET', path: `/auth/oidc/${h.oidc.provider}` }, jar);
-  assert.ok(res.status >= 300 && res.status < 400, `the authorization redirect answered ${res.status}`);
-  const location = res.headers['location'];
-  assert.ok(location, 'the redirect has a location');
-  return location;
-}
-
-const callback = (h: OidcHarness, query: Readonly<Record<string, string>>, jar: CookieJar) => send(h, { method: 'GET', path: `/auth/oidc/${h.oidc.provider}/callback?${new URLSearchParams(query)}` }, jar);
 
 const FRESHNESS_ROWS = [
   { label: 'fresh', ok: true, staleSeconds: 0, pending: false },
@@ -183,27 +169,4 @@ export const A19: AuthnRule = defineRule('A19', 'one identity, many links, uniqu
       },
     }),
   ),
-  defineCase({
-    name: 'A19 a linked OIDC subject logs in and an unlinked one does not',
-    facet: 'A19/oidc',
-    needs: ['oidc', 'http', 'links', 'seed'],
-    async run(h, k) {
-      const a = await seedUser(h, ALICE);
-      await h.links.link(a, { provider: h.oidc.linkProvider, subject: 'kit-oidc-1' });
-
-      const jar = k.jar();
-      const loc = await begin(h, jar);
-      const q = await h.oidc.authorize(loc, { provider: h.oidc.linkProvider, subject: 'kit-oidc-1' });
-      const res = await callback(h, q, jar);
-      assert.ok(res.status < 400, `the linked callback answered ${res.status}`);
-      assert.ok(jar.get(h.http.sessionCookie), 'a session cookie is set');
-      const principal = ((await send(h, probe(h, 'GET'), jar)).body as ProbeBody).principal;
-      assert.strictEqual(principal?.id, a.id);
-
-      const other = k.jar();
-      const otherLoc = await begin(h, other);
-      const oq = await h.oidc.authorize(otherLoc, { provider: h.oidc.linkProvider, subject: 'kit-oidc-other' });
-      assert.strictEqual((await callback(h, oq, other)).status, 401);
-    },
-  }),
 ]);

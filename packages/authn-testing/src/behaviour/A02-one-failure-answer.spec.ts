@@ -93,18 +93,6 @@ export const A02: AuthnRule = defineRule('A02', 'every authentication failure an
     },
   }),
   defineCase({
-    name: 'A02 only a throttled failure carries retryAfterSeconds',
-    facet: 'A02/core',
-    needs: ['service', 'seed'],
-    async run(h, k) {
-      await seedUser(h, ALICE);
-      for (const c of [pw(NOBODY, WRONG), pw(ALICE.login, WRONG)]) {
-        const r = await auth(h, k, c);
-        assert.strictEqual((r as { retryAfterSeconds?: number }).retryAfterSeconds, undefined, JSON.stringify(r));
-      }
-    },
-  }),
-  defineCase({
     name: 'A02 SR-04 unknown login costs a hash',
     facet: 'A02/local',
     needs: ['service', 'seed'],

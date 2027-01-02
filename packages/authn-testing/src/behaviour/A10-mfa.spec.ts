@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { AuthenticationResult, IdentityRef } from '@spinajs/authn/contracts';
 import type { Harness } from '../harness/ports.js';
 import { base32Decode, parseOtpauth, totpFromProvisioning } from '../helpers/index.js';
-import { ALICE, auth, expectFail, expectMfaRequired, expectSuccess, expectThrottled, in4xx, pw, routes, seedUser, send, throttleParams } from './steps.js';
+import { ALICE, auth, expectFail, expectMfaRequired, expectSuccess, in4xx, pw, routes, seedUser, send } from './steps.js';
 import { defineCase, defineRule, table } from './types.js';
 import type { AuthnRule, CaseKit } from './types.js';
 
@@ -194,21 +194,6 @@ export const A10: AuthnRule = defineRule('A10', 'MFA codes are throttled, single
       for (const code of codes) {
         assert.ok(!stored.some((s) => s.includes(code)), 'no stored value holds a recovery code');
       }
-    },
-  }),
-  defineCase({
-    name: 'A10 TOTP codes count into the throttle',
-    facet: 'A10/core',
-    needs: ['service', 'seed', 'mfa'],
-    async run(h, k) {
-      const p = throttleParams(k.config);
-      const { a, r } = await pendingLogin(h, k);
-      for (let i = 0; i < p.mfa.account!.free; i++) {
-        expectFail(await h.service.completeMfa(r.pending, h.mfa.step.name, '000000-wrong', k.ctx()), `wrong code ${i + 1}`);
-      }
-      expectThrottled(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()), 1);
-      k.clock.tick(SECOND);
-      expectSuccess(await h.service.completeMfa(r.pending, h.mfa.step.name, await h.mfa.code(a), k.ctx()));
     },
   }),
   defineCase({

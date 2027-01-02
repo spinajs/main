@@ -142,8 +142,11 @@ export function runTokenServiceConformance(name: string, make: () => Promise<Tok
       const agent = await mint(t, clock, owner, 'agent', agentOptions(clock));
       const result = await t.service.validate(agent.plaintext, clock.ctx({ purpose: 'request' }));
       assert.ok(result.ok);
-      assert.strictEqual(result.identity.type, 'agent');
+      assert.deepStrictEqual({ ...result.identity }, { type: 'agent', id: agent.record.id });
       assert.deepStrictEqual(result.delegation, { onBehalfOf: owner, mode: 'inherit' });
+      assert.strictEqual(result.ceiling?.reason, 'out_of_scope');
+      assert.strictEqual(result.ceiling.roles, undefined);
+      assert.deepStrictEqual([...(result.ceiling.permissions ?? [])], ['conf:read']);
     });
 
     kase('create refuses a missing expiry, and an expiry not after now, with invalid_expiry', async (t, clock) => {

@@ -111,7 +111,7 @@ canvas commit, hashes and how to refresh. The keys are public test keys.
 | N7 | A17/keys, A17/jws, A17/core |
 | N8a | A02/core, A02/http, A05/core, A05/http, A07/http, A08/http, A09/http, A15/core, A20/http, A22/http, A23/http |
 | N8b | A10/core, A10/http, A11/http, A13/http, A14/http, A17/core, A17/http, A30/http |
-| N10 | A02/external, A13/oidc, A19/oidc |
+| N10 | A02/external, A13/oidc |
 | audit-authn | A21/log |
 
 Some of these are not yet in the lane's plan list (see below). Ports per
@@ -130,7 +130,7 @@ Open hand-offs (no frozen contract changes; the owning lane decides):
 | A13 inline re-auth | the re-auth field of `POST /user/tokens` is not frozen; supply `routes.tokenCreate({ reauthPassword })` | N8b |
 | Two `bearer` strategies | token and JWT strategies share kind `bearer`; A14/A15 configs list only the token strategy | N1, N6: first-listed-wins or unique kinds |
 | `impersonation.requireMfa` | no defined meaning; every A20 case pins it true and uses an aal2 admin session | N1, N8a |
-| http paths | A30/http needs the route builders `passwordChange` and `login`; A13/oidc and A19/oidc need an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
+| http paths | A30/http needs the route builders `passwordChange` and `login`; A13/oidc needs an `/auth/oidc/:provider[/callback]` pair at those exact paths | N8b, N10 |
 
 Per lane, today:
 
@@ -145,7 +145,7 @@ Per lane, today:
 | N7 | A17/keys, A17/jws, A17/core (service and throttle from `/core`), strategy conformance, `loadC8Fixtures` (C8 golden tickets) | proof and `iss` formats |
 | N8a | A02, A07, A09 (the force row needs `routes.mfaEnrol`), A20/http, A22, A23 | add A05, A08, A15; a test-only probe route answering `ProbeBody` (`principal`, `clientIp`, `hits`) after all middlewares |
 | N8b | A10, A11, A13, A14, A17 http/core facets, A30/http | none |
-| N10 | A02/external (service from `/core`), A13/oidc, A19/oidc | none |
+| N10 | A02/external (service from `/core`), A13/oidc | none |
 
 All lanes: follow the time rules above; never `DI.clearCache()`; list
 per-request 401 body keys in `volatileBodyFields`; claim the facets you own.

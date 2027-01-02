@@ -45,7 +45,8 @@ Start mocha in this directory: `c8-fixtures.test.ts` finds the package from the 
   below, has its own suite: `runSessionProviderConformance` in `@spinajs/authn-session/testing`.
 - **A new rule** goes into `RULE_IDS`, `AUTHN_RULES`, the pins of `registry.test.ts` and
   `docs/authn-testing/05-behaviour-rules.md`. A new port goes into `Harness`, a new route builder into `HttpRoutes`.
-- **A new check for creating, validating or revoking a token** goes into A14 or A15, not into `conformance/token.ts`.
+- **A new check for creating, validating or revoking a token** goes into `conformance/token.ts`. A14 and A15 keep only
+  what needs a case configuration, a status of the owner, the login service or HTTP.
 - **The protected members of `FakeAuthnService`, `FakeBackoffThrottle` and `MemorySessionIssuer`** exist for the
   mutants here and for subclasses in other packages' tests.
 - **`MemorySessionIssuer` stays**: A07, A08, A09 and A34 hold it to the same rules as the real stores. New behaviour in
