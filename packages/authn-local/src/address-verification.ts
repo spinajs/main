@@ -5,7 +5,7 @@ import { AuthnAudit } from '@spinajs/authn/audit';
 import { InvalidOperation } from '@spinajs/exceptions';
 import { isValidField, secretField } from '@spinajs/authn/schemas';
 import { Hooks } from '@spinajs/hooks';
-import { hookRefusalOf } from '@spinajs/authn/hooks';
+import { hookFailure } from '@spinajs/authn/hooks';
 import { AddressVerificationService, AuthnThrottle, IdentityAddressChange, IdentityAddressVerifier, IdentityStore, SecretStore, ipv6PrefixOf } from '@spinajs/authn/contracts';
 import type { AddressVerificationResult, AuthnContext, IdentityRef, MailRequestResult, ThrottleKey } from '@spinajs/authn/contracts';
 
@@ -66,14 +66,13 @@ export class LocalAddressVerificationService extends AddressVerificationService 
       return { status: 'throttled', retryAfterSeconds: gate.retryAfterSeconds };
     }
 
-    try {
-      return await this.Hooks.run('authn.address.verify.request', { id, ctx }, () => this.requestVerificationNow(id, ctx), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.address.verify.request');
-      if (!refusal) throw err;
-      await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: refusal.reason });
-      return { status: 'accepted' };
-    }
+    return this.Hooks.run('authn.address.verify.request', { id, ctx }, () => this.requestVerificationNow(id, ctx), {
+      mutable: [],
+      onRefused: async (refusal): Promise<MailRequestResult> => {
+        await this.Audit.publishIn(ctx, { type: 'address.verify.request', outcome: 'failure', identity: id, reason: hookFailure(refusal).reason });
+        return { status: 'accepted' };
+      },
+    });
   }
 
   protected async requestVerificationNow(id: IdentityRef, ctx: AuthnContext): Promise<MailRequestResult> {
@@ -121,14 +120,13 @@ export class LocalAddressVerificationService extends AddressVerificationService 
     }
     if (!isValidField(secretField, secret)) return this.malformedVerification(ctx);
     // Before the secret is read: a refusal spends no secret.
-    try {
-      return await this.Hooks.run('authn.address.verify', { ctx }, () => this.redeemVerificationNow(secret, ctx, verifier), { mutable: [] });
-    } catch (err) {
-      const refusal = hookRefusalOf(err, 'authn.address.verify');
-      if (!refusal) throw err;
-      await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: 'failure', reason: refusal.reason });
-      return INVALID;
-    }
+    return this.Hooks.run('authn.address.verify', { ctx }, () => this.redeemVerificationNow(secret, ctx, verifier), {
+      mutable: [],
+      onRefused: async (refusal) => {
+        await this.Audit.publishIn(ctx, { type: 'address.verify', outcome: 'failure', reason: hookFailure(refusal).reason });
+        return INVALID;
+      },
+    });
   }
 
   /** Two throwaway redeems, as many as a well-formed secret costs, so the time does not tell a malformed one apart. */
