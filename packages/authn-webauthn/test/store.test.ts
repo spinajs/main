@@ -2,9 +2,8 @@ import 'mocha';
 import assert from 'node:assert/strict';
 
 import { DbRecoveryCodeStore } from '@spinajs/authn-orm';
-import { PasskeyChallengesFull, RecoveryCodeStore } from '@spinajs/authn/contracts';
+import { PasskeyChallengesFull, PasskeyService, RecoveryCodeStore } from '@spinajs/authn/contracts';
 import { InvalidArgument } from '@spinajs/exceptions';
-import { QueryContext } from '@spinajs/orm';
 import { randomToken } from '@spinajs/util/crypto';
 
 import { WebAuthnCredentialExists, WebAuthnCredentialStore } from '../src/contracts.js';
@@ -13,9 +12,10 @@ import { WebAuthnChallengeStore } from '../src/challenge.js';
 import type { WebAuthnChallenge } from '../src/challenge.js';
 import { MemoryWebAuthnChallengeStore, MemoryWebAuthnCredentialStore } from '../src/store/index.js';
 import { DbWebAuthnChallengeStore, DbWebAuthnCredentialStore } from '../src/db.js';
+import '../src/service/index.js';
+import { bootDb } from './support/db.js';
+import type { TestDb } from './support/db.js';
 import { ALICE, BOB, START } from './support/fixtures.js';
-import { bootSqlite, clearTables, rawQuery } from './support/sqlite.js';
-import type { SqliteDb } from './support/sqlite.js';
 
 interface StoreKind {
   readonly name: string;
@@ -25,7 +25,7 @@ interface StoreKind {
   challenges(): Promise<WebAuthnChallengeStore>;
 }
 
-let sqlite: SqliteDb | undefined;
+let sqlite: TestDb | undefined;
 
 const KINDS: StoreKind[] = [
   {
@@ -36,18 +36,18 @@ const KINDS: StoreKind[] = [
   {
     name: 'ORM (sqlite)',
     before: async () => {
-      sqlite = await bootSqlite('store');
+      sqlite = await bootDb();
     },
     after: async () => {
       await sqlite?.dispose();
     },
     credentials: async () => {
-      await clearTables(sqlite!.driver);
-      return new DbWebAuthnCredentialStore();
+      await sqlite!.clear();
+      return sqlite!.container.resolve(DbWebAuthnCredentialStore);
     },
     challenges: async () => {
-      await clearTables(sqlite!.driver);
-      return new DbWebAuthnChallengeStore();
+      await sqlite!.clear();
+      return sqlite!.container.resolve(DbWebAuthnChallengeStore);
     },
   },
 ];
@@ -231,7 +231,7 @@ describe('@spinajs/authn-webauthn/db', function () {
   this.timeout(60000);
 
   it('brings the recovery code store of authn-orm', async () => {
-    const db = await bootSqlite('recovery');
+    const db = await bootDb();
     try {
       assert.ok((await db.container.resolve(RecoveryCodeStore)) instanceof DbRecoveryCodeStore);
     } finally {
@@ -242,16 +242,16 @@ describe('@spinajs/authn-webauthn/db', function () {
 
 describe('authn_webauthn_credential rows', function () {
   this.timeout(30000);
-  let db: SqliteDb;
+  let db: TestDb;
   let store: WebAuthnCredentialStore;
 
   before(async () => {
-    db = await bootSqlite('rows');
+    db = await bootDb();
     store = await db.container.resolve(WebAuthnCredentialStore);
   });
 
   beforeEach(async () => {
-    await clearTables(db.driver);
+    await db.clear();
   });
 
   after(async () => {
@@ -261,13 +261,19 @@ describe('authn_webauthn_credential rows', function () {
   it('hold the transports as JSON text and NULL for what a credential leaves out', async () => {
     await store.add(credential());
     await store.add(credential({ credentialId: 'Y3JlZC0y', transports: undefined, aaguid: undefined, name: undefined }));
-    assert.deepStrictEqual(await rawQuery(db.driver, 'SELECT transports, aaguid, name, last_used_at FROM authn_webauthn_credential ORDER BY credential_id'), [
+    assert.deepStrictEqual(await db.driver.select().from('authn_webauthn_credential').columns(['transports', 'aaguid', 'name', 'last_used_at']).orderBy('credential_id').asRaw(), [
       { transports: '["internal","hybrid"]', aaguid: '6b69742d-736f-6674-2d61-757468656e00', name: 'Laptop', last_used_at: null },
       { transports: null, aaguid: null, name: null, last_used_at: null },
     ]);
     const bare = await store.get('Y3JlZC0y');
     assert.ok(bare);
     for (const field of ['transports', 'aaguid', 'name', 'lastUsedAt']) assert.ok(!(field in bare), field);
+  });
+
+  it('are where a service of an app that imports /db keeps its challenges', async () => {
+    const service = await db.container.resolve(PasskeyService);
+    const { challengeId } = await service.registrationOptions(ALICE, { now: new Date(), purpose: 'request' });
+    assert.deepStrictEqual(await db.driver.select().from('authn_webauthn_challenge').columns(['id', 'purpose']).asRaw(), [{ id: challengeId, purpose: 'register' }]);
   });
 
   it('of expired challenges are purged, and a purge at no valid time refuses', async () => {
@@ -282,7 +288,7 @@ describe('authn_webauthn_credential rows', function () {
 
   it('with a counter that is no integer are refused', async () => {
     await store.add(credential());
-    await rawQuery(db.driver, "UPDATE authn_webauthn_credential SET counter = 'x'", [], QueryContext.Update);
+    await db.driver.update().in('authn_webauthn_credential').update({ counter: 'x' }).where(true);
     await assert.rejects(store.get('Y3JlZC0x'));
   });
 });
