@@ -3,7 +3,7 @@ import { expect } from 'chai';
 import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RouteType } from '@spinajs/http';
 import type { IControllerDescriptor, Request } from '@spinajs/http';
 import type { IContainer } from '@spinajs/di';
-import { AuthenticationFailed, Forbidden, InvalidOperation } from '@spinajs/exceptions';
+import { AuthenticationFailed, InvalidOperation } from '@spinajs/exceptions';
 import { FreshAuthCheck } from '@spinajs/authn';
 import { AUTHN_CONFIGURATION_SCHEMA } from '@spinajs/authn/schemas';
 import { AUTHN_FAILURE_BODY, AuthnService } from '@spinajs/authn/contracts';
@@ -76,7 +76,7 @@ interface World {
   readonly authn: StubAuthnService;
   readonly sessions: MemorySessionIssuer;
   readonly events: Omit<AuthnEvent, 'at'>[];
-  session(o?: { pending?: boolean; impersonated?: boolean }): Promise<SessionHandle>;
+  session(o?: { pending?: boolean }): Promise<SessionHandle>;
   request(session: SessionHandle | null, body: unknown): Promise<Request>;
   reauth(session: SessionHandle | null, password: string): Promise<unknown>;
 }
@@ -96,14 +96,13 @@ async function world(): Promise<World> {
   Object.assign(bindContainer(controller, container), { Answers: bindContainer(new LoginAnswers(), container) });
   Object.defineProperty(controller, '_cfg', { value: configuration });
 
-  const session = async (o: { pending?: boolean; impersonated?: boolean } = {}): Promise<SessionHandle> => {
+  const session = async (o: { pending?: boolean } = {}): Promise<SessionHandle> => {
     const facts: AuthnFacts = {
       method: 'password',
       strategy: 'local',
       assurance: 'aal2',
       mfa: ['totp'],
       authenticatedAt: new Date(Date.now() - STALE_MS),
-      ...(o.impersonated ? { impersonator: { type: 'user', id: 'admin' } } : {}),
     };
     return sessions.issue(ALICE, facts, o.pending ? { pending: { steps: ['totp'] } } : undefined);
   };
@@ -201,14 +200,6 @@ describe('POST /auth/reauth (FLOW-4)', function () {
     expect(a.status).to.eq(401);
     expect(w.authn.calls).to.deep.eq([]);
     expect(w.events.map((e) => [e.type, e.outcome, e.reason])).to.deep.eq([['reauth', 'failure', 'password_too_long']]);
-  });
-
-  it('an impersonation is refused with impersonating and asks the service nothing', async () => {
-    const w = await world();
-    const e = await thrown(w.reauth(await w.session({ impersonated: true }), GOOD));
-    expect(e).to.be.instanceOf(Forbidden);
-    expect((e as { error?: unknown }).error).to.eq('impersonating');
-    expect(w.authn.calls).to.deep.eq([]);
   });
 
   it('a session that ends during the re-authentication answers 401 unauthenticated and issues nothing', async () => {

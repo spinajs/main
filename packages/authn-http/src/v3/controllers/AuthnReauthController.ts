@@ -7,7 +7,8 @@ import type { AuthnContext, Session } from '@spinajs/authn/contracts';
 
 import { ActiveSession, RequestContext } from '../../args/authn.js';
 import { AuthnReauthBody } from '../../dto/reauth.js';
-import { refused, unauthenticated } from '../../policies/v3/errors.js';
+import { unauthenticated } from '../../policies/v3/errors.js';
+import { NoImpersonationPolicy } from '../../policies/v3/principal.js';
 import { ActiveSessionOnly } from '../../policies/v3/session-state.js';
 import { OnInvalidInput } from '../../validation/answers.js';
 import { throttledPassword, uniformFailure } from '../../validation/login.js';
@@ -43,11 +44,9 @@ export class AuthnReauthController extends BaseController {
    */
   @Post('reauth')
   @AuthnSessionRateLimit('reauth', { answer: throttledPassword })
-  @Policy(ActiveSessionOnly)
+  @Policy([ActiveSessionOnly, NoImpersonationPolicy])
   @OnInvalidInput(uniformFailure)
   public async reauth(@Body({ required: true }) body: AuthnReauthBody, @ActiveSession() session: Session, @RequestContext('reauth') ctx: AuthnContext): Promise<Ok | Unauthorized> {
-    if (session.facts.impersonator !== undefined) throw refused('impersonating', 'no re-authentication while impersonating another user');
-
     const credentials = await (await this.Fresh).passwordCredentials(session, body.password, ctx);
     if (!credentials) return authnFailureResponse();
 
