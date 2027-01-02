@@ -12,11 +12,11 @@ export const OIDC_PROVIDER_NAME_PATTERN = '^[a-z0-9_-]{1,59}$';
  * browsers drop tabs and newlines from a Location, so '/\t/evil.example' would become '//evil.example'.
  */
 export const OIDC_APP_PATH_PATTERN = '^/(?![/\\\\])[^\\x00-\\x20\\x7f\\\\]*$';
-export const OIDC_ENTRA_TENANT_PATTERN = '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$';
+const OIDC_ENTRA_TENANT_PATTERN = '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$';
 /** A host name with an optional port; no scheme, path, credentials or empty labels. */
-export const OIDC_HOST_PATTERN = '^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$';
+const OIDC_HOST_PATTERN = '^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*(:(6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?$';
 /** A single path segment, never '.' or '..'. */
-export const OIDC_SEGMENT_PATTERN = '^[A-Za-z0-9_-][A-Za-z0-9._-]*$';
+const OIDC_SEGMENT_PATTERN = '^[A-Za-z0-9_-][A-Za-z0-9._-]*$';
 /** RFC 6749 §3.3 scope-token. */
 const SCOPE_TOKEN_PATTERN = '^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$';
 
@@ -130,7 +130,7 @@ export const AUTHN_OIDC_SESSION_RATE_LIMITS: RateLimitDefaults<'link' | 'reauth'
   reauth: Object.freeze({ limit: 10, windowSeconds: 300, by: 'principal' }),
 });
 
-export const AUTHN_OIDC_RATE_LIMITED_ROUTES: Readonly<Record<keyof typeof AUTHN_OIDC_RATE_LIMITS | keyof typeof AUTHN_OIDC_SESSION_RATE_LIMITS, string>> = Object.freeze({
+const AUTHN_OIDC_RATE_LIMITED_ROUTES: Readonly<Record<keyof typeof AUTHN_OIDC_RATE_LIMITS | keyof typeof AUTHN_OIDC_SESSION_RATE_LIMITS, string>> = Object.freeze({
   begin: 'GET /auth/oidc/:provider',
   callback: 'GET /auth/oidc/:provider/callback',
   link: 'POST and DELETE /auth/oidc/:provider/link',

@@ -24,7 +24,7 @@ export abstract class OidcHttpClient {
   abstract postForm(url: string, form: Readonly<Record<string, string>>, headers?: OidcHttpHeaders): Promise<OidcHttpResponse>;
 }
 
-export const OIDC_HTTP_TIMEOUT_MS = 5_000;
+const OIDC_HTTP_TIMEOUT_MS = 5_000;
 export const OIDC_HTTP_MAX_BODY_BYTES = 1024 * 1024;
 
 /**

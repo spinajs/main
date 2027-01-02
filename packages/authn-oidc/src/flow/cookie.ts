@@ -41,8 +41,8 @@ export interface OidcFlowSecrets {
 
 export const OIDC_FLOW_TTL_SECONDS = 600;
 /** How far in the future a flow's issue time may be (clock steps between instances). */
-export const OIDC_FLOW_FUTURE_SKEW_SECONDS = 60;
-export const OIDC_FLOW_COOKIE_BASE_NAME = 'spinajs-oidc';
+const OIDC_FLOW_FUTURE_SKEW_SECONDS = 60;
+const OIDC_FLOW_COOKIE_BASE_NAME = 'spinajs-oidc';
 export const OIDC_FLOW_COOKIE_MAX_LENGTH = 2048;
 const SEED_BYTES = 32;
 const KEYS = ['v', 'p', 's', 't', 'r', 'u', 'm', 'h'];

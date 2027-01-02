@@ -16,11 +16,11 @@ export interface OidcProviderMetadata {
   readonly authorization_response_iss_parameter_supported: boolean;
 }
 
-export const DISCOVERY_MAX_AGE_MS = 3_600_000;
+const DISCOVERY_MAX_AGE_MS = 3_600_000;
 /** After a failed fetch, the next one waits this long; the cached document is served meanwhile. */
-export const DISCOVERY_RETRY_MS = 60_000;
+const DISCOVERY_RETRY_MS = 60_000;
 
-export function discoveryUrlOf(issuer: string): string {
+function discoveryUrlOf(issuer: string): string {
   return `${issuer.endsWith('/') ? issuer : `${issuer}/`}.well-known/openid-configuration`;
 }
 

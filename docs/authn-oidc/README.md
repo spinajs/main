@@ -34,7 +34,7 @@ It depends on `@spinajs/authn`, `@spinajs/authn-session` and `@spinajs/authn-htt
 | [Rate limits](13-rate-limits.md) | Begin and callback limited per address by default (`authn.oidc.rateLimit.*`); back-channel logout never |
 | [Back-channel logout](11-backchannel-logout.md) | `POST /auth/oidc/:provider/backchannel-logout`: a logout at the IdP ends the sessions of its `sid` or `sub` |
 | [RP-initiated logout](12-rp-initiated-logout.md) | `POST /auth/logout` ends the IdP session too: a redirect to the provider's `end_session_endpoint`, with an optional stored `id_token_hint` |
-| [Programmatic API](10-programmatic-api.md) | `OidcLogin`, `OidcProvider`, `OidcStrategy` and the pure step functions, for custom controllers and tests |
+| [Programmatic API](10-programmatic-api.md) | What the package exports: `OidcLogin`, `OidcProviders` and the other services, for custom controllers and tests |
 
 ## Recipes
 

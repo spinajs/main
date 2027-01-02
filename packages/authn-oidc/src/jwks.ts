@@ -10,9 +10,9 @@ import type { OidcSigningAlgorithm } from './contracts.js';
 import type { OidcHttpClient } from './http/client.js';
 import { checkedUrl } from './support.js';
 
-export const JWKS_MAX_AGE_MS = 3_600_000;
+const JWKS_MAX_AGE_MS = 3_600_000;
 /** Design §22.9 / A16: an unknown kid refreshes the set at most once a minute; a failed fetch waits as long. */
-export const JWKS_REFRESH_MS = 60_000;
+const JWKS_REFRESH_MS = 60_000;
 const MIN_RSA_BITS = 2048;
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 const CURVES: Readonly<Record<string, { kty: string; crv: string }>> = {

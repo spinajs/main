@@ -5,7 +5,7 @@ import { CONTROLLED_DESCRIPTOR_SYMBOL, HTTP_CONFIGURATION_SCHEMA, RateLimitMiddl
 import type { IController, IControllerDescriptor, IRateLimitOptions, IRoute, Response } from '@spinajs/http';
 import { createTestApp, disposeTestApps } from '@spinajs/testing';
 
-import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/index.js';
+import { AUTHN_OIDC_CONFIGURATION_SCHEMA, AUTHN_OIDC_SESSION_RATE_LIMITS } from '../src/options/schema.js';
 import { OidcController } from '../src/controllers/OidcController.js';
 import { OidcThrottledResponse } from '../src/rate-limits.js';
 import { headerOf } from './support/responses.js';
