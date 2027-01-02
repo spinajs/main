@@ -204,11 +204,9 @@ describe('authn.local through the schema', function () {
       expect(await policy.check('abcdefghi1')).to.deep.eq([]);
     });
 
-    it('LocalPasswordPolicy still refuses a rule that does not compile and a blocklist that is not registered', async () => {
+    it('LocalPasswordPolicy still refuses a rule that does not compile', async () => {
       const compile = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { rule: { type: 'no-such-type' } } } } } });
       expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), compile.container).resolve()).to.throw(/does not compile/);
-      const blocklist = await createTestApp({ scope: 'child', bootstrap: false, schemas: SCHEMAS, config: { authn: { local: { policy: { blocklist: 'NoSuchBlocklist' } } } } });
-      expect(() => bindConfigurationContainer(new LocalPasswordPolicy(), blocklist.container).resolve()).to.throw(/not registered as a PasswordBlocklist/);
     });
 
     it('LocalPasswordPolicy generates within the policy bounds and refuses a generator outside them', async () => {

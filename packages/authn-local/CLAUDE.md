@@ -58,5 +58,4 @@ From `packages/authn-local`, one file or one test:
 
 ## Old patterns
 
-They break the rules of `using-di` and `using-queue`. Do not copy or extend them:
-`authnMailDeliveryOf`, `DI` in `policy.ts`.
+It breaks the rules of `using-di`. Do not copy or extend it: `authnMailDeliveryOf`.

@@ -6,7 +6,7 @@
 
 **Check** (`check(password, ctx?)`, also `PasswordService.check()`). `ctx` is a `PasswordPolicyContext` (`{ login?, email?, name? }`, from `@spinajs/authn`): the identifiers of the account the password is for.
 
-1. Above 1024 code points (`PASSWORD_HARD_CAP`, from `@spinajs/authn/contracts`, re-exported by this package), it answers `['too_long']` at once, without the rule or the blocklist.
+1. Above 1024 code points (`PASSWORD_HARD_CAP`, from `@spinajs/authn/contracts`), it answers `['too_long']` at once, without the rule or the blocklist.
 2. It counts code points (`codePointLength()`): an emoji counts as one. Below `minLength` adds `too_short`, above `maxLength` adds `too_long`.
 3. When `authn.local.policy.rule` is set, the password string is validated against that JSON schema with Ajv. A mismatch adds `rule`.
 4. With a `ctx` and `authn.local.policy.similarity` on (the default), the identifier rule runs. It lower-cases the login, the email, the name, and the local part of each that is an address, and skips any shorter than 3 characters. A password that contains one of them (ignoring case), or is within 2 edits (Levenshtein, in code points) of one, adds `similar_to_identifier`. Without `ctx` the rule is skipped.
@@ -62,7 +62,7 @@ export default {
 
 | Service | DI token and lifetime | Default implementation | Alternatives | How to replace or extend |
 | --- | --- | --- | --- | --- |
-| Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy` and `LocalPasswordService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`), or `blocklist()`. |
+| Policy | `LocalPasswordPolicy`, singleton, `@Injectable()` on import; injected into `LocalPasswordStrategy` and `LocalPasswordService` (`@Autoinject`), resolved per run by `authn:password --generate` | `LocalPasswordPolicy` | none shipped | Subclass and `DI.register(MyPolicy).as(LocalPasswordPolicy)` before the boot resolves the strategies. Override the protected `checkSync()` for a synchronous rule (it also gates `generate()`). Register the class, not a factory that calls `new`: such a policy has no blocklist, and its `check()` throws `InvalidOperation` while `authn.local.policy.blocklist` names one. |
 | Blocklist | `PasswordBlocklist`, by class name from `authn.local.policy.blocklist` | none | your `PasswordBlocklist` | See [Password blocklist](04-password-blocklist.md). |
 
 ### Policy: custom implementation
