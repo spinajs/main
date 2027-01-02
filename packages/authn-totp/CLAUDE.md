@@ -14,7 +14,7 @@ Most files are in `test/v3`; `hooks`, `otp-url` and `cli-orm-boot` are in `test`
 
 - `entry.test.ts` and `cli-orm-boot.test.ts` start processes over the built `lib/`: build this package first.
 - `totp-step.test.ts` freezes the time with `FakeClock`. A code is valid for its time step only, and confirming spends
-  that step: tick the clock before you verify again.
+  that step: advance the clock before you verify again.
 - A class built with `new` and a deps object gets no injected property. A change to an injected one needs a test that
   resolves from DI, like the last cases of `totp-step.test.ts` and `config-schema.test.ts`.
 

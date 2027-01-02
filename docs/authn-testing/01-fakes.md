@@ -186,7 +186,7 @@ Swap the fakes per test by making the factory answer with the current instance, 
 ## Patterns and antipatterns
 
 ```ts
-// Don't: the session issuer reads Date.now(), so ticking a clock that is not installed changes nothing
+// Don't: the session issuer reads Date.now(), so advancing a clock that is not installed changes nothing
 const clock = new FakeClock();
 clock.advance(31 * 60_000);
 assert.equal(await sessions.restore(session.id), null); // fails: the session is still live

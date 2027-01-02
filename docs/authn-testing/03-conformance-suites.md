@@ -118,7 +118,7 @@ runNonceStoreConformance(name: string, make: () => Promise<NonceStore>, opts?: C
 
 `runMfaStoreConformance` also checks that the storage holds no raw recovery code. Give the store a `dump(id)` that returns everything it holds for the identity as text (raw SQL for a database store); without it that case is pending.
 
-`TokenServiceUnderTest` is `{ service, owners, dispose? }`. `owners.make()` returns a new identity the service accepts as a token owner (for a database service, one with its user row inserted). The cases pass `clock.ctx()` as the context and tick the clock to expire tokens, so the service must take its time from `ctx.now`.
+`TokenServiceUnderTest` is `{ service, owners, dispose? }`. `owners.make()` returns a new identity the service accepts as a token owner (for a database service, one with its user row inserted). The cases pass `clock.ctx()` as the context and advance the clock to expire tokens, so the service must take its time from `ctx.now`.
 
 ### Example: check a store against memory and a database
 
