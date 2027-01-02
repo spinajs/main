@@ -261,6 +261,7 @@ export function tokenRoutesSuite(): void {
       for (const res of answers) {
         expectRefused(res, 404, 'token_not_found');
         expect(res.body).to.deep.eq(answers[0].body);
+        for (const header of ['cache-control', 'content-type']) expect(res.headers[header], header).to.eq(answers[0].headers[header]);
       }
       expect(await probe(withToken(bobs.plaintext))).to.have.nested.property('principal.id', bob.ref.id);
       expect(tokenEvents('token.revoke')).to.deep.eq([]);
